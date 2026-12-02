@@ -638,7 +638,8 @@ public final class Interaction {
             case Pointer.Move(var at) -> s.rest().at().equals(Optional.of(at)) ? s.rest()
                     : new Rest(Optional.of(at), s.now(), false, s.rest().shown());
             case Pointer.Leave _ -> Rest.NONE;
-            default -> new Rest(hover, s.now(), true, Optional.empty()); // a click: no hover until the pointer moves
+            default -> new Rest(hover, s.now(), true, // a click: no hover until the pointer moves; one open stays if it is on its card
+                    watchersAt(measured, hover).isEmpty() ? Optional.empty() : s.rest().shown());
         };
         if (e instanceof Pointer.Move || e instanceof Pointer.Leave) {
             var was = watchersAt(measured, s.hover());

@@ -94,9 +94,12 @@ class CodeTest {
             return new Lsp.Completion(name, "module", name, Lsp.Kind.MODULE, Optional.empty(), name);
         }
 
+        /** What hover answers. */
+        String hoverText = "```python\n(module) os\n```";
+
         @Override
         public Optional<String> hover(Path file, Lsp.Pos at) {
-            return Optional.of("```python\n(module) os\n```");
+            return Optional.of(hoverText);
         }
 
         @Override
@@ -210,13 +213,43 @@ class CodeTest {
         }
     }
 
+    /** A desktop that only remembers which addresses were sent to the browser. */
+    static final class Browser implements Pad.Shell {
+        final List<String> browsed = java.util.Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public void reveal(Path file) {
+        }
+
+        @Override
+        public void trash(Path file) {
+        }
+
+        @Override
+        public void copy(String text) {
+        }
+
+        @Override
+        public void browse(String uri) {
+            browsed.add(uri);
+        }
+    }
+
     private Pad.Env env(Scripted port) {
+        return env(port, Pad.Shell.NONE);
+    }
+
+    private Pad.Env env(Scripted port, Pad.Shell shell) {
         return new Pad.Env(() -> { }, Optional::empty, p -> { }, AgentPort.NONE, p -> { }, Pad.Watcher.NONE,
-                Pad.Shell.NONE, List::of, port);
+                shell, List::of, port);
     }
 
     private Headless<Pad.Model, Pad.Msg> pad(Scripted port) {
-        var env = env(port);
+        return pad(port, Pad.Shell.NONE);
+    }
+
+    private Headless<Pad.Model, Pad.Msg> pad(Scripted port, Pad.Shell shell) {
+        var env = env(port, shell);
         return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC)
                 .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
@@ -262,6 +295,8 @@ class CodeTest {
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
         assertThat(app.dump()).contains("is incomplete").contains("(module) os");
         app.send(new Code.Hovered(-1, new lotus.api.Anchor(0, 0, 1200, 800))).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class); // the pointer left: a moment's grace
+        app.advance(Code.HOVER_GRACE.plusMillis(1)).settle();
         assertThat(app.state().code().popup()).isEmpty();
     }
 
@@ -991,5 +1026,275 @@ class CodeTest {
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Actions.class);
         app.key("right").settle();
         assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    // ---- the hover card -------------------------------------------------------------------------
+
+    private static final java.time.Duration REST = java.time.Duration.ofMillis(600);
+
+    private static final java.time.Duration SECOND = java.time.Duration.ofSeconds(1);
+
+    /** A file for hover tests: {@code value} is on line 1, columns 0 to 5; {@code total} lines in all. */
+    private Headless<Pad.Model, Pad.Msg> hoverPad(Scripted port, Pad.Shell shell, int lines) throws IOException {
+        var text = new StringBuilder("import os\nvalue = os.path.join(a, b)\nprint(value)\n");
+        for (int i = 3; i < lines; i++) {
+            text.append("filler = ").append(i).append('\n');
+        }
+        Files.writeString(root.resolve("hover.py"), text.toString());
+        return pad(port, shell).doubleClick("hover.py").settle();
+    }
+
+    /** Where line {@code line} (from 0), column {@code col} is on screen: a point in the left half of that character. */
+    private static float[] pointAt(Headless<Pad.Model, Pad.Msg> app, int line, int col) {
+        var view = app.overlay().editors().values().iterator().next();
+        float width = TextMeasurer.monospace().measure("x", view.spec(), Float.POSITIVE_INFINITY).width();
+        var row = view.rows().stream().filter(r -> r.number() == line + 1).findFirst().orElseThrow();
+        return new float[] {view.left() + col * width + 1, row.y() + view.lineHeight() / 2};
+    }
+
+    private static Headless<Pad.Model, Pad.Msg> rest(Headless<Pad.Model, Pad.Msg> app, int line, int col) {
+        var at = pointAt(app, line, col);
+        return app.hover(at[0], at[1]).advance(REST).settle();
+    }
+
+    private static Headless<Pad.Model, Pad.Msg> moveTo(Headless<Pad.Model, Pad.Msg> app, int line, int col) {
+        var at = pointAt(app, line, col);
+        return app.hover(at[0], at[1]).settle();
+    }
+
+    private static java.util.Optional<lotus.core.LayoutBox<Pad.Msg>> find(lotus.core.LayoutBox<Pad.Msg> box,
+                                                                       java.util.function.Predicate<lotus.api.Node.Box<Pad.Msg>> test) {
+        if (box.content() instanceof lotus.api.Node.Box<Pad.Msg> b && test.test(b)) {
+            return java.util.Optional.of(box);
+        }
+        for (var child : box.children()) {
+            var found = find(child, test);
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
+    /** The hover card on screen. */
+    private static lotus.core.LayoutBox<Pad.Msg> card(Headless<Pad.Model, Pad.Msg> app) {
+        return find(app.measured().root(), b -> b.handlers().stream().anyMatch(h -> h instanceof lotus.api.Handler.OnHoverChange<Pad.Msg>))
+                .orElseThrow(() -> new AssertionError("no hover card on screen:\n" + app.dump()));
+    }
+
+    private static float[] centreOf(lotus.core.Rect r) {
+        return new float[] {r.x() + r.width() / 2, r.y() + r.height() / 2};
+    }
+
+    private static Headless<Pad.Model, Pad.Msg> open(Headless<Pad.Model, Pad.Msg> app) {
+        rest(app, 1, 2);
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
+        return app;
+    }
+
+    @Example
+    void theCardStaysWhileThePointerMovesAlongTheWordAndOntoTheCard() throws IOException {
+        var app = open(hoverPad(new Scripted(), Pad.Shell.NONE, 3));
+        var opened = (Code.Hover) app.state().code().popup().orElseThrow();
+        for (int col : new int[] {3, 4, 5, 3, 1}) { // along the word, forwards and back
+            moveTo(app, 1, col).advance(java.time.Duration.ofMillis(200)).settle();
+            assertThat(app.state().code().popup()).contains(opened); // not closed, not reopened, not changed
+        }
+        var card = centreOf(card(app).bounds());
+        app.hover(card[0], card[1]).settle();
+        app.advance(SECOND.multipliedBy(3)).settle(); // as long as it is read
+        assertThat(app.state().code().popup()).contains(opened);
+        moveTo(app, 1, 2).advance(SECOND).settle(); // and back to the word
+        assertThat(app.state().code().popup()).hasValueSatisfying(h -> {
+            var now = (Code.Hover) h;
+            assertThat(now.text()).isEqualTo(opened.text());
+            assertThat(now.over()).isEqualTo(opened.over());
+            assertThat(now.away()).isFalse();
+        });
+        assertThat(app.dump()).contains("(module) os");
+    }
+
+    @Example
+    void theCardClosesOnlyAfterThePointerHasLeftBothForTheGraceTime() throws IOException {
+        var app = open(hoverPad(new Scripted(), Pad.Shell.NONE, 3));
+        moveTo(app, 0, 3); // another line, off the word and clear of the card
+        app.advance(Code.HOVER_GRACE.minusMillis(50)).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
+        moveTo(app, 1, 3); // back in time: the grace is forgotten
+        app.advance(SECOND).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
+        moveTo(app, 0, 3);
+        app.advance(Code.HOVER_GRACE.minusMillis(50)).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class); // a new count, not the old one
+        app.advance(java.time.Duration.ofMillis(100)).settle();
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    @Example
+    void leavingTheCardForSomewhereElseClosesItAfterTheGraceTimeToo() throws IOException {
+        var app = open(hoverPad(new Scripted(), Pad.Shell.NONE, 3));
+        var card = centreOf(card(app).bounds());
+        app.hover(card[0], card[1]).settle();
+        app.hover(5, 790).settle(); // the status bar
+        app.advance(Code.HOVER_GRACE.minusMillis(50)).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
+        app.advance(java.time.Duration.ofMillis(100)).settle();
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    @Example
+    void anotherWordGetsItsOwnCard() throws IOException {
+        var port = new Scripted();
+        var app = open(hoverPad(port, Pad.Shell.NONE, 3));
+        port.hoverText = "second";
+        rest(app, 2, 1); // `print`, resting there past the grace time
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
+        assertThat(app.dump()).contains("second").doesNotContain("(module) os");
+    }
+
+    @Example
+    void typingClosesTheCard() throws IOException {
+        var app = open(hoverPad(new Scripted(), Pad.Shell.NONE, 3));
+        app.key("end").type("x").settle();
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    @Example
+    void scrollingTheEditorClosesTheCardButScrollingTheCardDoesNot() throws IOException {
+        var port = new Scripted();
+        port.hoverText = String.join("\n\n", java.util.Collections.nCopies(40, "A paragraph of documentation."));
+        var app = open(hoverPad(port, Pad.Shell.NONE, 120));
+        var card = card(app).bounds();
+        assertThat(card.height()).isLessThanOrEqualTo(360f); // bounded, not off the window
+        float first = app.overlay().editors().values().iterator().next().rows().getFirst().number();
+        float before = card(app).children().getFirst().bounds().y();
+        var at = centreOf(card);
+        app.scroll(at[0], at[1], 80).settle();
+        assertThat(card(app).children().getFirst().bounds().y()).isLessThan(before); // the card's text moved up
+        assertThat((float) app.overlay().editors().values().iterator().next().rows().getFirst().number()).isEqualTo(first); // not the editor
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
+        var word = pointAt(app, 1, 2);
+        app.hover(word[0], word[1]).settle();
+        app.scroll(word[0], word[1], 80).settle();
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    @Example
+    void escapeClosesTheCard() throws IOException {
+        var app = open(hoverPad(new Scripted(), Pad.Shell.NONE, 3));
+        app.key("escape").settle();
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    @Example
+    void aClickInTheEditorClosesTheCardButAClickInItDoesNot() throws IOException {
+        var app = open(hoverPad(new Scripted(), Pad.Shell.NONE, 3));
+        var card = centreOf(card(app).bounds());
+        app.click(card[0], card[1]).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
+        var elsewhere = pointAt(app, 0, 3);
+        app.click(elsewhere[0], elsewhere[1]).settle();
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    @Example
+    void switchingTabClosesTheCard() throws IOException {
+        var app = open(hoverPad(new Scripted(), Pad.Shell.NONE, 3));
+        app.send(new Pad.Open(root.resolve("lib.py"), true)).settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    @Example
+    void aCompletionListReplacesTheCardAndKeepsItOut() throws IOException {
+        var port = new Scripted();
+        var app = open(hoverPad(port, Pad.Shell.NONE, 3));
+        var doc = app.state().doc().orElseThrow();
+        var items = List.of(new Lsp.Completion("path", "module", "path", Lsp.Kind.MODULE, Optional.empty(), "path"));
+        app.send(new Code.Completed(doc.id(), 0, lotus.api.Result.ok(items))).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
+        rest(app, 2, 1);
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
+    }
+
+    @Example
+    void aLateAnswerForAPointerThatMovedOnShowsNothing() throws IOException {
+        var app = hoverPad(new Scripted(), Pad.Shell.NONE, 3);
+        var at = pointAt(app, 1, 2);
+        app.hover(at[0], at[1]).advance(REST); // asked, not yet answered
+        moveTo(app, 0, 3);
+        app.advance(java.time.Duration.ofMillis(400)).settle(); // the answer shows, then the grace time ends it
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    @Example
+    void theCardShowsMarkdownNotItsMarks() throws IOException {
+        var port = new Scripted();
+        port.hoverText = "```java\nvoid com.example.Handler.setCommand(String command)\n```\n\n---\n\n"
+                + "Source: *[example-support](file:///tmp/example/Handler.java#15)*\n\nUse **both** and `code`.";
+        var app = open(hoverPad(port, Pad.Shell.NONE, 3));
+        var dump = app.dump();
+        assertThat(dump).contains("text \"example-support\"").contains("text \"void com.example.Handler.setCommand(String command)\"")
+                .contains("text \"both\"").contains("text \"code\"");
+        var shown = dump.lines().filter(l -> l.contains("text \"")).toList();
+        assertThat(shown).isNotEmpty().noneMatch(l -> l.contains("file:") || l.contains("*") || l.contains("`")
+                || l.contains("]("));
+    }
+
+    private Headless<Pad.Model, Pad.Msg> withLink(String markdown, Pad.Shell shell) throws IOException {
+        var port = new Scripted();
+        port.hoverText = markdown;
+        return open(hoverPad(port, shell, 3));
+    }
+
+    private static void clickLink(Headless<Pad.Model, Pad.Msg> app) {
+        var link = find(app.measured().root(), b -> b.handlers().stream().anyMatch(h -> h instanceof lotus.api.Handler.OnPress<Pad.Msg> p
+                && p.message() instanceof Code.OpenLink)).orElseThrow(() -> new AssertionError("no link on screen:\n" + app.dump()));
+        var at = centreOf(link.bounds());
+        app.click(at[0], at[1]).settle();
+    }
+
+    @Example
+    void aFileLinkOpensTheFileAtTheLineOfItsFragmentAndGoBackReturns() throws IOException {
+        var target = root.resolve("lib.py");
+        var app = withLink("See [lib](" + target.toUri() + "#2)", Pad.Shell.NONE);
+        clickLink(app);
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        assertThat(app.state().found()).contains(new lotus.api.TextRange(13, 13)); // line 2 of "def greet():\n    pass\n"
+        assertThat(app.state().code().popup()).isEmpty();
+        app.key("ctrl-minus").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
+    }
+
+    @Example
+    void aLinkWithLAndALineWorksAndAFileOutsideTheProjectStillOpens() throws IOException {
+        var outside = Files.createTempDirectory("outside").toRealPath();
+        try {
+            var file = outside.resolve("Handler.java");
+            Files.writeString(file, "a\nb\nc\nd\n");
+            var app = withLink("[handler](" + file.toUri() + "#L3)", Pad.Shell.NONE);
+            clickLink(app);
+            assertThat(app.state().doc().orElseThrow().name()).isEqualTo("Handler.java");
+            assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 4)); // the start of line 3
+            app.key("ctrl-minus").settle();
+            assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
+        } finally {
+            try (var walk = Files.walk(outside)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+            }
+        }
+    }
+
+    @Example
+    void anHttpLinkGoesToTheBrowserAndOtherLinksDoNothing() throws IOException {
+        var browser = new Browser();
+        var app = withLink("[docs](https://example.com/docs?a=1&b=2)", browser);
+        clickLink(app);
+        assertThat(browser.browsed).containsExactly("https://example.com/docs?a=1&b=2");
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
+        var other = withLink("[mail](mailto:someone@example.com) and [rel](../x.md)", browser);
+        clickLink(other);
+        assertThat(browser.browsed).hasSize(1);
+        assertThat(other.state().doc().orElseThrow().name()).isEqualTo("hover.py");
     }
 }

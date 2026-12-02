@@ -79,6 +79,8 @@ class HoverChangeTest {
         app.hover(350, 185).frame();
         assertThat(app.state()).containsExactly("hover:0", "in"); // onto the card: the hover is still open
         app.advance(java.time.Duration.ofSeconds(2)).frame();
+        app.click(350, 185).frame();
+        assertThat(app.state()).containsExactly("hover:0", "in"); // a click on the card does not end the hover
         app.hover(left + 30, 8).frame();
         assertThat(app.state()).containsExactly("hover:0", "in", "out", "move:4"); // the way back says so first
         app.hover(50, 170).frame();
