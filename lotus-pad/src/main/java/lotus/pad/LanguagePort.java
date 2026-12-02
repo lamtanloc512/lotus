@@ -22,6 +22,17 @@ interface LanguagePort {
      */
     void open(Path root, Path file, String text, long seq) throws Exception;
 
+    /**
+     * What the server says of {@code file} with {@code text}, for the agent: when the editor has the file open, the
+     * answer to the editor's own update (it reloads what the agent wrote), else the file is shown to the server
+     * for the question only. Waits up to {@code wait} for the answer; starts the server only when {@code launch}.
+     * Blocks: call it off the UI thread.
+     */
+    default List<Lsp.Diagnostic> check(Path root, Path file, String text, java.time.Duration wait, boolean launch)
+            throws Exception {
+        return List.of();
+    }
+
     /** {@code file}'s text changed (not saved yet). */
     void change(Path root, Path file, String text, long seq) throws Exception;
 

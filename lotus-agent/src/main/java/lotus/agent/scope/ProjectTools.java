@@ -41,9 +41,51 @@ public final class ProjectTools {
 
     private final Path root;
     private final Map<String, Consumer<AgentEvent>> listeners = new ConcurrentHashMap<>();
+    private volatile Checks checks = Checks.NONE;
+    /** The most problems an edit's result lists. */
+    static final int MAX_PROBLEMS = 20;
 
     ProjectTools(Path root) {
         this.root = root.toAbsolutePath().normalize();
+    }
+
+    /** Asks {@code c} what the language servers say of a file after each edit, and for the diagnostics tool. */
+    void checks(Checks c) {
+        checks = java.util.Objects.requireNonNull(c, "c");
+    }
+
+    /** What the running language server says of {@code file} now, as a paragraph for an edit's result, or "". */
+    private String problemsAfter(Path file, String text) {
+        try {
+            return checks.problems(file, text, false).filter(p -> !p.isEmpty())
+                    .map(p -> "\nThe language server reports:\n" + list(p)).orElse("");
+        } catch (RuntimeException e) {
+            return ""; // a server that fails says nothing
+        }
+    }
+
+    private static String list(List<String> problems) {
+        var shown = problems.size() > MAX_PROBLEMS ? problems.subList(0, MAX_PROBLEMS) : problems;
+        return String.join("\n", shown) + (problems.size() > MAX_PROBLEMS
+                ? "\n... and " + (problems.size() - MAX_PROBLEMS) + " more" : "");
+    }
+
+    @Tool(name = "diagnostics", readOnly = true, description = "The problems (errors, warnings) the project's"
+            + " language server reports for a file, as the editor shows them. Use it after changes to check them;"
+            + " the result of every edit lists them too when a server already runs for the file.")
+    public String diagnostics(@ToolParam(name = "path", description = "File path, relative to the project") String path)
+            throws IOException {
+        var file = resolve(path);
+        if (!Files.isRegularFile(file)) {
+            return "Error: no file " + path;
+        }
+        var text = Files.readString(file, StandardCharsets.UTF_8);
+        try {
+            return checks.problems(file, text, true).map(p -> p.isEmpty() ? "No problems reported for " + path + "."
+                    : list(p)).orElse("No language server checks " + path + ".");
+        } catch (RuntimeException e) {
+            return "Error: the language server failed: " + e.getMessage();
+        }
     }
 
     /** Where writes of session {@code sessionId} are reported, while it runs. */
@@ -194,7 +236,7 @@ public final class ProjectTools {
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, StandardCharsets.UTF_8);
         report(ctx, file, before, content);
-        return (before.isEmpty() ? "Created " : "Wrote ") + relative(file);
+        return (before.isEmpty() ? "Created " : "Wrote ") + relative(file) + problemsAfter(file, content);
     }
 
     @Tool(name = "edit_file", description = "Replace exact text in a file of the project. old_string must occur"
@@ -222,7 +264,8 @@ public final class ProjectTools {
                         + before.substring(before.indexOf(oldString) + oldString.length());
         Files.writeString(file, after, StandardCharsets.UTF_8);
         report(ctx, file, before, after);
-        return "Edited " + relative(file) + " (" + (Boolean.TRUE.equals(replaceAll) ? count : 1) + " replacement(s))";
+        return "Edited " + relative(file) + " (" + (Boolean.TRUE.equals(replaceAll) ? count : 1) + " replacement(s))"
+                + problemsAfter(file, after);
     }
 
     @Tool(name = "multi_edit", description = "Make several exact text replacements in one file of the project, in"
@@ -248,7 +291,7 @@ public final class ProjectTools {
                 Files.writeString(file, after, StandardCharsets.UTF_8);
                 report(ctx, file, before, after);
                 yield "Edited " + relative(file) + " (" + edits.size() + " edit(s), " + replacements
-                        + " replacement(s))";
+                        + " replacement(s))" + problemsAfter(file, after);
             }
         };
     }

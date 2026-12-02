@@ -63,6 +63,32 @@ final class ScopeAgents implements AgentPort {
         return settings.provider() == AgentSettings.Provider.CODEX ? codex() : java.util.Optional.empty();
     }
 
+    private volatile LanguagePort languages = LanguagePort.NONE;
+
+    /** The language servers whose problems the agent is told of after its edits. */
+    void languages(LanguagePort port) {
+        languages = java.util.Objects.requireNonNull(port, "port");
+    }
+
+    /** {@code root}'s language servers as the agent asks them: problems as lines, {@code 12:5 error: …}. */
+    private lotus.agent.scope.Checks checks(Path root) {
+        return (file, text, launch) -> {
+            var port = languages;
+            if (port.language(file).isEmpty()) {
+                return java.util.Optional.empty();
+            }
+            try {
+                var found = port.check(root, file, text, java.time.Duration.ofSeconds(launch ? 20 : 3), launch);
+                return java.util.Optional.of(found.stream().map(d -> (d.span().start().line() + 1) + ":"
+                        + (d.span().start().character() + 1) + " " + d.severity().name().toLowerCase(java.util.Locale.ROOT)
+                        + ": " + d.message().strip().replace('\n', ' ') + (d.source().isEmpty() ? "" : " (" + d.source() + ")"))
+                        .toList());
+            } catch (Exception e) {
+                return java.util.Optional.empty();
+            }
+        };
+    }
+
     private synchronized Agents on(Path root) {
         var dir = root.toAbsolutePath().normalize();
         if (agents == null || !agents.root().equals(dir)) {
@@ -73,6 +99,7 @@ final class ScopeAgents implements AgentPort {
                 throw new IllegalStateException("Install the Anthropic command line: " + ConsoleLogin.INSTALL);
             });
             agents = Agents.of(dir, settings, options, tokens);
+            agents.checks(checks(dir));
         }
         return agents;
     }

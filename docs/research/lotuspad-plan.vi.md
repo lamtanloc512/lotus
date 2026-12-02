@@ -82,7 +82,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 3.5 | Compact thật: tóm tắt, tự chạy khi gần đầy | M | S | | merged: `Session.Summary`, model tự tóm tắt (`AgentPort.summarize`), chạy bằng tay (bảng lệnh) hoặc khi một lượt xong mà context đã đầy 80%; phần phát lại bắt đầu từ bản tóm tắt |
 | 3.6 | Ghi nhận thay đổi do lệnh shell gây ra | M | O | | merged: `FolderSnapshot` trước và sau mỗi lệnh (AgentScope và Codex), nội dung trước lấy từ `git stash create` |
 | 3.7 | Xếp hàng tin nhắn, sửa và gửi lại tin cũ | M | S | | merged: yêu cầu viết lúc agent đang chạy chờ phía trên ô chat và được gửi khi mỗi lượt xong; "Revert" đưa một yêu cầu cũ về để sửa và gửi lại |
-| 3.8 | Đưa diagnostics của LSP cho agent (tool mới, và kèm sau mỗi lần sửa) | M | O | | todo. Không phải S: khi agent ghi một file mà editor cũng đang mở thì ai báo cho server, và đợi câu trả lời bao lâu, cần thiết kế trước |
+| 3.8 | Đưa diagnostics của LSP cho agent (tool mới, và kèm sau mỗi lần sửa) | M | O | | merged: tool `diagnostics` và lỗi kèm trong kết quả mỗi lần sửa (`Checks`, `LanguagePort.check`). File editor đang mở thì không gửi lại: chờ câu trả lời cho lần editor nạp lại (3 giây sau một lần sửa, 20 giây cho tool, tool có thể khởi động server); file khác thì mở cho câu hỏi rồi đóng |
 | 3.9 | Tool `multi_edit` | S | H | | merged |
 | 3.10 | Tool `web_fetch`, todo list (có `AgentEvent` và thẻ UI) | M | S | | merged: `web_fetch`; kế hoạch là `todo_write` (và `todo_list` của Codex) thành `AgentEvent.Todos`, một mục `Session.Plan` được cập nhật tại chỗ cho mỗi yêu cầu, và một thẻ |
 | 3.11 | Lệnh chạy nền: sổ tiến trình, stream output, dừng | M | O | | todo |

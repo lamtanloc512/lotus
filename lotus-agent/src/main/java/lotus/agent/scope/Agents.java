@@ -62,7 +62,7 @@ public final class Agents implements AutoCloseable {
     static final int MAX_RULES = 40_000;
     /** Tools that only read: never asked about. */
     private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files",
-            "todo_write");
+            "todo_write", "diagnostics");
     /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
     private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
 
@@ -142,6 +142,11 @@ public final class Agents implements AutoCloseable {
                     }
                 }).blockLast();
         return out.toString().strip();
+    }
+
+    /** Asks {@code checks} what the language servers say of the files the agent edits. */
+    public void checks(Checks checks) {
+        tools.checks(checks);
     }
 
     /** The options it works with. */
@@ -237,6 +242,8 @@ public final class Agents implements AutoCloseable {
                 in one file) or write_file (new files).
                 Run builds, tests and git with execute; commands run in the project folder.
                 For a task of three steps or more, keep a plan with todo_write and update it as you go.
+                After editing code, read the problems the language server reports in the edit's result (or ask
+                with diagnostics) and fix the ones you caused.
                 Read a web page with web_fetch, only for a page the user points to or one the task clearly
                 needs (documentation, an API reference, an issue); it returns text, and the user
                 may be asked to allow each fetch.

@@ -82,7 +82,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 3.5 | Real compaction: a summary, run automatically near the limit | M | S | | merged: `Session.Summary`, the model sums up (`AgentPort.summarize`), by hand (palette) or when a turn ends 80% full; the replay starts at the summary |
 | 3.6 | Record changes made by shell commands | M | O | | merged: `FolderSnapshot` before and after each command (AgentScope and Codex), text before from `git stash create` |
 | 3.7 | Queue messages, edit and resend an earlier one | M | S | | merged: requests written while busy wait above the composer and go out as turns end; "Revert" brings an earlier request back to edit and resend |
-| 3.8 | Give the agent LSP diagnostics (a new tool, and attached after each edit) | M | O | | todo. Not S: when the agent writes a file the editor also has open, who tells the server, and how long to wait for its answer, needs a design first |
+| 3.8 | Give the agent LSP diagnostics (a new tool, and attached after each edit) | M | O | | merged: `diagnostics` tool and problems in every edit's result (`Checks`, `LanguagePort.check`). A file the editor has open is not sent again: the answer to the editor's reload is awaited (3 s after an edit, 20 s for the tool, which may start the server); any other file is opened for the question and closed |
 | 3.9 | `multi_edit` tool | S | H | | merged |
 | 3.10 | `web_fetch` tool, todo list (with an `AgentEvent` and a card) | M | S | | merged: `web_fetch`; the plan is `todo_write` (and Codex's `todo_list`) as `AgentEvent.Todos`, a `Session.Plan` item updated in place per request, and a card |
 | 3.11 | Background commands: process registry, streamed output, stop | M | O | | todo |

@@ -169,7 +169,12 @@ final class LspClients implements LanguagePort, AutoCloseable {
         String language;
         /** The text as the editor gave it, which is what the server has (less a byte order mark). */
         String text = "";
+        /** Opened for the agent, not by the editor: closed again once the server answered. */
+        boolean agent;
     }
+
+    /** How many times each file's problems were published: what {@link #check} waits on. */
+    private final Map<Path, Long> publishes = new HashMap<>(); // guarded by this
 
     /** Servers found on {@code path}: the directories searched, in order. */
     LspClients(List<Path> path) {
@@ -289,6 +294,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
             }
             d.seq = seq;
             d.text = text;
+            d.agent = false; // the editor has it now
             var uri = uri(file);
             var remote = server.get().remote().getTextDocumentService();
             if (!d.open) {
@@ -341,6 +347,79 @@ final class LspClients implements LanguagePort, AutoCloseable {
                     new TextDocumentIdentifier(uri(file))));
         }
         events.add(new Lsp.Diagnostics(file, List.of()));
+    }
+
+    @Override
+    public List<Lsp.Diagnostic> check(Path root, Path file, String text, java.time.Duration wait, boolean launch)
+            throws Exception {
+        var spec = spec(file);
+        if (spec.isEmpty()) {
+            return List.of();
+        }
+        Optional<Server> server;
+        if (launch) {
+            server = server(root, spec.get());
+        } else {
+            CompletableFuture<Server> f;
+            synchronized (this) {
+                f = servers.get(spec.get().id() + "@" + root);
+            }
+            server = f == null || !f.isDone() ? Optional.empty() : Optional.ofNullable(f.getNow(null));
+        }
+        if (server.isEmpty()) {
+            return List.of();
+        }
+        var uri = uri(file);
+        var remote = server.get().remote().getTextDocumentService();
+        boolean opened = false;
+        long seen;
+        long until = System.nanoTime() + wait.toNanos();
+        synchronized (this) {
+            seen = publishes.getOrDefault(file, 0L);
+            var d = docs.get(file);
+            if (d == null || !d.open) { // the editor does not have it: tell the server, for as long as it takes
+                var mine = new Doc();
+                mine.open = true;
+                mine.agent = true;
+                mine.version = 1;
+                mine.language = spec.get().id();
+                mine.text = text;
+                docs.put(file, mine);
+                remote.didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(uri, languageId(file, spec.get()), 1,
+                        withoutMark(text))));
+                opened = true;
+            } else if (d.text.equals(text) && published.containsKey(file)) {
+                seen = -1; // the server has this text and answered already
+            }
+            // else the editor has the file and will send the new text when it reloads it: wait for the answer
+            while (seen >= 0 && publishes.getOrDefault(file, 0L) <= seen) {
+                long left = until - System.nanoTime();
+                if (left <= 0) {
+                    break;
+                }
+                java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(this, left);
+            }
+            var found = published.getOrDefault(file, List.of());
+            if (opened && docs.get(file) != null && docs.get(file).agent) {
+                docs.remove(file);
+                published.remove(file);
+                remote.didClose(new DidCloseTextDocumentParams(new TextDocumentIdentifier(uri)));
+            }
+            var out = new ArrayList<Lsp.Diagnostic>();
+            for (var p : found) {
+                if (p.getSeverity() == org.eclipse.lsp4j.DiagnosticSeverity.Hint) {
+                    continue;
+                }
+                var severity = p.getSeverity() == null ? Lsp.Severity.ERROR : switch (p.getSeverity()) {
+                    case Error -> Lsp.Severity.ERROR;
+                    case Warning -> Lsp.Severity.WARNING;
+                    case Information, Hint -> Lsp.Severity.INFO;
+                };
+                out.add(new Lsp.Diagnostic(span(p.getRange()), severity, p.getMessage(),
+                        p.getSource() == null ? "" : p.getSource()));
+            }
+            return out;
+        }
     }
 
     // ---- questions -------------------------------------------------------------------------------
@@ -1285,7 +1364,10 @@ final class LspClients implements LanguagePort, AutoCloseable {
         public void publishDiagnostics(PublishDiagnosticsParams params) {
             var out = new ArrayList<Lsp.Diagnostic>();
             synchronized (LspClients.this) {
-                published.put(Path.of(URI.create(params.getUri())), List.copyOf(params.getDiagnostics()));
+                var file = Path.of(URI.create(params.getUri()));
+                published.put(file, List.copyOf(params.getDiagnostics()));
+                publishes.merge(file, 1L, Long::sum);
+                LspClients.this.notifyAll();
             }
             for (var d : params.getDiagnostics()) {
                 var severity = d.getSeverity() == null ? Lsp.Severity.ERROR : switch (d.getSeverity()) {
