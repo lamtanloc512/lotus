@@ -270,6 +270,18 @@ class CommandRegistryLawsTest {
         if (title.startsWith(query)) {
             return 0;
         }
-        return title.contains(query) ? 1 : 2;
+        if (title.contains(query)) {
+            return 1;
+        }
+        if ((command.category() + " " + title).toLowerCase(Locale.ROOT).contains(query)) {
+            return 2;
+        }
+        int at = 0;
+        for (int i = 0; i < title.length() && at < query.length(); i++) {
+            if (title.charAt(i) == query.charAt(at)) {
+                at++;
+            }
+        }
+        return at == query.length() ? 3 : 4;
     }
 }

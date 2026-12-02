@@ -133,6 +133,16 @@ class PaletteLawsTest {
     }
 
     @Example
+    void aCommandWhoseCategoryAndTitleHoldTheTextComesBeforeOneThatOnlyHasItsLettersInOrder() {
+        var registry = CommandRegistry.<Integer, String>of(
+                Command.send("file.open-folder", "Open Folder…", "File", "a"),
+                Command.send("find.match-case", "Match Case", "Find", "b"),
+                Command.send("code.references", "Find References", "Code", "c"));
+        assertThat(Palette.listed(registry, 0, List.of(), "find").stream().map(c -> c.id().value()))
+                .containsExactly("code.references", "find.match-case", "file.open-folder");
+    }
+
+    @Example
     void theCategoryCountsSoFindRegFindsFindRegularExpression() {
         var found = Palette.listed(PadCommands.REGISTRY, Pad.initial(java.nio.file.Path.of("."), java.util.Optional.empty()),
                 List.of(), "find reg");
