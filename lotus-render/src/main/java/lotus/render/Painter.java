@@ -172,7 +172,7 @@ public final class Painter {
         for (var m : view.marks()) {
             canvas.drawRect(rect(m), fill);
         }
-        fill.setColor(ed.syntax().match().orElse(options.accent().withAlpha(0.3)).argb());
+        fill.setColor(ed.matchStyle().background().orElse(options.accent().withAlpha(0.3)).argb());
         for (var b : view.brackets()) {
             canvas.drawRect(rect(b), fill);
         }

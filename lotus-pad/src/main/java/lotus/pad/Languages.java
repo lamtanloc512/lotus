@@ -151,6 +151,15 @@ final class Languages {
          * Lotuspad knows nothing about close nothing.
          */
         Syntax syntax() {
+            return syntax(true);
+        }
+
+        /** {@link #syntax()} closing pairs as typed or not: one value per language and setting, made once. */
+        Syntax syntax(boolean autoClose) {
+            return SYNTAXES.computeIfAbsent(name + (autoClose ? "" : "/off"), _ -> pairs().autoClose(autoClose));
+        }
+
+        private Syntax pairs() {
             var pairs = switch (name) {
                 case "Java", "Scala", "C", "C++", "Python", "YAML", "TOML", "Config" -> Syntax.of(BRACKETS, "\"'");
                 case "Kotlin", "JavaScript", "TypeScript", "Go", "Shell" -> Syntax.of(BRACKETS, "\"'`");
@@ -185,6 +194,8 @@ final class Languages {
     }
 
     private static final String BRACKETS = "()[]{}";
+
+    private static final Map<String, Syntax> SYNTAXES = new ConcurrentHashMap<>();
 
     static Language of(String fileName) {
         var name = fileName.toLowerCase(Locale.ROOT);

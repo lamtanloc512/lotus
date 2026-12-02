@@ -409,7 +409,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
      */
     record Editor<M>(String text, Style style, Style gutter, Function<? super String, ? extends M> onChange,
                      java.util.Optional<Function<? super Position, ? extends M>> onCaret, List<TextRange> marks,
-                     Style markStyle, java.util.Optional<Selection> select, boolean lineNumbers, boolean autofocus,
+                     Style markStyle, Style matchStyle, java.util.Optional<Selection> select, boolean lineNumbers, boolean autofocus,
                      Highlighter highlighter, Indent indent, java.util.Optional<M> submit, boolean lists,
                      Assist<M> assist, Syntax syntax)
             implements Node<M> {
@@ -456,6 +456,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             Objects.requireNonNull(onCaret, "onCaret");
             marks = List.copyOf(marks);
             Objects.requireNonNull(markStyle, "markStyle");
+            Objects.requireNonNull(matchStyle, "matchStyle");
             Objects.requireNonNull(select, "select");
             Objects.requireNonNull(highlighter, "highlighter");
             Objects.requireNonNull(indent, "indent");
@@ -471,59 +472,68 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
 
         /** This editor with {@code extra} combined over its text style. */
         public Editor<M> style(Style extra) {
-            return new Editor<>(text, style.combine(extra), gutter, onChange, onCaret, marks, markStyle, select,
+            return new Editor<>(text, style.combine(extra), gutter, onChange, onCaret, marks, markStyle, matchStyle, select,
                     lineNumbers, autofocus, highlighter, indent, submit, lists, assist, syntax);
         }
 
         /** This editor with {@code extra} combined over its gutter style. */
         public Editor<M> gutter(Style extra) {
-            return new Editor<>(text, style, gutter.combine(extra), onChange, onCaret, marks, markStyle, select,
+            return new Editor<>(text, style, gutter.combine(extra), onChange, onCaret, marks, markStyle, matchStyle, select,
                     lineNumbers, autofocus, highlighter, indent, submit, lists, assist, syntax);
         }
 
         /** Sends {@code onCaret.apply(position)} whenever the caret or selection moves. */
         public Editor<M> onCaret(Function<? super Position, ? extends M> onCaret) {
-            return new Editor<>(text, style, gutter, onChange, java.util.Optional.of(onCaret), marks, markStyle,
+            return new Editor<>(text, style, gutter, onChange, java.util.Optional.of(onCaret), marks, markStyle, matchStyle,
                     select, lineNumbers, autofocus, highlighter, indent, submit, lists, assist, syntax);
         }
 
         /** Highlights {@code ranges} with {@code look}'s background. */
         public Editor<M> marks(List<TextRange> ranges, Style look) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, ranges, markStyle.combine(look), select,
+            return new Editor<>(text, style, gutter, onChange, onCaret, ranges, markStyle.combine(look), matchStyle, select,
                     lineNumbers, autofocus, highlighter, indent, submit, lists, assist, syntax);
+        }
+
+        /**
+         * Draws a bracket the caret touches and its partner with {@code look}'s background (see {@link Syntax}, which
+         * says which characters are brackets; how they look is the view's to say, like {@link #marks}).
+         */
+        public Editor<M> matchStyle(Style look) {
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, matchStyle.combine(look),
+                    select, lineNumbers, autofocus, highlighter, indent, submit, lists, assist, syntax);
         }
 
         /** Asks the editor to select and reveal {@code range}, once per {@code token}. */
         public Editor<M> select(TextRange range, Object token) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle,
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, matchStyle,
                     java.util.Optional.of(new Selection(range, token)), lineNumbers, autofocus, highlighter, indent, submit, lists, assist, syntax);
         }
 
         /** Draws line numbers ({@code true}) or not. */
         public Editor<M> lineNumbers(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, on, autofocus, highlighter, indent, submit, lists, assist, syntax);
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, matchStyle, select, on, autofocus, highlighter, indent, submit, lists, assist, syntax);
         }
 
         /** Takes focus when shown, if nothing else has it ({@code true}) or not. */
         public Editor<M> autofocus(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, on, highlighter, indent, submit, lists, assist, syntax);
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, matchStyle, select, lineNumbers, on, highlighter, indent, submit, lists, assist, syntax);
         }
 
         /** Colours the text with {@code h}. */
         public Editor<M> highlight(Highlighter h) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, matchStyle, select, lineNumbers, autofocus,
                     h, indent, submit, lists, assist, syntax);
         }
 
         /** Indents with {@code i}: its unit for Tab, block openers for Enter, its guides. */
         public Editor<M> indent(Indent i) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, matchStyle, select, lineNumbers, autofocus,
                     highlighter, i, submit, lists, assist, syntax);
         }
 
         /** Knows its language's pairs as {@code s} says: closes them as typed; see {@link Syntax}. */
         public Editor<M> syntax(Syntax s) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, matchStyle, select, lineNumbers, autofocus,
                     highlighter, indent, submit, lists, assist, s);
         }
 
@@ -555,19 +565,19 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         }
 
         private Editor<M> withAssist(Assist<M> a) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, matchStyle, select, lineNumbers, autofocus,
                     highlighter, indent, submit, lists, a, syntax);
         }
 
         /** Enter sends {@code message} (a chat box); Shift+Enter breaks the line. */
         public Editor<M> onSubmit(M message) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, matchStyle, select, lineNumbers, autofocus,
                     highlighter, indent, java.util.Optional.of(message), lists, assist, syntax);
         }
 
         /** Continues {@code - }, {@code * } and {@code 1. } lists on a new line ({@code true}) or not. */
         public Editor<M> lists(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, matchStyle, select, lineNumbers, autofocus,
                     highlighter, indent, submit, on, assist, syntax);
         }
 

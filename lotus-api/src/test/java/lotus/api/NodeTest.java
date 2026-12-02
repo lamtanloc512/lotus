@@ -115,4 +115,28 @@ class NodeTest {
         }
         assertThatThrownBy(() -> ui.spacer(0)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Example
+    void howABracketMatchLooksIsAStyleOnTheEditorAndNotPartOfItsLanguage() {
+        var language = Syntax.of("()", "\"").comment(new Syntax.Comment.Line("//"));
+        var plain = ui.editor("f()", v -> v).syntax(language);
+        var themed = plain.matchStyle(Style.empty().background(Color.hex(0xFFAA00)));
+        var other = plain.matchStyle(Style.empty().background(Color.hex(0x2200FF)));
+        assertThat(plain.matchStyle().background()).as("nothing set: the renderer's neutral tint").isEmpty();
+        assertThat(themed.matchStyle().background()).contains(Color.hex(0xFFAA00));
+        assertThat(themed.syntax()).isSameAs(language).isEqualTo(other.syntax());
+        assertThat(Syntax.class.getRecordComponents()).extracting(c -> c.getType().getSimpleName())
+                .as("a language has no colours").doesNotContain("Color", "Optional", "Style");
+        assertThat(themed.lineNumbers(false).minimap(true).lists(true).autofocus(true).matchStyle())
+                .as("other settings keep it").isEqualTo(themed.matchStyle());
+        assertThat(themed.matchStyle(Style.empty().color(Color.hex(1))).matchStyle().background())
+                .as("combined over, like the marks' look").contains(Color.hex(0xFFAA00));
+    }
+
+    @Example
+    void switchingAutoCloseToItsCurrentValueGivesTheSameSyntax() {
+        var syntax = Syntax.of("()", "\"");
+        assertThat(syntax.autoClose(true)).isSameAs(syntax);
+        assertThat(syntax.autoClose(false).autoClose()).isFalse();
+    }
 }

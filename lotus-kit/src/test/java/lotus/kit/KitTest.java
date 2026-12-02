@@ -120,6 +120,7 @@ class KitTest {
                 add(ed.style(), out);
                 add(ed.gutter(), out);
                 add(ed.markStyle(), out);
+                add(ed.matchStyle(), out);
             }
             case Node.Graphic<String> g -> add(g.style(), out);
             case Node.Spacer<String> _ -> {
