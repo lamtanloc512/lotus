@@ -121,6 +121,16 @@ public final class Permalink {
                 || first < 1 || last < first) {
             return Optional.empty();
         }
+        return page(remote).map(p -> p.base() + "/" + p.site().view + "/" + commit.toLowerCase(Locale.ROOT) + "/"
+                + encode(path) + "#" + p.site().lines(first, last));
+    }
+
+    /** A repository's page on its site: the address of the page, without a slash at its end. */
+    private record Page(Site site, String base) {
+    }
+
+    /** The page of the repository {@code remote} names, when its host is a known one and it names an owner and a repo. */
+    private static Optional<Page> page(String remote) {
         var found = address(remote);
         if (found.isEmpty()) {
             return Optional.empty();
@@ -137,8 +147,31 @@ public final class Permalink {
         }
         boolean plain = a.scheme().equals("http") && !PUBLIC.contains(a.host());
         var base = (plain ? "http" : "https") + "://" + a.host() + (a.port() > 0 ? ":" + a.port() : "");
-        return Optional.of(base + "/" + encode(repository) + "/" + site.get().view + "/" + commit.toLowerCase(Locale.ROOT)
-                + "/" + encode(path) + "#" + site.get().lines(first, last));
+        return Optional.of(new Page(site.get(), base + "/" + encode(repository)));
+    }
+
+    /**
+     * The page that starts a pull request (a merge request on GitLab) from {@code branch}, pushed to the repository
+     * {@code remote} names, into the repository's default branch; the site asks for the title and the rest. Nothing
+     * when the host is not a known one, the address names no repository, or the branch is not a branch's name.
+     *
+     * <ul>
+     *   <li>GitHub: {@code https://host/owner/repo/compare/BRANCH?expand=1}</li>
+     *   <li>GitLab: {@code https://host/group/project/-/merge_requests/new?merge_request%5Bsource_branch%5D=BRANCH}</li>
+     *   <li>Bitbucket Cloud: {@code https://bitbucket.org/workspace/repo/pull-requests/new?source=BRANCH}</li>
+     * </ul>
+     */
+    public static Optional<String> pullRequest(String remote, String branch) {
+        if (branch.isBlank() || branch.startsWith("-") || branch.startsWith("/") || branch.endsWith("/")
+                || branch.contains("..") || branch.chars().anyMatch(c -> c <= 0x20 || c == 0x7f)) {
+            return Optional.empty();
+        }
+        return page(remote).map(p -> switch (p.site()) {
+            case GITHUB -> p.base() + "/compare/" + encode(branch) + "?expand=1";
+            case GITLAB -> p.base() + "/-/merge_requests/new?merge_request%5Bsource_branch%5D="
+                    + encode(branch).replace("/", "%2F");
+            case BITBUCKET -> p.base() + "/pull-requests/new?source=" + encode(branch).replace("/", "%2F");
+        });
     }
 
     /** {@code path} with every byte that is not unreserved written as {@code %XX}, the slashes between segments kept. */

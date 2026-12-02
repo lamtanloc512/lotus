@@ -175,4 +175,43 @@ class PermalinkLawsTest {
         assertThat(java.net.URLDecoder.decode(encoded.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8))
                 .isEqualTo(path);
     }
+
+    // ---- pull requests
+
+    @org.junit.jupiter.api.Test
+    void aPullRequestPageOnEachSite() {
+        assertThat(Permalink.pullRequest("git@github.com:o/r.git", "lotus/1700"))
+                .contains("https://github.com/o/r/compare/lotus/1700?expand=1");
+        assertThat(Permalink.pullRequest("https://gitlab.com/g/s/p.git", "fix x".replace(" ", "-")))
+                .contains("https://gitlab.com/g/s/p/-/merge_requests/new?merge_request%5Bsource_branch%5D=fix-x");
+        assertThat(Permalink.pullRequest("git@bitbucket.org:w/r", "feature/a"))
+                .contains("https://bitbucket.org/w/r/pull-requests/new?source=feature%2Fa");
+        assertThat(Permalink.pullRequest("https://example.com/o/r.git", "main")).isEmpty();
+        assertThat(Permalink.pullRequest("git@github.com:o/r.git", "")).isEmpty();
+        assertThat(Permalink.pullRequest("git@github.com:o/r.git", "-x")).isEmpty();
+    }
+
+    @Provide
+    Arbitrary<String> branches() {
+        var segment = Arbitraries.strings().withCharRange('a', 'z').withChars('-', '_', '.', '+', '#', '%', 'é')
+                .ofMinLength(1).ofMaxLength(6).filter(x -> !x.contains("..") && !x.startsWith("-"));
+        return segment.list().ofMinSize(1).ofMaxSize(3).map(l -> String.join("/", l));
+    }
+
+    /** Law: a pull request's page is a valid address on the remote's site that names the branch, and only it. */
+    @Property
+    void aPullRequestPageNamesTheBranch(@ForAll("remotes") String remote, @ForAll("branches") String branch)
+            throws Exception {
+        var link = Permalink.pullRequest(remote, branch).orElseThrow();
+        assertThat(link.chars()).allMatch(c -> c > 32 && c < 127);
+        var uri = new URI(link);
+        assertThat(uri.getScheme()).isEqualTo("https");
+        assertThat(uri.getUserInfo()).isNull();
+        var named = switch (Permalink.host(remote).orElseThrow()) {
+            case GITHUB -> uri.getPath().substring(uri.getPath().indexOf("/compare/") + "/compare/".length());
+            case GITLAB, BITBUCKET -> java.net.URLDecoder.decode(uri.getRawQuery().substring(
+                    uri.getRawQuery().indexOf('=') + 1).replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        };
+        assertThat(named).isEqualTo(branch);
+    }
 }

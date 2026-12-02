@@ -184,6 +184,10 @@ public final class Icons {
             "M13 6h3a2 2 0 0 1 2 2v7",
             "M6 9v12");
 
+    /** Lucide {@code message-square}. */
+    public static final Icon MESSAGE_SQUARE = Icon.lucide("message-square",
+            "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z");
+
     /** Lucide {@code minus}. */
     public static final Icon MINUS = Icon.lucide("minus",
             "M5 12h14");

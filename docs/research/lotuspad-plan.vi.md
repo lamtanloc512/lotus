@@ -109,7 +109,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 4.8 | Node lưới terminal trong `lotus.api`, `lotus.core`, `lotus.render` | L | O | 4.6, 4.7 | todo |
 | 4.9 | Panel terminal, nhiều tab | S | S | 4.8 | todo |
 | 4.10 | Worktree cho từng phiên, nhiều agent song song | L | O | 4.2 | merged: "New session in a worktree" (menu +, bảng lệnh) tạo `<repo>-<thời-điểm>` trên nhánh `lotus/<thời-điểm>` và đặt phiên làm việc ở đó; `ScopeAgents` giữ một agent cho mỗi thư mục (tối đa sáu), nên các phiên ở các worktree khác nhau chạy cùng lúc |
-| 4.11 | Review nhiều file, comment theo dòng gửi agent, commit và PR từ phiên | M | S | 4.4 | todo |
+| 4.11 | Review nhiều file, comment theo dòng gửi agent, commit và PR từ phiên | M | S | 4.4 | merged: Review (cạnh danh sách file đã đổi, Review All ở tab Changes, palette) mở mọi file phiên đã đổi kèm các hunk để chấp nhận hoặc từ chối; bấm một dòng để viết comment dưới nó, và Send gửi agent mọi comment thành một yêu cầu (`Review.request`); chỉ các file của phiên được commit (`Review.paths`, message có thể để model gợi ý), và Create Pull Request push nhánh (`GitPort.push`) rồi mở trang của site (`Permalink.pullRequest`) |
 | 4.12 | Task runner, chạy test | M | S | 4.9 | todo |
 | 4.13 | Debugger (DAP) | L | O | 4.9 | todo |
 

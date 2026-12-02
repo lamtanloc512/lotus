@@ -44,7 +44,8 @@ final class HarnessView {
                 : ui.column(ui.each(changes, FileChange::path, c -> changeRow(k, c))).gap(t.space(0.25f))
                         .padding(Insets.symmetric(0, t.space(2)));
         var changesHeader = ui.row(section(k, "Changes"), ui.spacer(),
-                        k.text(changes.isEmpty() ? "" : totals(changes), Type.XS).color(t.mutedForeground()))
+                        k.text(changes.isEmpty() ? "" : totals(changes), Type.XS).color(t.mutedForeground()),
+                        changes.isEmpty() ? ui.row() : k.button("Review", new Review.Show(), Kit.Variant.GHOST, Kit.Size.XS))
                 .align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
         return ui.column(header, ui.column(list).grow(1).scrollY(), k.separator(), changesHeader,
                         ui.column(changed).scrollY().height(220))
@@ -274,7 +275,10 @@ final class HarnessView {
         if (list.isEmpty()) {
             return ui.column(k.text("No changes yet", Type.SM).color(t.mutedForeground())).padding(Insets.all(t.space(5)));
         }
-        return ui.column(ui.each(list, FileChange::path, c -> changeRow(k, c))).gap(t.space(0.25f))
+        var head = ui.row(k.text(totals(list), Type.XS).color(t.mutedForeground()).grow(1),
+                        k.button("Review All", new Review.Show(), Kit.Variant.OUTLINE, Kit.Size.XS))
+                .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
+        return ui.column(head, ui.column(ui.each(list, FileChange::path, c -> changeRow(k, c))).gap(t.space(0.25f)))
                 .padding(Insets.all(t.space(2)));
     }
 
@@ -798,6 +802,9 @@ final class HarnessView {
         if (d instanceof GitPanel.Diff g) {
             return GitPanel.dialog(m, g, k, theme);
         }
+        if (d instanceof Review.Open r) {
+            return Review.dialog(m, r, k, theme);
+        }
         var ui = k.ui();
         var t = k.theme();
         String path;
@@ -807,6 +814,7 @@ final class HarnessView {
             case Settings.Open _ -> throw new IllegalStateException("drawn by SettingsView");
             case Harness.RewindView _ -> throw new IllegalStateException("drawn by rewindDialog");
             case GitPanel.Diff _ -> throw new IllegalStateException("drawn by GitPanel");
+            case Review.Open _ -> throw new IllegalStateException("drawn by Review");
             case Harness.CommitView(var commit, var change) -> {
                 path = change.path();
                 var n = change.counts();
@@ -976,7 +984,7 @@ final class HarnessView {
         return k.ui().column(rows).radius(k.theme().radiusMd()).border(1, k.theme().border());
     }
 
-    static Node<Pad.Msg> diffLine(Diff.Line line, Kit<Pad.Msg> k) {
+    static Node.Box<Pad.Msg> diffLine(Diff.Line line, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var mono = t.fonts().mono();

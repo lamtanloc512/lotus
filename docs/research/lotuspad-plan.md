@@ -109,7 +109,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 4.8 | Terminal grid node in `lotus.api`, `lotus.core`, `lotus.render` | L | O | 4.6, 4.7 | todo |
 | 4.9 | Terminal panel, several tabs | S | S | 4.8 | todo |
 | 4.10 | A worktree per session, several agents in parallel | L | O | 4.2 | merged: "New session in a worktree" (+ menu, palette) makes `<repo>-<stamp>` on branch `lotus/<stamp>` and roots the session there; `ScopeAgents` keeps an agent per folder (six at most), so sessions in different worktrees run at once |
-| 4.11 | Multi-file review, line comments sent to the agent, commit and PR from a session | M | S | 4.4 | todo |
+| 4.11 | Multi-file review, line comments sent to the agent, commit and PR from a session | M | S | 4.4 | merged: Review (beside the changed files, Review All in the Changes tab, the palette) opens every file the session changed with its hunks to accept or reject; a click on a line writes a comment under it, and Send gives the agent every comment as one request (`Review.request`); the session's own files are committed alone (`Review.paths`, a message the model can suggest), and Create Pull Request pushes the branch (`GitPort.push`) and opens the site's page (`Permalink.pullRequest`) |
 | 4.12 | Task runner, running tests | M | S | 4.9 | todo |
 | 4.13 | Debugger (DAP) | L | O | 4.9 | todo |
 

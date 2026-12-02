@@ -163,6 +163,11 @@ final class ScriptedGit implements GitPort {
     }
 
     @Override
+    public void push(Path r, String remote, String branch) {
+        throw nope();
+    }
+
+    @Override
     public void removeWorktree(Path r, Path at, boolean force) {
         throw nope();
     }

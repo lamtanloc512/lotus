@@ -581,6 +581,22 @@ class GitCliTest {
     }
 
     @Test
+    void aBranchIsPushedAndTracksItsRemote(@TempDir Path tmp) throws IOException {
+        var remote = tmp.resolve("remote.git");
+        git(tmp, "init", "-q", "--bare", "remote.git");
+        var repo = Repos.init(tmp.resolve("repo"));
+        commit(repo, "a.txt", "1\n");
+        git(repo, "remote", "add", "origin", remote.toString());
+        engine.switchTo(repo, "topic", true);
+        commit(repo, "b.txt", "2\n");
+        engine.push(repo, "origin", "topic");
+        assertThat(git(remote, "rev-parse", "topic").strip()).isEqualTo(git(repo, "rev-parse", "HEAD").strip());
+        assertThat(git(repo, "rev-parse", "--abbrev-ref", "topic@{upstream}").strip()).isEqualTo("origin/topic");
+        assertThatThrownBy(() -> engine.push(repo, "nowhere", "topic")).isInstanceOf(GitException.class);
+        assertThatThrownBy(() -> engine.push(repo, "origin", "--force")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void writesFromManyThreadsNeverRaceForTheIndexLock(@TempDir Path tmp) throws Exception {
         var repo = Repos.init(tmp.resolve("repo"));
         commit(repo, "a.txt", "1\n");

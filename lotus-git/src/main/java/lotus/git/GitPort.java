@@ -103,6 +103,13 @@ public interface GitPort {
     void switchTo(Path root, String branch, boolean create) throws IOException;
 
     /**
+     * Sends {@code branch} to {@code remote} and makes it the branch's upstream ({@code git push --set-upstream}), with
+     * the user's own credentials as git finds them (a helper, an agent); it never asks, so a push that needs a password
+     * or a passphrase typed fails with git's message.
+     */
+    void push(Path root, String remote, String branch) throws IOException;
+
+    /**
      * Adds a worktree at {@code at} on a new branch {@code branch} started from {@code base}
      * ({@code git worktree add -b}), locked so that {@code git worktree prune} leaves it while it is in use: one per
      * agent session.
@@ -189,6 +196,11 @@ public interface GitPort {
 
         @Override
         public void switchTo(Path root, String branch, boolean create) throws IOException {
+            throw missing();
+        }
+
+        @Override
+        public void push(Path root, String remote, String branch) throws IOException {
             throw missing();
         }
 

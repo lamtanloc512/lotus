@@ -105,6 +105,13 @@ whatever the file is called. Where each site puts lines (written in the class's 
 
 Any other host gives nothing: Bitbucket Server and Gitea use other forms and are not built.
 
+`Permalink.pullRequest(remote, branch)` (task 4.11) is the page that opens a pull request from a branch:
+GitHub `https://host/owner/repo/compare/BRANCH?expand=1`, GitLab
+`https://host/group/project/-/merge_requests/new?merge_request%5Bsource_branch%5D=BRANCH`, Bitbucket
+`https://bitbucket.org/workspace/repo/pull-requests/new?source=BRANCH` (the branch encoded, its slashes too on
+the two that take it as a query). A blank branch, or one git would refuse, gives nothing. Law: the page names the
+branch.
+
 ### `Patch` (pure)
 
 `Patch(List<Hunk> hunks, boolean binary)` is one file's changes. `Hunk(oldStart, newStart, List<Line>
@@ -144,6 +151,7 @@ public interface GitPort {
     void apply(Path root, String path, Patch patch, Apply how) throws IOException;   // STAGE, UNSTAGE, DISCARD
     String commit(Path root, String message, boolean amend) throws IOException;
     void switchTo(Path root, String branch, boolean create) throws IOException;
+    void push(Path root, String remote, String branch) throws IOException;   // --set-upstream, never asks
     void addWorktree(Path root, Path at, String branch, String base) throws IOException;
     void removeWorktree(Path root, Path at, boolean force) throws IOException;
     GitPort NONE = ...;   // not available, no repository anywhere
@@ -286,6 +294,40 @@ commit, a blank message (but when amending), a conflict or while busy; one hunk 
 `GitEndToEndTest` runs it on a real repository: stage, commit from the keyboard, stage one hunk of two, a discard
 on the second press, a new branch from the field and back through the menu, and a pre-commit hook that refuses.
 
+## Reviewing a session (task 4.11)
+
+`lotus.pad.Review` is a dialog over a whole session: a pure model (`Review.Open`, a `Harness.Dialog`: the session,
+the notes, the note being written, the commit message, what runs, how the last thing went) and update; git and
+the model are asked in commands. It opens from Review beside the changed files in the side panel, Review All in
+the Changes tab, or Review Session Changes in the palette.
+
+- **Every file.** The session's unreviewed changes, sorted by path, each with its counts, Reject and Accept for
+  the whole file, Open, and its hunks with Reject and Accept (the messages of task 3.4, so a rejected hunk leaves
+  the file through `Merge.three` as before). At most 4,000 lines are drawn.
+- **Comments.** A click on a line (added, removed or unchanged) opens a field under it; Enter keeps the note
+  (`Review.Note`: path, line in the new text or, for a removed line, the old, the line quoted, the comment), a click
+  on a note edits it, an emptied note goes. One note per line (`Review.saved`). Send gives the agent every note,
+  the one being written too, as one request (`Review.request`: by file and line, each `path:line`, the line quoted
+  and the comment), through the composer's path, so a busy session queues it; the user's draft stays in the
+  composer. The notes live in the dialog: closing it without sending drops them.
+- **Commit.** A message, or Suggest: the model writes one from the session's diff (`AgentPort.summarize`, cut at
+  12,000 characters, a fence or quotes taken off by `Review.message`). Commit stages only the files the session
+  changed that git lists as changed (`Review.paths`: relative to the repository's top, a file inside an untracked
+  folder included) and commits them with what was already staged; the user's other changes stay. It is refused
+  while the agent works, or when git sees none of the session's files changed. After it, every change of the
+  session counts as reviewed and the status is read again.
+- **Pull request.** Create Pull Request reads the branch (refused when detached or on `main` or `master`), pushes it
+  to `origin` (or the first remote) with `--set-upstream`, and opens `Permalink.pullRequest` in the browser; a
+  remote on an unknown site is pushed and the dialog says so.
+- How each of these went is a line in the dialog, not a toast, which would cover its buttons; a commit or push
+  that ends after the dialog closed says it in a toast.
+
+Laws (`ReviewLawsTest`): the request names every note's place and comment, in order; saving keeps one note per
+line, the saved one among them; a commit takes only paths that are both the session's and git's. `ReviewTest` runs
+it on a real repository whose `origin` fetches from GitHub's address and pushes to a bare repository: two
+comments (one still being written) sent as one request with the draft kept, a suggested message, a commit of the
+session's file alone, a pull request refused on `main` and then pushed from a branch with its page opened.
+
 ## How each task uses it
 
 | Task | Uses |
@@ -295,7 +337,7 @@ on the second press, a new branch from the field and back through the menu, and 
 | 4.4 stage, commit, switch branch | `status` split by `staged()` and `unstaged()`; `stage` and `unstage` per file; `diff(root, compare, path, 3)` then `apply(.., STAGE / UNSTAGE / DISCARD)` per hunk; `commit`; `branches` and `switchTo` |
 | 4.5 blame, diff against HEAD | `blame(root, path, bufferText)`, so unsaved lines show as not committed; `diff(root, HEAD, path, 3)` or `show(root, Rev.HEAD, path)` against the buffer |
 | 4.10 a worktree per agent session | `addWorktree(root, at, "lotus/<session>", "HEAD")` (locked), the session's agent gets `at` as its root; `worktrees` for the projects panel; `removeWorktree` when the session is closed |
-| 4.11 review and commit from a session | `status` and `diff(root, HEAD, path, 3)` in the session's worktree for every changed file; `stage`, `apply` and `commit` there |
+| 4.11 review and commit from a session | the session's own `FileChange`s for the diffs; `root`, `status`, `stage` and `commit` in the session's folder; `remotes` and `push` for the pull request |
 
 The three ad hoc calls move in 4.2, not now:
 

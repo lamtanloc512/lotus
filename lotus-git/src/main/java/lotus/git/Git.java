@@ -141,6 +141,11 @@ public final class Git {
             return create ? List.of("switch", "-c", name) : List.of("switch", name);
         }
 
+        /** Sends {@code branch} to {@code remote}, setting it as the branch's upstream. */
+        public static List<String> push(String remote, String branch) {
+            return List.of("push", "--set-upstream", requireBranch(remote), requireBranch(branch));
+        }
+
         /** Adds a locked worktree at {@code at} on a new branch {@code branch} from {@code base}. */
         public static List<String> addWorktree(java.nio.file.Path at, String branch, String base) {
             return List.of("worktree", "add", "--lock", "-b", requireBranch(branch), "--", at.toString(),

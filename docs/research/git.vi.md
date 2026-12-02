@@ -105,6 +105,12 @@ thế này (cũng viết trong Javadoc của lớp):
 
 Máy chủ khác không cho liên kết: Bitbucket Server và Gitea dùng dạng khác và chưa được làm.
 
+`Permalink.pullRequest(remote, branch)` (task 4.11) là trang mở pull request từ một nhánh: GitHub
+`https://host/owner/repo/compare/BRANCH?expand=1`, GitLab
+`https://host/group/project/-/merge_requests/new?merge_request%5Bsource_branch%5D=BRANCH`, Bitbucket
+`https://bitbucket.org/workspace/repo/pull-requests/new?source=BRANCH` (tên nhánh được mã hoá, cả dấu gạch chéo ở
+hai trang nhận nó trong query). Nhánh trống, hoặc tên git sẽ từ chối, không cho gì. Luật: trang có tên nhánh.
+
 ### `Patch` (thuần)
 
 `Patch(List<Hunk> hunks, boolean binary)` là các thay đổi của một file. `Hunk(oldStart, newStart,
@@ -144,6 +150,7 @@ public interface GitPort {
     void apply(Path root, String path, Patch patch, Apply how) throws IOException;   // STAGE, UNSTAGE, DISCARD
     String commit(Path root, String message, boolean amend) throws IOException;
     void switchTo(Path root, String branch, boolean create) throws IOException;
+    void push(Path root, String remote, String branch) throws IOException;   // --set-upstream, không bao giờ hỏi
     void addWorktree(Path root, Path at, String branch, String base) throws IOException;
     void removeWorktree(Path root, Path at, boolean force) throws IOException;
     GitPort NONE = ...;   // không có git, không đâu là repository
@@ -286,6 +293,39 @@ khi không có gì để commit, message trống (trừ khi amend), có xung đ�
 đó. `GitEndToEndTest` chạy trên kho thật: stage, commit bằng bàn phím, stage một trong hai hunk, huỷ ở lần bấm thứ
 hai, tạo nhánh mới từ ô nhập và quay lại qua menu, và một hook pre-commit từ chối.
 
+## Review một phiên (task 4.11)
+
+`lotus.pad.Review` là một dialog cho cả phiên: model và update thuần (`Review.Open`, một `Harness.Dialog`: phiên,
+các ghi chú, ghi chú đang viết, message commit, việc đang chạy, việc vừa rồi ra sao); git và model chạy trong
+command. Nó mở từ nút Review cạnh danh sách file đã đổi ở panel bên, Review All ở tab Changes, hoặc Review Session
+Changes trong palette.
+
+- **Mọi file.** Các thay đổi chưa review của phiên, xếp theo đường dẫn, mỗi file có số dòng, Reject và Accept cho
+  cả file, Open, và các hunk với Reject và Accept (các message của task 3.4, nên hunk bị từ chối rời file qua
+  `Merge.three` như trước). Vẽ tối đa 4.000 dòng.
+- **Comment.** Bấm một dòng (thêm, xoá hay không đổi) mở một ô dưới nó; Enter giữ ghi chú (`Review.Note`: đường
+  dẫn, số dòng trong văn bản mới hoặc, với dòng bị xoá, văn bản cũ, dòng được trích, lời comment), bấm vào ghi chú
+  để sửa, ghi chú bị xoá trắng thì mất. Mỗi dòng một ghi chú (`Review.saved`). Send gửi agent mọi ghi chú, kể cả
+  ghi chú đang viết, thành một yêu cầu (`Review.request`: theo file và dòng, mỗi cái `path:line`, dòng được trích và
+  lời comment), qua đường của composer, nên phiên đang bận sẽ xếp hàng nó; bản nháp của người dùng vẫn ở composer.
+  Ghi chú sống trong dialog: đóng mà chưa gửi thì mất.
+- **Commit.** Một message, hoặc Suggest: model viết từ diff của phiên (`AgentPort.summarize`, cắt ở 12.000 ký tự,
+  `Review.message` bỏ code fence hoặc dấu nháy). Commit chỉ stage những file phiên đã đổi mà git thấy là đổi
+  (`Review.paths`: tính từ gốc kho, kể cả file trong thư mục chưa theo dõi) rồi commit chúng cùng những gì đã stage
+  sẵn; các thay đổi khác của người dùng vẫn giữ nguyên. Nó bị từ chối khi agent đang làm, hoặc khi git không thấy
+  file nào của phiên thay đổi. Sau đó mọi thay đổi của phiên tính là đã review và status được đọc lại.
+- **Pull request.** Create Pull Request đọc nhánh (từ chối khi detached hoặc trên `main` hay `master`), push nó lên
+  `origin` (hoặc remote đầu tiên) với `--set-upstream`, và mở `Permalink.pullRequest` trong trình duyệt; remote ở
+  site không biết thì vẫn push và dialog nói vậy.
+- Kết quả của từng việc là một dòng trong dialog, không phải toast, vì toast sẽ che nút; commit hay push kết thúc
+  sau khi dialog đã đóng thì báo bằng toast.
+
+Luật (`ReviewLawsTest`): yêu cầu có chỗ và lời của mọi ghi chú, đúng thứ tự; lưu ghi chú giữ mỗi dòng một ghi chú,
+có ghi chú vừa lưu; commit chỉ lấy đường dẫn vừa của phiên vừa của git. `ReviewTest` chạy trên kho thật có `origin`
+fetch từ địa chỉ GitHub và push vào một kho bare: hai comment (một cái còn đang viết) gửi thành một yêu cầu mà bản
+nháp vẫn giữ, một message được gợi ý, commit riêng file của phiên, pull request bị từ chối trên `main` rồi được
+push từ một nhánh và mở trang của nó.
+
 ## Mỗi task dùng nó thế nào
 
 | Task | Dùng |
@@ -295,7 +335,7 @@ hai, tạo nhánh mới từ ô nhập và quay lại qua menu, và một hook p
 | 4.4 stage, commit, đổi nhánh | `status` chia theo `staged()` và `unstaged()`; `stage` và `unstage` theo file; `diff(root, compare, path, 3)` rồi `apply(.., STAGE / UNSTAGE / DISCARD)` theo hunk; `commit`; `branches` và `switchTo` |
 | 4.5 blame, diff với HEAD | `blame(root, path, bufferText)`, để các dòng chưa lưu hiện là chưa commit; `diff(root, HEAD, path, 3)` hoặc `show(root, Rev.HEAD, path)` so với buffer |
 | 4.10 mỗi phiên agent một worktree | `addWorktree(root, at, "lotus/<session>", "HEAD")` (bị khoá), agent của phiên nhận `at` làm gốc; `worktrees` cho panel projects; `removeWorktree` khi đóng phiên |
-| 4.11 review và commit từ một phiên | `status` và `diff(root, HEAD, path, 3)` trong worktree của phiên cho mọi file đã đổi; `stage`, `apply` và `commit` ở đó |
+| 4.11 review và commit từ một phiên | các `FileChange` của chính phiên cho diff; `root`, `status`, `stage` và `commit` trong thư mục của phiên; `remotes` và `push` cho pull request |
 
 Ba lời gọi tự phát sẽ chuyển sang ở 4.2, không phải bây giờ:
 

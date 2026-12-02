@@ -370,6 +370,15 @@ public final class GitCli implements GitPort {
         write(root, Git.Args.switchTo(branch, create), null);
     }
 
+    /** How long a push may take: it talks to another machine, so longer than the other commands. */
+    public static final Duration PUSH_TIMEOUT = Duration.ofMinutes(2);
+
+    @Override
+    public void push(Path root, String remote, String branch) throws IOException {
+        var engine = timeout.compareTo(PUSH_TIMEOUT) < 0 ? withTimeout(PUSH_TIMEOUT) : this;
+        engine.write(root, Git.Args.push(remote, branch), null);
+    }
+
     @Override
     public void addWorktree(Path root, Path at, String branch, String base) throws IOException {
         write(root, Git.Args.addWorktree(at, branch, base), null);

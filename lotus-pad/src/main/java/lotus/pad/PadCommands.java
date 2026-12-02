@@ -115,6 +115,8 @@ final class PadCommands {
                 Command.when("git.file-history", "View File History", "Git", m -> Optional.of(m)
                         .filter(FileGit::inRepository).map(_ -> new FileGit.ShowHistory())),
                 Command.send("git.panel", "Show Git Panel", "Git", new GitPanel.Show(true)),
+                Command.when("review.open", "Review Session Changes", "Agent", m -> m.harness().session().changes()
+                        .isEmpty() ? Optional.empty() : Optional.of(new Review.Show())),
                 Command.send("git.files", "Show Folder Panel", "Git", new GitPanel.Show(false)),
                 Command.when("git.commit", "Commit", "Git", m -> Optional.of(m)
                         .filter(x -> GitPanel.canCommit(x.projects().panel(), x.projects().changes().repo()))
