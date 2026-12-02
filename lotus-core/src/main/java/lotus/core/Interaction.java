@@ -428,7 +428,7 @@ public final class Interaction {
         }
         var at = rest.at().get();
         var done = new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
-                s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(rest.at(), rest.since(), true, Optional.empty()));
+                s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(rest.at(), rest.since(), true, rest.shown()));
         var hit = FocusTree.at(measured, at);
         if (hit.isEmpty() || hit.get().editor().isEmpty() || hit.get().editor().get().assist().onHover().isEmpty()) {
             return done;
@@ -640,23 +640,6 @@ public final class Interaction {
             case Pointer.Leave _ -> Rest.NONE;
             default -> new Rest(hover, s.now(), true, Optional.empty()); // a click: no hover until the pointer moves
         };
-        if (e instanceof Pointer.Move(var at) && rest.shown().isPresent()) {
-            // a hover is open: moving along the editor's text reports each new index, leaving the text ends it
-            var current = s;
-            var shown = FocusTree.find(measured, rest.shown().get()).filter(t -> t.editor().isPresent());
-            var over = FocusTree.at(measured, at).filter(t -> shown.isPresent() && t.id().equals(shown.get().id()))
-                    .flatMap(t -> spotAt(current, measured, text, t, at));
-            if (over.isEmpty()) {
-                rest = new Rest(rest.at(), rest.since(), rest.sent(), Optional.empty());
-            } else {
-                var before = s.hover().flatMap(p -> spotAt(current, measured, text, shown.get(), p));
-                if (before.isEmpty() || before.get().index() != over.get().index()) {
-                    shown.get().editor().get().assist().onHoverMove().ifPresent(f -> out.add(new Send<>(
-                            Objects.requireNonNull(f.apply(over.get().index(), over.get().anchor()),
-                                    "onHoverMove returned null"))));
-                }
-            }
-        }
         if (e instanceof Pointer.Move || e instanceof Pointer.Leave) {
             var was = watchersAt(measured, s.hover());
             var now = watchersAt(measured, hover);
@@ -669,6 +652,24 @@ public final class Interaction {
                 if (was.stream().noneMatch(n -> n.box() == w.box())) {
                     out.add(new Send<>(w.handler().message(true)));
                 }
+            }
+        }
+        if (e instanceof Pointer.Move(var at) && rest.shown().isPresent()) {
+            // a hover is open: moving along the editor's text reports each new index; it ends when the pointer
+            // is neither on that text nor on a box that watches the pointer (the card)
+            var current = s;
+            var shown = FocusTree.find(measured, rest.shown().get()).filter(t -> t.editor().isPresent());
+            var over = FocusTree.at(measured, at).filter(t -> shown.isPresent() && t.id().equals(shown.get().id()))
+                    .flatMap(t -> spotAt(current, measured, text, t, at));
+            if (over.isPresent()) {
+                var before = s.hover().flatMap(p -> spotAt(current, measured, text, shown.get(), p));
+                if (before.isEmpty() || before.get().index() != over.get().index()) {
+                    shown.get().editor().get().assist().onHoverMove().ifPresent(f -> out.add(new Send<>(
+                            Objects.requireNonNull(f.apply(over.get().index(), over.get().anchor()),
+                                    "onHoverMove returned null"))));
+                }
+            } else if (watchersAt(measured, hover).isEmpty()) {
+                rest = new Rest(rest.at(), rest.since(), rest.sent(), Optional.empty());
             }
         }
         if (s.rest().shown().isPresent() && rest.shown().isEmpty()) { // the pointer left what it hovered: say so

@@ -438,13 +438,15 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * @param onCaretAt  sends where the caret is drawn whenever it moves: its line's top-left corner, one
          *                   line high
          * @param onHover    sends the text index and the place when the pointer rests over text half a second;
-         *                   then, once, {@link #HOVER_LEFT} when the pointer leaves the text (onto the line
-         *                   numbers, the minimap, another node, outside the window), or {@link #HOVER_ENDED} when
-         *                   a press or the wheel ends the hover
+         *                   then, once, {@link #HOVER_LEFT} when the pointer goes where it is neither over the
+         *                   text nor over a box with {@link Handler.OnHoverChange} (the hover's card): onto the
+         *                   line numbers, the minimap, other parts of the page, outside the window; or
+         *                   {@link #HOVER_ENDED} when a press or the wheel ends the hover
          * @param captures   keystrokes sent as messages instead of editing, while present (Up, Down, Enter and
          *                   Escape for an open completion list)
          * @param minimap    the file in miniature at the editor's right, the visible part marked; a click scrolls there
-         * @param onHoverMove while a hover is open, sends each new index the pointer moves to along the text
+         * @param onHoverMove while a hover is open, sends each new index the pointer moves to along the text,
+         *                   also when it comes back to the text from a card
          * @param <M>        the message type
          */
         public record Assist<M>(List<Squiggle> squiggles, java.util.Optional<Function<Anchor, ? extends M>> onCaretAt,

@@ -56,4 +56,35 @@ class HoverChangeTest {
         boolean onCard = x >= 300 && y >= 250;
         assertThat(app.state()).isEqualTo(onCard ? List.of("in") : List.of());
     }
+
+    /** An editor's open hover survives the trip onto its card and back, and ends elsewhere. */
+    @Example
+    void anEditorsHoverStaysOpenWhileThePointerIsOnTheCardAndOnTheTextAndEndsElsewhere() {
+        Program<List<String>, String> program = Program.of(List.of(), lotus.api.Cmd.none(), (log, ui) ->
+                UI.stack(UI.column(UI.editor("one two three", t -> "edit").lineNumbers(false)
+                                        .onHover((i, a) -> "hover:" + i).onHoverMove((i, a) -> "move:" + i).grow(1),
+                                UI.row().height(40)).grow(1),
+                        UI.column(UI.spacer(), UI.row(UI.spacer(), UI.column(UI.row().width(30).height(20)).width(100)
+                                        .height(30).passThrough(false).onHoverChange(over -> over ? "in" : "out")))
+                                .passThrough(true)),
+                (log, msg) -> {
+                    var next = new ArrayList<>(log);
+                    next.add(msg);
+                    return Next.of(next);
+                });
+        var app = Headless.start(program, Size.of(400, 200), Trees.TEXT, Platform.MAC).settle();
+        float left = app.overlay().editors().values().iterator().next().left();
+        app.hover(left + 2, 8).advance(java.time.Duration.ofMillis(600)).frame();
+        assertThat(app.state()).containsExactly("hover:0");
+        app.hover(350, 185).frame();
+        assertThat(app.state()).containsExactly("hover:0", "in"); // onto the card: the hover is still open
+        app.advance(java.time.Duration.ofSeconds(2)).frame();
+        app.hover(left + 30, 8).frame();
+        assertThat(app.state()).containsExactly("hover:0", "in", "out", "move:4"); // the way back says so first
+        app.hover(50, 170).frame();
+        assertThat(app.state()).last().isEqualTo("hover:-1");
+        app.hover(350, 185).frame();
+        app.hover(left + 60, 8).frame();
+        assertThat(app.state()).doesNotContain("move:8"); // the hover had ended: no more reports
+    }
 }
