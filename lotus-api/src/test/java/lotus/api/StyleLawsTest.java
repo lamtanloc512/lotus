@@ -1,0 +1,71 @@
+package lotus.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+
+class StyleLawsTest {
+
+    @Provide
+    Arbitrary<Style> styles() {
+        return Gen.styles();
+    }
+
+    @Property
+    void combineIsAssociative(@ForAll("styles") Style a, @ForAll("styles") Style b, @ForAll("styles") Style c) {
+        assertThat(a.combine(b).combine(c)).isEqualTo(a.combine(b.combine(c)));
+    }
+
+    @Property
+    void emptyIsTheIdentity(@ForAll("styles") Style a) {
+        assertThat(Style.empty().combine(a)).isEqualTo(a);
+        assertThat(a.combine(Style.empty())).isEqualTo(a);
+    }
+
+    @Property
+    void rightWinsPropertyByProperty(@ForAll("styles") Style a, @ForAll("styles") Style b) {
+        var c = a.combine(b);
+        assertThat(c.padding()).isEqualTo(b.padding().or(a::padding));
+        assertThat(c.gap()).isEqualTo(b.gap().isPresent() ? b.gap() : a.gap());
+        assertThat(c.background()).isEqualTo(b.background().or(a::background));
+        assertThat(c.radius()).isEqualTo(b.radius().isPresent() ? b.radius() : a.radius());
+        assertThat(c.align()).isEqualTo(b.align().or(a::align));
+        assertThat(c.color()).isEqualTo(b.color().or(a::color));
+        assertThat(c.fontSize()).isEqualTo(b.fontSize().isPresent() ? b.fontSize() : a.fontSize());
+        assertThat(c.fontWeight()).isEqualTo(b.fontWeight().or(a::fontWeight));
+    }
+
+    @Property
+    void equalStylesHaveEqualHashCodes(@ForAll("styles") Style a, @ForAll("styles") Style b) {
+        if (a.equals(b)) {
+            assertThat(a.hashCode()).isEqualTo(b.hashCode());
+        }
+        var copy = Style.empty().combine(a);
+        assertThat(copy).isEqualTo(a).hasSameHashCodeAs(a);
+    }
+
+    @Example
+    void negativeZeroGapEqualsZeroGap() {
+        assertThat(Style.empty().gap(-0f)).isEqualTo(Style.empty().gap(0f));
+    }
+
+    @Example
+    void rejectsInvalidValues() {
+        assertThatThrownBy(() -> Style.empty().gap(-1)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("gap");
+        assertThatThrownBy(() -> Style.empty().radius(Float.NaN)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Style.empty().fontSize(0)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("fontSize");
+    }
+
+    @Example
+    void toStringListsOnlySetProperties() {
+        assertThat(Style.empty()).hasToString("Style[]");
+        assertThat(Style.empty().gap(8).align(Align.CENTER)).hasToString("Style[gap=8.0, align=CENTER]");
+    }
+}

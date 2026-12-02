@@ -1,0 +1,107 @@
+package lotus.api;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Function;
+
+/**
+ * The factory views build nodes with. It fixes the message type {@code M} once, so chained calls such as
+ * {@code ui.row(...).gap(8).onPress(msg)} infer their types without hints.
+ *
+ * <p>Children come in two forms: static children (varargs, identified by position) or a keyed list from
+ * {@link #each}. There is no overload taking an unkeyed {@code List<Node>}: children built from a
+ * collection must carry keys.
+ *
+ * <p>Stateless, immutable and thread-safe.
+ *
+ * @param <M> the message type handlers produce
+ */
+public final class Ui<M> {
+
+    private static final Ui<?> INSTANCE = new Ui<>();
+
+    private Ui() {
+    }
+
+    /** The factory for message type {@code M}. */
+    @SuppressWarnings("unchecked") // Ui holds no M values, so one instance serves every M
+    public static <M> Ui<M> of() {
+        return (Ui<M>) INSTANCE;
+    }
+
+    /** Children left to right. */
+    @SafeVarargs
+    public final Node.Box<M> row(Node<M>... children) {
+        var list = new ArrayList<Node<M>>(children.length);
+        for (var child : children) { // element by element: the varargs array never escapes (Item 32)
+            list.add(Objects.requireNonNull(child, "child"));
+        }
+        return box(Axis.ROW, list);
+    }
+
+    /** Keyed children left to right. */
+    public Node.Box<M> row(List<? extends Node.Keyed<M>> children) {
+        return box(Axis.ROW, List.copyOf(children));
+    }
+
+    /** Children top to bottom. */
+    @SafeVarargs
+    public final Node.Box<M> column(Node<M>... children) {
+        var list = new ArrayList<Node<M>>(children.length);
+        for (var child : children) { // element by element: the varargs array never escapes (Item 32)
+            list.add(Objects.requireNonNull(child, "child"));
+        }
+        return box(Axis.COLUMN, list);
+    }
+
+    /** Keyed children top to bottom. */
+    public Node.Box<M> column(List<? extends Node.Keyed<M>> children) {
+        return box(Axis.COLUMN, List.copyOf(children));
+    }
+
+    /** A run of text. */
+    public Node.Text<M> text(String content) {
+        return new Node.Text<>(content, Style.empty());
+    }
+
+    /** Flexible space with a share of 1. */
+    public Node.Spacer<M> spacer() {
+        return new Node.Spacer<>(1f);
+    }
+
+    /** Flexible space with a share of {@code grow}. */
+    public Node.Spacer<M> spacer(float grow) {
+        return new Node.Spacer<>(grow);
+    }
+
+    /** A pressable row holding {@code label}, sending {@code onPress} when pressed. */
+    public Node.Box<M> button(String label, M onPress) {
+        return row(text(label)).onPress(onPress);
+    }
+
+    /**
+     * One keyed node per item, in iteration order.
+     *
+     * @param items the items
+     * @param key   the identity of an item; equal items must have equal keys
+     * @param node  builds the node for an item
+     * @param <T>   the item type
+     */
+    public <T> List<Node.Keyed<M>> each(Iterable<? extends T> items,
+                                        Function<? super T, ?> key,
+                                        Function<? super T, ? extends Node<M>> node) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(node, "node");
+        var out = new ArrayList<Node.Keyed<M>>();
+        for (T item : items) {
+            Node<M> built = node.apply(item);
+            out.add(built.key(key.apply(item)));
+        }
+        return List.copyOf(out);
+    }
+
+    private Node.Box<M> box(Axis axis, List<Node<M>> children) {
+        return new Node.Box<>(axis, children, Style.empty(), List.of());
+    }
+}

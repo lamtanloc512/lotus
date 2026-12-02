@@ -1,0 +1,110 @@
+package lotus.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.constraints.IntRange;
+import net.jqwik.api.constraints.Size;
+import net.jqwik.api.constraints.UniqueElements;
+
+class NodeTest {
+
+    private final Ui<String> ui = Ui.of();
+
+    @Property
+    void eachKeepsOrderAndKeys(@ForAll @Size(max = 20) @UniqueElements List<@IntRange(max = 1000) Integer> ids) {
+        var box = ui.column(ui.each(ids, id -> id, id -> ui.text("row " + id)));
+        assertThat(box.children()).hasSize(ids.size());
+        for (int i = 0; i < ids.size(); i++) {
+            var keyed = (Node.Keyed<String>) box.children().get(i);
+            assertThat(keyed.key()).isEqualTo(Key.of(ids.get(i)));
+            assertThat(keyed.node()).isEqualTo(ui.text("row " + ids.get(i)));
+        }
+    }
+
+    @Property
+    void duplicateSiblingKeysAreRejected(@ForAll @Size(min = 1, max = 20) @UniqueElements
+                                         List<@IntRange(max = 1000) Integer> ids,
+                                         @ForAll @IntRange(max = 19) int pick) {
+        var withDuplicate = new ArrayList<>(ids);
+        withDuplicate.add(ids.get(pick % ids.size()));
+        assertThatThrownBy(() -> ui.row(ui.each(withDuplicate, id -> id, id -> ui.spacer())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("duplicate key")
+                .hasMessageContaining(String.valueOf(ids.get(pick % ids.size())));
+    }
+
+    @Property
+    void sameStateGivesEqualTrees(@ForAll int count) {
+        assertThat(Counter.PROGRAM.render(new Counter.Model(count)))
+                .isEqualTo(Counter.PROGRAM.render(new Counter.Model(count)));
+    }
+
+    @Example
+    void childrenAreDefensivelyCopiedAndUnmodifiable() {
+        var source = new ArrayList<Node.Keyed<String>>(List.of(ui.text("a").key(1)));
+        var box = ui.row(source);
+        source.add(ui.text("b").key(2));
+        assertThat(box.children()).hasSize(1);
+        assertThatThrownBy(() -> box.children().add(ui.spacer())).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Example
+    void staticChildrenNeedNoKeys() {
+        var box = ui.column(ui.text("same"), ui.text("same"), ui.spacer());
+        assertThat(box.children()).hasSize(3);
+        assertThat(box.axis()).isEqualTo(Axis.COLUMN);
+    }
+
+    @Example
+    void nullChildIsRejectedWithItsName() {
+        assertThatThrownBy(() -> ui.row(ui.text("a"), null)).isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("child");
+    }
+
+    @Example
+    void keyedCannotWrapKeyedButCanBeRekeyed() {
+        var keyed = ui.text("a").key("x");
+        assertThatThrownBy(() -> new Node.Keyed<>(Key.of("y"), keyed))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("already keyed with x");
+        assertThat(keyed.key("y")).isEqualTo(ui.text("a").key("y"));
+    }
+
+    @Example
+    void styleSettersCombine() {
+        var box = ui.row().gap(8).padding(16).background(Color.WHITE).radius(6).align(Align.CENTER);
+        assertThat(box.style()).isEqualTo(Style.empty().gap(8).padding(Insets.all(16))
+                .background(Color.WHITE).radius(6).align(Align.CENTER));
+        var text = ui.text("t").fontSize(24).fontWeight(FontWeight.BOLD).color(Color.BLACK);
+        assertThat(text.style().fontSize().getAsDouble()).isEqualTo(24.0);
+        assertThat(text.style().fontWeight()).contains(FontWeight.BOLD);
+    }
+
+    @Example
+    void buttonSendsItsMessage() {
+        var button = ui.button("+", "inc");
+        assertThat(button.handlers()).containsExactly(new Handler.OnPress<>("inc"));
+        assertThat(button.children()).containsExactly(ui.text("+"));
+    }
+
+    @Example
+    void switchOverNodesIsExhaustive() {
+        Set<Node<String>> nodes = Set.of(ui.row(), ui.text("t"), ui.spacer(2), ui.spacer().key(1));
+        for (var node : nodes) {
+            String kind = switch (node) {
+                case Node.Box<String> b -> "box " + b.axis();
+                case Node.Text<String> t -> "text " + t.content();
+                case Node.Spacer<String>(var grow) -> "spacer " + grow;
+                case Node.Keyed<String>(var key, var _) -> "keyed " + key.value();
+            };
+            assertThat(kind).isNotBlank();
+        }
+        assertThatThrownBy(() -> ui.spacer(0)).isInstanceOf(IllegalArgumentException.class);
+    }
+}

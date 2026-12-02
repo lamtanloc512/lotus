@@ -1,0 +1,91 @@
+package lotus.api;
+
+import java.util.List;
+import java.util.function.Function;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
+
+/** Shared jqwik generators for lotus.api values. */
+final class Gen {
+
+    private Gen() {
+    }
+
+    /** Edges on the 1/64 px grid, 0..{@link Insets#MAX}. */
+    static Arbitrary<Float> gridEdges() {
+        return Arbitraries.integers().between(0, (int) Insets.MAX * 64).map(i -> i / 64f);
+    }
+
+    /** Any finite non-negative float, including values far above {@link Insets#MAX}. */
+    static Arbitrary<Float> anyEdges() {
+        return Arbitraries.floats().between(0f, 1e9f);
+    }
+
+    static Arbitrary<Insets> insets(Arbitrary<Float> edges) {
+        return Combinators.combine(edges, edges, edges, edges).as(Insets::new);
+    }
+
+    static Arbitrary<Color> colors() {
+        return Arbitraries.integers().map(Color::new);
+    }
+
+    static Arbitrary<Style> styles() {
+        var padding = insets(gridEdges()).injectNull(0.5);
+        var gap = Arbitraries.integers().between(0, 1000).map(i -> (float) i).injectNull(0.5);
+        var background = colors().injectNull(0.5);
+        var radius = Arbitraries.integers().between(0, 64).map(i -> (float) i).injectNull(0.5);
+        var align = Arbitraries.of(Align.class).injectNull(0.5);
+        var color = colors().injectNull(0.5);
+        var fontSize = Arbitraries.integers().between(1, 96).map(i -> (float) i).injectNull(0.5);
+        var weight = Arbitraries.of(FontWeight.class).injectNull(0.5);
+        return Combinators.combine(padding, gap, background, radius, align, color, fontSize, weight)
+                .as((p, g, b, r, a, c, fs, fw) -> {
+                    var s = Style.empty();
+                    if (p != null) s = s.padding(p);
+                    if (g != null) s = s.gap(g);
+                    if (b != null) s = s.background(b);
+                    if (r != null) s = s.radius(r);
+                    if (a != null) s = s.align(a);
+                    if (c != null) s = s.color(c);
+                    if (fs != null) s = s.fontSize(fs);
+                    if (fw != null) s = s.fontWeight(fw);
+                    return s;
+                });
+    }
+
+    /** A fixed pool of leaf commands, so equality by identity of their functions is meaningful. */
+    static final List<Cmd.Perform<?, String>> LEAVES = List.of(
+            new Cmd.Perform<Integer, String>(() -> 1, r -> "a" + r),
+            new Cmd.Perform<Integer, String>(() -> 2, r -> "b" + r),
+            new Cmd.Perform<String, String>(() -> "x", r -> "c" + r),
+            new Cmd.Perform<Long, String>(() -> 3L, r -> "d" + r),
+            new Cmd.Perform<Boolean, String>(() -> true, r -> "e" + r));
+
+    /** Every shape of command: none, one leaf, or a batch. */
+    static Arbitrary<Cmd<String>> cmds() {
+        return Arbitraries.of(LEAVES).list().ofMaxSize(4).map(leaves -> switch (leaves.size()) {
+            case 0 -> Cmd.none();
+            case 1 -> leaves.getFirst();
+            default -> new Cmd.Batch<>(leaves);
+        });
+    }
+
+    static Arbitrary<Result<Integer>> results() {
+        return Arbitraries.oneOf(
+                Arbitraries.integers().map(Result::ok),
+                Arbitraries.strings().alpha().ofMaxLength(8).map(Result::err));
+    }
+
+    static Arbitrary<Function<Integer, Integer>> intFunctions() {
+        return Arbitraries.of(List.of(x -> x + 1, x -> x * 2, x -> x - 3, x -> -x, x -> x / 3));
+    }
+
+    static Arbitrary<Function<Integer, Result<Integer>>> resultFunctions() {
+        return Arbitraries.of(List.of(
+                x -> Result.ok(x + 1),
+                x -> x % 2 == 0 ? Result.ok(x / 2) : Result.err("odd " + x),
+                x -> Result.err("never"),
+                x -> x > 0 ? Result.ok(x) : Result.err("not positive")));
+    }
+}

@@ -1,0 +1,58 @@
+package lotus.api;
+
+import java.util.Objects;
+import java.util.function.BiFunction;
+
+/**
+ * A whole lotus-ui program: its initial state and work, a pure view and a pure update.
+ *
+ * <p>Two ways to build one:
+ * <ul>
+ *   <li>{@link #of}: messages are app values ({@code sealed interface Msg}) handled by {@code update}.</li>
+ *   <li>{@link #simple}: each handler is an {@link Update}, an {@code S -> S} function applied as is.</li>
+ * </ul>
+ *
+ * <p>Value type: immutable; thread-safe if its state and functions are.
+ *
+ * @param init    the initial state
+ * @param initCmd the work to start with the initial state
+ * @param view    builds the tree for a state
+ * @param update  computes the next state and work for a message
+ * @param <S>     the state type
+ * @param <M>     the message type
+ */
+public record Program<S, M>(S init, Cmd<M> initCmd, View<S, M> view, BiFunction<S, M, Next<S, M>> update) {
+
+    public Program {
+        Objects.requireNonNull(init, "init");
+        Objects.requireNonNull(initCmd, "initCmd");
+        Objects.requireNonNull(view, "view");
+        Objects.requireNonNull(update, "update");
+    }
+
+    /** A program whose messages are handled by {@code update}. */
+    public static <S, M> Program<S, M> of(S init, View<S, M> view, BiFunction<S, M, Next<S, M>> update) {
+        return new Program<>(init, Cmd.none(), view, update);
+    }
+
+    /** A program whose messages are handled by {@code update}, starting {@code initCmd}. */
+    public static <S, M> Program<S, M> of(S init, Cmd<M> initCmd, View<S, M> view,
+                                          BiFunction<S, M, Next<S, M>> update) {
+        return new Program<>(init, initCmd, view, update);
+    }
+
+    /** A program whose handlers are {@code S -> S} functions. */
+    public static <S> Program<S, Update<S>> simple(S init, View<S, Update<S>> view) {
+        return new Program<>(init, Cmd.none(), view, (state, change) -> Next.of(change.apply(state)));
+    }
+
+    /** The next state and work after {@code message}. */
+    public Next<S, M> step(S state, M message) {
+        return Objects.requireNonNull(update.apply(state, message), "update returned null");
+    }
+
+    /** The tree for {@code state}. */
+    public Node<M> render(S state) {
+        return Objects.requireNonNull(view.render(state, Ui.of()), "view returned null");
+    }
+}
