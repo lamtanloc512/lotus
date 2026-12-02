@@ -42,7 +42,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | ID | Task | Cỡ | Model | Cần | Trạng thái |
 |---|---|---|---|---|---|
 | 1.1 | Thiết kế mô hình văn bản (rope hay piece table), `onChange` gửi delta hay cả text, các luật | M | O | | merged |
-| 1.2 | Cài buffer và property test | M | S | 1.1 | todo |
+| 1.2 | Cài buffer và property test | M | S | 1.1 | merged (B-tree bất biến trong `Rope`, `Rope.builder()`, số đo trong `text-model.vi.md`) |
 | 1.3 | Undo theo delta, gộp các lần gõ liền nhau | M | S | 1.2 | todo |
 | 1.4 | Chuyển `Editor`, `Interaction`, `Editors`, `Highlights`, `Pad.Doc` sang buffer mới | L | O | 1.2 | todo |
 | 1.5 | Mô hình nhiều selection và luật gộp chồng lấn | M | O | 1.4 | todo |
@@ -63,7 +63,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 2.1 | Find: regex, hoa thường, whole word, trong vùng chọn | S | S | | merged |
 | 2.2 | Tìm và thay thế toàn dự án (`Cmd.stream`, tôn trọng `.gitignore`) | M | S | | todo |
 | 2.3 | Thiết kế command registry: lệnh là dữ liệu, dùng chung cho menu, phím, palette | M | O | | merged |
-| 2.4 | Command palette | S | S | 2.3 | todo |
+| 2.4 | Command palette | S | S | 2.3 | merged (⇧⌘P). Undo, Redo, Cut, Copy, Paste và Select All không có trong danh sách: chưa bấm được phím cho ô đang giữ focus (câu hỏi mở số 8 của `command-registry.vi.md`) |
 | 2.5 | Keymap người dùng sửa được | M | S | 2.3 | todo |
 | 2.6 | Go to line, danh sách dự án gần đây | S | H | | merged (dự án gần đây đến từ `f0e509b`) |
 | 2.7 | Mô hình split pane (cây pane là ADT) | M | O | | todo |
@@ -99,8 +99,8 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | ID | Task | Cỡ | Model | Cần | Trạng thái |
 |---|---|---|---|---|---|
 | 4.1 | Quyết định git CLI hay JGit; thiết kế `Git` thuần và `GitPort` | S | O | | merged |
-| 4.2 | Cài `GitPort`: status, diff, nhánh | M | S | 4.1 | todo |
-| 4.3 | Dấu diff ở gutter, trạng thái git trên cây thư mục | M | S | 4.2 | todo |
+| 4.2 | Cài `GitPort`: status, diff, nhánh | M | S | 4.1 | merged (`GitCli`, chỉ đọc: bảy hàm ghi ném lỗi cho tới 4.4) |
+| 4.3 | Dấu diff ở gutter, trạng thái git trên cây thư mục | M | S | 4.2 | merged (so với HEAD; sửa trong thư mục đang thu gọn chưa được thấy cho tới khi có thứ khác làm mới) |
 | 4.4 | Panel stage, commit, đổi nhánh | M | S | 4.2 | todo |
 | 4.5 | Blame, diff với HEAD | S | S | 4.2 | todo |
 | 4.6 | Quyết định PTY (pty4j hay FFM) và cổng tiến trình | S | O | | merged |

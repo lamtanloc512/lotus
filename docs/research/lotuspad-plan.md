@@ -42,7 +42,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | ID | Task | Size | Model | Needs | Status |
 |---|---|---|---|---|---|
 | 1.1 | Design the text model (rope or piece table), whether `onChange` sends a delta or the text, the laws | M | O | | merged |
-| 1.2 | Build the buffer, with property tests | M | S | 1.1 | todo |
+| 1.2 | Build the buffer, with property tests | M | S | 1.1 | merged (a persistent B-tree in `Rope`, `Rope.builder()`, numbers in `text-model.md`) |
 | 1.3 | Undo by delta, merging consecutive typing | M | S | 1.2 | todo |
 | 1.4 | Move `Editor`, `Interaction`, `Editors`, `Highlights`, `Pad.Doc` to the new buffer | L | O | 1.2 | todo |
 | 1.5 | Model for several selections and the law for merging overlaps | M | O | 1.4 | todo |
@@ -63,7 +63,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 2.1 | Find: regex, case, whole word, in selection | S | S | | merged |
 | 2.2 | Find and replace across the project (`Cmd.stream`, honouring `.gitignore`) | M | S | | todo |
 | 2.3 | Design the command registry: commands as data, shared by menus, keys and the palette | M | O | | merged |
-| 2.4 | Command palette | S | S | 2.3 | todo |
+| 2.4 | Command palette | S | S | 2.3 | merged (⇧⌘P). Undo, Redo, Cut, Copy, Paste and Select All are not listed: a key cannot be pressed for the field that had the focus (open question 8 of `command-registry.md`) |
 | 2.5 | Key map the user can edit | M | S | 2.3 | todo |
 | 2.6 | Go to line, list of recent projects | S | H | | merged (recent projects came with `f0e509b`) |
 | 2.7 | Split pane model (the pane tree as an ADT) | M | O | | todo |
@@ -99,8 +99,8 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | ID | Task | Size | Model | Needs | Status |
 |---|---|---|---|---|---|
 | 4.1 | Decide git CLI or JGit; design the pure `Git` and the `GitPort` | S | O | | merged |
-| 4.2 | Build `GitPort`: status, diff, branches | M | S | 4.1 | todo |
-| 4.3 | Diff marks in the gutter, git status in the folder tree | M | S | 4.2 | todo |
+| 4.2 | Build `GitPort`: status, diff, branches | M | S | 4.1 | merged (`GitCli`, reads only: the seven write methods throw until 4.4) |
+| 4.3 | Diff marks in the gutter, git status in the folder tree | M | S | 4.2 | merged (against HEAD; an edit inside a collapsed folder is not seen until something else refreshes) |
 | 4.4 | Panel to stage, commit and switch branch | M | S | 4.2 | todo |
 | 4.5 | Blame, diff against HEAD | S | S | 4.2 | todo |
 | 4.6 | Decide the PTY (pty4j or FFM) and the process port | S | O | | merged |
