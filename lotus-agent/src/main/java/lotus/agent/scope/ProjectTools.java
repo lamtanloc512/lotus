@@ -49,6 +49,49 @@ public final class ProjectTools {
         this.root = root.toAbsolutePath().normalize();
     }
 
+    /** The instruction files each session (by its model's name) has been given, by folder. */
+    private final Map<String, java.util.Set<Path>> given = new ConcurrentHashMap<>();
+    /** The most characters of one nested instructions file. */
+    static final int MAX_RULES = 20_000;
+
+    /**
+     * The instructions of the folders between {@code file} and the project's top that this session has not been
+     * given yet: each folder's AGENTS.md, or its CLAUDE.md when it has none, nearest last, as a paragraph for the
+     * tool's result; {@code ""} when there are none. The top folder's own file is in the prompt already.
+     */
+    String rules(RuntimeContext ctx, Path file) {
+        var key = ctx == null || ctx.getSessionId() == null ? "" : ctx.getSessionId();
+        var seen = given.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet());
+        var found = new java.util.ArrayList<Path>();
+        for (var dir = file.getParent(); dir != null && dir.startsWith(root) && !dir.equals(root); dir = dir.getParent()) {
+            for (var name : List.of("AGENTS.md", "CLAUDE.md")) {
+                var rules = dir.resolve(name);
+                if (Files.isRegularFile(rules)) {
+                    if (seen.add(dir)) {
+                        found.add(rules);
+                    }
+                    break;
+                }
+            }
+        }
+        var out = new StringBuilder();
+        for (var rules : found.reversed()) { // outer folders first
+            try {
+                var text = Files.readString(rules, StandardCharsets.UTF_8);
+                if (text.length() > MAX_RULES) {
+                    text = text.substring(0, MAX_RULES);
+                }
+                if (!text.isBlank()) {
+                    out.append("\n\nInstructions for ").append(relative(rules.getParent())).append("/ (from ")
+                            .append(relative(rules)).append("), which apply to work in that folder:\n").append(text.strip());
+                }
+            } catch (IOException e) {
+                // unreadable: as if absent
+            }
+        }
+        return out.toString();
+    }
+
     /** Asks {@code c} what the language servers say of a file after each edit, and for the diagnostics tool. */
     void checks(Checks c) {
         checks = java.util.Objects.requireNonNull(c, "c");
@@ -125,7 +168,8 @@ public final class ProjectTools {
 
     @Tool(name = "read_file", readOnly = true, description = "Read a text file in the project. Returns its lines"
             + " numbered from 1. Use offset and limit (in lines) for long files.")
-    public String readFile(@ToolParam(name = "path", description = "File path, relative to the project") String path,
+    public String readFile(RuntimeContext ctx,
+                           @ToolParam(name = "path", description = "File path, relative to the project") String path,
                            @ToolParam(name = "offset", description = "First line to read, from 1", required = false)
                            Integer offset,
                            @ToolParam(name = "limit", description = "How many lines to read", required = false)
@@ -144,7 +188,7 @@ public final class ProjectTools {
         if (to < lines.size()) {
             out.append("... (").append(lines.size() - to).append(" more lines)\n");
         }
-        return out.isEmpty() ? "(empty file)" : out.toString();
+        return (out.isEmpty() ? "(empty file)" : out.toString()) + rules(ctx, file);
     }
 
     @Tool(name = "list_files", readOnly = true, description = "List a folder of the project: its folders (ending"
@@ -236,7 +280,8 @@ public final class ProjectTools {
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, StandardCharsets.UTF_8);
         report(ctx, file, before, content);
-        return (before.isEmpty() ? "Created " : "Wrote ") + relative(file) + problemsAfter(file, content);
+        return (before.isEmpty() ? "Created " : "Wrote ") + relative(file) + problemsAfter(file, content)
+                + rules(ctx, file);
     }
 
     @Tool(name = "edit_file", description = "Replace exact text in a file of the project. old_string must occur"
@@ -265,7 +310,7 @@ public final class ProjectTools {
         Files.writeString(file, after, StandardCharsets.UTF_8);
         report(ctx, file, before, after);
         return "Edited " + relative(file) + " (" + (Boolean.TRUE.equals(replaceAll) ? count : 1) + " replacement(s))"
-                + problemsAfter(file, after);
+                + problemsAfter(file, after) + rules(ctx, file);
     }
 
     @Tool(name = "multi_edit", description = "Make several exact text replacements in one file of the project, in"
@@ -291,7 +336,7 @@ public final class ProjectTools {
                 Files.writeString(file, after, StandardCharsets.UTF_8);
                 report(ctx, file, before, after);
                 yield "Edited " + relative(file) + " (" + edits.size() + " edit(s), " + replacements
-                        + " replacement(s))" + problemsAfter(file, after);
+                        + " replacement(s))" + problemsAfter(file, after) + rules(ctx, file);
             }
         };
     }
