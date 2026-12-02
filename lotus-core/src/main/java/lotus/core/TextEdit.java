@@ -1,5 +1,7 @@
 package lotus.core;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -623,6 +625,124 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         }
         int to = match.get().partner() + (caret > match.get().bracket() ? 1 : 0);
         return with(text, to, to, Optional.empty());
+    }
+
+    /**
+     * Toggle comment: comments out the lines the selection touches (a selection ending at a line's start
+     * leaves that line out, as the other line commands do), or takes the comment off when they are all
+     * commented already. Blank lines are never changed, and lines never added or removed. The selection
+     * covers the same text afterwards; a bare caret stays on its character.
+     *
+     * <p>With a {@linkplain lotus.api.Syntax.Comment.Line line comment}, each non-blank line gets the token and a space at
+     * the smallest indent among them, so the tokens line up; if every non-blank line starts with the token after its
+     * indent, the token and one space after it are taken off instead. With a
+     * {@linkplain lotus.api.Syntax.Comment.Block block comment}, the opener and a space go before the first non-blank
+     * character of the lines and a space and the closer after the last; if the lines, trimmed, are already
+     * wrapped like that, they are taken off. Nothing changes without a comment syntax, or when every line is
+     * blank.
+     */
+    public TextEdit toggleComment(lotus.api.Syntax.Comment comment) {
+        return switch (comment) {
+            case lotus.api.Syntax.Comment.None _ -> this;
+            case lotus.api.Syntax.Comment.Line(var token) -> toggleLineComment(token);
+            case lotus.api.Syntax.Comment.Block(var open, var close) -> toggleBlockComment(open, close);
+        };
+    }
+
+    private TextEdit toggleLineComment(String token) {
+        int[] span = span();
+        var lines = new ArrayList<int[]>(); // each non-blank line: its start and where its text starts
+        for (int at = span[0]; at <= span[1]; at = lineEnd(at) + 1) {
+            int end = lineEnd(at);
+            int start = at;
+            while (start < end && Character.isWhitespace(text.charAt(start))) {
+                start++;
+            }
+            if (start < end) {
+                lines.add(new int[] {at, start});
+            }
+            if (end >= span[1]) {
+                break;
+            }
+        }
+        if (lines.isEmpty()) {
+            return this;
+        }
+        var splices = new ArrayList<Splice>();
+        if (lines.stream().allMatch(l -> text.startsWith(token, l[1]))) {
+            for (var l : lines) {
+                int after = l[1] + token.length();
+                splices.add(new Splice(l[1], token.length() + (text.startsWith(" ", after) ? 1 : 0), ""));
+            }
+        } else {
+            int indent = lines.stream().mapToInt(l -> l[1] - l[0]).min().orElseThrow();
+            for (var l : lines) {
+                splices.add(new Splice(l[0] + indent, 0, token + " "));
+            }
+        }
+        return spliced(splices);
+    }
+
+    private TextEdit toggleBlockComment(String open, String close) {
+        int[] span = span();
+        int first = span[0];
+        while (first < span[1] && Character.isWhitespace(text.charAt(first))) {
+            first++;
+        }
+        int last = span[1];
+        while (last > first && Character.isWhitespace(text.charAt(last - 1))) {
+            last--;
+        }
+        if (first >= last) {
+            return this;
+        }
+        int closeAt = last - close.length();
+        if (last - first >= open.length() + close.length() && text.startsWith(open, first)
+                && text.startsWith(close, closeAt)) {
+            int openEnd = first + open.length();
+            int through = openEnd < closeAt && text.charAt(openEnd) == ' ' ? openEnd + 1 : openEnd;
+            int from = closeAt - 1 >= through && text.charAt(closeAt - 1) == ' ' ? closeAt - 1 : closeAt;
+            return spliced(List.of(new Splice(first, through - first, ""), new Splice(from, last - from, "")));
+        }
+        return spliced(List.of(new Splice(first, 0, open + " "), new Splice(last, 0, " " + close, true)));
+    }
+
+    /**
+     * {@code removed} characters at {@code at} replaced by {@code added}. Text added {@code trailing} belongs to
+     * the character before {@code at} (a closer), so a position at {@code at} stays before it; otherwise it
+     * belongs to the character after (an opener, a line token), and a position at {@code at} moves past it.
+     */
+    private record Splice(int at, int removed, String added, boolean trailing) {
+        Splice(int at, int removed, String added) {
+            this(at, removed, added, false);
+        }
+    }
+
+    /**
+     * The text with {@code splices} (in order, not overlapping) made, and the selection carried over: a position
+     * at or after a splice moves with it; one inside text a splice removed goes to where the removal was.
+     */
+    private TextEdit spliced(List<Splice> splices) {
+        var out = new StringBuilder(text.length() + 16);
+        int from = 0;
+        for (var s : splices) {
+            out.append(text, from, s.at()).append(s.added());
+            from = s.at() + s.removed();
+        }
+        out.append(text, from, text.length());
+        return with(out.toString(), carried(anchor, splices), carried(caret, splices), Optional.empty());
+    }
+
+    private static int carried(int position, List<Splice> splices) {
+        int shift = 0;
+        for (var s : splices) {
+            if (position >= s.at() + s.removed() + (s.trailing() ? 1 : 0)) {
+                shift += s.added().length() - s.removed();
+            } else {
+                return position > s.at() ? s.at() + shift + s.added().length() : position + shift;
+            }
+        }
+        return position + shift;
     }
 
     /** The text with the same selection mapped through {@code f}: for line moves, where it went. */

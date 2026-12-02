@@ -53,7 +53,7 @@ final class Notes {
         }
         var status = m.caret() == null ? "" : "Ln " + m.caret().line() + ", Col " + m.caret().column();
         return ui.column(editor, ui.text(status)).onKey("mod-f", new Find("needle"))
-                .onKey("ctrl-m", new Find("f"));
+                .onKey("ctrl-m", new Find("f")).onKey("mod-slash", new Find("f"));
     }
 
     static Program<Model, Msg> program(String text) {

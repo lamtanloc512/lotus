@@ -3,6 +3,7 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import lotus.api.Highlighter;
+import lotus.api.Syntax;
 import lotus.core.Highlights;
 import lotus.core.Lines;
 import lotus.kit.Theme;
@@ -44,6 +45,31 @@ class LanguagesTest {
                 at = t.end();
             }
         }
+    }
+
+    @Example
+    void everyLanguageSaysHowItComments() {
+        var line = java.util.Map.of("//", java.util.List.of("A.java", "a.kt", "a.scala", "a.js", "a.ts", "a.c", "a.cpp",
+                "a.rs", "a.go", "a.swift"), "#", java.util.List.of("a.py", "a.sh", "a.yml", "a.toml", "a.ini"));
+        line.forEach((token, files) -> files.forEach(f -> assertThat(Languages.of(f).syntax().comment())
+                .as(f).isEqualTo(new Syntax.Comment.Line(token))));
+        for (var f : java.util.List.of("a.html", "a.xml", "a.md")) {
+            assertThat(Languages.of(f).syntax().comment()).as(f).isEqualTo(new Syntax.Comment.Block("<!--", "-->"));
+        }
+        assertThat(Languages.of("a.css").syntax().comment()).isEqualTo(new Syntax.Comment.Block("/*", "*/"));
+        for (var f : java.util.List.of("a.json", "a.txt", "README", "a.weird")) {
+            assertThat(Languages.of(f).syntax().comment()).as(f).isEqualTo(Syntax.Comment.NONE);
+        }
+    }
+
+    @Example
+    void everyLanguageSaysWhichQuotesItHas() {
+        assertThat(Languages.of("a.java").syntax().quotes()).isEqualTo("\"'");
+        assertThat(Languages.of("a.js").syntax().quotes()).isEqualTo("\"'`");
+        assertThat(Languages.of("a.json").syntax().quotes()).isEqualTo("\"");
+        assertThat(Languages.of("a.json").syntax().brackets()).isEqualTo("[]{}");
+        assertThat(Languages.of("a.rs").syntax().quotes()).as("an apostrophe is a lifetime").isEqualTo("\"");
+        assertThat(Languages.of("a.txt").syntax()).as("nothing for plain text").isEqualTo(Syntax.NONE);
     }
 
     @Example

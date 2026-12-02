@@ -37,7 +37,7 @@ public final class EditKeys {
 
     /** What a key does to a text field. */
     public sealed interface Command permits Move, Delete, SelectAll, Copy, Cut, Paste, MoveLines, Newline, Indent,
-            Outdent, Undo, Redo, MoveLine, DuplicateLines, DeleteLines, JoinLines, GoToBracket {
+            Outdent, Undo, Redo, MoveLine, DuplicateLines, DeleteLines, JoinLines, GoToBracket, ToggleComment {
     }
 
     /** Moves the caret {@code lines} lines down (negative: up), or that many pages when {@code pages}. */
@@ -74,6 +74,10 @@ public final class EditKeys {
 
     /** Joins the caret's line with the next one. */
     public record JoinLines() implements Command {
+    }
+
+    /** Comments out the selected lines, or takes the comment off. */
+    public record ToggleComment() implements Command {
     }
 
     /** Moves the caret to the partner of the bracket it touches. */
@@ -117,7 +121,7 @@ public final class EditKeys {
      * The command {@code keystroke} stands for in a text field on {@code platform}; a {@code multiline} editor
      * adds line moves (↑ ↓ keep the column), pages, the document's edges (⌘↑ ⌘↓, Ctrl+Home/End), Enter,
      * Tab and Shift-Tab, undo (⌘Z, ⇧⌘Z; Ctrl+Z, Ctrl+Y), and the line commands: ⌥↑ ⌥↓ (Alt) move the lines,
-     * ⇧⌥↑ ⇧⌥↓ duplicate them, ⇧⌘K (Ctrl+Shift+K) deletes them, and on macOS Ctrl+J joins with the next line, and ⌃M (Ctrl+Shift+\\ elsewhere) goes to the partner of the bracket at the caret.
+     * ⇧⌥↑ ⇧⌥↓ duplicate them, ⇧⌘K (Ctrl+Shift+K) deletes them, and on macOS Ctrl+J joins with the next line, ⌃M (Ctrl+Shift+\\ elsewhere) goes to the partner of the bracket at the caret, and ⌘/ (Ctrl+/) toggles the comment on the selected lines.
      */
     public static Optional<Command> of(Keystroke keystroke, Platform platform, boolean multiline) {
         if (multiline) {
@@ -152,6 +156,7 @@ public final class EditKeys {
             case TAB -> none && !shift ? new Indent() : none ? new Outdent() : null;
             case Z -> cmd ? (shift ? new Redo() : new Undo()) : null;
             case Y -> cmd && !mac && !shift ? new Redo() : null;
+            case SLASH -> cmd && !shift ? new ToggleComment() : null;
             case M -> mac && !shift && m.equals(Set.of(Modifier.CONTROL)) ? new GoToBracket() : null;
             case BACKSLASH -> !mac && shift && m.equals(Set.of(Modifier.CONTROL)) ? new GoToBracket() : null;
             case J -> mac && !shift && m.equals(Set.of(Modifier.CONTROL)) ? new JoinLines() : null;

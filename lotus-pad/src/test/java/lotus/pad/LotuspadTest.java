@@ -134,6 +134,21 @@ class LotuspadTest {
     }
 
     @Example
+    void commandSlashTogglesTheCommentOfTheCaretLineInCodeAndDoesNothingInPlainText() throws IOException {
+        var app = pad().press("src").settle().doubleClick("Main.java").settle();
+        app.key("down").key("end").key("mod-slash").frame();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("class Main {\n    // void run() {}\n}\n");
+        app.key("mod-slash").frame();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("class Main {\n    void run() {}\n}\n");
+        app.key("mod-slash").key("mod-z").frame();
+        assertThat(app.state().doc().orElseThrow().text()).as("one undo").isEqualTo("class Main {\n    void run() {}\n}\n");
+        app.press("notes.txt").settle().key("mod-slash").frame();
+        assertThat(app.state().doc().orElseThrow().text()).startsWith("alpha\nbeta");
+        app.press("docs").settle().press("readme.md").settle().key("mod-slash").frame();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("<!-- # Readme -->\n");
+    }
+
+    @Example
     void goToLineMovesTheCaretAndTextThatIsNoPlaceKeepsThePanel() {
         var app = pad().press("notes.txt").settle();
         app.key("ctrl-g").frame();

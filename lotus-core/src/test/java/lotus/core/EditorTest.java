@@ -22,7 +22,7 @@ class EditorTest {
         return Headless.start(Notes.program(text), Size.of(400, 200), TextMeasurer.monospace(), Platform.MAC);
     }
 
-    static final Syntax CODE = Syntax.of("()[]{}", "\"'`");
+    static final Syntax CODE = Syntax.of("()[]{}", "\"'`").comment(new Syntax.Comment.Line("//"));
 
     static Headless<Notes.Model, Notes.Msg> code(String text) {
         return Headless.start(Notes.program(text, CODE), Size.of(400, 200), TextMeasurer.monospace(), Platform.MAC);
@@ -307,6 +307,75 @@ class EditorTest {
         assertThat(app.state().searches()).as("the window's binding got it").isEqualTo(1);
     }
 
+    static Headless<Notes.Model, Notes.Msg> with(Syntax syntax, String text, Platform platform) {
+        return Headless.start(Notes.program(text, syntax), Size.of(400, 200), TextMeasurer.monospace(), platform);
+    }
+
+    @Example
+    void commandSlashCommentsTheCaretLineAndOneUndoTakesItBack() {
+        var app = code("one\ntwo").key("down").key("right").key("mod-slash").frame();
+        assertThat(app.state().text()).isEqualTo("one\n// two");
+        assertThat(app.dump()).contains("editor 2:5 \"// t|wo\"");
+        app.key("mod-slash").frame();
+        assertThat(app.state().text()).isEqualTo("one\ntwo");
+        assertThat(app.dump()).contains("editor 2:2");
+        app.key("mod-slash").key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo("one\ntwo");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).as("each toggle is its own step").isEqualTo("one\n// two");
+    }
+
+    @Example
+    void aToggleIsItsOwnUndoStepEvenRightAfterTyping() {
+        var app = code("").type("a").key("mod-slash").frame();
+        assertThat(app.state().text()).isEqualTo("// a");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo("a");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEmpty();
+    }
+
+    @Example
+    void aSelectionOfLinesCommentsEachAndKeepsTheSameTextSelected() {
+        var app = code("a\n  b\n\nc").key("mod-a").key("mod-slash").frame();
+        assertThat(app.state().text()).isEqualTo("// a\n//   b\n\n// c");
+        assertThat(app.dump()).contains("selected=");
+        app.key("mod-slash").frame();
+        assertThat(app.state().text()).isEqualTo("a\n  b\n\nc");
+        app.key("mod-z").key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo("a\n  b\n\nc");
+    }
+
+    @Example
+    void blockCommentsAreWrittenAroundTheLines() {
+        var html = Syntax.of("()", "\"").comment(new Syntax.Comment.Block("<!--", "-->"));
+        var app = with(html, "<p>hi</p>", Platform.MAC).key("mod-slash").frame();
+        assertThat(app.state().text()).isEqualTo("<!-- <p>hi</p> -->");
+        app.key("mod-slash").frame();
+        assertThat(app.state().text()).isEqualTo("<p>hi</p>");
+    }
+
+    @Example
+    void controlSlashDoesItOnWindowsAndLinux() {
+        for (var platform : new Platform[] {Platform.WINDOWS, Platform.LINUX}) {
+            var app = with(CODE, "x", platform).key("ctrl-slash").frame();
+            assertThat(app.state().text()).isEqualTo("// x");
+        }
+    }
+
+    @Example
+    void withoutACommentSyntaxTheKeyIsLeftToTheBindingsAroundTheEditor() {
+        var json = Syntax.of("[]{}", "\"");
+        var app = with(json, "[f]", Platform.MAC).key("mod-slash").frame();
+        assertThat(app.state().text()).isEqualTo("[f]");
+        assertThat(app.state().searches()).as("JSON: the window's binding got it").isEqualTo(1);
+        app = notes("[f]").key("mod-slash").frame();
+        assertThat(app.state().text()).isEqualTo("[f]");
+        assertThat(app.state().searches()).isEqualTo(1);
+        app = code("[f]").key("mod-slash").frame();
+        assertThat(app.state().searches()).as("the editor took it").isZero();
+    }
+
     @Property(tries = 300)
     void withPairsTheCaretStaysInTheTextAndUndoRestoresIt(@ForAll("pairScripts") List<String> script) {
         var original = "(a)\n\"b\"";
@@ -331,7 +400,8 @@ class EditorTest {
     @Provide
     Arbitrary<List<String>> pairScripts() {
         return Arbitraries.of("(", ")", "[", "]", "\"", "'", "a", " ", "enter", "backspace", "left", "right",
-                "mod-a", "shift-left", "mod-z", "mod-shift-z", "cmd-up", "cmd-down").list().ofMaxSize(30);
+                "mod-a", "shift-left", "mod-z", "mod-shift-z", "cmd-up", "cmd-down", "mod-slash", "ctrl-m")
+                .list().ofMaxSize(30);
     }
 
     @Property(tries = 300)

@@ -697,7 +697,11 @@ public final class Interaction {
      * editors given it; elsewhere the key goes on up to the bindings of the boxes around the editor.
      */
     private static boolean offered(EditKeys.Command command, Node.Editor<?> ed) {
-        return !(command instanceof EditKeys.GoToBracket) || !ed.syntax().brackets().isEmpty();
+        return switch (command) {
+            case EditKeys.GoToBracket _ -> !ed.syntax().brackets().isEmpty();
+            case EditKeys.ToggleComment _ -> !(ed.syntax().comment() instanceof lotus.api.Syntax.Comment.None);
+            default -> true;
+        };
     }
 
     private static <M> State<M> apply(State<M> s, EditKeys.Command command, TextEdit edit, Node.Input<M> field,
@@ -725,7 +729,7 @@ public final class Interaction {
             }
             case EditKeys.MoveLines _, EditKeys.Newline _, EditKeys.Indent _, EditKeys.Outdent _, EditKeys.Undo _,
                  EditKeys.Redo _, EditKeys.MoveLine _, EditKeys.DuplicateLines _, EditKeys.DeleteLines _,
-                 EditKeys.JoinLines _, EditKeys.GoToBracket _ -> edit; // single-line fields never get these
+                 EditKeys.JoinLines _, EditKeys.GoToBracket _, EditKeys.ToggleComment _ -> edit; // single-line fields never get these
         };
         return withEdit(s, next, edit, field, out);
     }
@@ -874,6 +878,7 @@ public final class Interaction {
             case EditKeys.DeleteLines() -> edit.deleteLines();
             case EditKeys.JoinLines() -> edit.joinLines();
             case EditKeys.GoToBracket() -> edit.goToBracket(ed.syntax());
+            case EditKeys.ToggleComment() -> edit.toggleComment(ed.syntax().comment());
             default -> edit;
         };
         boolean typing = command instanceof EditKeys.Delete(var _, var unit) && unit == TextEdit.Unit.CHARACTER;

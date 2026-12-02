@@ -186,6 +186,18 @@ class TextEditTest {
         }
     }
 
+    /** Toggle comment: the command key and the slash, in editors only. */
+    @Example
+    void toggleCommentIsTheCommandSlashOnEveryPlatform() {
+        for (var p : Platform.values()) {
+            assertThat(EditKeys.of(Keystroke.parse("mod-slash", p), p, true)).contains(new EditKeys.ToggleComment());
+            assertThat(EditKeys.of(Keystroke.parse("mod-slash", p), p, false)).isEmpty();
+            assertThat(EditKeys.of(Keystroke.parse("shift-mod-slash", p), p, true)).isEmpty();
+            assertThat(EditKeys.of(Keystroke.parse("alt-slash", p), p, true)).isEmpty();
+            assertThat(EditKeys.of(Keystroke.parse("slash", p), p, true)).isEmpty();
+        }
+    }
+
     @Example
     void editingShortcutsFollowThePlatform() {
         assertThat(EditKeys.of(Keystroke.parse("alt-left", Platform.MAC), Platform.MAC))

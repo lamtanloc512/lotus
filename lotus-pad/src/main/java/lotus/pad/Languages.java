@@ -151,7 +151,7 @@ final class Languages {
          * Lotuspad knows nothing about close nothing.
          */
         Syntax syntax() {
-            return switch (name) {
+            var pairs = switch (name) {
                 case "Java", "Scala", "C", "C++", "Python", "YAML", "TOML", "Config" -> Syntax.of(BRACKETS, "\"'");
                 case "Kotlin", "JavaScript", "TypeScript", "Go", "Shell" -> Syntax.of(BRACKETS, "\"'`");
                 case "Rust", "Swift" -> Syntax.of(BRACKETS, "\"");
@@ -159,6 +159,22 @@ final class Languages {
                 case "JSON" -> Syntax.of("[]{}", "\"");
                 case "Markdown" -> Syntax.of("()[]", "`");
                 default -> Syntax.NONE;
+            };
+            return pairs.comment(comment());
+        }
+
+        /**
+         * How it comments lines out: {@code //} for the C family and its kin, {@code #} for Python, shell and the
+         * configuration formats, a block pair for CSS, Markdown, XML and HTML, none for JSON and plain text.
+         */
+        Syntax.Comment comment() {
+            return switch (name) {
+                case "Java", "Kotlin", "Scala", "JavaScript", "TypeScript", "C", "C++", "Rust", "Go", "Swift" ->
+                        new Syntax.Comment.Line("//");
+                case "Python", "Shell", "YAML", "TOML", "Config" -> new Syntax.Comment.Line("#");
+                case "CSS" -> new Syntax.Comment.Block("/*", "*/");
+                case "HTML", "XML", "Markdown" -> new Syntax.Comment.Block("<!--", "-->");
+                default -> Syntax.Comment.NONE;
             };
         }
 
