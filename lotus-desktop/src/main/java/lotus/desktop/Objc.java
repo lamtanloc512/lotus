@@ -38,6 +38,7 @@ final class Objc {
     // objc_msgSend with the argument types each message takes (it must be called with the exact prototype)
     private static final MethodHandle SEND = send(FunctionDescriptor.of(PTR, PTR, PTR));
     private static final MethodHandle SEND_P = send(FunctionDescriptor.of(PTR, PTR, PTR, PTR));
+    private static final MethodHandle SEND_PPPP = send(FunctionDescriptor.of(PTR, PTR, PTR, PTR, PTR, PTR, PTR));
     private static final MethodHandle SEND_PPP = send(FunctionDescriptor.of(PTR, PTR, PTR, PTR, PTR, PTR));
     private static final MethodHandle SEND_L = send(FunctionDescriptor.of(PTR, PTR, PTR, LONG));
     private static final MethodHandle SEND_RETURNS_LONG = send(FunctionDescriptor.of(LONG, PTR, PTR));
@@ -90,6 +91,16 @@ final class Objc {
         }
     }
 
+    /** {@code [target selector:a b:b c:c d:d]}. */
+    static MemorySegment send(MemorySegment target, String selector, MemorySegment a, MemorySegment b,
+                              MemorySegment c, MemorySegment d) {
+        try {
+            return (MemorySegment) SEND_PPPP.invokeExact(target, sel(selector), a, b, c, d);
+        } catch (Throwable t) {
+            throw wrap(t);
+        }
+    }
+
     /** {@code [target selector:a b:b c:c]}. */
     static MemorySegment send(MemorySegment target, String selector, MemorySegment a, MemorySegment b,
                               MemorySegment c) {
@@ -132,19 +143,22 @@ final class Objc {
     }
 
     /**
-     * A subclass of NSObject named {@code name} whose method {@code selector} (taking one object, returning
-     * nothing) runs {@code imp}; made once per process.
+     * A subclass of NSObject named {@code name} whose methods {@code methods} (selector to implementation, each
+     * taking one object and returning nothing) run their implementations; made once per process.
      */
-    static MemorySegment defineClass(String name, String selector, MemorySegment imp) {
+    static MemorySegment defineClass(String name, java.util.Map<String, MemorySegment> methods) {
         var existing = cls(name);
         if (!existing.equals(MemorySegment.NULL)) {
             return existing;
         }
         try (var arena = Arena.ofConfined()) {
             var made = (MemorySegment) ALLOCATE_CLASS.invokeExact(cls("NSObject"), arena.allocateFrom(name), 0L);
-            byte added = (byte) ADD_METHOD.invokeExact(made, sel(selector), imp, arena.allocateFrom("v@:@"));
-            if (added == 0) {
-                throw new IllegalStateException("could not add " + selector + " to " + name);
+            for (var method : methods.entrySet()) {
+                byte added = (byte) ADD_METHOD.invokeExact(made, sel(method.getKey()), method.getValue(),
+                        arena.allocateFrom("v@:@"));
+                if (added == 0) {
+                    throw new IllegalStateException("could not add " + method.getKey() + " to " + name);
+                }
             }
             REGISTER_CLASS.invokeExact(made);
             return made;

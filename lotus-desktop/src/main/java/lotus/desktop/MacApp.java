@@ -37,61 +37,91 @@ final class MacApp {
         }
     }
 
+    /** What the menu bar should hold, once {@link #keepMenus} has been told. */
+    private record Spec(String appName, List<Menu> menus) {
+    }
+
+    private static Spec spec;
+    private static MemorySegment target = MemorySegment.NULL;
+    private static MemorySegment installed = MemorySegment.NULL;
+
+    /** The notification AppKit posts when the app has finished launching. */
+    private static final String LAUNCHED = "NSApplicationDidFinishLaunchingNotification";
+
+    /** The app finished launching: JWM's own menu bar has just replaced ours, put ours back. */
+    @SuppressWarnings("unused") // called from AppKit through an upcall stub
+    private static void launched(MemorySegment self, MemorySegment cmd, MemorySegment notification) {
+        try {
+            ensureMenus();
+        } catch (Throwable t) { // an exception must not unwind into AppKit
+            System.err.println("lotus: could not install the menu bar: " + t);
+        }
+    }
+
     /**
-     * Installs the menu bar: the application menu (About, Hide, Hide Others, Show All, Quit), {@code menus},
-     * and the Window menu. Each command presses its keystroke through {@code onCommand}.
+     * Makes the menu bar the application menu (About, Settings, Hide, Hide Others, Show All, Quit), {@code menus}
+     * and the Window menu, and keeps it so. Each command presses its keystroke through {@code onCommand}.
+     *
+     * <p>JWM opens its first window before it runs the application, and when the application finishes launching
+     * (an event this method subscribes to) AppKit's launch gives the app a bar of its own with only Quit. The
+     * bar is installed now, again on that event, and by {@link #ensureMenus()} whenever another bar is found.
      */
-    static void installMenus(String appName, List<Menu> menus, Consumer<Keystroke> onCommand) {
+    static void keepMenus(String appName, List<Menu> menus, Consumer<Keystroke> onCommand) {
         if (Platform.current() != Platform.MAC) {
             return;
         }
         press = onCommand;
-        COMMANDS.clear();
-        try {
-            var handle = MethodHandles.lookup().findStatic(MacApp.class, "chosen", MethodType.methodType(void.class,
-                    MemorySegment.class, MemorySegment.class, MemorySegment.class));
-            Objc.defineClass("LotusMenuTarget", "lotusMenu:", Objc.callback(handle));
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
+        spec = new Spec(appName, List.copyOf(menus));
+        if (target.equals(MemorySegment.NULL)) {
+            try {
+                var chosen = MethodHandles.lookup().findStatic(MacApp.class, "chosen", MethodType.methodType(void.class,
+                        MemorySegment.class, MemorySegment.class, MemorySegment.class));
+                var launched = MethodHandles.lookup().findStatic(MacApp.class, "launched", MethodType.methodType(
+                        void.class, MemorySegment.class, MemorySegment.class, MemorySegment.class));
+                Objc.defineClass("LotusMenuTarget", java.util.Map.of("lotusMenu:", Objc.callback(chosen),
+                        "lotusLaunched:", Objc.callback(launched)));
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+            target = Objc.create("LotusMenuTarget"); // kept for the life of the app: items hold it weakly
+            Objc.send(Objc.send(Objc.cls("NSNotificationCenter"), "defaultCenter"),
+                    "addObserver:selector:name:object:", target, Objc.sel("lotusLaunched:"), Objc.string(LAUNCHED),
+                    MemorySegment.NULL);
         }
-        var target = Objc.create("LotusMenuTarget"); // kept for the life of the app: items hold it weakly
+        ensureMenus();
+    }
+
+    /** Installs the menu bar unless it is ours already. Main thread only; needs {@link #keepMenus} first. */
+    static void ensureMenus() {
+        if (spec == null || menusInstalled()) {
+            return;
+        }
         var app = Objc.send(Objc.cls("NSApplication"), "sharedApplication");
+        COMMANDS.clear();
         var bar = menu("");
-
-        var appMenu = menu(appName);
-        add(appMenu, item("About " + appName, "orderFrontStandardAboutPanel:", "", 0, MemorySegment.NULL));
-        add(appMenu, separator());
-        add(appMenu, command("Settings…", Keystroke.parse("mod-comma", Platform.MAC), target)); // the app binds ⌘,
-        add(appMenu, separator());
-        add(appMenu, item("Hide " + appName, "hide:", "h", KeyEquivalent.COMMAND, MemorySegment.NULL));
-        add(appMenu, item("Hide Others", "hideOtherApplications:", "h", KeyEquivalent.COMMAND | KeyEquivalent.OPTION,
-                MemorySegment.NULL));
-        add(appMenu, item("Show All", "unhideAllApplications:", "", 0, MemorySegment.NULL));
-        add(appMenu, separator());
-        add(appMenu, command("Quit " + appName, Keystroke.parse("mod-q", Platform.MAC), target));
-        submenu(bar, appMenu);
-
-        for (var m : menus) {
+        var window = MemorySegment.NULL; // the bar's last menu
+        for (var m : MenuBar.of(spec.appName(), spec.menus())) {
             var sub = menu(m.title());
-            for (var it : m.items()) {
-                switch (it) {
-                    case Menu.Separator() -> add(sub, separator());
-                    case Menu.Command(var label, var keystroke) ->
-                            add(sub, command(label, Keystroke.parse(keystroke, Platform.MAC), target));
+            window = sub;
+            for (var entry : m.entries()) {
+                switch (entry) {
+                    case MenuBar.Separator() -> add(sub, separator());
+                    case MenuBar.System(var title, var action, var key, var mask) ->
+                            add(sub, item(title, action, key, mask, MemorySegment.NULL));
+                    case MenuBar.Press(var title, var keystroke) -> add(sub, command(title, keystroke, target));
                 }
             }
             submenu(bar, sub);
         }
-
-        var window = menu("Window");
-        add(window, item("Minimize", "performMiniaturize:", "m", KeyEquivalent.COMMAND, MemorySegment.NULL));
-        add(window, item("Zoom", "performZoom:", "", 0, MemorySegment.NULL));
-        add(window, separator());
-        add(window, item("Bring All to Front", "arrangeInFront:", "", 0, MemorySegment.NULL));
-        submenu(bar, window);
-
         Objc.send(app, "setMainMenu:", bar);
         Objc.send(app, "setWindowsMenu:", window);
+        installed = bar;
+    }
+
+    /** Whether the app's menu bar is the one {@link #ensureMenus()} built. */
+    private static boolean menusInstalled() {
+        var app = Objc.send(Objc.cls("NSApplication"), "sharedApplication");
+        return !installed.equals(MemorySegment.NULL) && Objc.send(app, "mainMenu").equals(installed);
     }
 
     private static MemorySegment menu(String title) {

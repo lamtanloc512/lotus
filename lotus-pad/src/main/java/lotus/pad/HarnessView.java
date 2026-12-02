@@ -214,7 +214,7 @@ final class HarnessView {
                         new Harness.ShowRight(Harness.RightTab.CONTEXT)),
                 panelTab(k, "Changes", Icons.FILE_CODE, tab == Harness.RightTab.CHANGES,
                         new Harness.ShowRight(Harness.RightTab.CHANGES)),
-                ui.spacer(), k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM))
+                ui.spacer())
                 .gap(t.space(1)).align(Align.CENTER).height(t.space(11)).padding(Insets.symmetric(0, t.space(2)));
         Node<Pad.Msg> body = switch (tab) {
             case CONTEXT -> context(m, k);
@@ -291,8 +291,7 @@ final class HarnessView {
         var ui = k.ui();
         var t = k.theme();
         var top = ui.row(k.icon(Icons.SPARKLES, 14), k.text("Agent", Type.SM).fontWeight(FontWeight.MEDIUM),
-                        ui.spacer(), k.iconButton(Icons.PLUS, new Harness.NewSession(), Kit.Size.SM),
-                        k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM))
+                        ui.spacer(), k.iconButton(Icons.PLUS, new Harness.NewSession(), Kit.Size.SM))
                 .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(11)).padding(Insets.of(0, t.space(2), 0, t.space(4)));
         return ui.column(top, k.separator(), ((Node.Box<Pad.Msg>) main(m, k)).key("beside")).grow(1);
     }
