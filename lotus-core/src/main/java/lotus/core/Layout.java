@@ -37,6 +37,9 @@ import lotus.api.Style;
  *       fit, each child at its natural width (at most the row's), see {@link Style#wraps}.</li>
  *   <li>A fixed {@code width} or {@code height} replaces the natural one (padding included); {@code maxWidth}
  *       caps the width and {@code maxHeight} the height.</li>
+ *   <li>A {@link Node.Picture} wants its pixel size, scaled down to the width it gets, and keeps its proportions
+ *       when only one of {@code width} and {@code height} is set; {@link #fit} says where in its box it is
+ *       drawn.</li>
  * </ul>
  *
  * <p>Pure: the same tree, viewport and measurer always give an equal {@link Measured}.
@@ -83,6 +86,25 @@ public final class Layout {
         return new Pass<M>(Objects.requireNonNull(text, "text")).minContent(Objects.requireNonNull(node, "node"));
     }
 
+    /**
+     * Where {@code picture} is drawn in {@code box}: its proportions kept, as large as fits ({@link
+     * Node.Picture.Fit#CONTAIN}) or no larger than its natural size either ({@link Node.Picture.Fit#SCALE_DOWN}),
+     * centred. Never outside {@code box}.
+     */
+    public static Rect fit(Node.Picture<?> picture, Rect box) {
+        Objects.requireNonNull(picture, "picture");
+        Objects.requireNonNull(box, "box");
+        float w = picture.image().width();
+        float h = picture.image().height();
+        float scale = Math.min(box.width() / w, box.height() / h);
+        if (picture.fit() == Node.Picture.Fit.SCALE_DOWN) {
+            scale = Math.min(scale, 1);
+        }
+        float width = Math.min(box.width(), w * scale);
+        float height = Math.min(box.height(), h * scale);
+        return new Rect(box.x() + (box.width() - width) / 2, box.y() + (box.height() - height) / 2, width, height);
+    }
+
     /** One layout run. Its memo is local mutation that never escapes the run (Red Book ch.14). */
     private static final class Pass<M> {
 
@@ -113,6 +135,7 @@ public final class Layout {
                 case Node.Editor<M> ed -> new Size(0, text.measure("X", TextSpec.of(ed.style()).singleLine(),
                         UNBOUNDED).height()); // one line; it is meant to grow
                 case Node.Graphic<M> g -> new Size(g.size(), g.size());
+                case Node.Picture<M> p -> natural(p, available);
                 case Node.Spacer<M> _ -> Size.ZERO;
                 case Node.Keyed<M>(var _, var inner) -> measure(inner, available);
             };
@@ -121,6 +144,25 @@ public final class Layout {
                     Math.min(natural.height(), style.maxHeight().orElse(UNBOUNDED))));
             byWidth.put(maxWidth, size);
             return size;
+        }
+
+        /**
+         * A picture's natural size within {@code available}: a set width with the height that keeps its
+         * proportions, a set height with the width that does, else its pixel size scaled down to fit the width.
+         */
+        private static Size natural(Node.Picture<?> p, float available) {
+            float w = p.image().width();
+            float h = p.image().height();
+            var style = p.style();
+            if (style.width().isPresent()) { // available is already that width, capped by the room there is
+                return new Size(available, available * h / w);
+            }
+            if (style.height().isPresent()) {
+                float height = (float) style.height().getAsDouble();
+                return new Size(height * w / h, height);
+            }
+            float width = Math.min(w, available);
+            return new Size(width, width * h / w);
         }
 
         /** One line: as wide as its value (or placeholder) up to {@code available}, as tall as a line. */
@@ -240,6 +282,7 @@ public final class Layout {
                             ? text.measure(t.content(), TextSpec.of(t.style()).singleLine(), UNBOUNDED).width()
                             : text.minWidth(t.content(), TextSpec.of(t.style()));
                     case Node.Graphic<M> g -> (float) g.style().width().orElse(g.size());
+                    case Node.Picture<M> _ -> 0; // a picture scales down instead
                     case Node.Input<M> _, Node.Editor<M> _, Node.Spacer<M> _ -> 0; // fields scroll their text instead
                     case Node.Keyed<M>(var _, var inner) -> minContent(inner);
                 };
@@ -330,8 +373,8 @@ public final class Layout {
         LayoutBox<M> arrange(Node<M> node, Rect rect) {
             return switch (node) {
                 case Node.Box<M> box -> arrangeBox(box, rect);
-                case Node.Text<M> _, Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _, Node.Spacer<M> _ ->
-                        new LayoutBox<>(node, rect, List.of());
+                case Node.Text<M> _, Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _, Node.Picture<M> _,
+                     Node.Spacer<M> _ -> new LayoutBox<>(node, rect, List.of());
                 case Node.Keyed<M>(var _, var inner) -> new LayoutBox<>(node, rect, arrange(inner, rect).children());
             };
         }
@@ -467,6 +510,7 @@ public final class Layout {
                 case Node.Input<M> in -> in.style();
                 case Node.Editor<M> ed -> ed.style();
                 case Node.Graphic<M> g -> g.style();
+                case Node.Picture<M> p -> p.style();
                 case Node.Spacer<M> _ -> Style.empty();
                 case Node.Keyed<M>(var _, var inner) -> style(inner);
             };
@@ -477,8 +521,8 @@ public final class Layout {
             return switch (node) {
                 case Node.Spacer<M>(var g) -> g;
                 case Node.Keyed<M>(var _, var inner) -> grow(inner);
-                case Node.Box<M> _, Node.Text<M> _, Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _ ->
-                        (float) style(node).grow().orElse(0);
+                case Node.Box<M> _, Node.Text<M> _, Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _,
+                     Node.Picture<M> _ -> (float) style(node).grow().orElse(0);
             };
         }
     }

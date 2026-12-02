@@ -616,7 +616,7 @@ final class Harness {
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m.harness(h.draft(draft)));
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not add files", e));
-            case MentionOpenFile() -> Next.of(m.doc().flatMap(Pad.Doc::path)
+            case MentionOpenFile() -> Next.of(m.tab().flatMap(Pad.Tab::path)
                     .map(p -> m.harness(h.draft(mention(h.draft(), relative(m.root(), p))))).orElse(m));
             case CloseTab(var id) -> {
                 var tabs = h.layout().closed(id);

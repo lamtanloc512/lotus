@@ -628,7 +628,7 @@ final class Code {
                 var file = d.path().get();
                 var pos = caret(d);
                 var open = new HashMap<Path, String>();
-                for (var x : m.docs()) {
+                for (var x : m.texts()) {
                     x.path().ifPresent(p -> open.put(p, x.text()));
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> lines(port.references(file, pos), open),
@@ -902,7 +902,7 @@ final class Code {
     /** The text of every open file that has a path: what the servers were last told, as a request is made. */
     private static Map<Path, String> snapshot(Pad.Model m) {
         var out = new HashMap<Path, String>();
-        for (var d : m.docs()) {
+        for (var d : m.texts()) {
             d.path().ifPresent(p -> out.put(p, d.text()));
         }
         return out;
@@ -1089,7 +1089,7 @@ final class Code {
         for (var entry : edit.files().entrySet()) {
             int at = -1;
             for (int i = 0; i < docs.size(); i++) {
-                if (docs.get(i).path().equals(Optional.of(entry.getKey()))) {
+                if (docs.get(i).path().equals(Optional.of(entry.getKey())) && docs.get(i).asText().isPresent()) {
                     at = i;
                 }
             }
@@ -1097,7 +1097,7 @@ final class Code {
                 onDisk.put(entry.getKey(), entry.getValue());
                 continue;
             }
-            var d = docs.get(at);
+            var d = docs.get(at).asText().orElseThrow();
             var plain = Lsp.forDocument(entry.getValue());
             docs.set(at, d.text(Lsp.apply(d.text(), plain)));
             if (at == m.active()) { // the caret keeps its place in the text, not its index
@@ -1173,6 +1173,9 @@ final class Code {
     }
 
     static Next<Pad.Model, Pad.Msg> noServer(Pad.Model m) {
+        if (m.textless()) { // a picture, or a file Lotuspad cannot show: no code to ask about
+            return Next.of(m);
+        }
         var name = m.doc().map(d -> Languages.of(d.name()).name()).orElse("this file");
         return Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No language server for " + name,
                 "Install one and open the file again; see the README for the servers Lotuspad uses.");
@@ -1377,7 +1380,7 @@ final class Code {
 
     private static Map<Path, Pad.Doc> byPath(Pad.Model m) {
         var out = new HashMap<Path, Pad.Doc>();
-        for (var d : m.docs()) {
+        for (var d : m.texts()) {
             d.path().ifPresent(p -> out.put(p, d));
         }
         return out;

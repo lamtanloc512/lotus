@@ -47,7 +47,7 @@ final class PadCommands {
                 Command.send("file.save-as", "Save As…", "File", new Pad.SaveAsShow()),
                 Command.send("file.close-tab", "Close Tab", "File", new Pad.CloseActive()),
                 Command.when("file.rename", "Rename…", "File", m -> Optional.of(
-                        m.doc().flatMap(Pad.Doc::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose()))),
+                        m.tab().flatMap(Pad.Tab::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
                 Command.send("agent.show", "Show Agent", "Agent", new Harness.ShowView(Harness.View.AGENT)),
                 Command.send("agent.show-editor", "Show Editor", "Agent", new Harness.ShowView(Harness.View.EDITOR)),

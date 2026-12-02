@@ -21,7 +21,9 @@ import lotus.core.TextSpec;
  * <p>A box draws, back to front: its shadow (blurred, offset and spread as in CSS {@code box-shadow}), its
  * background (rounded by its radius), its children (clipped to its rounded shape when it scrolls or
  * {@linkplain lotus.api.Style#clip clips}), then its border as a line inside its edges, over the children. Text draws wrapped to its
- * box's width from the box's top-left corner, in its colour or {@link RenderOptions#text()}. A text input
+ * box's width from the box's top-left corner, in its colour or {@link RenderOptions#text()}. A picture draws
+ * decoded once (see {@code PictureCache}), fitted and centred in its box over its background, or as a faint tile
+ * when it cannot be decoded. A text input
  * draws one line clipped to its box: its value, or its placeholder (in the placeholder's colour, else the
  * text colour at half strength). Spacers draw nothing.
  *
@@ -54,6 +56,7 @@ public final class Painter {
         var measured = Objects.requireNonNull(overlay, "overlay").placed();
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(options, "options");
+        PictureCache.SHARED.drain();
         try (var fill = new Paint().setAntiAlias(true)) {
             paint(measured.root(), canvas, text, options, overlay, fill);
             for (var bar : overlay.scrollbars()) {
@@ -75,6 +78,7 @@ public final class Painter {
             case Node.Input<?> in -> input(box, in, canvas, text, options, overlay, fill);
             case Node.Editor<?> ed -> editor(box, ed, canvas, text, options, overlay, fill);
             case Node.Graphic<?> g -> icon(g, r, canvas, options);
+            case Node.Picture<?> p -> picture(p, r, canvas, options, fill);
             case Node.Spacer<?> _ -> {
             }
             case Node.Keyed<?> _ -> throw new IllegalStateException("content() never returns a keyed node");
@@ -255,6 +259,36 @@ public final class Painter {
             }
         }
         canvas.restoreToCount(save);
+    }
+
+    /** Smooth when a picture is scaled down: linear between mipmap levels. */
+    private static final io.github.humbleui.skija.SamplingMode SMOOTH = new io.github.humbleui.skija.FilterMipmap(
+            io.github.humbleui.skija.FilterMode.LINEAR, io.github.humbleui.skija.MipmapMode.LINEAR);
+
+    /**
+     * Draws {@code p} where {@link lotus.core.Layout#fit} puts it in {@code r}, over its background; a picture that
+     * cannot be decoded is a faint tile with a hairline edge.
+     */
+    private static void picture(Node.Picture<?> p, Rect r, Canvas canvas, RenderOptions options, Paint fill) {
+        var at = rect(lotus.core.Layout.fit(p, r));
+        p.style().background().ifPresent(c -> {
+            fill.setColor(c.argb());
+            canvas.drawRect(at, fill);
+        });
+        var pixels = PictureCache.SHARED.get(p.image());
+        if (pixels.isPresent()) {
+            fill.setColor(0xFF000000); // opaque, so the paint does not fade the picture
+            canvas.drawImageRect(pixels.get(), io.github.humbleui.types.Rect.makeWH(p.image().width(),
+                    p.image().height()), at, SMOOTH, fill, true);
+            return;
+        }
+        fill.setColor(options.text().withAlpha(0.06).argb());
+        canvas.drawRect(at, fill);
+        try (var edge = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(1)
+                .setColor(options.text().withAlpha(0.15).argb())) {
+            canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(at.getLeft() + 0.5f, at.getTop() + 0.5f,
+                    Math.max(0, at.getWidth() - 1), Math.max(0, at.getHeight() - 1)), edge);
+        }
     }
 
     private static io.github.humbleui.types.Rect rect(Rect r) {

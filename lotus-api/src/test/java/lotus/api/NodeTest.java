@@ -108,6 +108,7 @@ class NodeTest {
                 case Node.Input<String> i -> "input " + i.value();
                 case Node.Editor<String> e -> "editor " + e.text().length();
                 case Node.Graphic<String> g -> "icon " + g.icon().name();
+                case Node.Picture<String> p -> "picture " + p.image();
                 case Node.Spacer<String>(var grow) -> "spacer " + grow;
                 case Node.Keyed<String>(var key, var _) -> "keyed " + key.value();
             };
