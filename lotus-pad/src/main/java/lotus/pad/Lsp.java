@@ -2,11 +2,14 @@ package lotus.pad;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import lotus.api.TextRange;
 
 /**
@@ -128,7 +131,7 @@ final class Lsp {
     }
 
     /** What a server reports on its own. */
-    sealed interface Event permits Diagnostics, Status {
+    sealed interface Event permits Diagnostics, Status, ApplyEdit {
     }
 
     /** The problems in {@code file} now (an empty list clears them). */
@@ -178,22 +181,25 @@ final class Lsp {
         return new Pos(line, at - start);
     }
 
-    /** {@code text} with {@code edits}, whose positions all refer to {@code text} as it is. */
+    /**
+     * {@code text} with {@code edits}, whose positions all refer to {@code text} as it is. The result does not
+     * depend on the order the edits are listed in, except that inserts at one place keep their listed order, as
+     * the protocol says. An edit that starts inside the one before it is skipped: use {@link #overlap} to refuse
+     * such a list first.
+     */
     static String apply(String text, List<Edit> edits) {
-        var sorted = new ArrayList<>(edits);
-        sorted.sort(Comparator.comparing((Edit e) -> e.span().start()).reversed());
-        var out = new StringBuilder(text);
-        int limit = text.length();
-        for (var e : sorted) {
+        var out = new StringBuilder();
+        int at = 0;
+        for (var e : ordered(edits)) {
             int from = index(text, e.span().start());
             int to = Math.max(from, index(text, e.span().end()));
-            if (to > limit) {
-                continue; // overlaps the edit after it: the protocol forbids it, skip rather than corrupt
+            if (from < at) {
+                continue; // inside the edit before it: the protocol forbids it, skip rather than corrupt
             }
-            out.replace(from, to, e.text());
-            limit = from;
+            out.append(text, at, from).append(e.text());
+            at = to;
         }
-        return out.toString();
+        return out.append(text, at, text.length()).toString();
     }
 
     /**
@@ -322,5 +328,200 @@ final class Lsp {
 
     /** A text and where its caret goes. */
     record Accepted(String text, int caret) {
+    }
+
+    // ---- edits across files: rename, code actions ------------------------------------------------
+
+    /**
+     * A change to several files, as a server sends it: text edits by file. Edits of one file refer to that file's
+     * text as it is before any of them.
+     *
+     * @param files       the edits of each file that has any, files in path order
+     * @param unsupported what the server also asks for that Lotuspad does not do (create, rename or delete a file):
+     *                    an edit with any is refused whole
+     */
+    record WorkspaceEdit(Map<Path, List<Edit>> files, List<String> unsupported) {
+        WorkspaceEdit {
+            var sorted = new TreeMap<Path, List<Edit>>();
+            files.forEach((file, edits) -> {
+                if (!edits.isEmpty()) {
+                    sorted.put(file, List.copyOf(edits));
+                }
+            });
+            files = Collections.unmodifiableMap(sorted);
+            unsupported = List.copyOf(unsupported);
+        }
+
+        /** Changes nothing and asks for nothing. */
+        static final WorkspaceEdit EMPTY = new WorkspaceEdit(Map.of(), List.of());
+
+        /** An edit of one file. */
+        static WorkspaceEdit of(Path file, List<Edit> edits) {
+            return new WorkspaceEdit(Map.of(file, edits), List.of());
+        }
+
+        boolean isEmpty() {
+            return files.isEmpty() && unsupported.isEmpty();
+        }
+
+        /** How many places change. */
+        int places() {
+            return files.values().stream().mapToInt(List::size).sum();
+        }
+
+        /** The new text of each of {@code texts} this edit touches; the others are left out. */
+        Map<Path, String> applyTo(Map<Path, String> texts) {
+            var out = new TreeMap<Path, String>();
+            files.forEach((file, edits) -> {
+                if (texts.containsKey(file)) {
+                    out.put(file, apply(texts.get(file), edits));
+                }
+            });
+            return out;
+        }
+    }
+
+    /** The end of {@code e}'s span, never before its start. */
+    private static Pos end(Edit e) {
+        return e.span().end().compareTo(e.span().start()) < 0 ? e.span().start() : e.span().end();
+    }
+
+    /** {@code edits} from the first place to the last; those at one place keep their listed order. */
+    private static List<Edit> ordered(List<Edit> edits) {
+        var sorted = new ArrayList<>(edits);
+        sorted.sort(Comparator.comparing((Edit e) -> e.span().start()).thenComparing(Lsp::end));
+        return sorted;
+    }
+
+    /**
+     * Whether two of {@code edits} change the same text. Inserts at one place do not (their listed order says
+     * which comes first), nor does an insert at the start or end of a replaced span.
+     */
+    static boolean overlap(List<Edit> edits) {
+        Pos last = null;
+        for (var e : ordered(edits)) {
+            if (last != null && e.span().start().compareTo(last) < 0) {
+                return true;
+            }
+            last = end(e);
+        }
+        return false;
+    }
+
+    /** Why {@code edit} must not be applied, if it must not: it asks for file operations, or overlaps itself. */
+    static Optional<String> refusal(WorkspaceEdit edit) {
+        if (!edit.unsupported().isEmpty()) {
+            return Optional.of("The edit also asks to " + String.join(", ", edit.unsupported())
+                    + ". Lotuspad does not create, rename or delete files from an edit, so nothing was changed.");
+        }
+        for (var entry : edit.files().entrySet()) {
+            if (overlap(entry.getValue())) {
+                return Optional.of("The edit changes the same text of " + entry.getKey().getFileName()
+                        + " twice, so nothing was changed.");
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Where the caret at {@code caret} goes when {@code edits} are applied to {@code text}: shifted by the edits
+     * before it, kept at the same distance into a span replaced under it, at the end of a span it was at the end of.
+     */
+    static int mapIndex(String text, List<Edit> edits, int caret) {
+        int shift = 0;
+        for (var e : ordered(edits)) {
+            int from = index(text, e.span().start());
+            int to = Math.max(from, index(text, e.span().end()));
+            if (to < caret || from < to && to == caret) {
+                shift += e.text().length() - (to - from);
+            } else if (from < caret && caret < to) {
+                return from + shift + Math.min(caret - from, e.text().length());
+            } else if (from >= caret) {
+                break;
+            }
+        }
+        return Math.max(0, caret + shift);
+    }
+
+    /** Where the word at {@code caret} ends: the end of the word the caret is in or at the end of. */
+    static int wordEnd(String text, int caret) {
+        int i = Math.clamp(caret, 0, text.length());
+        while (i < text.length() && isWord(text.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    /** What a server says of renaming at a place, before the new name is asked for. */
+    sealed interface Preparation permits Unprepared, Unrenamable, Renamable {
+    }
+
+    /** The server does not check places before a rename: the word at the caret is the name. */
+    record Unprepared() implements Preparation {
+    }
+
+    /** The server says nothing can be renamed there. */
+    record Unrenamable() implements Preparation {
+    }
+
+    /**
+     * The server says the thing there can be renamed.
+     *
+     * @param span where the name is
+     * @param name the name now
+     */
+    record Renamable(Span span, String name) implements Preparation {
+        Renamable {
+            Objects.requireNonNull(span, "span");
+            Objects.requireNonNull(name, "name");
+        }
+    }
+
+    /**
+     * Something a server offers to do about a place: a quick fix, a refactoring.
+     *
+     * @param title   what the list shows
+     * @param kind    the protocol's kind ({@code "quickfix"}, {@code "refactor.extract"}), or {@code ""}
+     * @param edit    the change it makes, when the server gave it
+     * @param command whether it also asks the server to run a command
+     * @param ref     names the action to the port, which keeps what the protocol needs to run it again
+     */
+    record Action(String title, String kind, Optional<WorkspaceEdit> edit, boolean command, long ref) {
+        Action {
+            Objects.requireNonNull(title, "title");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(edit, "edit");
+        }
+
+        boolean quickFix() {
+            return kind.equals("quickfix") || kind.startsWith("quickfix.");
+        }
+    }
+
+    /** {@code actions} with the quick fixes first; each group in the server's order. */
+    static List<Action> quickFixesFirst(List<Action> actions) {
+        var out = new ArrayList<Action>();
+        actions.stream().filter(Action::quickFix).forEach(out::add);
+        actions.stream().filter(a -> !a.quickFix()).forEach(out::add);
+        return List.copyOf(out);
+    }
+
+    /** The problems of {@code all} that touch {@code span}: the caret inside, or the selection over them. */
+    static List<Diagnostic> touching(List<Diagnostic> all, Span span) {
+        var out = new ArrayList<Diagnostic>();
+        for (var d : all) {
+            if (d.span().start().compareTo(span.end()) <= 0 && span.start().compareTo(d.span().end()) <= 0) {
+                out.add(d);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** A server asks the editor to change files (while it runs a command, say). */
+    record ApplyEdit(String label, WorkspaceEdit edit) implements Event {
+        ApplyEdit {
+            Objects.requireNonNull(label, "label");
+            Objects.requireNonNull(edit, "edit");
+        }
     }
 }

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import net.jqwik.api.Example;
@@ -71,5 +73,155 @@ class LspClientsTest {
             }
         }
         assertThat(List.of(1)).isNotEmpty();
+    }
+
+    // ---- conversions, with LSP4J values built here -------------------------------------------------
+
+    private static org.eclipse.lsp4j.Range range(int l1, int c1, int l2, int c2) {
+        return new org.eclipse.lsp4j.Range(new org.eclipse.lsp4j.Position(l1, c1), new org.eclipse.lsp4j.Position(l2, c2));
+    }
+
+    private static org.eclipse.lsp4j.TextEdit textEdit(int l1, int c1, int l2, int c2, String text) {
+        return new org.eclipse.lsp4j.TextEdit(range(l1, c1, l2, c2), text);
+    }
+
+    @Example
+    void changesByUriBecomeEditsByFile() {
+        var a = Path.of("/project/a.py");
+        var b = Path.of("/project/b.py");
+        var in = new org.eclipse.lsp4j.WorkspaceEdit(Map.of(a.toUri().toString(), List.of(textEdit(0, 0, 0, 3, "x")),
+                b.toUri().toString(), List.of(textEdit(1, 0, 1, 0, "y"), textEdit(2, 1, 2, 2, "z"))));
+        var out = LspClients.workspaceEdit(in);
+        assertThat(out.files()).containsOnlyKeys(a, b);
+        assertThat(out.files().get(b)).hasSize(2);
+        assertThat(out.files().get(a)).containsExactly(new Lsp.Edit(
+                new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 3)), "x"));
+        assertThat(out.unsupported()).isEmpty();
+        assertThat(out.places()).isEqualTo(3);
+    }
+
+    @Example
+    void documentChangesBecomeEditsByFileAndAFileMentionedTwiceKeepsAllItsEdits() {
+        var a = Path.of("/project/a.py");
+        var id = new org.eclipse.lsp4j.VersionedTextDocumentIdentifier(a.toUri().toString(), 3);
+        var in = new org.eclipse.lsp4j.WorkspaceEdit(List.of(
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(new org.eclipse.lsp4j.TextDocumentEdit(id,
+                        List.of(textEdit(0, 0, 0, 1, "x")))),
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(new org.eclipse.lsp4j.TextDocumentEdit(id,
+                        List.of(textEdit(2, 0, 2, 1, "y"))))));
+        var out = LspClients.workspaceEdit(in);
+        assertThat(out.files()).containsOnlyKeys(a);
+        assertThat(out.files().get(a)).hasSize(2);
+        assertThat(Lsp.refusal(out)).isEmpty();
+    }
+
+    @Example
+    void documentChangesWinOverChangesWhenBothAreThere() {
+        var a = Path.of("/project/a.py");
+        var b = Path.of("/project/b.py");
+        var in = new org.eclipse.lsp4j.WorkspaceEdit(Map.of(b.toUri().toString(), List.of(textEdit(0, 0, 0, 1, "no"))));
+        in.setDocumentChanges(List.of(org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(
+                new org.eclipse.lsp4j.TextDocumentEdit(new org.eclipse.lsp4j.VersionedTextDocumentIdentifier(
+                        a.toUri().toString(), null), List.of(textEdit(0, 0, 0, 1, "yes"))))));
+        assertThat(LspClients.workspaceEdit(in).files()).containsOnlyKeys(a);
+    }
+
+    @Example
+    void fileOperationsAndDocumentsThatAreNotFilesRefuseTheWholeEdit() {
+        var a = Path.of("/project/a.py");
+        var in = new org.eclipse.lsp4j.WorkspaceEdit(List.of(
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(new org.eclipse.lsp4j.TextDocumentEdit(
+                        new org.eclipse.lsp4j.VersionedTextDocumentIdentifier(a.toUri().toString(), null),
+                        List.of(textEdit(0, 0, 0, 1, "x")))),
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(new org.eclipse.lsp4j.CreateFile("file:///project/new.py")),
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(
+                        new org.eclipse.lsp4j.RenameFile("file:///project/old.py", "file:///project/newer.py")),
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(new org.eclipse.lsp4j.DeleteFile("file:///project/gone.py")),
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(new org.eclipse.lsp4j.TextDocumentEdit(
+                        new org.eclipse.lsp4j.VersionedTextDocumentIdentifier("jdt://contents/Foo.class", null),
+                        List.of(textEdit(0, 0, 0, 1, "x"))))));
+        var out = LspClients.workspaceEdit(in);
+        assertThat(out.unsupported()).containsExactly("create new.py", "rename old.py to newer.py", "delete gone.py",
+                "change jdt://contents/Foo.class, which is not a file");
+        assertThat(Lsp.refusal(out)).hasValueSatisfying(why -> assertThat(why).contains("create new.py")
+                .contains("nothing was changed"));
+    }
+
+    @Example
+    void noEditIsTheEmptyEdit() {
+        assertThat(LspClients.workspaceEdit(null)).isEqualTo(Lsp.WorkspaceEdit.EMPTY);
+        assertThat(LspClients.workspaceEdit(new org.eclipse.lsp4j.WorkspaceEdit())).isEqualTo(Lsp.WorkspaceEdit.EMPTY);
+    }
+
+    @Example
+    void aRenameCheckIsASpanWithOrWithoutItsName() {
+        var none = LspClients.preparation(null);
+        assertThat(none).isInstanceOf(Lsp.Unrenamable.class);
+        var span = new Lsp.Span(new Lsp.Pos(1, 2), new Lsp.Pos(1, 5));
+        assertThat(LspClients.preparation(org.eclipse.lsp4j.jsonrpc.messages.Either3.forFirst(range(1, 2, 1, 5))))
+                .isEqualTo(new Lsp.Renamable(span, ""));
+        assertThat(LspClients.preparation(org.eclipse.lsp4j.jsonrpc.messages.Either3.forSecond(
+                new org.eclipse.lsp4j.PrepareRenameResult(range(1, 2, 1, 5), "foo"))))
+                .isEqualTo(new Lsp.Renamable(span, "foo"));
+        assertThat(LspClients.preparation(org.eclipse.lsp4j.jsonrpc.messages.Either3.forThird(
+                new org.eclipse.lsp4j.PrepareRenameDefaultBehavior(true)))).isInstanceOf(Lsp.Unprepared.class);
+        assertThat(LspClients.preparation(org.eclipse.lsp4j.jsonrpc.messages.Either3.forThird(
+                new org.eclipse.lsp4j.PrepareRenameDefaultBehavior(false)))).isInstanceOf(Lsp.Unrenamable.class);
+    }
+
+    @Example
+    void codeActionsAreEditsCommandsOrNeither() {
+        var literal = new org.eclipse.lsp4j.CodeAction("Import os");
+        literal.setKind("quickfix");
+        literal.setEdit(new org.eclipse.lsp4j.WorkspaceEdit(Map.of(Path.of("/p/a.py").toUri().toString(),
+                List.of(textEdit(0, 0, 0, 0, "import os\n")))));
+        literal.setCommand(new org.eclipse.lsp4j.Command("Log", "log.it"));
+        var a = LspClients.action(org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(literal), 7);
+        assertThat(a.title()).isEqualTo("Import os");
+        assertThat(a.quickFix()).isTrue();
+        assertThat(a.command()).isTrue();
+        assertThat(a.edit()).isPresent();
+        assertThat(a.ref()).isEqualTo(7);
+        var bare = LspClients.action(org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(
+                new org.eclipse.lsp4j.Command("Organize imports", "organize")), 8);
+        assertThat(bare).isEqualTo(new Lsp.Action("Organize imports", "", Optional.empty(), true, 8));
+        var lazy = LspClients.action(org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(
+                new org.eclipse.lsp4j.CodeAction("Lazy")), 9);
+        assertThat(lazy.edit()).isEmpty();
+        assertThat(lazy.command()).isFalse();
+    }
+
+    @Example
+    void serverCapabilitiesTellWhatTheServerOffers() {
+        var caps = new org.eclipse.lsp4j.ServerCapabilities();
+        assertThat(LspClients.renames(caps)).isFalse();
+        assertThat(LspClients.prepares(caps)).isFalse();
+        assertThat(LspClients.resolves(caps)).isFalse();
+        caps.setRenameProvider(true);
+        assertThat(LspClients.renames(caps)).isTrue();
+        assertThat(LspClients.prepares(caps)).isFalse();
+        caps.setRenameProvider(new org.eclipse.lsp4j.RenameOptions(true));
+        assertThat(LspClients.prepares(caps)).isTrue();
+        caps.setCodeActionProvider(true);
+        assertThat(LspClients.resolves(caps)).isFalse();
+        var options = new org.eclipse.lsp4j.CodeActionOptions();
+        options.setResolveProvider(true);
+        caps.setCodeActionProvider(options);
+        assertThat(LspClients.resolves(caps)).isTrue();
+    }
+
+    /** The client says exactly what it handles: rename with prepare, code action literals, resolving an edit, applyEdit. */
+    @Example
+    void theClientDeclaresWhatItHandles() {
+        var caps = LspClients.capabilities();
+        var text = caps.getTextDocument();
+        assertThat(text.getRename().getPrepareSupport()).isTrue();
+        assertThat(text.getCodeAction().getCodeActionLiteralSupport().getCodeActionKind().getValueSet())
+                .contains("quickfix", "refactor");
+        assertThat(text.getCodeAction().getResolveSupport().getProperties()).containsExactly("edit");
+        assertThat(text.getCodeAction().getDisabledSupport()).isNotEqualTo(true);
+        assertThat(caps.getWorkspace().getApplyEdit()).isTrue();
+        assertThat(caps.getWorkspace().getWorkspaceEdit().getDocumentChanges()).isTrue();
+        assertThat(caps.getWorkspace().getWorkspaceEdit().getResourceOperations()).isNullOrEmpty();
     }
 }

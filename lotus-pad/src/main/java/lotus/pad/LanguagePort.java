@@ -68,6 +68,36 @@ interface LanguagePort {
     /** The edits that format the whole file, indenting with {@code tabSize} spaces or tabs. */
     List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) throws Exception;
 
+    /**
+     * Whether the thing at {@code at} can be renamed, and what its name is. {@link Lsp.Unprepared} when the
+     * server has no such check: the caller takes the word at the caret.
+     */
+    default Lsp.Preparation prepareRename(Path file, Lsp.Pos at) throws Exception {
+        return new Lsp.Unprepared();
+    }
+
+    /** The edits that rename the thing at {@code at} to {@code newName}, in any files; none when the server has none. */
+    default Lsp.WorkspaceEdit rename(Path file, Lsp.Pos at, String newName) throws Exception {
+        return Lsp.WorkspaceEdit.EMPTY;
+    }
+
+    /**
+     * What the server offers to do at {@code range} of {@code file}, told of {@code problems} there; the quick
+     * fixes first.
+     */
+    default List<Lsp.Action> codeActions(Path file, Lsp.Span range, List<Lsp.Diagnostic> problems) throws Exception {
+        return List.of();
+    }
+
+    /** {@code action} with the parts the server left out of a listing (its edit) filled in; as it was when it cannot. */
+    default Lsp.Action resolve(Path file, Lsp.Action action) throws Exception {
+        return action;
+    }
+
+    /** Asks the server of {@code file} to run the command of {@code action}. */
+    default void execute(Path file, Lsp.Action action) throws Exception {
+    }
+
     /** Blocks, sending what the servers report on their own (problems, their state) as it comes. */
     void events(Consumer<Lsp.Event> emit) throws Exception;
 

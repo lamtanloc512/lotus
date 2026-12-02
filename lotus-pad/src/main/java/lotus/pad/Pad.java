@@ -122,7 +122,9 @@ public final class Pad {
 
     /** What the bar above the editor shows. */
     public enum Panel {
-        NONE, FIND, QUICK_OPEN, GO_TO_LINE, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES
+        NONE, FIND, QUICK_OPEN, GO_TO_LINE, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES,
+        /** The bar that renames the symbol at the caret in code (not the file: that is {@link #RENAME}). */
+        RENAME_SYMBOL
     }
 
     /**
@@ -688,7 +690,8 @@ public final class Pad {
                  Remembered _, Quitting _, Harness.Event _, Harness.Ended _, Harness.FileLoaded _, Harness.KeySaved _, Harness.SignedIn _, Harness.SignedOut _, Harness.CodexReady _,
                  Harness.Done _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
-                 Code.Highlighted _, Toasts.Close _ -> true;
+                 Code.Highlighted _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
+                 Code.EditWritten _, Code.Commanded _, Toasts.Close _ -> true;
             default -> false;
         };
     }
