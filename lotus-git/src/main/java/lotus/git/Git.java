@@ -62,7 +62,7 @@ public final class Git {
                 throw new IllegalArgumentException("context is never negative: " + context);
             }
             var args = new ArrayList<>(List.of("--no-optional-locks", "diff", "--no-color", "--no-ext-diff",
-                    "--src-prefix=a/", "--dst-prefix=b/", "-U" + context));
+                    "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "-U" + context));
             switch (compare) {
                 case UNSTAGED -> {
                 }
