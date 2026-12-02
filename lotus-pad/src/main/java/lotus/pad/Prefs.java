@@ -28,9 +28,24 @@ import lotus.kit.Theme;
  * @param uiSize      the workbench's body text size, in points (tabs, lists, the conversation)
  * @param uiFont      the workbench's font: the system's or the bundled Auvyx faces
  * @param panel       the right-hand panel's width, in logical pixels ({@link #PANEL_MIN} to {@link #PANEL_MAX})
+ * @param projects    the folders in the projects panel, in the order added
  */
 record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
-             Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont, int panel) {
+             Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont, int panel,
+             List<java.nio.file.Path> projects) {
+
+    /** With no projects yet. */
+    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
+          Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont, int panel) {
+        this(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel,
+                List.of());
+    }
+
+    /** These prefs with {@code list} as the projects. */
+    Prefs projects(List<java.nio.file.Path> list) {
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont,
+                panel, list);
+    }
 
     /** The narrowest and widest right-hand panel. */
     static final int PANEL_MIN = 240, PANEL_MAX = 720;
@@ -98,50 +113,51 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         uiSize = Math.clamp(uiSize, 11, 18);
         Objects.requireNonNull(uiFont, "uiFont");
         panel = Math.clamp(panel, PANEL_MIN, PANEL_MAX);
+        projects = List.copyOf(projects);
     }
 
     Prefs appearance(Appearance a) {
-        return new Prefs(a, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel);
+        return new Prefs(a, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs codeSize(int size) {
-        return new Prefs(appearance, size, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel);
+        return new Prefs(appearance, size, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs indent(Indent i) {
-        return new Prefs(appearance, codeSize, i, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel);
+        return new Prefs(appearance, codeSize, i, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs lineNumbers(boolean on) {
-        return new Prefs(appearance, codeSize, indent, on, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel);
+        return new Prefs(appearance, codeSize, indent, on, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs guides(boolean on) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, on, defaultMode, agent, sidebar, uiSize, uiFont, panel);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, on, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs defaultMode(Session.Mode m) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, m, agent, sidebar, uiSize, uiFont, panel);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, m, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs agent(AgentOptions a) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, a, sidebar, uiSize, uiFont, panel);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, a, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs sidebar(int width) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, width, uiSize, uiFont, panel);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, width, uiSize, uiFont, panel, projects);
     }
 
     Prefs panel(int width) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, width);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, width, projects);
     }
 
     Prefs uiSize(int size) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, size, uiFont, panel);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, size, uiFont, panel, projects);
     }
 
     Prefs uiFont(UiFont font) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, font, panel);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, font, panel, projects);
     }
 
     /** The theme to draw with: {@code system} (the look the system has) unless the user chose one. */
@@ -173,6 +189,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         p.setProperty("uiSize", String.valueOf(uiSize));
         p.setProperty("uiFont", uiFont.name().toLowerCase(java.util.Locale.ROOT));
         p.setProperty("panel", String.valueOf(panel));
+        p.setProperty("projects", String.join("\n", projects.stream().map(java.nio.file.Path::toString).toList()));
         var out = new StringWriter();
         try {
             p.store(out, "Lotuspad settings");
@@ -205,7 +222,9 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         return new Prefs(appearance, size, indent, bool(p.getProperty("lineNumbers"), d.lineNumbers()),
                 bool(p.getProperty("guides"), d.guides()), mode, agent, integer(p.getProperty("sidebar"), d.sidebar()),
                 integer(p.getProperty("uiSize"), d.uiSize()), pick(UiFont.class, p.getProperty("uiFont"), d.uiFont()),
-                integer(p.getProperty("panel"), d.panel()));
+                integer(p.getProperty("panel"), d.panel()),
+                Arrays.stream(p.getProperty("projects", "").split("\n")).map(String::strip).filter(x -> !x.isEmpty())
+                        .map(java.nio.file.Path::of).toList());
     }
 
     private static <E extends Enum<E>> E pick(Class<E> type, String value, E fallback) {

@@ -38,7 +38,8 @@ final class Menus {
     }
 
     /** What a menu is about. */
-    sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage {
+    sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
+            Project {
     }
 
     /** The composer's "+": add files and more. */
@@ -75,6 +76,14 @@ final class Menus {
 
     /** The agent's session {@code index}. */
     record Session(int index) implements Target {
+    }
+
+    /** Every session, newest first: the way back to one whose tab was closed. */
+    record History() implements Target {
+    }
+
+    /** A project, or one of its worktrees, in the projects panel. */
+    record Project(Path folder, boolean root) implements Target {
     }
 
     /** Messages of the menus. */
@@ -497,6 +506,35 @@ final class Menus {
             }
             case Usage() -> {
             }
+            case History() -> {
+                var h = m.harness();
+                out.add(MenuEntry.header("Sessions"));
+                for (int i = h.sessions().size() - 1; i >= 0; i--) {
+                    var s = h.sessions().get(i);
+                    var root = h.layout().root(s.id(), m.root());
+                    var where = root.getFileName() == null ? root.toString() : root.getFileName().toString();
+                    var state = switch (s.phase()) {
+                        case RUNNING -> " · working";
+                        case ASKING -> " · waiting for you";
+                        case IDLE -> s.changes().isEmpty() ? "" : " · " + s.changes().size() + " changed";
+                    };
+                    out.add(item(s.title(), new Harness.PickSession(i)).detail(where + state)
+                            .checked(h.layout().tabs().contains(s.id())));
+                }
+                out.add(MenuEntry.separator());
+                out.add(item("New Session", new Harness.NewSession()).shortcut("⌘N").icon(Icons.PLUS));
+            }
+            case Project(var folder, var root) -> {
+                out.add(item("Open", new Projects.Open(folder)).icon(Icons.FOLDER_OPEN));
+                out.add(item("Reveal in Finder", new Reveal(folder)));
+                out.add(item("Open in Terminal", new OpenTerminal(folder)).icon(Icons.TERMINAL));
+                out.add(item("Copy Path", new Copy(folder.toString())));
+                if (root) {
+                    out.add(MenuEntry.separator());
+                    out.add(item("Remove from Projects", new Projects.Remove(folder)).icon(Icons.X)
+                            .enabled(m.projects().owner(m.root()).map(o -> !o.equals(folder)).orElse(true)));
+                }
+            }
             case Session(var i) -> {
                 out.add(item("Open", new Harness.PickSession(i)));
                 out.add(item("New Session", new Harness.NewSession()).shortcut("⌘N").icon(Icons.PLUS));
@@ -516,7 +554,7 @@ final class Menus {
     static Optional<lotus.api.Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
         return m.menu().map(menu -> switch (menu.target()) {
             case Usage() -> usage(m, menu.at(), k);
-            case ModePick(), ModelPick() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);
+            case ModePick(), ModelPick(), History() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);
             default -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu));
         });
     }

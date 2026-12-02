@@ -168,13 +168,23 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
      * (but never under 12 pixels), muted until hovered.
      */
     public Node.Box<M> iconButton(lotus.api.Icon icon, M onPress, Size size) {
+        return iconBox(icon, size).onPress(onPress);
+    }
+
+    /** An icon button that opens a menu or popover beside itself: {@code open} gets the button's place. */
+    public Node.Box<M> iconMenuButton(lotus.api.Icon icon, java.util.function.Function<lotus.api.Anchor, ? extends M> open,
+                                      Size size) {
+        return iconBox(icon, size).onPressAt(open);
+    }
+
+    private Node.Box<M> iconBox(lotus.api.Icon icon, Size size) {
         Objects.requireNonNull(size, "size");
         float side = theme.space(size.height);
         float radius = size == Size.XS ? Math.min(theme.radiusMd(), 8) : theme.radiusMd();
         return ui.row(ui.spacer(), icon(icon, Math.max(12, Math.round(side / 2))), ui.spacer())
                 .align(Align.CENTER).width(side).height(side).radius(radius)
                 .hover(Style.empty().background(theme.accent())).active(Style.empty().background(pressed()))
-                .transition(COLORS).onPress(onPress);
+                .transition(COLORS);
     }
 
     /** The background of a quiet control (ghost button, icon button, list row) while it is pressed. */

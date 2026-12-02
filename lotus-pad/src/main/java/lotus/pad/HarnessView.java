@@ -3,6 +3,7 @@ package lotus.pad;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
@@ -33,23 +34,9 @@ final class HarnessView {
         var ui = k.ui();
         var t = k.theme();
         var h = m.harness();
-        var header = ui.row(section(k, "Sessions"), ui.spacer(), k.iconButton(Icons.PLUS, new Harness.NewSession(), Kit.Size.XS))
+        var header = ui.row(section(k, "Projects"), ui.spacer(), k.iconButton(Icons.PLUS, new Projects.Add(), Kit.Size.XS))
                 .align(Align.CENTER).height(t.space(9)).padding(Insets.of(0, t.space(2), 0, t.space(3)));
-        var order = new ArrayList<Integer>();
-        for (int i = h.sessions().size() - 1; i >= 0; i--) {
-            order.add(i); // newest first
-        }
-        var list = ui.column(ui.each(order, i -> h.sessions().get(i).id(), i -> {
-            var s = h.sessions().get(i);
-            var lead = switch (s.phase()) {
-                case RUNNING -> k.dot(8, t.info());
-                case ASKING -> k.dot(8, t.warning());
-                case IDLE -> k.dot(8, t.mutedForeground().withAlpha(0.35));
-            };
-            var meta = s.changes().isEmpty() ? "" : String.valueOf(s.changes().size());
-            return k.sidebarItem(lead, s.title(), meta, i == h.current(), new Harness.PickSession(i))
-                    .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(i), a));
-        })).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
+        var list = ui.column(projects(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
         var changes = Harness.changes(h);
         var changed = changes.isEmpty()
                 ? ui.column(k.text("No changes yet", Type.XS).color(t.mutedForeground())).padding(Insets.symmetric(t.space(1), t.space(3)))
@@ -61,6 +48,61 @@ final class HarnessView {
         return ui.column(header, ui.column(list).grow(1).scrollY(), k.separator(), changesHeader,
                         ui.column(changed).scrollY().height(220))
                 .width(m.prefs().sidebar());
+    }
+
+    /**
+     * The projects: each folder with its branch when it is a git repository, and its other worktrees under it
+     * when opened. The folder the editor and new sessions work in is the selected row.
+     */
+    private static List<Node.Keyed<Pad.Msg>> projects(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var p = m.projects();
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (var root : p.roots()) {
+            var git = Optional.ofNullable(p.git().get(root));
+            boolean several = git.map(g -> g.worktrees().size() > 1).orElse(false);
+            boolean open = p.expanded().contains(root);
+            var name = root.getFileName() == null ? root.toString() : root.getFileName().toString();
+            Node<Pad.Msg> lead = several
+                    ? k.iconButton(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, new Projects.Toggle(root), Kit.Size.XS)
+                            .width(t.space(5)).height(t.space(5))
+                    : ui.row(ui.spacer(), k.icon(Icons.FOLDER, 14).color(t.mutedForeground()), ui.spacer()).width(t.space(5));
+            var branch = git.map(g -> g.at(root).label()).orElse("");
+            rows.add(projectRow(k, lead, name, branch, m.root().equals(root), root, true).key(root.toString()));
+            if (several && open) {
+                for (var w : git.get().worktrees()) {
+                    if (w.path().equals(root)) {
+                        continue;
+                    }
+                    var wname = w.path().getFileName() == null ? w.path().toString() : w.path().getFileName().toString();
+                    var indent = ui.row(ui.spacer(), k.icon(Icons.GIT_BRANCH, 13).color(t.mutedForeground()), ui.spacer())
+                            .width(t.space(5));
+                    rows.add(ui.row(ui.row().width(t.space(4)),
+                                    projectRow(k, indent, wname, w.label(), m.root().equals(w.path()), w.path(), false)
+                                            .grow(1))
+                            .key(w.path().toString()));
+                }
+            }
+        }
+        return rows;
+    }
+
+    private static Node.Box<Pad.Msg> projectRow(Kit<Pad.Msg> k, Node<Pad.Msg> lead, String name, String branch,
+                                                boolean selected, java.nio.file.Path folder, boolean root) {
+        var ui = k.ui();
+        var t = k.theme();
+        var label = k.text(name, Type.SM).color(selected ? t.foreground() : t.mutedForeground()).maxLines(1);
+        Node<Pad.Msg> chip = branch.isEmpty() ? ui.row() // the branch, in the code font, after the name
+                : ui.row(k.icon(Icons.GIT_BRANCH, 12).color(t.mutedForeground()),
+                        k.text(branch, Type.XS).color(t.mutedForeground()).fontFamily(t.fonts().mono()).maxLines(1)
+                                .maxWidth(t.space(30))) // a long branch gives way to the folder's name
+                .gap(t.space(1)).align(Align.CENTER);
+        var box = ui.row(lead, (selected ? label.fontWeight(FontWeight.MEDIUM) : label).grow(1), chip).gap(t.space(1.5f)).align(Align.CENTER).height(t.space(8)).padding(Insets.of(0, t.space(2), 0, t.space(1)))
+                .radius(t.radiusMd()).hover(Style.empty().background(selected ? t.border() : t.accent()))
+                .active(Style.empty().background(k.pressed())).transition(Kit.COLORS).onPress(new Projects.Open(folder))
+                .onContextMenu(a -> new Menus.ShowMenu(new Menus.Project(folder, root), a));
+        return selected ? box.background(t.border()) : box; // as the shown tab
     }
 
     private static Node<Pad.Msg> section(Kit<Pad.Msg> k, String name) {
@@ -104,7 +146,8 @@ final class HarnessView {
             parts.add(setup(h, k));
         }
         if (s.items().isEmpty()) {
-            var folder = m.root().getFileName() == null ? m.root().toString() : m.root().getFileName().toString();
+            var root = h.layout().root(s.id(), m.root());
+        var folder = root.getFileName() == null ? root.toString() : root.getFileName().toString();
             parts.add(ui.column(k.heading("What should the agent do in " + folder + "?", Type.XL),
                     k.muted("It reads the folder, edits files and runs commands there. You review every change as a"
                             + " diff, and approve edits and commands as the mode below says."))
@@ -136,7 +179,8 @@ final class HarnessView {
         var t = k.theme();
         var h = m.harness();
         var s = h.session();
-        var folder = m.root().getFileName() == null ? m.root().toString() : m.root().getFileName().toString();
+        var root = h.layout().root(s.id(), m.root());
+        var folder = root.getFileName() == null ? root.toString() : root.getFileName().toString();
         double used = s.usage().context() / (double) contextWindow(h.model());
         var usage = ui.row(ui.stack(k.icon(Icons.ring(1), 14).color(t.border()),
                         k.icon(Icons.ring(used), 14).color(used > 0.8 ? t.warning() : t.mutedForeground())),

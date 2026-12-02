@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.AgentEvent;
@@ -175,10 +176,31 @@ final class Harness {
      * @param tab   what the panel shows in the Agent view
      * @param base  the panel's width when a resize began
      */
-    record Layout(List<String> tabs, boolean right, RightTab tab, int base) {
+    record Layout(List<String> tabs, boolean right, RightTab tab, int base, Map<String, java.nio.file.Path> roots) {
         Layout {
             tabs = List.copyOf(tabs);
             Objects.requireNonNull(tab, "tab");
+            roots = Map.copyOf(roots);
+        }
+
+        /** No session has a folder yet. */
+        Layout(List<String> tabs, boolean right, RightTab tab, int base) {
+            this(tabs, right, tab, base, Map.of());
+        }
+
+        /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
+        java.nio.file.Path root(String id, java.nio.file.Path fallback) {
+            return roots.getOrDefault(id, fallback);
+        }
+
+        /** Session {@code id} working in {@code root} from now on (the first request decides). */
+        Layout rooted(String id, java.nio.file.Path root) {
+            if (roots.containsKey(id)) {
+                return this;
+            }
+            var map = new java.util.HashMap<>(roots);
+            map.put(id, root);
+            return new Layout(tabs, right, tab, base, map);
         }
 
         Layout opened(String id) {
@@ -187,25 +209,25 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, tab, base);
+            return new Layout(list, right, tab, base, roots);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, tab, base);
+            return new Layout(list, right, tab, base, roots);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, tab, base);
+            return new Layout(tabs, on, tab, base, roots);
         }
 
         Layout tab(RightTab t) {
-            return new Layout(tabs, true, t, base);
+            return new Layout(tabs, true, t, base, roots);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, tab, b);
+            return new Layout(tabs, right, tab, b, roots);
         }
     }
 
@@ -376,10 +398,10 @@ final class Harness {
                             Optional.of(new Toasts.Action("Open Settings", new Settings.Show(Settings.Section.MODEL))));
                 }
                 var started = s.ask(request);
-                var root = m.root();
                 var id = s.id();
+                var root = h.layout().root(id, m.root()); // a session keeps working in the folder it started in
                 var mode = s.mode();
-                yield Next.of(m.harness(h.put(started).draft("")), Cmd.<Pad.Msg>stream(
+                yield Next.of(m.harness(h.put(started).draft("").layout(h.layout().rooted(id, root))), Cmd.<Pad.Msg>stream(
                         emit -> port.run(root, id, request, mode, e -> emit.accept(new Event(id, e))),
                         r -> new Ended(id, r)));
             }
@@ -399,8 +421,8 @@ final class Harness {
                 }
                 var answers = new HashMap<String, Boolean>();
                 s.asking().forEach(t -> answers.put(t.call(), allow));
-                var root = m.root();
                 var id = s.id();
+                var root = h.layout().root(id, m.root());
                 var mode = s.mode();
                 yield Next.of(m.harness(h.put(s.answered())), Cmd.<Pad.Msg>stream(
                         emit -> port.answer(root, id, answers, mode, e -> emit.accept(new Event(id, e))),

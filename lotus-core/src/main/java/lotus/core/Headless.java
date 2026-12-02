@@ -415,17 +415,15 @@ public final class Headless<S, M> {
         return shown.substring(0, a) + "[" + shown.substring(a, b) + "]" + shown.substring(b);
     }
 
+    /** The nearest pressable box around {@code label}: not a backdrop that holds it among much else. */
     private static <M> Optional<LayoutBox<M>> findPressable(LayoutBox<M> box, String label) {
-        if (HitTest.pressable(box) && showsText(box, label)) {
-            return Optional.of(box);
-        }
         for (var child : box.children()) {
             var found = findPressable(child, label);
             if (found.isPresent()) {
                 return found;
             }
         }
-        return Optional.empty();
+        return HitTest.pressable(box) && showsText(box, label) ? Optional.of(box) : Optional.empty();
     }
 
     private static boolean showsText(LayoutBox<?> box, String label) {

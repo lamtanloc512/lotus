@@ -1,0 +1,236 @@
+package lotus.pad;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import lotus.api.Cmd;
+import lotus.api.Next;
+import lotus.api.Result;
+
+/**
+ * The projects in the agent's side panel: folders kept across launches, each a git repository (its branch and
+ * worktrees) or a plain folder. Opening one makes it the folder the editor and new sessions work in. Pure; git is
+ * read by a command ({@link Pad.Shell#git}).
+ */
+final class Projects {
+
+    private Projects() {
+    }
+
+    /**
+     * A git checkout of a repository.
+     *
+     * @param path   its folder
+     * @param branch its branch, or {@code ""} when detached
+     * @param head   the commit it is on, short
+     */
+    record Worktree(Path path, String branch, String head) {
+        Worktree {
+            Objects.requireNonNull(path, "path");
+            Objects.requireNonNull(branch, "branch");
+            Objects.requireNonNull(head, "head");
+        }
+
+        /** What the panel calls its branch. */
+        String label() {
+            return branch.isEmpty() ? (head.isEmpty() ? "detached" : head) : branch;
+        }
+    }
+
+    /** A repository: the checkouts git lists, the main one first. */
+    record Git(List<Worktree> worktrees) {
+        Git {
+            worktrees = List.copyOf(worktrees);
+            if (worktrees.isEmpty()) {
+                throw new IllegalArgumentException("a repository has at least its own checkout");
+            }
+        }
+
+        /** The checkout at {@code folder}, or the main one. */
+        Worktree at(Path folder) {
+            for (var w : worktrees) {
+                if (w.path().equals(folder)) {
+                    return w;
+                }
+            }
+            return worktrees.getFirst();
+        }
+    }
+
+    /**
+     * The panel.
+     *
+     * @param roots    the projects, in the order added
+     * @param git      what git said of each, where it is a repository
+     * @param expanded the projects whose worktrees show
+     */
+    record State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded) {
+        State {
+            roots = List.copyOf(roots);
+            git = Map.copyOf(git);
+            expanded = Set.copyOf(expanded);
+        }
+
+        static State of(List<Path> roots) {
+            return new State(roots, Map.of(), Set.of());
+        }
+
+        /** These projects with {@code root} among them (at the end, if new). */
+        State with(Path root) {
+            if (roots.contains(root)) {
+                return this;
+            }
+            var list = new ArrayList<>(roots);
+            list.add(root);
+            return new State(list, git, expanded);
+        }
+
+        /** The project {@code folder} belongs to: itself, or the repository it is a worktree of. */
+        Optional<Path> owner(Path folder) {
+            for (var r : roots) {
+                if (r.equals(folder) || Optional.ofNullable(git.get(r)).map(g -> g.worktrees().stream()
+                        .anyMatch(w -> w.path().equals(folder))).orElse(false)) {
+                    return Optional.of(r);
+                }
+            }
+            return Optional.empty();
+        }
+    }
+
+    /** Messages of the panel. */
+    sealed interface Msg extends Pad.Msg permits Read, Open, Add, Remove, Toggle {
+    }
+
+    /** Git's answer for {@code root}: its worktrees, or none for a plain folder. */
+    record Read(Path root, Result<Optional<Git>> git) implements Msg {
+    }
+
+    /** Work in {@code folder} (a project or one of its worktrees). */
+    record Open(Path folder) implements Msg {
+    }
+
+    /** Choose a folder to add as a project. */
+    record Add() implements Msg {
+    }
+
+    /** Take {@code root} off the list (the folder stays on disk). */
+    record Remove(Path root) implements Msg {
+    }
+
+    /** Show or hide {@code root}'s worktrees. */
+    record Toggle(Path root) implements Msg {
+    }
+
+    /**
+     * The worktrees {@code git worktree list --porcelain} prints: blocks of {@code worktree <path>},
+     * {@code HEAD <sha>} and {@code branch refs/heads/<name>} (or {@code detached}), separated by blank lines. Bare
+     * repositories are left out.
+     */
+    static Optional<Git> parse(String porcelain) {
+        var out = new ArrayList<Worktree>();
+        String path = null;
+        String head = "";
+        String branch = "";
+        boolean bare = false;
+        for (var line : (porcelain + "\n\n").lines().toList()) {
+            if (line.isBlank()) {
+                if (path != null && !bare) {
+                    out.add(new Worktree(Path.of(path), branch, head.length() > 7 ? head.substring(0, 7) : head));
+                }
+                path = null;
+                head = "";
+                branch = "";
+                bare = false;
+            } else if (line.startsWith("worktree ")) {
+                path = line.substring("worktree ".length());
+            } else if (line.startsWith("HEAD ")) {
+                head = line.substring("HEAD ".length()).strip();
+            } else if (line.startsWith("branch ")) {
+                var ref = line.substring("branch ".length()).strip();
+                branch = ref.startsWith("refs/heads/") ? ref.substring("refs/heads/".length()) : ref;
+            } else if (line.equals("bare")) {
+                bare = true;
+            }
+        }
+        return out.isEmpty() ? Optional.empty() : Optional.of(new Git(out));
+    }
+
+    /** Asks git about {@code root}. */
+    static Cmd<Pad.Msg> read(Path root, Pad.Env env) {
+        return Cmd.perform(() -> env.shell().git(root, "worktree", "list", "--porcelain").flatMap(Projects::parse),
+                r -> new Read(root, r));
+    }
+
+    /** Asks git about every project. */
+    static Cmd<Pad.Msg> readAll(State s, Pad.Env env) {
+        Cmd<Pad.Msg> all = Cmd.none();
+        for (var r : s.roots()) {
+            all = all.combine(read(r, env));
+        }
+        return all;
+    }
+
+    /** {@code m} keeping {@code projects}, saved for the next launch when the list changed. */
+    private static Next<Pad.Model, Pad.Msg> kept(Pad.Model m, State projects, Pad.Env env, Cmd<Pad.Msg> also) {
+        var next = m.projects(projects);
+        if (projects.roots().equals(m.projects().roots())) {
+            return Next.of(next, also);
+        }
+        var prefs = m.prefs().projects(projects.roots());
+        return Next.of(next.prefs(prefs), Cmd.batch(also, Cmd.perform(() -> {
+            env.savePrefs().accept(prefs);
+            return true;
+        }, r -> new Pad.Remembered())));
+    }
+
+    /**
+     * {@code next}, which opened {@code folder}, with the folder's project on the list (itself, or the repository
+     * it is a worktree of), git asked about it again, and the list saved if it grew.
+     */
+    static Next<Pad.Model, Pad.Msg> joined(Next<Pad.Model, Pad.Msg> next, Path folder, Pad.Env env) {
+        var m = next.state();
+        var owner = m.projects().owner(folder).orElse(folder);
+        return kept(m, m.projects().with(owner), env, Cmd.batch(next.cmd(), read(owner, env)));
+    }
+
+    static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
+        var s = m.projects();
+        return switch (msg) {
+            case Read(var root, var git) -> {
+                var map = new HashMap<>(s.git());
+                git.fold(g -> {
+                    g.ifPresentOrElse(found -> map.put(root, found), () -> map.remove(root));
+                    return true;
+                }, e -> {
+                    map.remove(root);
+                    return false;
+                });
+                yield Next.of(m.projects(new State(s.roots(), map, s.expanded())));
+            }
+            case Open(var folder) -> Pad.update(m, new Pad.FolderChosen(Result.ok(Optional.of(folder))), env);
+            case Add() -> Next.of(m, Cmd.perform(() -> env.chooseFolder().call(),
+                    r -> r.fold(f -> f.<Pad.Msg>map(Open::new).orElse(new Pad.Remembered()),
+                            e -> new Pad.FolderChosen(Result.err(e)))));
+            case Remove(var root) -> {
+                var list = new ArrayList<>(s.roots());
+                list.remove(root);
+                var expanded = new HashSet<>(s.expanded());
+                expanded.remove(root);
+                yield kept(m, new State(list, s.git(), expanded), env, Cmd.none());
+            }
+            case Toggle(var root) -> {
+                var expanded = new HashSet<>(s.expanded());
+                if (!expanded.remove(root)) {
+                    expanded.add(root);
+                }
+                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded)));
+            }
+        };
+    }
+}

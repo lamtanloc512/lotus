@@ -19,6 +19,8 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -184,16 +186,16 @@ class HarnessTest {
     @Example
     void theSidePanelCollapsesAndSessionsStaySeparate() {
         var app = harness(new Scripted());
-        assertThat(app.dump()).contains("text \"SESSIONS\"");
+        assertThat(app.dump()).contains("text \"PROJECTS\"").doesNotContain("text \"SESSIONS\"");
         app.key("mod-b").frame();
-        assertThat(app.dump()).doesNotContain("text \"SESSIONS\"");
+        assertThat(app.dump()).doesNotContain("text \"PROJECTS\"");
         app.key("mod-b").frame();
         app.type("first").key("enter").settle();
         app.key("mod-n").settle();
         var h = app.state().harness();
         assertThat(h.sessions()).hasSize(2);
         assertThat(h.session().items()).isEmpty();
-        app.press("first").settle(); // back to the first session in the list
+        app.press("first").settle(); // back to the first session, by its tab
         assertThat(app.state().harness().session().title()).isEqualTo("first");
     }
 
@@ -438,5 +440,82 @@ class HarnessTest {
         var other = harness(none);
         other.press("Use Codex with ChatGPT").settle();
         assertThat(other.state().toasts().shown()).extracting(Toasts.Toast::title).containsExactly("Install Codex");
+    }
+
+    /** Git's worktree list reads as the checkouts, the main one first, branches without refs/heads/. */
+    @Property
+    void worktreeListsReadBack(@ForAll("worktrees") List<Projects.Worktree> trees) {
+        var text = new StringBuilder();
+        for (var w : trees) {
+            text.append("worktree ").append(w.path()).append('\n').append("HEAD ").append(w.head()).append("abcdef0123\n")
+                    .append(w.branch().isEmpty() ? "detached" : "branch refs/heads/" + w.branch()).append("\n\n");
+        }
+        var git = Projects.parse(text.toString()).orElseThrow();
+        assertThat(git.worktrees()).hasSize(trees.size());
+        for (int i = 0; i < trees.size(); i++) {
+            assertThat(git.worktrees().get(i).path()).isEqualTo(trees.get(i).path());
+            assertThat(git.worktrees().get(i).branch()).isEqualTo(trees.get(i).branch());
+            assertThat(git.worktrees().get(i).head()).isEqualTo((trees.get(i).head() + "abcdef0123").substring(0, 7));
+        }
+        assertThat(Projects.parse("")).isEmpty();
+        assertThat(Projects.parse("worktree /r\nbare\n")).isEmpty();
+    }
+
+    @net.jqwik.api.Provide
+    net.jqwik.api.Arbitrary<List<Projects.Worktree>> worktrees() {
+        var name = net.jqwik.api.Arbitraries.strings().withCharRange('a', 'z').ofMinLength(1).ofMaxLength(8);
+        var tree = net.jqwik.api.Combinators.combine(name, name.injectNull(0.2).map(b -> b == null ? "" : "fix/" + b),
+                        net.jqwik.api.Arbitraries.strings().withCharRange('0', '9').ofLength(4))
+                .as((n, b, h) -> new Projects.Worktree(Path.of("/w/" + n), b, h));
+        return tree.list().ofMinSize(1).ofMaxSize(4).uniqueElements(Projects.Worktree::path);
+    }
+
+    /** The panel lists the projects with their branch; a worktree opens on a click and new sessions work there. */
+    @Example
+    void projectsShowBranchesAndWorktreesOpen() throws Exception {
+        var repo = Files.createDirectories(root.resolve("repo"));
+        git(repo, "init", "-q", "-b", "main");
+        Files.writeString(repo.resolve("a.txt"), "a");
+        git(repo, "add", ".");
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+        git(repo, "worktree", "add", "-q", "-b", "feature/x", "../repo-x");
+        var saved = new ArrayList<Prefs>();
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted(), saved::add);
+        var app = Headless.start(Lotuspad.program(repo, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
+        assertThat(app.dump()).contains("text \"repo\"").contains("text \"main\"");
+        app.send(new Projects.Toggle(repo.toRealPath())).settle();
+        assertThat(app.dump()).contains("text \"repo-x\"").contains("text \"feature/x\"");
+        app.type("in main").key("enter").settle(); // this session works in repo
+        app.press("repo-x").settle();
+        assertThat(app.state().root().getFileName().toString()).isEqualTo("repo-x");
+        var h = app.state().harness();
+        assertThat(h.layout().root(h.sessions().getFirst().id(), app.state().root()).getFileName().toString())
+                .isEqualTo("repo"); // a started session keeps its folder
+        app.key("mod-n").settle();
+        assertThat(app.dump()).contains("What should the agent do in repo-x?");
+    }
+
+    /** History lists every session; a closed tab comes back from it. */
+    @Example
+    void historyReopensAClosedSession() {
+        var app = harness(new Scripted());
+        app.type("first").key("enter").settle();
+        app.key("mod-n").settle();
+        var first = app.state().harness().sessions().getFirst().id();
+        app.send(new Harness.CloseTab(first)).settle();
+        assertThat(app.state().harness().layout().tabs()).doesNotContain(first);
+        app.send(new Menus.ShowMenu(new Menus.History(), new lotus.api.Anchor(500, 10, 528, 38, 28, 28))).settle();
+        app.press("first").settle();
+        assertThat(app.state().harness().layout().tabs()).contains(first);
+        assertThat(app.state().harness().session().title()).isEqualTo("first");
+    }
+
+    private static void git(Path dir, String... args) throws Exception {
+        var command = new ArrayList<String>(List.of("git"));
+        command.addAll(List.of(args));
+        var p = new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true).start();
+        p.getInputStream().readAllBytes();
+        assertThat(p.waitFor()).isZero();
     }
 }

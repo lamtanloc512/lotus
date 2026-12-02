@@ -220,6 +220,8 @@ final class PadView {
         var row = ui.row(left.gap(t.space(0.5f)).align(Align.CENTER), ui.row().width(t.space(2)), views,
                         ui.row().width(t.space(2)), middle,
                         k.iconButton(Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
+                        agent ? k.iconMenuButton(Icons.HISTORY, at -> new Menus.ShowMenu(new Menus.History(), at),
+                                Kit.Size.SM) : ui.row(),
                         ui.spacer(), m.harness().layout().right() ? right.background(t.accent()) : right,
                         ui.row().width(t.space(1)))
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)

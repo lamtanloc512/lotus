@@ -54,7 +54,19 @@ public final class Lotuspad {
         var start = Pad.initial(dir, syntax).prefs(prefs)
                 .harness(Harness.State.initial(env.agent().ready(), env.agent().model(), prefs.defaultMode())
                         .model(env.agent().model(), env.agent().settings().effort()));
+        var kept = new java.util.ArrayList<Path>();
+        for (var p : prefs.projects()) {
+            if (Files.isDirectory(p)) { // a project deleted since: not shown, and dropped at the next save
+                kept.add(p);
+            }
+        }
+        var projects = Projects.State.of(kept);
+        if (projects.owner(dir).isEmpty()) {
+            projects = projects.with(dir);
+        }
+        start = start.projects(projects);
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
+        begin = begin.combine(Projects.readAll(projects, env));
         if (env.languages() != LanguagePort.NONE) {
             begin = begin.combine(Code.events(env));
         }
