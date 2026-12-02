@@ -280,7 +280,10 @@ public final class Pad {
         }
     }
 
-    /** What the bar above the editor shows. */
+    /**
+     * What the bar above the editor shows. {@link #REFERENCES} is the list bar: the places Find References or a call
+     * list found, or the commits of a file.
+     */
     public enum Panel {
         NONE, FIND, QUICK_OPEN, GO_TO_LINE, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES, SYMBOLS,
         /** The bar that renames the symbol at the caret in code (not the file: that is {@link #RENAME}). */
@@ -477,7 +480,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -891,7 +894,7 @@ public final class Pad {
                  Remembered _, Quitting _, Harness.Event _, Harness.Ended _, Harness.FileLoaded _, Harness.KeySaved _, Harness.SignedIn _, Harness.SignedOut _, Harness.CodexReady _,
                  Harness.Done _, Harness.Kept _, Harness.StoredListed _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
-                 Code.Highlighted _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
+                 Code.Highlighted _, Code.Called _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
                  Code.EditWritten _, Code.Commanded _, Toasts.Close _, Changes.Msg _ -> true;
             default -> false;
         };
@@ -1066,6 +1069,7 @@ public final class Pad {
             case Menus.Msg f -> Menus.update(m, f, env);
             case Projects.Msg p -> Projects.update(m, p, env);
             case Changes.Msg g -> Changes.update(m, g, env);
+            case FileGit.Msg f -> FileGit.update(m, f, env);
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Msg t -> Toasts.update(m, t);
             case Edit(var text) -> Next.of(m.doc().map(d -> m.doc(d.text(text)).armed(false)).orElse(m));

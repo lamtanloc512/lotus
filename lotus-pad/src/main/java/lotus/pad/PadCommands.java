@@ -104,6 +104,10 @@ final class PadCommands {
                 Command.send("code.format", "Format Document", "Code", new Code.Format()),
                 Command.when("code.format-selection", "Format Selection", "Code", m -> m.doc()
                         .filter(d -> d.caret().selected() > 0).map(_ -> new Code.FormatSelection())),
+                Command.when("git.permalink", "Copy Permalink to Line", "Git", m -> Optional.of(m)
+                        .filter(FileGit::hasRemote).map(_ -> new FileGit.CopyPermalink())),
+                Command.when("git.file-history", "View File History", "Git", m -> Optional.of(m)
+                        .filter(FileGit::inRepository).map(_ -> new FileGit.ShowHistory())),
                 Command.send("code.problems", "Show Problems", "Code", new Code.ShowProblems()),
                 Command.send("code.declaration", "Go to Declaration", "Code", new Code.Declare()),
                 Command.send("code.incoming-calls", "Show Incoming Calls", "Code", new Code.ShowCalls(true)),

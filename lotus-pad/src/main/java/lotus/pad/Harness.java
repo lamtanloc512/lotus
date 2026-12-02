@@ -35,7 +35,7 @@ final class Harness {
     }
 
     /** A window over the conversation. */
-    sealed interface Dialog permits FileView, DiffView, Settings.Open {
+    sealed interface Dialog permits FileView, DiffView, CommitView, Settings.Open {
     }
 
     /** A file's text, read when the dialog opened. */
@@ -44,6 +44,13 @@ final class Harness {
 
     /** The changes the session made to a file. */
     record DiffView(String path) implements Dialog {
+    }
+
+    /**
+     * What one commit did to a file, read-only: the same view as {@link DiffView}, from the file as the commit's parent
+     * had it to the file as the commit has it.
+     */
+    record CommitView(lotus.git.Git.Commit commit, lotus.agent.FileChange change) implements Dialog {
     }
 
     /**

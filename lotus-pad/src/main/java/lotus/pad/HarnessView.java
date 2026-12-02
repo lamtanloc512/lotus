@@ -701,6 +701,22 @@ final class HarnessView {
         Node<Pad.Msg> badge = ui.row();
         switch (d) {
             case Settings.Open _ -> throw new IllegalStateException("drawn by SettingsView");
+            case Harness.CommitView(var commit, var change) -> {
+                path = change.path();
+                var n = change.counts();
+                badge = ui.row(k.text("+" + n[0], Type.SM).color(t.success()), k.text("−" + n[1], Type.SM)
+                        .color(t.destructive())).gap(t.space(1.5f));
+                var summary = ui.row(k.text(FileGit.shortId(commit.oid()), Type.XS).fontFamily(t.fonts().mono()).color(t.info()),
+                                k.text(commit.summary().isEmpty() ? "(no message)" : commit.summary(), Type.SM)
+                                        .color(t.foreground()).maxLines(1).grow(1),
+                                k.text(commit.author() + " · " + FileGit.date(commit.time()), Type.XS)
+                                        .color(t.mutedForeground()).maxLines(1))
+                        .gap(t.space(2)).align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(4)));
+                body = ui.column(summary, k.separator(),
+                        change.before().equals(change.after()) ? k.muted("This commit did not change the file's text.")
+                                : ui.column(diffView(change, k)).grow(1).scrollY().key("dialog-commit-" + commit.oid()))
+                        .grow(1);
+            }
             case Harness.FileView(var p, var text) -> {
                 path = p;
                 body = ui.editor(text, x -> new Harness.Done()).grow(1)

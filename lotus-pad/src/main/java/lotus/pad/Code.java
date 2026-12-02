@@ -36,7 +36,7 @@ final class Code {
      * @param typed    the last edit typed one character: the next caret move may ask for completions
      * @param reveal   a place to select once its file is open (go to definition, a problem)
      * @param seq      counts the documents' updates sent to the servers, so a late one is dropped
-     * @param refs     what the list bar shows: the places the last Find References or call list found
+     * @param refs     what the list bar shows: the places the last Find References or call list found, or a file's commits
      * @param back     places visited before, the last one last (Go Back)
      * @param forward  places gone back from, the next one last (Go Forward)
      * @param highlights the other uses of the symbol at the caret, when the servers said (document highlight)
@@ -46,7 +46,7 @@ final class Code {
      * @param palette    the command palette: whether it is open and the commands run from it
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
-                 Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, Places refs,
+                 Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, Listing refs,
                  List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
                  Optional<Renaming> renaming, Symbols.Picker symbols, Optional<Link> link, Palette.State palette) {
 
@@ -69,7 +69,7 @@ final class Code {
                 Optional.empty(), 0, Places.NONE, List.of(), List.of(), Optional.empty(), Optional.empty(),
                 Symbols.Picker.IDLE, Optional.empty(), Palette.State.CLOSED);
 
-        State refs(Places r) {
+        State refs(Listing r) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, link, palette);
         }
 
@@ -154,6 +154,10 @@ final class Code {
     record Ref(Lsp.Location at, String line) {
     }
 
+    /** What the list bar ({@link Pad.Panel#REFERENCES}) shows. */
+    sealed interface Listing permits Places, Commits {
+    }
+
     /**
      * Places, each a click from its place in a file: what Find References found, or the functions that call or are
      * called by a symbol.
@@ -161,7 +165,7 @@ final class Code {
      * @param title what the list is, and for what symbol: {@code Incoming calls to greet}
      * @param rows  the places, in the order the server gave them
      */
-    record Places(String title, List<Ref> rows) {
+    record Places(String title, List<Ref> rows) implements Listing {
         Places {
             Objects.requireNonNull(title, "title");
             rows = List.copyOf(rows);
@@ -169,6 +173,23 @@ final class Code {
 
         /** Nothing found yet. */
         static final Places NONE = new Places("References", List.of());
+    }
+
+    /**
+     * The commits that changed a file, newest first: View File History.
+     *
+     * @param root    the repository's top folder, as the git port knows it
+     * @param file    the file
+     * @param path    the file's path in the repository, with {@code /}
+     * @param commits the commits
+     */
+    record Commits(Path root, Path file, String path, List<lotus.git.Git.Commit> commits) implements Listing {
+        Commits {
+            Objects.requireNonNull(root, "root");
+            Objects.requireNonNull(file, "file");
+            Objects.requireNonNull(path, "path");
+            commits = List.copyOf(commits);
+        }
     }
 
     /**
@@ -1654,23 +1675,33 @@ final class Code {
                 .gap(t.space(1));
     }
 
-    /** The list bar: each place found a click away, with its line. */
+    /** The list bar: each place found a click away, with its line, or each commit of a file. */
     static lotus.api.Node.Box<Pad.Msg> references(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-        var places = m.code().refs();
-        for (int i = 0; i < places.rows().size(); i++) {
-            var r = places.rows().get(i);
-            var file = m.root().relativize(r.at().file().toAbsolutePath()).toString();
-            var at = (r.at().span().start().line() + 1) + ":" + (r.at().span().start().character() + 1);
-            rows.add(k.item(lotus.kit.Kit.Size.SM, false, java.util.List.of(k.text(r.line(), lotus.kit.Type.SM)
-                                    .fontFamily(t.fonts().mono()).color(t.foreground()).maxLines(1).grow(1),
-                            k.text(file + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)))
-                    .onPress(new GoTo(r.at().file(), r.at().span())).key(i));
+        String title;
+        int count;
+        switch (m.code().refs()) {
+            case Places places -> {
+                title = places.title();
+                count = places.rows().size();
+                for (int i = 0; i < places.rows().size(); i++) {
+                    var r = places.rows().get(i);
+                    var file = m.root().relativize(r.at().file().toAbsolutePath()).toString();
+                    var at = (r.at().span().start().line() + 1) + ":" + (r.at().span().start().character() + 1);
+                    rows.add(k.item(lotus.kit.Kit.Size.SM, false, java.util.List.of(k.text(r.line(), lotus.kit.Type.SM)
+                                            .fontFamily(t.fonts().mono()).color(t.foreground()).maxLines(1).grow(1),
+                                    k.text(file + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)))
+                            .onPress(new GoTo(r.at().file(), r.at().span())).key(i));
+                }
+            }
+            case Commits history -> {
+                title = "History of " + history.path();
+                count = history.commits().size();
+                rows.addAll(FileGit.rows(history, k));
+            }
         }
-        var title = places.title();
-        int count = places.rows().size();
         var head = ui.row(k.text(title, lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM),
                         k.text(String.valueOf(count), lotus.kit.Type.XS).color(t.mutedForeground()), ui.spacer(),
                         k.button("\u00d7", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))

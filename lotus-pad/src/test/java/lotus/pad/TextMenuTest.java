@@ -290,9 +290,9 @@ class TextMenuTest {
         app.send(new Code.Called(d.id(), d.text(), d.caret().index() + 1, true, "os", calls)).settle();
         app.send(new Code.Called(d.id() + 1, d.text(), d.caret().index(), true, "os", calls)).settle();
         assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
-        assertThat(app.state().code().refs().rows()).isEmpty();
+        assertThat(((Code.Places) app.state().code().refs()).rows()).isEmpty();
         app.send(new Code.Called(d.id(), d.text(), d.caret().index(), true, "os", calls)).settle();
-        assertThat(app.state().code().refs().rows()).hasSize(1);
+        assertThat(((Code.Places) app.state().code().refs()).rows()).hasSize(1);
     }
 
     /** Find References names its symbol in its title too. */
@@ -516,5 +516,209 @@ class TextMenuTest {
                         || i.label().equals("Open in Terminal"))
                 .hasSize(2).allSatisfy(i -> assertThat(i.enabled()).isFalse());
         assertThat(PadCommands.REGISTRY.find(Command.Id.of("file.reveal")).orElseThrow().enabled(app.state())).isFalse();
+    }
+
+    // ---- git beside the text ----------------------------------------------------------------------------
+
+    private static final String HEAD = "1111111111111111111111111111111111111111";
+
+    /** A pad in a scripted repository whose origin is on GitHub, and what it copies. */
+    private Headless<Pad.Model, Pad.Msg> inRepository(ScriptedGit git, Desk desk) {
+        git.remotes = List.of(new lotus.git.Git.Remote("origin", "git@github.com:owner/repo.git"));
+        var port = new Scripted();
+        return pad(port, env(port, desk, git)).doubleClick("main.py").settle();
+    }
+
+    private static lotus.git.Git.Commit commit(String oid, String subject) {
+        return new lotus.git.Git.Commit(oid, "Ada Lovelace", "ada@example.com", java.time.Instant.ofEpochSecond(1_700_000_000L),
+                subject);
+    }
+
+    private static List<MenuEntry.Item<Pad.Msg>> gitItems(Pad.Model m) {
+        return items(m, true).stream().filter(i -> i.label().equals("Copy Permalink to Line")
+                || i.label().equals("View File History")).toList();
+    }
+
+    // ---- 7. Copy Permalink to Line ----------------------------------------------------------------------
+
+    @Example
+    void theMenuCopiesALinkToTheCaretLineAtTheCommitHeadIsOn() {
+        var desk = new Desk();
+        var app = inRepository(new ScriptedGit(root), desk).key("down").settle();
+        openMenu(app);
+        app.press("Copy Permalink to Line").settle();
+        assertThat(desk.copied).containsExactly("https://github.com/owner/repo/blob/" + HEAD + "/main.py#L2");
+        assertThat(app.dump()).contains("https://github.com/owner/repo/blob/");
+        assertThat(app.state().menu()).isEmpty();
+    }
+
+    @Example
+    void aSelectionMadeEitherWayGivesTheRangeOfItsLines() {
+        for (boolean backwards : new boolean[] {false, true}) {
+            var desk = new Desk();
+            var app = inRepository(new ScriptedGit(root), desk);
+            app = backwards ? app.key("down").key("cmd-down").key("shift-up").key("shift-up").settle()
+                    : app.key("down").key("shift-down").key("shift-down").settle();
+            app.send(new FileGit.CopyPermalink()).settle();
+            assertThat(desk.copied).as("backwards " + backwards)
+                    .containsExactly("https://github.com/owner/repo/blob/" + HEAD + "/main.py#L2-L3");
+        }
+    }
+
+    @Example
+    void aFileWithUncommittedChangesStillGetsALinkAndTheNoticeSaysSo() {
+        var desk = new Desk();
+        var git = new ScriptedGit(root).entries(new lotus.git.Git.Changed("main.py", lotus.git.Git.Change.UNMODIFIED,
+                lotus.git.Git.Change.MODIFIED));
+        var app = inRepository(git, desk);
+        app.send(new FileGit.CopyPermalink()).settle();
+        assertThat(desk.copied).containsExactly("https://github.com/owner/repo/blob/" + HEAD + "/main.py#L1");
+        assertThat(app.state().notice()).contains("changes not committed");
+        var clean = new Desk();
+        inRepository(new ScriptedGit(root), clean).send(new FileGit.CopyPermalink()).settle();
+        assertThat(clean.copied).hasSize(1);
+    }
+
+    @Example
+    void theOriginRemoteIsUsedElseTheFirst() {
+        var git = new ScriptedGit(root);
+        git.remotes = List.of(new lotus.git.Git.Remote("alpha", "https://bitbucket.org/w/r.git"),
+                new lotus.git.Git.Remote("origin", "https://gitlab.com/g/p.git"));
+        var desk = new Desk();
+        var port = new Scripted();
+        pad(port, env(port, desk, git)).doubleClick("main.py").settle().send(new FileGit.CopyPermalink()).settle();
+        assertThat(desk.copied).containsExactly("https://gitlab.com/g/p/-/blob/" + HEAD + "/main.py#L1");
+        var only = new ScriptedGit(root);
+        only.remotes = List.of(new lotus.git.Git.Remote("alpha", "https://bitbucket.org/w/r.git"));
+        var other = new Desk();
+        pad(port, env(port, other, only)).doubleClick("main.py").settle().send(new FileGit.CopyPermalink()).settle();
+        assertThat(other.copied).containsExactly("https://bitbucket.org/w/r/src/" + HEAD + "/main.py#lines-1");
+    }
+
+    @Example
+    void anUnknownHostCopiesNothingAndSaysSo() {
+        var git = new ScriptedGit(root);
+        git.remotes = List.of(new lotus.git.Git.Remote("origin", "git@git.example.com:team/app.git"));
+        var desk = new Desk();
+        var port = new Scripted();
+        var app = pad(port, env(port, desk, git)).doubleClick("main.py").settle();
+        openMenu(app);
+        app.press("Copy Permalink to Line").settle();
+        assertThat(desk.copied).isEmpty();
+        assertThat(app.dump()).contains("No permalink for this host").contains("git@git.example.com:team/app.git");
+    }
+
+    @Example
+    void theGitItemsAreDisabledWithNoRepositoryOrNoRemoteAndStayInTheMenu() {
+        var none = new ScriptedGit(root);
+        none.repository = false;
+        var port = new Scripted();
+        var outside = pad(port, env(port, new Desk(), none)).doubleClick("main.py").settle();
+        assertThat(gitItems(outside.state())).hasSize(2).allSatisfy(i -> assertThat(i.enabled()).isFalse());
+        var noRemote = pad(port, env(port, new Desk(), new ScriptedGit(root))).doubleClick("main.py").settle();
+        assertThat(gitItems(noRemote.state())).extracting(MenuEntry.Item::enabled).containsExactly(false, true);
+        var full = inRepository(new ScriptedGit(root), new Desk());
+        assertThat(gitItems(full.state())).extracting(MenuEntry.Item::enabled).containsExactly(true, true);
+        assertThat(PadCommands.REGISTRY.find(Command.Id.of("git.permalink")).orElseThrow().enabled(outside.state())).isFalse();
+        assertThat(PadCommands.REGISTRY.find(Command.Id.of("git.file-history")).orElseThrow().enabled(full.state())).isTrue();
+    }
+
+    @Example
+    void noCommitYetAndAFailingGitAreSaidAndAStaleAnswerChangesNothing() {
+        var desk = new Desk();
+        var git = new ScriptedGit(root);
+        var app = inRepository(git, desk);
+        git.commit("");
+        app.send(new FileGit.CopyPermalink()).settle();
+        assertThat(app.dump()).contains("No commit yet");
+        git.commit(HEAD);
+        git.failing = true;
+        app.send(new FileGit.CopyPermalink()).settle();
+        assertThat(app.dump()).contains("Could not make a permalink").contains("scripted failure");
+        var d = app.state().doc().orElseThrow();
+        var ready = lotus.api.Result.<FileGit.Found>ok(new FileGit.Ready("git@github.com:o/r.git", HEAD, "main.py", false));
+        app.send(new FileGit.Linked(d.id(), "other text", d.caret().start(), d.caret().end(), 1, 1, ready)).settle();
+        app.send(new FileGit.Linked(d.id(), d.text(), d.caret().start() + 1, d.caret().end() + 1, 1, 1, ready)).settle();
+        assertThat(desk.copied).isEmpty();
+        app.send(new FileGit.Linked(d.id(), d.text(), d.caret().start(), d.caret().end(), 1, 1, ready)).settle();
+        assertThat(desk.copied).hasSize(1);
+    }
+
+    // ---- 8. View File History ----------------------------------------------------------------------------
+
+    private static final String C1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private static final String C2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    private ScriptedGit withHistory() {
+        var git = new ScriptedGit(root);
+        git.history.put("main.py", List.of(commit(C2, "Use os in main"), commit(C1, "Add main")));
+        git.versions.put(C1 + ":main.py", "import os\n");
+        git.versions.put(C2 + "^:main.py", "import os\n");
+        git.versions.put(C2 + ":main.py", "import os\nos.\n");
+        return git;
+    }
+
+    @Example
+    void theHistoryListsCommitsNewestFirstWithShortIdSubjectAuthorAndDate() {
+        var git = withHistory();
+        var app = inRepository(git, new Desk());
+        openMenu(app);
+        app.press("View File History").settle();
+        assertThat(git.asked).contains("history main.py");
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
+        var date = FileGit.date(java.time.Instant.ofEpochSecond(1_700_000_000L));
+        assertThat(app.dump()).contains("text \"History of main.py\"").contains("text \"bbbbbbb\"")
+                .contains("text \"Use os in main\"").contains("text \"Ada Lovelace · " + date + "\"")
+                .contains("text \"aaaaaaa\"").contains("text \"Add main\"");
+        assertThat(app.dump().indexOf("Use os in main")).isLessThan(app.dump().indexOf("Add main"));
+    }
+
+    @Example
+    void aClickOnACommitOpensTheDiffItMadeToTheFileInTheDialogAndEscapeClosesIt() {
+        var git = withHistory();
+        var app = inRepository(git, new Desk());
+        app.send(new FileGit.ShowHistory()).settle();
+        app.press("Use os in main").settle();
+        assertThat(git.shown).contains(new lotus.git.Git.Ref(C2 + "^") + ":main.py", new lotus.git.Git.Ref(C2) + ":main.py");
+        var dialog = (Harness.CommitView) app.state().harness().dialog().orElseThrow();
+        assertThat(dialog.change().before()).isEqualTo("import os\n");
+        assertThat(dialog.change().after()).isEqualTo("import os\nos.\n");
+        assertThat(app.dump()).contains("text \"main.py\"").contains("text \"Use os in main\"").contains("text \"+1\"")
+                .contains("text \"os.\"");
+        app.key("escape").settle();
+        assertThat(app.state().harness().dialog()).isEmpty();
+    }
+
+    @Example
+    void theFirstCommitOfAFileIsAllAdded() {
+        var git = withHistory();
+        var app = inRepository(git, new Desk());
+        app.send(new FileGit.ShowHistory()).settle();
+        app.press("Add main").settle();
+        var dialog = (Harness.CommitView) app.state().harness().dialog().orElseThrow();
+        assertThat(dialog.change().before()).isEmpty();
+        assertThat(dialog.change().after()).isEqualTo("import os\n");
+        assertThat(dialog.change().counts()).containsExactly(1, 0);
+    }
+
+    @Example
+    void noHistoryAFailureAndAnAnswerForAnotherFileAreEachHandled() {
+        var git = withHistory();
+        var app = inRepository(git, new Desk());
+        git.history.clear();
+        app.send(new FileGit.ShowHistory()).settle();
+        assertThat(app.dump()).contains("No history yet");
+        assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
+        git.failing = true;
+        app.send(new FileGit.ShowHistory()).settle();
+        assertThat(app.dump()).contains("Could not read the history").contains("scripted failure");
+        var shown = new Code.Commits(root, root.resolve("lib.py"), "lib.py", List.of(commit(C1, "Add lib")));
+        app.send(new FileGit.Historied(root.resolve("lib.py"), lotus.api.Result.ok(Optional.of(shown)))).settle();
+        assertThat(app.state().panel()).as("lib.py is not the shown file").isNotEqualTo(Pad.Panel.REFERENCES);
+        git.failing = false;
+        git.versions.clear();
+        app.send(new FileGit.OpenCommit(new Code.Commits(root, root.resolve("main.py"), "main.py", List.of()),
+                commit(C1, "Add main"))).settle();
+        assertThat(app.state().harness().dialog()).isPresent(); // the file is nowhere in the commit: shown as empty
     }
 }

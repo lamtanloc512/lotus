@@ -631,6 +631,10 @@ final class Menus {
                 .enabled(file.isPresent()));
         out.add(command("file.open-terminal", "Open in Terminal", new OpenTerminal(file.map(Path::getParent).orElse(m.root())))
                 .icon(Icons.TERMINAL).enabled(file.isPresent()));
+        out.add(command("git.permalink", "Copy Permalink to Line", new FileGit.CopyPermalink())
+                .enabled(FileGit.hasRemote(m)));
+        out.add(command("git.file-history", "View File History", new FileGit.ShowHistory())
+                .enabled(FileGit.inRepository(m)));
         return out;
     }
 

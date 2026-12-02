@@ -63,25 +63,27 @@ final class Changes {
      *               does not tint the folder it is in
      * @param direct the tint of each path git itself named (a file, or an untracked or ignored folder as one entry)
      * @param watch  the repository's git folders to follow: where HEAD, the index and the branch's ref are written
+     * @param origin the remote permalinks point at ({@code origin}, else the first), when the repository has one
      */
     record Repo(Path top, Git.Status status, Map<String, Git.Tint> tints, Map<String, Git.Tint> direct,
-                List<Path> watch) {
+                List<Path> watch, Optional<Git.Remote> origin) {
         Repo {
             Objects.requireNonNull(top, "top");
             Objects.requireNonNull(status, "status");
+            Objects.requireNonNull(origin, "origin");
             tints = Map.copyOf(tints);
             direct = Map.copyOf(direct);
             watch = List.copyOf(watch);
         }
 
-        static Repo of(Path top, Git.Status status, List<Path> watch) {
+        static Repo of(Path top, Git.Status status, List<Path> watch, Optional<Git.Remote> origin) {
             var direct = new HashMap<String, Git.Tint>();
             for (var e : status.entries()) {
                 var path = e.path().endsWith("/") ? e.path().substring(0, e.path().length() - 1) : e.path();
                 direct.merge(path, Git.Tint.of(e), Git.Tint::combine);
             }
             var changed = status.entries().stream().filter(e -> !(e instanceof Git.Ignored)).toList();
-            return new Repo(top, status, Git.tints(new Git.Status(status.head(), changed)), direct, watch);
+            return new Repo(top, status, Git.tints(new Git.Status(status.head(), changed)), direct, watch, origin);
         }
 
         /** {@code file} as git names it, relative to the top folder; nothing when it is outside the repository. */
@@ -269,13 +271,23 @@ final class Changes {
             return Optional.empty();
         }
         var status = git.status(root.get(), true);
+        var origin = remote(git, root.get());
         var realRoot = root.get().toRealPath();
         var inside = realRoot.relativize(folder.toRealPath());
         var top = folder.toAbsolutePath().normalize();
         for (int i = inside.toString().isEmpty() ? 0 : inside.getNameCount(); i > 0 && top.getParent() != null; i--) {
             top = top.getParent();
         }
-        return Optional.of(Repo.of(top, status, gitFolders(realRoot)));
+        return Optional.of(Repo.of(top, status, gitFolders(realRoot), origin));
+    }
+
+    /** The remote permalinks point at; none when there is none or git cannot say (that never fails the status). */
+    private static Optional<Git.Remote> remote(GitPort git, Path root) {
+        try {
+            return Git.origin(git.remotes(root));
+        } catch (IOException e) {
+            return Optional.empty();
+        }
     }
 
     /** Where git writes HEAD, the index and the current branch's ref: {@code .git}, or what a linked worktree's points at. */
