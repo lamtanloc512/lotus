@@ -53,6 +53,7 @@ class MetricsLawsTest {
         out.add(k.iconButton(Icons.X, "m", size, Kit.Variant.SECONDARY));
         out.add(k.item(size, false, List.of(k.ui().text("Label"))));
         out.add(k.item(size, true, List.of(k.ui().text("Label"))));
+        out.add(k.framed(k.lineEditor(k.ui().editor("", v -> "m"), size), size));
         return out;
     }
 

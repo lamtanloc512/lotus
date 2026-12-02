@@ -435,8 +435,23 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     }
 
     /**
-     * {@code content} in the frame of an {@link #input} of {@code size}: its height, corner radius and padding,
-     * so it lines up with buttons of that size.
+     * {@code editor} set in the text of a control of {@code size}, one line tall and growing: what a bar needs of
+     * an editor that takes a selection request and key captures, where an input cannot. Put it in {@link #framed}.
+     */
+    public Node.Editor<M> lineEditor(Node.Editor<M> editor, Size size) {
+        var m = metrics(size);
+        return editor.style(Style.empty().fontFamily(theme.fonts().sans()).fontSize(m.text()).lineHeight(m.leading())
+                .color(theme.foreground()).background(Color.TRANSPARENT).height(m.text() * m.leading())).grow(1);
+    }
+
+    /** A placeholder for a {@link #lineEditor}: {@code hint} in the muted colour at the text size of {@code size}. */
+    public Node.Text<M> fieldHint(String hint, Size size) {
+        return label(hint, metrics(size)).color(theme.mutedForeground()).maxLines(1);
+    }
+
+    /**
+     * {@code content} (a {@link #lineEditor}, or a stack of one over its {@link #fieldHint}) in the frame of an
+     * {@link #input} of {@code size}: its height, corner radius and padding, so it lines up with buttons.
      */
     public Node.Box<M> framed(Node<M> content, Size size) {
         return frame(content, size);

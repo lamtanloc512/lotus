@@ -1620,20 +1620,12 @@ final class Code {
         var was = m.code().renaming().map(Renaming::name).orElse("");
         // a one-line editor, not an input: an editor takes a selection request, so the bar opens with the old
         // name selected and typing replaces it
-        float line = t.size(lotus.kit.Type.SM) * lotus.kit.Type.SM.leading();
         var editor = ui.editor(m.query(), RenameText::new).lineNumbers(false).autofocus(true)
-                .style(lotus.api.Style.empty().fontFamily(t.fonts().sans()).fontSize(t.size(lotus.kit.Type.SM))
-                        .lineHeight(lotus.kit.Type.SM.leading()).color(t.foreground())
-                        .background(lotus.api.Color.TRANSPARENT).height(line))
-                .captures(Map.<String, Pad.Msg>of("enter", new RenameConfirm(), "escape", new Pad.PanelClose()))
-                .grow(1);
+                .captures(Map.<String, Pad.Msg>of("enter", new RenameConfirm(), "escape", new Pad.PanelClose()));
         if (m.code().renaming().isPresent()) {
             editor = editor.select(new TextRange(0, was.length()), m.code().renaming().get());
         }
-        var field = ui.row(editor.key("rename-text")).align(lotus.api.Align.CENTER).height(t.space(9))
-                .padding(lotus.api.Insets.symmetric(0, t.space(2.5)))
-                .radius(t.radiusMd()).border(1, t.input())
-                .background(t.darkMode() ? t.input().withAlpha(0.3) : lotus.api.Color.TRANSPARENT).shadow(k.shadowXs());
+        var field = k.framed(k.lineEditor(editor, lotus.kit.Kit.Size.SM).key("rename-text"), lotus.kit.Kit.Size.SM);
         return ui.row(k.text("Rename " + was + " to", lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM).maxLines(1),
                         field.grow(1),
                         k.button("Rename", new RenameConfirm(), lotus.kit.Kit.Variant.PRIMARY, lotus.kit.Kit.Size.SM),

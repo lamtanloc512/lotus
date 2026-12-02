@@ -110,7 +110,7 @@ final class SettingsView {
                             + " may change the folder, Auto may also use the network.",
                     k.button("Sign in to Codex", new Harness.SignInCodex(), Kit.Variant.OUTLINE, Kit.Size.SM)));
             out.add(block(k, "Model", "Empty for Codex's own default, or the name of one of its models.",
-                    k.input(d.model(), "Codex's default", Settings.ModelName::new)));
+                    k.input(d.model(), "Codex's default", Settings.ModelName::new, Kit.Size.DEFAULT)));
             out.add(ui.row(ui.spacer(), k.button("Save model", new Settings.SaveModel()))
                     .padding(Insets.of(t.space(4), 0, 0, 0)));
             return out;
@@ -129,14 +129,14 @@ final class SettingsView {
         }
         out.add(block(k, "API key", keyNote + " Kept in ~/.lotuspad/agent.properties, readable by you only.",
                 k.input(d.key(), d.provider() == AgentSettings.Provider.ANTHROPIC ? "sk-ant-…" : "sk-…",
-                        Settings.KeyDraft::new)));
+                        Settings.KeyDraft::new, Kit.Size.DEFAULT)));
         out.add(block(k, "Model", "The model's name as the provider spells it.",
-                ui.column(k.input(d.model(), "model name", Settings.ModelName::new), ui.row(chips).gap(t.space(1.5f)))
+                ui.column(k.input(d.model(), "model name", Settings.ModelName::new, Kit.Size.DEFAULT), ui.row(chips).gap(t.space(1.5f)))
                         .gap(t.space(2))));
         out.add(block(k, "Address", d.provider() == AgentSettings.Provider.OPENAI
                         ? "For Ollama, DeepSeek, OpenRouter or a proxy, such as http://localhost:11434/v1."
                         : "Leave empty for Anthropic's own; set it for a proxy.",
-                k.input(d.baseUrl(), "default", Settings.BaseUrl::new)));
+                k.input(d.baseUrl(), "default", Settings.BaseUrl::new, Kit.Size.DEFAULT)));
         out.add(ui.row(ui.spacer(), k.button("Save model", new Settings.SaveModel())).padding(Insets.of(t.space(4), 0, 0, 0)));
         return out;
     }
@@ -158,9 +158,9 @@ final class SettingsView {
                             k.iconButton(Icons.X, new Settings.RemovePattern(pattern), Kit.Size.XS)).gap(t.space(2))
                     .align(Align.CENTER), Kit.Size.DEFAULT).key(pattern));
         }
-        var add = ui.row(k.input(o.pattern(), "mvn test  ·  git *  ·  npm run *", Settings.PatternDraft::new).grow(1)
+        var add = ui.row(k.input(o.pattern(), "mvn test  ·  git *  ·  npm run *", Settings.PatternDraft::new, Kit.Size.DEFAULT).grow(1)
                         .onKey("enter", new Settings.AddPattern()),
-                k.button("Add", new Settings.AddPattern(), Kit.Variant.OUTLINE)).gap(t.space(2)).align(Align.CENTER);
+                k.button("Add", new Settings.AddPattern(), Kit.Variant.OUTLINE, Kit.Size.DEFAULT)).gap(t.space(2)).align(Align.CENTER);
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(row(k, "New sessions start in", "What the agent may do without asking.", modes));
         out.add(block(k, "Commands that run without asking",
@@ -169,7 +169,7 @@ final class SettingsView {
         out.add(row(k, "Read instructions", "Give the agent your ~/.lotuspad/AGENTS.md, then the folder's AGENTS.md (or its CLAUDE.md when there is none).",
                 k.toggle(a.readAgentsMd(), new Settings.ToggleAgentsMd())));
         out.add(row(k, "Steps per request", "The most tool calls and replies one request may take.",
-                k.input(o.steps(), "60", Settings.StepsDraft::new).width(90)));
+                k.input(o.steps(), "60", Settings.StepsDraft::new, Kit.Size.DEFAULT).width(90)));
         return out;
     }
 

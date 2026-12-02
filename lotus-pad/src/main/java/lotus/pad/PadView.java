@@ -249,7 +249,7 @@ final class PadView {
                 var hint = typed.isBlank() ? "Line or line:column" : at.isEmpty() ? "Not a line"
                         : "Line " + at.get().line() + ", column " + at.get().column();
                 yield ui.row(
-                                k.input(typed, "Line or line:column", Pad.GoToLineText::new, true).width(220),
+                                k.input(typed, "Line or line:column", Pad.GoToLineText::new, true, Kit.Size.SM).width(220),
                                 k.text(hint, Type.XS).color(t.mutedForeground()),
                                 ui.spacer(),
                                 k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
@@ -261,7 +261,7 @@ final class PadView {
                         k.text(p.getFileName().toString(), Type.SM).fontWeight(FontWeight.MEDIUM),
                         m.root().relativize(p).toString(), "", false, new Pad.QuickPick(p)))).gap(t.space(0.25f));
                 yield ui.column(
-                                ui.row(k.input(m.query(), "Go to file…", Pad.Query::new, true).grow(1),
+                                ui.row(k.input(m.query(), "Go to file…", Pad.Query::new, true, Kit.Size.SM).grow(1),
                                         k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
                                         .gap(t.space(2)).align(Align.CENTER),
                                 hits.isEmpty() ? k.muted(m.index().isEmpty() ? "Indexing…" : "No file matches")
@@ -281,13 +281,13 @@ final class PadView {
                 };
                 var go = m.panel() == Panel.RENAME ? "Rename" : "Create";
                 yield ui.row(k.text(what, Type.SM).fontWeight(FontWeight.MEDIUM).maxLines(1),
-                                k.input(m.saveAs(), "name", Menus.NameText::new, true).grow(1),
+                                k.input(m.saveAs(), "name", Menus.NameText::new, true, Kit.Size.SM).grow(1),
                                 k.button(go, new Menus.NameConfirm(), Kit.Variant.PRIMARY, Kit.Size.SM),
                                 k.button("Cancel", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
                         .gap(t.space(2)).align(Align.CENTER).onKey("enter", new Menus.NameConfirm());
             }
             case SAVE_AS -> ui.row(k.text("Save as", Type.SM).fontWeight(FontWeight.MEDIUM),
-                            k.input(m.saveAs(), "path/to/file.txt", Pad.SaveAsPath::new, true).grow(1),
+                            k.input(m.saveAs(), "path/to/file.txt", Pad.SaveAsPath::new, true, Kit.Size.SM).grow(1),
                             k.button("Save", new Pad.SaveAsConfirm(), Kit.Variant.PRIMARY, Kit.Size.SM),
                             k.button("Cancel", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
                     .gap(t.space(2)).align(Align.CENTER).onKey("enter", new Pad.SaveAsConfirm());

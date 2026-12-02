@@ -377,20 +377,12 @@ final class Symbols {
         int n = Math.min(SHOWN, rows.size());
         int first = Math.clamp(p.selected() - n + 1, 0, Math.max(0, rows.size() - n));
 
-        float line = t.size(Type.SM) * Type.SM.leading();
         var editor = ui.editor(p.typed(), Typed::new).lineNumbers(false).autofocus(true)
-                .style(Style.empty().fontFamily(t.fonts().sans()).fontSize(t.size(Type.SM)).lineHeight(Type.SM.leading())
-                        .color(t.foreground()).background(Color.TRANSPARENT).height(line))
                 .captures(Map.<String, Pad.Msg>of("up", new Move(-1), "down", new Move(1), "enter", new Confirm(),
-                        "escape", new Pad.PanelClose()))
-                .key("symbol-text");
+                        "escape", new Pad.PanelClose()));
         var hint = p.typed().isEmpty() ? inFile ? "Go to symbol in file…" : "Go to symbol in project…" : "";
-        var field = ui.stack(ui.column(k.text(hint, Type.SM).color(t.mutedForeground()).maxLines(1))
-                .padding(Insets.of(0, 0, 0, 6)), editor);
-        var framed = ui.row(field.grow(1)).align(Align.CENTER).height(t.space(9))
-                .padding(Insets.symmetric(0, t.space(2.5)))
-                .radius(t.radiusMd()).border(1, t.input())
-                .background(t.darkMode() ? t.input().withAlpha(0.3) : Color.TRANSPARENT).shadow(k.shadowXs());
+        var framed = k.framed(ui.stack(ui.column(k.fieldHint(hint, Kit.Size.SM)).padding(Insets.of(0, 0, 0, 6)),
+                k.lineEditor(editor, Kit.Size.SM).key("symbol-text")), Kit.Size.SM);
 
         boolean searching = p.load() instanceof Loading || !p.fresh();
         var status = rows.isEmpty() ? "" : searching ? "Searching…" : rows.size() + (rows.size() == 1 ? " symbol" : " symbols");

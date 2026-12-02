@@ -141,7 +141,7 @@ final class FindBar {
         int count = found instanceof lotus.api.Result.Ok<java.util.List<TextRange>>(var list) ? list.size() : 0;
         var counted = m.find().isEmpty() || error != null ? "" : count == 0 ? "No matches"
                 : count >= COUNTED ? COUNTED + "+ matches" : count + (count == 1 ? " match" : " matches");
-        var input = k.input(m.find().text(), "Find", Pad.FindText::new, true).width(0).grow(1);
+        var input = k.input(m.find().text(), "Find", Pad.FindText::new, true, Kit.Size.SM).width(0).grow(1);
         if (error != null) {
             input = input.border(1, t.destructive());
         }
@@ -150,7 +150,7 @@ final class FindBar {
                 k.segment("Word", o.wholeWord(), new Switch(Option.WHOLE_WORD)),
                 k.segment(".*", o.regex(), new Switch(Option.REGEX)),
                 k.segment("Selection", o.within().isPresent(), new Switch(Option.IN_SELECTION)));
-        var inputs = ui.row(input, k.input(m.replace(), "Replace with", Pad.ReplaceText::new).width(0).grow(1))
+        var inputs = ui.row(input, k.input(m.replace(), "Replace with", Pad.ReplaceText::new, Kit.Size.SM).width(0).grow(1))
                 .gap(t.space(2)).align(Align.CENTER);
         var actions = ui.row(options,
                         k.button("Previous", new Pad.FindPrev(), Kit.Variant.OUTLINE, Kit.Size.SM),

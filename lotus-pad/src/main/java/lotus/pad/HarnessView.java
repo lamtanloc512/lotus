@@ -299,9 +299,9 @@ final class HarnessView {
                 .gap(t.space(3)).align(Align.CENTER);
         return k.card(k.cardHeader("Connect a model", "Paste an Anthropic API key to let the agent work. It is saved"
                         + " in ~/.lotuspad/agent.properties, readable by you only. Other providers: edit that file."),
-                k.cardSection(ui.column(ui.row(k.input(h.keyDraft(), "sk-ant-…", Harness.KeyDraft::new).grow(1)
+                k.cardSection(ui.column(ui.row(k.input(h.keyDraft(), "sk-ant-…", Harness.KeyDraft::new, Kit.Size.DEFAULT).grow(1)
                                         .onKey("enter", new Harness.SaveKey()),
-                                k.button("Save", new Harness.SaveKey()))
+                                k.button("Save", new Harness.SaveKey(), Kit.Variant.PRIMARY, Kit.Size.DEFAULT))
                         .gap(t.space(2)).align(Align.CENTER), or, console, codex).gap(t.space(3))));
     }
 
