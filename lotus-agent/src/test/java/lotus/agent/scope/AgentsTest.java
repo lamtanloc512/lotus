@@ -175,6 +175,17 @@ class AgentsTest {
         assertThat(Agents.unquote("\"Edited a\\nb\"")).isEqualTo("Edited a\nb");
     }
 
+    @Example
+    void thePathInACardHeaderIsReadLikeTheToolReadsIt() {
+        assertThat(Agents.pathOf("{\"path\":\"a.txt\",\"path\":\"b.txt\"}")).isEqualTo("b.txt");
+        assertThat(Agents.pathOf("{\"x\":{\"path\":\"nested\"},\"path\":\"top\"}")).isEqualTo("top");
+        assertThat(Agents.pathOf("{\"x\":{\"path\":\"nested\"}}")).isEmpty();
+        assertThat(Agents.pathOf("{\"p\\u0061th\":\"dir\\/f\\u00e9.txt\"}")).isEqualTo("dir/fé.txt");
+        assertThat(Agents.pathOf("{\"path\":\"C:\\\\x\\\\y\"}")).isEqualTo("C:\\x\\y");
+        assertThat(Agents.pathOf("{\"path\":\"a\"")).isEmpty();
+        assertThat(Agents.pathOf("")).isEmpty();
+    }
+
     /** A model that runs one command, then says it is done. */
     static Model runs(String command) {
         var calls = new AtomicInteger();

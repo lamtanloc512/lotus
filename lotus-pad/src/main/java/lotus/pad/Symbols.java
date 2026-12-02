@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Cmd;
 import lotus.api.Color;
@@ -64,7 +65,7 @@ final class Symbols {
     }
 
     /** What the list has. */
-    sealed interface Load permits Idle, Loading, Ready {
+    sealed interface Load permits Idle, Loading, Ready, Failed {
         /** The symbols the list holds now, before filtering. */
         List<Lsp.Symbol> shown();
     }
@@ -96,6 +97,19 @@ final class Symbols {
         }
     }
 
+    /** The servers could not answer {@code query}; the list says why and the bar stays open. */
+    record Failed(String query, String message) implements Load {
+        Failed {
+            Objects.requireNonNull(query, "query");
+            Objects.requireNonNull(message, "message");
+        }
+
+        @Override
+        public List<Lsp.Symbol> shown() {
+            return List.of();
+        }
+    }
+
     /**
      * The picker's state. It is live while {@link Pad.Model#panel()} is {@link Pad.Panel#SYMBOLS}; otherwise it only
      * remembers the last {@code id}, so a late answer to an earlier bar cannot match a later one.
@@ -106,12 +120,18 @@ final class Symbols {
      * @param rev      counts the edits of the text, so a rest that came after an earlier edit is told from the last
      * @param selected the chosen row of {@link #rows}
      * @param load     what the list has
+     * @param enter    Enter was pressed while the rows were not for the typed text: it goes to the first row of the
+     *                 answer for that text when it arrives, and is forgotten if the text changes or the bar closes
      */
-    record Picker(int id, Scope scope, String typed, int rev, int selected, Load load) {
+    record Picker(int id, Scope scope, String typed, int rev, int selected, Load load, boolean enter) {
         Picker {
             Objects.requireNonNull(scope, "scope");
             Objects.requireNonNull(typed, "typed");
             Objects.requireNonNull(load, "load");
+        }
+
+        Picker(int id, Scope scope, String typed, int rev, int selected, Load load) {
+            this(id, scope, typed, rev, selected, load, false);
         }
 
         /** No bar was ever opened. */
@@ -119,21 +139,41 @@ final class Symbols {
 
         /** The text edited to {@code t}: the first row chosen again. */
         Picker typed(String t) {
-            return new Picker(id, scope, t, rev + 1, 0, load);
+            return new Picker(id, scope, t, rev + 1, 0, load, false);
         }
 
         Picker selected(int i) {
-            return new Picker(id, scope, typed, rev, i, load);
+            return new Picker(id, scope, typed, rev, i, load, enter);
         }
 
-        /** An answer in: the first row chosen again. */
+        /** An answer in: the first row chosen again, and a remembered Enter spent. */
         Picker load(Load l) {
-            return new Picker(id, scope, typed, rev, 0, l);
+            return new Picker(id, scope, typed, rev, 0, l, false);
         }
 
-        /** A question out: the chosen row stays. */
+        /** A question out: the chosen row and a remembered Enter stay. */
         Picker asking(Load l) {
-            return new Picker(id, scope, typed, rev, selected, l);
+            return new Picker(id, scope, typed, rev, selected, l, enter);
+        }
+
+        /** Enter pressed now, to be done when the answer for the typed text comes. */
+        Picker entered() {
+            return new Picker(id, scope, typed, rev, selected, load, true);
+        }
+
+        /**
+         * Whether the rows are the answer for the text now typed: always for a file (filtered here), for the project
+         * when the last answer was asked of exactly this text (or nothing is typed). A project list that is not fresh
+         * shows the last answer meanwhile, but nothing may jump to it.
+         */
+        boolean fresh() {
+            var query = typed.strip();
+            return scope instanceof InFile || switch (load) {
+                case Idle _ -> query.isEmpty();
+                case Loading _ -> false;
+                case Ready r -> r.query().equals(query);
+                case Failed f -> f.query().equals(query);
+            };
         }
 
         /**
@@ -167,8 +207,11 @@ final class Symbols {
     record Move(int delta) implements Msg {
     }
 
-    /** Jump to row {@code index} (a click). */
-    record Pick(int index) implements Msg {
+    /** Jump to {@code symbol}, the row that was clicked (not its index: the rows may have changed since it was drawn). */
+    record Pick(Lsp.Symbol symbol) implements Msg {
+        public Pick {
+            Objects.requireNonNull(symbol, "symbol");
+        }
     }
 
     /** Jump to the chosen row (Enter). */
@@ -239,8 +282,17 @@ final class Symbols {
                 yield Next.of(!open || n == 0 ? m
                         : m.code(m.code().symbols(p.selected(Math.floorMod(p.selected() + delta, n)))));
             }
-            case Pick(var index) -> open ? jump(m, p, index, env) : Next.of(m);
-            case Confirm() -> open ? jump(m, p, p.selected(), env) : Next.of(m);
+            case Pick(var symbol) -> open && p.fresh() ? jump(m, symbol, env) : Next.of(m);
+            case Confirm() -> {
+                if (!open) {
+                    yield Next.of(m);
+                }
+                var rows = p.rows();
+                if (p.fresh()) {
+                    yield p.selected() < rows.size() ? jump(m, rows.get(p.selected()), env) : Next.of(m);
+                }
+                yield p.typed().isBlank() ? Next.of(m) : Next.of(m.code(m.code().symbols(p.entered())));
+            }
             case Due(var id, var rev) -> {
                 var query = p.typed().strip();
                 boolean current = open && p.id() == id && p.rev() == rev && p.scope() instanceof InProject
@@ -268,9 +320,13 @@ final class Symbols {
                     yield Next.of(m);
                 }
                 yield symbols.fold(
-                        list -> Next.<Pad.Model, Pad.Msg>of(m.code(m.code().symbols(p.load(new Ready(query,
-                                list.stream().limit(MAX_ROWS).toList()))))),
-                        e -> Toasts.show(closed(m), Kit.Tone.ERROR, "Could not search the symbols", e));
+                        list -> {
+                            var answered = p.load(new Ready(query, list.stream().limit(MAX_ROWS).toList()));
+                            var first = answered.rows();
+                            return p.enter() && !first.isEmpty() ? jump(m, first.getFirst(), env)
+                                    : Next.<Pad.Model, Pad.Msg>of(m.code(m.code().symbols(answered)));
+                        },
+                        e -> Next.of(m.code(m.code().symbols(p.load(new Failed(query, e))))));
             }
         };
     }
@@ -280,6 +336,7 @@ final class Symbols {
             case Idle _ -> false;
             case Loading l -> l.query().equals(query);
             case Ready r -> r.query().equals(query);
+            case Failed _ -> false; // the same text asks again
         };
     }
 
@@ -291,13 +348,9 @@ final class Symbols {
         return m.panel(Pad.Panel.NONE);
     }
 
-    /** Closes the bar and goes to row {@code index}; no such row: nothing happens. */
-    private static Next<Pad.Model, Pad.Msg> jump(Pad.Model m, Picker p, int index, Pad.Env env) {
-        var rows = p.rows();
-        if (index < 0 || index >= rows.size()) {
-            return Next.of(m);
-        }
-        var at = rows.get(index).at();
+    /** Closes the bar and goes to {@code symbol}. */
+    private static Next<Pad.Model, Pad.Msg> jump(Pad.Model m, Lsp.Symbol symbol, Pad.Env env) {
+        var at = symbol.at();
         return Code.update(closed(m), new Code.GoTo(at.file(), at.span()), env);
     }
 
@@ -342,13 +395,13 @@ final class Symbols {
                 .radius(t.radiusMd()).border(1, t.input())
                 .background(t.darkMode() ? t.input().withAlpha(0.3) : Color.TRANSPARENT).shadow(k.shadowXs());
 
-        var status = rows.isEmpty() ? "" : p.load() instanceof Loading ? "Searching…"
-                : rows.size() + (rows.size() == 1 ? " symbol" : " symbols");
+        boolean searching = p.load() instanceof Loading || !p.fresh();
+        var status = rows.isEmpty() ? "" : searching ? "Searching…" : rows.size() + (rows.size() == 1 ? " symbol" : " symbols");
         var list = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (int i = first; i < first + n; i++) {
-            list.add(row(rows.get(i), i, i == p.selected(), inFile, m.root(), k).key(i));
+            list.add(row(rows.get(i), i == p.selected(), inFile, m.root(), k).key(i));
         }
-        Node<Pad.Msg> body = rows.isEmpty() ? k.muted(empty(p)) : ui.column(list).gap(t.space(0.25f));
+        Node<Pad.Msg> body = rows.isEmpty() ? k.muted(empty(m, p)) : ui.column(list).gap(t.space(0.25f));
         return ui.column(
                         ui.row(framed.grow(1), k.text(status, Type.XS).color(t.mutedForeground()).maxLines(1),
                                         k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
@@ -358,16 +411,29 @@ final class Symbols {
     }
 
     /** What the list says when it has no rows. */
-    private static String empty(Picker p) {
+    private static String empty(Pad.Model m, Picker p) {
+        boolean inFile = p.scope() instanceof InFile;
         return switch (p.load()) {
-            case Idle _ -> "Type a name to search the symbols of the project";
-            case Loading _ -> p.scope() instanceof InFile ? "Loading symbols…" : "Searching…";
-            case Ready r -> r.shown().isEmpty() && p.scope() instanceof InFile ? "No symbols in this file"
-                    : "No symbol matches";
+            case Idle _ -> p.typed().isBlank() ? "Type a name to search the symbols of the project" : "Searching…";
+            case Loading _ -> inFile ? "Loading symbols…" : "Searching…";
+            case Ready _ when !p.fresh() -> "Searching…";
+            case Ready _ when starting(m, p) -> inFile ? "The language server for this file is still starting; try again in a moment"
+                    : "A language server is still starting; try again in a moment";
+            case Ready r -> r.shown().isEmpty() && inFile ? "No symbols in this file" : "No symbol matches";
+            case Failed f -> "Could not search the symbols: " + f.message();
         };
     }
 
-    private static Node<Pad.Msg> row(Lsp.Symbol s, int index, boolean chosen, boolean inFile, Path root, Kit<Pad.Msg> k) {
+    /** Whether a server that would answer this picker is still starting, by the states the servers reported. */
+    private static boolean starting(Pad.Model m, Picker p) {
+        var language = p.scope() instanceof InFile f ? m.doc().filter(d -> d.id() == f.doc()).flatMap(Pad.Doc::path)
+                .map(path -> Languages.of(path.getFileName().toString()).name().toLowerCase(java.util.Locale.ROOT)) : Optional.<String>empty();
+        return m.code().status().entrySet().stream()
+                .filter(e -> language.isEmpty() || e.getKey().equalsIgnoreCase(language.get()) || language.get().startsWith(e.getKey()))
+                .anyMatch(e -> Lsp.Status.stateOf(e.getValue()) == Lsp.ServerState.STARTING);
+    }
+
+    private static Node<Pad.Msg> row(Lsp.Symbol s, boolean chosen, boolean inFile, Path root, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -388,7 +454,7 @@ final class Symbols {
         var row = ui.row(parts).gap(t.space(2)).align(Align.CENTER).height(ROW)
                 .padding(Insets.symmetric(0, t.space(2))).radius(t.radiusMd())
                 .hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed()))
-                .onPress(new Pick(index));
+                .onPress(new Pick(s));
         return chosen ? row.background(t.accent()) : row;
     }
 

@@ -2,11 +2,12 @@ package lotus.pad;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.regex.Pattern;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
+import lotus.agent.Json;
 import lotus.agent.Session;
 import lotus.api.Align;
 import lotus.api.Color;
@@ -411,63 +412,17 @@ final class HarnessView {
                 .padding(Insets.symmetric(t.space(2.5f), t.space(3))).radius(t.radiusMd()).background(t.muted());
     }
 
-    private static final Pattern ARG = Pattern.compile("\"(\\w+)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
-
-    /** Every value of {@code name} in a flat or nested JSON text, in order. */
-    static List<String> args(String json, String name) {
-        var out = new ArrayList<String>();
-        var m = ARG.matcher(json);
-        while (m.find()) {
-            if (m.group(1).equals(name)) {
-                out.add(unescape(m.group(2)));
-            }
-        }
-        return out;
-    }
-
-    /** A string argument of a tool's JSON input, unescaped, or {@code ""}. */
+    /**
+     * A string argument of a tool's JSON input, read as the tool reads it ({@link Json}: top-level object only,
+     * the last duplicate wins, escaped keys unescaped), or {@code ""} when the input is not a JSON object or lacks it.
+     */
     static String arg(String json, String name) {
-        var m = ARG.matcher(json);
-        while (m.find()) {
-            if (m.group(1).equals(name)) {
-                return unescape(m.group(2));
-            }
-        }
-        return "";
+        return Json.object(json).flatMap(o -> o.text(name)).orElse("");
     }
 
-    /** A JSON string's text: its escapes (newline, tab, quotes, backslash, slash, unicode and the rest) read in one pass. */
-    private static String unescape(String s) {
-        if (s.indexOf('\\') < 0) {
-            return s;
-        }
-        var out = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c != '\\' || i + 1 >= s.length()) {
-                out.append(c);
-                continue;
-            }
-            char n = s.charAt(++i);
-            switch (n) {
-                case 'n' -> out.append('\n');
-                case 't' -> out.append('\t');
-                case 'r' -> out.append('\r');
-                case 'b' -> out.append('\b');
-                case 'f' -> out.append('\f');
-                case 'u' -> {
-                    var hex = i + 4 < s.length() ? s.substring(i + 1, i + 5) : "";
-                    if (hex.length() == 4 && hex.chars().allMatch(h -> Character.digit(h, 16) >= 0)) {
-                        out.append((char) Integer.parseInt(hex, 16));
-                        i += 4;
-                    } else {
-                        out.append('u');
-                    }
-                }
-                default -> out.append(n);
-            }
-        }
-        return out.toString();
+    /** What a card shows for argument {@code name}: its value, or the whole raw input when that is not a JSON object. */
+    static String shown(String json, String name) {
+        return Json.object(json).isPresent() ? arg(json, name) : json;
     }
 
     /** How a tool call reads in the conversation: an icon and a sentence. */
@@ -528,13 +483,13 @@ final class HarnessView {
         var opens = !tool.path().isEmpty() && !tool.name().equals("list_files");
         Node.Box<Pad.Msg> card;
         if (tool.name().equals("execute")) {
-            var command = arg(tool.input(), "command");
+            var command = shown(tool.input(), "command");
             var out = lastLines(tool.output(), 8);
             card = out.isEmpty() || tool.state() == Session.ToolState.ASKING
                     ? ui.column(head, mono("$ " + command, k))
                     : ui.column(head, mono("$ " + command + "\n" + out, k));
         } else if (tool.name().equals("web_fetch")) {
-            card = ui.column(head, mono(arg(tool.input(), "url"), k));
+            card = ui.column(head, mono(shown(tool.input(), "url"), k));
         } else {
             card = ui.column(head);
         }
@@ -551,7 +506,7 @@ final class HarnessView {
     private static Node<Pad.Msg> badge(Session.Tool tool, Session s, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        int[] n = switch (tool.name()) {
+        int[] n = Json.object(tool.input()).isEmpty() ? null : switch (tool.name()) {
             case "edit_file" -> new FileChange("", arg(tool.input(), "old_string"), arg(tool.input(), "new_string")).counts();
             case "multi_edit" -> editPairs(tool.input()).stream()
                     .map(e -> new FileChange("", e[0], e[1]).counts())
@@ -572,13 +527,13 @@ final class HarnessView {
                 .padding(Insets.of(t.space(2), t.space(3), t.space(2.5f), t.space(3))).background(t.muted().withAlpha(0.6));
     }
 
-    /** The {old_string, new_string} pairs of a multi_edit call's input, in order. */
+    /** The {old_string, new_string} pairs of a multi_edit call's {@code edits} array, in order; empty when the input is not JSON. */
     static List<String[]> editPairs(String json) {
-        var olds = args(json, "old_string");
-        var news = args(json, "new_string");
         var pairs = new ArrayList<String[]>();
-        for (int i = 0; i < Math.min(olds.size(), news.size()); i++) {
-            pairs.add(new String[] {olds.get(i), news.get(i)});
+        for (var edit : Json.object(json).map(o -> o.array("edits")).orElse(List.of())) {
+            if (edit instanceof Json.Obj e) {
+                pairs.add(new String[] {e.text("old_string").orElse(""), e.text("new_string").orElse("")});
+            }
         }
         return pairs;
     }
@@ -588,13 +543,18 @@ final class HarnessView {
         return String.join("\n", lines.subList(Math.max(0, lines.size() - n), lines.size()));
     }
 
+    /** The tools whose approval card previews their input; one whose input is not JSON shows that text as it is. */
+    private static final java.util.Set<String> PREVIEWED = java.util.Set.of("edit_file", "multi_edit", "write_file",
+            "execute", "web_fetch");
+
     /** The card that asks the user to allow what the agent waits on, with a preview of each call. */
     private static Node<Pad.Msg> approval(Session s, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var previews = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var tool : s.asking()) {
-            var preview = switch (tool.name()) {
+            var unread = Json.object(tool.input()).isEmpty() && PREVIEWED.contains(tool.name());
+            var preview = unread ? mono(tool.input(), k) : switch (tool.name()) {
                 case "edit_file" -> diffRows(Diff.lines(arg(tool.input(), "old_string"), arg(tool.input(), "new_string")), k, 14);
                 case "multi_edit" -> {
                     var blocks = new ArrayList<Node.Keyed<Pad.Msg>>();

@@ -30,6 +30,9 @@ final class HtmlText {
             "thead", "tbody", "tfoot", "option", "legend", "center", "body", "html");
     /** Elements whose content is not shown, up to the matching end tag. */
     private static final Set<String> RAW_HIDDEN = Set.of("script", "style");
+    /** The elements a head may hold; any other start tag ends an open head, as in HTML. */
+    private static final Set<String> HEAD_CONTENT = Set.of("title", "base", "link", "meta", "style", "script",
+            "noscript", "template", "head");
 
     private static final Map<String, String> ENTITIES = Map.ofEntries(
             Map.entry("amp", "&"), Map.entry("lt", "<"), Map.entry("gt", ">"), Map.entry("quot", "\""),
@@ -242,6 +245,9 @@ final class HtmlText {
         private int openTag(String name, int from) {
             var attrs = new Attrs();
             int next = attrs.scan(html, from);
+            if (inHead && !HEAD_CONTENT.contains(name)) {
+                inHead = false;
+            }
             boolean selfClosing = next >= 2 && html.charAt(next - 2) == '/';
             if (RAW_HIDDEN.contains(name) || name.equals("title")) {
                 int close = closeOf(name, next);
@@ -307,11 +313,14 @@ final class HtmlText {
             return next;
         }
 
-        /** The index of the end tag {@code </name} at or after {@code from}, ignoring case, or -1. */
+        /** The index of the end tag {@code </name} at or after {@code from}, ignoring case, or -1. The name must be followed by whitespace, '/' or '>'. */
         private int closeOf(String name, int from) {
             int p = html.indexOf("</", from);
             while (p >= 0) {
-                if (html.regionMatches(true, p + 2, name, 0, name.length())) {
+                int after = p + 2 + name.length();
+                if (html.regionMatches(true, p + 2, name, 0, name.length()) && after < n
+                        && (Character.isWhitespace(html.charAt(after)) || html.charAt(after) == '/'
+                        || html.charAt(after) == '>')) {
                     return p;
                 }
                 p = html.indexOf("</", p + 2);

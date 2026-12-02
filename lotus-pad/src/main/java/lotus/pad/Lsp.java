@@ -148,6 +148,43 @@ final class Lsp {
             Objects.requireNonNull(language, "language");
             Objects.requireNonNull(text, "text");
         }
+
+        /** The state this text says: made by the factories below, so it reads back as the one it was made for. */
+        ServerState state() {
+            return stateOf(text);
+        }
+
+        /** The server {@code name} for {@code language} is starting. */
+        static Status starting(String language, String name) {
+            return new Status(language, "Starting " + name + "…");
+        }
+
+        /** The server {@code name} for {@code language} is ready. */
+        static Status ready(String language, String name) {
+            return new Status(language, name + " ready");
+        }
+
+        /** No server is installed for {@code language}; {@code install} says how to get one. */
+        static Status missing(String language, String install) {
+            return new Status(language, "No " + language + " server (" + install + ")");
+        }
+
+        /** The server for {@code language} could not start or stopped, for {@code reason}. */
+        static Status failed(String language, String reason) {
+            return new Status(language, language + " server failed: " + reason);
+        }
+
+        /** The state a status text says. */
+        static ServerState stateOf(String text) {
+            return text.startsWith("Starting ") ? ServerState.STARTING
+                    : text.startsWith("No ") ? ServerState.MISSING
+                    : text.contains(" server failed: ") ? ServerState.FAILED : ServerState.READY;
+        }
+    }
+
+    /** What a server is doing, as its {@link Status} says. */
+    enum ServerState {
+        STARTING, READY, MISSING, FAILED
     }
 
     // ---- positions and indices -------------------------------------------------------------------

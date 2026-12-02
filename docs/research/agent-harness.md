@@ -57,6 +57,13 @@ to keep memory. For an editor whose point is "the agent edits your files, you re
   text only, 2 MB read at most; HTML goes through the pure `HtmlText`, the decisions are the pure `WebPages`).
   `web_fetch` sends an address off the machine, so it is in neither the read-only nor the edit set and the
   allowed-command patterns do not apply to it: Ask and Edits modes ask, Plan mode refuses, Auto mode runs it.
+  The client never follows a redirect by itself: the tool follows at most 5, each checked (http or https, never
+  https down to http, no user name or password, no step from a public host to a loopback, link-local, private or
+  any-local address, and only the approved URL's own host and port or its http to https upgrade); a redirect to
+  another host ends the fetch with a message telling the model to fetch it with its own call, which the user then
+  approves. One deadline covers every hop. DNS rebinding is not guarded against.
+  Cards read a call's JSON input with `lotus.agent.Json` (a strict reader, top-level object only, the last duplicate
+  key wins, keys compared unescaped), the way the tool reads it; an input that is not valid JSON is shown as raw text.
 - Lotuspad: an Agent view (sessions and changes in a collapsible side panel, the conversation with tool
   cards and approval cards, a composer with the mode and Stop) beside the Editor view; files and diffs open
   in a dialog over the conversation, with Open in Editor.

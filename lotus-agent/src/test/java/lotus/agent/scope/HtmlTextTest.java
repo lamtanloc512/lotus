@@ -100,6 +100,26 @@ class HtmlTextTest {
     }
 
     @Example
+    void aHeadWithoutAnEndTagEndsAtTheFirstTagThatCannotBeInIt() {
+        assertThat(HtmlText.toText("<html><head><title>T</title><p>text that is kept")).isEqualTo("T\n\ntext that is kept");
+        assertThat(HtmlText.toText("<head><meta charset=utf-8><link rel=x href=y><base href=/><style>a{}</style>"
+                + "<script>var s;</script><noscript><link href=z></noscript><div>shown</div>")).isEqualTo("shown");
+        assertThat(HtmlText.toText("<head><title>T</title><meta name=a><h1>Big</h1>")).isEqualTo("T\n\nBig");
+    }
+
+    @Example
+    void anEndTagOfARawTextElementNeedsABoundaryAfterItsName() {
+        assertThat(HtmlText.toText("<script>var s='</scriptx>'; hidden()</script>ok")).isEqualTo("ok");
+        assertThat(HtmlText.toText("<style>a::after{content:'</styles>'}</style>ok")).isEqualTo("ok");
+        assertThat(HtmlText.toText("<title>a</titlex>b</title><p>ok")).isEqualTo("a</titlex>b\n\nok");
+        assertThat(HtmlText.toText("<script>x</script >ok")).isEqualTo("ok");
+        assertThat(HtmlText.toText("<script>x</script\n>ok")).isEqualTo("ok");
+        assertThat(HtmlText.toText("<script>x</script/>ok")).isEqualTo("ok");
+        assertThat(HtmlText.toText("<script>x</SCRIPT>ok")).isEqualTo("ok");
+        assertThat(HtmlText.toText("<script>x</script")).isEmpty();
+    }
+
+    @Example
     void aTitleOutsideTheHeadCountsAndOnlyTheFirstOne() {
         assertThat(HtmlText.toText("<title>One</title><p>x</p><title>Two</title>")).isEqualTo("One\n\nx");
         assertThat(HtmlText.toText("<svg><title>icon</title></svg>text")).isEqualTo("text");
@@ -179,5 +199,35 @@ class HtmlTextTest {
     void decodingLeavesTextWithoutAmpersandsAlone(@ForAll String s) {
         var plain = s.replace("&", "");
         assertThat(HtmlText.decode(plain)).isEqualTo(plain);
+    }
+
+    @Property
+    void textAfterAnUnclosedHeadIsShownWhateverTheHeadHolds(
+            @ForAll("headElements") List<String> head, @ForAll("bodyTags") String tag,
+            @ForAll("words") String word) {
+        var page = "<html><head>" + String.join("", head) + "<" + tag + ">" + word;
+        assertThat(HtmlText.toText(page)).endsWith(word);
+    }
+
+    @Property
+    void aScriptEndsOnlyAtAnEndTagWithABoundary(@ForAll("words") String suffix, @ForAll("words") String after) {
+        var page = "<script>LEAK</script" + suffix + ">LEAK2</script>" + after;
+        assertThat(HtmlText.toText(page)).isEqualTo(after);
+    }
+
+    @Provide
+    Arbitrary<List<String>> headElements() {
+        return Arbitraries.of("<title>t</title>", "<meta charset=utf-8>", "<link rel=a href=b>", "<base href=/>",
+                "<style>a{}</style>", "<script>var x;</script>").list().ofMaxSize(5);
+    }
+
+    @Provide
+    Arbitrary<String> bodyTags() {
+        return Arbitraries.of("p", "div", "h1", "span", "ul", "table", "a href=x", "article");
+    }
+
+    @Provide
+    Arbitrary<String> words() {
+        return Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(8);
     }
 }
