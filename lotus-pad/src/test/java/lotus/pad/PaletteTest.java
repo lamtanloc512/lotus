@@ -106,7 +106,7 @@ class PaletteTest {
         var app = agent().key("mod-shift-p").settle();
         assertThat(rows(app)).doesNotContain(Palette.ID.value()).doesNotContain("edit.undo", "edit.copy", "edit.paste");
         assertThat(rows(app)).hasSize((int) PadCommands.REGISTRY.commands().stream()
-                .filter(c -> c.action() instanceof Command.Send<Model, Msg>).count() - 1);
+                .filter(c -> c.action() instanceof Command.Send<Model, Msg> && c.enabled(app.state())).count() - 1);
         assertThat(app.dump()).doesNotContain("text \"Command Palette…\"");
     }
 

@@ -498,4 +498,64 @@ class GitCliTest {
         Repos.commitAll(repo, "latin1");
         assertThat(engine.show(repo, Rev.HEAD, "latin.txt")).contains("caf\uFFFD\n");
     }
+
+    @Test
+    void remotesAreReadByNameWithTheAddressTheyFetchFrom(@TempDir Path tmp) throws IOException {
+        var repo = Repos.init(tmp.resolve("repo"));
+        assertThat(engine.remotes(repo)).isEmpty();
+        git(repo, "remote", "add", "upstream", "https://gitlab.com/group/sub/project.git");
+        git(repo, "remote", "add", "origin", "git@github.com:owner/repo.git");
+        git(repo, "remote", "set-url", "--push", "origin", "ssh://git@push.example.com:2222/owner/repo.git");
+        var remotes = engine.remotes(repo);
+        assertThat(remotes).containsExactly(new Git.Remote("origin", "git@github.com:owner/repo.git"),
+                new Git.Remote("upstream", "https://gitlab.com/group/sub/project.git"));
+        assertThat(Git.origin(remotes)).contains(remotes.getFirst());
+        git(repo, "remote", "remove", "origin");
+        assertThat(Git.origin(engine.remotes(repo))).contains(new Git.Remote("upstream",
+                "https://gitlab.com/group/sub/project.git"));
+        assertThatThrownBy(() -> engine.remotes(tmp)).isInstanceOf(GitException.class);
+    }
+
+    @Test
+    void historyListsTheCommitsThatChangedTheFileNewestFirst(@TempDir Path tmp) throws IOException {
+        var repo = Repos.init(tmp.resolve("repo"));
+        assertThat(engine.history(repo, "a.txt")).as("before the first commit").isEmpty();
+        commit(repo, "a.txt", "one\n");
+        commit(repo, "b.txt", "other\n");
+        write(repo.resolve("a.txt"), "two\n");
+        Repos.commitAll(repo, "Change a: 二 😀 | \"quoted\" %s");
+        commit(repo, "a b.txt", "spaced\n");
+        write(repo.resolve("a.txt"), "three\n");
+        git(repo, "add", "-A");
+        git(repo, "commit", "-q", "--allow-empty-message", "-m", "");
+
+        var log = engine.history(repo, "a.txt");
+        assertThat(log).extracting(Git.Commit::summary).containsExactly("", "Change a: 二 😀 | \"quoted\" %s", "edit a.txt");
+        assertThat(log).allSatisfy(c -> {
+            assertThat(c.author()).isEqualTo("Lotus Test");
+            assertThat(c.email()).isEqualTo("lotus@example.com");
+            assertThat(c.time().getEpochSecond()).isEqualTo(Repos.DATE);
+            assertThat(c.oid()).hasSize(40);
+            assertThat(c.uncommitted()).isFalse();
+        });
+        assertThat(log.getFirst().oid()).isEqualTo(Repos.head(repo));
+        assertThat(engine.history(repo, "a b.txt")).extracting(Git.Commit::summary).containsExactly("edit a b.txt");
+        assertThat(engine.history(repo, "never-was.txt")).isEmpty();
+        assertThat(engine.history(repo, "*.txt")).as("paths are literal").isEmpty();
+        assertThat(engine.show(repo, new Git.Ref(log.get(2).oid()), "a.txt")).contains("one\n");
+        assertThat(engine.show(repo, new Git.Ref(log.get(1).oid() + "^"), "a.txt")).contains("one\n");
+        assertThat(engine.show(repo, new Git.Ref(log.get(2).oid() + "^"), "a.txt")).as("before the first commit").isEmpty();
+        assertThatThrownBy(() -> engine.history(tmp, "a.txt")).isInstanceOf(GitException.class);
+    }
+
+    @Test
+    void historyIsBoundedToTheLimit(@TempDir Path tmp) throws IOException {
+        var repo = Repos.init(tmp.resolve("repo"));
+        for (int i = 0; i < Git.HISTORY_LIMIT + 5; i++) {
+            commit(repo, "a.txt", "v" + i + "\n");
+        }
+        var log = engine.history(repo, "a.txt");
+        assertThat(log).hasSize(Git.HISTORY_LIMIT);
+        assertThat(log.getFirst().oid()).isEqualTo(Repos.head(repo));
+    }
 }

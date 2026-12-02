@@ -156,6 +156,74 @@ class GitLawsTest {
         assertThat(Git.blame(Git.renderBlame(lines))).isEqualTo(lines);
     }
 
+    @Provide
+    Arbitrary<List<Git.Remote>> remotes() {
+        var name = Arbitraries.strings().withChars("abcxyz-_.0123").ofMinLength(1).ofMaxLength(8);
+        var url = pieces("https://", "git@", "ssh://", "host", ".com", ":", "/", "o", "r", ".git", " ", "é", "~", "@", "8080")
+                .filter(u -> !u.isBlank() && u.equals(u.strip()));
+        return Combinators.combine(name, url).as(Git.Remote::new).list().ofMaxSize(5).uniqueElements(Git.Remote::name);
+    }
+
+    @Property
+    void remotesReadsWhatRenderRemotesPrints(@ForAll("remotes") List<Git.Remote> remotes) {
+        assertThat(Git.remotes(Git.renderRemotes(remotes))).isEqualTo(remotes);
+    }
+
+    @Property
+    void originIsTheRemoteCalledOriginElseTheFirst(@ForAll("remotes") List<Git.Remote> remotes) {
+        var found = Git.origin(remotes);
+        assertThat(found.isPresent()).isEqualTo(!remotes.isEmpty());
+        found.ifPresent(r -> {
+            assertThat(remotes).contains(r);
+            var named = remotes.stream().filter(x -> x.name().equals("origin")).findFirst();
+            assertThat(r).isEqualTo(named.orElse(remotes.getFirst()));
+        });
+    }
+
+    @Property
+    void originOfARemoteListWithOriginInItIsOrigin(@ForAll("remotes") List<Git.Remote> remotes) {
+        var withOrigin = new java.util.ArrayList<>(remotes);
+        withOrigin.removeIf(r -> r.name().equals("origin"));
+        withOrigin.add(new Git.Remote("origin", "https://example.com/o/r.git"));
+        assertThat(Git.origin(withOrigin)).get().extracting(Git.Remote::name).isEqualTo("origin");
+    }
+
+    @Example
+    void remotesReadsGitsOwnListingAndSkipsOnesThatOnlyPush() {
+        var out = "origin\tgit@github.com:o/r.git (fetch)\norigin\tgit@github.com:o/r.git (push)\n"
+                + "up\thttps://example.com/x y (fetch)\n" + "pushonly\tp (push)\n";
+        assertThat(Git.remotes(out)).containsExactly(new Git.Remote("origin", "git@github.com:o/r.git"),
+                new Git.Remote("up", "https://example.com/x y"));
+        assertThat(Git.remotes("")).isEmpty();
+        assertThatThrownBy(() -> Git.remotes("origin git@x (fetch)\n")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Provide
+    Arbitrary<List<Commit>> histories() {
+        var text = pieces("Ada", " ", "Lovelace", "é", "漢", "<", ">", "@", ":", "\t", "%", "\"");
+        var time = Arbitraries.longs().between(0, 4_000_000_000L).map(Instant::ofEpochSecond);
+        var summary = Arbitraries.oneOf(List.of(Arbitraries.just(""), text));
+        return Combinators.combine(oids(), text, text, time, summary).as(Commit::new).list().ofMaxSize(8);
+    }
+
+    @Property(tries = 500)
+    void historyReadsWhatRenderHistoryPrints(@ForAll("histories") List<Commit> commits) {
+        assertThat(Git.history(Git.renderHistory(commits))).isEqualTo(commits);
+    }
+
+    @Example
+    void historyRefusesOutputThatIsNotFiveFieldsToACommit() {
+        assertThatThrownBy(() -> Git.history("a\0b\0c\0")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Git.history("a\0b\0c\0x\0s\0")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(Git.history("")).isEmpty();
+    }
+
+    @Example
+    void theHistoryReadIsBoundedAndNamesItsPath() {
+        assertThat(Git.Args.history("a b.txt")).contains("--max-count=" + Git.HISTORY_LIMIT, "-z", "--", "a b.txt");
+        assertThatThrownBy(() -> Git.Args.history("")).isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Property
     void tintCombineIsAssociative(@ForAll Tint a, @ForAll Tint b, @ForAll Tint c) {
         assertThat(Tint.combine(Tint.combine(a, b), c)).isEqualTo(Tint.combine(a, Tint.combine(b, c)));
@@ -286,6 +354,8 @@ class GitLawsTest {
         assertThat(GitPort.NONE.available()).isFalse();
         assertThatThrownBy(() -> GitPort.NONE.status(Path.of("/"))).isInstanceOf(GitException.class)
                 .hasMessage("Git is not installed");
+        assertThatThrownBy(() -> GitPort.NONE.remotes(Path.of("/"))).isInstanceOf(GitException.class);
+        assertThatThrownBy(() -> GitPort.NONE.history(Path.of("/"), "a")).isInstanceOf(GitException.class);
         var e = new GitException(List.of("status"), 128, "  ", null);
         assertThat(e.getMessage()).isEqualTo("git status failed (exit 128)");
         assertThat(e.command()).isEqualTo("git status");

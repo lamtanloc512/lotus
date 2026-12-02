@@ -38,7 +38,8 @@ import java.util.regex.Pattern;
  * <p><b>Exits.</b> A zero exit is an answer. For the reads, any other exit is a {@link GitException} with git's own
  * message, except where an exit is itself an answer: {@link #root} outside a repository is nothing, {@link #show} of a
  * path that is not a file in that version is nothing, {@link #diff} against HEAD before the first commit compares
- * with the empty tree, and {@link #blame} of a file that is not in HEAD is every line not committed. Those are told
+ * with the empty tree, {@link #blame} of a file that is not in HEAD is every line not committed, and {@link #history}
+ * before the first commit is empty. Those are told
  * apart by asking git a second question, never by reading a message, except {@code root}'s.
  *
  * <p>Writing methods of {@link GitPort} are tasks 4.4 and later and fail for now.
@@ -301,6 +302,21 @@ public final class GitCli implements GitPort {
             return notCommitted(Patch.lines(text).size());
         }
         return parse(args, run, Git::blame);
+    }
+
+    @Override
+    public List<Git.Remote> remotes(Path root) throws IOException {
+        return read(root, Git.Args.REMOTES, Git::remotes);
+    }
+
+    @Override
+    public List<Git.Commit> history(Path root, String path) throws IOException {
+        var args = Git.Args.history(path);
+        var run = run(root, args, null);
+        if (run.exit() != 0 && unborn(root)) {
+            return List.of();
+        }
+        return parse(args, run, Git::history);
     }
 
     private static List<Git.Commit> notCommitted(int lines) {

@@ -61,6 +61,15 @@ public interface GitPort {
      */
     List<Git.Commit> blame(Path root, String path, String text) throws IOException;
 
+    /** The repository's remotes ({@link Git.Args#REMOTES}), by name; none when it has none. */
+    List<Git.Remote> remotes(Path root) throws IOException;
+
+    /**
+     * The commits that changed {@code path}, newest first, at most {@link Git#HISTORY_LIMIT} of them
+     * ({@link Git.Args#history}); none before the first commit or for a file git never had.
+     */
+    List<Git.Commit> history(Path root, String path) throws IOException;
+
     /** Stages {@code paths} as they are on disk, deletions included ({@code git add -A}). */
     void stage(Path root, List<String> paths) throws IOException;
 
@@ -144,6 +153,16 @@ public interface GitPort {
 
         @Override
         public List<Git.Commit> blame(Path root, String path, String text) throws IOException {
+            throw missing();
+        }
+
+        @Override
+        public List<Git.Remote> remotes(Path root) throws IOException {
+            throw missing();
+        }
+
+        @Override
+        public List<Git.Commit> history(Path root, String path) throws IOException {
             throw missing();
         }
 

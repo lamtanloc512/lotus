@@ -28,6 +28,12 @@ final class ScriptedGit implements GitPort {
     int showReads;
     int rootReads;
     final List<String> shown = new ArrayList<>();
+    /** What {@code remote -v} lists, and what {@code log} lists for each file by its path in the repository. */
+    List<Git.Remote> remotes = List.of();
+    final Map<String, List<Git.Commit>> history = new HashMap<>();
+    /** The text of a file in a revision other than HEAD, by {@code rev:path} as {@link Git.Rev#object} writes it. */
+    final Map<String, String> versions = new HashMap<>();
+    final List<String> asked = new ArrayList<>();
     /** Called inside {@code status}, to see how many run at once or to hold one. */
     Runnable duringStatus = () -> { };
 
@@ -79,7 +85,27 @@ final class ScriptedGit implements GitPort {
         if (failing) {
             throw new GitException(List.of("cat-file"), 1, "scripted failure", null);
         }
-        return Optional.ofNullable(head.get(path));
+        var version = versions.get(rev.object(path));
+        boolean ofACommit = rev instanceof Git.Ref(var name) && !name.equals("HEAD");
+        return Optional.ofNullable(version != null ? version : ofACommit ? null : head.get(path));
+    }
+
+    @Override
+    public synchronized List<Git.Remote> remotes(Path r) throws IOException {
+        asked.add("remotes");
+        if (failing) {
+            throw new GitException(List.of("remote"), 1, "scripted failure", null);
+        }
+        return remotes;
+    }
+
+    @Override
+    public synchronized List<Git.Commit> history(Path r, String path) throws IOException {
+        asked.add("history " + path);
+        if (failing) {
+            throw new GitException(List.of("log"), 1, "scripted failure", null);
+        }
+        return history.getOrDefault(path, List.of());
     }
 
     private static UnsupportedOperationException nope() {

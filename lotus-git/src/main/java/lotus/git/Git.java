@@ -19,13 +19,17 @@ import java.util.Objects;
  * with {@code -z} (never quoted).
  *
  * <p>Laws ({@code GitLawsTest}): each parser reads back what its renderer prints, {@code status(render(s)) == s},
- * and the same for {@link #branches}, {@link #worktrees} and {@link #blame}; {@link Tint#combine} is a monoid
+ * and the same for {@link #branches}, {@link #worktrees}, {@link #blame}, {@link #remotes} and {@link #history};
+ * {@link #origin} gives the remote named {@code origin}, else the first, else nothing; {@link Tint#combine} is a monoid
  * with {@link Tint#CLEAN} as identity, and in {@link #tints} every folder is the combination of what is under it.
  */
 public final class Git {
 
     private Git() {
     }
+
+    /** The most commits {@link Args#history} asks for. */
+    public static final int HISTORY_LIMIT = 100;
 
     /** The {@code git} arguments whose output the parsers read. */
     public static final class Args {
@@ -51,6 +55,21 @@ public final class Git {
 
         /** What {@link Git#worktrees} reads (git 2.36 or later, for {@code -z}). */
         public static final List<String> WORKTREES = List.of("worktree", "list", "--porcelain", "-z");
+
+        /** What {@link Git#remotes} reads: each remote's name and address, as it fetches and as it pushes. */
+        public static final List<String> REMOTES = List.of("--no-optional-locks", "remote", "-v");
+
+        /** The {@code log} format {@link Git#history} reads: NUL between fields, and between commits too (with {@code -z}). */
+        public static final String LOG_FORMAT = "%H%x00%an%x00%ae%x00%at%x00%s";
+
+        /**
+         * What {@link Git#history} reads: the last {@link Git#HISTORY_LIMIT} commits that changed {@code path}, newest
+         * first. A file is followed by its name only: history before a rename is not in it.
+         */
+        public static List<String> history(String path) {
+            return List.of("--no-optional-locks", "log", "-z", "--no-color", "--no-ext-diff",
+                    "--max-count=" + HISTORY_LIMIT, "--format=" + LOG_FORMAT, "--", requirePath(path, "path"));
+        }
 
         /**
          * Prints {@code path} as {@code rev} has it, converted as a checkout would write it (line endings, filters
@@ -734,6 +753,96 @@ public final class Git {
                         .append("filename f\n");
             }
             out.append('\t').append("line ").append(k + 1).append('\n');
+        }
+        return out.toString();
+    }
+
+    // ---------------------------------------------------------------- remotes
+
+    /**
+     * A remote repository.
+     *
+     * @param name its name ({@code origin}), without white space
+     * @param url  the address git fetches from, as {@code git remote -v} prints it (any {@code url.*.insteadOf} applied)
+     */
+    public record Remote(String name, String url) {
+        public Remote {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(url, "url");
+            if (name.isEmpty() || name.chars().anyMatch(Character::isWhitespace) || url.isBlank()
+                    || url.indexOf('\n') >= 0 || url.indexOf('\t') >= 0 || !url.equals(url.strip())) {
+                throw new IllegalArgumentException("not a remote: \"" + name + "\" \"" + url + "\"");
+            }
+        }
+    }
+
+    private static final java.util.regex.Pattern REMOTE_LINE =
+            java.util.regex.Pattern.compile("([^\\s]+)\t(.*) \\((fetch|push)\\)");
+
+    /**
+     * Reads what {@link Args#REMOTES} prints: each remote once, by the address it fetches from, in the order git lists
+     * them (by name). A remote that only pushes is left out.
+     *
+     * @throws IllegalArgumentException when a line is not {@code name TAB address (fetch)} or {@code (push)}
+     */
+    public static List<Remote> remotes(String output) {
+        var out = new ArrayList<Remote>();
+        for (var line : output.split("\n")) {
+            if (line.isEmpty()) {
+                continue;
+            }
+            var m = REMOTE_LINE.matcher(line);
+            if (!m.matches()) {
+                throw new IllegalArgumentException("not git remote -v: \"" + line + "\"");
+            }
+            if (m.group(3).equals("fetch")) {
+                out.add(new Remote(m.group(1), m.group(2)));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** {@code remotes} as {@link Args#REMOTES} prints them: a fetch line and a push line each. */
+    public static String renderRemotes(List<Remote> remotes) {
+        var out = new StringBuilder();
+        for (var r : remotes) {
+            out.append(r.name()).append('\t').append(r.url()).append(" (fetch)\n");
+            out.append(r.name()).append('\t').append(r.url()).append(" (push)\n");
+        }
+        return out.toString();
+    }
+
+    /** The remote named {@code origin}, else the first one, else nothing. */
+    public static java.util.Optional<Remote> origin(List<Remote> remotes) {
+        return remotes.stream().filter(r -> r.name().equals("origin")).findFirst()
+                .or(() -> remotes.stream().findFirst());
+    }
+
+    // ---------------------------------------------------------------- history
+
+    /**
+     * Reads what {@link Args#history} prints: the commits, newest first, as git lists them.
+     *
+     * @throws IllegalArgumentException when the fields are not five to a commit, or a time is not a number
+     */
+    public static List<Commit> history(String output) {
+        var f = output.split("\0", -1);
+        if (f.length % 5 != 1 || !f[f.length - 1].isEmpty()) {
+            throw new IllegalArgumentException("not " + Args.LOG_FORMAT + " with -z: " + (f.length - 1) + " fields");
+        }
+        var out = new ArrayList<Commit>();
+        for (int i = 0; i + 4 < f.length; i += 5) {
+            out.add(new Commit(f[i], f[i + 1], f[i + 2], Instant.ofEpochSecond(Long.parseLong(f[i + 3])), f[i + 4]));
+        }
+        return List.copyOf(out);
+    }
+
+    /** {@code commits} as {@link Args#history} prints them. */
+    public static String renderHistory(List<Commit> commits) {
+        var out = new StringBuilder();
+        for (var c : commits) {
+            out.append(c.oid()).append('\0').append(c.author()).append('\0').append(c.email()).append('\0')
+                    .append(c.time().getEpochSecond()).append('\0').append(c.summary()).append('\0');
         }
         return out.toString();
     }
