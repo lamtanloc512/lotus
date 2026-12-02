@@ -607,7 +607,8 @@ final class Code {
             }
             case RenameSymbol() -> m.doc().filter(d -> served(d, env)).map(d -> askRename(m, d, env)).orElse(noServer(m));
             case RenamePrepared(var doc, var text, var caret, var answer) -> prepared(m, doc, text, caret, answer);
-            case RenameText(var text) -> Next.of(m.texts(m.find(), m.replace(), text, m.saveAs()));
+            case RenameText(var text) -> Next.of(m.texts(m.find(), m.replace(),
+                    text.replace("\n", "").replace("\r", ""), m.saveAs())); // a name is one line, pasted or not
             case RenameConfirm() -> confirmRename(m, env);
             case QuickFix() -> m.doc().filter(d -> served(d, env)).map(d -> askActions(m, d, env)).orElse(noServer(m));
             case ActionsFound(var doc, var text, var caret, var asked, var found) -> {
@@ -1443,8 +1444,24 @@ final class Code {
         var ui = k.ui();
         var t = k.theme();
         var was = m.code().renaming().map(Renaming::name).orElse("");
+        // a one-line editor, not an input: an editor takes a selection request, so the bar opens with the old
+        // name selected and typing replaces it
+        float line = t.size(lotus.kit.Type.SM) * lotus.kit.Type.SM.leading();
+        var editor = ui.editor(m.query(), RenameText::new).lineNumbers(false).autofocus(true)
+                .style(lotus.api.Style.empty().fontFamily(t.fonts().sans()).fontSize(t.size(lotus.kit.Type.SM))
+                        .lineHeight(lotus.kit.Type.SM.leading()).color(t.foreground())
+                        .background(lotus.api.Color.TRANSPARENT).height(line))
+                .captures(Map.<String, Pad.Msg>of("enter", new RenameConfirm(), "escape", new Pad.PanelClose()))
+                .grow(1);
+        if (m.code().renaming().isPresent()) {
+            editor = editor.select(new TextRange(0, was.length()), m.code().renaming().get());
+        }
+        var field = ui.row(editor.key("rename-text")).align(lotus.api.Align.CENTER).height(t.space(9))
+                .padding(lotus.api.Insets.symmetric(0, t.space(2.5)))
+                .radius(t.radiusMd()).border(1, t.input())
+                .background(t.darkMode() ? t.input().withAlpha(0.3) : lotus.api.Color.TRANSPARENT).shadow(k.shadowXs());
         return ui.row(k.text("Rename " + was + " to", lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM).maxLines(1),
-                        k.input(m.query(), "New name", RenameText::new, true).grow(1),
+                        field.grow(1),
                         k.button("Rename", new RenameConfirm(), lotus.kit.Kit.Variant.PRIMARY, lotus.kit.Kit.Size.SM),
                         k.button("Cancel", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
                 .gap(t.space(2)).align(lotus.api.Align.CENTER).onKey("enter", new RenameConfirm());

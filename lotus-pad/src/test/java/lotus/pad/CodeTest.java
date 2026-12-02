@@ -523,6 +523,21 @@ class CodeTest {
         assertThat(app.state().notice()).isEmpty();
     }
 
+    /** The bar opens with the old name selected, so typing replaces it; Enter in the field renames. */
+    @Example
+    void theRenameBarOpensWithTheNameSelected() {
+        var port = new Scripted();
+        port.renaming = osAndGreet();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("shift-f6").settle();
+        assertThat(app.state().query()).isEqualTo("os");
+        app.type("sys").frame().settle();
+        assertThat(app.state().query()).isEqualTo("sys");
+        app.key("enter").settle();
+        assertThat(port.asks).containsExactly("prepare main.py 1:0", "rename main.py 1:0 sys");
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+    }
+
     /** What the caret and the undo history do when a rename changes the shown document. */
     @Example
     void renameKeepsTheCaretInItsWordAndUndoRestoresTheTextInOneStep() {
