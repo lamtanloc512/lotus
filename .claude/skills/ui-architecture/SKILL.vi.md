@@ -50,12 +50,13 @@ Không dùng cụm boolean, field nullable và timestamp mà tổ hợp của ch
 
 - `view` khai báo **đích** (màu, kích thước, vị trí). Runtime animate từ giá trị đang hiển thị tới đích bằng track lò xo giải tích trong `lotus.motion`.
 - `Spring(duration, bounce)`: lấy được vị trí **và** vận tốc ở mọi thời điểm; đổi đích vẫn giữ vận tốc.
-- Giá trị đổi mỗi frame (độ cuộn, độ kéo) là binding `Live<T>` do runtime đọc, không phải `view`.
+- Giá trị đổi mỗi frame (độ cuộn, độ kéo) thuộc về runtime, không bao giờ thuộc `view` hay model. Độ cuộn nằm trong state của `Interaction`, theo `NodeId`: cuộn chỉ đặt lại vị trí và vẽ lại, không bao giờ chạy lại `view`. Những giá trị có animation sẽ thành binding `Live<T>` khi có `lotus.motion`.
 - Không có gì animate ở lần gắn đầu tiên. Chế độ giảm chuyển động do runtime áp dụng.
 
 ## 6. Frame, dưới dạng kiểu
 
 `view` → `Node` → `measure` → `Measured` → `apply` → `paint`. Mỗi pha chỉ nhận kiểu của pha trước, nên compiler ép đúng thứ tự.
+- Cuộn nằm giữa layout và hit-test: layout bỏ qua nó (cột `scrollY` xếp các con tràn quá mép dưới của nó), rồi `Interaction.placed(state, measured)` đẩy nội dung của mỗi box cuộn lên theo độ cuộn. Hit-test và paint dùng cây đã đặt vị trí; painter cắt box cuộn theo khung của nó, nên phần bị che không nhìn thấy và không click được. Box cuộn cần bị giới hạn: `grow` trong một cột (con có grow trả lại chỗ khi cột bị tràn) hoặc chiều cao cố định.
 - Layout là tập con flexbox tự viết bằng Java thuần trong `lotus.core` (không dùng engine layout native). Bề rộng đi từ trên xuống; chữ xuống dòng theo bề rộng được cấp.
 - Hàng co các con bị tràn như `flex-shrink: 1` của CSS: theo tỉ lệ bề rộng tự nhiên, không bao giờ dưới bề rộng min-content (đoạn dài nhất không ngắt được), nên chữ dài trong hàng sẽ xuống dòng. Chỉ bề rộng cố định và từ không ngắt được mới tràn.
 - Hit-test **sau** layout và **trước** paint, nên hover và con trỏ đúng ngay trong frame đó.
@@ -66,7 +67,7 @@ Không dùng cụm boolean, field nullable và timestamp mà tổ hợp của ch
 - Phím tắt là dữ liệu gắn trên box: `box.onKey("mod-s", msg)`, message chính là action (một record). `mod` giữ nguyên dạng ký hiệu đến lúc dispatch: Command trên macOS, Control ở nơi khác, do host đang chạy chương trình đọc. Phím đi tới node đang focus trước, rồi lên dần các node cha (bubble); binding sâu nhất khớp thì thắng; khi không có gì focus thì chỉ root nghe. Chưa có pha capture: chỉ thêm khi có trường hợp thật cần.
 - Focus là một giá trị: một `NodeId` (đường đi gồm key và chỉ số tính từ root) nằm trong state của runtime, không bao giờ là cờ của widget. Ô nhập và box bấm được thì nhận focus; Tab và Shift+Tab đi theo thứ tự cây; vòng focus chỉ hiện khi focus đến từ bàn phím hoặc là ô nhập (`:focus-visible`). Click vào nút thì focus giữ nguyên (như macOS), click vào chỗ trống thì bỏ focus.
 - Ô nhập là controlled: giá trị nằm trong model (`ui.input(value, placeholder, Msg::new)`); runtime giữ con trỏ soạn thảo, vùng chọn và chuỗi đang gõ của bộ gõ (`TextEdit`, không bao giờ cắt giữa một ký tự ghép) và sau mỗi frame lấy lại giá trị chương trình giữ. Chữ gõ vào đến từ sự kiện text của hệ điều hành, không bao giờ suy ra từ mã phím, nên bố cục bàn phím, phím chết và bộ gõ (Telex tiếng Việt, CJK) đều chạy. Phím tắt soạn thảo theo từng nền tảng (`EditKeys`: ⌥← nhảy từ và ⌘← về đầu dòng trên macOS, Ctrl+← ở nơi khác).
-- Chuột, focus, dispatch phím và soạn thảo là một state machine thuần duy nhất, `Interaction.step(state, event, measured, text, platform) -> Step(state, effects)`, với các effect `Send`, `SetCursor`, `Copy`, `RequestPaste`, `TextInputEnabled`. Một lần bấm là nhấn xuống và nhả ra trên cùng một node bấm được; di chuột không bao giờ gửi message; con trỏ thành chữ I trên ô nhập và bàn tay trên node bấm được. Host chỉ thực hiện effect, không tự quyết định gì.
+- Chuột, focus, dispatch phím và soạn thảo là một state machine thuần duy nhất, `Interaction.step(state, event, measured, text, platform) -> Step(state, effects)`, với các effect `Send`, `SetCursor`, `Copy`, `RequestPaste`, `TextInputEnabled`. Nó lo cả cuộn: bánh xe cuộn box trong cùng dưới con trỏ mà còn cuộn được theo hướng đó (rồi tới các box cha); ↑ ↓ PgUp PgDn Home End chưa gán phím tắt thì cuộn box chứa focus, nếu không thì box dưới con trỏ; Tab cuộn để node vừa nhận focus hiện ra; box neo ở `END` bám theo nội dung mới khi người dùng đang ở cuối (chat, log). Một lần bấm là nhấn xuống và nhả ra trên cùng một node bấm được; di chuột không bao giờ gửi message; con trỏ thành chữ I trên ô nhập và bàn tay trên node bấm được. Host chỉ thực hiện effect, không tự quyết định gì.
 
 ## 8. Headless trước
 

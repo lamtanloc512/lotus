@@ -84,9 +84,19 @@ app.type("Run the auth suite").key("alt-shift-left").key("mod-x").key("enter").s
 
 The left image is from `Gallery`. The right one is a real window under Xvfb after `xdotool type` and Return.
 
+## Scrolling
+
+```java
+ui.column(ui.each(lines, Line::id, this::line)).grow(1).scrollY(ScrollAnchor.END)   // a chat
+```
+
+<p align="center"><img src="docs/images/agent-panel-sent.png" alt="A chat that overflowed, scrolled to its newest line, with a thin scrollbar" width="70%"></p>
+
+A column with `scrollY` scrolls when its content is taller than it (give it `grow` or a height). The offset belongs to the runtime, so scrolling never re-runs `view`. The wheel or trackpad scrolls the innermost box under the pointer; ↑ ↓ Page Up, Page Down, Home and End scroll too when no field or binding takes them; Tab scrolls whatever it focuses into view. `ScrollAnchor.END` makes a chat open at its newest line and follow new ones while you are at the bottom; once you scroll up to read, new lines leave the view alone. Headless: `app.scroll(x, y, dy)`, and the dump shows `scroll /2/2 118.89/118.89`.
+
 ## Status
 
-`lotus.api` (values), `lotus.core` (flexbox layout with fixed sizes and grow, hit test, tree dump, headless host) and `lotus.render` (Skia paragraphs with wrapping, ellipsis, line height and letter spacing; rounded backgrounds, borders and soft shadows; bundled fonts; PNG snapshots) and `lotus.kit` (the Auvyx design system: tokens, type scale, fonts, components) are built and tested; `lotus.desktop` opens real windows with mouse, keyboard, focus, text input, IME and clipboard; `lotus.examples` holds the sample apps. Rows shrink like CSS `flex-shrink`. Next: scrolling, then animation. The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
+`lotus.api` (values), `lotus.core` (flexbox layout with fixed sizes and grow, hit test, tree dump, headless host) and `lotus.render` (Skia paragraphs with wrapping, ellipsis, line height and letter spacing; rounded backgrounds, borders and soft shadows; bundled fonts; PNG snapshots) and `lotus.kit` (the Auvyx design system: tokens, type scale, fonts, components) are built and tested; `lotus.desktop` opens real windows with mouse, keyboard, focus, text input, IME, clipboard and scrolling; `lotus.examples` holds the sample apps. Rows shrink like CSS `flex-shrink`. Next: animation (`lotus.motion`). The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
 
 | Skill | Covers |
 |---|---|

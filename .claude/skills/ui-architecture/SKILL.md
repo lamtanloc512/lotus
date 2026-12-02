@@ -54,12 +54,13 @@ No clusters of booleans, nullable fields and timestamps whose combinations encod
 
 - `view` states **targets** (a colour, a size, a position). The runtime animates from the presented value to the target with an analytic spring track in `lotus.motion`.
 - `Spring(duration, bounce)`: sample position **and** velocity at any time; retargeting keeps velocity.
-- Per-frame values (scroll offset, drag offset) are `Live<T>` bindings read by the runtime, not by `view`.
+- Per-frame values (scroll offset, drag offset) belong to the runtime, never to `view` or the model. Scroll offsets live in the `Interaction` state, keyed by `NodeId`: scrolling re-places and repaints, it never re-runs `view`. Animated ones become `Live<T>` bindings when `lotus.motion` lands.
 - Nothing animates on first mount. Reduced motion is applied by the runtime.
 
 ## 6. The frame, as types
 
 `view` → `Node` → `measure` → `Measured` → `apply` → `paint`. Each phase accepts only the previous phase's type, so the order is enforced by the compiler.
+- Scrolling sits between layout and hit-test: layout ignores it (a `scrollY` column lays its children past its bottom edge), then `Interaction.placed(state, measured)` moves each scrolling box's content up by its offset. Hit-test and paint use the placed tree; the painter clips a scrolling box to its bounds, so hidden content can be neither seen nor clicked. A scrolling box needs a bound: `grow` in a column (growers give space back when the column overflows) or a fixed height.
 - Layout is our own flexbox subset in pure Java inside `lotus.core` (no native layout engine). Width flows down; text wraps to the width it gets.
 - Rows shrink overflowing children like CSS `flex-shrink: 1`: in proportion to their natural width, never below their min-content width (longest unbreakable run), so long text in a row wraps. Only fixed widths and unbreakable words overflow.
 - Hit-test **after** layout and **before** paint, so hover and cursor are right in the same frame.
@@ -70,7 +71,7 @@ No clusters of booleans, nullable fields and timestamps whose combinations encod
 - Key bindings are data on boxes: `box.onKey("mod-s", msg)`, where the message is the action (a record). `mod` stays symbolic until dispatch: Command on macOS, Control elsewhere, read by the host that runs the program. A key goes to the focused node first, then up its ancestors (bubble); the deepest match wins; with nothing focused only the root listens. No capture phase yet: add one only when a real case needs it.
 - Focus is a value: a `NodeId` (the path of keys and indices from the root) in the runtime's state, never a widget flag. Inputs and pressable boxes take focus; Tab and Shift+Tab walk tree order; a focus ring shows only for keyboard focus and text fields (`:focus-visible`). Clicking a button leaves focus where it is (macOS), clicking empty space blurs.
 - Text inputs are controlled: the value lives in the model (`ui.input(value, placeholder, Msg::new)`); the runtime owns caret, selection and IME composition (`TextEdit`, grapheme-safe) and adopts whatever value the program keeps after each frame. Typed text arrives as text events from the OS, never from key codes, so layouts, dead keys and input methods (Vietnamese Telex, CJK) work. Editing shortcuts follow the platform (`EditKeys`: ⌥← words and ⌘← lines on macOS, Ctrl+← elsewhere).
-- Pointer, focus, dispatch and editing are one pure state machine, `Interaction.step(state, event, measured, text, platform) -> Step(state, effects)`, with effects `Send`, `SetCursor`, `Copy`, `RequestPaste`, `TextInputEnabled`. A press is a down and an up on the same pressable node; moves never send; the cursor is an I-beam over fields and a hand over pressables. Hosts perform the effects; they never decide anything themselves.
+- Pointer, focus, dispatch and editing are one pure state machine, `Interaction.step(state, event, measured, text, platform) -> Step(state, effects)`, with effects `Send`, `SetCursor`, `Copy`, `RequestPaste`, `TextInputEnabled`. It scrolls too: the wheel moves the innermost box under the pointer that can still move (then its ancestors); unbound ↑ ↓ PgUp PgDn Home End scroll the box around the focus, else under the pointer; Tab scrolls the newly focused node into view; a box anchored at its `END` follows new content while the user is at the end (chats, logs). A press is a down and an up on the same pressable node; moves never send; the cursor is an I-beam over fields and a hand over pressables. Hosts perform the effects; they never decide anything themselves.
 
 ## 8. Headless first
 

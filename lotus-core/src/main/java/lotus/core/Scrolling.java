@@ -1,0 +1,95 @@
+package lotus.core;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import lotus.api.Insets;
+import lotus.api.Node;
+import lotus.api.ScrollAnchor;
+
+/**
+ * Scroll geometry, pure: how far a scrolling box can scroll, and the tree as it stands on screen once
+ * scroll offsets are applied.
+ *
+ * <p>Layout ignores scrolling: a scrolling column lays its children out at their natural heights, past its
+ * bottom edge if they need the room. {@link #apply} then moves each scrolling box's descendants up by its
+ * offset. Boxes keep their own bounds, so a scrolling box is its viewport; anything moved outside it is
+ * clipped by the painter and cannot be hit ({@link HitTest} only descends into a child inside its parent).
+ */
+public final class Scrolling {
+
+    private Scrolling() {
+    }
+
+    /** The scroll anchor of {@code box}, if it scrolls. */
+    public static Optional<ScrollAnchor> anchor(LayoutBox<?> box) {
+        return box.content() instanceof Node.Box<?> b ? b.style().scrollY() : Optional.empty();
+    }
+
+    /**
+     * How far {@code box} can scroll: how much its content (children plus bottom padding) reaches below its
+     * bottom edge, laid out unscrolled. 0 when everything fits or the box does not scroll.
+     */
+    public static float maxOffset(LayoutBox<?> box) {
+        if (anchor(box).isEmpty() || box.children().isEmpty()) {
+            return 0;
+        }
+        float bottom = Float.NEGATIVE_INFINITY;
+        for (var child : box.children()) {
+            bottom = Math.max(bottom, child.bounds().bottom());
+        }
+        var pad = ((Node.Box<?>) box.content()).style().padding().orElse(Insets.ZERO);
+        return Math.max(0, bottom + pad.bottom() - box.bounds().bottom());
+    }
+
+    /**
+     * The scrolling boxes of {@code measured} (laid out unscrolled), with their ids, in tree order.
+     *
+     * @return id to box
+     */
+    public static <M> Map<NodeId, LayoutBox<M>> boxes(Measured<M> measured) {
+        var out = new java.util.LinkedHashMap<NodeId, LayoutBox<M>>();
+        collect(measured.root(), NodeId.ROOT, out);
+        return out;
+    }
+
+    /**
+     * {@code measured} with each scrolling box's content moved up by its offset in {@code offsets} (missing
+     * ids: 0). Offsets are used as given; clamp them first.
+     */
+    public static <M> Measured<M> apply(Measured<M> measured, Map<NodeId, Float> offsets) {
+        Objects.requireNonNull(offsets, "offsets");
+        if (offsets.values().stream().allMatch(o -> o == 0)) {
+            return measured;
+        }
+        return new Measured<>(measured.viewport(), shift(measured.root(), NodeId.ROOT, 0, offsets));
+    }
+
+    private static <M> LayoutBox<M> shift(LayoutBox<M> box, NodeId id, float dy, Map<NodeId, Float> offsets) {
+        float inner = dy + offsets.getOrDefault(id, 0f);
+        var children = new ArrayList<LayoutBox<M>>(box.children().size());
+        for (int i = 0; i < box.children().size(); i++) {
+            var child = box.children().get(i);
+            children.add(shift(child, id.child(step(child, i)), inner, offsets));
+        }
+        var b = box.bounds();
+        var bounds = dy == 0 ? b : new Rect(b.x(), b.y() - dy, b.width(), b.height());
+        return new LayoutBox<>(box.node(), bounds, List.copyOf(children));
+    }
+
+    private static <M> void collect(LayoutBox<M> box, NodeId id, Map<NodeId, LayoutBox<M>> out) {
+        if (anchor(box).isPresent()) {
+            out.put(id, box);
+        }
+        for (int i = 0; i < box.children().size(); i++) {
+            var child = box.children().get(i);
+            collect(child, id.child(step(child, i)), out);
+        }
+    }
+
+    static Object step(LayoutBox<?> child, int index) {
+        return child.node() instanceof Node.Keyed<?> k ? k.key() : index;
+    }
+}

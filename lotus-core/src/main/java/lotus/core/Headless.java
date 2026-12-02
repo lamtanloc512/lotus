@@ -73,17 +73,25 @@ public final class Headless<S, M> {
         return loop.state();
     }
 
-    /** The current placed tree. */
+    /** The tree as it stands on screen: laid out, then scrolled. Click coordinates refer to this. */
     public Measured<M> measured() {
-        return loop.measured();
+        return Interaction.placed(input, loop.measured());
     }
 
     /**
-     * The current tree as text (see {@link TreeDump}), then, if something is focused, a line such as
-     * {@code focus /1/0 input "hel|lo"} where {@code |} is the caret and {@code [..]} the selection.
+     * The tree on screen as text (see {@link TreeDump}), then a line per scrolling box that overflows, such as
+     * {@code scroll /1/2 120/840} (offset / how far it can go), then, if something is focused, a line such
+     * as {@code focus /1/0 input "hel|lo"} where {@code |} is the caret and {@code [..]} the selection.
      */
     public String dump() {
-        var out = new StringBuilder(TreeDump.of(loop.measured()));
+        var out = new StringBuilder(TreeDump.of(measured()));
+        Scrolling.boxes(loop.measured()).forEach((id, box) -> {
+            float max = Scrolling.maxOffset(box);
+            if (max > 0) {
+                out.append("scroll ").append(id).append(' ').append(TreeDump.num(Interaction.offset(input, id, box)))
+                        .append('/').append(TreeDump.num(max)).append('\n');
+            }
+        });
         input.focus().ifPresent(f -> {
             out.append("focus ").append(f.id());
             FocusTree.find(loop.measured(), f.id()).ifPresent(t -> out.append(' ').append(
@@ -177,7 +185,7 @@ public final class Headless<S, M> {
      */
     public Headless<S, M> press(String label) {
         Objects.requireNonNull(label, "label");
-        var measured = loop.measured();
+        var measured = measured();
         var target = findPressable(measured.root(), label).orElseThrow(() ->
                 new NoSuchElementException("no pressable node shows \"" + label + "\"\n" + dump()));
         var center = target.bounds().center();
@@ -186,6 +194,15 @@ public final class Headless<S, M> {
             throw new NoSuchElementException("\"" + label + "\" is covered at " + center + "\n" + dump());
         }
         return click(center.x(), center.y());
+    }
+
+    /**
+     * Scrolls the wheel by {@code dy} logical pixels over ({@code x}, {@code y}); positive scrolls toward the
+     * end. Takes effect at once: scrolling does not wait for a frame, because it never runs {@code update}.
+     */
+    public Headless<S, M> scroll(float x, float y, float dy) {
+        feed(new Interaction.Wheel(Point.of(x, y), 0, dy));
+        return this;
     }
 
     /** Lays the tree out again in {@code size}. */

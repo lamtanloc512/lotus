@@ -1,5 +1,6 @@
 package lotus.desktop;
 
+import io.github.humbleui.jwm.EventMouseScroll;
 import io.github.humbleui.jwm.Key;
 import io.github.humbleui.jwm.KeyModifier;
 import java.util.EnumSet;
@@ -7,16 +8,26 @@ import java.util.Optional;
 import lotus.api.KeyCode;
 import lotus.api.Keystroke;
 import lotus.api.Modifier;
+import lotus.core.Interaction;
+import lotus.core.Point;
 
-/** Translates JWM's keys and modifier masks into lotus keystrokes. Pure. */
-final class JwmKeys {
+/** Translates JWM's input events into lotus ones: keys and modifier masks, wheel and trackpad scrolls. Pure. */
+final class JwmInput {
 
-    private JwmKeys() {
+    private JwmInput() {
     }
 
     /** The keystroke for {@code key} held with the JWM modifier mask {@code modifiers}; none for bare modifiers. */
     static Optional<Keystroke> keystroke(Key key, int modifiers) {
         return code(key).map(code -> new Keystroke(code, modifiers(modifiers)));
+    }
+
+    /**
+     * A wheel or trackpad scroll, in logical pixels. JWM counts up as positive; lotus counts toward the end
+     * (down) as positive. macOS has already applied the user's "natural scrolling" choice.
+     */
+    static Interaction.Wheel wheel(EventMouseScroll e, float scale) {
+        return new Interaction.Wheel(Point.of(e._x / scale, e._y / scale), -e._deltaX / scale, -e._deltaY / scale);
     }
 
     static EnumSet<Modifier> modifiers(int mask) {

@@ -72,8 +72,10 @@ final class Trees {
         var style = Combinators.combine(
                 Arbitraries.integers().between(0, 20).injectNull(0.5),
                 Arbitraries.integers().between(0, 12).injectNull(0.5),
-                Arbitraries.of(Align.class).injectNull(0.5), sizing()).as((pad, gap, align, sizing) -> {
+                Arbitraries.of(Align.class).injectNull(0.5), sizing(),
+                Arbitraries.of(lotus.api.ScrollAnchor.class).injectNull(0.8)).as((pad, gap, align, sizing, scroll) -> {
                     var s = sizing;
+                    if (scroll != null) s = s.scrollY(scroll);
                     if (pad != null) s = s.padding(Insets.all(pad));
                     if (gap != null) s = s.gap(gap);
                     if (align != null) s = s.align(align);

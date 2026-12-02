@@ -67,7 +67,7 @@ final class Gen {
         }).flatMap(s -> extras().map(s::combine));
     }
 
-    /** Borders, shadows and text properties, each set half the time. */
+    /** Borders, shadows, text properties and scrolling, each set half the time. */
     static Arbitrary<Style> extras() {
         var border = Combinators.combine(Arbitraries.integers().between(0, 4), colors())
                 .as((w, c) -> Border.of(w, c)).injectNull(0.5);
@@ -89,7 +89,9 @@ final class Gen {
                     if (mw != null) s = s.maxWidth(mw);
                     if (ff != null) s = s.fontFamily(ff);
                     return s;
-                });
+                })
+                .flatMap(s -> Arbitraries.of(ScrollAnchor.class).injectNull(0.5)
+                        .map(anchor -> anchor == null ? s : s.scrollY(anchor)));
     }
 
     /** A fixed pool of leaf commands, so equality by identity of their functions is meaningful. */

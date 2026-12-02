@@ -59,6 +59,10 @@ public final class Gallery {
                             .key("alt-shift-left");
                     write(out, "agent-panel-typing", agents, text, options(theme));
                     agents.key("enter").settle();
+                    // two more exchanges overflow the chat: it follows them to the end, with a scrollbar
+                    agents.type("Then profile it again on the monorepo").key("enter").settle()
+                            .type("And open a PR when the numbers look good").key("enter").settle()
+                            .type("Thanks!").key("enter").settle();
                     write(out, "agent-panel-sent", agents, text, options(theme));
                 }
             }

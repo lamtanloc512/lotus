@@ -105,6 +105,7 @@ public final class TreeDump {
         s.width().ifPresent(w -> out.append(" width=").append(num((float) w)));
         s.height().ifPresent(h -> out.append(" height=").append(num((float) h)));
         s.grow().ifPresent(g -> out.append(" grow=").append(num((float) g)));
+        s.scrollY().ifPresent(a -> out.append(" scrollY").append(a == lotus.api.ScrollAnchor.END ? "=end" : ""));
         s.maxWidth().ifPresent(w -> out.append(" maxWidth=").append(num((float) w)));
         s.lineHeight().ifPresent(h -> out.append(" lineHeight=").append(num((float) h)));
         s.letterSpacing().ifPresent(l -> out.append(" letterSpacing=").append(num((float) l)));

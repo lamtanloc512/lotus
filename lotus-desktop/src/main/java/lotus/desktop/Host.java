@@ -10,6 +10,7 @@ import io.github.humbleui.jwm.EventMouseButton;
 import io.github.humbleui.jwm.EventTextInput;
 import io.github.humbleui.jwm.EventTextInputMarked;
 import io.github.humbleui.jwm.EventMouseMove;
+import io.github.humbleui.jwm.EventMouseScroll;
 import io.github.humbleui.jwm.EventWindowCloseRequest;
 import io.github.humbleui.jwm.EventWindowFocusOut;
 import io.github.humbleui.jwm.EventWindowResize;
@@ -97,12 +98,13 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 var at = logical(b.getX(), b.getY());
                 pointer(b.isPressed() ? new Pointer.Down(at) : new Pointer.Up(at));
             }
-            case EventKey k when k.isPressed() -> JwmKeys.keystroke(k.getKey(), k._modifiers)
+            case EventKey k when k.isPressed() -> JwmInput.keystroke(k.getKey(), k._modifiers)
                     .ifPresent(stroke -> feed(new Interaction.KeyDown(stroke)));
             case EventTextInput t -> feed(new Interaction.TextInput(t.getText(), t.getReplacementStart(),
                     t.getReplacementEnd()));
             case EventTextInputMarked t -> feed(new Interaction.Compose(t.getText(), t.getSelectionEnd(),
                     t.getReplacementStart(), t.getReplacementEnd()));
+            case EventMouseScroll w -> feed(JwmInput.wheel(w, scale));
             case EventWindowFocusOut _ -> pointer(new Pointer.Leave());
             case EventWindowCloseRequest _ -> close();
             default -> {
@@ -118,7 +120,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         canvas.clear(options.background().argb());
         int save = canvas.save();
         canvas.scale(scale, scale);
-        Painter.paint(loop.measured(), canvas, text,
+        Painter.paint(Interaction.placed(input, loop.measured()), canvas, text,
                 new RenderOptions(options.background(), options.text(), options.accent(), scale),
                 Interaction.overlay(input, loop.measured(), text));
         canvas.restoreToCount(save);

@@ -41,6 +41,7 @@ public final class Style {
     private final Integer maxLines;
     private final Float maxWidth;
     private final String fontFamily;
+    private final ScrollAnchor scrollY;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -61,6 +62,7 @@ public final class Style {
         maxLines = b.maxLines;
         maxWidth = b.maxWidth;
         fontFamily = b.fontFamily;
+        scrollY = b.scrollY;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -93,6 +95,7 @@ public final class Style {
             if (other.maxLines != null) b.maxLines = other.maxLines;
             if (other.maxWidth != null) b.maxWidth = other.maxWidth;
             if (other.fontFamily != null) b.fontFamily = other.fontFamily;
+            if (other.scrollY != null) b.scrollY = other.scrollY;
         });
     }
 
@@ -262,6 +265,17 @@ public final class Style {
         return with(b -> b.fontFamily = family);
     }
 
+    /**
+     * Scrolls the box's content vertically when it is taller than the box, keeping {@code anchor}'s edge in
+     * view. The box needs a bounded height to scroll: a fixed height, or {@code grow} inside a column (a
+     * growing child gives space back when its column overflows). The offset belongs to the runtime, not to
+     * the view: scrolling never re-runs {@code view}.
+     */
+    public Style scrollY(ScrollAnchor anchor) {
+        Objects.requireNonNull(anchor, "anchor");
+        return with(b -> b.scrollY = anchor);
+    }
+
     /** The padding, if set. */
     public Optional<Insets> padding() {
         return Optional.ofNullable(padding);
@@ -352,6 +366,11 @@ public final class Style {
         return Optional.ofNullable(fontFamily);
     }
 
+    /** Which edge a scrolling box keeps in view, if it scrolls. */
+    public Optional<ScrollAnchor> scrollY() {
+        return Optional.ofNullable(scrollY);
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof Style s
@@ -372,13 +391,14 @@ public final class Style {
                 && Objects.equals(letterSpacing, s.letterSpacing)
                 && Objects.equals(maxLines, s.maxLines)
                 && Objects.equals(maxWidth, s.maxWidth)
-                && Objects.equals(fontFamily, s.fontFamily);
+                && Objects.equals(fontFamily, s.fontFamily)
+                && Objects.equals(scrollY, s.scrollY);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, width, height, grow,
-                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily);
+                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY);
     }
 
     @Override
@@ -402,6 +422,7 @@ public final class Style {
         append(b, "maxLines", maxLines);
         append(b, "maxWidth", maxWidth);
         append(b, "fontFamily", fontFamily);
+        append(b, "scrollY", scrollY);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -452,6 +473,7 @@ public final class Style {
         Integer maxLines;
         Float maxWidth;
         String fontFamily;
+        ScrollAnchor scrollY;
 
         Builder() {
         }
@@ -475,6 +497,7 @@ public final class Style {
             maxLines = s.maxLines;
             maxWidth = s.maxWidth;
             fontFamily = s.fontFamily;
+            scrollY = s.scrollY;
         }
 
         Style build() {

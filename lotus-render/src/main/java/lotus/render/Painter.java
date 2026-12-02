@@ -29,6 +29,9 @@ import lotus.core.TextSpec;
  * last: a 3 px halo in {@link RenderOptions#accent()} at half strength around a 1 px accent line, the
  * shadcn {@code focus-visible} look.
  *
+ * <p>A scrolling box clips its children to its rounded bounds; the overlay's scrollbar thumbs are drawn as
+ * thin pills in the text colour at low strength, over the content and under the focus ring.
+ *
  * <p>Writes only to {@code canvas}.
  */
 public final class Painter {
@@ -51,6 +54,10 @@ public final class Painter {
         Objects.requireNonNull(overlay, "overlay");
         try (var fill = new Paint().setAntiAlias(true)) {
             paint(measured.root(), canvas, text, options, overlay, fill);
+            fill.setColor(options.text().withAlpha(0.22).argb());
+            for (var bar : overlay.scrollbars()) {
+                canvas.drawRRect(RRect.makeXYWH(bar.x(), bar.y(), bar.width(), bar.height(), bar.width() / 2), fill);
+            }
             overlay.ring().ifPresent(ring -> ring(ring, canvas, options));
         }
     }
@@ -67,8 +74,17 @@ public final class Painter {
             }
             case Node.Keyed<?> _ -> throw new IllegalStateException("content() never returns a keyed node");
         }
+        int save = -1;
+        if (box.content() instanceof Node.Box<?> b && b.style().scrollY().isPresent()) {
+            save = canvas.save();
+            canvas.clipRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), (float) b.style().radius().orElse(0)),
+                    true);
+        }
         for (var child : box.children()) {
             paint(child, canvas, text, options, overlay, fill);
+        }
+        if (save >= 0) {
+            canvas.restoreToCount(save);
         }
     }
 

@@ -16,6 +16,7 @@ import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
+import lotus.api.ScrollAnchor;
 import lotus.api.Ui;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
@@ -196,8 +197,8 @@ public final class AgentPanel {
                                 .align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(2))),
                         ui.column(ui.each(m.worktrees(), Worktree::id, w -> k.sidebarItem(
                                 k.dot(t.space(2), w.status().tone(t)), w.name(), w.agent(),
-                                w.id().equals(m.selected()), new Select(w.id())))).gap(t.space(0.5)),
-                        ui.spacer(),
+                                w.id().equals(m.selected()), new Select(w.id())))).gap(t.space(0.5))
+                                .grow(1).scrollY(),
                         k.button("New agent", new NewAgent()))
                 .width(256).padding(t.space(3));
     }
@@ -225,8 +226,9 @@ public final class AgentPanel {
         // the lines are a collection, so they are keyed (by position: lines are only ever appended)
         var indices = IntStream.range(0, w.lines().size()).boxed().toList();
         var thread = ui.column(ui.each(indices, i -> i, i -> line(w, w.lines().get(i), k))).gap(t.space(6)).width(720);
+        // a chat: it opens at the newest line and follows new lines while the user is at the bottom
         return ui.column(thread).align(Align.CENTER).padding(Insets.of(t.space(8), t.space(6), t.space(4), t.space(6)))
-                .grow(1);
+                .grow(1).scrollY(ScrollAnchor.END);
     }
 
     private static Node<Msg> line(Worktree w, Line line, Kit<Msg> k) {

@@ -122,6 +122,19 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Sp
             return style(Style.empty().maxWidth(width));
         }
 
+        /**
+         * Scrolls this column vertically when its content is taller than it, opening at the top; see
+         * {@link Style#scrollY}. Give it {@code grow} or a height so it has a bound.
+         */
+        public Box<M> scrollY() {
+            return scrollY(ScrollAnchor.START);
+        }
+
+        /** Scrolls this column vertically, keeping {@code anchor}'s edge in view; see {@link Style#scrollY}. */
+        public Box<M> scrollY(ScrollAnchor anchor) {
+            return style(Style.empty().scrollY(anchor));
+        }
+
         /** This box, sending {@code message} when pressed. */
         public Box<M> onPress(M message) {
             var more = new ArrayList<Handler<M>>(handlers.size() + 1);

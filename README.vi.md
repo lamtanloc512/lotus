@@ -84,9 +84,19 @@ app.type("Run the auth suite").key("alt-shift-left").key("mod-x").key("enter").s
 
 Ảnh bên trái do `Gallery` render. Ảnh bên phải là cửa sổ thật dưới Xvfb sau `xdotool type` và phím Return.
 
+## Cuộn
+
+```java
+ui.column(ui.each(lines, Line::id, this::line)).grow(1).scrollY(ScrollAnchor.END)   // một khung chat
+```
+
+<p align="center"><img src="docs/images/agent-panel-sent.png" alt="Khung chat bị tràn, cuộn tới dòng mới nhất, có thanh cuộn mảnh" width="70%"></p>
+
+Cột có `scrollY` sẽ cuộn khi nội dung cao hơn nó (cho nó `grow` hoặc chiều cao cố định). Độ cuộn thuộc về runtime, nên cuộn không bao giờ chạy lại `view`. Bánh xe chuột hay trackpad cuộn box trong cùng nằm dưới con trỏ; ↑ ↓ Page Up, Page Down, Home và End cũng cuộn khi không có ô nhập hay phím tắt nào nhận chúng; Tab cuộn để thứ nó focus hiện ra. `ScrollAnchor.END` làm khung chat mở ở dòng mới nhất và bám theo dòng mới khi bạn đang ở cuối; khi bạn cuộn lên để đọc lại, dòng mới không kéo màn hình đi. Ở headless: `app.scroll(x, y, dy)`, và tree dump in ra `scroll /2/2 118.89/118.89`.
+
 ## Trạng thái
 
-Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; font đóng gói; chụp PNG) và `lotus.kit` (design system Auvyx: token, thang chữ, font, component); `lotus.desktop` mở cửa sổ thật có chuột, bàn phím, focus, ô nhập, bộ gõ IME và clipboard; `lotus.examples` chứa các app mẫu. Hàng co các con như `flex-shrink` của CSS. Tiếp theo: cuộn, rồi đến animation. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
+Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; font đóng gói; chụp PNG) và `lotus.kit` (design system Auvyx: token, thang chữ, font, component); `lotus.desktop` mở cửa sổ thật có chuột, bàn phím, focus, ô nhập, bộ gõ IME, clipboard và cuộn; `lotus.examples` chứa các app mẫu. Hàng co các con như `flex-shrink` của CSS. Tiếp theo: animation (`lotus.motion`). Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
 
 | Skill | Nội dung |
 |---|---|
