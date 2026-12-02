@@ -166,6 +166,9 @@ public final class Painter {
                 float right = r.x() + view.gutter() - view.lineHeight() * 0.5f;
                 text.draw(canvas, label, view.spec(), numbers, right - w, row.y(), UNBOUNDED);
             }
+            for (var bar : view.bars()) {
+                bar(canvas, bar, fill);
+            }
         }
         // the minimap, at the right, then the text area between the gutter and it
         float mini = view.minimap().map(mm -> mm.area().width()).orElse(0f);
@@ -204,6 +207,25 @@ public final class Painter {
         canvas.restoreToCount(save);
     }
 
+    /** A diff bar: a rectangle, or for removed lines a small triangle pointing at the boundary, base on the left. */
+    private static void bar(Canvas canvas, Interaction.Bar bar, Paint fill) {
+        fill.setColor(bar.color().argb());
+        var r = bar.rect();
+        if (!bar.point()) {
+            canvas.drawRect(rect(r), fill);
+            return;
+        }
+        try (var path = new io.github.humbleui.skija.PathBuilder()) {
+            path.moveTo(r.x(), r.y());
+            path.lineTo(r.x() + r.width(), r.y() + r.height() / 2);
+            path.lineTo(r.x(), r.y() + r.height());
+            path.closePath();
+            try (var built = path.build()) {
+                canvas.drawPath(built, fill);
+            }
+        }
+    }
+
     /** The file in miniature: each run of characters a faint block in its colour, the visible part a band. */
     private static void minimap(Canvas canvas, Interaction.Minimap mm, int ink, Paint fill) {
         int save = canvas.save();
@@ -214,6 +236,10 @@ public final class Painter {
         for (var b : mm.blocks()) {
             fill.setColor(b.color().orElse(inkColor).withAlpha(0.55).argb());
             canvas.drawRect(rect(b.rect()), fill);
+        }
+        for (var t : mm.ticks()) {
+            fill.setColor(t.color().argb());
+            canvas.drawRect(rect(t.rect()), fill);
         }
         fill.setColor(inkColor.withAlpha(0.08).argb()); // a hairline between the text and the minimap
         canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(mm.area().x(), mm.area().y(), 1, mm.area().height()), fill);

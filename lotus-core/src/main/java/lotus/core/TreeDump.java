@@ -90,6 +90,14 @@ public final class TreeDump {
                 if (!ed.marks().isEmpty()) {
                     out.append(" marks=").append(ed.marks().size());
                 }
+                if (!ed.assist().gutterMarks().isEmpty()) {
+                    out.append(" gutterMarks=");
+                    var sep = "";
+                    for (var g : ed.assist().gutterMarks()) {
+                        out.append(sep).append(g.from()).append("..").append(g.to()).append('=').append(hex(g.color()));
+                        sep = ",";
+                    }
+                }
                 if (ed.autofocus()) {
                     out.append(" autofocus");
                 }

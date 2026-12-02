@@ -245,7 +245,42 @@ final class Editors {
         ed.assist().links().shown().filter(r -> r.end() <= edit.shown().length() && r.end() > r.start())
                 .ifPresent(r -> spans(lines, r.start(), r.end(), first, last, m, b, area, text, links, false));
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
-                brackets, caret, composition, guides, waves, links, minimap(id, ed, lines, area, m, b));
+                brackets, caret, composition, guides, waves, links, minimap(id, ed, lines, area, m, b),
+                bars(ed, lines, first, last, m, b, area));
+    }
+
+    // ---- diff bars --------------------------------------------------------------------------------
+
+    /** How wide a diff bar is, and how tall the zone of a removal's triangle. */
+    static final float BAR_WIDTH = 3, POINT_HEIGHT = 7;
+
+    /**
+     * The gutter's diff bars for lines {@code first} to {@code last}: each {@link lotus.api.GutterMark} as a bar at the
+     * gutter's right edge, from its first line's top to its last line's bottom. It sits in the space between the
+     * numbers and the text, so the text does not move when marks come and go. A mark past the text is dropped.
+     */
+    private static List<Interaction.Bar> bars(Node.Editor<?> ed, Lines lines, int first, int last, Metrics m, Rect b,
+                                              Interaction.Area area) {
+        var out = new ArrayList<Interaction.Bar>();
+        if (m.gutter() <= 0) {
+            return out;
+        }
+        float x = b.x() + m.gutter() - BAR_WIDTH;
+        for (var mark : ed.assist().gutterMarks()) {
+            if (mark.from() >= lines.count() || mark.to() < first || mark.from() > last + 1) {
+                continue;
+            }
+            float top = b.y() + mark.from() * m.lineHeight() - area.scrollY();
+            if (mark.point()) {
+                out.add(new Interaction.Bar(new Rect(x - 2, top - POINT_HEIGHT / 2, BAR_WIDTH + 2, POINT_HEIGHT),
+                        mark.color(), true));
+            } else {
+                int to = Math.min(mark.to(), lines.count());
+                out.add(new Interaction.Bar(new Rect(x, top, BAR_WIDTH, (to - mark.from()) * m.lineHeight()),
+                        mark.color(), false));
+            }
+        }
+        return out;
     }
 
     // ---- the minimap ------------------------------------------------------------------------------
@@ -302,8 +337,18 @@ final class Editors {
                 }
             }
         }
+        var ticks = new ArrayList<Interaction.Bar>();
+        for (var mark : ed.assist().gutterMarks()) {
+            if (mark.from() >= lines.count()) {
+                continue;
+            }
+            float y = a.y() + mark.from() * MINI_LINE - scroll;
+            int to = Math.min(mark.to(), lines.count());
+            ticks.add(new Interaction.Bar(new Rect(a.x() + 1, y, 2, mark.point() ? 1.5f : (to - mark.from()) * MINI_LINE),
+                    mark.color(), mark.point()));
+        }
         return Optional.of(new Interaction.Minimap(a, blocks,
-                new Rect(a.x(), a.y() + scale.bandTop(area.scrollY()), a.width(), scale.bandHeight())));
+                new Rect(a.x(), a.y() + scale.bandTop(area.scrollY()), a.width(), scale.bandHeight()), ticks));
     }
 
     /** Where the caret of {@code area} is drawn in {@code box}, whether or not it blinks on now. */
