@@ -44,7 +44,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: public types | FP | built |
 | `lotus.motion` | `Spring(duration, bounce)`, `Track` (exact position and velocity, retarget keeps both) | FP | built |
-| `lotus.core` | Flexbox layout, hit test, tree dump, the shared `Loop` (Model-Update-View, commands inline or on virtual threads), the `Interaction` machine (pointer, focus, key bindings, text editing with IME composition, scrolling), headless host (built); keyed diff (planned) | FP core + OOP runtime | partly built |
+| `lotus.core` | Flexbox layout, hit test, tree dump, the shared `Loop` (Model-Update-View, commands inline or on virtual threads), the `Interaction` machine (pointer, focus, key bindings, text editing with IME composition, scrolling), headless host, and in `lotus.core.vt` the terminal's pure VT parser and screen (`VtParser`, `Screen`, `Terminal`; bytes in, an immutable screen out; the package doc lists the supported sequences) (built); keyed diff (planned) | FP core + OOP runtime | partly built |
 | `lotus.kit` | Auvyx design system: `Theme` tokens, `Type` scale, `Kit` components, bundled fonts (OFL, see `lotus-kit/NOTICE`), `SyntaxTheme` (TextMate and VS Code themes) | FP | built |
 | `lotus.render` | Skia (Skija 0.143.18): text measuring, painting, PNG snapshots | OOP, local mutation | built |
 | `lotus.desktop` | Real windows: JWM 0.4.25 for windows and input, Skia on the GPU; `Desktop.run(program, options, text)` | OOP shell | built (mouse, keyboard, clipboard, IME) |
