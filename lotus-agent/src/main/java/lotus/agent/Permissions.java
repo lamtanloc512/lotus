@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
  *       (relative to the folder) matches, such as {@code edit:src/**} or {@code edit:README.md}</li>
  *   <li>{@code fetch:<glob>}: {@code web_fetch} reads pages of hosts that match, such as
  *       {@code fetch:docs.oracle.com} or {@code fetch:*.python.org}</li>
+ *   <li>{@code tool:<glob>}: any other tool whose name matches, such as an MCP server's {@code tool:github_*}</li>
  * </ul>
  * In a glob, {@code *} matches within one path segment (or host label), {@code **} across them, {@code ?} one
  * character. Pure.
@@ -74,7 +75,8 @@ public final class Permissions {
                     .anyMatch(r -> glob(r.substring("fetch:".length()).strip().toLowerCase(java.util.Locale.ROOT), '.')
                             .matcher(host.get()).matches());
         }
-        return false;
+        return rules.stream().filter(r -> r.startsWith("tool:")) // any other tool, such as an MCP server's
+                .anyMatch(r -> glob(r.substring("tool:".length()).strip(), '\0').matcher(call.tool()).matches());
     }
 
     /**
@@ -92,7 +94,7 @@ public final class Permissions {
         if (call.tool().equals("web_fetch")) {
             return host(call.url()).map(h -> "fetch:" + h);
         }
-        return Optional.empty();
+        return call.tool().isBlank() ? Optional.empty() : Optional.of("tool:" + call.tool().replace("*", "?"));
     }
 
     /** {@code path} relative to the folder, with {@code /} and no {@code .}; empty if it leaves the folder. */

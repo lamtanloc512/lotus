@@ -86,7 +86,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 3.9 | Tool `multi_edit` | S | H | | merged |
 | 3.10 | Tool `web_fetch`, todo list (có `AgentEvent` và thẻ UI) | M | S | | merged: `web_fetch`; kế hoạch là `todo_write` (và `todo_list` của Codex) thành `AgentEvent.Todos`, một mục `Session.Plan` được cập nhật tại chỗ cho mỗi yêu cầu, và một thẻ |
 | 3.11 | Lệnh chạy nền: sổ tiến trình, stream output, dừng | M | O | | merged: `start_background`, `read_background`, `stop_background` trên `PipeProcesses` (cổng tiến trình bằng pipe; cổng pty vẫn là 4.8), dừng cùng agent |
-| 3.12 | MCP client (kiểm tra trước xem AgentScope đã có sẵn chưa) | M | S | | todo |
+| 3.12 | MCP client (kiểm tra trước xem AgentScope đã có sẵn chưa) | M | S | | merged: client của AgentScope (stdio, streamable HTTP, SSE) với các server trong `~/.lotuspad/mcp.json` (`McpServers`, dạng `mcpServers` mà các agent khác dùng); tool của chúng được hỏi trước trừ khi có luật `tool:` cho phép. `.mcp.json` riêng của dự án chưa được đọc: nó sẽ chạy lệnh lấy từ repository |
 | 3.13 | `AGENTS.md` lồng nhau, rules toàn cục, `CLAUDE.md` | S | H | | merged, trừ file lồng nhau: todo, và không còn là H (nạp lúc nào là câu hỏi thiết kế) |
 | 3.14 | Đính kèm ảnh; mention vùng chọn và diagnostics | M | S | | todo |
 | 3.15 | Quyền theo tool và đường dẫn, "luôn cho phép" trên thẻ approval | M | S | | merged: `Permissions` (mẫu lệnh, `edit:<glob>`, `fetch:<glob>`), "Always allow" thêm luật; agent đang chạy nhận luật mới mà không quên hội thoại (`Agents.retune`) |

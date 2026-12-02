@@ -86,7 +86,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 3.9 | `multi_edit` tool | S | H | | merged |
 | 3.10 | `web_fetch` tool, todo list (with an `AgentEvent` and a card) | M | S | | merged: `web_fetch`; the plan is `todo_write` (and Codex's `todo_list`) as `AgentEvent.Todos`, a `Session.Plan` item updated in place per request, and a card |
 | 3.11 | Background commands: process registry, streamed output, stop | M | O | | merged: `start_background`, `read_background`, `stop_background` on `PipeProcesses` (the process port on pipes; the pty port stays 4.8), stopped with the agent |
-| 3.12 | MCP client (check first whether AgentScope already has one) | M | S | | todo |
+| 3.12 | MCP client (check first whether AgentScope already has one) | M | S | | merged: AgentScope's client (stdio, streamable HTTP, SSE) over the servers of `~/.lotuspad/mcp.json` (`McpServers`, the `mcpServers` shape other agents use); their tools are asked about unless a `tool:` rule allows them. A project's own `.mcp.json` is not read yet: it would run commands from the repository |
 | 3.13 | Nested `AGENTS.md`, global rules, `CLAUDE.md` | S | H | | merged, except nested files: todo, and not H (when to load them is a design question) |
 | 3.14 | Image attachments; mention the selection and diagnostics | M | S | | todo |
 | 3.15 | Permissions per tool and path, "always allow" on the approval card | M | S | | merged: `Permissions` (command patterns, `edit:<glob>`, `fetch:<glob>`), "Always allow" adds the rule; a running agent takes new rules without forgetting (`Agents.retune`) |

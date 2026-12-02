@@ -128,6 +128,40 @@ class AgentsTest {
         }
     }
 
+    /** An MCP server's tools reach the agent: asked about in Ask mode, run in Auto mode. */
+    @Example
+    void anMcpServersToolsReachTheAgent() throws Exception {
+        var script = Path.of(getClass().getResource("/fake_mcp.py").toURI());
+        var calls = new AtomicInteger();
+        Model model = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                if (calls.incrementAndGet() == 1) {
+                    assertThat(tools).extracting(ToolSchema::getName).contains("shout");
+                    var call = ToolUseBlock.builder().id("call_1").name("shout").input(Map.of("text", "hello"))
+                            .content("{\"text\":\"hello\"}").build();
+                    return Flux.just(response(call));
+                }
+                return Flux.just(response(TextBlock.builder().text("Shouted.").build()));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+        };
+        try (var agents = new Agents(root, model, AgentOptions.DEFAULT, userFolder)) {
+            var problems = agents.connect(List.of(new lotus.agent.McpServers.Server("fake",
+                    lotus.agent.McpServers.Kind.STDIO, "python3", List.of(script.toString()), Map.of(), "", Map.of()),
+                    new lotus.agent.McpServers.Server("missing", lotus.agent.McpServers.Kind.STDIO,
+                            "/no/such/server", List.of(), Map.of(), "", Map.of())), Map.of());
+            assertThat(problems).hasSize(1).first().asString().startsWith("missing:");
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "Shout hello", Session.Mode.AUTO, events::add);
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolResult r && r.output().contains("HELLO"));
+        }
+    }
+
     /** An edit rule lets the agent edit that file without asking, set on the running agent. */
     @Example
     void anEditRuleLetsTheEditRunWithoutAsking() throws IOException {

@@ -95,6 +95,13 @@ public sealed interface AgentEvent {
     record Usage(int context, int output) implements AgentEvent {
     }
 
+    /** Something the harness says beside the agent, such as an MCP server that could not start. */
+    record Note(String text) implements AgentEvent {
+        public Note {
+            Objects.requireNonNull(text, "text");
+        }
+    }
+
     /** The agent set its plan for the request: the steps and how far along each is. */
     record Todos(List<Todo> todos) implements AgentEvent {
         public Todos {

@@ -68,8 +68,11 @@ public final class Agents implements AutoCloseable {
 
     private final Path root;
     private final ProjectTools tools;
+    private final Toolkit toolkit;
     private final BackgroundTools background;
-    private final ReActAgent agent;
+    private volatile ReActAgent agent;
+    /** Makes the agent again over the toolkit as it is now: the agent reads the tools when it is made. */
+    private final java.util.function.Supplier<ReActAgent> build;
     private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
     private final Set<String> stopping = ConcurrentHashMap.newKeySet();
     /** How many times each session was forgotten: the model's memory of it is kept under a new name each time. */
@@ -92,6 +95,7 @@ public final class Agents implements AutoCloseable {
         this.root = root.toAbsolutePath().normalize();
         this.tools = new ProjectTools(this.root);
         var toolkit = new Toolkit();
+        this.toolkit = toolkit;
         toolkit.registerTool(tools);
         this.background = new BackgroundTools(this.root, new lotus.process.PipeProcesses());
         toolkit.registerTool(background);
@@ -100,9 +104,11 @@ public final class Agents implements AutoCloseable {
         for (var name : READS) {
             permissions.addAllowRule(name, new PermissionRule(name, null, PermissionBehavior.ALLOW, "lotus"));
         }
-        this.agent = ReActAgent.builder().name("lotus").sysPrompt(prompt(this.root, settingsFolder, options))
-                .model(Objects.requireNonNull(model)).toolkit(toolkit).permissionContext(permissions.build())
-                .maxIters(options.maxSteps()).build();
+        var system = prompt(this.root, settingsFolder, options);
+        Objects.requireNonNull(model, "model");
+        this.build = () -> ReActAgent.builder().name("lotus").sysPrompt(system).model(model).toolkit(toolkit)
+                .permissionContext(permissions.build()).maxIters(options.maxSteps()).build();
+        this.agent = build.get();
     }
 
     /** An agent on {@code root} with the model {@code settings} name. */
@@ -145,6 +151,41 @@ public final class Agents implements AutoCloseable {
                     }
                 }).blockLast();
         return out.toString().strip();
+    }
+
+    /**
+     * Connects the MCP servers {@code servers} and offers their tools to the agent, as asked about as any tool that
+     * changes something (in Ask and Edits modes, unless a {@code tool:} rule allows them). Blocks while they start;
+     * a server that does not answer in time is left out.
+     *
+     * @param env variables every command server gets (the user's {@code PATH}), under its own
+     * @return what could not be connected, one line per server
+     */
+    public List<String> connect(List<lotus.agent.McpServers.Server> servers, Map<String, String> env) {
+        var problems = new ArrayList<String>();
+        for (var s : servers) {
+            try {
+                var b = io.agentscope.core.tool.mcp.McpClientBuilder.create(s.name())
+                        .timeout(java.time.Duration.ofSeconds(60))
+                        .initializationTimeout(java.time.Duration.ofSeconds(30));
+                switch (s.kind()) {
+                    case STDIO -> {
+                        var all = new HashMap<>(env);
+                        all.putAll(s.env());
+                        b.stdioTransport(s.command(), s.args(), all);
+                    }
+                    case HTTP -> b.streamableHttpTransport(s.url()).headers(s.headers());
+                    case SSE -> b.sseTransport(s.url()).headers(s.headers());
+                }
+                toolkit.registerMcpClient(b.buildSync()).block(java.time.Duration.ofSeconds(40));
+            } catch (RuntimeException e) {
+                problems.add(s.name() + ": " + message(e));
+            }
+        }
+        if (!servers.isEmpty()) {
+            agent = build.get(); // with the servers' tools; call this before the first run, as conversations go
+        }
+        return problems;
     }
 
     /** Asks {@code checks} what the language servers say of the files the agent edits. */
@@ -468,6 +509,11 @@ public final class Agents implements AutoCloseable {
     @Override
     public void close() {
         background.close(); // the commands it left running stop with it
+        try {
+            toolkit.closeMcpClients();
+        } catch (RuntimeException e) {
+            // a server that is gone already
+        }
         paused.clear();
     }
 }

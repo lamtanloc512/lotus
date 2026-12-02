@@ -64,6 +64,25 @@ final class ScopeAgents implements AgentPort {
     }
 
     private volatile LanguagePort languages = LanguagePort.NONE;
+    private volatile Map<String, String> mcpEnv = Map.of();
+    /** What the MCP servers' connection said, to tell the next run once. */
+    private java.util.List<String> mcpProblems = java.util.List.of();
+
+    /** What every MCP server command gets in its environment: the user's {@code PATH}, so {@code npx} is found. */
+    void mcpEnvironment(Map<String, String> env) {
+        mcpEnv = Map.copyOf(env);
+    }
+
+    /** The MCP servers the user's {@code ~/.lotuspad/mcp.json} lists, and what could not be read of it. */
+    static lotus.agent.McpServers.Read mcpServers() {
+        var file = AgentSettings.file().resolveSibling("mcp.json");
+        try {
+            return java.nio.file.Files.isRegularFile(file) ? lotus.agent.McpServers.parse(java.nio.file.Files.readString(file))
+                    : new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of());
+        } catch (IOException e) {
+            return new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of("mcp.json: " + e.getMessage()));
+        }
+    }
 
     /** The language servers whose problems the agent is told of after its edits. */
     void languages(LanguagePort port) {
@@ -100,6 +119,10 @@ final class ScopeAgents implements AgentPort {
             });
             agents = Agents.of(dir, settings, options, tokens);
             agents.checks(checks(dir));
+            var mcp = mcpServers();
+            var problems = new java.util.ArrayList<>(mcp.problems());
+            problems.addAll(agents.connect(mcp.servers(), mcpEnv));
+            mcpProblems = java.util.List.copyOf(problems);
         }
         return agents;
     }
@@ -119,7 +142,17 @@ final class ScopeAgents implements AgentPort {
             c.get().run(root, session, request, mode, now.model(), now.effort().claude, emit);
             return;
         }
-        on(root).run(session, request, mode, emit);
+        var agent = on(root);
+        java.util.List<String> problems;
+        synchronized (this) {
+            problems = mcpProblems;
+            mcpProblems = java.util.List.of();
+        }
+        if (!problems.isEmpty()) {
+            emit.accept(new AgentEvent.Note("Some MCP servers in ~/.lotuspad/mcp.json are not available: "
+                    + String.join("; ", problems)));
+        }
+        agent.run(session, request, mode, emit);
     }
 
     @Override

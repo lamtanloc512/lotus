@@ -124,6 +124,7 @@ public final class Lotuspad {
         var agents = new ScopeAgents(prefs.agent(), ConsoleLogin.find(path).map(ConsoleLogin::new),
                 () -> lotus.agent.codex.Codex.find(path).map(c -> new lotus.agent.codex.Codex(c, path)));
         agents.languages(languages); // the agent hears the servers' problems after its edits
+        agents.mcpEnvironment(java.util.Map.of("PATH", SearchPath.join(path))); // MCP servers find npx and uvx
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, agents,
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
                 languages, SessionFiles.home(), git(path));

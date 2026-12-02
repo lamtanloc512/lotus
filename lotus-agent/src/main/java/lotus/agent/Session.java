@@ -276,6 +276,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                 reply = id;
             }
             case AgentEvent.Usage(var context, var output) -> usage = new Usage(context, usage.output() + output);
+            case AgentEvent.Note(var text) -> items.add(new Notice(text, false));
             case AgentEvent.Todos(var todos) -> {
                 int at = -1; // this request's plan, if it has one already
                 for (int i = items.size() - 1; i >= 0 && !(items.get(i) instanceof User); i--) {
