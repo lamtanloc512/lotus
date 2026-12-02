@@ -46,10 +46,10 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 
 ## Build
 
-Maven 3.9 với JDK 25 trên `JAVA_HOME`:
+Maven 3.9 với JDK 25 trên `JAVA_HOME`. Setup script của môi trường cloud `lotus-ui` cài Temurin 25 vào `/opt/jdk-25`:
 
 ```bash
-mvn -q verify
+JAVA_HOME=/opt/jdk-25 mvn -q verify
 ```
 
 Mỗi module Maven là một module JPMS (`src/main/java/module-info.java`). Test dùng JUnit 5, jqwik và AssertJ, chạy trên class path.

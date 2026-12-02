@@ -44,10 +44,10 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 
 ## Build
 
-Maven 3.9 with a JDK 25 on `JAVA_HOME`:
+Maven 3.9 with a JDK 25 on `JAVA_HOME`. The `lotus-ui` cloud environment's setup script installs Temurin 25 at `/opt/jdk-25`:
 
 ```bash
-mvn -q verify
+JAVA_HOME=/opt/jdk-25 mvn -q verify
 ```
 
 Each Maven module is a JPMS module (`src/main/java/module-info.java`). Tests use JUnit 5, jqwik and AssertJ and run on the class path.
