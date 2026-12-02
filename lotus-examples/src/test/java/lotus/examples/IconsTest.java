@@ -31,7 +31,7 @@ class IconsTest {
             for (var d : icon.paths()) {
                 try (var path = Path.makeFromSVGString(d)) {
                     assertThat(path).as("%s: %s", icon.name(), d).isNotNull();
-                    var b = path.getBounds();
+                    var b = path.computeTightBounds(); // the drawn shape, not the curves' control points
                     assertThat(b.getLeft()).as(icon.name()).isGreaterThanOrEqualTo(-0.01f);
                     assertThat(b.getTop()).as(icon.name()).isGreaterThanOrEqualTo(-0.01f);
                     assertThat(b.getRight()).as(icon.name()).isLessThanOrEqualTo(icon.viewBox() + 0.01f);

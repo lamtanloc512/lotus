@@ -396,7 +396,7 @@ final class HarnessView {
                 : "Ask the agent to do something…";
         Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground())
                 .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)), editor);
-        var plus = pill(k, ui.row(k.icon(Icons.PLUS, 16)), "Add files, folders and more")
+        var plus = pill(k, ui.row(ui.spacer(), k.icon(Icons.PLUS, 16), ui.spacer()).width(t.space(8)), "")
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.Plus(), a));
         var mode = pill(k, ui.row(k.icon(modeIcon(s.mode()), 14), k.text(modeName(s.mode()), Type.XS)
                         .color(t.foreground()).maxLines(1), k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground()))
@@ -412,16 +412,20 @@ final class HarnessView {
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.Usage(), a));
         boolean empty = h.draft().isBlank();
         var send = s.busy()
-                ? ui.row(k.icon(Icons.SQUARE, 12).color(t.primaryForeground())).align(Align.CENTER)
+                ? ui.row(ui.spacer(), k.icon(Icons.SQUARE, 12).color(t.primaryForeground()), ui.spacer())
+                        .align(Align.CENTER)
                         .size(t.space(8), t.space(8)).radius(t.radiusPill()).background(t.primary())
                         .hover(Style.empty().background(t.primary().withAlpha(0.85))).onPress(new Harness.Stop())
-                : ui.row(k.icon(Icons.ARROW_UP, 16).color(empty ? t.mutedForeground() : t.primaryForeground()))
+                : ui.row(ui.spacer(), k.icon(Icons.ARROW_UP, 16).color(empty ? t.mutedForeground()
+                        : t.primaryForeground()), ui.spacer())
                         .align(Align.CENTER).size(t.space(8), t.space(8)).radius(t.radiusPill())
                         .background(empty ? t.border() : t.primary()).onPress(new Harness.Send());
         var tools = ui.row(plus, mode, ui.spacer(), model, ring, send).gap(t.space(1)).align(Align.CENTER);
+        // the box's corners are concentric with the round send button in its corner: radius = button + inset
+        float inset = t.space(2.5f);
         var box = ui.column(ui.column(field).padding(Insets.symmetric(0, t.space(1))), tools)
-                .gap(t.space(2)).maxWidth(820).padding(Insets.of(t.space(3), t.space(2.5f), t.space(2.5f), t.space(2.5f)))
-                .radius(t.radius2xl()).border(1, t.border()).background(t.card()).shadow(k.shadowXs());
+                .gap(t.space(2)).maxWidth(820).padding(Insets.of(t.space(3), inset, inset, inset))
+                .radius(t.space(8) / 2 + inset).border(1, t.border()).background(t.card()).shadow(k.shadowXs());
         return ui.column(box).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
     }
 

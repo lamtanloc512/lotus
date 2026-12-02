@@ -260,8 +260,9 @@ public final class Icons {
 
     /** Lucide {@code paperclip}: attach. */
     public static final Icon PAPERCLIP = Icon.lucide("paperclip",
-            "m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485"
-                    + " 8.485l8.379-8.551");
+            "M13.234 20.252 21 12.3",
+            "m16 6-8.414 8.586a2 2 0 0 0 0 2.828 2 2 0 0 0 2.828 0l8.414-8.586a4 4 0 0 0 0-5.656 4 4 0 0 0-5.656 0"
+                    + "l-8.415 8.585a6 6 0 1 0 8.486 8.486");
 
     /** Lucide {@code hand}: ask first. */
     public static final Icon HAND = Icon.lucide("hand",
