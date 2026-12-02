@@ -14,7 +14,7 @@ import lotus.api.RopeTree.Node;
  * The tree-backed {@link Rope} against the String-backed reference ({@link StringRope}) on texts of 1, 16 and
  * 100 MB: building, a one-character insert in the middle, line lookup by offset and by number, and cutting a
  * screenful. Run by hand after {@code mvn -q -pl lotus-api test-compile}:
- * {@code java -cp lotus-api/target/classes:lotus-api/target/test-classes:lotus-motion/target/classes lotus.api.RopeBench [megabytes...]}
+ * {@code java -cp lotus-api/target/classes:lotus-api/target/test-classes:lotus-motion/target/classes lotus.api.RopeBench [megabytes... | shapes]}
  *
  * <p>Times are the best of five rounds, per operation. {@link RopeBenchTest} runs the same code on a small text
  * and asserts only on the counts it returns, never on time.
@@ -177,6 +177,37 @@ public final class RopeBench {
         }
     }
 
+    /** The sweep that chose {@link RopeTree#DEFAULT}: one 16 MB text through several chunk sizes and fan-outs. */
+    static void shapes(long budgetMillis) {
+        var s = text(16 << 20);
+        var rnd = new Random(1);
+        int[] offsets = new int[4096];
+        for (int i = 0; i < offsets.length; i++) {
+            offsets[i] = rnd.nextInt(s.length());
+        }
+        System.out.printf("%n16 MB through several tree shapes (min..max chunk, min..max children)%n");
+        System.out.printf("  %-24s %10s %10s %10s %10s %9s %9s %8s %8s%n", "shape", "build", "insert", "lineOf", "charAt", "nodes", "built", "copied", "height");
+        long[] sink = new long[1];
+        for (var shape : new RopeTree[] {new RopeTree(128, 512, 4, 8), new RopeTree(256, 1024, 8, 16), new RopeTree(512, 2048, 4, 8),
+                new RopeTree(512, 2048, 8, 16), new RopeTree(512, 2048, 16, 32), new RopeTree(1024, 4096, 8, 16),
+                new RopeTree(2048, 8192, 8, 16)}) {
+            var rope = Rope.of(shape, s);
+            var typed = new Rope[] {rope};
+            var x = Rope.of(shape, "x");
+            int mid = s.length() / 2;
+            double build = time(i -> Rope.of(shape, s), 1, budgetMillis);
+            double insert = time(i -> typed[0] = typed[0].replace(mid + i % 64, mid + i % 64, x), 200, budgetMillis);
+            double lineOf = time(i -> sink[0] += rope.lineOf(offsets[i & 4095]), 4096, budgetMillis);
+            double charAt = time(i -> sink[0] += rope.charAt(offsets[i & 4095]), 4096, budgetMillis);
+            var counts = countEdit(rope, rope.replace(mid, mid, x));
+            System.out.printf("  %-24s %10s %10s %10s %10s %9d %9d %8d %8d%n", shape.minLeaf + ".." + shape.maxLeaf + ", " + shape.minChildren + ".." + shape.maxChildren,
+                    fmt(build), fmt(insert), fmt(lineOf), fmt(charAt), counts.totalNodes(), counts.nodes(), counts.chars(), rope.root().height());
+        }
+        if (sink[0] == 42) {
+            System.out.println();
+        }
+    }
+
     public static void main(String[] args) throws IOException {
         System.out.printf("%s, %s %s, %d cores, max heap %d MB%n", System.getProperty("os.name"), System.getProperty("java.vm.name"),
                 System.getProperty("java.version"), Runtime.getRuntime().availableProcessors(), Runtime.getRuntime().maxMemory() >> 20);
@@ -184,6 +215,10 @@ public final class RopeBench {
             args = new String[] {"1", "16", "100"};
         }
         for (var a : args) {
+            if (a.equals("shapes")) {
+                shapes(300);
+                continue;
+            }
             run(Integer.parseInt(a) << 20, 300);
         }
     }

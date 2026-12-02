@@ -30,8 +30,22 @@ import java.util.function.Consumer;
  */
 final class RopeTree {
 
-    /** The shape of every tree this program makes: chunks of 512 to 2048 units, 8 to 16 children. */
-    static final RopeTree DEFAULT = new RopeTree(512, 2048, 8, 16);
+    /** Shortest chunk. */
+    static final int MIN_LEAF = 512;
+    /** Longest chunk. */
+    static final int MAX_LEAF = 2048;
+    /** Fewest children of a branch that is not the root. */
+    static final int MIN_CHILDREN = 8;
+    /** Most children of a branch. */
+    static final int MAX_CHILDREN = 16;
+
+    /**
+     * The shape of every tree this program makes. {@code RopeBench shapes} on a 16 MB text: halving the chunk
+     * (256 to 1024) doubles the nodes and the height without a faster edit; doubling it (1024 to 4096) halves
+     * the nodes but slows an edit and a line lookup, which scan a chunk. Fewer children (4 to 8) add a level,
+     * more (16 to 32) make the node copies of an edit larger. The middle is the knee.
+     */
+    static final RopeTree DEFAULT = new RopeTree(MIN_LEAF, MAX_LEAF, MIN_CHILDREN, MAX_CHILDREN);
 
     /** Shortest chunk of a tree with more than one leaf. */
     final int minLeaf;
@@ -140,7 +154,7 @@ final class RopeTree {
             int p = 1;
             for (int i = 0; i < kids.length; i++) {
                 var k = kids[i];
-                length += k.length();
+                length = Math.addExact(length, k.length());
                 lines += k.lines();
                 h = h * k.pow() + k.hash();
                 p *= k.pow();

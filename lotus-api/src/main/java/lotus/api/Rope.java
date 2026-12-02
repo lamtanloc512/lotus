@@ -248,7 +248,12 @@ public final class Rope implements CharSequence {
         return lineStart(line) + Math.min(column, lineEnd(line) - lineStart(line));
     }
 
-    /** {@code true} if both hold the same code units. */
+    /**
+     * {@code true} if both hold the same code units. O(1) when the lengths, line counts or hashes differ;
+     * otherwise the two trees are walked in step and subtrees they share are skipped, so two versions of one
+     * text compare in about the time of what the edits between them touched, and two unrelated equal texts in
+     * O(n).
+     */
     @Override
     public boolean equals(Object o) {
         return o == this || o instanceof Rope r && RopeTree.same(root, r.root);

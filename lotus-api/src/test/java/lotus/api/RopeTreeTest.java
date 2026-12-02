@@ -626,6 +626,24 @@ class RopeTreeTest {
     }
 
     @Example
+    void aTextOfAGigaunitBuiltByDoublingSharesItsNodesAndTwoGigaunitsAreRefused() {
+        var unit = "line of text\n".repeat(1000);
+        var r = Rope.of(unit);
+        for (int i = 0; i < 16; i++) {
+            r = r.concat(r);
+        }
+        r.check();
+        assertThat(r.length()).isEqualTo(unit.length() << 16);
+        assertThat(r.lineCount()).isEqualTo(1000 * (1 << 16) + 1);
+        assertThat(nodes(r).size()).isLessThan(100);
+        assertThat(r.charAt(r.length() - 2)).isEqualTo('t');
+        assertThat(r.lineStart(r.lineCount() - 1)).isEqualTo(r.length());
+        assertThat(r.lineOf(r.length() / 2 + 7)).isEqualTo(500 * (1 << 16));
+        var whole = r;
+        assertThatThrownBy(() -> whole.concat(whole).concat(whole).concat(whole)).isInstanceOf(ArithmeticException.class);
+    }
+
+    @Example
     void aReaderOfSixteenMillionUnitsBuildsABalancedTreeWithoutAWholeString() throws IOException {
         int total = 16_000_000;
         var line = "a line of source text with some words in it\n";
