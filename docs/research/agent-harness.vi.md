@@ -56,7 +56,13 @@ tool riêng làm việc thẳng trong thư mục thì gọn và dễ đoán hơn
   GET tới trang http hoặc https, chỉ văn bản, đọc tối đa 2 MB; HTML đi qua hàm thuần `HtmlText`, các quyết định
   là hàm thuần của `WebPages`). `web_fetch` gửi địa chỉ ra khỏi máy, nên nó không thuộc tập chỉ đọc cũng không thuộc
   tập sửa file, và mẫu lệnh được phép không áp dụng cho nó: chế độ Ask và Edits hỏi, chế độ Plan từ chối, chế độ Auto
-  chạy luôn.
+  chạy luôn. Client không bao giờ tự theo chuyển hướng: công cụ theo tối đa 5 lần, mỗi bước đều được kiểm tra (http
+  hoặc https, không bao giờ từ https xuống http, không có user name hay mật khẩu, không đi từ máy chủ công khai tới địa
+  chỉ loopback, link-local, riêng tư hay any-local, và chỉ trong cùng máy chủ và cổng của URL đã duyệt hoặc bản nâng
+  http lên https của nó); chuyển hướng sang máy chủ khác kết thúc lần tải bằng một thông báo bảo model tải nó bằng lời
+  gọi riêng, để người dùng duyệt. Một thời hạn chung cho mọi bước. Không chống DNS rebinding.
+  Thẻ đọc JSON đầu vào của lời gọi bằng `lotus.agent.Json` (bộ đọc chặt chẽ, chỉ object ngoài cùng, khóa trùng thì lấy
+  khóa cuối, so khóa sau khi bỏ escape) đúng như công cụ đọc; đầu vào không phải JSON hợp lệ được hiện nguyên văn.
 - Lotuspad: chế độ Agent (phiên và thay đổi trong panel bên thu gọn được, cuộc hội thoại với thẻ tool và
   thẻ duyệt, ô soạn có chế độ và nút Stop) bên cạnh chế độ Editor; file và diff mở thành dialog trên cuộc
   hội thoại, có nút Open in Editor.
