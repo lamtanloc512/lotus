@@ -10,6 +10,7 @@ import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
+import lotus.api.TextRange;
 import lotus.api.Ui;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
@@ -93,6 +94,7 @@ final class PadView {
                 .onKey("shift-alt-f", new Code.Format()).onKey("mod-alt-b", new Harness.ToggleRight())
                 .onKey("mod-alt-t", m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())
                 .onKey("f2", m.doc().flatMap(Pad.Doc::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose())).onKey("mod-shift-m", new Code.ShowProblems());
+        box = FindBar.keys(box);
         for (int i = 1; i <= 9; i++) {
             box = box.onKey("mod-" + i, new Pad.Show(i - 1));
         }
@@ -273,23 +275,7 @@ final class PadView {
         var t = k.theme();
         var bar = switch (m.panel()) {
             case NONE -> null;
-            case FIND -> {
-                int count = m.doc().map(d -> Search.all(d.text(), m.find(), 10_000).size()).orElse(0);
-                var counted = m.find().isEmpty() ? "" : count == 0 ? "No matches"
-                        : count >= 10_000 ? "10000+ matches" : count + (count == 1 ? " match" : " matches");
-                yield ui.row(
-                                k.input(m.find(), "Find", Pad.FindText::new, true).width(260),
-                                k.input(m.replace(), "Replace with", Pad.ReplaceText::new).width(220),
-                                k.button("Previous", new Pad.FindPrev(), Kit.Variant.OUTLINE, Kit.Size.SM),
-                                k.button("Next", new Pad.FindNext(), Kit.Variant.SECONDARY, Kit.Size.SM),
-                                k.button("Replace", new Pad.ReplaceOne(), Kit.Variant.OUTLINE, Kit.Size.SM),
-                                k.button("All", new Pad.ReplaceAll(), Kit.Variant.OUTLINE, Kit.Size.SM),
-                                k.text(counted, Type.XS).color(t.mutedForeground()),
-                                ui.spacer(),
-                                k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
-                        .gap(t.space(2)).align(Align.CENTER)
-                        .onKey("enter", new Pad.FindNext()).onKey("shift-enter", new Pad.FindPrev());
-            }
+            case FIND -> FindBar.view(m, k);
             case QUICK_OPEN -> {
                 var hits = Search.files(m.root(), m.index(), m.query(), 12);
                 var list = ui.column(ui.each(hits, Path::toString, p -> k.sidebarItem(
@@ -370,7 +356,7 @@ final class PadView {
                 .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
                 .indent(indent);
         if (m.panel() == Panel.FIND && !m.find().isEmpty()) {
-            editor = editor.marks(Search.all(d.text(), m.find(), 2_000),
+            editor = editor.marks(Search.all(d.text(), m.find(), 2_000).fold(hits -> hits, err -> List.<TextRange>of()),
                     Style.empty().background(t.warning().withAlpha(0.25)));
         }
         if (m.found().isPresent()) {

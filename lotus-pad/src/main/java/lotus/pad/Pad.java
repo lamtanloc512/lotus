@@ -135,7 +135,7 @@ public final class Pad {
      * @param docs      open documents, in tab order
      * @param active    the shown tab, or -1
      * @param panel     the bar above the editor
-     * @param find      the find text
+     * @param find      the find text and how to read it (regular expression, case, whole word, selection)
      * @param replace   the replace text
      * @param query     the quick-open text
      * @param saveAs    the save-as path, relative to the root
@@ -155,7 +155,7 @@ public final class Pad {
      * @param nameFor    the file or folder the name bar names: the one renamed, or the folder a new one goes in
      */
     public record Model(Path root, Map<Path, List<Entry>> listings, Set<Path> expanded, List<Path> index, List<Doc> docs,
-                        int active, Panel panel, String find, String replace, String query, String saveAs,
+                        int active, Panel panel, Search.Find find, String replace, String query, String saveAs,
                         Optional<TextRange> found, int token, String notice, boolean sidebar, int nextId,
                         boolean closeArmed, boolean quitArmed, Optional<lotus.kit.SyntaxTheme> syntax,
                         Harness.State harness, Prefs prefs, Optional<Menus.Menu> menu, Code.State code,
@@ -256,7 +256,7 @@ public final class Pad {
                     f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects);
         }
 
-        Model texts(String find, String replace, String query, String saveAs) {
+        Model texts(Search.Find find, String replace, String query, String saveAs) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
                     token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects);
         }
@@ -299,7 +299,7 @@ public final class Pad {
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Code.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg {
+            Settings.Msg, Code.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -500,7 +500,7 @@ public final class Pad {
 
     /** The empty editor on {@code root}. */
     static Model initial(Path root) {
-        return new Model(root, Map.of(), Set.of(root), List.of(), List.of(), -1, Panel.NONE, "", "", "", "",
+        return new Model(root, Map.of(), Set.of(root), List.of(), List.of(), -1, Panel.NONE, Search.Find.EMPTY, "", "", "",
                 Optional.empty(), 0, "", true, 1, false, false, Optional.empty(), Harness.State.initial(false, ""), Prefs.DEFAULT,
                 Optional.empty(), Code.State.EMPTY, Toasts.State.EMPTY, Optional.empty(), Projects.State.of(List.of(root)));
     }
@@ -881,46 +881,13 @@ public final class Pad {
                 yield Next.of(m.notice("Saving…"), write(m.doc().get(), file));
             }
             case FindShow() -> Next.of(m.panel(Panel.FIND).notice(""));
-            case FindText(var t) -> {
-                var next = m.texts(t, m.replace(), m.query(), m.saveAs());
-                yield Next.of(m.doc().flatMap(d -> Search.next(d.text(), t, start(d))).map(r -> next.found(Optional.of(r)))
-                        .orElse(next.found(Optional.empty())));
-            }
+            case FindText(var t) -> Next.of(FindBar.text(m, t));
             case ReplaceText(var t) -> Next.of(m.texts(m.find(), t, m.query(), m.saveAs()));
-            case FindNext() -> Next.of(m.doc().flatMap(d -> Search.next(d.text(), m.find(), d.caret().index()))
-                    .map(r -> m.found(Optional.of(r))).orElse(m.notice(m.find().isEmpty() ? "" : "No match")));
-            case FindPrev() -> Next.of(m.doc().flatMap(d -> Search.previous(d.text(), m.find(),
-                    d.caret().index() - d.caret().selected() - 1)).map(r -> m.found(Optional.of(r)))
-                    .orElse(m.notice(m.find().isEmpty() ? "" : "No match")));
-            case ReplaceOne() -> {
-                if (m.doc().isEmpty() || m.found().isEmpty()) {
-                    yield step(m, new FindNext(), env);
-                }
-                var d = m.doc().get();
-                var r = m.found().get();
-                if (r.end() > d.text().length() || !d.text().regionMatches(true, r.start(), m.find(), 0, r.length())) {
-                    yield step(m, new FindNext(), env);
-                }
-                var text = d.text().substring(0, r.start()) + m.replace() + d.text().substring(r.end());
-                var after = m.doc(d.text(text));
-                yield Next.of(after.found(Search.next(text, m.find(), r.start() + m.replace().length())));
-            }
-            case ReplaceAll() -> {
-                if (m.doc().isEmpty() || m.find().isEmpty()) {
-                    yield Next.of(m);
-                }
-                var d = m.doc().get();
-                var all = Search.all(d.text(), m.find(), Integer.MAX_VALUE);
-                var out = new StringBuilder();
-                int last = 0;
-                for (var r : all) {
-                    out.append(d.text(), last, r.start()).append(m.replace());
-                    last = r.end();
-                }
-                out.append(d.text().substring(last));
-                yield Next.of(m.doc(d.text(out.toString())).found(Optional.empty())
-                        .notice("Replaced " + all.size() + (all.size() == 1 ? " match" : " matches")));
-            }
+            case FindNext() -> Next.of(FindBar.next(m));
+            case FindPrev() -> Next.of(FindBar.previous(m));
+            case ReplaceOne() -> Next.of(FindBar.replaceOne(m));
+            case ReplaceAll() -> Next.of(FindBar.replaceAll(m));
+            case FindBar.Msg f -> FindBar.update(m, f);
             case PanelClose() when m.menu().isPresent() -> Next.of(m.menu(Optional.empty()));
             case PanelClose() when m.code().popup().isPresent() -> Next.of(m.code(m.code().popup(Optional.empty())));
             case PanelClose() -> m.harness().dialog().isPresent()
