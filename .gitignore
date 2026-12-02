@@ -9,3 +9,8 @@ out/
 .DS_Store
 .jqwik-database
 hs_err_pid*.log
+
+# Written by the Java language server
+.project
+.classpath
+.settings/

@@ -1,0 +1,278 @@
+# Kế hoạch Lotuspad: lấp các khoảng trống
+
+> Bản tiếng Anh cho agent: [lotuspad-plan.md](lotuspad-plan.md).
+
+Công việc để lấp các khoảng trống trong [lotuspad-gaps.vi.md](lotuspad-gaps.vi.md), gồm 78 task chia
+thành 7 epic. Viết ngày 2026-12-02, dựa trên `main` tại `f0e509b`.
+
+Cỡ và model là phán đoán theo loại việc. Chưa ai đo thực tế. Hãy đối chiếu task với mã trước khi bắt
+đầu, vì danh sách khoảng trống được lập bằng cách đọc mã nguồn, app chưa được chạy.
+
+## Cách đọc bảng
+
+| Ký hiệu | Model | Dùng khi |
+|---|---|---|
+| O | `claude-opus-5-5:high` | Kiểu public hoặc luật mới, thay đổi xuyên `lotus.api`, `lotus.core` và `lotus.render`, đồng thời và vòng đời tiến trình, một quyết định (spike, ADR) |
+| S | `claude-sonnet-5-5:high` | Tính năng nằm trong một module, đã có thiết kế hoặc có mẫu sẵn trong mã để theo |
+| H | `claude-haiku-5-5` | Việc cơ học: sao chép mẫu có sẵn, bảng dữ liệu, toggle, script |
+
+Cỡ L là nhiều ngày và nhiều module, M là một module, S là một hai file.
+
+Trạng thái là `todo`, tên nhánh khi đang có người làm, `xong trên <nhánh>` khi đã xong trên một nhánh
+chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm được bất cứ lúc nào.
+
+## Quy tắc cho người nhận task
+
+1. Mỗi task một git worktree, đặt ở `../lotus-ui-worktrees/<tên>`, nhánh `task/<tên>`, tách từ `main`.
+2. `CLAUDE.md` áp dụng đầy đủ: dùng skill trong `.claude/skills` trước khi thiết kế, mỗi luật có một
+   property test, mỗi tài liệu có bản `*.vi.md` bên cạnh.
+3. Build bằng `mvn -q verify` từ gốc worktree, hoặc `mvn -q -pl <module> -am verify`. Không chạy
+   `mvn install`. Mọi worktree dùng chung `~/.m2`, nên snapshot cài từ nhánh này sẽ bị nhánh khác lấy
+   nhầm.
+4. Không commit `.project`, `.classpath` và `.settings/`. Language server của Java tự ghi các file đó.
+5. Task thiết kế (các dòng O có chữ "thiết kế", "quyết định" hoặc "spike") kết thúc bằng ba thứ: một tài
+   liệu quyết định trong `docs/research/`, các kiểu public, và các luật viết thành property test. Task
+   đó không chuyển mã đang gọi sang kiểu mới, trừ khi dòng task ghi rõ.
+6. Commit trên nhánh của task. Không push, không merge, không đụng vào `main` hay worktree khác.
+7. Nhánh task không sửa file này. Người điều phối cập nhật cột Trạng thái, nhờ vậy các nhánh không bao
+   giờ xung đột ở đây.
+
+## E1. Lõi văn bản và soạn thảo
+
+| ID | Task | Cỡ | Model | Cần | Trạng thái |
+|---|---|---|---|---|---|
+| 1.1 | Thiết kế mô hình văn bản (rope hay piece table), `onChange` gửi delta hay cả text, các luật | M | O | | merged |
+| 1.2 | Cài buffer và property test | M | S | 1.1 | todo |
+| 1.3 | Undo theo delta, gộp các lần gõ liền nhau | M | S | 1.2 | todo |
+| 1.4 | Chuyển `Editor`, `Interaction`, `Editors`, `Highlights`, `Pad.Doc` sang buffer mới | L | O | 1.2 | todo |
+| 1.5 | Mô hình nhiều selection và luật gộp chồng lấn | M | O | 1.4 | todo |
+| 1.6 | Lệnh multi-cursor: ⌘D, thêm caret trên hoặc dưới, chọn theo cột | M | S | 1.5 | todo |
+| 1.7 | Thiết kế display map (dòng văn bản sang dòng màn hình) dùng chung cho wrap và fold | M | O | 1.4 | todo |
+| 1.8 | Soft wrap: hình học, di chuyển caret, gutter, minimap | L | O | 1.7 | todo |
+| 1.9 | Code folding theo thụt lề | M | S | 1.7 | todo |
+| 1.10 | Ngoặc: tự đóng, tô cặp khớp, nhảy tới | S | S | | merged |
+| 1.11 | Toggle comment theo ngôn ngữ | S | S | | merged |
+| 1.12 | Lệnh dòng: di chuyển, nhân đôi, xóa, nối | S | H | | merged |
+| 1.13 | Chọn encoding, xem ảnh và file nhị phân | M | S | | todo |
+| 1.14 | Bỏ giới hạn 16 MB | S | S | 1.4 | todo |
+
+## E2. Tìm kiếm, lệnh, bố cục
+
+| ID | Task | Cỡ | Model | Cần | Trạng thái |
+|---|---|---|---|---|---|
+| 2.1 | Find: regex, hoa thường, whole word, trong vùng chọn | S | S | | merged |
+| 2.2 | Tìm và thay thế toàn dự án (`Cmd.stream`, tôn trọng `.gitignore`) | M | S | | todo |
+| 2.3 | Thiết kế command registry: lệnh là dữ liệu, dùng chung cho menu, phím, palette | M | O | | merged |
+| 2.4 | Command palette | S | S | 2.3 | todo |
+| 2.5 | Keymap người dùng sửa được | M | S | 2.3 | todo |
+| 2.6 | Go to line, danh sách dự án gần đây | S | H | | merged (dự án gần đây đến từ `f0e509b`) |
+| 2.7 | Mô hình split pane (cây pane là ADT) | M | O | | todo |
+| 2.8 | Kéo tab để sắp xếp và chuyển pane | S | S | 2.7 | todo |
+| 2.9 | Autosave và hot exit | M | S | | todo |
+| 2.10 | Vim mode | L | O thiết kế, S cài | 1.5, 2.3 | todo |
+
+## E3. Nền agent
+
+| ID | Task | Cỡ | Model | Cần | Trạng thái |
+|---|---|---|---|---|---|
+| 3.1 | Codec cho `Session` (luật round-trip), lưu vào `~/.lotuspad/sessions` | M | S | | merged |
+| 3.2 | Khôi phục hội thoại phía model (bộ nhớ AgentScope, thread Codex) khi mở lại phiên | M | O | 3.1 | todo |
+| 3.3 | Checkpoint và revert theo lượt, xử lý file đã bị sửa sau đó | M | O | | todo |
+| 3.4 | Chấp nhận hoặc từ chối từng hunk | M | S | 3.3 | todo |
+| 3.5 | Compact thật: tóm tắt, tự chạy khi gần đầy | M | S | | todo |
+| 3.6 | Ghi nhận thay đổi do lệnh shell gây ra | M | O | | todo |
+| 3.7 | Xếp hàng tin nhắn, sửa và gửi lại tin cũ | M | S | | todo |
+| 3.8 | Đưa diagnostics của LSP cho agent (tool mới, và kèm sau mỗi lần sửa) | M | O | | todo. Không phải S: khi agent ghi một file mà editor cũng đang mở thì ai báo cho server, và đợi câu trả lời bao lâu, cần thiết kế trước |
+| 3.9 | Tool `multi_edit` | S | H | | merged |
+| 3.10 | Tool `web_fetch`, todo list (có `AgentEvent` và thẻ UI) | M | S | | `web_fetch` merged. Todo list thêm một trường vào `Session`, nên đợi 3.1 như 3.5 |
+| 3.11 | Lệnh chạy nền: sổ tiến trình, stream output, dừng | M | O | | todo |
+| 3.12 | MCP client (kiểm tra trước xem AgentScope đã có sẵn chưa) | M | S | | todo |
+| 3.13 | `AGENTS.md` lồng nhau, rules toàn cục, `CLAUDE.md` | S | H | | merged, trừ file lồng nhau: todo, và không còn là H (nạp lúc nào là câu hỏi thiết kế) |
+| 3.14 | Đính kèm ảnh; mention vùng chọn và diagnostics | M | S | | todo |
+| 3.15 | Quyền theo tool và đường dẫn, "luôn cho phép" trên thẻ approval | M | S | | todo |
+| 3.16 | Spike: cho backend Codex hỏi quyền | S | O | | todo |
+| 3.17 | Hiện chi phí | S | H | | bị chặn: cần bảng giá từ chủ dự án. Bỏ phần "thêm provider": màn hình settings đã có sẵn |
+| 3.18 | Hooks sau khi sửa | S | S | | todo |
+
+## E4. Git và terminal
+
+| ID | Task | Cỡ | Model | Cần | Trạng thái |
+|---|---|---|---|---|---|
+| 4.1 | Quyết định git CLI hay JGit; thiết kế `Git` thuần và `GitPort` | S | O | | merged |
+| 4.2 | Cài `GitPort`: status, diff, nhánh | M | S | 4.1 | todo |
+| 4.3 | Dấu diff ở gutter, trạng thái git trên cây thư mục | M | S | 4.2 | todo |
+| 4.4 | Panel stage, commit, đổi nhánh | M | S | 4.2 | todo |
+| 4.5 | Blame, diff với HEAD | S | S | 4.2 | todo |
+| 4.6 | Quyết định PTY (pty4j hay FFM) và cổng tiến trình | S | O | | merged |
+| 4.7 | Bộ phân tích VT thuần, có property test | M | S | | merged |
+| 4.8 | Node lưới terminal trong `lotus.api`, `lotus.core`, `lotus.render` | L | O | 4.6, 4.7 | todo |
+| 4.9 | Panel terminal, nhiều tab | S | S | 4.8 | todo |
+| 4.10 | Worktree cho từng phiên, nhiều agent song song | L | O | 4.2 | todo |
+| 4.11 | Review nhiều file, comment theo dòng gửi agent, commit và PR từ phiên | M | S | 4.4 | todo |
+| 4.12 | Task runner, chạy test | M | S | 4.9 | todo |
+| 4.13 | Debugger (DAP) | L | O | 4.9 | todo |
+
+## E5. Cú pháp và LSP
+
+| ID | Task | Cỡ | Model | Cần | Trạng thái |
+|---|---|---|---|---|---|
+| 5.1 | Spike và ADR: tree-sitter qua FFM hay grammar TextMate thuần Java | S | O | | merged |
+| 5.2 | Cài lựa chọn đó, parse tăng dần, nối vào `Highlighter` | L | O | 5.1, 1.4 | todo |
+| 5.3 | Grammar và query cho từng ngôn ngữ | S mỗi cái | H | 5.2 | todo |
+| 5.4 | Outline, chọn theo nút cú pháp, ngôn ngữ nhúng | M | S | 5.2 | todo |
+| 5.5 | Incremental sync | S | S | 1.4 | todo |
+| 5.6 | Signature help, document highlight, go to implementation và type | S mỗi cái | H | | merged |
+| 5.7 | Rename symbol (sửa nhiều file), code actions | M | S | | merged |
+| 5.8 | Document và workspace symbols (⌘T) | M | S | | merged (hai bộ chọn; chưa có outline panel) |
+| 5.9 | API trang trí inline trong editor, cho inlay hints | M | O | 1.7 | todo |
+| 5.10 | Inlay hints, semantic tokens | M | S | 5.9 | todo |
+| 5.11 | Format on save, cắt khoảng trắng, `.editorconfig` | S | S | | todo |
+| 5.12 | Tự cài server, cấu hình theo dự án | M | S | | todo |
+
+## E6. Nền tảng agent
+
+| ID | Task | Cỡ | Model | Cần | Trạng thái |
+|---|---|---|---|---|---|
+| 6.1 | Subagent và agent tùy biến (định nghĩa là dữ liệu, transcript lồng nhau) | L | O | 3.1 | todo |
+| 6.2 | Skills, slash command, custom command | M | S | 2.3 | todo |
+| 6.3 | Tách agent thành server, headless, CLI | L | O | 3.1 | todo |
+| 6.4 | ACP | M | O | 6.3 | todo |
+| 6.5 | Inline assist ⌘K | M | S | | todo |
+| 6.6 | Edit prediction (ghost text) | L | O | 5.9 | todo |
+
+## E7. Nền tảng app
+
+| ID | Task | Cỡ | Model | Cần | Trạng thái |
+|---|---|---|---|---|---|
+| 7.1 | Đóng gói Windows và Linux | M | S | | todo |
+| 7.2 | Ký, notarise, updater | M | S | 7.1 | todo |
+| 7.3 | Nhiều cửa sổ, multi-root | L | O | 2.7 | todo |
+| 7.4 | Hệ extension | L | O | 2.3, 5.2 | todo |
+| 7.5 | Accessibility (`lotus.platform`) | L | O | | todo |
+
+## Tổng hợp và đường găng
+
+28 task gán O, 43 task gán S và 7 task gán H.
+
+Các task O là đường găng. 1.1 → 1.2 → 1.4 chặn phần còn lại của E1 (1.3, 1.5 đến 1.9, 1.14) và ba task của
+E5 (5.2, 5.5, 5.9). 2.3 chặn palette, keymap, Vim mode, slash command và extension. 4.1 chặn mọi tính
+năng git và worktree cho từng phiên. 3.1 chặn khôi phục phiên, subagent và agent server.
+
+Phần lớn task S chạy song song được sau khi task O phía trên nó đã merge. Task H không cần thứ tự, trừ
+5.3 phải đợi 5.2.
+
+## Các đợt
+
+**Đã vào `main` từ 2026-12-02.** Đợt 1, đợt 2 và phần làm sớm của đợt 3 đã merge vào `main` tại `48df2cf`
+(chưa push). Việc mới lại tách từ `main`. Các ghi chú bên dưới kể lại cách các nhánh được gom về; chỗ nào
+nói một nhánh chưa vào `main` thì điều đó đúng lúc viết. Sau khi merge, trên máy này còn bốn test hỏng
+thay vì năm, đều trong `lotus-render` và đều do thiếu font (Inter, DejaVu Sans Mono):
+`HarnessTest.projectsShowBranchesAndWorktreesOpen` hỏng vì git gọi một checkout bằng đường dẫn thật, và
+đã được sửa.
+
+Đợt 1, bắt đầu 2026-12-02, Haiku: 1.12, 2.6, 3.9, 3.13, 5.6. **Xong ngày 2026-12-02.**
+
+- Tất cả nằm trên `integrate/haiku-batch` tại `8f1d94c`, tách từ `main` tại `f0e509b`. Nhánh này chưa
+  merge vào `main` và chưa push; chủ dự án quyết định lúc nào. Các nhánh `task/*` và worktree của đợt này
+  đã xóa.
+- Khi nhánh này chưa vào `main`, task bị hoãn vì đợt 1 nên tách từ `integrate/haiku-batch`, không tách từ
+  `main`, hoặc đợi.
+- Các file đợt này đã sửa, cho ai có nhánh chạm vào chúng: trong `lotus-core` là `TextEdit`, `EditKeys`,
+  `Interaction` (lệnh dòng; `task/text-model` và 1.4 sẽ gặp các file này); trong `lotus-pad` là `Pad`,
+  `PadView`, `Code`, `Lsp`, `LspClients`, `LanguagePort`, `Menus`, `Lotuspad`, `HarnessView`,
+  `SettingsView`, và file mới `GoToLine` (`task/find-options` sẽ gặp `Pad` và `PadView` ở chỗ dựng thanh
+  phía trên editor); trong `lotus-agent` là `ProjectTools`, `Agents`, và file mới `TextEdits`; cùng
+  `CLAUDE.md`, `README.md`, `agent-harness.md` và các bản `.vi.md`.
+- Không còn task H nào bắt đầu được: 3.17 cần bảng giá, 5.3 đợi 5.2.
+- Trên máy này có năm test hỏng ngay trên `main`, trước mọi thay đổi: `SkiaTextTest` (3) và
+  `SnapshotTest` (1) trong `lotus-render`, và `HarnessTest.projectsShowBranchesAndWorktreesOpen` trong
+  `lotus-pad`. `mvn verify` dừng ở `lotus-render`, nên hãy dùng `-Dmaven.test.failure.ignore=true` rồi
+  đọc báo cáo surefire. `/opt/jdk-25` trong `CLAUDE.md` không có ở đây; JDK mặc định là Java 25.
+
+Đợt 2, bắt đầu 2026-12-02. **Xong 2026-12-02.** Năm quyết định mở khóa nhiều việc nhất, và ba tính năng
+nằm trong những file không ai khác đang sửa:
+
+| Task | Nhánh | Model | Kết quả |
+|---|---|---|---|
+| 1.1 | `task/text-model` | O | `Rope`, `Delta` và `Change` trong `lotus.api`, tạm dựa trên String cho tới 1.2. Offset tính theo đơn vị mã UTF-16. Xem `text-model.md` trên nhánh |
+| 2.3 | `task/command-registry` | O | `Command`, `Keymap`, `MenuBar`, `CommandRegistry` trong `lotus.pad`. Commit thứ hai chuyển menu và phím gốc của Lotuspad sang registry. Xem `command-registry.md` |
+| 4.1 | `task/git-port` | O | Dùng git dòng lệnh, không dùng JGit. Module mới `lotus-git` có `Git`, `Patch`, `Gutter` thuần và interface `GitPort`. Xem `git.md` |
+| 4.6 | `task/pty-adr` | O | PTY qua FFM (`posix_openpt`, `posix_spawnp`), không dùng pty4j. Module mới `lotus-process` có `ProcessPort`. Spike đã chạy trên macOS và Linux. Windows chưa thử. Xem `pty.md` |
+| 5.1 | `task/syntax-adr` | O | tree-sitter qua `jtreesitter`, không dùng grammar TextMate. Spike và số đo nằm trong `spike/syntax/`, chưa có kiểu public. Xem `syntax.md` |
+| 3.1 | `task/session-codec` | S | `SessionCodec` có luật round-trip, file trong `~/.lotuspad/sessions`, mục "Earlier" trong History |
+| 4.7 | `task/vt-parser` | S | `lotus.core.vt`: parser, `Screen` bất biến, `Terminal` |
+| 2.1 | `task/find-options` | S | Regex, phân biệt hoa thường, whole word và trong vùng chọn, đặt trong `FindBar` mới |
+
+Khi merge đợt 2. Tám nhánh của đợt này đã gom về `integrate/wave2` tại `0e2bb66`, tách từ `main` tại
+`f0e509b`, trong worktree `../lotus-ui-worktrees/integrate-wave2`. Nhánh này chưa merge vào `main` hay
+các nhánh integrate khác, và chưa push. Điểm 1 và 2 dưới đây đã được xử lý trong nhánh. Chỗ 2.1 gặp 2.3
+cũng vậy: bốn tùy chọn find là lệnh trong `PadCommands`, và `FindBar.keys` đã bị xóa. Điểm 3 đến 5 dành
+cho người merge `integrate/wave2` với `integrate/sonnet-batch`. Trên `integrate/wave2`,
+`mvn verify -Dmaven.test.failure.ignore=true` chạy 650 test và chỉ hỏng năm test vốn hỏng trên `main`.
+
+1. `CLAUDE.md` và `CLAUDE.vi.md` bị sửa trên năm nhánh (command-registry, git-port, pty-adr,
+   session-codec, vt-parser). Mỗi nhánh thêm một dòng vào danh sách quyết định hoặc bảng module, nên
+   chúng xung đột với nhau và với `integrate/haiku-batch`.
+2. `pom.xml` gốc có thêm hai module trên hai nhánh, `lotus-git` và `lotus-process`.
+3. `task/command-registry` để phần chuyển đổi trong một commit riêng (`f355776`). Commit đó viết trên
+   `main`, nên phải làm lại trên các nhánh integrate và thêm các lệnh mới của chúng vào `PadCommands`.
+   Agent của task đã thử trên `integrate/haiku-batch`, và phép kiểm của chính registry báo một xung đột
+   có thật trên Windows và Linux: `mod-g` (find next) và `ctrl-g` (go to line) là cùng một tổ hợp phím
+   ở đó.
+4. `task/find-options` đổi `Pad.Model.find` từ `String` thành `Search.Find` và sửa các nhánh find trong
+   `Pad.java` và `PadView.java`, là những file các nhánh integrate cũng đụng tới.
+5. `task/session-codec` làm `lotus-agent` phụ thuộc `lotus-api`, để dùng `Result`.
+
+Việc đợt 2 làm lộ ra:
+
+- `ProcessPort` thật (engine PTY từ spike, pipe, sổ tiến trình) chưa có task. Nó nằm giữa 4.6 và 4.8,
+  và 3.11 cũng cần nó.
+- ConPTY cho Windows chưa được viết. Nó thuộc về 7.1 hoặc một task riêng.
+- 5.1 chưa có kiểu public và luật như quy tắc 5 yêu cầu, vì chúng cần `Rope` và `Change` của 1.1. Phần
+  đó chuyển sang 5.2.
+- Mở file lớn cần một builder `Rope` theo từng khối, làm trong 1.2 hoặc 1.14.
+- Những phím do ô văn bản tự xử lý (undo, copy, lệnh dòng) chưa gán lại được cho tới khi `EditKeys`
+  trong `lotus.core` thành dữ liệu. 2.5 cần điều đó.
+
+Cố ý hoãn tới khi đợt 1 merge, vì sửa cùng file: 1.10 và 1.11 (phím của editor, trùng với 1.12), 5.7 và
+5.8 (`LanguagePort`, `Lsp`, `LspClients`, trùng với 5.6), 3.8 và 3.10 (`ProjectTools`, trùng với 3.9).
+3.5 đợi 3.1, vì mục tóm tắt sẽ thay đổi thứ codec phải lưu.
+
+Đợt 3, khi các quyết định của đợt 2 đã merge: 1.2, 2.4, 2.5, 4.2, và các task bị hoãn ở trên.
+
+Bắt đầu sớm, ngày 2026-12-02, bởi phiên đã chạy đợt 1, vì chúng chỉ đợi đợt 1: 1.10 và 1.11
+(`task/editor-keys`), 5.7 (`task/lsp-edits`), 5.8 (`task/lsp-symbols`) và nửa `web_fetch` của 3.10
+(`task/web-fetch`). Bốn nhánh này tách từ `integrate/haiku-batch`, không tách từ `main`, và sẽ được gom
+về `integrate/sonnet-batch`. 3.8 và todo list của 3.10 chưa bắt đầu; dòng của chúng ghi lý do.
+
+**Đã xong và đã merge, 2026-12-02.** `integrate/sonnet-batch` tại `4195fcf` giờ chứa tất cả: đợt 1
+(`integrate/haiku-batch`), bốn task đợt 3 làm sớm này, các bản sửa sau review, và đợt 2
+(`integrate/wave2`, đã merge vào). Nhánh chưa vào `main` và chưa push; chủ dự án quyết định lúc nào. Các
+nhánh `task/*` và worktree của nó đã xóa. Việc mới nên tách từ `integrate/sonnet-batch` cho tới khi nhánh
+này vào `main`.
+
+- Test trên nhánh: `mvn verify -Dmaven.test.failure.ignore=true` chạy 1022 test và chỉ hỏng năm test vốn
+  hỏng trên `main`.
+- Điểm 3 đến 5 của mục "Merge đợt 2" đã xử lý xong. Các lệnh của đợt 1 và đợt 3 đã vào `PadCommands` và
+  `PadCommandsTest` (go to line, hai bộ chọn symbol, implementation, type definition, signature help,
+  rename symbol, quick fix). **Go to Line đổi từ `ctrl-g` sang `mod-l`** trên mọi nền tảng, hết trùng với
+  Find Next. Các nhánh find và `CLAUDE.md` đã merge.
+- Ba reviewer Opus tìm ra lỗi thật trong bốn task, đều đã sửa trên nhánh: rename ghi sai kết thúc dòng và
+  sai cột (CRLF, byte order mark) vào file chưa mở; chỉnh sửa do server tự gửi bị áp vào văn bản đã đổi;
+  comment khối có thể bị cắt hở; `web_fetch` đi theo redirect tới địa chỉ nội bộ mà người dùng không thấy
+  và giới hạn thời gian bị tính lại sau mỗi redirect; thẻ duyệt có thể hiện giá trị khác với giá trị tool
+  chạy (thẻ giờ đọc input bằng bộ đọc JSON thật, `lotus.agent.Json`); Enter trong bộ chọn symbol của dự
+  án có thể nhảy tới kết quả của truy vấn trước.
+- Lúc merge còn lộ ra việc backspace thường có thể để caret nằm giữa một ký tự (xóa thứ đứng trước một
+  dấu kết hợp đứng riêng). `TextEdit` giờ chỉnh lại caret sau mọi lần sửa.
+- Chưa làm, đã biết:
+  - Chưa có gì ở đây được chạy với language server thật hay trong cửa sổ thật. Mọi kiểm tra là test
+    headless và ảnh PNG.
+  - `web_fetch` không chống DNS rebinding, và URL người dùng duyệt vẫn có thể là localhost hay địa chỉ
+    nội bộ.
+  - Hai chỉnh sửa ghi lần lượt vào cùng một file chưa mở: cái sau có thể dùng vị trí tính trước cái đầu.
+    Các lần ghi không còn chen nhau, nhưng nội dung chưa được kiểm tra.
+  - Toggle comment có thể đặt token ngay trước một dấu kết hợp đứng đầu dòng.
+  - Chưa thử Option-Return (quick fix) có tới cửa sổ macOS dưới dạng phím hay không.
+  - Join Lines chỉ có phím trên macOS (câu hỏi mở số 2 của `command-registry.md`); lệnh dòng và phím ngoặc
+    nằm trong `EditKeys`, ngoài registry.
