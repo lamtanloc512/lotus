@@ -227,17 +227,9 @@ final class Editors {
         return Optional.of(new Rect(b.x() + b.width() - MINI_WIDTH, b.y(), MINI_WIDTH, b.height()));
     }
 
-    /**
-     * The first line the minimap shows: it scrolls with the editor, so that both reach their ends together
-     * when the file is taller than the minimap.
-     */
-    static float miniScroll(Lines lines, Interaction.Area area, Metrics m, Rect b) {
-        float content = lines.count() * MINI_LINE;
-        float max = maxY(lines, m, b);
-        if (content <= b.height() || max <= 0) {
-            return 0;
-        }
-        return (area.scrollY() / max) * (content - b.height());
+    /** The minimap's scale for a file of {@code lines} in an editor of box {@code b}. */
+    static MiniScale miniScale(Lines lines, Metrics m, Rect b) {
+        return new MiniScale(lines.count(), b.height(), m.lineHeight());
     }
 
     private static Optional<Interaction.Minimap> minimap(NodeId id, Node.Editor<?> ed, Lines lines, Interaction.Area area,
@@ -247,7 +239,8 @@ final class Editors {
             return Optional.empty();
         }
         var a = strip.get();
-        float scroll = miniScroll(lines, area, m, b);
+        var scale = miniScale(lines, m, b);
+        float scroll = scale.shift(area.scrollY());
         int first = (int) Math.floor(scroll / MINI_LINE);
         int last = Math.min(lines.count() - 1, first + (int) Math.ceil(a.height() / MINI_LINE));
         var colours = Highlights.rows(id, ed.highlighter(), lines, first, last);
@@ -275,16 +268,8 @@ final class Editors {
                 }
             }
         }
-        float top = a.y() + area.scrollY() / m.lineHeight() * MINI_LINE - scroll;
-        float tall = Math.max(MINI_LINE * 4, b.height() / m.lineHeight() * MINI_LINE);
-        return Optional.of(new Interaction.Minimap(a, blocks, new Rect(a.x(), top, a.width(), tall)));
-    }
-
-    /** The scroll that puts the minimap's point {@code y} in the middle of the editor. */
-    static float scrollForMini(Lines lines, Interaction.Area area, Metrics m, Rect b, float y) {
-        float scroll = miniScroll(lines, area, m, b);
-        float line = (y - b.y() + scroll) / MINI_LINE;
-        return Math.clamp(line * m.lineHeight() - b.height() / 2, 0, maxY(lines, m, b));
+        return Optional.of(new Interaction.Minimap(a, blocks,
+                new Rect(a.x(), a.y() + scale.bandTop(area.scrollY()), a.width(), scale.bandHeight())));
     }
 
     /** Where the caret of {@code area} is drawn in {@code box}, whether or not it blinks on now. */

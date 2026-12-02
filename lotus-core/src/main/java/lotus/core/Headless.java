@@ -355,6 +355,19 @@ public final class Headless<S, M> {
         return this;
     }
 
+    /** Presses the primary button at ({@code x}, {@code y}) and keeps it down; {@link #hover} moves, {@link #up} releases. */
+    public Headless<S, M> down(float x, float y) {
+        feed(new Interaction.PointerInput(new Pointer.Move(Point.of(x, y))));
+        feed(new Interaction.PointerInput(new Pointer.Down(Point.of(x, y))));
+        return this;
+    }
+
+    /** Releases the primary button at ({@code x}, {@code y}). */
+    public Headless<S, M> up(float x, float y) {
+        feed(new Interaction.PointerInput(new Pointer.Up(Point.of(x, y))));
+        return this;
+    }
+
     /** Lays the tree out again in {@code size}. */
     public Headless<S, M> resize(Size size) {
         loop.resize(size);

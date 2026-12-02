@@ -197,14 +197,22 @@ public final class Interaction {
      * @param scrollY  how far the text is scrolled up
      * @param applied  the token of the last {@link lotus.api.Selection} applied
      * @param usedAt   when it was last on screen
+     * @param grab     while the button is held on the minimap: how far below the band's top the pointer holds it
      */
     public record Area(TextEdit edit, List<TextEdit> undo, List<TextEdit> redo, double typedAt, int goal,
-                       float scrollX, float scrollY, Optional<Object> applied, double usedAt) {
+                       float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab) {
         public Area {
             Objects.requireNonNull(edit, "edit");
             undo = List.copyOf(undo);
             redo = List.copyOf(redo);
             Objects.requireNonNull(applied, "applied");
+            Objects.requireNonNull(grab, "grab");
+        }
+
+        /** An area that holds nothing on the minimap. */
+        Area(TextEdit edit, List<TextEdit> undo, List<TextEdit> redo, double typedAt, int goal,
+             float scrollX, float scrollY, Optional<Object> applied, double usedAt) {
+            this(edit, undo, redo, typedAt, goal, scrollX, scrollY, applied, usedAt, Optional.empty());
         }
 
         /** A fresh editor on {@code text}: caret at the start, nothing to undo. */
@@ -214,11 +222,15 @@ public final class Interaction {
         }
 
         Area with(TextEdit edit) {
-            return new Area(edit, undo, redo, typedAt, -1, scrollX, scrollY, applied, usedAt);
+            return new Area(edit, undo, redo, typedAt, -1, scrollX, scrollY, applied, usedAt, grab);
         }
 
         Area scrolled(float x, float y) {
-            return new Area(edit, undo, redo, typedAt, goal, x, y, applied, usedAt);
+            return new Area(edit, undo, redo, typedAt, goal, x, y, applied, usedAt, grab);
+        }
+
+        Area grabbing(Optional<Float> grab) {
+            return new Area(edit, undo, redo, typedAt, goal, scrollX, scrollY, applied, usedAt, grab);
         }
     }
 
@@ -383,7 +395,7 @@ public final class Interaction {
         State<M> next = switch (event) {
             case PointerInput(var e) -> {
                 var keys = new ArrayList<String>();
-                var after = pointer(state, e, measured, text, out, keys);
+                var after = pointer(state, held(state, e, measured), measured, text, out, keys);
                 for (var k : keys) { // a menu item's Cut, Copy or Paste, for the focused field
                     after = key(after, Keystroke.parse(k, platform), laidOut, placed(after, laidOut), platform, text, out);
                 }
@@ -480,6 +492,10 @@ public final class Interaction {
             clicks = new Clicks(s.now(), at, again ? last.count() % 3 + 1 : 1);
         }
         int count = clicks.count();
+        if (e instanceof Pointer.Down) { // a press while one is held (its release never came) starts afresh
+            s = released(s);
+        }
+        boolean grabbing = grabbed(s).isPresent();
         if (count == 2 && e instanceof Pointer.Down(var at) && !(press.state() instanceof Pointer.Dragging<M>)) {
             Pointer.doublePressAt(measured, at).ifPresent(message -> out.add(new Send<>(message)));
         }
@@ -498,9 +514,12 @@ public final class Interaction {
                     var area = areaFor(s, target.id(), editor.get());
                     var lines = Lines.of(area.edit().shown());
                     var m = Editors.metrics(editor.get(), lines.count(), text);
-                    float to = Editors.scrollForMini(lines, area, m, target.box().bounds(), at.y());
+                    var scale = Editors.miniScale(lines, m, target.box().bounds());
+                    float y = at.y() - strip.get().y();
+                    float to = scale.press(area.scrollY(), y);
                     var areas = new HashMap<>(s.areas());
-                    areas.put(target.id(), area.scrolled(area.scrollX(), to));
+                    areas.put(target.id(), area.scrolled(area.scrollX(), to)
+                            .grabbing(Optional.of(scale.grab(area.scrollY(), y))));
                     s = s.withAreas(areas);
                     focus = Optional.of(new Focus(target.id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
                     selecting = false;
@@ -549,6 +568,20 @@ public final class Interaction {
                     }
                 }
             }
+            case Pointer.Move(var at) when grabbing -> { // the band follows the pointer
+                var grab = grabbed(s).get();
+                var target = FocusTree.find(measured, grab.getKey());
+                if (target.isPresent() && target.get().editor().isPresent()) {
+                    var area = grab.getValue();
+                    var lines = Lines.of(area.edit().shown());
+                    var m = Editors.metrics(target.get().editor().get(), lines.count(), text);
+                    var box = target.get().box().bounds();
+                    float to = Editors.miniScale(lines, m, box).scrollAt(at.y() - box.y(), area.grab().get());
+                    var areas = new HashMap<>(s.areas());
+                    areas.put(grab.getKey(), area.scrolled(area.scrollX(), to));
+                    s = s.withAreas(areas);
+                }
+            }
             case Pointer.Move(var at) -> {
                 if (selecting && focus.isPresent()) {
                     var f = focus.get();
@@ -595,7 +628,11 @@ public final class Interaction {
             }
             case Pointer.Up _, Pointer.Leave _ -> selecting = false;
         }
+        if (e instanceof Pointer.Up) {
+            s = released(s);
+        }
         var rest = switch (e) {
+            case Pointer.Move _ when grabbing -> new Rest(hover, s.now(), true, Optional.empty());
             case Pointer.Move(var at) -> s.rest().at().equals(Optional.of(at)) ? s.rest()
                     : new Rest(Optional.of(at), s.now(), false, Optional.empty());
             case Pointer.Leave _ -> Rest.NONE;
@@ -611,6 +648,40 @@ public final class Interaction {
         }
         return new State<>(press.state(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(),
                 s.areas(), s.seen(), clicks, rest);
+    }
+
+    /** The editor whose minimap the button is held on, with its state. */
+    private static <M> Optional<Map.Entry<NodeId, Area>> grabbed(State<M> s) {
+        return s.areas().entrySet().stream().filter(en -> en.getValue().grab().isPresent()).findFirst();
+    }
+
+    /**
+     * {@code e} as the rest of the machine sees it: while the button is held on a minimap, a move beyond its
+     * strip counts as at the nearest point of the strip, so nothing else under the pointer reacts. The band
+     * scrolls the same, as the scroll clamps at the ends.
+     */
+    private static <M> Pointer.Event held(State<M> s, Pointer.Event e, Measured<M> measured) {
+        if (!(e instanceof Pointer.Move(var at))) {
+            return e;
+        }
+        return grabbed(s).flatMap(g -> FocusTree.find(measured, g.getKey())).flatMap(t -> t.editor()
+                .flatMap(ed -> Editors.miniArea(ed, t.box().bounds())).map(strip -> {
+                    var box = t.box().bounds();
+                    return (Pointer.Event) new Pointer.Move(Point.of(
+                            Math.clamp(at.x(), strip.x(), strip.x() + strip.width()),
+                            Math.clamp(at.y(), box.y(), box.y() + box.height())));
+                })).orElse(e);
+    }
+
+    /** {@code s} with no minimap held. */
+    private static <M> State<M> released(State<M> s) {
+        var held = grabbed(s);
+        if (held.isEmpty()) {
+            return s;
+        }
+        var areas = new HashMap<>(s.areas());
+        areas.put(held.get().getKey(), held.get().getValue().grabbing(Optional.empty()));
+        return s.withAreas(areas);
     }
 
     private static <M> int indexAt(LayoutBox<M> box, Node.Input<M> field, TextEdit edit, Point at, TextMeasurer text) {
@@ -985,6 +1056,7 @@ public final class Interaction {
             }
             var ed = t.editor().get();
             var area = areaFor(s, t.id(), ed);
+            var grab = area.grab();
             var adopted = area.edit().adopt(ed.text());
             if (s.areas().containsKey(t.id()) && !adopted.text().equals(area.edit().text())) {
                 // the program changed the text (replace all, a reload): one more step to undo
@@ -1009,7 +1081,7 @@ public final class Interaction {
                 area = new Area(area.edit(), area.undo(), area.redo(), area.typedAt(), -1, area.scrollX(),
                         area.scrollY(), Optional.of(request.get().token()), area.usedAt());
             }
-            areas.put(t.id(), Editors.clamp(area, m, box));
+            areas.put(t.id(), Editors.clamp(area.grabbing(grab), m, box));
         }
         if (areas.size() > AREAS) { // forget the editors unseen the longest
             areas.entrySet().stream().sorted(java.util.Comparator.comparingDouble(e -> e.getValue().usedAt()))
