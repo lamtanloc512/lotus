@@ -85,11 +85,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             mac.setTrafficLightPosition(WindowOptions.Titlebar.TRAFFIC_LIGHTS[0], WindowOptions.Titlebar.TRAFFIC_LIGHTS[1]);
         }
         if (OPEN.size() == 1) {
-            installMenus();
-            // JWM opens the first window before macOS finishes launching the app, and then replaces the menu bar
-            // with its own (the app's name and Quit): install ours again once the app runs, and when the window
-            // first comes to the front
-            App.runOnUIThread(this::installMenus);
+            keepMenus();
         }
         window.setLayer(layer(backend));
         window.setContentSize(Math.round(options.size().width() * scale), Math.round(options.size().height() * scale));
@@ -97,17 +93,23 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         window.setVisible(true);
     }
 
-    /** Puts the app's menus in the menu bar (macOS); a failure leaves the window without them. */
-    private void installMenus() {
+    /** Puts the app's menus in the menu bar (macOS) and keeps them there; a failure leaves the window without them. */
+    private void keepMenus() {
         try {
-            MacApp.installMenus(options.title(), options.menus(), this::press);
+            MacApp.keepMenus(options.title(), options.menus(), this::press);
         } catch (RuntimeException e) { // a window without menus beats no window
             System.err.println("lotus: could not install the menu bar: " + e);
         }
     }
 
-    /** The menus were installed after the app finished launching, when the window first came to the front. */
-    private boolean menusSettled;
+    /** The menu bar is ours again if something replaced it while another app was in front. */
+    private void ensureMenus() {
+        try {
+            MacApp.ensureMenus();
+        } catch (RuntimeException e) {
+            System.err.println("lotus: could not install the menu bar: " + e);
+        }
+    }
 
     /** Opens the window; called on the UI thread from {@link App#start}. */
     static <S, M> Host<S, M> open(Program<S, M> program, WindowOptions options, SkiaText text, Backend backend,
@@ -185,10 +187,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                     t.getReplacementStart(), t.getReplacementEnd()));
             case EventMouseScroll w -> feed(JwmInput.wheel(w, scale));
             case EventWindowFocusOut _ -> pointer(new Pointer.Leave());
-            case io.github.humbleui.jwm.EventWindowFocusIn _ when !menusSettled && OPEN.getFirst() == this -> {
-                menusSettled = true;
-                installMenus();
-            }
+            case io.github.humbleui.jwm.EventWindowFocusIn _ when OPEN.getFirst() == this -> ensureMenus();
             case EventWindowCloseRequest _ -> requestClose();
             default -> {
             }
