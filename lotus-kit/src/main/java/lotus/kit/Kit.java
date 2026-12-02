@@ -152,6 +152,24 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         return variant == Variant.OUTLINE ? box.border(1, theme.border()).shadow(shadowXs()) : box;
     }
 
+    /** {@code icon} at {@code size} pixels in the muted text colour, as shadcn sets icons beside labels. */
+    public Node.Graphic<M> icon(lotus.api.Icon icon, float size) {
+        return ui.icon(icon).size(size).color(theme.mutedForeground());
+    }
+
+    /**
+     * A square ghost button holding {@code icon}: {@code size}'s height on each side, the icon at half of it
+     * (but never under 12 pixels), muted until hovered.
+     */
+    public Node.Box<M> iconButton(lotus.api.Icon icon, M onPress, Size size) {
+        Objects.requireNonNull(size, "size");
+        float side = theme.space(size.height);
+        float radius = size == Size.XS ? Math.min(theme.radiusMd(), 8) : theme.radiusMd();
+        return ui.row(ui.spacer(), icon(icon, Math.max(12, Math.round(side / 2))), ui.spacer())
+                .align(Align.CENTER).width(side).height(side).radius(radius)
+                .hover(Style.empty().background(theme.accent())).transition(COLORS).onPress(onPress);
+    }
+
     /** A pill-shaped label of {@code variant}. */
     public Node.Box<M> badge(String label, Variant variant) {
         Objects.requireNonNull(variant, "variant");

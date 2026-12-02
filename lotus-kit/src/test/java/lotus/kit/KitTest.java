@@ -121,6 +121,7 @@ class KitTest {
                 add(ed.gutter(), out);
                 add(ed.markStyle(), out);
             }
+            case Node.Graphic<String> g -> add(g.style(), out);
             case Node.Spacer<String> _ -> {
             }
             case Node.Keyed<String>(var _, var inner) -> collect(inner, out);

@@ -50,4 +50,14 @@ public sealed interface Handler<M> {
             return Keystroke.parse(keystroke, platform).equals(pressed);
         }
     }
+
+    /**
+     * Dragging this box moves the window, and a double click zooms it as the user's settings say: for an app
+     * that draws its own title bar (tabs and buttons where the system's title bar was). Pressable and focusable
+     * nodes inside it keep their clicks; only its empty parts drag. Hosts without windows ignore it.
+     *
+     * @param <M> the message type
+     */
+    record DragWindow<M>() implements Handler<M> {
+    }
 }

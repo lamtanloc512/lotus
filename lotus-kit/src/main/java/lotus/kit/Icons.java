@@ -1,0 +1,216 @@
+package lotus.kit;
+
+import lotus.api.Icon;
+
+/**
+ * Line icons from Lucide (lucide.dev, ISC licence, see {@code lotus-kit/NOTICE}), the set the Auvyx
+ * components use through shadcn/ui: 24-unit paths stroked 2 units wide. Show one with
+ * {@code ui.icon(Icons.FOLDER).size(16)}; its colour is the text colour unless set. Generated from
+ * lucide-static 1.86.0 {@code icon-nodes.json}; circles, lines and rects are written as paths.
+ */
+public final class Icons {
+
+    private Icons() {
+    }
+
+    /** Lucide {@code chevron-right}. */
+    public static final Icon CHEVRON_RIGHT = Icon.lucide("chevron-right",
+            "m9 18 6-6-6-6");
+
+    /** Lucide {@code chevron-down}. */
+    public static final Icon CHEVRON_DOWN = Icon.lucide("chevron-down",
+            "m6 9 6 6 6-6");
+
+    /** Lucide {@code folder}. */
+    public static final Icon FOLDER = Icon.lucide("folder",
+            "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z");
+
+    /** Lucide {@code folder-open}. */
+    public static final Icon FOLDER_OPEN = Icon.lucide("folder-open",
+            "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2");
+
+    /** Lucide {@code file}. */
+    public static final Icon FILE = Icon.lucide("file",
+            "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+            "M14 2v5a1 1 0 0 0 1 1h5");
+
+    /** Lucide {@code file-text}. */
+    public static final Icon FILE_TEXT = Icon.lucide("file-text",
+            "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+            "M14 2v5a1 1 0 0 0 1 1h5",
+            "M10 9H8",
+            "M16 13H8",
+            "M16 17H8");
+
+    /** Lucide {@code file-code}. */
+    public static final Icon FILE_CODE = Icon.lucide("file-code",
+            "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+            "M14 2v5a1 1 0 0 0 1 1h5",
+            "M10 12.5 8 15l2 2.5",
+            "m14 12.5 2 2.5-2 2.5");
+
+    /** Lucide {@code file-braces}. */
+    public static final Icon FILE_BRACES = Icon.lucide("file-braces",
+            "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+            "M14 2v5a1 1 0 0 0 1 1h5",
+            "M10 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1",
+            "M14 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1");
+
+    /** Lucide {@code file-image}. */
+    public static final Icon FILE_IMAGE = Icon.lucide("file-image",
+            "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+            "M14 2v5a1 1 0 0 0 1 1h5",
+            "M8 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
+            "m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22");
+
+    /** Lucide {@code braces}. */
+    public static final Icon BRACES = Icon.lucide("braces",
+            "M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1",
+            "M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1");
+
+    /** Lucide {@code hash}. */
+    public static final Icon HASH = Icon.lucide("hash",
+            "M4 9L20 9",
+            "M4 15L20 15",
+            "M10 3L8 21",
+            "M16 3L14 21");
+
+    /** Lucide {@code terminal}. */
+    public static final Icon TERMINAL = Icon.lucide("terminal",
+            "M12 19h8",
+            "m4 17 6-6-6-6");
+
+    /** Lucide {@code x}. */
+    public static final Icon X = Icon.lucide("x",
+            "M18 6 6 18",
+            "m6 6 12 12");
+
+    /** Lucide {@code search}. */
+    public static final Icon SEARCH = Icon.lucide("search",
+            "m21 21-4.34-4.34",
+            "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0");
+
+    /** Lucide {@code plus}. */
+    public static final Icon PLUS = Icon.lucide("plus",
+            "M5 12h14",
+            "M12 5v14");
+
+    /** Lucide {@code save}. */
+    public static final Icon SAVE = Icon.lucide("save",
+            "M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+            "M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7",
+            "M7 3v4a1 1 0 0 0 1 1h7");
+
+    /** Lucide {@code panel-left}. */
+    public static final Icon PANEL_LEFT = Icon.lucide("panel-left",
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2Z",
+            "M9 3v18");
+
+    /** Lucide {@code settings}. */
+    public static final Icon SETTINGS = Icon.lucide("settings",
+            "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915",
+            "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0");
+
+    /** Lucide {@code circle}. */
+    public static final Icon CIRCLE = Icon.lucide("circle",
+            "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0");
+
+    /** Lucide {@code dot}. */
+    public static final Icon DOT = Icon.lucide("dot",
+            "M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0");
+
+    /** Lucide {@code check}. */
+    public static final Icon CHECK = Icon.lucide("check",
+            "M20 6 9 17l-5-5");
+
+    /** Lucide {@code copy}. */
+    public static final Icon COPY = Icon.lucide("copy",
+            "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2Z",
+            "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2");
+
+    /** Lucide {@code trash}. */
+    public static final Icon TRASH = Icon.lucide("trash",
+            "M10 11v6",
+            "M14 11v6",
+            "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6",
+            "M3 6h18",
+            "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2");
+
+    /** Lucide {@code refresh-cw}. */
+    public static final Icon REFRESH = Icon.lucide("refresh-cw",
+            "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
+            "M21 3v5h-5",
+            "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
+            "M8 16H3v5");
+
+    /** Lucide {@code arrow-left}. */
+    public static final Icon ARROW_LEFT = Icon.lucide("arrow-left",
+            "m12 19-7-7 7-7",
+            "M19 12H5");
+
+    /** Lucide {@code arrow-right}. */
+    public static final Icon ARROW_RIGHT = Icon.lucide("arrow-right",
+            "M5 12h14",
+            "m12 5 7 7-7 7");
+
+    /** Lucide {@code ellipsis}. */
+    public static final Icon ELLIPSIS = Icon.lucide("ellipsis",
+            "M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+            "M18 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+            "M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0");
+
+    /** Lucide {@code menu}. */
+    public static final Icon MENU = Icon.lucide("menu",
+            "M4 5h16",
+            "M4 12h16",
+            "M4 19h16");
+
+    /** Lucide {@code git-branch}. */
+    public static final Icon GIT_BRANCH = Icon.lucide("git-branch",
+            "M15 6a9 9 0 0 0-9 9V3",
+            "M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+            "M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0");
+
+    /** Lucide {@code info}. */
+    public static final Icon INFO = Icon.lucide("info",
+            "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0",
+            "M12 16v-4",
+            "M12 8h.01");
+
+    /** Lucide {@code triangle-exclamation-point}. */
+    public static final Icon WARNING = Icon.lucide("triangle-exclamation-point",
+            "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
+            "M12 9v4",
+            "M12 17h.01");
+
+    /** Lucide {@code list}. */
+    public static final Icon LIST = Icon.lucide("list",
+            "M3 5h.01",
+            "M3 12h.01",
+            "M3 19h.01",
+            "M8 5h13",
+            "M8 12h13",
+            "M8 19h13");
+
+    /** Lucide {@code sun}. */
+    public static final Icon SUN = Icon.lucide("sun",
+            "M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0",
+            "M12 2v2",
+            "M12 20v2",
+            "m4.93 4.93 1.41 1.41",
+            "m17.66 17.66 1.41 1.41",
+            "M2 12h2",
+            "M20 12h2",
+            "m6.34 17.66-1.41 1.41",
+            "m19.07 4.93-1.41 1.41");
+
+    /** Lucide {@code moon}. */
+    public static final Icon MOON = Icon.lucide("moon",
+            "M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401");
+
+    /** Lucide {@code type}. */
+    public static final Icon TYPE = Icon.lucide("type",
+            "M12 4v16",
+            "M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2",
+            "M9 20h6");
+}

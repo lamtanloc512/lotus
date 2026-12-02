@@ -16,6 +16,13 @@
 
     <dependencies>
         <dependency>
+            <!-- tests use Skija's Path, whose classes carry these annotations -->
+            <groupId>org.jetbrains</groupId>
+            <artifactId>annotations</artifactId>
+            <version>20.1.0</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>io.github.lamtanloc512.lotus</groupId>
             <artifactId>lotus-kit</artifactId>
             <version>${project.version}</version>

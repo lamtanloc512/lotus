@@ -192,4 +192,23 @@ class LotuspadTest {
         assertThat(app.state().syntax()).isEmpty();
         assertThat(app.dump()).contains("the theme's own");
     }
+
+    @Example
+    void openFolderSwitchesThePanelAndKeepsTheTabs() throws IOException {
+        var other = Files.createDirectories(root.resolve("docs"));
+        var remembered = new java.util.ArrayList<Path>();
+        var env = new Pad.Env(() -> { }, () -> java.util.Optional.of(other), remembered::add);
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), java.util.Optional.empty(), env,
+                PadView.Chrome.MAC), Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC).settle();
+        app.press("notes.txt").settle();
+        assertThat(app.dump()).contains("dragWindow"); // the title bar the app draws moves the window
+        app.key("mod-o").settle();
+        assertThat(app.state().root()).isEqualTo(other.toAbsolutePath().normalize());
+        assertThat(app.dump()).contains("text \"DOCS\"").contains("text \"readme.md\"");
+        assertThat(app.state().docs()).hasSize(1); // notes.txt stays open
+        assertThat(remembered).containsExactly(other.toAbsolutePath().normalize());
+        var cancelled = new Pad.Env(() -> { }, java.util.Optional::empty, remembered::add);
+        var same = Pad.update(app.state(), new Pad.FolderChosen(lotus.api.Result.ok(java.util.Optional.empty())), cancelled);
+        assertThat(same.state().root()).isEqualTo(app.state().root());
+    }
 }

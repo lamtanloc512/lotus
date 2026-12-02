@@ -16,7 +16,7 @@ import java.util.function.Function;
  *
  * @param <M> the message type its handlers produce
  */
-public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Editor, Node.Spacer, Node.Keyed {
+public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Editor, Node.Graphic, Node.Spacer, Node.Keyed {
 
     /** This node with an identity among its siblings. */
     default Keyed<M> key(Object key) {
@@ -150,6 +150,14 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             var more = new ArrayList<Handler<M>>(handlers.size() + 1);
             more.addAll(handlers);
             more.add(new Handler.OnPress<>(message));
+            return new Box<>(axis, children, style, more);
+        }
+
+        /** Dragging this box's empty parts moves the window; see {@link Handler.DragWindow}. */
+        public Box<M> dragWindow() {
+            var more = new ArrayList<Handler<M>>(handlers.size() + 1);
+            more.addAll(handlers);
+            more.add(new Handler.DragWindow<>());
             return new Box<>(axis, children, style, more);
         }
 
@@ -422,6 +430,43 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** Grows along the parent's main axis. */
         public Editor<M> grow(float grow) {
             return style(Style.empty().grow(grow));
+        }
+    }
+
+    /**
+     * A vector icon: {@code icon}'s paths scaled to a square of {@code style}'s width (or height, or font
+     * size; 16 when none is set), stroked in its colour (the text colour when unset). Not interactive itself:
+     * wrap it in a box to press it.
+     *
+     * @param icon  the vector data
+     * @param style size, colour and box properties
+     * @param <M>   the message type
+     */
+    record Graphic<M>(Icon icon, Style style) implements Node<M> {
+
+        public Graphic {
+            Objects.requireNonNull(icon, "icon");
+            Objects.requireNonNull(style, "style");
+        }
+
+        /** The side of the square it is drawn in, in logical pixels. */
+        public float size() {
+            return (float) style.width().orElse(style.height().orElse(style.fontSize().orElse(16)));
+        }
+
+        /** This icon at {@code side} logical pixels square. */
+        public Graphic<M> size(float side) {
+            return new Graphic<>(icon, style.combine(Style.empty().width(side).height(side)));
+        }
+
+        /** This icon stroked in {@code colour}. */
+        public Graphic<M> color(Color colour) {
+            return new Graphic<>(icon, style.combine(Style.empty().color(colour)));
+        }
+
+        /** This icon with {@code extra} combined over its style. */
+        public Graphic<M> style(Style extra) {
+            return new Graphic<>(icon, style.combine(extra));
         }
     }
 

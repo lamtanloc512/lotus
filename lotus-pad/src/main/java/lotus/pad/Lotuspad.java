@@ -36,9 +36,15 @@ public final class Lotuspad {
     /** The editor on {@code root}, in {@code theme}, code coloured by {@code syntax} if given. */
     public static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme,
                                                       java.util.Optional<lotus.kit.SyntaxTheme> syntax, Runnable quit) {
+        return program(root, theme, syntax, Pad.Env.quitting(quit), PadView.Chrome.PLAIN);
+    }
+
+    /** The editor with its effects in {@code env} and its title bar drawn as {@code chrome} says. */
+    static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme, java.util.Optional<lotus.kit.SyntaxTheme> syntax,
+                                               Pad.Env env, PadView.Chrome chrome) {
         var dir = root.toAbsolutePath().normalize();
-        return Program.of(Pad.initial(dir, syntax), Pad.start(dir), (m, ui) -> PadView.view(m, ui, theme),
-                (m, msg) -> Pad.update(m, msg, quit));
+        return Program.of(Pad.initial(dir, syntax), Pad.start(dir), (m, ui) -> PadView.view(m, ui, theme, chrome),
+                (m, msg) -> Pad.update(m, msg, env));
     }
 
     public static void main(String[] args) {
@@ -62,19 +68,81 @@ public final class Lotuspad {
             }
         }
         var themeFile = at >= 0 && at + 1 < flags.size() ? flags.get(at + 1) : null;
+        // the folder given, else the one open last time, else the home folder: never a question at launch
         var folder = flags.stream().filter(a -> !a.startsWith("--") && !a.equals(themeFile)).findFirst().map(Path::of)
-                .orElse(Path.of(""));
+                .or(Lotuspad::lastFolder).orElse(Path.of(System.getProperty("user.home")));
         if (!Files.isDirectory(folder)) {
             System.err.println("lotuspad: " + folder + " is not a folder");
             System.exit(2);
         }
+        remember(folder.toAbsolutePath().normalize());
         var theme = flags.contains("--dark") ? Theme.dark() : Theme.light();
         if (flags.contains("--auvyx-fonts")) {
             theme = theme.withFonts(Fonts.auvyx());
         }
+        boolean mac = lotus.api.Platform.current() == lotus.api.Platform.MAC;
+        var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember);
+        var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
+                .colors(theme.background(), theme.foreground(), theme.ring())
+                .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);
         try (var text = SkiaText.of(theme.fonts().sans())) {
-            Desktop.run(program(folder, theme, syntax, Desktop::quit), WindowOptions.of("Lotuspad", Size.of(1200, 800))
-                    .colors(theme.background(), theme.foreground(), theme.ring()), text, new Pad.Quit());
+            Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN), options,
+                    text, new Pad.Quit());
         }
+    }
+
+    /** The menu bar: each item presses the shortcut the editor already binds. */
+    static final List<lotus.api.Menu> MENUS = List.of(
+            lotus.api.Menu.of("File", lotus.api.Menu.item("New File", "mod-n"),
+                    lotus.api.Menu.item("Open Folder…", "mod-o"), lotus.api.Menu.item("Go to File…", "mod-p"),
+                    lotus.api.Menu.separator(), lotus.api.Menu.item("Save", "mod-s"),
+                    lotus.api.Menu.item("Save As…", "mod-shift-s"), lotus.api.Menu.separator(),
+                    lotus.api.Menu.item("Close Tab", "mod-w")),
+            lotus.api.Menu.edit(),
+            lotus.api.Menu.of("Find", lotus.api.Menu.item("Find and Replace…", "mod-f"),
+                    lotus.api.Menu.item("Find Next", "mod-g"), lotus.api.Menu.item("Find Previous", "mod-shift-g")),
+            lotus.api.Menu.of("View", lotus.api.Menu.item("Folder Panel", "mod-b"), lotus.api.Menu.separator(),
+                    lotus.api.Menu.item("Next Tab", "ctrl-tab"), lotus.api.Menu.item("Previous Tab", "ctrl-shift-tab"),
+                    lotus.api.Menu.separator(), lotus.api.Menu.item("Use Tab's Theme for Syntax Colours", "mod-shift-t")));
+
+    /** Where the folder open last time is written. */
+    private static Path stateFile() {
+        return Path.of(System.getProperty("user.home"), ".lotuspad", "last-folder");
+    }
+
+    private static java.util.Optional<Path> lastFolder() {
+        try {
+            var saved = Path.of(Files.readString(stateFile()).strip());
+            return Files.isDirectory(saved) ? java.util.Optional.of(saved) : java.util.Optional.empty();
+        } catch (java.io.IOException | RuntimeException e) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    private static void remember(Path folder) {
+        try {
+            Files.createDirectories(stateFile().getParent());
+            Files.writeString(stateFile(), folder.toString());
+        } catch (java.io.IOException e) {
+            System.err.println("lotuspad: could not remember " + folder + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * The system's folder dialog: AppleScript's {@code choose folder} on macOS, zenity on Linux desktops;
+     * empty when the user cancels or there is none.
+     */
+    private static java.util.Optional<Path> chooseFolder() throws java.io.IOException, InterruptedException {
+        List<String> command = switch (lotus.api.Platform.current()) {
+            case MAC -> List.of("osascript", "-e", "POSIX path of (choose folder with prompt \"Open a folder in Lotuspad\")");
+            case LINUX -> List.of("zenity", "--file-selection", "--directory", "--title=Open a folder in Lotuspad");
+            default -> List.of();
+        };
+        if (command.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        var process = new ProcessBuilder(command).redirectErrorStream(false).start();
+        var out = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).strip();
+        return process.waitFor() == 0 && !out.isEmpty() ? java.util.Optional.of(Path.of(out)) : java.util.Optional.empty();
     }
 }

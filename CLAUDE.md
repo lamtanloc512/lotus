@@ -31,6 +31,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 - Design system (2026-12-02): the Auvyx components' default look from `auvyx-kits`, in `lotus.kit`. Views use its tokens and components only. Fonts belong to the theme: the platform's own by default (`Fonts.platform()`; code in each platform's monospaced font: SF Mono, Cascadia Mono or Consolas, the desktop's `monospace`), the bundled Auvyx faces on request (`Fonts.auvyx()`). A family can be a CSS-like stack (`"Cascadia Mono, Consolas, Courier New"`), so code never falls back to a proportional font. Text sits on CSS half-leading baselines, so it centres like in a browser.
 - Rows shrink overflowing children like CSS `flex-shrink: 1`, never below min-content.
 - Text (2026-12-02): glyphs are drawn without hinting, at sub-pixel positions, as macOS draws them. Skia's paragraphs break and measure lines; `SkiaText` shapes each line again with an unhinted font and draws the glyph runs (a test checks it matches the paragraph's pixels when hinted the same).
+- Window chrome (2026-12-02): icons are vector data (`lotus.api.Icon`, shown by `Node.Graphic`; the Lucide set in `lotus.kit.Icons`). A program may draw its own title bar (`WindowOptions.titlebar(DRAWN)`, `Box.dragWindow()`); the macOS menu bar is data (`lotus.api.Menu`, items press keystrokes). AppKit calls the JWM lacks go through the Foreign Function API in `lotus.desktop` (`Objc`, `MacApp`), main thread only.
 - Editors (2026-12-02): indentation is `Indent` data on the editor (`editor.indent(...)`: a tab or 1-8 spaces, the characters that open a block, the guide colour; `Indent.detect(text, fallback)` reads a file's unit). Syntax colours are named with TextMate scopes and looked up in a `SyntaxTheme` (`lotus.kit`): the Auvyx default from theme tokens, or a `.tmTheme` or VS Code theme imported with `SyntaxTheme.parse`.
 - Windows (2026-12-02): JWM (JetBrains Window Management) for windows and input, Skia's GPU backends for drawing, in `lotus.desktop`. Headless and windowed hosts run the same `Loop` and `Interaction` machine.
 - Scrolling (2026-12-02): `scrollY(START | END)` on a column; offsets are runtime state in `Interaction` (by `NodeId`), applied after layout and before hit-test and paint, never seen by `view`. `END` follows new content while the user is at the end.
@@ -47,7 +48,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 | `lotus.render` | Skia (Skija 0.143.18): text measuring, painting, PNG snapshots | OOP, local mutation | built |
 | `lotus.desktop` | Real windows: JWM 0.4.25 for windows and input, Skia on the GPU; `Desktop.run(program, options, text)` | OOP shell | built (mouse, keyboard, clipboard, IME) |
 | `lotus.examples` | Sample apps (counter, agent panel), `Gallery`, which renders them to PNG, and `DesktopDemo`, which opens them in a window | FP views | built |
-| `lotus.pad` | Lotuspad, a Notepad++-style editor: folder panel, tabs, ⌘P, find and replace, syntax colours with imported TextMate themes (⇧⌘T), smart indent and guides, status bar, safe ⌘Q (`lotus.pad.Lotuspad [folder] [--dark] [--syntax theme]`) | FP views, disk work as `Cmd` | built |
+| `lotus.pad` | Lotuspad, a Notepad++-style editor: its own title bar with tab pills and a menu bar on macOS, reopens the last folder (⌘O for another), folder panel with icons, tabs, ⌘P, find and replace, syntax colours with imported TextMate themes (⇧⌘T), smart indent and guides, status bar, safe ⌘Q (`lotus.pad.Lotuspad [folder] [--dark] [--syntax theme]`) | FP views, disk work as `Cmd` | built |
 | `lotus.platform` | What JWM lacks: accessibility | OOP | planned |
 
 `lotus.api`, `lotus.motion` and `lotus.core` may only `requires java.base` (and each other); `lotus.api` reads `lotus.motion` for `Spring`.
@@ -77,6 +78,8 @@ Open an example in a real window (JWM; Metal on macOS, Direct3D 12 on Windows, O
 ```
 
 With no display (a cloud container), run it under Xvfb: `xvfb-run -a -s "-screen 0 1280x800x24"`, click with `xdotool mousemove X Y click 1` (window at 0,0, coordinates from the tree dump) and screenshot with `import -window root`. The window needs `libgl1 libglx-mesa0 libgl1-mesa-dri libopengl0` on Linux; Xvfb, xdotool and ImageMagick are only for this check.
+
+Build `Lotuspad.app` for macOS (its own Temurin 25 runtime and icon; unsigned) after `mvn -q install -DskipTests`: `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (or `x64`).
 
 Run Lotuspad on a folder (build first; on macOS JWM may need `-XstartOnFirstThread`):
 

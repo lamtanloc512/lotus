@@ -73,6 +73,11 @@ public final class Ui<M> {
         return new Node.Input<>(value, placeholder, Style.empty(), Style.empty(), onChange, false);
     }
 
+    /** A vector icon, 16 pixels square in the text colour until styled. See {@link Node.Graphic}. */
+    public Node.Graphic<M> icon(Icon icon) {
+        return new Node.Graphic<>(icon, Style.empty());
+    }
+
     /**
      * A multi-line editor showing {@code text}, with line numbers; each edit sends
      * {@code onChange.apply(newText)}. See {@link Node.Editor}.

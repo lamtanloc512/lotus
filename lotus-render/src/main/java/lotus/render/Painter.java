@@ -73,6 +73,7 @@ public final class Painter {
                     t.style().color().orElse(options.text()).argb(), r.x(), r.y(), r.width());
             case Node.Input<?> in -> input(box, in, canvas, text, options, overlay, fill);
             case Node.Editor<?> ed -> editor(box, ed, canvas, text, options, overlay, fill);
+            case Node.Graphic<?> g -> icon(g, r, canvas, options);
             case Node.Spacer<?> _ -> {
             }
             case Node.Keyed<?> _ -> throw new IllegalStateException("content() never returns a keyed node");
@@ -179,6 +180,31 @@ public final class Painter {
         fill.setColor(ink);
         view.composition().ifPresent(u -> canvas.drawRect(rect(u), fill));
         view.caret().ifPresent(c -> canvas.drawRect(rect(c), fill));
+        canvas.restoreToCount(save);
+    }
+
+    /** Parsed icon paths, kept for the life of the program: icon sets are small and fixed. */
+    private static final java.util.Map<lotus.api.Icon, java.util.List<io.github.humbleui.skija.Path>> ICONS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Strokes {@code g}'s paths, scaled to its size and centred in {@code r}, with round caps and joins. */
+    private static void icon(Node.Graphic<?> g, Rect r, Canvas canvas, RenderOptions options) {
+        var icon = g.icon();
+        var paths = ICONS.computeIfAbsent(icon, i -> i.paths().stream()
+                .map(io.github.humbleui.skija.Path::makeFromSVGString).toList());
+        float side = Math.min(g.size(), Math.min(r.width(), r.height()));
+        float scale = side / icon.viewBox();
+        int save = canvas.save();
+        canvas.translate(r.x() + (r.width() - side) / 2, r.y() + (r.height() - side) / 2);
+        canvas.scale(scale, scale);
+        try (var stroke = new Paint().setAntiAlias(true).setMode(io.github.humbleui.skija.PaintMode.STROKE)
+                .setStrokeWidth(icon.strokeWidth()).setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
+                .setStrokeJoin(io.github.humbleui.skija.PaintStrokeJoin.ROUND)
+                .setColor(g.style().color().orElse(options.text()).argb())) {
+            for (var path : paths) {
+                canvas.drawPath(path, stroke);
+            }
+        }
         canvas.restoreToCount(save);
     }
 

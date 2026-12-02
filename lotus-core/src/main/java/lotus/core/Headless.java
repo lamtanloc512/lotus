@@ -329,7 +329,7 @@ public final class Headless<S, M> {
                 case Interaction.Send<M>(var message) -> loop.send(message);
                 case Interaction.Copy<M>(var copied) -> clipboard = copied;
                 case Interaction.RequestPaste<M>() -> feed(new Interaction.Paste(clipboard));
-                case Interaction.SetCursor<M> _, Interaction.TextInputEnabled<M> _ -> {
+                case Interaction.SetCursor<M> _, Interaction.TextInputEnabled<M> _, Interaction.MoveWindow<M> _ -> {
                 }
             }
         }

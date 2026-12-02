@@ -120,6 +120,12 @@ public final class Pad {
             docs = List.copyOf(docs);
         }
 
+        /** The same tabs over the folder {@code folder}: its panel starts closed but for the top, listed afresh. */
+        Model rooted(Path folder) {
+            return new Model(folder, Map.of(), Set.of(folder), List.of(), docs, active, panel, find, replace, query,
+                    saveAs, found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax);
+        }
+
         Model syntax(Optional<lotus.kit.SyntaxTheme> colours) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
                     token, notice, sidebar, nextId, closeArmed, quitArmed, colours);
@@ -199,7 +205,19 @@ public final class Pad {
     public sealed interface Msg permits Toggle, Listed, Indexed, Open, Opened, Edit, Caret, Show, Close, CloseActive,
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
-            ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax {
+            ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered {
+    }
+
+    /** Ask for a folder to show in the panel (⌘O). */
+    public record OpenFolder() implements Msg {
+    }
+
+    /** The folder the user chose, if any. */
+    public record FolderChosen(Result<Optional<Path>> folder) implements Msg {
+    }
+
+    /** The open folder was written down for the next launch. */
+    public record Remembered() implements Msg {
     }
 
     /**
@@ -380,6 +398,29 @@ public final class Pad {
      * The next state for {@code msg}; {@code quit} ends the app (run as a command, never here).
      */
     static Next<Model, Msg> update(Model m, Msg msg, Runnable quit) {
+        return update(m, msg, Env.quitting(quit));
+    }
+
+    /**
+     * What the editor asks of the computer, outside its pure update: ending the app, asking the user for a
+     * folder (a native dialog), and remembering the folder for the next launch. Each runs inside a command.
+     *
+     * @param quit         ends the app
+     * @param chooseFolder asks for a folder; empty when the user cancels or there is no dialog
+     * @param remember     keeps the folder open now for the next launch
+     */
+    record Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
+               java.util.function.Consumer<Path> remember) {
+
+        /** Quits with {@code quit}; no folder dialog, nothing remembered. */
+        static Env quitting(Runnable quit) {
+            return new Env(quit, Optional::empty, p -> { });
+        }
+    }
+
+    /** The next state for {@code msg}, running effects through {@code env}. */
+    static Next<Model, Msg> update(Model m, Msg msg, Env env) {
+        Runnable quit = env.quit();
         if (!(msg instanceof Quit) && !(msg instanceof Quitting) && m.quitArmed()
                 && !(msg instanceof Caret) && !(msg instanceof Listed) && !(msg instanceof Indexed)) {
             m = m.quit(false); // anything the user does in between takes the ⌘Q back
@@ -398,14 +439,25 @@ public final class Pad {
                         + " unsaved changes: \u2318S to save, \u2318Q again to quit without saving"));
             }
             case Quitting() -> Next.of(model);
-            default -> step(model, msg, quit);
+            default -> step(model, msg, env);
         };
     }
 
-    private static Next<Model, Msg> step(Model m, Msg msg, Runnable quit) {
+    private static Next<Model, Msg> step(Model m, Msg msg, Env env) {
         return switch (msg) {
             case Quit _, Quitting _ -> throw new IllegalStateException("handled in update");
             case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));
+            case OpenFolder() -> Next.of(m, Cmd.perform(env.chooseFolder(), FolderChosen::new));
+            case FolderChosen(var chosen) -> chosen.fold(
+                    folder -> folder.filter(java.nio.file.Files::isDirectory).map(f -> {
+                        var root = f.toAbsolutePath().normalize();
+                        return Next.of(m.rooted(root).notice(""), Cmd.batch(start(root), Cmd.perform(() -> {
+                            env.remember().accept(root);
+                            return root;
+                        }, r -> new Remembered())));
+                    }).orElse(Next.of(m)),
+                    err -> Next.of(m.notice("Could not open a folder: " + err)));
+            case Remembered() -> Next.of(m);
             case UseSyntax() -> Next.of(m.doc().map(d -> lotus.kit.SyntaxTheme.parse(d.text(), baseName(d.name())).fold(
                     theme -> m.syntax(Optional.of(theme)).notice("Syntax colours: " + theme.name()),
                     err -> m.syntax(Optional.empty()).notice("Syntax colours: the theme's own (" + d.name() + " is "
@@ -492,12 +544,12 @@ public final class Pad {
                     .orElse(m.notice(m.find().isEmpty() ? "" : "No match")));
             case ReplaceOne() -> {
                 if (m.doc().isEmpty() || m.found().isEmpty()) {
-                    yield step(m, new FindNext(), quit);
+                    yield step(m, new FindNext(), env);
                 }
                 var d = m.doc().get();
                 var r = m.found().get();
                 if (r.end() > d.text().length() || !d.text().regionMatches(true, r.start(), m.find(), 0, r.length())) {
-                    yield step(m, new FindNext(), quit);
+                    yield step(m, new FindNext(), env);
                 }
                 var text = d.text().substring(0, r.start()) + m.replace() + d.text().substring(r.end());
                 var after = m.doc(d.text(text));
@@ -522,10 +574,10 @@ public final class Pad {
             case PanelClose() -> Next.of(m.panel(Panel.NONE).found(Optional.empty()).notice(""));
             case QuickShow() -> Next.of(m.panel(Panel.QUICK_OPEN).texts(m.find(), m.replace(), "", m.saveAs()));
             case Query(var q) -> Next.of(m.texts(m.find(), m.replace(), q, m.saveAs()));
-            case QuickPick(var file) -> step(m, new Open(file), quit);
+            case QuickPick(var file) -> step(m, new Open(file), env);
             case QuickFirst() -> {
                 var best = Search.files(m.root(), m.index(), m.query(), 1);
-                yield best.isEmpty() ? Next.of(m) : step(m, new Open(best.getFirst()), quit);
+                yield best.isEmpty() ? Next.of(m) : step(m, new Open(best.getFirst()), env);
             }
             case ToggleSidebar() -> Next.of(m.sidebar(!m.sidebar()));
         };

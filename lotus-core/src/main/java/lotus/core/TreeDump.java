@@ -52,6 +52,7 @@ public final class TreeDump {
                         case Handler.OnPress<?>(var message) -> out.append(" onPress=").append(message);
                         case Handler.OnKey<?>(var keystroke, var message) ->
                                 out.append(" onKey(").append(keystroke).append(")=").append(message);
+                        case Handler.DragWindow<?>() -> out.append(" dragWindow");
                     }
                 }
             }
@@ -82,6 +83,10 @@ public final class TreeDump {
                 if (ed.autofocus()) {
                     out.append(" autofocus");
                 }
+            }
+            case Node.Graphic<?> g -> {
+                out.append("icon ").append(g.icon().name());
+                bounds(out, box.bounds());
             }
             case Node.Spacer<?>(var grow) -> {
                 out.append("spacer");

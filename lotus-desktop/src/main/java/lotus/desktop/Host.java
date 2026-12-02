@@ -79,6 +79,18 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         window.setEventListener(this);
         window.setTextInputClient(this);
         window.setTitle(options.title());
+        if (window instanceof io.github.humbleui.jwm.WindowMac mac && options.titlebar() == WindowOptions.Titlebar.DRAWN) {
+            mac.setFullSizeContentView(true);
+            mac.setTitleVisible(false);
+            mac.setTrafficLightPosition(WindowOptions.Titlebar.TRAFFIC_LIGHTS[0], WindowOptions.Titlebar.TRAFFIC_LIGHTS[1]);
+        }
+        if (OPEN.size() == 1) {
+            try {
+                MacApp.installMenus(options.title(), options.menus(), this::press);
+            } catch (RuntimeException e) { // a window without menus beats no window
+                System.err.println("lotus: could not install the menu bar: " + e);
+            }
+        }
         window.setLayer(layer(backend));
         window.setContentSize(Math.round(options.size().width() * scale), Math.round(options.size().height() * scale));
         feed(new Interaction.Refresh());
@@ -89,6 +101,19 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     static <S, M> Host<S, M> open(Program<S, M> program, WindowOptions options, SkiaText text, Backend backend,
                                   java.util.Optional<M> closeRequest) {
         return new Host<>(program, options, text, backend, closeRequest);
+    }
+
+    /** A menu command: as if {@code keystroke} were pressed in this window. UI thread only. */
+    private void press(lotus.api.Keystroke keystroke) {
+        if (closed) {
+            return;
+        }
+        if (platform == Platform.MAC && keystroke.equals(QUIT)) {
+            requestClose();
+            return;
+        }
+        feed(new Interaction.KeyDown(keystroke));
+        window.requestFrame();
     }
 
     /** Closes every open window. UI thread only. */
@@ -234,6 +259,13 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                     }
                 }
                 case Interaction.TextInputEnabled<M>(var on) -> window.setTextInputEnabled(on);
+                case Interaction.MoveWindow<M>(var clicks) -> {
+                    try {
+                        MacApp.titlebarPress(clicks);
+                    } catch (RuntimeException e) {
+                        System.err.println("lotus: could not move the window: " + e);
+                    }
+                }
             }
         }
         if (changed && !(event instanceof Interaction.Refresh) && !(event instanceof Interaction.Tick)) {

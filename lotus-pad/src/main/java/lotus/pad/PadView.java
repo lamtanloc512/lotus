@@ -11,6 +11,7 @@ import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
 import lotus.api.Ui;
+import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
 import lotus.kit.Type;
@@ -24,12 +25,25 @@ final class PadView {
     private PadView() {
     }
 
+    /** How the window's top is drawn. */
+    enum Chrome {
+        /** Under the system's title bar. */
+        PLAIN,
+        /** In place of the macOS title bar: room on the left for the window buttons. */
+        MAC
+    }
+
     static Node<Msg> view(Model m, Ui<Msg> ui, Theme t) {
+        return view(m, ui, t, Chrome.PLAIN);
+    }
+
+    static Node<Msg> view(Model m, Ui<Msg> ui, Theme t, Chrome chrome) {
         var k = new Kit<>(ui, t);
-        var main = ui.column(tabs(m, k), panel(m, k), body(m, k), status(m, k)).grow(1);
-        var root = m.sidebar() ? ui.row(sidebar(m, k), k.separatorVertical(), main) : ui.row(main);
+        var main = ui.column(panel(m, k), body(m, k), status(m, k)).grow(1);
+        var below = m.sidebar() ? ui.row(sidebar(m, k), k.separatorVertical(), main) : ui.row(main);
+        var root = ui.column(toolbar(m, k, chrome), k.separator(), below.grow(1));
         root = root.background(t.background())
-                .onKey("mod-n", new Pad.NewDoc()).onKey("mod-o", new Pad.QuickShow()).onKey("mod-p", new Pad.QuickShow())
+                .onKey("mod-n", new Pad.NewDoc()).onKey("mod-o", new Pad.OpenFolder()).onKey("mod-p", new Pad.QuickShow())
                 .onKey("mod-s", new Pad.Save()).onKey("mod-shift-s", new Pad.SaveAsShow())
                 .onKey("mod-w", new Pad.CloseActive()).onKey("mod-f", new Pad.FindShow())
                 .onKey("mod-alt-f", new Pad.FindShow()).onKey("mod-g", new Pad.FindNext())
@@ -60,13 +74,31 @@ final class PadView {
                 .align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
         var tree = ui.column(ui.each(rows, r -> r.path().toString(), r -> {
             var indent = ui.row().width(t.space(3.5f) * r.depth());
-            var mark = k.text(r.folder() ? (m.expanded().contains(r.path()) ? "▾" : "▸") : "",
-                    Type.XS).color(t.mutedForeground()).width(t.space(3.5f));
+            boolean open = m.expanded().contains(r.path());
+            Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
+                    : ui.row().width(14);
             var label = r.path().getFileName().toString();
+            var kind = r.folder() ? k.icon(open ? Icons.FOLDER_OPEN : Icons.FOLDER, 15)
+                    : k.icon(fileIcon(label), 15);
             Msg press = r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path());
-            return k.sidebarItem(ui.row(indent, mark), label, "", r.path().equals(current), press);
+            return k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(1.5f)).align(Align.CENTER), label, "",
+                    r.path().equals(current), press);
         })).gap(t.space(0.25f)).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY();
         return ui.column(header, tree).width(240).background(t.muted().withAlpha(0.5));
+    }
+
+    /** The icon for a file, by its language. */
+    static lotus.api.Icon fileIcon(String name) {
+        var lower = name.toLowerCase(Locale.ROOT);
+        if (lower.matches(".*\\.(png|jpe?g|gif|svg|webp|ico|icns|bmp)$")) {
+            return Icons.FILE_IMAGE;
+        }
+        return switch (Languages.of(name).lexer()) {
+            case "c", "hash" -> Icons.FILE_CODE;
+            case "json" -> Icons.FILE_BRACES;
+            case "md", "xml" -> Icons.FILE_TEXT;
+            default -> lower.endsWith(".txt") || lower.endsWith(".log") ? Icons.FILE_TEXT : Icons.FILE;
+        };
     }
 
     private static void walk(Model m, Path folder, int depth, List<Row> out) {
@@ -78,29 +110,40 @@ final class PadView {
         }
     }
 
-    // ---- tabs ----------------------------------------------------------------------------------
+    // ---- the title bar: buttons and tabs ----------------------------------------------------------
 
-    private static Node<Msg> tabs(Model m, Kit<Msg> k) {
+    /** The bar at the top: window buttons' room, panel, quick open and folder buttons, tabs as pills, new tab. */
+    private static Node<Msg> toolbar(Model m, Kit<Msg> k, Chrome chrome) {
         var ui = k.ui();
         var t = k.theme();
         var indices = java.util.stream.IntStream.range(0, m.docs().size()).boxed().toList();
-        var strip = ui.row(ui.each(indices, i -> m.docs().get(i).id(), i -> {
+        var tabs = ui.row(ui.each(indices, i -> m.docs().get(i).id(), i -> {
             var d = m.docs().get(i);
             boolean shown = i == m.active();
             var close = d.dirty()
                     ? ui.row(ui.spacer(), k.dot(t.space(2), t.foreground().withAlpha(0.6)), ui.spacer())
                             .align(Align.CENTER).size(t.space(5), t.space(5)).onPress(new Pad.Close(i))
-                    : k.button("×", new Pad.Close(i), Kit.Variant.GHOST, Kit.Size.XS).width(t.space(5));
-            return ui.row(k.text(d.name(), Type.SM).color(shown ? t.foreground() : t.mutedForeground()).maxLines(1),
+                    : k.iconButton(Icons.X, new Pad.Close(i), Kit.Size.XS).width(t.space(5)).height(t.space(5));
+            var pill = ui.row(k.icon(fileIcon(d.name()), 14).color(shown ? t.foreground() : t.mutedForeground()),
+                            k.text(d.name(), Type.SM).color(shown ? t.foreground() : t.mutedForeground()).maxLines(1),
                             close)
-                    .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(9))
-                    .padding(Insets.of(0, t.space(1.5f), 0, t.space(3)))
-                    .background(shown ? t.background() : t.muted().withAlpha(0.5))
-                    .hover(Style.empty().background(shown ? t.background() : t.accent())).transition(Kit.COLORS)
+                    .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7))
+                    .padding(Insets.of(0, t.space(1), 0, t.space(2.5f))).radius(t.radiusMd())
+                    .hover(Style.empty().background(shown ? t.border() : t.accent())).transition(Kit.COLORS)
                     .onPress(new Pad.Show(i));
-        })).gap(1).background(t.border());
-        return ui.column(ui.row(strip, ui.row().grow(1).height(t.space(9)).background(t.muted().withAlpha(0.5)))
-                .background(t.border()), k.separator());
+            return shown ? pill.background(t.border()) : pill;
+        })).gap(t.space(1)).align(Align.CENTER);
+        // room for the window buttons the system draws over a bar that replaces its title bar
+        var buttons = ui.row().width(chrome == Chrome.MAC ? lotus.desktop.WindowOptions.Titlebar.INSET : 0);
+        var left = ui.row(buttons, k.iconButton(Icons.PANEL_LEFT, new Pad.ToggleSidebar(), Kit.Size.SM),
+                k.iconButton(Icons.SEARCH, new Pad.QuickShow(), Kit.Size.SM),
+                k.iconButton(Icons.FOLDER_OPEN, new Pad.OpenFolder(), Kit.Size.SM));
+        var row = ui.row(left.gap(t.space(0.5f)).align(Align.CENTER), ui.row().width(t.space(3)), tabs,
+                        k.iconButton(Icons.PLUS, new Pad.NewDoc(), Kit.Size.SM), ui.spacer())
+                .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
+                .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)))
+                .background(t.muted());
+        return row.dragWindow();
     }
 
     // ---- the bar above the editor ----------------------------------------------------------------

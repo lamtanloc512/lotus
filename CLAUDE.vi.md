@@ -33,6 +33,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 - Design system (2026-12-02): giao diện mặc định của bộ component Auvyx trong `auvyx-kits`, nằm ở `lotus.kit`. View chỉ dùng token và component của nó. Font thuộc về theme: mặc định là font của nền tảng (`Fonts.platform()`; code dùng font monospace của từng nền tảng: SF Mono, Cascadia Mono hoặc Consolas, `monospace` của desktop), font Auvyx đóng gói khi được chọn (`Fonts.auvyx()`). Tên font có thể là một danh sách kiểu CSS (`"Cascadia Mono, Consolas, Courier New"`), nên code không bao giờ rơi về font không đều. Chữ đặt trên baseline half-leading kiểu CSS, nên căn giữa như trong trình duyệt.
 - Hàng co các con bị tràn như `flex-shrink: 1` của CSS, không bao giờ dưới min-content.
 - Chữ (2026-12-02): glyph được vẽ không hinting, ở vị trí lẻ pixel, như macOS vẽ. Đoạn văn của Skia ngắt và đo dòng; `SkiaText` shape lại từng dòng bằng font không hinting rồi vẽ các dãy glyph (một test kiểm tra nó khớp từng pixel với đoạn văn khi cùng hinting).
+- Khung cửa sổ (2026-12-02): icon là dữ liệu vector (`lotus.api.Icon`, hiển thị bằng `Node.Graphic`; bộ Lucide trong `lotus.kit.Icons`). Chương trình có thể tự vẽ thanh tiêu đề (`WindowOptions.titlebar(DRAWN)`, `Box.dragWindow()`); menu bar của macOS là dữ liệu (`lotus.api.Menu`, mỗi mục bấm một phím tắt). Các lời gọi AppKit mà JWM thiếu đi qua Foreign Function API trong `lotus.desktop` (`Objc`, `MacApp`), chỉ trên main thread.
 - Editor (2026-12-02): thụt lề là dữ liệu `Indent` trên editor (`editor.indent(...)`: một tab hoặc 1-8 dấu cách, các ký tự mở khối, màu đường kẻ; `Indent.detect(text, fallback)` đọc đơn vị của một file). Màu cú pháp được gọi tên bằng scope của TextMate và tra trong một `SyntaxTheme` (`lotus.kit`): mặc định Auvyx dựng từ token của theme, hoặc `.tmTheme` hay theme VS Code nhập bằng `SyntaxTheme.parse`.
 - Cửa sổ (2026-12-02): JWM (JetBrains Window Management) lo cửa sổ và input, backend GPU của Skia lo vẽ, nằm trong `lotus.desktop`. Host headless và host có cửa sổ chạy cùng một `Loop` và state machine `Interaction`.
 - Cuộn (2026-12-02): `scrollY(START | END)` trên một cột; độ cuộn là state của runtime trong `Interaction` (theo `NodeId`), áp dụng sau layout và trước hit-test và paint, `view` không bao giờ thấy. `END` bám theo nội dung mới khi người dùng đang ở cuối.
@@ -49,7 +50,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 | `lotus.render` | Skia (Skija 0.143.18): đo chữ, vẽ, chụp PNG | OOP, mutation cục bộ | đã có |
 | `lotus.desktop` | Cửa sổ thật: JWM 0.4.25 lo cửa sổ và input, Skia vẽ trên GPU; `Desktop.run(program, options, text)` | Vỏ OOP | đã có (chuột, bàn phím, clipboard, IME) |
 | `lotus.examples` | App mẫu (counter, agent panel), `Gallery` render chúng ra PNG, và `DesktopDemo` mở chúng trong cửa sổ | View FP | đã có |
-| `lotus.pad` | Lotuspad, trình soạn thảo kiểu Notepad++: panel thư mục, tab, ⌘P, tìm và thay thế, tô màu cú pháp với theme TextMate nhập vào (⇧⌘T), thụt lề thông minh và đường kẻ thụt lề, thanh trạng thái, ⌘Q an toàn (`lotus.pad.Lotuspad [thư mục] [--dark] [--syntax theme]`) | View FP, việc đọc ghi file là `Cmd` | đã có |
+| `lotus.pad` | Lotuspad, trình soạn thảo kiểu Notepad++: thanh tiêu đề tự vẽ với tab dạng viên thuốc và menu bar trên macOS, mở lại thư mục lần trước (⌘O để mở thư mục khác), panel thư mục có icon, tab, ⌘P, tìm và thay thế, tô màu cú pháp với theme TextMate nhập vào (⇧⌘T), thụt lề thông minh và đường kẻ thụt lề, thanh trạng thái, ⌘Q an toàn (`lotus.pad.Lotuspad [thư mục] [--dark] [--syntax theme]`) | View FP, việc đọc ghi file là `Cmd` | đã có |
 | `lotus.platform` | Phần JWM còn thiếu: accessibility | OOP | dự kiến |
 
 `lotus.api`, `lotus.motion` và `lotus.core` chỉ được `requires java.base` (và lẫn nhau); `lotus.api` đọc `lotus.motion` để dùng `Spring`.
@@ -79,6 +80,8 @@ Mở một ví dụ trong cửa sổ thật (JWM; Metal trên macOS, Direct3D 12
 ```
 
 Khi không có màn hình (container cloud), chạy dưới Xvfb: `xvfb-run -a -s "-screen 0 1280x800x24"`, click bằng `xdotool mousemove X Y click 1` (cửa sổ nằm ở 0,0, toạ độ lấy từ tree dump) và chụp màn hình bằng `import -window root`. Trên Linux, cửa sổ cần `libgl1 libglx-mesa0 libgl1-mesa-dri libopengl0`; Xvfb, xdotool và ImageMagick chỉ dùng cho bước kiểm tra này.
+
+Build `Lotuspad.app` cho macOS (kèm runtime Temurin 25 và icon riêng; chưa ký) sau `mvn -q install -DskipTests`: `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (hoặc `x64`).
 
 Chạy Lotuspad trên một thư mục (build trước; trên macOS JWM có thể cần `-XstartOnFirstThread`):
 

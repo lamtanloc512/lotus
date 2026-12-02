@@ -289,7 +289,16 @@ public final class Interaction {
      *
      * @param <M> the message type
      */
-    public sealed interface Effect<M> permits Send, SetCursor, Copy, RequestPaste, TextInputEnabled {
+    public sealed interface Effect<M> permits Send, SetCursor, Copy, RequestPaste, TextInputEnabled, MoveWindow {
+    }
+
+    /**
+     * The pointer went down on the empty part of a {@link lotus.api.Handler.DragWindow} box: let the window
+     * follow it, or zoom the window on a double click.
+     *
+     * @param clicks the presses in a row, 2 for a double click
+     */
+    public record MoveWindow<M>(int clicks) implements Effect<M> {
     }
 
     /** Queue {@code message} for the next frame. */
@@ -447,8 +456,15 @@ public final class Interaction {
                     selecting = true;
                     blurred = false;
                 } else if (HitTest.pressableAt(measured, at).isEmpty()) {
-                    focus = Optional.empty();
-                    blurred = true;
+                    boolean drags = HitTest.path(measured, at).stream()
+                            .anyMatch(b -> b.content() instanceof Node.Box<M> box
+                                    && box.handlers().stream().anyMatch(h -> h instanceof lotus.api.Handler.DragWindow<M>));
+                    if (drags) { // a title bar: the window moves, focus stays where it was
+                        out.add(new MoveWindow<>(count));
+                    } else {
+                        focus = Optional.empty();
+                        blurred = true;
+                    }
                 }
             }
             case Pointer.Move(var at) -> {
