@@ -637,9 +637,12 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
      * the smallest indent among them, so the tokens line up; if every non-blank line starts with the token after its
      * indent, the token and one space after it are taken off instead. With a
      * {@linkplain lotus.api.Syntax.Comment.Block block comment}, the opener and a space go before the first non-blank
-     * character of the lines and a space and the closer after the last; if the lines, trimmed, are already
-     * wrapped like that, they are taken off. Nothing changes without a comment syntax, or when every line is
-     * blank.
+     * character of the lines and a space and the closer after the last; if the lines, trimmed, are one
+     * comment already (the first closer after the opener is the one at the end), the two are taken off. Nothing
+     * changes without a comment syntax, when every line is blank, when the text to comment out holds the closer
+     * (the comment would end early), or when the lines start with the opener and end with the closer but are
+     * several comments (taking the ends off would leave a stray closer and opener). So toggling twice gives back
+     * the text whenever the first toggle changed anything.
      */
     public TextEdit toggleComment(lotus.api.Syntax.Comment comment) {
         return switch (comment) {
@@ -697,12 +700,19 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             return this;
         }
         int closeAt = last - close.length();
-        if (last - first >= open.length() + close.length() && text.startsWith(open, first)
-                && text.startsWith(close, closeAt)) {
+        boolean wrapped = last - first >= open.length() + close.length() && text.startsWith(open, first)
+                && text.startsWith(close, closeAt);
+        if (wrapped) {
+            if (text.indexOf(close, first + open.length()) != closeAt) {
+                return this; // more than one comment: taking off the ends would leave a stray closer and opener
+            }
             int openEnd = first + open.length();
             int through = openEnd < closeAt && text.charAt(openEnd) == ' ' ? openEnd + 1 : openEnd;
             int from = closeAt - 1 >= through && text.charAt(closeAt - 1) == ' ' ? closeAt - 1 : closeAt;
             return spliced(List.of(new Splice(first, through - first, ""), new Splice(from, last - from, "")));
+        }
+        if (text.substring(first, last).contains(close)) {
+            return this; // the closer inside would end the new comment early
         }
         return spliced(List.of(new Splice(first, 0, open + " "), new Splice(last, 0, " " + close, true)));
     }

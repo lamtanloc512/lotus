@@ -130,8 +130,29 @@ class TextEditCommentTest {
     @Example
     void textThatOnlyStartsWithTheOpenerIsWrappedNotUnwrapped() {
         assertThat(toggled("<!-- a|", HTML)).isEqualTo("<!-- <!-- a| -->");
-        assertThat(toggled("a|-->", HTML)).isEqualTo("<!-- a|--> -->");
-        assertThat(toggled("<!-->|", HTML)).as("opener and closer would overlap").isEqualTo("<!-- <!-->| -->");
+    }
+
+    @Example
+    void textHoldingTheCloserIsNotWrappedForItWouldEndTheCommentEarly() {
+        assertThat(toggled("a|-->", HTML)).isEqualTo("a|-->");
+        assertThat(toggled("a --> b|", HTML)).isEqualTo("a --> b|");
+        assertThat(toggled("<!-->|", HTML)).as("opener and closer would overlap").isEqualTo("<!-->|");
+        var css = new Comment.Block("/*", "*/");
+        assertThat(toggled("|b();\n*/ c();|", css)).isEqualTo("|b();\n*/ c();|");
+    }
+
+    @Example
+    void severalCommentsAreNotOneAndTheKeyLeavesThemAlone() {
+        assertThat(toggled("<!-- a --> b <!-- c -->|", HTML)).isEqualTo("<!-- a --> b <!-- c -->|");
+        var css = new Comment.Block("/*", "*/");
+        assertThat(toggled("|/* a */\nb();\n/* c */|", css)).isEqualTo("|/* a */\nb();\n/* c */|");
+        assertThat(toggled("<!-- a --><!-- b -->|", HTML)).isEqualTo("<!-- a --><!-- b -->|");
+    }
+
+    @Example
+    void anOpenerInsideOneCommentIsNotAnotherComment() {
+        assertThat(toggled("<!-- <!-- a|", HTML)).isEqualTo("<!-- <!-- <!-- a| -->");
+        assertThat(toggled("<!-- <!-- a| -->", HTML)).isEqualTo("<!-- a|");
     }
 
     @Example
@@ -210,11 +231,55 @@ class TextEditCommentTest {
         assertThat(twice).isEqualTo(e);
     }
 
-    @Property(tries = 600)
-    void whereTheLinesAreNotWrappedTogglingABlockTwiceGivesBackTheTextAndTheSelection(@ForAll("plain") String text,
-                                                                                    @ForAll int a, @ForAll int b) {
+    /** Lines with openers and closers of both block syntaxes, whole and in pieces, and no doubled spaces. */
+    @Provide
+    Arbitrary<String> withDelimiters() {
+        var line = Arbitraries.of("a", "bb", "", "  c", "d e", "\tf", "   ", "<!--", "-->", "<!-- j -->", "x --> y",
+                "<!-- k", "m -->", "/*", "*/", "/* n */", "  /* o */", "p */ q /* r", "<!-->", "/*/", "-- >");
+        return line.list().ofMinSize(1).ofMaxSize(6).map(ls -> String.join("\n", ls));
+    }
+
+    @Property(tries = 2000)
+    void whenTogglingABlockCommentedTogglingAgainGivesBackTheTextAndTheSelection(
+            @ForAll("withDelimiters") String text, @ForAll int a, @ForAll int b, @ForAll boolean html) {
         var e = edit(text, a, b);
-        assertThat(e.toggleComment(HTML).toggleComment(HTML)).isEqualTo(e);
+        var how = html ? HTML : new Comment.Block("/*", "*/");
+        var once = e.toggleComment(how);
+        Assume.that(once.text().length() > text.length());
+        assertThat(once.toggleComment(how)).isEqualTo(e);
+    }
+
+    /**
+     * Taking a comment off is not one to one ({@code <!--a-->} and {@code <!-- a -->} both give {@code a}), so
+     * what it gives back is not always the original; it is a text that the next two toggles leave as it is.
+     */
+    @Property(tries = 2000)
+    void whenTogglingABlockChangedAnythingTogglingTwiceMoreChangesNothingMore(
+            @ForAll("withDelimiters") String text, @ForAll int a, @ForAll int b, @ForAll boolean html) {
+        var e = edit(text, a, b);
+        var how = html ? HTML : new Comment.Block("/*", "*/");
+        var once = e.toggleComment(how);
+        Assume.that(!once.equals(e));
+        assertThat(once.toggleComment(how).toggleComment(how)).isEqualTo(once);
+    }
+
+    @Property(tries = 2000)
+    void togglingABlockNeverLeavesAStrayCloserOrOpenerThatWasNotThere(@ForAll("withDelimiters") String text,
+                                                                     @ForAll int a, @ForAll int b) {
+        Assume.that(!text.contains("<!-->")); // an opener and a closer sharing characters cannot be counted apart
+        var e = edit(text, a, b);
+        var once = e.toggleComment(HTML);
+        Assume.that(!once.equals(e));
+        assertThat(count(once.text(), "-->") - count(once.text(), "<!--"))
+                .as("closers minus openers").isEqualTo(count(text, "-->") - count(text, "<!--"));
+    }
+
+    private static int count(String text, String what) {
+        int n = 0;
+        for (int i = text.indexOf(what); i >= 0; i = text.indexOf(what, i + 1)) {
+            n++;
+        }
+        return n;
     }
 
     @Property(tries = 600)
