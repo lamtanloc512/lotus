@@ -135,6 +135,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().passThrough(on));
         }
 
+        /** Lets this row's children flow onto further lines; see {@link Style#wraps}. */
+        public Box<M> wraps() {
+            return style(Style.empty().wraps(true));
+        }
+
         /** Clips this box's children to its rounded shape; see {@link Style#clip}. */
         public Box<M> clip() {
             return style(Style.empty().clip(true));

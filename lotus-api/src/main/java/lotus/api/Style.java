@@ -50,6 +50,7 @@ public final class Style {
     private final Boolean clip;
     private final Boolean passThrough;
     private final Boolean noWrap;
+    private final Boolean wraps;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -78,6 +79,7 @@ public final class Style {
         clip = b.clip;
         passThrough = b.passThrough;
         noWrap = b.noWrap;
+        wraps = b.wraps;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -118,6 +120,7 @@ public final class Style {
             if (other.clip != null) b.clip = other.clip;
             if (other.passThrough != null) b.passThrough = other.passThrough;
             if (other.noWrap != null) b.noWrap = other.noWrap;
+            if (other.wraps != null) b.wraps = other.wraps;
         });
     }
 
@@ -367,6 +370,20 @@ public final class Style {
         return Optional.ofNullable(noWrap);
     }
 
+    /**
+     * Lets a row's children flow onto the next line when they do not fit, like CSS {@code flex-wrap: wrap}:
+     * for a paragraph of words and styled runs. The gap is only between neighbours on a line, lines touch,
+     * and each line is as tall as its tallest child. A child wider than the row sits alone on its line.
+     */
+    public Style wraps(boolean value) {
+        return with(b -> b.wraps = value);
+    }
+
+    /** Whether a row's children flow onto further lines, if set. */
+    public Optional<Boolean> wraps() {
+        return Optional.ofNullable(wraps);
+    }
+
     /** Whether the pointer passes through the box, if set. */
     public Optional<Boolean> passThrough() {
         return Optional.ofNullable(passThrough);
@@ -515,14 +532,15 @@ public final class Style {
                 && Objects.equals(transition, s.transition)
                 && Objects.equals(clip, s.clip)
                 && Objects.equals(passThrough, s.passThrough)
-                && Objects.equals(noWrap, s.noWrap);
+                && Objects.equals(noWrap, s.noWrap)
+                && Objects.equals(wraps, s.wraps);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY, hover, active,
-                transition, clip, passThrough, noWrap);
+                transition, clip, passThrough, noWrap, wraps);
     }
 
     @Override
@@ -554,6 +572,7 @@ public final class Style {
         append(b, "clip", clip);
         append(b, "passThrough", passThrough);
         append(b, "noWrap", noWrap);
+        append(b, "wraps", wraps);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -612,6 +631,7 @@ public final class Style {
         Boolean clip;
         Boolean passThrough;
         Boolean noWrap;
+        Boolean wraps;
 
         Builder() {
         }
@@ -643,6 +663,7 @@ public final class Style {
             clip = s.clip;
             passThrough = s.passThrough;
             noWrap = s.noWrap;
+            wraps = s.wraps;
         }
 
         Style build() {
