@@ -582,6 +582,32 @@ class RopeTreeTest {
     }
 
     @Example
+    void equalVersionsAreComparedByReadingOnlyWhatTheEditsTouched() {
+        var rnd = new Random(11);
+        var sb = new StringBuilder();
+        while (sb.length() < 4_000_000) {
+            sb.append("word ".repeat(rnd.nextInt(20))).append('\n');
+        }
+        var base = Rope.of(sb);
+        int leaves = (int) nodes(base).stream().filter(n -> n instanceof Leaf).count();
+        int worst = 0;
+        for (int i = 0; i < 60; i++) {
+            int at = rnd.nextInt(base.length() - 100);
+            var other = switch (i % 3) {
+                case 0 -> base.replace(at, at, Rope.of("typed")).replace(at, at + 5, Rope.empty());
+                case 1 -> base.replace(at, at + 40, base.slice(at, at + 40));
+                default -> base.slice(0, at).concat(base.slice(at, base.length()));
+            };
+            int[] work = new int[1];
+            assertThat(RopeTree.same(base.root(), other.root(), work)).isTrue();
+            assertThat(RopeTree.same(other.root(), base.root(), work)).isTrue();
+            worst = Math.max(worst, work[0] / 2);
+            assertThat(work[0] / 2).as("reads to compare equal versions").isLessThanOrEqualTo(4 * RopeTree.DEFAULT.maxChildren * (height(base) + 2));
+        }
+        assertThat(worst).as("far fewer reads than the %d chunks", leaves).isLessThan(leaves / 4);
+    }
+
+    @Example
     void aReaderOfSixteenMillionUnitsBuildsABalancedTreeWithoutAWholeString() throws IOException {
         int total = 16_000_000;
         var line = "a line of source text with some words in it\n";

@@ -307,43 +307,74 @@ final class RopeTree {
     // ---------------------------------------------------------------- equality
 
     /**
-     * Same text. Equal hashes and lengths are checked first; subtrees shared by identity at the start and
-     * the end of two parallel branches are skipped, so two versions of one text compare in about the time
-     * of what changed.
+     * Same text. Lengths, line counts and hashes are compared first. Then both trees are walked in step:
+     * wherever the next whole subtree of each is the same object it is skipped unread, so two versions of
+     * one text compare in about the time of what the edits between them touched, however they were cut.
      */
     static boolean same(Node a, Node b) {
+        return same(a, b, null);
+    }
+
+    /** {@link #same(Node, Node)}, adding to {@code work[0]} the branches opened and chunks read, for the tests. */
+    static boolean same(Node a, Node b, int[] work) {
         if (a == b) {
             return true;
         }
         if (a.length() != b.length() || a.hash() != b.hash() || a.lines() != b.lines()) {
             return false;
         }
-        if (a instanceof Branch x && b instanceof Branch y && x.height == y.height) {
-            int kx = x.kids.length;
-            int ky = y.kids.length;
-            int m = Math.min(kx, ky);
-            int p = 0;
-            while (p < m && x.kids[p] == y.kids[p]) {
-                p++;
+        var x = new Walk(a);
+        var y = new Walk(b);
+        try {
+            return walk(x, y);
+        } finally {
+            if (work != null) {
+                work[0] += x.work + y.work;
             }
-            int s = 0;
-            while (s < m - p && x.kids[kx - 1 - s] == y.kids[ky - 1 - s]) {
-                s++;
-            }
-            if (kx - p - s == 1 && ky - p - s == 1) {
-                return same(x.kids[p], y.kids[p]);
-            }
-            return sameChunks(new Chunks(x.kids, p, kx - s), new Chunks(y.kids, p, ky - s));
         }
-        return sameChunks(new Chunks(new Node[] {a}, 0, 1), new Chunks(new Node[] {b}, 0, 1));
     }
 
-    private static boolean sameChunks(Chunks a, Chunks b) {
-        var sa = a.next();
-        var sb = b.next();
+    private static boolean walk(Walk x, Walk y) {
+        String sa = null;
+        String sb = null;
         int ia = 0;
         int ib = 0;
-        while (sa != null && sb != null) {
+        while (true) {
+            if (sa == null && sb == null) {
+                var na = x.peek();
+                var nb = y.peek();
+                if (na == null || nb == null) {
+                    return na == nb;
+                }
+                if (na == nb) {
+                    x.skip();
+                    y.skip();
+                    continue;
+                }
+                boolean open = false;
+                if (na instanceof Branch && na.height() >= nb.height()) {
+                    x.open();
+                    open = true;
+                }
+                if (nb instanceof Branch && nb.height() >= na.height()) {
+                    y.open();
+                    open = true;
+                }
+                if (open) {
+                    continue;
+                }
+            }
+            if (sa == null) {
+                sa = x.nextLeaf();
+                ia = 0;
+            }
+            if (sb == null) {
+                sb = y.nextLeaf();
+                ib = 0;
+            }
+            if (sa == null || sb == null) {
+                return sa == sb;
+            }
             int k = Math.min(sa.length() - ia, sb.length() - ib);
             if (!sa.regionMatches(ia, sb, ib, k)) {
                 return false;
@@ -351,52 +382,63 @@ final class RopeTree {
             ia += k;
             ib += k;
             if (ia == sa.length()) {
-                sa = a.next();
-                ia = 0;
+                sa = null;
             }
             if (ib == sb.length()) {
-                sb = b.next();
-                ib = 0;
+                sb = null;
             }
         }
-        return sa == null && sb == null;
     }
 
-    /** The chunk strings of a run of sibling subtrees, in order. */
-    private static final class Chunks {
+    /** A cursor over the subtrees of one tree in text order, from the whole tree down to single chunks. */
+    private static final class Walk {
         private final Node[][] kids;
         private final int[] at;
-        private final int[] to;
         private int depth;
+        int work;
 
-        Chunks(Node[] run, int from, int toExclusive) {
-            int h = run.length == 0 ? 0 : run[from < toExclusive ? from : 0].height() + 1;
-            kids = new Node[h + 1][];
-            at = new int[h + 1];
-            to = new int[h + 1];
-            kids[0] = run;
-            at[0] = from;
-            to[0] = toExclusive;
+        Walk(Node root) {
+            kids = new Node[root.height() + 2][];
+            at = new int[kids.length];
+            kids[0] = new Node[] {root};
             depth = 0;
         }
 
-        String next() {
-            while (depth >= 0) {
-                if (at[depth] >= to[depth]) {
-                    depth--;
-                    continue;
-                }
-                var n = kids[depth][at[depth]++];
-                if (n instanceof Leaf l) {
-                    return l.chars;
-                }
-                var b = (Branch) n;
-                depth++;
-                kids[depth] = b.kids;
-                at[depth] = 0;
-                to[depth] = b.kids.length;
+        /** The next subtree not yet read, or {@code null} at the end. */
+        Node peek() {
+            while (depth >= 0 && at[depth] >= kids[depth].length) {
+                depth--;
             }
-            return null;
+            return depth < 0 ? null : kids[depth][at[depth]];
+        }
+
+        /** Passes over the subtree {@link #peek} returned, unread. */
+        void skip() {
+            at[depth]++;
+        }
+
+        /** Replaces the branch {@link #peek} returned by its children. */
+        void open() {
+            var b = (Branch) kids[depth][at[depth]++];
+            work++;
+            depth++;
+            kids[depth] = b.kids;
+            at[depth] = 0;
+        }
+
+        /** The text of the next chunk, opening branches on the way, or {@code null} at the end. */
+        String nextLeaf() {
+            var n = peek();
+            while (n instanceof Branch) {
+                open();
+                n = peek();
+            }
+            if (n == null) {
+                return null;
+            }
+            skip();
+            work++;
+            return ((Leaf) n).chars;
         }
     }
 
@@ -678,9 +720,9 @@ final class RopeTree {
             require(((Branch) root).kids.length >= 2, "root branch with fewer than two children");
         }
         checkNode(root, true);
-        var chunks = new Chunks(new Node[] {root}, 0, 1);
+        var chunks = new Walk(root);
         String previous = null;
-        for (var s = chunks.next(); s != null; s = chunks.next()) {
+        for (var s = chunks.nextLeaf(); s != null; s = chunks.nextLeaf()) {
             if (previous != null) {
                 require(!(Character.isHighSurrogate(previous.charAt(previous.length() - 1))
                         && Character.isLowSurrogate(s.charAt(0))), "a chunk ends inside a surrogate pair");
