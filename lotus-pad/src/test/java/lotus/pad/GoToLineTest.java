@@ -46,6 +46,37 @@ class GoToLineTest {
     }
 
     @Example
+    void aLineStartingWithTabsCountsDisplayColumns() {
+        // one tab is 4 columns: "\tx" has x at column 5, index 7 in "a\n\tx" (line 2 starts at 2)
+        var text = "a\n\tx";
+        assertThat(GoToLine.target("2:5", text)).contains(new Position(2, 5, 3, 0));
+        assertThat(GoToLine.target("2:1", text)).contains(new Position(2, 1, 2, 0));
+        var twoTabs = "a\n\t\tx";
+        assertThat(GoToLine.target("2:9", twoTabs)).contains(new Position(2, 9, 4, 0));
+        assertThat(GoToLine.target("2:4", twoTabs)).contains(new Position(2, 1, 2, 0)); // inside the 1st tab
+        assertThat(GoToLine.target("2:6", twoTabs)).contains(new Position(2, 5, 3, 0)); // inside the 2nd tab
+    }
+
+    @Example
+    void aColumnInsideATabGoesToTheTab() {
+        // "\tx": the tab covers columns 1-4, x is at column 5; columns 2-4 go to the tab
+        var text = "\tx";
+        assertThat(GoToLine.target("1:3", text)).contains(new Position(1, 1, 0, 0));
+        assertThat(GoToLine.target("1:4", text)).contains(new Position(1, 1, 0, 0));
+        assertThat(GoToLine.target("1:5", text)).contains(new Position(1, 5, 1, 0));
+    }
+
+    @Example
+    void aTabInTheMiddleOfALine() {
+        // "ab\tcd": a=1, b=2, tab covers 3-4, c=5, d=6
+        var text = "ab\tcd";
+        assertThat(GoToLine.target("1:3", text)).contains(new Position(1, 3, 2, 0));
+        assertThat(GoToLine.target("1:4", text)).contains(new Position(1, 3, 2, 0));
+        assertThat(GoToLine.target("1:5", text)).contains(new Position(1, 5, 3, 0));
+        assertThat(GoToLine.target("1:99", text)).contains(new Position(1, 7, 5, 0));
+    }
+
+    @Example
     void textThatIsNotAPlaceGivesNothing() {
         assertThat(GoToLine.target("", TEXT)).isEmpty();
         assertThat(GoToLine.target("abc", TEXT)).isEmpty();
@@ -76,6 +107,46 @@ class GoToLineTest {
         var at = GoToLine.target(lc[0] + ":" + lc[1], text).orElseThrow();
         assertThat(at.line()).isEqualTo(line);
         assertThat(text.substring(0, at.index()).split("\n", -1)).hasSize(line);
+    }
+
+    @Property
+    void aColumnWithTabsGoesToTheLargestReachableDisplayColumnNotPastIt(
+            @ForAll("tabbedDocuments") String text, @ForAll("tabbedColumns") int column) {
+        int line = 1;
+        var at = GoToLine.target(line + ":" + column, text).orElseThrow();
+        int start = GoToLine.lineStart(text, line);
+        int end = text.indexOf('\n', start) < 0 ? text.length() : text.indexOf('\n', start);
+        // every index a caret can rest on in this line, with the display column it shows
+        int bestIndex = start;
+        int bestColumn = 1;
+        int col = 1;
+        int k = start;
+        while (k < end) {
+            if (col <= column) {
+                bestIndex = k;
+                bestColumn = col;
+            }
+            int c = text.charAt(k);
+            col += c == '\t' ? 4 - (col - 1) % 4 : 1;
+            k++;
+        }
+        if (col <= column) {
+            bestIndex = end;
+            bestColumn = col;
+        }
+        assertThat(at.index()).isEqualTo(bestIndex);
+        assertThat(at.column()).isEqualTo(bestColumn);
+        assertThat(at.index()).isBetween(start, end);
+    }
+
+    @Provide
+    Arbitrary<String> tabbedDocuments() {
+        return Arbitraries.strings().withChars("ab\t\n").ofMaxLength(30);
+    }
+
+    @Provide
+    Arbitrary<Integer> tabbedColumns() {
+        return Arbitraries.integers().between(1, 30);
     }
 
     @Provide

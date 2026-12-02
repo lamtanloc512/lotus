@@ -3,12 +3,14 @@ package lotus.pad;
 import java.math.BigInteger;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import lotus.api.Indent;
 import lotus.api.Position;
 
 /**
  * Go to Line's rule, pure: what a typed {@code line} or {@code line:column} means in a document. Lines and
- * columns count from 1 as the status bar shows them; a number past the end goes to the end, and 0 or a negative
- * number to 1. Text that is not a place gives nothing.
+ * columns count from 1 as the status bar shows them: a column is a display column, with tabs advancing to the next
+ * multiple of {@link Indent#TAB_COLUMNS}. A column inside a tab's width goes to that tab. A number past the end
+ * goes to the end, and 0 or a negative number to 1. Text that is not a place gives nothing.
  */
 final class GoToLine {
 
@@ -32,8 +34,27 @@ final class GoToLine {
         int line = clamp(m.group(1), 1, lineCount(text));
         int start = lineStart(text, line);
         int end = lineEnd(text, start);
-        int column = m.group(2) == null ? 1 : clamp(m.group(2), 1, end - start + 1);
-        return Optional.of(new Position(line, column, start + column - 1, 0));
+        if (m.group(2) == null) {
+            return Optional.of(new Position(line, 1, start, 0));
+        }
+        int wanted = clamp(m.group(2), 1, Integer.MAX_VALUE) - 1;
+        int col = 0;
+        int k = start;
+        while (k < end) {
+            int cp = text.codePointAt(k);
+            int next = col + width(cp, col);
+            if (next > wanted) {
+                break;
+            }
+            col = next;
+            k += Character.charCount(cp);
+        }
+        return Optional.of(new Position(line, col + 1, k, 0));
+    }
+
+    /** The display columns one code point takes when it starts at display column {@code col}. */
+    private static int width(int codePoint, int col) {
+        return codePoint == '\t' ? Indent.TAB_COLUMNS - col % Indent.TAB_COLUMNS : 1;
     }
 
     /** How many lines the text has: one more than its line breaks. */

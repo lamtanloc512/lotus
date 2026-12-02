@@ -109,6 +109,15 @@ class LotuspadTest {
         assertThat(app.dump()).contains("editor 2:3"); // line 2 "beta", column 3
     }
 
+    @Example
+    void goToLineUsesTheColumnTheStatusBarShows() throws IOException {
+        Files.writeString(root.resolve("tabbed.txt"), "alpha\n\tbeta gamma\n");
+        var app = pad().press("tabbed.txt").settle();
+        app.key("ctrl-g").frame().type("2:5").frame().key("enter").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.dump()).contains("editor 2:5"); // the tab is columns 1-4: column 5 is "b"
+    }
+
     static String focusLine(Headless<?, ?> app) {
         return app.dump().lines().filter(l -> l.startsWith("focus")).findFirst().orElse("-");
     }
