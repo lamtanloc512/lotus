@@ -53,7 +53,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
      * file tab's own size (24.9 px tall, 13 px text, 14 px icon).
      */
     public enum Size {
-        XS(5, 1.5, 1, 12, Type.XS, 1), SM(7, 2.5, 1.5, 14, Type.SM, 13 / 14f), DEFAULT(8, 2.5, 2, 16, Type.SM, 1),
+        XS(5, 1.5, 1, 12, Type.XS, 1), SM(7, 2.5, 1.5, 14, Type.SM, 13 / 14f), DEFAULT(8, 3, 2, 16, Type.SM, 1),
         LG(9, 3, 2, 18, Type.BASE, 1);
 
         final double height;
@@ -180,7 +180,22 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                 .padding(Insets.symmetric(0, m.padding())).radius(m.radius()).background(look.fill)
                 .hover(Style.empty().background(look.hover)).active(Style.empty().background(look.pressed)).transition(COLORS)
                 .onPress(onPress);
-        return variant == Variant.OUTLINE ? box.border(1, theme.border()).shadow(shadowXs()) : box;
+        return raised(box, variant);
+    }
+
+    /**
+     * The edge and depth of a variant: a primary or destructive button is lit from above with a hairline edge of
+     * its own colour and a small shadow, an outline one is the page colour with a border and the same shadow, so
+     * both sit a little above the page; secondary and ghost ones lie flat.
+     */
+    private Node.Box<M> raised(Node.Box<M> box, Variant variant) {
+        return switch (variant) {
+            case PRIMARY -> box.style(Style.empty().sheen(theme.darkMode() ? 0.35f : 0.22f))
+                    .border(1, theme.darkMode() ? Color.rgba(255, 255, 255, 60) : Color.rgba(0, 0, 0, 200))
+                    .shadow(shadowSm());
+            case OUTLINE -> box.border(1, theme.border()).shadow(shadowSm());
+            case SECONDARY, GHOST, DESTRUCTIVE -> box;
+        };
     }
 
     /** {@code icon} at {@code size} pixels in the muted text colour, as shadcn sets icons beside labels. */
@@ -204,10 +219,10 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         }
         var look = look(variant);
         var m = metrics(size);
-        return ui.row(ui.spacer(), ui.icon(icon).size(m.icon()).color(look.ink), ui.spacer())
+        return raised(ui.row(ui.spacer(), ui.icon(icon).size(m.icon()).color(look.ink), ui.spacer())
                 .align(Align.CENTER).width(m.height()).height(m.height()).radius(m.radius()).background(look.fill)
                 .hover(Style.empty().background(look.hover)).active(Style.empty().background(look.pressed))
-                .transition(COLORS).onPress(onPress);
+                .transition(COLORS).onPress(onPress), variant);
     }
 
     /** An icon button that opens a menu or popover beside itself: {@code open} gets the button's place. */
@@ -462,7 +477,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         return ui.row(content).align(Align.CENTER)
                 .height(m.height()).padding(Insets.symmetric(0, m.padding()))
                 .radius(m.radius()).border(1, theme.input())
-                .background(theme.darkMode() ? theme.input().withAlpha(0.3) : Color.TRANSPARENT).shadow(shadowXs());
+                .background(theme.darkMode() ? theme.input().withAlpha(0.3) : theme.background()).shadow(shadowSm());
     }
 
     /** Initials in a circle. */
@@ -723,6 +738,11 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     /** Shadcn's {@code shadow-xs}: one pixel down, black at 5%. */
     public Shadow shadowXs() {
         return new Shadow(0, 1, 2, 0, Color.rgba(0, 0, 0, 13));
+    }
+
+    /** The shadow under a raised control (an outline or primary button, an input): one pixel down, a little wider. */
+    public Shadow shadowSm() {
+        return new Shadow(0, 1, 2.5f, 0, Color.rgba(0, 0, 0, theme.darkMode() ? 60 : 28));
     }
 
     /** Shadcn's {@code shadow-lg}, for floating surfaces. */

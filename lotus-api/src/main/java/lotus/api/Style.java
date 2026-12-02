@@ -54,6 +54,7 @@ public final class Style {
     private final Boolean wraps;
     private final Integer giveUp;
     private final Boolean keepEnd;
+    private final Float sheen;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -86,6 +87,7 @@ public final class Style {
         wraps = b.wraps;
         giveUp = b.giveUp;
         keepEnd = b.keepEnd;
+        sheen = b.sheen;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -130,6 +132,7 @@ public final class Style {
             if (other.wraps != null) b.wraps = other.wraps;
             if (other.giveUp != null) b.giveUp = other.giveUp;
             if (other.keepEnd != null) b.keepEnd = other.keepEnd;
+            if (other.sheen != null) b.sheen = other.sheen;
         });
     }
 
@@ -438,6 +441,25 @@ public final class Style {
         return Optional.ofNullable(keepEnd);
     }
 
+    /**
+     * A soft light from above over the background, as on a raised button: the top edge is lightened by
+     * {@code value} (0 to 1, as white's opacity), fading to nothing at the bottom. It is drawn over whatever the
+     * background is at the moment, so hover and pressed colours keep it. 0 draws nothing.
+     *
+     * @throws IllegalArgumentException if {@code value} is not between 0 and 1
+     */
+    public Style sheen(float value) {
+        if (!(value >= 0 && value <= 1)) {
+            throw new IllegalArgumentException("sheen must be between 0 and 1, got " + value);
+        }
+        return with(b -> b.sheen = value);
+    }
+
+    /** The light from above over the background, if set. */
+    public OptionalDouble sheen() {
+        return optional(sheen);
+    }
+
     /** Whether the pointer passes through the box, if set. */
     public Optional<Boolean> passThrough() {
         return Optional.ofNullable(passThrough);
@@ -595,14 +617,15 @@ public final class Style {
                 && Objects.equals(noWrap, s.noWrap)
                 && Objects.equals(wraps, s.wraps)
                 && Objects.equals(giveUp, s.giveUp)
-                && Objects.equals(keepEnd, s.keepEnd);
+                && Objects.equals(keepEnd, s.keepEnd)
+                && Objects.equals(sheen, s.sheen);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, hover, active,
-                transition, clip, passThrough, noWrap, wraps, giveUp, keepEnd);
+                transition, clip, passThrough, noWrap, wraps, giveUp, keepEnd, sheen);
     }
 
     @Override
@@ -638,6 +661,7 @@ public final class Style {
         append(b, "wraps", wraps);
         append(b, "giveUp", giveUp);
         append(b, "keepEnd", keepEnd);
+        append(b, "sheen", sheen);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -700,6 +724,7 @@ public final class Style {
         Boolean wraps;
         Integer giveUp;
         Boolean keepEnd;
+        Float sheen;
 
         Builder() {
         }
@@ -735,6 +760,7 @@ public final class Style {
             wraps = s.wraps;
             giveUp = s.giveUp;
             keepEnd = s.keepEnd;
+            sheen = s.sheen;
         }
 
         Style build() {

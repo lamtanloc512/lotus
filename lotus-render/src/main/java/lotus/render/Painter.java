@@ -372,6 +372,15 @@ public final class Painter {
             fill.setColor(color.argb());
             canvas.drawRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), radius), fill);
         });
+        double sheen = style.sheen().orElse(0);
+        if (sheen > 0 && r.height() > 0) { // light from above: white at the top edge, fading out downwards
+            int top = (Math.round((float) sheen * 255) << 24) | 0xFFFFFF;
+            try (var shader = io.github.humbleui.skija.Shader.makeLinearGradient(r.x(), r.y(), r.x(), r.y() + r.height(),
+                    new int[] {top, 0x00FFFFFF});
+                 var light = new Paint().setAntiAlias(true).setShader(shader)) {
+                canvas.drawRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), radius), light);
+            }
+        }
     }
 
     private static void border(Style style, Rect r, Canvas canvas) {
