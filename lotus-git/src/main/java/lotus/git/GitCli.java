@@ -251,6 +251,11 @@ public final class GitCli implements GitPort {
     }
 
     @Override
+    public Git.Status status(Path root, boolean ignored) throws IOException {
+        return read(root, ignored ? Git.Args.STATUS_WITH_IGNORED : Git.Args.STATUS, Git::status);
+    }
+
+    @Override
     public List<Git.Branch> branches(Path root) throws IOException {
         return read(root, Git.Args.BRANCHES, Git::branches);
     }

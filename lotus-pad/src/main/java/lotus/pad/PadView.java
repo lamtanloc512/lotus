@@ -127,12 +127,31 @@ final class PadView {
             // one click shows a file in the preview tab; a double click keeps it open
             Msg press = r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false);
             Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
-            var item = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(1.5f)).align(Align.CENTER), label, "",
-                    r.path().equals(current), press).onContextMenu(a -> new Menus.ShowMenu(target, a));
+            var item = tinted(k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(1.5f)).align(Align.CENTER), label, "",
+                    r.path().equals(current), press), Changes.tint(m.projects().changes(), r.path(), r.folder()), t)
+                    .onContextMenu(a -> new Menus.ShowMenu(target, a));
             return r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
         })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY(); // no gap: the guides run on
         return ui.column(header, tree).width(m.prefs().sidebar())
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Folder(m.root()), a));
+    }
+
+    /** {@code item} with its name in the colour git's {@code tint} has in the theme; unchanged when there is none. */
+    private static Node.Box<Msg> tinted(Node.Box<Msg> item, java.util.Optional<lotus.git.Git.Tint> tint, Theme t) {
+        if (tint.isEmpty()) {
+            return item;
+        }
+        var children = new ArrayList<Node<Msg>>();
+        boolean named = false;
+        for (var c : item.children()) {
+            if (!named && c instanceof Node.Text<Msg> name) { // the first text is the name; the icons are boxes
+                children.add(name.style(Style.empty().color(Changes.color(tint.get(), t))));
+                named = true;
+            } else {
+                children.add(c);
+            }
+        }
+        return new Node.Box<>(item.axis(), children, item.style(), item.handlers());
     }
 
     /** The icon for a file, by its language. */
@@ -425,7 +444,7 @@ final class PadView {
         if (m.found().isPresent()) {
             editor = editor.select(m.found().get(), m.token());
         }
-        editor = Code.decorate(editor, m, d, t).minimap(true);
+        editor = Code.decorate(editor, m, d, t).minimap(true).gutterMarks(Changes.bars(m.projects().changes(), d, t));
         return ui.column(editor.key("doc-" + d.id())).grow(1)
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
     }

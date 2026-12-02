@@ -69,16 +69,27 @@ final class Projects {
      * @param roots    the projects, in the order added
      * @param git      what git said of each, where it is a repository
      * @param expanded the projects whose worktrees show
+     * @param changes  what git says of the open folder and the open files ({@link Changes}), kept here with the rest
+     *                 of what Lotuspad knows of git
      */
-    record State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded) {
+    record State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes) {
         State {
             roots = List.copyOf(roots);
             git = Map.copyOf(git);
             expanded = Set.copyOf(expanded);
+            Objects.requireNonNull(changes, "changes");
+        }
+
+        State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded) {
+            this(roots, git, expanded, Changes.State.EMPTY);
         }
 
         static State of(List<Path> roots) {
             return new State(roots, Map.of(), Set.of());
+        }
+
+        State changes(Changes.State c) {
+            return new State(roots, git, expanded, c);
         }
 
         /** These projects with {@code root} among them (at the end, if new). */
@@ -88,7 +99,7 @@ final class Projects {
             }
             var list = new ArrayList<>(roots);
             list.add(root);
-            return new State(list, git, expanded);
+            return new State(list, git, expanded, changes);
         }
 
         /** The project {@code folder} belongs to: itself, or the repository it is a worktree of. */
@@ -230,7 +241,7 @@ final class Projects {
                     map.remove(root);
                     return false;
                 });
-                yield Next.of(m.projects(new State(s.roots(), map, s.expanded())));
+                yield Next.of(m.projects(new State(s.roots(), map, s.expanded(), s.changes())));
             }
             case Open(var folder) -> Pad.update(m, new Pad.FolderChosen(Result.ok(Optional.of(folder))), env);
             case Add() -> Next.of(m, Cmd.perform(() -> env.chooseFolder().call(),
@@ -241,14 +252,14 @@ final class Projects {
                 list.remove(root);
                 var expanded = new HashSet<>(s.expanded());
                 expanded.remove(root);
-                yield kept(m, new State(list, s.git(), expanded), env, Cmd.none());
+                yield kept(m, new State(list, s.git(), expanded, s.changes()), env, Cmd.none());
             }
             case Toggle(var root) -> {
                 var expanded = new HashSet<>(s.expanded());
                 if (!expanded.remove(root)) {
                     expanded.add(root);
                 }
-                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded)));
+                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes())));
             }
         };
     }

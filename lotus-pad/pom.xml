@@ -31,6 +31,12 @@
             <artifactId>lotus-agent</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <!-- git as values and the command line engine: diff bars in the editor, status tints in the folder panel -->
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-git</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- the Language Server Protocol client (EPL-2.0): talks to language servers installed on the machine -->
         <dependency>
             <groupId>org.eclipse.lsp4j</groupId>

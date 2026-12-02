@@ -254,6 +254,11 @@ final class Editors {
     /** How wide a diff bar is, and how tall the zone of a removal's triangle. */
     static final float BAR_WIDTH = 3, POINT_HEIGHT = 7;
 
+    /** Whether {@code mark} lies beyond the text: a removal may sit just below the last line, a bar may not. */
+    private static boolean past(lotus.api.GutterMark mark, Lines lines) {
+        return mark.point() ? mark.from() > lines.count() : mark.from() >= lines.count();
+    }
+
     /**
      * The gutter's diff bars for lines {@code first} to {@code last}: each {@link lotus.api.GutterMark} as a bar at the
      * gutter's right edge, from its first line's top to its last line's bottom. It sits in the space between the
@@ -267,7 +272,7 @@ final class Editors {
         }
         float x = b.x() + m.gutter() - BAR_WIDTH;
         for (var mark : ed.assist().gutterMarks()) {
-            if (mark.from() >= lines.count() || mark.to() < first || mark.from() > last + 1) {
+            if (past(mark, lines) || mark.to() < first || mark.from() > last + 1) {
                 continue;
             }
             float top = b.y() + mark.from() * m.lineHeight() - area.scrollY();
@@ -339,7 +344,7 @@ final class Editors {
         }
         var ticks = new ArrayList<Interaction.Bar>();
         for (var mark : ed.assist().gutterMarks()) {
-            if (mark.from() >= lines.count()) {
+            if (past(mark, lines)) {
                 continue;
             }
             float y = a.y() + mark.from() * MINI_LINE - scroll;
