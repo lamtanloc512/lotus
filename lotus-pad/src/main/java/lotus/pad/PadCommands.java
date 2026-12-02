@@ -63,6 +63,8 @@ final class PadCommands {
                         m.tab().flatMap(Pad.Tab::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
                 Command.send("agent.show", "Show Agent", "Agent", new Harness.ShowView(Harness.View.AGENT)),
+                Command.when("agent.add-selection", "Add to Agent Thread", "Agent", m -> m.doc()
+                        .filter(d -> d.path().isPresent()).map(_ -> new Harness.MentionLines())),
                 Command.send("agent.show-editor", "Show Editor", "Agent", new Harness.ShowView(Harness.View.EDITOR)),
                 Command.send("app.settings", "Settings…", "App", new Settings.Show(Settings.Section.MODEL)),
                 Command.send("app.quit", "Quit", "App", new Pad.Quit()),
@@ -120,6 +122,7 @@ final class PadCommands {
                 Keymap.bind(APP, "mod-shift-a", "agent.show"),
                 Keymap.bind(APP, "mod-shift-e", "agent.show-editor"),
                 Keymap.bind(APP, "mod-period", "agent.stop"),
+                Keymap.bind(APP, "mod-shift-period", "agent.add-selection"), // Zed's ⌘>
                 Keymap.bind(APP, "mod-comma", "app.settings"),
                 Keymap.bind(APP, "mod-o", "file.open-folder"),
                 Keymap.bind(APP, "mod-p", "file.go-to-file"),

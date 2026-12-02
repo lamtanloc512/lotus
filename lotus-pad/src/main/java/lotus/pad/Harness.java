@@ -450,6 +450,13 @@ final class Harness {
     record MentionOpenFile() implements Msg {
     }
 
+    /**
+     * Put a reference to the lines selected in the shown file into the composer, as {@code @path:12-20}, and show
+     * the agent; with nothing selected it is the caret's line. A file with no path yet cannot be read by the agent.
+     */
+    record MentionLines() implements Msg {
+    }
+
     /** Clear the conversation's context: start a new session in the same mode. */
     record Compact() implements Msg {
     }
@@ -618,6 +625,18 @@ final class Harness {
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not add files", e));
             case MentionOpenFile() -> Next.of(m.tab().flatMap(Pad.Tab::path)
                     .map(p -> m.harness(h.draft(mention(h.draft(), relative(m.root(), p))))).orElse(m));
+            case MentionLines() -> {
+                var d = m.doc();
+                if (d.isEmpty() || d.get().path().isEmpty()) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.INFO, "Save the file first", "The agent reads files from disk.");
+                }
+                var doc = d.get();
+                var lines = SelectedLines.of(doc.text(), doc.caret().start(), doc.caret().end());
+                var file = doc.path().get();
+                var shown = file.toAbsolutePath().normalize().startsWith(m.root()) ? relative(m.root(), file) : file.toString();
+                var next = m.harness(h.draft(mention(h.draft(), shown, lines.first() + 1, lines.last() + 1)).view(View.AGENT));
+                yield Next.of(doc.dirty() ? next.notice("Unsaved changes: save the file so the agent reads these lines") : next);
+            }
             case CloseTab(var id) -> {
                 var tabs = h.layout().closed(id);
                 if (!h.session().id().equals(id) || tabs.tabs().isEmpty()) {
@@ -732,7 +751,19 @@ final class Harness {
 
     /** {@code draft} with {@code @path} added, a space apart from what is there. */
     static String mention(String draft, String path) {
-        var at = "@" + (path.contains(" ") ? "\"" + path + "\"" : path) + " ";
+        return mention(draft, path, "");
+    }
+
+    /**
+     * {@code draft} with {@code @path:from-to} added (just {@code @path:from} for one line), a space apart from what is
+     * there; {@code from} and {@code to} count lines from 1, both included. A path with spaces is quoted.
+     */
+    static String mention(String draft, String path, int from, int to) {
+        return mention(draft, path, ":" + from + (to > from ? "-" + to : ""));
+    }
+
+    private static String mention(String draft, String path, String lines) {
+        var at = "@" + (path.contains(" ") ? "\"" + path + "\"" : path) + lines + " ";
         return draft.isEmpty() || draft.endsWith(" ") || draft.endsWith("\n") ? draft + at : draft + " " + at;
     }
 

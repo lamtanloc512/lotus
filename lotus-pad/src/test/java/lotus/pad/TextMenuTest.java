@@ -377,4 +377,55 @@ class TextMenuTest {
         var app = pad(port).doubleClick("main.py").settle().key("down").key("shift-alt-f").settle();
         assertThat(port.asks).containsExactly("format");
     }
+
+    // ---- 4. Add to Agent Thread ---------------------------------------------------------------------
+
+    @Example
+    void addToAgentThreadWritesTheSelectedLinesIntoTheComposerAndShowsTheAgent() {
+        for (var app : List.of(selectedForwards(new Scripted()), selectedBackwards(new Scripted()))) {
+            openMenu(app);
+            app.press("Add to Agent Thread").settle();
+            assertThat(app.state().harness().draft()).isEqualTo("@main.py:2-3 ");
+            assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+            assertThat(app.state().menu()).isEmpty();
+        }
+    }
+
+    @Example
+    void withNothingSelectedItIsTheCaretsLineAndAfterTheTextAlreadyThere() {
+        var app = pad(new Scripted()).doubleClick("main.py").settle().key("down").settle();
+        app.send(new Harness.Draft("Why does")).settle();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        app.key("mod-shift-period").settle();
+        assertThat(app.state().harness().draft()).isEqualTo("Why does @main.py:2 ");
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+    }
+
+    @Example
+    void theKeyAddsTheLinesAndAgentStopKeepsItsOwnKey() {
+        var app = pad(new Scripted()).doubleClick("main.py").settle().key("mod-shift-period").settle();
+        assertThat(app.state().harness().draft()).isEqualTo("@main.py:1 ");
+        assertThat(PadCommands.KEYS.first(Keymap.Context.APP, Command.Id.of("agent.stop")).map(Object::toString))
+                .contains("mod-period");
+    }
+
+    @Example
+    void aReferenceIsPathColonLinesWithQuotesForSpaces() {
+        assertThat(Harness.mention("", "src/A.java", 12, 20)).isEqualTo("@src/A.java:12-20 ");
+        assertThat(Harness.mention("see", "src/A.java", 7, 7)).isEqualTo("see @src/A.java:7 ");
+        assertThat(Harness.mention("a\n", "my dir/A b.java", 1, 3)).isEqualTo("a\n@\"my dir/A b.java\":1-3 ");
+        assertThat(Harness.mention("", "src/A.java")).isEqualTo("@src/A.java ");
+    }
+
+    @Example
+    void aFileWithUnsavedChangesIsReferencedWithAWarningAndOneWithNoPathIsRefused() {
+        var app = pad(new Scripted()).doubleClick("main.py").settle().key("down").type("x").settle();
+        app.send(new Harness.MentionLines()).settle();
+        assertThat(app.state().harness().draft()).isEqualTo("@main.py:2 ");
+        assertThat(app.state().notice()).contains("Unsaved changes");
+        var blank = pad(new Scripted()).send(new Pad.NewDoc()).settle();
+        blank.send(new Harness.MentionLines()).settle();
+        assertThat(blank.state().harness().draft()).isEmpty();
+        assertThat(blank.dump()).contains("Save the file first");
+    }
 }

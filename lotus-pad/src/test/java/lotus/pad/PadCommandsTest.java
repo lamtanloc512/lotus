@@ -210,6 +210,9 @@ class PadCommandsTest {
         // bound since, in Zed's keys, none of them taking one above
         box.add(Map.entry("alt-shift-f12", new Code.FindReferences()));
         box.add(Map.entry("alt-shift-h", new Code.ShowCalls(true)));
+        if (m.doc().flatMap(Pad.Doc::path).isPresent()) {
+            box.add(Map.entry("mod-shift-period", new Harness.MentionLines())); // Add to Agent Thread, ⌘>
+        }
         return box;
     }
 }

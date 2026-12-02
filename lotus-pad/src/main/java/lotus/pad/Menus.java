@@ -595,6 +595,8 @@ final class Menus {
         out.add(command("code.format-selection", "Format Selection", new Code.FormatSelection())
                 .enabled(served && selected));
         out.add(command("code.quick-fix", "Quick Fix…", new Code.QuickFix()).enabled(served));
+        out.add(command("agent.add-selection", "Add to Agent Thread", new Harness.MentionLines())
+                .icon(Icons.SPARKLES).enabled(m.doc().flatMap(Pad.Doc::path).isPresent()));
         out.add(MenuEntry.separator());
         out.add(command("edit.cut", "Cut", new CloseMenu()).presses("mod-x").icon(Icons.SCISSORS));
         out.add(command("edit.copy", "Copy", new CloseMenu()).presses("mod-c").icon(Icons.COPY));
