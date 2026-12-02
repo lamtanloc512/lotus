@@ -645,7 +645,9 @@ final class Code {
         switch (msg) {
             case Pad.Edit(var text) -> {
                 var was = before.doc().map(Pad.Doc::text).orElse("");
-                m = m.code(c.typed(text.length() == was.length() + 1).highlights(Optional.empty())); // the old uses are stale
+                var pairs = before.doc().filter(_ -> before.prefs().autoClose())
+                        .map(d -> Languages.of(d.name()).syntax()).orElse(lotus.api.Syntax.NONE);
+                m = m.code(c.typed(typedOne(was, text, pairs)).highlights(Optional.empty())); // the old uses are stale
             }
             case Pad.Caret(var at) -> {
                 var d = m.doc();
@@ -683,6 +685,31 @@ final class Code {
             }
         }
         return Next.of(m, cmd);
+    }
+
+    /**
+     * Whether {@code now} is {@code was} with one character typed: one character longer, or two longer when
+     * the two are an opener and the closer typing added with it, or a quote and its twin.
+     */
+    static boolean typedOne(String was, String now, lotus.api.Syntax pairs) {
+        if (now.length() == was.length() + 1) {
+            return true;
+        }
+        if (now.length() != was.length() + 2) {
+            return false;
+        }
+        int common = 0;
+        while (common < was.length() && was.charAt(common) == now.charAt(common)) {
+            common++;
+        }
+        for (int at = Math.max(0, common - 1); at <= common; at++) {
+            char c = now.charAt(at);
+            if ((pairs.isOpener(c) || pairs.isQuote(c)) && now.charAt(at + 1) == pairs.closerOf(c)
+                    && now.substring(0, at).concat(now.substring(at + 2)).equals(was)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The servers' updates for the documents that opened, changed, were saved or closed. */

@@ -22,6 +22,7 @@ import lotus.kit.Theme;
  * @param indent      the indent new files get
  * @param lineNumbers editors show line numbers
  * @param guides      editors show indent guides
+ * @param autoClose   typing an opening bracket or quote in an editor adds its closer
  * @param defaultMode the mode new sessions start in
  * @param agent       the agent's steps, allowed commands and whether it reads instructions (AGENTS.md, CLAUDE.md)
  * @param sidebar     the sidebar's width, in logical pixels ({@link #SIDEBAR_MIN} to {@link #SIDEBAR_MAX})
@@ -30,20 +31,20 @@ import lotus.kit.Theme;
  * @param panel       the right-hand panel's width, in logical pixels ({@link #PANEL_MIN} to {@link #PANEL_MAX})
  * @param projects    the folders in the projects panel, in the order added
  */
-record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
+record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
              Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont, int panel,
              List<java.nio.file.Path> projects) {
 
     /** With no projects yet. */
-    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
+    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
           Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont, int panel) {
-        this(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel,
+        this(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel,
                 List.of());
     }
 
     /** These prefs with {@code list} as the projects. */
     Prefs projects(List<java.nio.file.Path> list) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont,
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont,
                 panel, list);
     }
 
@@ -51,9 +52,9 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     static final int PANEL_MIN = 240, PANEL_MAX = 720;
 
     /** With the right-hand panel's default width. */
-    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
+    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
           Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont) {
-        this(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, 400);
+        this(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, 400);
     }
 
     /** The workbench's font. */
@@ -65,9 +66,9 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     static final List<Integer> UI_SIZES = List.of(12, 13, 14, 15, 16);
 
     /** With the default workbench font and size. */
-    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
+    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
           Session.Mode defaultMode, AgentOptions agent, int sidebar) {
-        this(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, 14, UiFont.SYSTEM);
+        this(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, 14, UiFont.SYSTEM);
     }
 
     /** The narrowest and widest sidebar. */
@@ -87,9 +88,9 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     }
 
     /** With the sidebar's default width. */
-    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
+    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
           Session.Mode defaultMode, AgentOptions agent) {
-        this(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, 260);
+        this(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, 260);
     }
 
     /** Light, dark, or the system's. */
@@ -100,7 +101,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     /** Code sizes offered. */
     static final List<Integer> CODE_SIZES = List.of(12, 13, 14, 15, 16);
 
-    static final Prefs DEFAULT = new Prefs(Appearance.SYSTEM, 13, Indent.spaces(4), true, true, Session.Mode.ASK,
+    static final Prefs DEFAULT = new Prefs(Appearance.SYSTEM, 13, Indent.spaces(4), true, true, true, Session.Mode.ASK,
             AgentOptions.DEFAULT);
 
     Prefs {
@@ -117,47 +118,51 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     }
 
     Prefs appearance(Appearance a) {
-        return new Prefs(a, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
+        return new Prefs(a, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs codeSize(int size) {
-        return new Prefs(appearance, size, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
+        return new Prefs(appearance, size, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs indent(Indent i) {
-        return new Prefs(appearance, codeSize, i, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
+        return new Prefs(appearance, codeSize, i, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs lineNumbers(boolean on) {
-        return new Prefs(appearance, codeSize, indent, on, guides, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
+        return new Prefs(appearance, codeSize, indent, on, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs guides(boolean on) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, on, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, on, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
+    }
+
+    Prefs autoClose(boolean on) {
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, on, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs defaultMode(Session.Mode m) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, m, agent, sidebar, uiSize, uiFont, panel, projects);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, m, agent, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs agent(AgentOptions a) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, a, sidebar, uiSize, uiFont, panel, projects);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, a, sidebar, uiSize, uiFont, panel, projects);
     }
 
     Prefs sidebar(int width) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, width, uiSize, uiFont, panel, projects);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, width, uiSize, uiFont, panel, projects);
     }
 
     Prefs panel(int width) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont, width, projects);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, width, projects);
     }
 
     Prefs uiSize(int size) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, size, uiFont, panel, projects);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, size, uiFont, panel, projects);
     }
 
     Prefs uiFont(UiFont font) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, font, panel, projects);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, font, panel, projects);
     }
 
     /** The theme to draw with: {@code system} (the look the system has) unless the user chose one. */
@@ -181,6 +186,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         p.setProperty("indent", indent.tabs() ? "tabs" : String.valueOf(indent.unit().length()));
         p.setProperty("lineNumbers", String.valueOf(lineNumbers));
         p.setProperty("guides", String.valueOf(guides));
+        p.setProperty("autoClose", String.valueOf(autoClose));
         p.setProperty("defaultMode", defaultMode.name().toLowerCase(java.util.Locale.ROOT));
         p.setProperty("agent.maxSteps", String.valueOf(agent.maxSteps()));
         p.setProperty("agent.allowedCommands", String.join("\n", agent.allowedCommands()));
@@ -220,7 +226,8 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         int steps = Math.max(1, integer(p.getProperty("agent.maxSteps"), d.agent().maxSteps()));
         var agent = new AgentOptions(steps, commands, bool(p.getProperty("agent.readAgentsMd"), d.agent().readAgentsMd()));
         return new Prefs(appearance, size, indent, bool(p.getProperty("lineNumbers"), d.lineNumbers()),
-                bool(p.getProperty("guides"), d.guides()), mode, agent, integer(p.getProperty("sidebar"), d.sidebar()),
+                bool(p.getProperty("guides"), d.guides()),
+                bool(p.getProperty("autoClose"), d.autoClose()), mode, agent, integer(p.getProperty("sidebar"), d.sidebar()),
                 integer(p.getProperty("uiSize"), d.uiSize()), pick(UiFont.class, p.getProperty("uiFont"), d.uiFont()),
                 integer(p.getProperty("panel"), d.panel()),
                 Arrays.stream(p.getProperty("projects", "").split("\n")).map(String::strip).filter(x -> !x.isEmpty())

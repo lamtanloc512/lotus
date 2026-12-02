@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import lotus.api.Platform;
+import lotus.api.Syntax;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -19,6 +20,12 @@ class EditorTest {
 
     static Headless<Notes.Model, Notes.Msg> notes(String text) {
         return Headless.start(Notes.program(text), Size.of(400, 200), TextMeasurer.monospace(), Platform.MAC);
+    }
+
+    static final Syntax CODE = Syntax.of("()[]{}", "\"'`");
+
+    static Headless<Notes.Model, Notes.Msg> code(String text) {
+        return Headless.start(Notes.program(text, CODE), Size.of(400, 200), TextMeasurer.monospace(), Platform.MAC);
     }
 
     static String lines(int n) {
@@ -189,6 +196,93 @@ class EditorTest {
         assertThat(app.state().text()).isEqualTo("one two\nthree");
         app.key("mod-z").frame();
         assertThat(app.state().text()).isEqualTo(original);
+    }
+
+    @Example
+    void typingAnOpenerClosesItAndOneUndoTakesBothBack() {
+        var app = code("").type("(").frame();
+        assertThat(app.state().text()).isEqualTo("()");
+        assertThat(app.dump()).contains("editor 1:2 \"(|)\"");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEmpty();
+        app = code("").type("{").frame();
+        assertThat(app.state().text()).isEqualTo("{}");
+    }
+
+    @Example
+    void pairsCoalesceWithTypingLikeAnyTypedCharacter() {
+        var app = code("").type("f").type("(").type("x").type(")").frame(); // one burst: one step
+        assertThat(app.state().text()).isEqualTo("f(x)");
+        assertThat(app.dump()).contains("editor 1:5 \"f(x)|\"");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEmpty();
+        app = code("").type("a").frame().advance(Duration.ofSeconds(2)).type("(").frame(); // after a pause: its own step
+        assertThat(app.state().text()).isEqualTo("a()");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo("a");
+    }
+
+    @Example
+    void anOpenerOverASelectionWrapsItAndOneUndoUnwraps() {
+        var app = code("abc").key("mod-a").type("(").frame();
+        assertThat(app.state().text()).isEqualTo("(abc)");
+        assertThat(app.dump()).contains("editor 1:5 selected=3 \"([abc])\"");
+        app.type("\"").frame(); // still selected: wraps again
+        assertThat(app.state().text()).isEqualTo("(\"abc\")");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo("abc");
+    }
+
+    @Example
+    void aCloserStepsOverAndBackspaceDeletesAnEmptyPair() {
+        var app = code("").type("[").type("\"").type("x").type("\"").type("]").frame();
+        assertThat(app.state().text()).isEqualTo("[\"x\"]");
+        assertThat(app.dump()).contains("editor 1:6");
+        app = code("").type("(").type("[").frame().advance(Duration.ofSeconds(2)).key("backspace").frame();
+        assertThat(app.state().text()).isEqualTo("()");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo("([])");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEmpty();
+    }
+
+    @Example
+    void pasteCompositionAndAnEditorWithoutPairsInsertNothingExtra() {
+        var app = code("").clipboard("(").key("mod-v").frame();
+        assertThat(app.state().text()).isEqualTo("(");
+        app = code("").compose("(").type("(").frame();
+        assertThat(app.state().text()).isEqualTo("(");
+        app = notes("").type("(").type("\"").frame();
+        assertThat(app.state().text()).isEqualTo("(\"");
+        app = notes("()").key("right").type(")").frame();
+        assertThat(app.state().text()).isEqualTo("())");
+    }
+
+    @Property(tries = 300)
+    void withPairsTheCaretStaysInTheTextAndUndoRestoresIt(@ForAll("pairScripts") List<String> script) {
+        var original = "(a)\n\"b\"";
+        var app = code(original);
+        for (var step : script) {
+            if (step.codePointCount(0, step.length()) == 1) {
+                app.type(step);
+            } else {
+                app.key(step);
+            }
+            app.frame();
+        }
+        var edit = app.interaction().area().orElseThrow().edit();
+        assertThat(edit.text()).isEqualTo(app.state().text());
+        assertThat(Graphemes.isBoundary(edit.text(), edit.caret())).isTrue();
+        for (int i = 0; i < 200 && !app.interaction().area().orElseThrow().undo().isEmpty(); i++) {
+            app.key("mod-z").frame();
+        }
+        assertThat(app.state().text()).isEqualTo(original);
+    }
+
+    @Provide
+    Arbitrary<List<String>> pairScripts() {
+        return Arbitraries.of("(", ")", "[", "]", "\"", "'", "a", " ", "enter", "backspace", "left", "right",
+                "mod-a", "shift-left", "mod-z", "mod-shift-z", "cmd-up", "cmd-down").list().ofMaxSize(30);
     }
 
     @Property(tries = 300)

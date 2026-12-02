@@ -383,7 +383,7 @@ final class PadView {
         var editor = ui.editor(d.text(), Pad.Edit::new).onCaret(Pad.Caret::new).autofocus(true).grow(1)
                 .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
                 .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
-                .indent(indent);
+                .indent(indent).syntax(Languages.of(d.name()).syntax().autoClose(m.prefs().autoClose()));
         if (m.panel() == Panel.FIND) { // Find's marks win while its panel is open: no other uses then
             if (!m.find().isEmpty()) {
                 editor = editor.marks(Search.all(d.text(), m.find(), 2_000),

@@ -98,6 +98,25 @@ class LotuspadTest {
     }
 
     @Example
+    void bracketsAndQuotesCloseInCodeAndTheSettingTurnsItOff() throws IOException {
+        var app = pad().doubleClick("notes.txt").settle(); // plain text: no pairs
+        app.key("cmd-down").type("(").frame();
+        assertThat(app.state().doc().orElseThrow().text()).endsWith("again\r\n(".replace("\r\n", "\n"));
+        app.key("mod-w").settle();
+        app = app.press("src").settle().doubleClick("Main.java").settle();
+        app.key("cmd-down").type("f").type("(").type("\"").frame();
+        assertThat(app.state().doc().orElseThrow().text()).endsWith("f(\"\")");
+        app.key("mod-z").frame();
+        assertThat(app.state().doc().orElseThrow().text()).as("one undo").endsWith("}\n");
+        app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.EDITOR)).settle();
+        assertThat(app.dump()).contains("text \"Close brackets and quotes\"");
+        app.send(new Settings.ToggleAutoClose()).settle();
+        assertThat(app.state().prefs().autoClose()).isFalse();
+        app.key("escape").settle().key("cmd-down").type("(").frame();
+        assertThat(app.state().doc().orElseThrow().text()).endsWith("}\n(");
+    }
+
+    @Example
     void goToLineMovesTheCaretAndTextThatIsNoPlaceKeepsThePanel() {
         var app = pad().press("notes.txt").settle();
         app.key("ctrl-g").frame();

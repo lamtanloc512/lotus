@@ -397,7 +397,7 @@ public final class Interaction {
                         state.rest());
                 boolean stray = state.shortcut().map(k -> k.token().equalsIgnoreCase(t)).orElse(false);
                 yield stray ? typed : edit(typed, measured, text, out, true, e -> e.commit(t, start, end),
-                        (e, indent) -> start < 0 && e.composition().isEmpty() ? e.type(t, indent)
+                        (e, ed) -> start < 0 && e.composition().isEmpty() ? e.type(t, ed.indent(), ed.syntax())
                                 : e.commit(t, start, end));
             }
             case Compose(var t, var cursor, var start, var end) -> edit(state, measured, text, out, false,
@@ -752,15 +752,15 @@ public final class Interaction {
         return edit(s, measured, text, out, typing, change, (e, _) -> change.apply(e));
     }
 
-    /** As above, with {@code inEditor} for the change in an editor, which knows the editor's indent. */
+    /** As above, with {@code inEditor} for the change in an editor, which knows its indent and syntax. */
     private static <M> State<M> edit(State<M> s, Measured<M> measured, TextMeasurer text, List<Effect<M>> out,
                                      boolean typing, java.util.function.UnaryOperator<TextEdit> change,
-                                     java.util.function.BiFunction<TextEdit, lotus.api.Indent, TextEdit> inEditor) {
+                                     java.util.function.BiFunction<TextEdit, Node.Editor<M>, TextEdit> inEditor) {
         var area = s.area();
         var editor = s.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         if (area.isPresent() && editor.isPresent() && editor.get().editor().isPresent()) {
             var before = area.get();
-            var next = inEditor.apply(before.edit(), editor.get().editor().get().indent());
+            var next = inEditor.apply(before.edit(), editor.get().editor().get());
             return areaEdited(s, before, next, typing, editor.get(), editor.get().editor().get(), text, out);
         }
         var focus = s.focus();
@@ -849,7 +849,7 @@ public final class Interaction {
             case EditKeys.Move(var direction, var unit, var extend) -> edit.move(direction, unit, extend);
             case EditKeys.Delete(var direction, var unit) ->
                     direction == TextEdit.Direction.BACKWARD && unit == TextEdit.Unit.CHARACTER
-                            ? edit.backspace(ed.indent()) : edit.delete(direction, unit);
+                            ? edit.backspace(ed.indent(), ed.syntax()) : edit.delete(direction, unit);
             case EditKeys.SelectAll() -> edit.selectAll();
             case EditKeys.Cut() -> {
                 if (!edit.hasSelection()) {

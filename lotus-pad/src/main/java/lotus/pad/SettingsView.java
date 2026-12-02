@@ -223,6 +223,8 @@ final class SettingsView {
                 new Settings.ToggleLineNumbers())));
         out.add(row(k, "Indent guides", "A faint line at each level of indent.", k.toggle(p.guides(),
                 new Settings.ToggleGuides())));
+        out.add(row(k, "Close brackets and quotes", "Typing ( [ { or a quote adds the closing one.",
+                k.toggle(p.autoClose(), new Settings.ToggleAutoClose())));
         return out;
     }
 }

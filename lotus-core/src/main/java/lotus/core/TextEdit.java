@@ -387,6 +387,82 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
     }
 
     /**
+     * Typing {@code typed} in a language with pairs: as {@link #type(String, lotus.api.Indent)}, except that a
+     * single character may first step over a closer ({@link #overtype}), wrap the selection ({@link #wrap}) or
+     * insert its closer too ({@link #pair}). Does nothing extra when {@code syntax} does not close pairs, for
+     * text that is not one typed character, or while an input method composes.
+     */
+    public TextEdit type(String typed, lotus.api.Indent indent, lotus.api.Syntax syntax) {
+        if (syntax.autoClose() && typed.length() == 1 && composition.isEmpty()) {
+            char c = typed.charAt(0);
+            var paired = overtype(c, syntax).or(() -> wrap(c, syntax)).or(() -> pair(c, syntax));
+            if (paired.isPresent()) {
+                return paired.get();
+            }
+        }
+        return type(typed, indent);
+    }
+
+    /** Typing the closer or quote {@code c} in front of the same character: the caret steps over it. */
+    Optional<TextEdit> overtype(char c, lotus.api.Syntax syntax) {
+        if (hasSelection() || !(syntax.isCloser(c) || syntax.isQuote(c)) || caret >= text.length()
+                || text.charAt(caret) != c) {
+            return Optional.empty();
+        }
+        return Optional.of(with(text, caret + 1, caret + 1, Optional.empty()));
+    }
+
+    /** Typing the opener or quote {@code c} over a selection: the selection goes between the pair, still selected. */
+    Optional<TextEdit> wrap(char c, lotus.api.Syntax syntax) {
+        if (!hasSelection() || !(syntax.isOpener(c) || syntax.isQuote(c))) {
+            return Optional.empty();
+        }
+        int from = selectionStart();
+        int to = selectionEnd();
+        var t = text.substring(0, from) + c + text.substring(from, to) + syntax.closerOf(c) + text.substring(to);
+        return Optional.of(with(t, anchor < caret ? from + 1 : to + 1, anchor < caret ? to + 1 : from + 1,
+                Optional.empty()));
+    }
+
+    /**
+     * Typing the opener or quote {@code c} with nothing selected: it goes in with its closer and the caret
+     * between, when what follows the caret is the end of the line, white space or a closer. A quote also needs
+     * what precedes the caret not to be a letter or digit (an apostrophe, a quote closing a word).
+     */
+    Optional<TextEdit> pair(char c, lotus.api.Syntax syntax) {
+        boolean quote = syntax.isQuote(c);
+        if (hasSelection() || !(quote || syntax.isOpener(c))) {
+            return Optional.empty();
+        }
+        if (caret < text.length()) {
+            char next = text.charAt(caret);
+            if (!(Character.isWhitespace(next) || syntax.isCloser(next)) || (quote && next == c)) {
+                return Optional.empty();
+            }
+        }
+        if (quote && caret > 0 && Character.isLetterOrDigit(Character.codePointBefore(text, caret))) {
+            return Optional.empty();
+        }
+        var t = text.substring(0, caret) + c + syntax.closerOf(c) + text.substring(caret);
+        return Optional.of(with(t, caret + 1, caret + 1, Optional.empty()));
+    }
+
+    /**
+     * Backspace in a language with pairs: with the caret between an empty pair ({@code (|)}, {@code "|"}) it
+     * deletes both characters; otherwise as {@link #backspace(lotus.api.Indent)}.
+     */
+    public TextEdit backspace(lotus.api.Indent indent, lotus.api.Syntax syntax) {
+        if (syntax.autoClose() && !hasSelection() && caret > 0 && caret < text.length()) {
+            char before = text.charAt(caret - 1);
+            if ((syntax.isOpener(before) || syntax.isQuote(before)) && text.charAt(caret) == syntax.closerOf(before)) {
+                var t = text.substring(0, caret - 1) + text.substring(caret + 1);
+                return with(t, caret - 1, caret - 1, Optional.empty());
+            }
+        }
+        return backspace(indent);
+    }
+
+    /**
      * Backspace: as {@link #delete} one character backwards, except that in an indent made of spaces it
      * deletes back to the previous level of {@code indent}, so spaces behave like tabs.
      */
