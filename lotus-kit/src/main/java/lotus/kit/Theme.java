@@ -34,6 +34,7 @@ import lotus.api.Color;
  * @param info                neutral notes
  * @param radius              the base corner radius in logical pixels; see {@link #radiusSm()} and friends
  * @param spacing             the unit every padding and gap is a multiple of, in logical pixels
+ * @param fonts               the families for text, code and headlines
  */
 public record Theme(
         boolean darkMode,
@@ -45,7 +46,7 @@ public record Theme(
         Color secondary, Color secondaryForeground,
         Color border, Color input, Color ring,
         Color success, Color warning, Color destructive, Color info,
-        float radius, float spacing) {
+        float radius, float spacing, Fonts fonts) {
 
     /** Nine units make a 32 px control: {@code calc(2rem / 9)} at a 16 px root. */
     public static final float DEFAULT_SPACING = 32f / 9f;
@@ -65,6 +66,7 @@ public record Theme(
         if (!Float.isFinite(spacing) || spacing <= 0) {
             throw new IllegalArgumentException("spacing must be finite and > 0, got " + spacing);
         }
+        Objects.requireNonNull(fonts, "fonts");
     }
 
     /** The Auvyx components' default light look. */
@@ -81,7 +83,7 @@ public record Theme(
                 Color.rgba(0, 0, 0, 26), Color.hex(0xD4D4D8), Color.hex(0x71717A),
                 Color.oklch(0.527, 0.154, 150.069), Color.oklch(0.555, 0.163, 48.998),
                 Color.oklch(0.577, 0.245, 27.325), Color.oklch(0.488, 0.243, 264.376),
-                10f, DEFAULT_SPACING);
+                10f, DEFAULT_SPACING, Fonts.auvyx());
     }
 
     /** The Auvyx components' default dark look. */
@@ -98,7 +100,14 @@ public record Theme(
                 Color.rgba(255, 255, 255, 26), Color.hex(0x3F3F46), Color.hex(0xA1A1AA),
                 Color.oklch(0.792, 0.209, 151.711), Color.oklch(0.828, 0.189, 84.429),
                 Color.oklch(0.704, 0.191, 22.216), Color.oklch(0.707, 0.165, 254.624),
-                10f, DEFAULT_SPACING);
+                10f, DEFAULT_SPACING, Fonts.auvyx());
+    }
+
+    /** This theme set in {@code fonts}, for example {@link Fonts#platform()} for a native look. */
+    public Theme withFonts(Fonts fonts) {
+        return new Theme(darkMode, background, foreground, card, cardForeground, muted, mutedForeground, accent,
+                accentForeground, primary, primaryForeground, secondary, secondaryForeground, border, input, ring,
+                success, warning, destructive, info, radius, spacing, fonts);
     }
 
     /** {@code units} spacing units in logical pixels: {@code space(9)} is a 32 px control. */

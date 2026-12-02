@@ -8,7 +8,7 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.kit.AuvyxFonts;
 import lotus.kit.Theme;
-import lotus.kit.Type;
+import lotus.kit.Fonts;
 import lotus.render.FontFace;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
@@ -25,7 +25,7 @@ public final class Gallery {
 
     /** Text measured and drawn in the bundled Auvyx faces. */
     public static SkiaText auvyxText() {
-        return SkiaText.withFonts(Type.SANS,
+        return SkiaText.withFonts(Fonts.auvyx().sans(),
                 AuvyxFonts.load().stream().map(f -> new FontFace(f.family(), f.data())).toList());
     }
 
@@ -50,6 +50,12 @@ public final class Gallery {
                 agents.press("search-latency").frame();
                 write(out, "agent-panel-search" + suffix, agents, text, options(theme));
             }
+        }
+        // the same panel in this machine's own UI fonts: no font files shipped
+        var platform = Theme.light().withFonts(Fonts.platform());
+        try (var text = SkiaText.of(platform.fonts().sans())) {
+            var agents = Headless.start(AgentPanel.program(platform), Size.of(1200, 780), text);
+            write(out, "agent-panel-platform-fonts", agents, text, options(platform));
         }
     }
 

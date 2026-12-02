@@ -74,7 +74,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /** Text in the text face at {@code type}, in the foreground colour. */
     public Node.Text<M> text(String content, Type type) {
-        return ui.text(content).fontFamily(Type.SANS).fontSize(type.size()).lineHeight(type.leading())
+        return ui.text(content).fontFamily(theme.fonts().sans()).fontSize(type.size()).lineHeight(type.leading())
                 .color(theme.foreground());
     }
 
@@ -90,13 +90,13 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /** A headline in the display face, semibold, tracked tight. */
     public Node.Text<M> heading(String content, Type type) {
-        return text(content, type).fontFamily(Type.DISPLAY).fontWeight(FontWeight.SEMI_BOLD)
+        return text(content, type).fontFamily(theme.fonts().display()).fontWeight(FontWeight.SEMI_BOLD)
                 .letterSpacing(-0.025f * type.size());
     }
 
     /** Code in the mono face at {@link Type#SM}. */
     public Node.Text<M> code(String content) {
-        return text(content, Type.SM).fontFamily(Type.MONO);
+        return text(content, Type.SM).fontFamily(theme.fonts().mono());
     }
 
     // ---- controls --------------------------------------------------------------------------------

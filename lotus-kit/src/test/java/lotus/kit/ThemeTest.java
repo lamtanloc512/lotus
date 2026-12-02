@@ -56,7 +56,7 @@ class ThemeTest {
         var r = new Theme(false, t.background(), t.foreground(), t.card(), t.cardForeground(), t.muted(),
                 t.mutedForeground(), t.accent(), t.accentForeground(), t.primary(), t.primaryForeground(),
                 t.secondary(), t.secondaryForeground(), t.border(), t.input(), t.ring(), t.success(), t.warning(),
-                t.destructive(), t.info(), radius, t.spacing());
+                t.destructive(), t.info(), radius, t.spacing(), t.fonts());
         assertThat(r.radiusSm()).isBetween(0f, (float) radius);
         assertThat(r.radiusMd()).isBetween(r.radiusSm(), (float) radius);
         assertThat(r.radius2xl()).isGreaterThan(r.radiusXl());
@@ -66,7 +66,17 @@ class ThemeTest {
     void theNineFontFilesAreBundled() {
         var files = AuvyxFonts.load();
         assertThat(files).hasSize(9).allSatisfy(f -> assertThat(f.data()).hasSizeGreaterThan(5_000));
-        assertThat(files).extracting(AuvyxFonts.File::family).containsOnly(Type.SANS, Type.MONO, Type.DISPLAY);
+        var auvyx = Fonts.auvyx();
+        assertThat(files).extracting(AuvyxFonts.File::family).containsOnly(auvyx.sans(), auvyx.mono(), auvyx.display());
+    }
+
+    @Example
+    void platformFontsPerOperatingSystem() {
+        assertThat(Fonts.platform("Mac OS X").sans()).isEqualTo(".AppleSystemUIFont");
+        assertThat(Fonts.platform("Windows 11")).isEqualTo(new Fonts("Segoe UI", "Consolas", "Segoe UI"));
+        assertThat(Fonts.platform("Linux")).isEqualTo(new Fonts("sans-serif", "monospace", "sans-serif"));
+        assertThat(Theme.light().withFonts(Fonts.platform("Linux")).fonts().mono()).isEqualTo("monospace");
+        assertThat(Theme.light().withFonts(Fonts.platform("Linux")).background()).isEqualTo(Theme.light().background());
     }
 
     /** WCAG 2 contrast ratio, the text composited over its opaque ground. */

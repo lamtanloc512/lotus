@@ -11,15 +11,15 @@ import java.util.Objects;
  * Vietnamese: Recursive (text, variable 300 to 1000), Cascadia Code (code) and Bricolage Grotesque (headlines).
  * All under the SIL Open Font License 1.1; see {@code NOTICE}.
  *
- * <p>Hand them to a renderer, for example {@code SkiaText.withFonts(Type.SANS, faces)} after mapping each
+ * <p>Hand them to a renderer, for example {@code SkiaText.withFonts(Fonts.auvyx().sans(), faces)} after mapping each
  * {@link File} to its font face.
  */
 public final class AuvyxFonts {
 
     private static final List<String[]> FILES = List.of(
-            new String[] {Type.SANS, "recursive"},
-            new String[] {Type.MONO, "cascadia-code"},
-            new String[] {Type.DISPLAY, "bricolage-grotesque"});
+            new String[] {Fonts.auvyx().sans(), "recursive"},
+            new String[] {Fonts.auvyx().mono(), "cascadia-code"},
+            new String[] {Fonts.auvyx().display(), "bricolage-grotesque"});
     private static final List<String> SCRIPTS = List.of("latin", "latin-ext", "vietnamese");
 
     private AuvyxFonts() {
