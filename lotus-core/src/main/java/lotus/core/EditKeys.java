@@ -112,8 +112,8 @@ public final class EditKeys {
     /**
      * The command {@code keystroke} stands for in a text field on {@code platform}; a {@code multiline} editor
      * adds line moves (↑ ↓ keep the column), pages, the document's edges (⌘↑ ⌘↓, Ctrl+Home/End), Enter,
-     * Tab and Shift-Tab, undo (⌘Z, ⇧⌘Z; Ctrl+Z, Ctrl+Y), and on macOS the line commands: ⌥↑ ⌥↓ move the
-     * lines, ⇧⌥↑ ⇧⌥↓ duplicate them, ⇧⌘K deletes them, Ctrl+J joins with the next line.
+     * Tab and Shift-Tab, undo (⌘Z, ⇧⌘Z; Ctrl+Z, Ctrl+Y), and the line commands: ⌥↑ ⌥↓ (Alt) move the lines,
+     * ⇧⌥↑ ⇧⌥↓ duplicate them, ⇧⌘K (Ctrl+Shift+K) deletes them, and on macOS Ctrl+J joins with the next line.
      */
     public static Optional<Command> of(Keystroke keystroke, Platform platform, boolean multiline) {
         if (multiline) {
@@ -132,7 +132,7 @@ public final class EditKeys {
         boolean none = m.isEmpty();
         boolean cmd = m.equals(Set.of(platform.command()));
         boolean mac = platform == Platform.MAC;
-        boolean alt = mac && m.equals(Set.of(Modifier.ALT));
+        boolean alt = m.equals(Set.of(Modifier.ALT));
         return switch (k.key()) {
             case UP -> none ? new MoveLines(-1, false, shift)
                     : cmd && mac ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift)
@@ -149,7 +149,7 @@ public final class EditKeys {
             case Z -> cmd ? (shift ? new Redo() : new Undo()) : null;
             case Y -> cmd && !mac && !shift ? new Redo() : null;
             case J -> mac && !shift && m.equals(Set.of(Modifier.CONTROL)) ? new JoinLines() : null;
-            case K -> mac && shift && cmd ? new DeleteLines() : null;
+            case K -> shift && cmd ? new DeleteLines() : null;
             case N -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(1, false, shift) : null;
             case P -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(-1, false, shift) : null;
             default -> null;

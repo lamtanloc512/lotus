@@ -153,6 +153,22 @@ class TextEditTest {
         assertThat(TextEdit.of("ab").commit("c", 9, 12).text()).isEqualTo("abc"); // bad range: at the caret
     }
 
+    /** The line commands have keys on every platform; joining lines only on macOS, where Control-J is free. */
+    @Example
+    void lineCommandsHaveKeysOnEveryPlatform() {
+        for (var p : Platform.values()) {
+            assertThat(EditKeys.of(Keystroke.parse("alt-up", p), p, true)).contains(new EditKeys.MoveLine(false));
+            assertThat(EditKeys.of(Keystroke.parse("alt-down", p), p, true)).contains(new EditKeys.MoveLine(true));
+            assertThat(EditKeys.of(Keystroke.parse("shift-alt-down", p), p, true))
+                    .contains(new EditKeys.DuplicateLines(true));
+            assertThat(EditKeys.of(Keystroke.parse("shift-mod-k", p), p, true)).contains(new EditKeys.DeleteLines());
+            assertThat(EditKeys.of(Keystroke.parse("alt-up", p), p, false)).isEmpty(); // not in a one-line field
+        }
+        assertThat(EditKeys.of(Keystroke.parse("ctrl-j", Platform.MAC), Platform.MAC, true))
+                .contains(new EditKeys.JoinLines());
+        assertThat(EditKeys.of(Keystroke.parse("ctrl-j", Platform.WINDOWS), Platform.WINDOWS, true)).isEmpty();
+    }
+
     @Example
     void editingShortcutsFollowThePlatform() {
         assertThat(EditKeys.of(Keystroke.parse("alt-left", Platform.MAC), Platform.MAC))
