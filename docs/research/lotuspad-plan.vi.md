@@ -170,6 +170,24 @@ thay vì năm, đều trong `lotus-render` và đều do thiếu font (Inter, De
 `HarnessTest.projectsShowBranchesAndWorktreesOpen` hỏng vì git gọi một checkout bằng đường dẫn thật, và
 đã được sửa.
 
+Từ sau lần merge (2026-12-02, tất cả đã ở `main`, nằm ngoài các task đánh số trừ khi dòng task ghi khác):
+
+- Từ việc chủ dự án dùng app: hover card giữ nguyên dưới con trỏ, cuộn được và render Markdown với link
+  hoạt động; minimap kéo được; ảnh và các file không phải văn bản mở trong tab (nửa xem file của 1.13);
+  menu bar macOS đầy đủ khi mở từ Finder; status bar luôn một dòng và bỏ dần các mục theo thứ tự cố định;
+  Command-click nhảy theo tên.
+- Các control dùng chung một bảng kích thước trong `lotus.kit` (`Metrics`), nút primary, nút outline và ô
+  nhập được làm nổi (`Style.sheen`), và ô nhập khớp với nút cùng cỡ.
+- Icon: loại symbol dùng Codicons (`lotus.kit.SymbolIcons`); file và thư mục dùng icon theme Symbols (bộ
+  mà Zed cung cấp dưới dạng extension), đóng gói thành ảnh kèm luật của chính theme (`FileSymbols`).
+- Menu chuột phải của editor theo Zed: go to declaration, incoming và outgoing calls, format selection,
+  add to agent thread, copy and trim, reveal và terminal cho file đang sửa, permalink tới dòng (GitHub,
+  GitLab, Bitbucket) và lịch sử của file. `lotus-git` có thêm lệnh đọc remote và log của một file.
+  `Position` giờ biết hướng của vùng chọn.
+- Đã biết và còn mở: phím hợp âm (`mod-k mod-f`) được `Keymap` đọc nhưng runtime chỉ chuyển từng phím
+  một; palette bỏ qua các lệnh bấm phím cho ô văn bản; chưa tính năng language server nào được chạy với
+  server thật, và chưa có gì được thử trong cửa sổ thật ngoài việc mở app và đọc menu bar.
+
 Đợt 1, bắt đầu 2026-12-02, Haiku: 1.12, 2.6, 3.9, 3.13, 5.6. **Xong ngày 2026-12-02.**
 
 - Tất cả nằm trên `integrate/haiku-batch` tại `8f1d94c`, tách từ `main` tại `f0e509b`. Nhánh này chưa

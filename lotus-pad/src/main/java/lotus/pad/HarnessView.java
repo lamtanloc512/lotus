@@ -124,7 +124,7 @@ final class HarnessView {
         var t = k.theme();
         var n = c.counts();
         var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
-        return k.item(Kit.Size.DEFAULT, false, List.of(k.icon(PadView.fileKind(name).icon(), 14).color(PadView.fileKind(name).tint().orElse(k.theme().mutedForeground())),
+        return k.item(Kit.Size.DEFAULT, false, List.of(PadView.fileGlyph(k, name, 14),
                         k.text(c.path(), Type.SM).color(t.foreground()).maxLines(1).grow(1),
                         k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS).color(t.destructive())))
                 .onPress(new Harness.OpenDiff(c.path()));

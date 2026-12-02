@@ -205,7 +205,7 @@ class ViewerTest {
         var held = new WeakReference<>(picture(app).image());
         app.key("mod-w").settle().frame();
         assertThat(app.state().docs()).isEmpty();
-        assertThat(app.dump()).doesNotContain("picture ");
+        assertThat(app.dump()).doesNotContain("picture png 60x30"); // the panel's file icons are pictures too
         for (int i = 0; i < 100 && held.get() != null; i++) {
             System.gc();
             Thread.sleep(10);

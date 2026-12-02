@@ -171,6 +171,25 @@ four tests fail on this machine instead of five, all in `lotus-render` and all f
 DejaVu Sans Mono): `HarnessTest.projectsShowBranchesAndWorktreesOpen` failed because git names a
 checkout by its real path, which is fixed.
 
+Since the merge (2026-12-02, all in `main`, outside the numbered tasks unless a row says so):
+
+- From the owner's use of the app: the hover card stays under the pointer, scrolls and renders Markdown with
+  working links; the minimap drags; pictures and other non-text files open in tabs (the viewer half of
+  1.13); the macOS menu bar is complete when started from the Finder; the status bar keeps one line and
+  gives up items in a fixed order; Command-click follows a name.
+- Controls share one table of metrics in `lotus.kit` (`Metrics`), primary and outline buttons and inputs
+  are raised (`Style.sheen`), and inputs match buttons of the same size.
+- Icons: symbol kinds use Codicons (`lotus.kit.SymbolIcons`); files and folders use the Symbols icon theme
+  (the one Zed offers as an extension), bundled as pictures with the theme's own rules (`FileSymbols`).
+- The editor's right-click menu follows Zed's: go to declaration, incoming and outgoing calls, format
+  selection, add to agent thread, copy and trim, reveal and terminal for the edited file, a permalink to
+  the line (GitHub, GitLab, Bitbucket) and the file's history. `lotus-git` gained reads of remotes and of a
+  file's log. `Position` now knows a selection's direction.
+- Known and open: key chords (`mod-k mod-f`) parse in `Keymap` but the runtime delivers one keystroke at a
+  time; the palette leaves out the commands that press a key for a text field; none of the language-server
+  features has been run against a real server, and nothing was exercised in a real window beyond starting
+  the app and reading its menu bar.
+
 Wave 1, started 2026-12-02, Haiku: 1.12, 2.6, 3.9, 3.13, 5.6. **Finished 2026-12-02.**
 
 - Everything is on `integrate/haiku-batch` at `8f1d94c`, cut from `main` at `f0e509b`. It is not merged
