@@ -130,7 +130,7 @@ public final class Permissions {
     }
 
     /** {@code glob} as a pattern: {@code **} anything, {@code *} anything but {@code separator}, {@code ?} one. */
-    static Pattern glob(String glob, char separator) {
+    public static Pattern glob(String glob, char separator) {
         var out = new StringBuilder();
         var sep = Pattern.quote(String.valueOf(separator));
         for (int i = 0; i < glob.length(); i++) {

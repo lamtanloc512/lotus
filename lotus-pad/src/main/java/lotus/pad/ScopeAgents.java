@@ -73,6 +73,17 @@ final class ScopeAgents implements AgentPort {
         mcpEnv = Map.copyOf(env);
     }
 
+    /** The hooks the user's {@code ~/.lotuspad/hooks.json} lists. */
+    static lotus.agent.Hooks.Read hooks() {
+        var file = AgentSettings.file().resolveSibling("hooks.json");
+        try {
+            return java.nio.file.Files.isRegularFile(file) ? lotus.agent.Hooks.parse(java.nio.file.Files.readString(file))
+                    : new lotus.agent.Hooks.Read(java.util.List.of(), java.util.List.of());
+        } catch (IOException e) {
+            return new lotus.agent.Hooks.Read(java.util.List.of(), java.util.List.of(e.getMessage()));
+        }
+    }
+
     /** The MCP servers the user's {@code ~/.lotuspad/mcp.json} lists, and what could not be read of it. */
     static lotus.agent.McpServers.Read mcpServers() {
         var file = AgentSettings.file().resolveSibling("mcp.json");
@@ -119,8 +130,11 @@ final class ScopeAgents implements AgentPort {
             });
             agents = Agents.of(dir, settings, options, tokens);
             agents.checks(checks(dir));
+            var hooks = hooks();
+            agents.hooks(hooks.afterEdit());
             var mcp = mcpServers();
-            var problems = new java.util.ArrayList<>(mcp.problems());
+            var problems = new java.util.ArrayList<>(hooks.problems().stream().map(p -> "hooks.json: " + p).toList());
+            problems.addAll(mcp.problems());
             problems.addAll(agents.connect(mcp.servers(), mcpEnv));
             mcpProblems = java.util.List.copyOf(problems);
         }
@@ -149,7 +163,7 @@ final class ScopeAgents implements AgentPort {
             mcpProblems = java.util.List.of();
         }
         if (!problems.isEmpty()) {
-            emit.accept(new AgentEvent.Note("Some MCP servers in ~/.lotuspad/mcp.json are not available: "
+            emit.accept(new AgentEvent.Note("Some of your agent settings could not be used: "
                     + String.join("; ", problems)));
         }
         agent.run(session, request, mode, emit);

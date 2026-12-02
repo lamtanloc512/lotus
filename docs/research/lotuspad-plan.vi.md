@@ -93,7 +93,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 3.16 | Spike: cho backend Codex hỏi quyền | S | O | | merged: được, qua `codex app-server` (JSON-RPC, yêu cầu duyệt); xem `codex-approvals.vi.md` |
 | 3.16b | Trình chạy Codex trên `codex app-server`: duyệt, `thread/resume`, `model/list` | L | O | 3.16 | todo |
 | 3.17 | Hiện chi phí | S | H | | bị chặn: cần bảng giá từ chủ dự án. Bỏ phần "thêm provider": màn hình settings đã có sẵn |
-| 3.18 | Hooks sau khi sửa | S | S | | todo |
+| 3.18 | Hooks sau khi sửa | S | S | | merged: `~/.lotuspad/hooks.json` (`afterEdit`: glob và lệnh có `{file}`, `Hooks`); những gì hook làm đổi là một thay đổi riêng; sau đó là lỗi của server |
 
 ## E4. Git và terminal
 

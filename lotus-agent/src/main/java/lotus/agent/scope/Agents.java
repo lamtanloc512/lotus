@@ -188,6 +188,11 @@ public final class Agents implements AutoCloseable {
         return problems;
     }
 
+    /** Runs the user's {@code hooks} after each edit of a file they match (a formatter, say). */
+    public void hooks(List<lotus.agent.Hooks.Hook> hooks) {
+        tools.hooks(hooks);
+    }
+
     /** Asks {@code checks} what the language servers say of the files the agent edits. */
     public void checks(Checks checks) {
         tools.checks(checks);

@@ -97,6 +97,46 @@ public final class ProjectTools {
         checks = java.util.Objects.requireNonNull(c, "c");
     }
 
+    private volatile List<lotus.agent.Hooks.Hook> hooks = List.of();
+
+    /** Runs {@code list} after each edit of a file they match. */
+    void hooks(List<lotus.agent.Hooks.Hook> list) {
+        hooks = List.copyOf(list);
+    }
+
+    /**
+     * After an edit that left {@code text} in {@code file}: the user's hooks for it run (a formatter may change the
+     * file, which is reported as a change of its own), then the language server is asked; a paragraph for the
+     * edit's result, or {@code ""}.
+     */
+    private String afterEdit(RuntimeContext ctx, Path file, String text) {
+        var commands = lotus.agent.Hooks.commandsFor(hooks, relative(file));
+        if (commands.isEmpty()) {
+            return problemsAfter(file, text);
+        }
+        var out = new StringBuilder();
+        for (var command : commands) {
+            try {
+                var result = execute(null, command, 60);
+                var failed = !result.startsWith("Exit code 0");
+                out.append("\nRan the hook ").append(command).append(failed ? ": " + result.strip() : "");
+            } catch (IOException e) {
+                out.append("\nThe hook ").append(command).append(" could not run: ").append(e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        var now = text;
+        try {
+            now = readOrEmpty(file);
+        } catch (IOException e) {
+            // as the edit left it
+        }
+        report(ctx, file, text, now); // what the hooks changed
+        return out + problemsAfter(file, now);
+    }
+
     /** What the running language server says of {@code file} now, as a paragraph for an edit's result, or "". */
     private String problemsAfter(Path file, String text) {
         try {
@@ -280,7 +320,7 @@ public final class ProjectTools {
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, StandardCharsets.UTF_8);
         report(ctx, file, before, content);
-        return (before.isEmpty() ? "Created " : "Wrote ") + relative(file) + problemsAfter(file, content)
+        return (before.isEmpty() ? "Created " : "Wrote ") + relative(file) + afterEdit(ctx, file, content)
                 + rules(ctx, file);
     }
 
@@ -310,7 +350,7 @@ public final class ProjectTools {
         Files.writeString(file, after, StandardCharsets.UTF_8);
         report(ctx, file, before, after);
         return "Edited " + relative(file) + " (" + (Boolean.TRUE.equals(replaceAll) ? count : 1) + " replacement(s))"
-                + problemsAfter(file, after) + rules(ctx, file);
+                + afterEdit(ctx, file, after) + rules(ctx, file);
     }
 
     @Tool(name = "multi_edit", description = "Make several exact text replacements in one file of the project, in"
@@ -336,7 +376,7 @@ public final class ProjectTools {
                 Files.writeString(file, after, StandardCharsets.UTF_8);
                 report(ctx, file, before, after);
                 yield "Edited " + relative(file) + " (" + edits.size() + " edit(s), " + replacements
-                        + " replacement(s))" + problemsAfter(file, after) + rules(ctx, file);
+                        + " replacement(s))" + afterEdit(ctx, file, after) + rules(ctx, file);
             }
         };
     }
