@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.api.Platform;
@@ -527,5 +528,61 @@ class HarnessTest {
                 .containsExactly("old->new", "a\"b->c\nd");
         assertThat(HarnessView.summary(new Session.Tool("c1", "multi_edit", input, "Greeting.java",
                 Session.ToolState.DONE, ""))).isEqualTo("Edited Greeting.java");
+    }
+
+    private static final String LONG_URL = "https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/"
+            + "HttpClient.html?utm_source=agent&section=redirects#follow-redirects-and-never-from-https-to-http";
+
+    /** Asks to fetch {@link #LONG_URL}, and answers with a page once allowed. */
+    private Scripted fetching() {
+        var input = "{\"url\":\"" + LONG_URL.replace("&", "\\u0026") + "\"}";
+        return new Scripted() {
+            @Override
+            public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+                emit.accept(new AgentEvent.ToolCall("c1", "web_fetch", input, ""));
+                emit.accept(new AgentEvent.Approval("r1", List.of("c1")));
+            }
+
+            @Override
+            public void answer(Path folder, String session, Map<String, Boolean> allowed, Session.Mode mode,
+                               Consumer<AgentEvent> emit) {
+                emit.accept(allowed.getOrDefault("c1", false)
+                        ? new AgentEvent.ToolResult("c1", "URL: " + LONG_URL + "\nStatus: 200", AgentEvent.Outcome.DONE)
+                        : new AgentEvent.ToolResult("c1", "The user said no.", AgentEvent.Outcome.DENIED));
+                emit.accept(new AgentEvent.Finished("", false));
+            }
+        };
+    }
+
+    @Example
+    void aFetchAsksWithTheWholeUrlThenReadsAsFetchedFromTheHost() {
+        var app = harness(fetching());
+        app.type("Read the docs").key("enter").settle();
+        assertThat(app.dump()).contains("The agent wants to:").contains("text \"Fetched docs.oracle.com\"")
+                .contains("text \"Allow\"").contains(LONG_URL).doesNotContain("\\u0026");
+        app.press("Allow").settle();
+        assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.IDLE);
+        assertThat(app.dump()).doesNotContain("The agent wants to:").contains("text \"Fetched docs.oracle.com\"")
+                .contains(LONG_URL);
+    }
+
+    @Example
+    void aDeniedFetchReadsAsNotRun() {
+        var app = harness(fetching());
+        app.type("Read the docs").key("enter").settle().press("Deny").settle();
+        assertThat(app.dump()).contains("text \"Not run\"").contains("text \"Fetched docs.oracle.com\"");
+    }
+
+    @Example
+    void aFetchCardNamesTheHost() {
+        Function<String, String> card = input -> HarnessView.summary(new Session.Tool("c1", "web_fetch", input, "",
+                Session.ToolState.DONE, ""));
+        assertThat(card.apply("{\"url\":\"https://docs.oracle.com/en/java/\"}")).isEqualTo("Fetched docs.oracle.com");
+        assertThat(card.apply("{\"url\":\"http://127.0.0.1:8080/x\",\"max_chars\":500}")).isEqualTo("Fetched 127.0.0.1");
+        assertThat(card.apply("{\"url\":\"https:\\/\\/example.org\\/a\"}")).isEqualTo("Fetched example.org");
+        assertThat(card.apply("{\"url\":\"not a url\"}")).isEqualTo("Fetched not a url");
+        assertThat(card.apply("{}")).isEqualTo("Fetched a page");
+        assertThat(card.apply("{\"url\":\"" + "x".repeat(100) + "\"}")).hasSize("Fetched ".length() + 61);
+        assertThat(HarnessView.arg("{\"url\":\"a\\u0026b\\\\n\"}", "url")).isEqualTo("a&b\\n");
     }
 }

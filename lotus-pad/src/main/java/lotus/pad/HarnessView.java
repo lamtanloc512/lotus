@@ -419,7 +419,7 @@ final class HarnessView {
         var m = ARG.matcher(json);
         while (m.find()) {
             if (m.group(1).equals(name)) {
-                out.add(m.group(2).replace("\\n", "\n").replace("\\t", "\t").replace("\\\"", "\"").replace("\\\\", "\\"));
+                out.add(unescape(m.group(2)));
             }
         }
         return out;
@@ -430,10 +430,44 @@ final class HarnessView {
         var m = ARG.matcher(json);
         while (m.find()) {
             if (m.group(1).equals(name)) {
-                return m.group(2).replace("\\n", "\n").replace("\\t", "\t").replace("\\\"", "\"").replace("\\\\", "\\");
+                return unescape(m.group(2));
             }
         }
         return "";
+    }
+
+    /** A JSON string's text: its escapes (newline, tab, quotes, backslash, slash, unicode and the rest) read in one pass. */
+    private static String unescape(String s) {
+        if (s.indexOf('\\') < 0) {
+            return s;
+        }
+        var out = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c != '\\' || i + 1 >= s.length()) {
+                out.append(c);
+                continue;
+            }
+            char n = s.charAt(++i);
+            switch (n) {
+                case 'n' -> out.append('\n');
+                case 't' -> out.append('\t');
+                case 'r' -> out.append('\r');
+                case 'b' -> out.append('\b');
+                case 'f' -> out.append('\f');
+                case 'u' -> {
+                    var hex = i + 4 < s.length() ? s.substring(i + 1, i + 5) : "";
+                    if (hex.length() == 4 && hex.chars().allMatch(h -> Character.digit(h, 16) >= 0)) {
+                        out.append((char) Integer.parseInt(hex, 16));
+                        i += 4;
+                    } else {
+                        out.append('u');
+                    }
+                }
+                default -> out.append(n);
+            }
+        }
+        return out.toString();
     }
 
     /** How a tool call reads in the conversation: an icon and a sentence. */
@@ -447,8 +481,23 @@ final class HarnessView {
             case "write_file" -> "Wrote " + tool.path();
             case "edit_file", "multi_edit" -> "Edited " + tool.path();
             case "execute" -> "Ran a command";
+            case "web_fetch" -> arg(input, "url").isBlank() ? "Fetched a page" : "Fetched " + host(arg(input, "url"));
             default -> "Used " + tool.name();
         };
+    }
+
+    /** The host of an address, or the address itself (cut) when it has none. */
+    static String host(String url) {
+        var text = url.strip();
+        try {
+            var host = new java.net.URI(text).getHost();
+            if (host != null && !host.isEmpty()) {
+                return host;
+            }
+        } catch (java.net.URISyntaxException e) {
+            // not an address: show what the agent wrote
+        }
+        return text.length() > 60 ? text.substring(0, 60) + "…" : text;
     }
 
     private static lotus.api.Icon icon(Session.Tool tool) {
@@ -458,6 +507,7 @@ final class HarnessView {
             case "glob_files", "grep_files" -> Icons.SEARCH;
             case "write_file", "edit_file", "multi_edit" -> Icons.FILE_CODE;
             case "execute" -> Icons.TERMINAL;
+            case "web_fetch" -> Icons.ARROW_RIGHT;
             default -> Icons.SETTINGS;
         };
     }
@@ -483,6 +533,8 @@ final class HarnessView {
             card = out.isEmpty() || tool.state() == Session.ToolState.ASKING
                     ? ui.column(head, mono("$ " + command, k))
                     : ui.column(head, mono("$ " + command + "\n" + out, k));
+        } else if (tool.name().equals("web_fetch")) {
+            card = ui.column(head, mono(arg(tool.input(), "url"), k));
         } else {
             card = ui.column(head);
         }
@@ -554,6 +606,7 @@ final class HarnessView {
                 }
                 case "write_file" -> diffRows(Diff.lines("", arg(tool.input(), "content")), k, 14);
                 case "execute" -> mono("$ " + arg(tool.input(), "command"), k);
+                case "web_fetch" -> mono(arg(tool.input(), "url"), k);
                 default -> ui.row();
             };
             previews.add(ui.column(ui.row(k.icon(icon(tool), 15), k.text(summary(tool), Type.SM).fontWeight(FontWeight.MEDIUM)
