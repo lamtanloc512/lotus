@@ -66,7 +66,7 @@ public final class Lotuspad {
         }
         start = start.projects(projects);
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
-        begin = begin.combine(Projects.readAll(projects, env));
+        begin = begin.combine(Projects.readAll(projects, env)).combine(Harness.listStored(env));
         if (env.languages() != LanguagePort.NONE) {
             begin = begin.combine(Code.events(env));
         }
@@ -122,7 +122,7 @@ public final class Lotuspad {
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent(), ConsoleLogin.find(path).map(ConsoleLogin::new),
                 lotus.agent.codex.Codex.find(path).map(lotus.agent.codex.Codex::new)),
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
-                languages);
+                languages, SessionFiles.home());
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(theme.background(), theme.foreground(), theme.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);
