@@ -36,6 +36,8 @@ final class ScopeAgents implements AgentPort {
     private final java.util.Optional<ConsoleLogin> login;
     private final Supplier<java.util.Optional<Codex>> findCodex;
     private java.util.Optional<Codex> codex = java.util.Optional.empty();
+    private java.util.Optional<lotus.agent.codex.CodexServer> server = java.util.Optional.empty();
+    private final java.util.Set<String> onServer = java.util.concurrent.ConcurrentHashMap.newKeySet(); // sessions
 
     /** Without Console sign-in or Codex. */
     ScopeAgents(lotus.agent.scope.AgentOptions options) {
@@ -68,6 +70,19 @@ final class ScopeAgents implements AgentPort {
             codex = findCodex.get();
         }
         return codex;
+    }
+
+    /** Codex's app server, which stops to ask, when the settings choose Codex and it is installed. */
+    private synchronized java.util.Optional<lotus.agent.codex.CodexServer> codexServer() {
+        if (server.isEmpty()) {
+            server = onCodex().map(lotus.agent.codex.CodexServer::new);
+        }
+        return settings.provider() == AgentSettings.Provider.CODEX ? server : java.util.Optional.empty();
+    }
+
+    /** Whether the user's rules let {@code call} run without asking. */
+    private synchronized boolean allowed(lotus.agent.Permissions.Call call) {
+        return lotus.agent.Permissions.allowed(options.allowedCommands(), call);
     }
 
     /** The Codex runner, when the settings choose Codex and it is installed. */
@@ -164,7 +179,14 @@ final class ScopeAgents implements AgentPort {
                 emit.accept(new AgentEvent.Finished("Install Codex first: " + Codex.INSTALL, false));
                 return;
             }
-            c.get().run(root, session, request, mode, now.model(), now.effort().claude, emit);
+            var app = codexServer().filter(lotus.agent.codex.CodexServer::start);
+            if (app.isPresent()) { // Codex stops to ask, as the agent does
+                onServer.add(session);
+                app.get().run(root, session, request, mode, now.model(), now.effort().claude, this::allowed, emit);
+                return;
+            }
+            onServer.remove(session);
+            c.get().run(root, session, request, mode, now.model(), now.effort().claude, emit); // never asks
             return;
         }
         var agent = on(root);
@@ -183,7 +205,11 @@ final class ScopeAgents implements AgentPort {
     @Override
     public void answer(Path root, String session, Map<String, Boolean> allowed, Session.Mode mode,
                        Consumer<AgentEvent> emit) {
-        if (onCodex().isPresent()) { // Codex never stops to ask
+        if (onServer.contains(session) && server.isPresent()) { // Codex's app server asked
+            server.get().answer(session, allowed, emit);
+            return;
+        }
+        if (onCodex().isPresent()) { // codex exec never stops to ask
             emit.accept(new AgentEvent.Finished("", false));
             return;
         }
@@ -193,6 +219,7 @@ final class ScopeAgents implements AgentPort {
     @Override
     public synchronized void stop(String session) {
         codex.ifPresent(c -> c.stop(session)); // only one that was found can be running
+        server.ifPresent(s -> s.stop(session));
         agents.values().forEach(a -> a.stop(session));
     }
 
@@ -237,6 +264,7 @@ final class ScopeAgents implements AgentPort {
     @Override
     public synchronized void forget(String session) {
         codex.ifPresent(c -> c.forget(session));
+        server.ifPresent(s -> s.forget(session));
         agents.values().forEach(a -> a.forget(session));
     }
 

@@ -91,7 +91,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 3.14 | Đính kèm ảnh; mention vùng chọn và diagnostics | M | S | | merged: ảnh được nhắc (`@mock.png`, thêm bằng "+") đến model dưới dạng ảnh (AgentScope `ImageBlock`, Codex `-i`; `Attachments`); vùng chọn dạng `@path:12-20` (2.x); lỗi của file đang mở bằng "Mention its problems" |
 | 3.15 | Quyền theo tool và đường dẫn, "luôn cho phép" trên thẻ approval | M | S | | merged: `Permissions` (mẫu lệnh, `edit:<glob>`, `fetch:<glob>`), "Always allow" thêm luật; agent đang chạy nhận luật mới mà không quên hội thoại (`Agents.retune`) |
 | 3.16 | Spike: cho backend Codex hỏi quyền | S | O | | merged: được, qua `codex app-server` (JSON-RPC, yêu cầu duyệt); xem `codex-approvals.vi.md` |
-| 3.16b | Trình chạy Codex trên `codex app-server`: duyệt, `thread/resume`, `model/list` | L | O | 3.16 | todo |
+| 3.16b | Trình chạy Codex trên `codex app-server`: duyệt, `thread/resume`, `model/list` | L | O | 3.16 | xong: `CodexServer` (một app server, mỗi phiên một thread) với bộ đọc thuần `AppServerEvents`; Codex hỏi ở Ask và Edits, các quy tắc của người dùng trả lời thay, `codex exec` vẫn là phương án dự phòng; `model/list` và `account/read` điền Settings; không dùng `thread/resume` (việc phát lại hội thoại lo phần khởi động lại) |
 | 3.17 | Hiện chi phí | S | H | | bị chặn: cần bảng giá từ chủ dự án. Bỏ phần "thêm provider": màn hình settings đã có sẵn |
 | 3.18 | Hooks sau khi sửa | S | S | | merged: `~/.lotuspad/hooks.json` (`afterEdit`: glob và lệnh có `{file}`, `Hooks`); những gì hook làm đổi là một thay đổi riêng; sau đó là lỗi của server |
 

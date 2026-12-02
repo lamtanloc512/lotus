@@ -91,7 +91,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 3.14 | Image attachments; mention the selection and diagnostics | M | S | | merged: a picture mentioned (`@mock.png`, added with "+") goes to the model as an image (AgentScope `ImageBlock`, Codex `-i`; `Attachments`); the selection as `@path:12-20` (2.x); the open file's problems with "Mention its problems" |
 | 3.15 | Permissions per tool and path, "always allow" on the approval card | M | S | | merged: `Permissions` (command patterns, `edit:<glob>`, `fetch:<glob>`), "Always allow" adds the rule; a running agent takes new rules without forgetting (`Agents.retune`) |
 | 3.16 | Spike: make the Codex backend ask for permission | S | O | | merged: yes, through `codex app-server` (JSON-RPC, approval requests); see `codex-approvals.md` |
-| 3.16b | Codex runner on `codex app-server`: approvals, `thread/resume`, `model/list` | L | O | 3.16 | todo |
+| 3.16b | Codex runner on `codex app-server`: approvals, `thread/resume`, `model/list` | L | O | 3.16 | done: `CodexServer` (one app server, a thread per session) with the pure `AppServerEvents`; Codex asks in Ask and Edits, the user's rules answer for them, `codex exec` stays the fallback; `model/list` and `account/read` fill Settings; `thread/resume` is not used (the replay covers a restart) |
 | 3.17 | Show cost | S | H | | blocked: needs a price table from the owner. "Add providers" is dropped: the settings screen already has them |
 | 3.18 | Hooks after an edit | S | S | | merged: `~/.lotuspad/hooks.json` (`afterEdit`: glob and command with `{file}`, `Hooks`); what a hook changes is a change of its own; then the server's problems |
 

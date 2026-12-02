@@ -73,7 +73,7 @@ public final class Codex {
         return String.join(java.io.File.pathSeparator, dirs);
     }
 
-    private ProcessBuilder process(List<String> command) {
+    ProcessBuilder process(List<String> command) {
         var pb = new ProcessBuilder(command);
         pb.environment().put("PATH", searchPath());
         return pb;
@@ -185,6 +185,11 @@ public final class Codex {
             throw new IOException("Codex's app server did not answer");
         }
         return answers;
+    }
+
+    /** A long-lived {@code codex app-server} for {@link CodexServer}, its errors discarded. */
+    Process appServer() throws IOException {
+        return process(List.of(codex.toString(), "app-server")).redirectError(ProcessBuilder.Redirect.DISCARD).start();
     }
 
     /** Signs Codex out. */
@@ -348,7 +353,7 @@ public final class Codex {
     }
 
     /** {@code rel} as the last commit has it, or {@code ""} outside git. */
-    private static String committed(Path root, String rel) {
+    static String committed(Path root, String rel) {
         try {
             var p = new ProcessBuilder("git", "show", "HEAD:" + rel).directory(root.toFile())
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
@@ -362,7 +367,7 @@ public final class Codex {
         }
     }
 
-    private static String read(Path file) {
+    static String read(Path file) {
         try {
             return Files.readString(file);
         } catch (IOException e) {

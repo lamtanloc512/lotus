@@ -50,3 +50,25 @@ older Codex versions:
 
 Risks: the protocol is marked experimental and has changed between releases (methods were renamed in 0.17x), so
 the reader must ignore what it does not know and the runner must check `initialize`'s answer.
+
+## Outcome (task 3.16b)
+
+Built as decided, with these differences:
+
+- One app-server process for Lotuspad, not one per folder: each thread and each turn carries its own `cwd`.
+  `lotus.agent.codex.CodexServer` owns it; a reader thread routes answers to their callers and notifications and
+  requests to their thread's inbox, and the pure `AppServerEvents` reads them. A process that ends is started
+  again by the next request, with new threads.
+- Modes: Ask is `readOnly` with `untrusted`, Edits `workspaceWrite` with `untrusted`, Plan `readOnly` with
+  `never`, Auto `workspaceWrite` with network and `never`.
+- Before an approval reaches the user, Lotuspad checks its own rules (`Permissions`, task 3.15) and answers
+  `accept` itself when they allow the call. "Always allow" adds a Lotuspad rule rather than sending
+  `acceptForSession`, so one list of rules serves both backends. A stopped turn cancels what it asked.
+- A file's text before a patch is read when Codex announces the patch (`item/started`), so the diff and the
+  checkpoint are exact; commands are compared by folder snapshots, as for `codex exec`.
+- `thread/resume` is not used: threads live as long as the process, and after a restart the replay (task 3.2)
+  restores the conversation, as for the other backend.
+- Lotuspad falls back to `codex exec` when the app server does not start. The command line (`lotus-agent`) still
+  runs `codex exec`.
+
+Tested against a stand-in server written from the schema (`fake_codex_app_server.py`), not a signed-in Codex.
