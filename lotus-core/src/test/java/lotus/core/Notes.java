@@ -52,7 +52,8 @@ final class Notes {
                     lotus.api.Style.empty().background(lotus.api.Color.hex(0xFDE68A)));
         }
         var status = m.caret() == null ? "" : "Ln " + m.caret().line() + ", Col " + m.caret().column();
-        return ui.column(editor, ui.text(status)).onKey("mod-f", new Find("needle"));
+        return ui.column(editor, ui.text(status)).onKey("mod-f", new Find("needle"))
+                .onKey("ctrl-m", new Find("f"));
     }
 
     static Program<Model, Msg> program(String text) {

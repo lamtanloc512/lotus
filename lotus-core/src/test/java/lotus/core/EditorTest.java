@@ -258,6 +258,55 @@ class EditorTest {
         assertThat(app.state().text()).isEqualTo("())");
     }
 
+    @Example
+    void theBracketAtTheCaretAndItsPartnerAreMarkedAndMarksAreLeftAlone() {
+        var app = code("f(a[1])").key("right").key("right").frame(); // after the opener
+        var view = app.overlay().editors().values().iterator().next();
+        assertThat(view.brackets()).hasSize(2);
+        assertThat(view.brackets().get(0).x()).isLessThan(view.brackets().get(1).x());
+        assertThat(view.brackets().get(1).x() - view.brackets().get(0).x()).as("columns 1 and 6: five apart")
+                .isEqualTo(5 * 7f);
+        assertThat(view.marks()).isEmpty();
+        app = code("f(ab)").key("right").key("right").key("right").frame(); // between a and b: touches nothing
+        assertThat(app.overlay().editors().values().iterator().next().brackets()).isEmpty();
+        app.key("right").frame(); // before the closer
+        assertThat(app.overlay().editors().values().iterator().next().brackets()).hasSize(2);
+        app = notes("f(a[1])").key("right").key("right").frame(); // an editor without pairs marks nothing
+        assertThat(app.overlay().editors().values().iterator().next().brackets()).isEmpty();
+    }
+
+    @Example
+    void aSelectionOrALostFocusMarksNoBrackets() {
+        var app = code("f(a)").key("right").key("right").key("shift-right").frame();
+        assertThat(app.overlay().editors().values().iterator().next().brackets()).isEmpty();
+    }
+
+    @Example
+    void controlMGoesToThePartnerAndBackOnMac() {
+        var app = code("f(a[1])").key("right").key("right").key("ctrl-m").frame();
+        assertThat(app.dump()).contains("editor 1:8"); // after the closer
+        assertThat(app.interaction().area().orElseThrow().undo()).isEmpty();
+        app.key("ctrl-m").frame();
+        assertThat(app.dump()).contains("editor 1:3");
+    }
+
+    @Example
+    void controlShiftBackslashGoesToThePartnerOnWindowsAndLinux() {
+        for (var platform : new Platform[] {Platform.WINDOWS, Platform.LINUX}) {
+            var app = Headless.start(Notes.program("f(a[1])", CODE), Size.of(400, 200), TextMeasurer.monospace(), platform)
+                    .key("right").key("right").key("ctrl-shift-backslash").frame();
+            assertThat(app.dump()).contains("editor 1:8");
+        }
+    }
+
+    @Example
+    void withoutBracketsTheKeyIsLeftToTheBindingsAroundTheEditor() {
+        var app = code("f(a)").key("right").key("ctrl-m").frame();
+        assertThat(app.state().searches()).as("the editor took it").isZero();
+        app = notes("f(a)").key("right").key("ctrl-m").frame();
+        assertThat(app.state().searches()).as("the window's binding got it").isEqualTo(1);
+    }
+
     @Property(tries = 300)
     void withPairsTheCaretStaysInTheTextAndUndoRestoresIt(@ForAll("pairScripts") List<String> script) {
         var original = "(a)\n\"b\"";

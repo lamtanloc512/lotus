@@ -1,6 +1,7 @@
 package lotus.api;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * What an {@link Node.Editor} knows about the language of its text beyond its colours ({@link Highlighter})
@@ -14,14 +15,18 @@ import java.util.Objects;
  * closer in front of the same closer steps over it, and Backspace between an empty pair deletes both; see
  * {@code TextEdit.type} and {@code TextEdit.backspace} in {@code lotus.core}.
  *
+ * <p>The bracket pairs are also what the editor matches: with the caret touching one, it and its partner are
+ * drawn in {@code match}, and a key moves the caret to the partner (see {@code Brackets} in {@code lotus.core}).
+ *
  * @param brackets  opener and closer of each pair, in that order; an even number of distinct characters
  * @param quotes    characters that quote text, each its own closer
  * @param autoClose whether typing closes pairs for the user; a view turns it off from a setting
+ * @param match     the background of a bracket and its partner when the caret touches one; a default when empty
  */
-public record Syntax(String brackets, String quotes, boolean autoClose) {
+public record Syntax(String brackets, String quotes, boolean autoClose, Optional<Color> match) {
 
     /** No pairs: nothing is closed, matched or commented. */
-    public static final Syntax NONE = new Syntax("", "", true);
+    public static final Syntax NONE = new Syntax("", "", true, Optional.empty());
 
     /**
      * @throws IllegalArgumentException if {@code brackets} has an odd length, or a character appears twice
@@ -30,6 +35,7 @@ public record Syntax(String brackets, String quotes, boolean autoClose) {
     public Syntax {
         Objects.requireNonNull(brackets, "brackets");
         Objects.requireNonNull(quotes, "quotes");
+        Objects.requireNonNull(match, "match");
         if (brackets.length() % 2 != 0) {
             throw new IllegalArgumentException("brackets come in pairs, got \"" + brackets + "\"");
         }
@@ -44,12 +50,17 @@ public record Syntax(String brackets, String quotes, boolean autoClose) {
 
     /** These pairs, closing as typed. */
     public static Syntax of(String brackets, String quotes) {
-        return new Syntax(brackets, quotes, true);
+        return new Syntax(brackets, quotes, true, Optional.empty());
     }
 
     /** This syntax closing pairs as typed ({@code true}) or not. */
     public Syntax autoClose(boolean on) {
-        return new Syntax(brackets, quotes, on);
+        return new Syntax(brackets, quotes, on, match);
+    }
+
+    /** This syntax drawing a matched bracket and its partner on {@code colour}. */
+    public Syntax match(Color colour) {
+        return new Syntax(brackets, quotes, autoClose, Optional.of(colour));
     }
 
     /** Whether {@code c} opens a bracket pair. */

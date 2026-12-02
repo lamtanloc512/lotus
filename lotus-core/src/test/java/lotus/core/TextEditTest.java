@@ -169,6 +169,23 @@ class TextEditTest {
         assertThat(EditKeys.of(Keystroke.parse("ctrl-j", Platform.WINDOWS), Platform.WINDOWS, true)).isEmpty();
     }
 
+    /** Going to the partner bracket: Control-M on macOS, Control-Shift-\\ on Windows and Linux, in editors only. */
+    @Example
+    void goToBracketHasItsOwnKeyOnEachPlatform() {
+        var mac = Platform.MAC;
+        assertThat(EditKeys.of(Keystroke.parse("ctrl-m", mac), mac, true)).contains(new EditKeys.GoToBracket());
+        assertThat(EditKeys.of(Keystroke.parse("ctrl-m", mac), mac, false)).isEmpty();
+        assertThat(EditKeys.of(Keystroke.parse("ctrl-shift-backslash", mac), mac, true)).isEmpty();
+        assertThat(EditKeys.of(Keystroke.parse("cmd-m", mac), mac, true)).isEmpty();
+        for (var p : new Platform[] {Platform.WINDOWS, Platform.LINUX}) {
+            assertThat(EditKeys.of(Keystroke.parse("ctrl-shift-backslash", p), p, true))
+                    .contains(new EditKeys.GoToBracket());
+            assertThat(EditKeys.of(Keystroke.parse("ctrl-shift-backslash", p), p, false)).isEmpty();
+            assertThat(EditKeys.of(Keystroke.parse("ctrl-backslash", p), p, true)).isEmpty();
+            assertThat(EditKeys.of(Keystroke.parse("ctrl-m", p), p, true)).isEmpty();
+        }
+    }
+
     @Example
     void editingShortcutsFollowThePlatform() {
         assertThat(EditKeys.of(Keystroke.parse("alt-left", Platform.MAC), Platform.MAC))

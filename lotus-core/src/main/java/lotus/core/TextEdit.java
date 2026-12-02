@@ -610,6 +610,21 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         return with(t, end, end, Optional.empty());
     }
 
+    /**
+     * Moves the caret to the partner of the bracket it touches ({@link Brackets#at}): to the other side of the
+     * partner the caret is on of its own bracket, so pressing again goes back (except between a bracket and its
+     * closer, where the bracket before the caret is the one touched). The selection collapses. Nothing changes
+     * when the caret touches no bracket with a partner.
+     */
+    public TextEdit goToBracket(lotus.api.Syntax syntax) {
+        var match = Brackets.at(text, caret, syntax);
+        if (match.isEmpty()) {
+            return this;
+        }
+        int to = match.get().partner() + (caret > match.get().bracket() ? 1 : 0);
+        return with(text, to, to, Optional.empty());
+    }
+
     /** The text with the same selection mapped through {@code f}: for line moves, where it went. */
     private TextEdit moved(String t, java.util.function.IntUnaryOperator f) {
         return with(t, f.applyAsInt(anchor), f.applyAsInt(caret), Optional.empty());

@@ -651,7 +651,7 @@ public final class Interaction {
                     && (ed.submit().isPresent() || ed.lists())) { // Shift+Enter breaks the line
                 return applyArea(state, new EditKeys.Newline(), area.get(), ed, target.get(), text, out);
             }
-            var command = EditKeys.of(k, platform, true);
+            var command = EditKeys.of(k, platform, true).filter(c -> offered(c, ed));
             if (command.isPresent()) {
                 return applyArea(state, command.get(), area.get(), editor.get(), target.get(), text, out);
             }
@@ -692,6 +692,14 @@ public final class Interaction {
         return state;
     }
 
+    /**
+     * Whether editor {@code ed} takes {@code command}: the commands that need what its language says are for
+     * editors given it; elsewhere the key goes on up to the bindings of the boxes around the editor.
+     */
+    private static boolean offered(EditKeys.Command command, Node.Editor<?> ed) {
+        return !(command instanceof EditKeys.GoToBracket) || !ed.syntax().brackets().isEmpty();
+    }
+
     private static <M> State<M> apply(State<M> s, EditKeys.Command command, TextEdit edit, Node.Input<M> field,
                                       List<Effect<M>> out) {
         var next = switch (command) {
@@ -717,7 +725,7 @@ public final class Interaction {
             }
             case EditKeys.MoveLines _, EditKeys.Newline _, EditKeys.Indent _, EditKeys.Outdent _, EditKeys.Undo _,
                  EditKeys.Redo _, EditKeys.MoveLine _, EditKeys.DuplicateLines _, EditKeys.DeleteLines _,
-                 EditKeys.JoinLines _ -> edit; // single-line fields never get these
+                 EditKeys.JoinLines _, EditKeys.GoToBracket _ -> edit; // single-line fields never get these
         };
         return withEdit(s, next, edit, field, out);
     }
@@ -865,6 +873,7 @@ public final class Interaction {
             case EditKeys.DuplicateLines(var down) -> edit.duplicateLines(down);
             case EditKeys.DeleteLines() -> edit.deleteLines();
             case EditKeys.JoinLines() -> edit.joinLines();
+            case EditKeys.GoToBracket() -> edit.goToBracket(ed.syntax());
             default -> edit;
         };
         boolean typing = command instanceof EditKeys.Delete(var _, var unit) && unit == TextEdit.Unit.CHARACTER;
@@ -1233,6 +1242,7 @@ public final class Interaction {
      * @param rows        the visible lines
      * @param selection   selected spans, one per line
      * @param marks       marked spans (find results)
+     * @param brackets    the bracket at the caret and its partner, when the caret touches one
      * @param caret       the caret, when focused and in the visible half of its blink
      * @param composition the underline under text an input method is composing
      * @param guides      indent guides, one hairline per level per visible line, when the editor's
@@ -1241,7 +1251,8 @@ public final class Interaction {
      * @param minimap     the file in miniature at the right, when the editor shows one
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
-                             List<Row> rows, List<Rect> selection, List<Rect> marks, Optional<Rect> caret,
+                             List<Row> rows, List<Rect> selection, List<Rect> marks, List<Rect> brackets,
+                             Optional<Rect> caret,
                              Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
                              Optional<Minimap> minimap) {
         public EditorView {
@@ -1250,6 +1261,7 @@ public final class Interaction {
             rows = List.copyOf(rows);
             selection = List.copyOf(selection);
             marks = List.copyOf(marks);
+            brackets = List.copyOf(brackets);
             guides = List.copyOf(guides);
         }
     }

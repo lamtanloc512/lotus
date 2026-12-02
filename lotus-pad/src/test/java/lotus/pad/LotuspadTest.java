@@ -117,6 +117,23 @@ class LotuspadTest {
     }
 
     @Example
+    void theBracketAtTheCaretAndItsPartnerAreMarkedAndAKeyGoesThere() {
+        var app = pad().press("src").settle().doubleClick("Main.java").settle();
+        app.key("end").frame(); // after the { that opens the class
+        var view = app.overlay().editors().values().iterator().next();
+        assertThat(view.brackets()).hasSize(2);
+        assertThat(view.brackets().get(0).y()).isLessThan(view.brackets().get(1).y());
+        app.key("ctrl-m").frame();
+        assertThat(app.dump()).contains("editor 3:2"); // after the closing brace of the class
+        app.key("ctrl-m").frame();
+        assertThat(app.dump()).contains("editor 1:13");
+        app.key("down").key("end").frame(); // after the method's {}: its own pair
+        assertThat(app.overlay().editors().values().iterator().next().brackets()).hasSize(2);
+        app.press("notes.txt").settle().key("cmd-down").frame();
+        assertThat(app.overlay().editors().values().iterator().next().brackets()).isEmpty();
+    }
+
+    @Example
     void goToLineMovesTheCaretAndTextThatIsNoPlaceKeepsThePanel() {
         var app = pad().press("notes.txt").settle();
         app.key("ctrl-g").frame();
