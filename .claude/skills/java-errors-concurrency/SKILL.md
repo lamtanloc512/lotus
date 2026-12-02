@@ -1,60 +1,62 @@
 ---
 name: java-errors-concurrency
-description: Quy tắc xử lý lỗi, exception và đa luồng cho lotus-ui, rút từ Effective Java (bản 3) chương 10, 11, 12 cộng virtual threads của Java 25. Dùng khi ném hoặc bắt exception, chọn giữa exception và Result, viết code chạy trên nhiều luồng, executor, event loop, hoặc lưu dữ liệu. Từ khoá - exception, error handling, thread, UI thread, virtual thread, executor, synchronization, volatile, serialization.
+description: Rules for errors, exceptions and concurrency in lotus-ui, distilled from Effective Java (3rd ed.) chapters 10, 11 and 12 plus Java 25 virtual threads. Use when throwing or catching exceptions, choosing between exceptions and Result, writing multi-threaded code, executors or the event loop, or persisting data. Keywords - exception, error handling, thread, UI thread, virtual thread, executor, synchronization, volatile, serialization.
 ---
 
-# Lỗi và đa luồng (Effective Java ch.10, 11, 12)
+# Errors and concurrency (Effective Java ch.10, 11, 12)
 
-## Exception hay Result?
+> Vietnamese reader copy: [SKILL.vi.md](SKILL.vi.md). Keep both in sync in the same commit.
 
-| Loại lỗi | Dùng | Ví dụ |
+## Exception or Result?
+
+| Kind of failure | Use | Example |
 |---|---|---|
-| Lỗi lập trình (vi phạm tiền điều kiện) | Runtime exception chuẩn | `IllegalArgumentException`, `IllegalStateException`, `NullPointerException` |
-| Lỗi nghiệp vụ, người dùng sửa được | `Result<T>` (xem `fp-in-java`) | Validate form, parse CSS sai |
-| Lỗi I/O ở vỏ (file, mạng) | Bắt ở vỏ, biến thành message `Failed(...)` gửi vào `update` | Tải ảnh lỗi |
-| Lỗi native không phục hồi được | Exception riêng của lotus, kèm cause | Không tạo được GPU context |
+| Programming error (violated precondition) | Standard runtime exception | `IllegalArgumentException`, `IllegalStateException`, `NullPointerException` |
+| Domain error the user can fix | `Result<T>` (see `fp-in-java`) | Form validation, malformed CSS |
+| I/O failure in the shell (files, network) | Catch in the shell, turn into a `Failed(...)` message for `update` | Image failed to load |
+| Unrecoverable native failure | A lotus-specific exception carrying its cause | Cannot create a GPU context |
 
-## Quy tắc exception
+## Exception rules
 
-| Quy tắc | Item |
+| Rule | Item |
 |---|---|
-| Exception chỉ cho tình huống ngoại lệ, không điều khiển luồng | 69 |
-| Checked cho lỗi phục hồi được, runtime cho lỗi lập trình; tránh checked không cần thiết | 70–71 |
-| Ưu tiên exception chuẩn | 72 |
-| Dịch exception cho đúng tầng, **luôn** giữ cause | 73 |
-| Javadoc `@throws` cho mọi exception, kể cả unchecked | 74 |
-| Message chứa dữ liệu gây lỗi: node nào, kích thước nào, giá trị nào | 75 |
-| Failure atomicity: lỗi xảy ra thì object giữ nguyên trạng thái cũ | 76 |
-| **Không bao giờ** `catch (...) {}` rỗng | 77 |
+| Exceptions only for exceptional conditions, never for control flow | 69 |
+| Checked for recoverable, runtime for programming errors; avoid needless checked exceptions | 70–71 |
+| Prefer standard exceptions | 72 |
+| Translate exceptions to the right layer, **always** keep the cause | 73 |
+| `@throws` Javadoc for every exception, unchecked included | 74 |
+| Messages carry the failing data: which node, which size, which value | 75 |
+| Failure atomicity: on failure the object keeps its previous state | 76 |
+| **Never** an empty `catch (...) {}` | 77 |
 
-## Mô hình luồng của lotus-ui
+## lotus-ui threading model
 
-- **Một UI thread** sở hữu cây UI, runtime state và mọi lời gọi native vẽ. Chỉ code trên UI thread mới được chạm vào chúng.
-- **Virtual threads** cho `Cmd` (mạng, file, timer). Kết quả quay về UI thread dưới dạng message, không chạm trực tiếp vào state.
-- Lõi thuần (`update`, `view`, `layout`, `diff`) không có khoá vì không có state chung.
+- **One UI thread** owns the UI tree, runtime state and every native drawing call. Only code on the UI thread may touch them.
+- **Virtual threads** run `Cmd`s (network, files, timers). Results return to the UI thread as messages and never touch state directly.
+- The pure core (`update`, `view`, `layout`, `diff`) needs no locks because it shares no state.
 
-## Quy tắc đa luồng
+## Concurrency rules
 
-| Quy tắc | Item | Cách làm |
+| Rule | Item | How |
 |---|---|---|
-| Dữ liệu mutable dùng chung phải đồng bộ, cả đọc lẫn ghi | 78 | Tốt nhất là **không chia sẻ**: gửi message bất biến qua hàng đợi |
-| Không gọi code lạ (callback người dùng) trong khối `synchronized` | 79 | Copy danh sách listener ra rồi gọi ngoài khoá |
-| Executor thay `new Thread` | 80 | `Executors.newVirtualThreadPerTaskExecutor()` |
-| Concurrency utilities thay `wait`/`notify` | 81 | `ConcurrentLinkedQueue`, `CompletableFuture`, `CountDownLatch` |
-| Ghi rõ mức thread-safety trong Javadoc | 82 | "immutable", "thread-safe", "chỉ gọi trên UI thread" |
-| Lazy init thận trọng | 83 | Holder class idiom cho field static |
-| Không dựa vào bộ lập lịch luồng | 84 | Không `Thread.yield`, không busy-wait |
+| Synchronise shared mutable data, reads and writes alike | 78 | Best is **no sharing**: send immutable messages through a queue |
+| Never call alien code (user callbacks) inside `synchronized` | 79 | Copy the listener list, call outside the lock |
+| Executors instead of `new Thread` | 80 | `Executors.newVirtualThreadPerTaskExecutor()` |
+| Concurrency utilities instead of `wait`/`notify` | 81 | `ConcurrentLinkedQueue`, `CompletableFuture`, `CountDownLatch` |
+| Document thread safety in Javadoc | 82 | "immutable", "thread-safe", "UI thread only" |
+| Lazy initialisation with care | 83 | Holder-class idiom for static fields |
+| Never depend on the thread scheduler | 84 | No `Thread.yield`, no busy-waiting |
 
-Virtual threads: không giữ `synchronized` quanh thao tác I/O dài (có thể ghim carrier thread trên một số phiên bản); dùng `ReentrantLock` nếu cần khoá quanh I/O.
+Virtual threads: do not hold `synchronized` around long I/O (it can pin the carrier thread on some JDK versions); use `ReentrantLock` when a lock must span I/O.
 
-## Lưu dữ liệu (ch.12)
+## Persistence (ch.12)
 
-Không dùng Java serialization (Item 85). State lưu xuống đĩa bằng JSON hoặc định dạng nhị phân tự định nghĩa, có số phiên bản.
+Never Java serialization (Item 85). Persist state as JSON or a self-defined binary format with a version number.
 
-## Checklist review
+## Review checklist
 
-- [ ] Không catch rỗng, không nuốt cause.
-- [ ] Message lỗi có đủ dữ liệu để tái hiện.
-- [ ] Không object mutable nào được truy cập từ hai luồng mà không qua hàng đợi hoặc khoá.
-- [ ] Callback người dùng không chạy trong khối `synchronized`.
-- [ ] Javadoc ghi luồng được phép gọi.
+- [ ] No empty catch, no swallowed cause.
+- [ ] Error messages contain enough data to reproduce.
+- [ ] No mutable object is reached from two threads except through a queue or a lock.
+- [ ] User callbacks never run inside `synchronized`.
+- [ ] Javadoc states which thread may call.

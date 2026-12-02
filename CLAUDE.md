@@ -1,37 +1,38 @@
 # lotus-ui
 
-Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, vẽ bằng GPU, chạy trên macOS, Windows và Linux.
+A declarative UI framework for Java 25: the UI is a pure function of state, drawn on the GPU, running on macOS, Windows and Linux.
 
-## Quy tắc bắt buộc
+## Mandatory rules
 
-1. **Java 25**, không dùng tính năng preview.
-2. **Dùng skill trước khi viết code.** Mọi thiết kế mới bắt đầu bằng `paradigm-choice`, rồi nạp skill theo việc:
+1. **Java 25**, no preview features.
+2. **Use the skills before writing code.** Every new design starts with `paradigm-choice`, then load skills by task:
 
-   | Việc | Skill |
+   | Task | Skill |
    |---|---|
-   | Tạo kiểu, module hoặc API mới | `paradigm-choice` (luôn luôn, trước tiên) |
-   | Class, record, factory, builder, method công khai | `java-api-design` |
-   | Generics, enum, sealed hierarchy, switch trên kiểu | `java-types-generics` |
-   | Exception, Result, đa luồng, lưu dữ liệu | `java-errors-concurrency` |
-   | ADT, hàm thuần, Result, Cmd, Model-Update-View | `fp-in-java` |
-   | Combinator, luật, monoid, property test | `fp-algebraic-design` |
+   | New type, module or API | `paradigm-choice` (always, first) |
+   | Class, record, factory, builder, public method | `java-api-design` |
+   | Generics, enums, sealed hierarchies, switch over types | `java-types-generics` |
+   | Exceptions, Result, concurrency, persistence | `java-errors-concurrency` |
+   | ADTs, pure functions, Result, Cmd, Model-Update-View | `fp-in-java` |
+   | Combinators, laws, monoids, property tests | `fp-algebraic-design` |
 
-3. **Lõi FP, vỏ OOP.** `update`, `view`, `layout`, `diff` là hàm thuần. Tài nguyên native và event loop là object đóng gói.
-4. **Mỗi luật có một property test** (jqwik). Code lõi không merge nếu thiếu test.
-5. Khi review, chạy checklist ở cuối mỗi skill liên quan.
+3. **Functional core, OOP shell.** `update`, `view`, `layout`, `diff` are pure functions. Native resources and the event loop are encapsulated objects.
+4. **Every law has a property test** (jqwik). Core code does not merge without tests.
+5. When reviewing, run the checklist at the end of each relevant skill.
+6. **Bilingual docs.** `SKILL.md`, `CLAUDE.md` and `README.md` are English (read by agents). Each has a Vietnamese reader copy beside it (`SKILL.vi.md`, `CLAUDE.vi.md`, `README.vi.md`). Change one, change the other in the same commit.
 
-## Module dự kiến
+## Planned modules
 
-| Module | Vai trò | Kiểu |
+| Module | Role | Paradigm |
 |---|---|---|
-| `lotus.api` | `Node`, `Msg`, `Cmd`, style: kiểu công khai | FP |
-| `lotus.core` | Vòng Model-Update-View, layout, diff | FP lõi + runtime OOP |
-| `lotus.render` | Vẽ bằng Skia | OOP, mutation cục bộ |
-| `lotus.platform` | Service interface: cửa sổ, input, IME, accessibility | OOP |
-| `lotus.platform.{macos,windows,linux}` | Provider cho từng hệ điều hành | OOP |
+| `lotus.api` | `Node`, `Msg`, `Cmd`, styles: public types | FP |
+| `lotus.core` | Model-Update-View loop, layout, diff | FP core + OOP runtime |
+| `lotus.render` | Drawing with Skia | OOP, local mutation |
+| `lotus.platform` | Service interface: windows, input, IME, accessibility | OOP |
+| `lotus.platform.{macos,windows,linux}` | One provider per operating system | OOP |
 
-`lotus.api` và `lotus.core` chỉ được `requires java.base`.
+`lotus.api` and `lotus.core` may only `requires java.base`.
 
-## Làm việc với repo
+## Working with the repo
 
-Trước mỗi việc: `git fetch origin main` và làm trên code mới nhất. Trước khi push, fetch lại; nếu main đã đổi thì rebase.
+Before each task: `git fetch origin main` and work on the newest code. Before pushing, fetch again; if main moved, rebase.

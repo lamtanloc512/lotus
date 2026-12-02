@@ -1,6 +1,8 @@
 # lotus-ui
 
-Framework UI khai báo, vẽ bằng GPU, chạy trên mọi hệ điều hành, viết bằng Java 25.
+A declarative, GPU-rendered, cross-platform UI framework written in Java 25.
+
+[Đọc bằng tiếng Việt](README.vi.md)
 
 ```java
 record Model(int count) {}
@@ -23,15 +25,15 @@ static Node view(Model m) {
 }
 ```
 
-## Trạng thái
+## Status
 
-Giai đoạn thiết kế. Hiện có bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*:
+Design phase. The repository holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
 
-| Skill | Nội dung |
+| Skill | Covers |
 |---|---|
-| [`paradigm-choice`](.claude/skills/paradigm-choice/SKILL.md) | Khi nào OOP, khi nào FP |
-| [`java-api-design`](.claude/skills/java-api-design/SKILL.md) | Thiết kế class và API công khai |
-| [`java-types-generics`](.claude/skills/java-types-generics/SKILL.md) | Generics, enum, sealed hierarchy |
-| [`java-errors-concurrency`](.claude/skills/java-errors-concurrency/SKILL.md) | Lỗi, đa luồng, lưu dữ liệu |
-| [`fp-in-java`](.claude/skills/fp-in-java/SKILL.md) | Hàm thuần, ADT, Result, Cmd |
-| [`fp-algebraic-design`](.claude/skills/fp-algebraic-design/SKILL.md) | Combinator, luật, monoid, property test |
+| [`paradigm-choice`](.claude/skills/paradigm-choice/SKILL.md) | When to use OOP, when to use FP |
+| [`java-api-design`](.claude/skills/java-api-design/SKILL.md) | Class and public API design |
+| [`java-types-generics`](.claude/skills/java-types-generics/SKILL.md) | Generics, enums, sealed hierarchies |
+| [`java-errors-concurrency`](.claude/skills/java-errors-concurrency/SKILL.md) | Errors, concurrency, persistence |
+| [`fp-in-java`](.claude/skills/fp-in-java/SKILL.md) | Pure functions, ADTs, Result, Cmd |
+| [`fp-algebraic-design`](.claude/skills/fp-algebraic-design/SKILL.md) | Combinators, laws, monoids, property tests |

@@ -1,59 +1,61 @@
 ---
 name: fp-algebraic-design
-description: Thiết kế thư viện bằng đại số, combinator và luật cho lotus-ui, rút từ Functional Programming in Scala (Red Book) phần 2 và 3. Dùng khi thiết kế API ghép nối được (layout, style, animation, parser CSS), định nghĩa luật cho một kiểu, dùng monoid, gom nhiều lỗi, hoặc viết property-based test với jqwik. Từ khoá - combinator, algebra, laws, monoid, applicative, traverse, property-based testing, jqwik, parser combinator.
+description: Designing libraries by algebra, combinators and laws in lotus-ui, distilled from Functional Programming in Scala (the Red Book) parts 2 and 3. Use when designing composable APIs (layout, style, animation, CSS parser), defining the laws of a type, using monoids, collecting many errors, or writing property-based tests with jqwik. Keywords - combinator, algebra, laws, monoid, applicative, traverse, property-based testing, jqwik, parser combinator.
 ---
 
-# Thiết kế bằng đại số (Red Book phần 2 và 3)
+# Algebraic design (Red Book parts 2 and 3)
 
-## 1. Thứ tự thiết kế (ch.7)
+> Vietnamese reader copy: [SKILL.vi.md](SKILL.vi.md). Keep both in sync in the same commit.
 
-1. **Kiểu dữ liệu**: `Layout`, `Style`, `Animation`, `Parser<T>`.
-2. **Vài phép nguyên thuỷ** (primitive): thường 3–5 cái.
-3. **Luật** (law) mà các phép đó phải thoả.
-4. Các **combinator** dẫn xuất, viết bằng phép nguyên thuỷ.
-5. Cuối cùng mới **cài đặt**.
+## 1. Design order (ch.7)
 
-Ghi luật vào Javadoc của kiểu, rồi biến mỗi luật thành một property test.
+1. **Data type**: `Layout`, `Style`, `Animation`, `Parser<T>`.
+2. **A few primitives**: usually 3–5.
+3. **Laws** the primitives must satisfy.
+4. Derived **combinators**, written in terms of the primitives.
+5. Only then the **implementation**.
 
-## 2. Combinator (ch.9)
+Write the laws into the type's Javadoc, then turn each law into a property test.
 
-API tốt = ít phép nguyên thuỷ + nhiều cách ghép. Ví dụ layout:
+## 2. Combinators (ch.9)
+
+A good API = few primitives + many ways to combine them. Layout example:
 ```java
 column(a, b, c).gap(8).padding(16)
 row(icon, text).align(CENTER)
 stack(background, content)
 ```
-Mỗi combinator nhận giá trị và trả giá trị mới cùng kiểu, nên ghép vô hạn được.
+Each combinator takes values and returns a new value of the same type, so they compose without limit.
 
-## 3. Monoid (ch.10)
+## 3. Monoids (ch.10)
 
-Monoid = `empty()` + `combine(a, b)` thoả:
-- **Kết hợp**: `combine(combine(a, b), c) == combine(a, combine(b, c))`
-- **Đơn vị**: `combine(empty(), a) == a == combine(a, empty())`
+Monoid = `empty()` + `combine(a, b)` satisfying:
+- **Associativity**: `combine(combine(a, b), c) == combine(a, combine(b, c))`
+- **Identity**: `combine(empty(), a) == a == combine(a, empty())`
 
-Ở đâu trong lotus-ui:
-| Kiểu | `empty()` | `combine` |
+Where they appear in lotus-ui:
+| Type | `empty()` | `combine` |
 |---|---|---|
-| `Style` | không thuộc tính nào | thuộc tính của bên phải ghi đè bên trái |
-| `Rect` vùng bẩn | rỗng | hợp hai vùng |
-| `Insets` | 0 | cộng từng cạnh |
-| `Cmd` | không làm gì | `batch(a, b)` |
+| `Style` | no properties | right-hand properties override left-hand ones |
+| `Rect` dirty region | empty | union of both regions |
+| `Insets` | 0 | per-edge sum |
+| `Cmd` | do nothing | `batch(a, b)` |
 
-Có tính kết hợp thì gộp được theo cây, song song, hoặc tăng dần. Nhờ vậy `Stream.reduce(empty, combine)` chạy `parallel()` đúng.
+Associativity means combining works as a tree, in parallel, or incrementally, which is why `Stream.reduce(empty, combine)` is correct under `parallel()`.
 
 ## 4. Monad, Applicative, Traverse (ch.11–12)
 
-| Cần | Hình dạng | Ví dụ |
+| Need | Shape | Example |
 |---|---|---|
-| Bước sau **phụ thuộc** kết quả bước trước | `flatMap` | Parse số rồi mới kiểm tra khoảng giá trị |
-| Các bước **độc lập**, muốn gom **mọi** lỗi | `map2` / applicative | Validate form: báo cả 3 ô sai cùng lúc |
-| Biến `List<Result<T>>` thành `Result<List<T>>` | `traverse` / `sequence` | Parse một danh sách giá trị CSS |
+| A step **depends** on the previous result | `flatMap` | Parse a number, then range-check it |
+| Steps are **independent**, collect **all** errors | `map2` / applicative | Form validation reporting all three bad fields at once |
+| Turn `List<Result<T>>` into `Result<List<T>>` | `traverse` / `sequence` | Parse a list of CSS values |
 
-Java không có higher-kinded types: viết `map2`, `traverse` cụ thể cho từng kiểu cần dùng (`Result`, `Validation`), không trừu tượng hoá chung.
+Java has no higher-kinded types: write `map2` and `traverse` concretely for each type that needs them (`Result`, `Validation`); do not abstract over them.
 
-## 5. Property-based testing (ch.8) với jqwik
+## 5. Property-based testing with jqwik (ch.8)
 
-Test **tính chất** đúng với mọi input; thư viện tự sinh dữ liệu và rút gọn phản ví dụ.
+Test **properties** that hold for every input; the library generates data and shrinks counter-examples.
 ```java
 @Property
 void styleCombineIsAssociative(@ForAll("styles") Style a, @ForAll("styles") Style b, @ForAll("styles") Style c) {
@@ -65,17 +67,17 @@ void diffThenPatchRebuildsTree(@ForAll("trees") Node before, @ForAll("trees") No
     assertThat(Patch.apply(before, Diff.of(before, after))).isEqualTo(after);
 }
 ```
-Tính chất bắt buộc phải có test:
-- Luật monoid cho mọi monoid.
-- `diff` rồi `patch` dựng lại đúng cây đích; `diff(x, x)` rỗng.
-- Layout: con không bao giờ vượt khung cha khi có ràng buộc; đo hai lần cho cùng kết quả.
-- Parser: `parse(print(x)) == x` (round-trip).
+Properties that must have tests:
+- Monoid laws for every monoid.
+- `diff` then `patch` rebuilds the target tree; `diff(x, x)` is empty.
+- Layout: children never exceed the parent's bounds under constraints; measuring twice gives the same result.
+- Parsers: `parse(print(x)) == x` (round-trip).
 
-Viết generator (`@Provide Arbitrary<Node>`) có giới hạn độ sâu để cây không nổ.
+Write generators (`@Provide Arbitrary<Node>`) with a depth limit so trees do not explode.
 
-## Checklist review
+## Review checklist
 
-- [ ] Kiểu mới có luật ghi trong Javadoc.
-- [ ] Mỗi luật có một `@Property` test.
-- [ ] Combinator trả về giá trị mới cùng kiểu, không mutate.
-- [ ] Phép gộp được dùng song song thì đã kiểm chứng tính kết hợp.
+- [ ] Every new type documents its laws in Javadoc.
+- [ ] Every law has an `@Property` test.
+- [ ] Combinators return new values of the same type and never mutate.
+- [ ] Any combine used in parallel has proven associativity.

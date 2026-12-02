@@ -1,34 +1,36 @@
 ---
 name: fp-in-java
-description: Lập trình hàm trong Java 25 cho lotus-ui, rút từ Functional Programming in Scala (Red Book) phần 1 và phần 4. Dùng khi viết ADT, hàm thuần, Result/Option, xử lý lỗi không exception, laziness, state thuần, hiệu ứng dạng dữ liệu (Cmd), hoặc vòng Model-Update-View. Từ khoá - pure function, referential transparency, ADT, sealed record, Result, Optional, immutability, lazy, State, Cmd, effect, update view.
+description: Functional programming in Java 25 for lotus-ui, distilled from Functional Programming in Scala (the Red Book) parts 1 and 4. Use when writing ADTs, pure functions, Result/Option, error handling without exceptions, laziness, pure state, effects as data (Cmd), or the Model-Update-View loop. Keywords - pure function, referential transparency, ADT, sealed record, Result, Optional, immutability, lazy, State, Cmd, effect, update view.
 ---
 
-# FP trong Java (Red Book phần 1 và 4)
+# FP in Java (Red Book parts 1 and 4)
 
-Chương trình = hàm thuần + mô tả hiệu ứng dưới dạng dữ liệu. Hiệu ứng chỉ chạy ở vỏ.
+> Vietnamese reader copy: [SKILL.vi.md](SKILL.vi.md). Keep both in sync in the same commit.
 
-## 1. Hàm thuần (ch.1)
+A program = pure functions + descriptions of effects as data. Effects run only in the shell.
 
-Một biểu thức là **referentially transparent** nếu thay nó bằng giá trị của nó thì chương trình không đổi.
+## 1. Pure functions (ch.1)
 
-Hàm thuần trong lotus-ui:
-- Không đọc hoặc ghi field `static` mutable, không đọc đồng hồ, không sinh số ngẫu nhiên, không log, không I/O.
-- Không sửa tham số; trả về giá trị mới.
-- Cùng input luôn cho cùng output.
+An expression is **referentially transparent** if replacing it with its value does not change the program.
 
-`update`, `view`, `layout`, `diff`, `measure` **phải** thuần. Cần thời gian hay số ngẫu nhiên thì truyền vào làm tham số, hoặc yêu cầu qua `Cmd`.
+A pure function in lotus-ui:
+- Never reads or writes mutable `static` fields, reads the clock, draws random numbers, logs or does I/O.
+- Never mutates its arguments; returns new values.
+- Same input always gives the same output.
 
-## 2. Đi theo kiểu dữ liệu (ch.2)
+`update`, `view`, `layout`, `diff` and `measure` **must** be pure. If they need time or randomness, pass it in as a parameter or request it through a `Cmd`.
 
-Viết signature trước; signature càng tổng quát thì càng ít cách cài đặt sai. Dùng `Function`, `BiFunction`, `Supplier`, `UnaryOperator` có sẵn (Effective Java Item 44).
+## 2. Follow the types (ch.2)
 
-## 3. ADT và cấu trúc bất biến (ch.3)
+Write the signature first; the more general the signature, the fewer wrong implementations exist. Use the standard `Function`, `BiFunction`, `Supplier`, `UnaryOperator` (Effective Java Item 44).
 
-ADT = `sealed interface` + `record` (chi tiết cú pháp trong `java-types-generics`). Cây mới **chia sẻ** nhánh không đổi với cây cũ; vì record bất biến nên chia sẻ là an toàn, và `diff` có thể bỏ qua nhánh khi `old == new`.
+## 3. ADTs and immutable structures (ch.3)
 
-Fold là vòng lặp vạn năng: viết `fold` một lần cho cây, rồi `count`, `find`, `collect` dựng trên nó.
+ADT = `sealed interface` + `record` (syntax details in `java-types-generics`). A new tree **shares** unchanged branches with the old one; records are immutable so sharing is safe, and `diff` can skip a branch when `old == new`.
 
-## 4. Lỗi là giá trị (ch.4)
+Fold is the universal loop: write `fold` once for the tree, then build `count`, `find`, `collect` on top of it.
+
+## 4. Errors as values (ch.4)
 
 ```java
 public sealed interface Result<T> {
@@ -50,30 +52,30 @@ public sealed interface Result<T> {
             case Err<T>(var m) -> err(m);
         };
     }
-    @SuppressWarnings("unchecked") // Result bất biến và chỉ đọc T, nên upcast an toàn
+    @SuppressWarnings("unchecked") // Result is immutable and only produces T, so the upcast is safe
     private static <R> Result<R> narrow(Result<? extends R> r) { return (Result<R>) r; }
 }
 ```
-- `Optional<T>`: chỉ khi "không có" không cần lý do, và chỉ ở kiểu trả về.
-- `Result<T>`: khi cần lý do thất bại.
-- Gom **nhiều** lỗi độc lập (validate form): dùng applicative, xem `fp-algebraic-design`.
+- `Optional<T>`: only when "absent" needs no reason, and only as a return type.
+- `Result<T>`: when the failure needs a reason.
+- Collecting **many** independent errors (form validation): use an applicative, see `fp-algebraic-design`.
 
 ## 5. Laziness (ch.5)
 
-Tách *mô tả* khỏi *thực thi*. Dùng `Supplier<T>` hoặc `Stream` cho chuỗi có thể vô hạn. Trong lotus-ui: danh sách ảo chỉ dựng node cho phần đang hiện trên màn hình.
+Separate *description* from *execution*. Use `Supplier<T>` or `Stream` for possibly infinite sequences. In lotus-ui: virtualised lists build nodes only for what is on screen.
 
-## 6. State thuần (ch.6)
+## 6. Pure state (ch.6)
 
-State không bị sửa mà được thay bằng state mới:
+State is never mutated, only replaced:
 ```java
 static Model update(Model model, Msg msg) { ... }   // (S, Msg) -> S
 ```
-Cần sinh số ngẫu nhiên thì luồng seed qua state: `record Rng(long seed) { Pair<Integer, Rng> next() }`.
+Randomness threads its seed through state: `record Rng(long seed) { Pair<Integer, Rng> next() }`.
 
-## 7. Hiệu ứng là dữ liệu (ch.13)
+## 7. Effects as data (ch.13)
 
 ```java
-public record Next<M>(M model, List<Cmd> commands) {}     // update trả về cả hai
+public record Next<M>(M model, List<Cmd> commands) {}     // update returns both
 static Next<Model> update(Model m, Msg msg) {
     return switch (msg) {
         case Load l   -> new Next<>(m.loading(), List.of(Cmd.http(l.url(), Loaded::new)));
@@ -81,25 +83,25 @@ static Next<Model> update(Model m, Msg msg) {
     };
 }
 ```
-`update` chỉ **mô tả** lệnh; runtime (vỏ OOP) chạy lệnh trên virtual thread rồi gửi kết quả về thành `Msg`.
+`update` only **describes** commands; the runtime (the OOP shell) runs them on virtual threads and sends results back as `Msg`.
 
-## 8. Mutation cục bộ (ch.14)
+## 8. Local mutation (ch.14)
 
-Được phép mutate bên trong một hàm (buffer, `StringBuilder`, mảng tạm) **nếu** không tham chiếu nào rò ra ngoài. Bên ngoài vẫn thấy hàm thuần. Đây là cách viết renderer và layout nhanh mà không phá lõi FP.
+Mutating inside a function (buffers, `StringBuilder`, scratch arrays) is allowed **if** no reference escapes. From outside the function is still pure. This is how the renderer and layout stay fast without breaking the FP core.
 
-## 9. Stream sự kiện (ch.15)
+## 9. Event streams (ch.15)
 
-Chuỗi sự kiện chuột, phím, resize là luồng giá trị; xử lý bằng hàm thuần `(State, Event) -> State` gom lại thành message trước khi vào `update`.
+Mouse, keyboard and resize events are streams of values; process them with pure `(State, Event) -> State` functions that fold them into messages before they reach `update`.
 
-## Không làm
+## Do not
 
-- Không dựng `Monad<F>`, `Functor<F>` trừu tượng: Java không có higher-kinded types.
-- Không chuỗi stream lồng nhau khó đọc: vòng `for` rõ ràng tốt hơn (Effective Java Item 45).
-- Không dùng thư viện FP nặng (Vavr) trong lõi; tự viết vài kiểu nhỏ đủ dùng.
+- Do not build abstract `Monad<F>` or `Functor<F>`: Java has no higher-kinded types.
+- Do not chain hard-to-read nested streams: a clear `for` loop is better (Effective Java Item 45).
+- Do not pull a heavy FP library (Vavr) into the core; a few small hand-written types are enough.
 
-## Checklist review
+## Review checklist
 
-- [ ] `update`, `view`, `layout`, `diff` không có I/O, không đọc đồng hồ, không sửa tham số.
-- [ ] Lỗi nghiệp vụ là `Result`, không phải exception.
-- [ ] Mọi `Cmd` được runtime thực thi, không có nơi nào khác chạy hiệu ứng.
-- [ ] Mutation (nếu có) không rò khỏi hàm hoặc object sở hữu nó.
+- [ ] `update`, `view`, `layout`, `diff` do no I/O, read no clock, mutate no argument.
+- [ ] Domain errors are `Result`, not exceptions.
+- [ ] Every `Cmd` is executed by the runtime and nowhere else.
+- [ ] Any mutation stays inside the function or object that owns it.
