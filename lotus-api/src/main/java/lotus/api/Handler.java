@@ -148,4 +148,24 @@ public sealed interface Handler<M> {
             Keystroke.parse(keystroke, Platform.MAC);
         }
     }
+
+    /**
+     * Sends {@code toMessage} of {@code true} when the pointer comes onto this box (or onto anything inside it)
+     * and of {@code false} when it leaves, like {@code mouseenter} and {@code mouseleave}: for a card that
+     * stays open while the pointer is on it. Only pointer moves and leaving the window are noticed: a box that
+     * appears under a still pointer does not send.
+     *
+     * @param toMessage the message for entering ({@code true}) and leaving ({@code false})
+     * @param <M>       the message type
+     */
+    record OnHoverChange<M>(java.util.function.Function<Boolean, ? extends M> toMessage) implements Handler<M> {
+        public OnHoverChange {
+            Objects.requireNonNull(toMessage, "toMessage");
+        }
+
+        /** The message for {@code over}. */
+        public M message(boolean over) {
+            return Objects.requireNonNull(toMessage.apply(over), "onHoverChange returned null");
+        }
+    }
 }

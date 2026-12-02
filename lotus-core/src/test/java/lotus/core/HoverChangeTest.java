@@ -1,0 +1,59 @@
+package lotus.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.List;
+import lotus.api.Next;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.api.Ui;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.constraints.IntRange;
+
+/** A box with onHoverChange hears the pointer come and go, once each, however it moves inside. */
+class HoverChangeTest {
+
+    private static final Ui<String> UI = Ui.of();
+
+    private static Headless<List<String>, String> app() {
+        Program<List<String>, String> program = Program.of(List.of(), lotus.api.Cmd.none(), (log, ui) ->
+                UI.stack(UI.column(UI.row().grow(1)).grow(1),
+                        UI.column(UI.spacer(), UI.row(UI.spacer(),
+                                        UI.column(UI.row().width(30).height(40)).width(100).height(50).passThrough(false)
+                                                .onHoverChange(over -> over ? "in" : "out")))
+                                .passThrough(true)),
+                (log, msg) -> {
+                    var next = new ArrayList<>(log);
+                    next.add(msg);
+                    return Next.of(next);
+                });
+        return Headless.start(program, Size.of(400, 300), Trees.TEXT, Platform.MAC).settle();
+    }
+
+    @Example
+    void enteringAndLeavingAreSaidOnce() {
+        var app = app();
+        app.hover(10, 10).frame();
+        assertThat(app.state()).isEmpty();
+        app.hover(320, 270).frame();
+        assertThat(app.state()).containsExactly("in");
+        app.hover(350, 260).hover(310, 255).hover(380, 290).frame(); // on the card's own parts too
+        assertThat(app.state()).containsExactly("in");
+        app.hover(100, 100).frame();
+        assertThat(app.state()).containsExactly("in", "out");
+        app.hover(101, 100).frame();
+        assertThat(app.state()).containsExactly("in", "out");
+    }
+
+    @Property(tries = 200)
+    void thePointerIsOnTheCardExactlyWhenTheLastMessageSaysSo(@ForAll @IntRange(min = 0, max = 399) int x,
+                                                             @ForAll @IntRange(min = 0, max = 299) int y) {
+        var app = app();
+        app.hover(x, y).frame();
+        boolean onCard = x >= 300 && y >= 250;
+        assertThat(app.state()).isEqualTo(onCard ? List.of("in") : List.of());
+    }
+}

@@ -201,6 +201,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return handler(new Handler.OnPressAt<>(toMessage));
         }
 
+        /** Sends {@code toMessage} of whether the pointer is on this box as it comes and goes; see {@link Handler.OnHoverChange}. */
+        public Box<M> onHoverChange(java.util.function.Function<Boolean, ? extends M> toMessage) {
+            return handler(new Handler.OnHoverChange<>(toMessage));
+        }
+
         /** Pressing this box presses {@code keystroke} for the focused node; see {@link Handler.PressKeys}. */
         public Box<M> pressKeys(String keystroke) {
             return handler(new Handler.PressKeys<>(keystroke));
@@ -432,7 +437,10 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * @param squiggles  wavy underlines
          * @param onCaretAt  sends where the caret is drawn whenever it moves: its line's top-left corner, one
          *                   line high
-         * @param onHover    sends the text index and the place when the pointer rests over text half a second
+         * @param onHover    sends the text index and the place when the pointer rests over text half a second;
+         *                   while that hover is open it sends each new index the pointer moves to along the text,
+         *                   and -1 once when the pointer leaves the text (onto the line numbers, the minimap,
+         *                   another node, outside the window), is pressed, or the wheel moves the text
          * @param captures   keystrokes sent as messages instead of editing, while present (Up, Down, Enter and
          *                   Escape for an open completion list)
          * @param minimap    the file in miniature at the editor's right, the visible part marked; a click scrolls there

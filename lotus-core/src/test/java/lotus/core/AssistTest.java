@@ -33,7 +33,7 @@ class AssistTest {
             if (capture) {
                 ed = ed.captures(Map.of("down", "next", "escape", "close"));
             }
-            return UI.column(ed.grow(1)).grow(1);
+            return UI.column(ed.grow(1), UI.row().height(40)).grow(1); // a footer under the editor
         }, (log, msg) -> {
             var next = new ArrayList<>(log);
             next.add(msg);
@@ -76,10 +76,55 @@ class AssistTest {
         assertThat(hovers(app)).hasSize(1);
         app.advance(Duration.ofSeconds(2)).frame();
         assertThat(hovers(app)).hasSize(1); // once per rest
-        app.hover(x + 1, 9).frame();
-        assertThat(hovers(app)).hasSize(2).last().isEqualTo("hover:-1"); // moving on ends the hover
-        app.advance(Duration.ofSeconds(1)).frame();
-        assertThat(hovers(app)).hasSize(3);
+        app.hover(x, 9).frame(); // still the same character: nothing new to say
+        assertThat(hovers(app)).hasSize(1);
+        app.hover(x, 190).frame(); // off the editor: the hover ends
+        assertThat(hovers(app)).hasSize(2).last().isEqualTo("hover:-1");
+        app.hover(x, 8).advance(Duration.ofSeconds(1)).frame();
+        assertThat(hovers(app)).hasSize(3); // resting again reports again
+    }
+
+    /** While a hover is open, moving to another character reports it; leaving the text ends it, once. */
+    @Example
+    void anOpenHoverFollowsThePointerAlongTheTextAndEndsWhenItLeaves() {
+        var app = editor("one two three", false);
+        float left = app.overlay().editors().values().iterator().next().left();
+        app.hover(left + 2, 8).advance(Duration.ofMillis(600)).frame();
+        assertThat(hovers(app)).containsExactly("hover:0");
+        app.hover(left + 3, 8).frame();
+        assertThat(hovers(app)).containsExactly("hover:0"); // the same character
+        app.hover(left + 9, 8).frame();
+        assertThat(hovers(app)).containsExactly("hover:0", "hover:1");
+        app.hover(left + 30, 8).frame();
+        assertThat(hovers(app)).containsExactly("hover:0", "hover:1", "hover:4");
+        app.hover(left + 30, 190).frame();
+        assertThat(hovers(app)).last().isEqualTo("hover:-1");
+        app.hover(left + 31, 190).frame();
+        assertThat(hovers(app)).hasSize(4); // already ended: not said twice
+    }
+
+    @Example
+    void scrollingTheEditorUnderAnOpenHoverEndsIt() {
+        var text = new StringBuilder();
+        for (int i = 0; i < 100; i++) {
+            text.append("line ").append(i).append('\n');
+        }
+        Program<List<Object>, Object> program = Program.of(List.of(), lotus.api.Cmd.none(), (log, ui) ->
+                UI.column(UI.editor(text.toString(), t -> t).lineNumbers(false)
+                        .onHover((i, a) -> "hover:" + i).grow(1)).grow(1), (log, msg) -> {
+            var next = new ArrayList<>(log);
+            next.add(msg);
+            return Next.of(next);
+        });
+        var app = Headless.start(program, Size.of(400, 200), Trees.TEXT, Platform.MAC).settle();
+        app.hover(20, 8).advance(Duration.ofMillis(600)).frame();
+        assertThat(hovers(app)).containsExactly("hover:2");
+        app.scroll(20, 8, 40).frame();
+        assertThat(hovers(app)).containsExactly("hover:2", "hover:-1");
+        app.advance(Duration.ofSeconds(2)).frame();
+        assertThat(hovers(app)).hasSize(2); // quiet until the pointer moves
+        app.scroll(20, 8, 40).frame();
+        assertThat(hovers(app)).hasSize(2);
     }
 
     private static List<Object> hovers(Headless<List<Object>, Object> app) {
