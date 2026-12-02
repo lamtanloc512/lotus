@@ -61,6 +61,10 @@ final class PadCommands {
                 Command.send("file.close-tab", "Close Tab", "File", new Pad.CloseActive()),
                 Command.when("file.rename", "Rename…", "File", m -> Optional.of(
                         m.tab().flatMap(Pad.Tab::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose()))),
+                Command.when("file.reveal", Menus.finder(), "File", m -> m.doc().flatMap(Pad.Doc::path)
+                        .map(Menus.Reveal::new)),
+                Command.when("file.open-terminal", "Open in Terminal", "File", m -> m.doc().flatMap(Pad.Doc::path)
+                        .map(p -> new Menus.OpenTerminal(p.getParent()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
                 Command.send("agent.show", "Show Agent", "Agent", new Harness.ShowView(Harness.View.AGENT)),
                 Command.when("agent.add-selection", "Add to Agent Thread", "Agent", m -> m.doc()

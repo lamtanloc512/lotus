@@ -490,4 +490,31 @@ class TextMenuTest {
         assertThat(desk.copied).isEmpty();
         assertThat(app.state().notice()).contains("Select some lines");
     }
+
+    // ---- 6. Reveal in Finder and Open in Terminal -------------------------------------------------------
+
+    @Example
+    void theFileCanBeRevealedAndATerminalOpenedInItsFolder() throws IOException {
+        Files.createDirectories(root.resolve("pkg"));
+        Files.writeString(root.resolve("pkg/mod.py"), "x = 1\n");
+        var desk = new Desk();
+        var port = new Scripted();
+        var app = pad(port, env(port, desk, lotus.git.GitPort.NONE)).send(new Pad.Open(root.resolve("pkg/mod.py"), true)).settle();
+        openMenu(app);
+        app.press(Menus.finder()).settle();
+        openMenu(app);
+        app.press("Open in Terminal").settle();
+        assertThat(desk.shown).containsExactly("reveal mod.py", "terminal pkg");
+        assertThat(app.state().menu()).isEmpty();
+    }
+
+    @Example
+    void aFileWithNoPathHasNeitherAndTheyAreDisabledNotHidden() {
+        var port = new Scripted();
+        var app = pad(port).send(new Pad.NewDoc()).settle();
+        assertThat(items(app.state(), false)).filteredOn(i -> i.label().equals(Menus.finder())
+                        || i.label().equals("Open in Terminal"))
+                .hasSize(2).allSatisfy(i -> assertThat(i.enabled()).isFalse());
+        assertThat(PadCommands.REGISTRY.find(Command.Id.of("file.reveal")).orElseThrow().enabled(app.state())).isFalse();
+    }
 }

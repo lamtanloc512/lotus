@@ -402,10 +402,15 @@ final class Menus {
 
     // ---- what each menu holds ----------------------------------------------------------------------
 
+    /** What revealing a file is called: the system's file manager. */
+    static String finder() {
+        return lotus.api.Platform.current() == lotus.api.Platform.MAC ? "Reveal in Finder" : "Show in Folder";
+    }
+
     /** The entries of {@code menu} over {@code m}. */
     static List<MenuEntry<Pad.Msg>> entries(Pad.Model m, Menu menu) {
         var out = new ArrayList<MenuEntry<Pad.Msg>>();
-        var finder = lotus.api.Platform.current() == lotus.api.Platform.MAC ? "Reveal in Finder" : "Show in Folder";
+        var finder = finder();
         switch (menu.target()) {
             case File(var path) -> {
                 var rel = m.root().relativize(path).toString();
@@ -620,6 +625,12 @@ final class Menus {
         out.add(command("edit.paste", "Paste", new CloseMenu()).presses("mod-v").icon(Icons.CLIPBOARD));
         out.add(command("edit.select-all", "Select All", new CloseMenu()).presses("mod-a"));
         out.add(command("find.show", "Find and Replace…", new Pad.FindShow()).icon(Icons.SEARCH));
+        out.add(MenuEntry.separator());
+        var file = m.doc().flatMap(Pad.Doc::path);
+        out.add(command("file.reveal", finder, new Reveal(file.orElse(m.root()))).icon(Icons.FOLDER_OPEN)
+                .enabled(file.isPresent()));
+        out.add(command("file.open-terminal", "Open in Terminal", new OpenTerminal(file.map(Path::getParent).orElse(m.root())))
+                .icon(Icons.TERMINAL).enabled(file.isPresent()));
         return out;
     }
 
