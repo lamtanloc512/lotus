@@ -175,6 +175,51 @@ patch đã parse. Git nhận output của `Patch.render` bằng `git apply --cac
   Một câu hỏi cần người dùng trả lời (passphrase, lần đăng nhập đầu) cần `GIT_ASKPASS` trỏ tới một helper
   nhỏ hỏi qua Lotuspad. Đó là một task sau.
 
+## Cái engine (task 4.2)
+
+`lotus.git.GitCli` hiện thực `GitPort` trên dòng lệnh. Nó là lớp vỏ OOP: một giá trị bốn trường (chương trình,
+giới hạn thời gian, giới hạn đầu ra, môi trường thêm), không giữ trạng thái đã phân tích. Mỗi lần đọc là một
+lần chạy git với các đối số của `Git.Args`, rồi một parser thuần. `GitCli.onPath()` tìm git trên `PATH`, rồi
+trong `/opt/homebrew/bin`, `/usr/local/bin` và `/usr/bin`; `GitCli.at(path)` nhận một đường dẫn (`PATH` của
+login shell do `lotus-pad` đọc, vì module này không có phụ thuộc). `withTimeout`, `withMaxOutput` và
+`withEnvironment` trả về một engine khác.
+
+- **Chạy một lệnh.** Thư mục làm việc là root. Môi trường là của người gọi trừ `GIT_DIR`, `GIT_WORK_TREE`,
+  `GIT_INDEX_FILE`, các biến thư mục object, `GIT_EXTERNAL_DIFF`, `GIT_ASKPASS`, `SSH_ASKPASS`, `LANGUAGE` và
+  `GIT_TRACE*`, cộng `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `SSH_ASKPASS_REQUIRE=never`,
+  `GIT_EDITOR=false`, `GIT_SEQUENCE_EDITOR=false`, `GIT_MERGE_AUTOEDIT=no`, `GIT_PAGER=cat`, `PAGER=cat`,
+  `GIT_OPTIONAL_LOCKS=0` và `GIT_LITERAL_PATHSPECS=1` (file tên `a*.txt` không phải glob), rồi phần thêm của
+  người gọi, thắng mọi thứ. Mọi lệnh bắt đầu bằng `-c color.ui=false -c core.quotePath=false`. Standard input
+  đóng ngay (blame ghi buffer vào đó). Đầu ra và lỗi mỗi cái do một virtual thread đọc, nên pipe đầy không chặn
+  được git.
+- **Byte.** UTF-8, byte không hợp lệ thành U+FFFD. Vì vậy đường dẫn từ `status` chỉ sống sót khi là UTF-8, điều
+  git trên macOS và Windows luôn có; tên Latin-1 trên Linux ra sai. Đầu ra giới hạn 64 MiB (lần gọi hỏng, git bị
+  huỷ); văn bản lỗi giữ 64 KiB đầu.
+- **Thời gian và huỷ.** 10 s mỗi lệnh, tính tới khi git thoát. Quá hạn thì git và những gì nó đã khởi chạy bị huỷ
+  (`ProcessHandle.descendants()`, vì một filter hay hook có thể giữ pipe mở) và lần gọi hỏng với "git ... took
+  longer than 10.0 s and was stopped". Một thread bị interrupt khi đang chờ sẽ huỷ process, giữ cờ interrupt và
+  hỏng với "was cancelled": command latest-wins huỷ một lệnh đọc theo cách đó.
+- **Nhiều lệnh cùng lúc.** Thread nào cũng được, bao nhiêu lần gọi cũng được: mỗi lần là một process riêng, và
+  lệnh đọc không giữ khoá. Không giới hạn số lệnh chạy chung (command nào muốn thì tự giới hạn).
+- **Mã thoát.** Số 0 là một câu trả lời. Mã khác là `GitException` với thông báo của chính git (văn bản lỗi, hoặc
+  "git ... failed (exit n)" khi nó không in gì), trừ khi mã đó là một câu trả lời; khi ấy một câu hỏi thứ hai gửi
+  cho git quyết định, không đọc thông báo: `root` là rỗng ngoài repository (thoát 128 kèm "not a git repository"
+  hoặc "must be run in a work tree"; "dubious ownership" là lỗi); `show` rỗng khi `cat-file --batch-check` trả
+  lời "missing" hoặc một kiểu không phải blob (thư mục, submodule), nên đường dẫn không có, revision không biết,
+  chưa có commit và mục index đang xung đột đều là rỗng, còn lỗi thật vẫn ném; `diff` với HEAD trước commit đầu
+  tiên so cây rỗng (`hash-object -t tree`) với working tree, và ngoài repository thì git diff sẽ so hai file,
+  nên một diff hỏng trước hết hỏi `rev-parse --git-dir` rồi hỏng với thông báo đó; `blame` của file không có
+  trong HEAD là mỗi dòng của buffer một commit chưa commit ("Not Committed Yet", id toàn số 0, như git gọi).
+  Parser từ chối thứ git in ra là một lỗi nêu tên record. Gọi với thư mục không tồn tại là "Not a folder: ...".
+  Git không khởi động được là `GitException.notInstalled()` với thông báo `GitPort.NONE` dùng.
+- **Available.** `git --version` từ 2.36; với `/usr/bin/git` trên macOS thì `xcode-select -p` phải thành công
+  trước, nên cái stub mở hộp thoại của Apple không bao giờ bị chạy. Không nhớ đệm: mỗi lần hỏi lại (khoảng
+  10 ms).
+- **Ghi.** Các phương thức của `GitPort` làm thay đổi repository hỏng với "Changing the repository is not built
+  yet" cho tới task 4.4 và 4.10.
+- **Đổi sau spike.** `Args.diff` truyền thêm `--no-textconv`: driver textconv sẽ in diff của thứ `show` không
+  trả về, và patch không áp được lên văn bản.
+
 ## Mỗi task dùng nó thế nào
 
 | Task | Dùng |
@@ -199,9 +244,11 @@ Ba lời gọi tự phát sẽ chuyển sang ở 4.2, không phải bây giờ:
    `lotus-agent` phụ thuộc `lotus-git`, có nên chuyển `Diff` vào `lotus.git` để chỉ còn một diff theo dòng?
 2. File chưa theo dõi trong repository lớn. `Git.Args.STATUS` giữ mặc định của git (`-unormal`: một thư mục
    chưa theo dõi là một mục). Panel commit có thể muốn từng file (`-uall`), tức 20.910 mục trong repository
-   đã đo ở trên.
+   đã đo ở trên. *4.2 đã chốt:* engine giữ `-unormal`; 4.4 quyết định có đòi nhiều hơn không.
 3. File bị ignore trong panel thư mục (làm mờ, như VS Code) cần `--ignored`, một lần status thứ hai hoặc một
-   cờ.
-4. Bản git cũ nhất Lotuspad hỗ trợ: 2.36 (vì `worktree list -z`), hay cũ hơn kèm đường lui.
+   cờ. *4.2 để ngỏ:* `GitPort.status` không bao giờ truyền `--ignored`; parser đọc các bản ghi `!` (đã thử trên
+   đầu ra thật của git), nên một phương thức thứ hai hay một cờ trên port là việc của 4.3.
+4. Bản git cũ nhất Lotuspad hỗ trợ: 2.36 (vì `worktree list -z`), hay cũ hơn kèm đường lui. *4.2 đã chốt:*
+   2.36, `available()` là false khi thấp hơn, không có đường lui.
 5. Tên nhánh cho worktree của agent (`lotus/<session>`?) và chỗ đặt chúng trên đĩa (bên cạnh project, như các
    worktree của chính kế hoạch này, hay trong thư mục dữ liệu của app).

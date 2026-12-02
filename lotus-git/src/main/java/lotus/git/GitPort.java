@@ -175,7 +175,7 @@ public interface GitPort {
         }
 
         private static GitException missing() {
-            return new GitException(List.of(), -1, "Git is not installed", null);
+            return GitException.notInstalled(List.of(), null);
         }
     };
 }
