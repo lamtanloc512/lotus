@@ -1,0 +1,474 @@
+package lotus.pad;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import lotus.api.Cmd;
+import lotus.api.Next;
+import lotus.api.Position;
+import lotus.api.Result;
+import lotus.api.TextRange;
+import lotus.pad.Disk.Entry;
+import lotus.pad.Disk.Eol;
+import lotus.pad.Disk.Loaded;
+
+/**
+ * Lotuspad's state and how it changes: pure. Every file operation is a command that reports back as a
+ * message, so the whole editor runs headless in tests.
+ */
+public final class Pad {
+
+    private Pad() {
+    }
+
+    /** How many files quick open indexes. */
+    static final int INDEX_LIMIT = 20_000;
+
+    /**
+     * An open document.
+     *
+     * @param id    unique for the session: keys its editor, so each file keeps its own caret and undo
+     * @param path  where it lives; empty for a new, unsaved file
+     * @param name  what its tab shows
+     * @param text  its text now
+     * @param saved its text on disk (or "" for a new file)
+     * @param eol   how its lines end on disk
+     * @param caret where its caret is
+     */
+    public record Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret) {
+
+        /** {@code true} when the text differs from what is on disk. */
+        public boolean dirty() {
+            return !text.equals(saved);
+        }
+
+        Doc text(String t) {
+            return new Doc(id, path, name, t, saved, eol, caret);
+        }
+
+        Doc caret(Position p) {
+            return new Doc(id, path, name, text, saved, eol, p);
+        }
+
+        Doc savedAs(Path p, String written) {
+            return new Doc(id, Optional.of(p), p.getFileName().toString(), text, written, eol, caret);
+        }
+    }
+
+    /** What the bar above the editor shows. */
+    public enum Panel {
+        NONE, FIND, QUICK_OPEN, SAVE_AS
+    }
+
+    /**
+     * Everything the editor shows.
+     *
+     * @param root      the folder open in the folder panel
+     * @param listings  the entries of every folder listed so far
+     * @param expanded  the folders open in the panel
+     * @param index     every file under the root, for quick open
+     * @param docs      open documents, in tab order
+     * @param active    the shown tab, or -1
+     * @param panel     the bar above the editor
+     * @param find      the find text
+     * @param replace   the replace text
+     * @param query     the quick-open text
+     * @param saveAs    the save-as path, relative to the root
+     * @param found     the match find selected last
+     * @param token     counts find's selection requests
+     * @param notice    a message for the status bar, or ""
+     * @param sidebar   the folder panel shows
+     * @param nextId    the next document id
+     * @param closeArmed a dirty tab was asked to close once: the next ⌘W discards its changes
+     */
+    public record Model(Path root, Map<Path, List<Entry>> listings, Set<Path> expanded, List<Path> index, List<Doc> docs,
+                        int active, Panel panel, String find, String replace, String query, String saveAs,
+                        Optional<TextRange> found, int token, String notice, boolean sidebar, int nextId,
+                        boolean closeArmed) {
+
+        public Model {
+            listings = Map.copyOf(listings);
+            expanded = Set.copyOf(expanded);
+            index = List.copyOf(index);
+            docs = List.copyOf(docs);
+        }
+
+        /** The shown document, if any. */
+        public Optional<Doc> doc() {
+            return active >= 0 && active < docs.size() ? Optional.of(docs.get(active)) : Optional.empty();
+        }
+
+        Model docs(List<Doc> docs, int active) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs,
+                    Optional.empty(), token, notice, sidebar, nextId, false);
+        }
+
+        Model doc(Doc d) {
+            var list = new ArrayList<>(docs);
+            list.set(active, d);
+            return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
+                    found, token, notice, sidebar, nextId, closeArmed);
+        }
+
+        Model panel(Panel p) {
+            return new Model(root, listings, expanded, index, docs, active, p, find, replace, query, saveAs, found,
+                    token, notice, sidebar, nextId, false);
+        }
+
+        Model notice(String n) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, n, sidebar, nextId, closeArmed);
+        }
+
+        Model found(Optional<TextRange> f) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, f,
+                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closeArmed);
+        }
+
+        Model texts(String find, String replace, String query, String saveAs) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, notice, sidebar, nextId, closeArmed);
+        }
+
+        Model tree(Map<Path, List<Entry>> listings, Set<Path> expanded) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, notice, sidebar, nextId, closeArmed);
+        }
+
+        Model index(List<Path> index) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, notice, sidebar, nextId, closeArmed);
+        }
+
+        Model sidebar(boolean on) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, notice, on, nextId, closeArmed);
+        }
+
+        Model armed(boolean on) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, notice, sidebar, nextId, on);
+        }
+
+        Model added(Doc d) {
+            var list = new ArrayList<>(docs);
+            list.add(d);
+            return new Model(root, listings, expanded, index, list, list.size() - 1, panel, find, replace, query,
+                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), false);
+        }
+    }
+
+    /** Messages. */
+    public sealed interface Msg permits Toggle, Listed, Indexed, Open, Opened, Edit, Caret, Show, Close, CloseActive,
+            NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
+            FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
+            ToggleSidebar {
+    }
+
+    /** Open or close a folder in the panel. */
+    public record Toggle(Path folder) implements Msg {
+    }
+
+    /** A folder's entries arrived. */
+    public record Listed(Path folder, Result<List<Entry>> entries) implements Msg {
+    }
+
+    /** The quick-open index arrived. */
+    public record Indexed(Result<List<Path>> files) implements Msg {
+    }
+
+    /** Open a file (or show its tab). */
+    public record Open(Path file) implements Msg {
+    }
+
+    /** A file's text arrived. */
+    public record Opened(Path file, Result<Loaded> loaded) implements Msg {
+    }
+
+    /** The shown document's text changed. */
+    public record Edit(String text) implements Msg {
+    }
+
+    /** The shown document's caret moved. */
+    public record Caret(Position at) implements Msg {
+    }
+
+    /** Show tab {@code index}. */
+    public record Show(int index) implements Msg {
+    }
+
+    /** Close tab {@code index} (a dirty one asks first). */
+    public record Close(int index) implements Msg {
+    }
+
+    /** Close the shown tab. */
+    public record CloseActive() implements Msg {
+    }
+
+    /** A new, empty document. */
+    public record NewDoc() implements Msg {
+    }
+
+    /** Show the tab {@code delta} away, wrapping. */
+    public record Cycle(int delta) implements Msg {
+    }
+
+    /** Save the shown document (asking for a path if it has none). */
+    public record Save() implements Msg {
+    }
+
+    /** A document was written: {@code text} is what was written. */
+    public record Saved(int id, Path file, String text, Result<Path> result) implements Msg {
+    }
+
+    /** Ask where to save the shown document. */
+    public record SaveAsShow() implements Msg {
+    }
+
+    /** The save-as path changed. */
+    public record SaveAsPath(String path) implements Msg {
+    }
+
+    /** Save to the save-as path. */
+    public record SaveAsConfirm() implements Msg {
+    }
+
+    /** Open the find bar. */
+    public record FindShow() implements Msg {
+    }
+
+    /** The find text changed. */
+    public record FindText(String text) implements Msg {
+    }
+
+    /** The replace text changed. */
+    public record ReplaceText(String text) implements Msg {
+    }
+
+    /** Select the next match. */
+    public record FindNext() implements Msg {
+    }
+
+    /** Select the previous match. */
+    public record FindPrev() implements Msg {
+    }
+
+    /** Replace the selected match and select the next. */
+    public record ReplaceOne() implements Msg {
+    }
+
+    /** Replace every match. */
+    public record ReplaceAll() implements Msg {
+    }
+
+    /** Close the bar above the editor. */
+    public record PanelClose() implements Msg {
+    }
+
+    /** Open quick open. */
+    public record QuickShow() implements Msg {
+    }
+
+    /** The quick-open text changed. */
+    public record Query(String text) implements Msg {
+    }
+
+    /** Open this file from quick open. */
+    public record QuickPick(Path file) implements Msg {
+    }
+
+    /** Open the best quick-open match. */
+    public record QuickFirst() implements Msg {
+    }
+
+    /** Show or hide the folder panel. */
+    public record ToggleSidebar() implements Msg {
+    }
+
+    // ---- start ---------------------------------------------------------------------------------
+
+    /** The empty editor on {@code root}. */
+    static Model initial(Path root) {
+        return new Model(root, Map.of(), Set.of(root), List.of(), List.of(), -1, Panel.NONE, "", "", "", "",
+                Optional.empty(), 0, "", true, 1, false);
+    }
+
+    /** List the root and index it. */
+    static Cmd<Msg> start(Path root) {
+        return Cmd.batch(list(root), Cmd.perform(() -> Disk.index(root, INDEX_LIMIT), Indexed::new));
+    }
+
+    static Cmd<Msg> list(Path folder) {
+        return Cmd.perform(() -> Disk.list(folder), r -> new Listed(folder, r));
+    }
+
+    // ---- update --------------------------------------------------------------------------------
+
+    static Next<Model, Msg> update(Model m, Msg msg) {
+        return switch (msg) {
+            case Toggle(var folder) -> {
+                var expanded = new HashSet<>(m.expanded());
+                if (!expanded.remove(folder)) {
+                    expanded.add(folder);
+                    yield Next.of(m.tree(m.listings(), expanded), m.listings().containsKey(folder) ? Cmd.none()
+                            : list(folder));
+                }
+                yield Next.of(m.tree(m.listings(), expanded));
+            }
+            case Listed(var folder, var entries) -> entries.fold(
+                    list -> {
+                        var listings = new HashMap<>(m.listings());
+                        listings.put(folder, list);
+                        return Next.of(m.tree(listings, m.expanded()));
+                    },
+                    err -> Next.of(m.notice("Cannot list " + folder.getFileName() + ": " + err)));
+            case Indexed(var files) -> Next.of(files.fold(m::index, err -> m.notice("Cannot index the folder: " + err)));
+            case Open(var file) -> {
+                for (int i = 0; i < m.docs().size(); i++) {
+                    if (m.docs().get(i).path().equals(Optional.of(file))) {
+                        yield Next.of(m.docs(m.docs(), i).panel(Panel.NONE).notice(""));
+                    }
+                }
+                yield Next.of(m.panel(Panel.NONE).notice("Opening " + file.getFileName() + "…"),
+                        Cmd.perform(() -> Disk.read(file), r -> new Opened(file, r)));
+            }
+            case Opened(var file, var loaded) -> loaded.fold(
+                    l -> Next.of(m.notice("").added(new Doc(m.nextId(), Optional.of(file), file.getFileName().toString(),
+                            l.text(), l.text(), l.eol(), new Position(1, 1, 0, 0)))),
+                    err -> Next.of(m.notice(err)));
+            case Edit(var text) -> Next.of(m.doc().map(d -> m.doc(d.text(text)).armed(false)).orElse(m));
+            case Caret(var at) -> Next.of(m.doc().map(d -> m.doc(d.caret(at))).orElse(m));
+            case Show(var i) -> Next.of(i >= 0 && i < m.docs().size() ? m.docs(m.docs(), i) : m);
+            case Cycle(var delta) -> Next.of(m.docs().isEmpty() ? m
+                    : m.docs(m.docs(), Math.floorMod(m.active() + delta, m.docs().size())));
+            case Close(var i) -> close(m, i);
+            case CloseActive() -> m.active() < 0 ? Next.of(m) : close(m, m.active());
+            case NewDoc() -> {
+                int n = 1;
+                for (var d : m.docs()) {
+                    if (d.path().isEmpty()) {
+                        n++;
+                    }
+                }
+                yield Next.of(m.added(new Doc(m.nextId(), Optional.empty(), "Untitled " + n, "", "", Eol.LF,
+                        new Position(1, 1, 0, 0))));
+            }
+            case Save() -> m.doc().map(d -> d.path().isPresent() ? Next.of(m.notice("Saving…"),
+                    write(d, d.path().get())) : saveAsShow(m, d)).orElse(Next.of(m));
+            case Saved(var id, var file, var text, var result) -> result.fold(p -> {
+                var docs = new ArrayList<Doc>();
+                for (var d : m.docs()) {
+                    docs.add(d.id() == id ? d.savedAs(file, text) : d);
+                }
+                return Next.of(m.docs(docs, m.active()).panel(m.panel() == Panel.SAVE_AS ? Panel.NONE : m.panel())
+                        .notice("Saved " + m.root().relativize(file.toAbsolutePath()).toString()));
+            }, err -> Next.of(m.notice("Cannot save: " + err)));
+            case SaveAsShow() -> m.doc().map(d -> saveAsShow(m, d)).orElse(Next.of(m));
+            case SaveAsPath(var p) -> Next.of(m.texts(m.find(), m.replace(), m.query(), p));
+            case SaveAsConfirm() -> {
+                var target = m.saveAs().strip();
+                if (target.isEmpty() || m.doc().isEmpty()) {
+                    yield Next.of(m);
+                }
+                var file = m.root().resolve(target).normalize();
+                yield Next.of(m.notice("Saving…"), write(m.doc().get(), file));
+            }
+            case FindShow() -> Next.of(m.panel(Panel.FIND).notice(""));
+            case FindText(var t) -> {
+                var next = m.texts(t, m.replace(), m.query(), m.saveAs());
+                yield Next.of(m.doc().flatMap(d -> Search.next(d.text(), t, start(d))).map(r -> next.found(Optional.of(r)))
+                        .orElse(next.found(Optional.empty())));
+            }
+            case ReplaceText(var t) -> Next.of(m.texts(m.find(), t, m.query(), m.saveAs()));
+            case FindNext() -> Next.of(m.doc().flatMap(d -> Search.next(d.text(), m.find(), d.caret().index()))
+                    .map(r -> m.found(Optional.of(r))).orElse(m.notice(m.find().isEmpty() ? "" : "No match")));
+            case FindPrev() -> Next.of(m.doc().flatMap(d -> Search.previous(d.text(), m.find(),
+                    d.caret().index() - d.caret().selected() - 1)).map(r -> m.found(Optional.of(r)))
+                    .orElse(m.notice(m.find().isEmpty() ? "" : "No match")));
+            case ReplaceOne() -> {
+                if (m.doc().isEmpty() || m.found().isEmpty()) {
+                    yield update(m, new FindNext());
+                }
+                var d = m.doc().get();
+                var r = m.found().get();
+                if (r.end() > d.text().length() || !d.text().regionMatches(true, r.start(), m.find(), 0, r.length())) {
+                    yield update(m, new FindNext());
+                }
+                var text = d.text().substring(0, r.start()) + m.replace() + d.text().substring(r.end());
+                var after = m.doc(d.text(text));
+                yield Next.of(after.found(Search.next(text, m.find(), r.start() + m.replace().length())));
+            }
+            case ReplaceAll() -> {
+                if (m.doc().isEmpty() || m.find().isEmpty()) {
+                    yield Next.of(m);
+                }
+                var d = m.doc().get();
+                var all = Search.all(d.text(), m.find(), Integer.MAX_VALUE);
+                var out = new StringBuilder();
+                int last = 0;
+                for (var r : all) {
+                    out.append(d.text(), last, r.start()).append(m.replace());
+                    last = r.end();
+                }
+                out.append(d.text().substring(last));
+                yield Next.of(m.doc(d.text(out.toString())).found(Optional.empty())
+                        .notice("Replaced " + all.size() + (all.size() == 1 ? " match" : " matches")));
+            }
+            case PanelClose() -> Next.of(m.panel(Panel.NONE).found(Optional.empty()).notice(""));
+            case QuickShow() -> Next.of(m.panel(Panel.QUICK_OPEN).texts(m.find(), m.replace(), "", m.saveAs()));
+            case Query(var q) -> Next.of(m.texts(m.find(), m.replace(), q, m.saveAs()));
+            case QuickPick(var file) -> update(m, new Open(file));
+            case QuickFirst() -> {
+                var best = Search.files(m.root(), m.index(), m.query(), 1);
+                yield best.isEmpty() ? Next.of(m) : update(m, new Open(best.getFirst()));
+            }
+            case ToggleSidebar() -> Next.of(m.sidebar(!m.sidebar()));
+        };
+    }
+
+    /** Where a search from the caret starts: at the selection's start, so typing refines the match in place. */
+    private static int start(Doc d) {
+        return d.caret().index() - d.caret().selected();
+    }
+
+    private static Next<Model, Msg> saveAsShow(Model m, Doc d) {
+        var suggestion = d.path().map(p -> m.root().relativize(p.toAbsolutePath()).toString())
+                .orElse(d.name().toLowerCase(Locale.ROOT).replace(' ', '-') + ".txt");
+        return Next.of(m.panel(Panel.SAVE_AS).texts(m.find(), m.replace(), m.query(), suggestion));
+    }
+
+    private static Cmd<Msg> write(Doc d, Path file) {
+        var text = d.text();
+        return Cmd.perform(() -> Disk.write(file, text, d.eol()), r -> new Saved(d.id(), file, text, r));
+    }
+
+    private static Next<Model, Msg> close(Model m, int i) {
+        if (i < 0 || i >= m.docs().size()) {
+            return Next.of(m);
+        }
+        var d = m.docs().get(i);
+        if (d.dirty() && !(m.closeArmed() && i == m.active())) {
+            var asked = m.docs(m.docs(), i).armed(true);
+            return Next.of(asked.notice(d.name() + " has unsaved changes: ⌘S to save, ⌘W again to discard"));
+        }
+        var docs = new ArrayList<>(m.docs());
+        docs.remove(i);
+        int active;
+        if (docs.isEmpty()) {
+            active = -1;
+        } else if (i < m.active()) {
+            active = m.active() - 1; // a tab on the left went: the shown one moves left
+        } else if (i == m.active()) {
+            active = Math.min(i, docs.size() - 1); // the shown one went: show its neighbour
+        } else {
+            active = m.active();
+        }
+        return Next.of(m.docs(docs, active).notice(""));
+    }
+}

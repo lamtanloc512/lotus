@@ -116,6 +116,11 @@ class KitTest {
                 add(in.style(), out);
                 add(in.placeholderStyle(), out);
             }
+            case Node.Editor<String> ed -> {
+                add(ed.style(), out);
+                add(ed.gutter(), out);
+                add(ed.markStyle(), out);
+            }
             case Node.Spacer<String> _ -> {
             }
             case Node.Keyed<String>(var _, var inner) -> collect(inner, out);

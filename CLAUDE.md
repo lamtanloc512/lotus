@@ -45,6 +45,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 | `lotus.render` | Skia (Skija 0.143.18): text measuring, painting, PNG snapshots | OOP, local mutation | built |
 | `lotus.desktop` | Real windows: JWM 0.4.25 for windows and input, Skia on the GPU; `Desktop.run(program, options, text)` | OOP shell | built (mouse, keyboard, clipboard, IME) |
 | `lotus.examples` | Sample apps (counter, agent panel), `Gallery`, which renders them to PNG, and `DesktopDemo`, which opens them in a window | FP views | built |
+| `lotus.pad` | Lotuspad, a Notepad++-style editor: folder panel, tabs, ⌘P, find and replace, status bar (`lotus.pad.Lotuspad [folder]`) | FP views, disk work as `Cmd` | built |
 | `lotus.platform` | What JWM lacks: accessibility | OOP | planned |
 
 `lotus.api`, `lotus.motion` and `lotus.core` may only `requires java.base` (and each other); `lotus.api` reads `lotus.motion` for `Spring`.
@@ -74,6 +75,16 @@ Open an example in a real window (JWM; Metal on macOS, Direct3D 12 on Windows, O
 ```
 
 With no display (a cloud container), run it under Xvfb: `xvfb-run -a -s "-screen 0 1280x800x24"`, click with `xdotool mousemove X Y click 1` (window at 0,0, coordinates from the tree dump) and screenshot with `import -window root`. The window needs `libgl1 libglx-mesa0 libgl1-mesa-dri libopengl0` on Linux; Xvfb, xdotool and ImageMagick are only for this check.
+
+Run Lotuspad on a folder (build first; on macOS JWM may need `-XstartOnFirstThread`):
+
+```bash
+mvn -q -pl lotus-pad dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+```
+
+```bash
+/opt/jdk-25/bin/java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.Lotuspad .
+```
 
 Look at the PNGs before calling a UI change done.
 

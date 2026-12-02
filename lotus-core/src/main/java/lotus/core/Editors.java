@@ -95,6 +95,18 @@ final class Editors {
         return area.scrolled(Math.clamp(x, 0, Math.max(x, maxX(lines, m, box))), Math.clamp(y, 0, maxY(lines, m, box)));
     }
 
+    /**
+     * {@code area} scrolled to show its caret, centring its line when it was off screen: what a find or
+     * "go to line" should do, so the match has context above and below.
+     */
+    static Interaction.Area centre(Interaction.Area area, Metrics m, Rect box, TextMeasurer text) {
+        var lines = Lines.of(area.edit().shown());
+        float top = lines.lineOf(area.edit().shownCaret()) * m.lineHeight();
+        boolean visible = top >= area.scrollY() && top + m.lineHeight() <= area.scrollY() + box.height();
+        var moved = visible ? area : area.scrolled(area.scrollX(), top - (box.height() - m.lineHeight()) / 2);
+        return reveal(clamp(moved, m, box), m, box, text);
+    }
+
     /** {@code area} with its scroll kept in range for its text and box. */
     static Interaction.Area clamp(Interaction.Area area, Metrics m, Rect box) {
         var lines = Lines.of(area.edit().shown());

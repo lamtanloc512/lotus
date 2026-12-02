@@ -178,7 +178,10 @@ class MotionTest {
     @Property
     void aColourTransitionEndsOnItsTarget(@ForAll @IntRange(max = 0xFFFFFF) int from, @ForAll @IntRange(max = 0xFFFFFF) int to) {
         var track = ColorTrack.at(Color.hex(from)).retarget(0, Color.hex(to), Spring.smooth());
-        assertThat(track.value(0)).isEqualTo(ColorTrack.at(Color.hex(from)).value(0));
+        var start = track.value(0); // mid-flight colours go through OKLab: within one step per channel
+        assertThat(Math.abs(red(start) - ((from >> 16) & 0xFF))).isLessThanOrEqualTo(1);
+        assertThat(Math.abs(green(start) - ((from >> 8) & 0xFF))).isLessThanOrEqualTo(1);
+        assertThat(Math.abs(blue(start) - (from & 0xFF))).isLessThanOrEqualTo(1);
         assertThat(track.settled(10)).isTrue();
         assertThat(track.value(10)).isEqualTo(Color.hex(to)); // exactly, not a rounded round trip
     }

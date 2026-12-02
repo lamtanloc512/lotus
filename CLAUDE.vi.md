@@ -47,6 +47,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 | `lotus.render` | Skia (Skija 0.143.18): đo chữ, vẽ, chụp PNG | OOP, mutation cục bộ | đã có |
 | `lotus.desktop` | Cửa sổ thật: JWM 0.4.25 lo cửa sổ và input, Skia vẽ trên GPU; `Desktop.run(program, options, text)` | Vỏ OOP | đã có (chuột, bàn phím, clipboard, IME) |
 | `lotus.examples` | App mẫu (counter, agent panel), `Gallery` render chúng ra PNG, và `DesktopDemo` mở chúng trong cửa sổ | View FP | đã có |
+| `lotus.pad` | Lotuspad, trình soạn thảo kiểu Notepad++: panel thư mục, tab, ⌘P, tìm và thay thế, thanh trạng thái (`lotus.pad.Lotuspad [thư mục]`) | View FP, việc đọc ghi file là `Cmd` | đã có |
 | `lotus.platform` | Phần JWM còn thiếu: accessibility | OOP | dự kiến |
 
 `lotus.api`, `lotus.motion` và `lotus.core` chỉ được `requires java.base` (và lẫn nhau); `lotus.api` đọc `lotus.motion` để dùng `Spring`.
@@ -76,6 +77,16 @@ Mở một ví dụ trong cửa sổ thật (JWM; Metal trên macOS, Direct3D 12
 ```
 
 Khi không có màn hình (container cloud), chạy dưới Xvfb: `xvfb-run -a -s "-screen 0 1280x800x24"`, click bằng `xdotool mousemove X Y click 1` (cửa sổ nằm ở 0,0, toạ độ lấy từ tree dump) và chụp màn hình bằng `import -window root`. Trên Linux, cửa sổ cần `libgl1 libglx-mesa0 libgl1-mesa-dri libopengl0`; Xvfb, xdotool và ImageMagick chỉ dùng cho bước kiểm tra này.
+
+Chạy Lotuspad trên một thư mục (build trước; trên macOS JWM có thể cần `-XstartOnFirstThread`):
+
+```bash
+mvn -q -pl lotus-pad dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+```
+
+```bash
+/opt/jdk-25/bin/java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.Lotuspad .
+```
 
 Xem các file PNG trước khi coi một thay đổi UI là xong.
 

@@ -205,7 +205,16 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
      * colour while it is empty; each edit sends {@code onChange.apply(newValue)}.
      */
     public Node.Box<M> input(String value, String placeholder, Function<? super String, ? extends M> onChange) {
-        return ui.row(field(value, placeholder, onChange).grow(1)).align(Align.CENTER).height(theme.space(9))
+        return input(value, placeholder, onChange, false);
+    }
+
+    /**
+     * An Auvyx text input as {@link #input(String, String, Function)}; with {@code autofocus} it takes focus
+     * when it appears (a find bar opening).
+     */
+    public Node.Box<M> input(String value, String placeholder, Function<? super String, ? extends M> onChange,
+                             boolean autofocus) {
+        return ui.row(field(value, placeholder, onChange).autofocus(autofocus).grow(1)).align(Align.CENTER).height(theme.space(9))
                 .padding(Insets.symmetric(0, theme.space(2.5)))
                 .radius(theme.radiusMd()).border(1, theme.input())
                 .background(theme.darkMode() ? theme.input().withAlpha(0.3) : Color.TRANSPARENT).shadow(shadowXs());

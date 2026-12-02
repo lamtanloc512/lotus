@@ -67,11 +67,12 @@ public final class Interaction {
      * @param motion      the clock and everything in motion
      * @param areas       each editor's caret, selection, undo history and scroll position, by node; kept
      *                    for editors not on screen (a file in another tab) up to {@link #AREAS}
+     * @param seen        the autofocus fields and editors on screen at the last frame: a new one takes focus
      * @param <M>         the message type
      */
     public record State<M>(Pointer.State<M> pointer, Optional<Focus> focus, boolean selecting,
                            Optional<KeyCode> shortcut, boolean blurred, Map<NodeId, Scroll> scroll,
-                           Optional<Point> hover, Motion motion, Map<NodeId, Area> areas) {
+                           Optional<Point> hover, Motion motion, Map<NodeId, Area> areas, java.util.Set<NodeId> seen) {
         public State {
             Objects.requireNonNull(pointer, "pointer");
             Objects.requireNonNull(focus, "focus");
@@ -80,14 +81,15 @@ public final class Interaction {
             Objects.requireNonNull(hover, "hover");
             Objects.requireNonNull(motion, "motion");
             areas = Map.copyOf(areas);
+            seen = java.util.Set.copyOf(seen);
         }
 
         State<M> withAreas(Map<NodeId, Area> areas) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen);
         }
 
         State<M> withFocus(Optional<Focus> focus) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen);
         }
 
         /** The focused editor's state, if an editor has focus. */
@@ -96,11 +98,11 @@ public final class Interaction {
         }
 
         State<M> withScroll(Map<NodeId, Scroll> scroll) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen);
         }
 
         State<M> withMotion(Motion motion) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen);
         }
 
         /** The clock, in seconds. */
@@ -311,7 +313,7 @@ public final class Interaction {
     /** Like {@link #initial()}; with {@code reduceMotion} every transition and smooth scroll jumps to its end. */
     public static <M> State<M> initial(boolean reduceMotion) {
         return new State<>(Pointer.initial(), Optional.empty(), false, Optional.empty(), false, Map.of(),
-                Optional.empty(), new Motion(0, Map.of(), 0, reduceMotion), Map.of());
+                Optional.empty(), new Motion(0, Map.of(), 0, reduceMotion), Map.of(), java.util.Set.of());
     }
 
     /**
@@ -336,7 +338,7 @@ public final class Interaction {
             case KeyDown(var k) -> key(state, k, laidOut, measured, platform, text, out);
             case TextInput(var t, var start, var end) -> {
                 var typed = new State<>(state.pointer(), state.focus(), state.selecting(), Optional.empty(),
-                        state.blurred(), state.scroll(), state.hover(), state.motion(), state.areas());
+                        state.blurred(), state.scroll(), state.hover(), state.motion(), state.areas(), state.seen());
                 boolean stray = state.shortcut().map(k -> k.token().equalsIgnoreCase(t)).orElse(false);
                 yield stray ? typed : edit(typed, measured, text, out, true, e -> e.commit(t, start, end));
             }
@@ -429,7 +431,7 @@ public final class Interaction {
             }
             case Pointer.Up _, Pointer.Leave _ -> selecting = false;
         }
-        return new State<>(press.state(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(), s.areas());
+        return new State<>(press.state(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(), s.areas(), s.seen());
     }
 
     private static <M> int indexAt(LayoutBox<M> box, Node.Input<M> field, TextEdit edit, Point at, TextMeasurer text) {
@@ -444,7 +446,7 @@ public final class Interaction {
                                     Platform platform, TextMeasurer text, List<Effect<M>> out) {
         var state = new State<>(s.pointer(), s.focus(), s.selecting(),
                 k.isShortcut() ? Optional.of(k.key()) : Optional.<KeyCode>empty(), s.blurred(), s.scroll(), s.hover(),
-                s.motion(), s.areas());
+                s.motion(), s.areas(), s.seen());
         var target = state.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         var edit = state.focus().flatMap(Focus::edit);
         var field = target.flatMap(FocusTree.Target::input);
@@ -543,7 +545,7 @@ public final class Interaction {
         var target = all.get(to);
         var edit = target.input().map(in -> TextEdit.selectingAll(in.value()));
         var focused = new State<>(s.pointer(), Optional.of(new Focus(target.id(), true, edit)), false, s.shortcut(),
-                false, s.scroll(), s.hover(), s.motion(), s.areas());
+                false, s.scroll(), s.hover(), s.motion(), s.areas(), s.seen());
         return reveal(focused, target, laidOut);
     }
 
@@ -574,7 +576,7 @@ public final class Interaction {
         }
         var f = s.focus().orElseThrow();
         return new State<>(s.pointer(), Optional.of(new Focus(f.id(), f.visible(), Optional.of(next))), s.selecting(),
-                s.shortcut(), s.blurred(), s.scroll(), s.hover(), s.motion(), s.areas());
+                s.shortcut(), s.blurred(), s.scroll(), s.hover(), s.motion(), s.areas(), s.seen());
     }
 
     // ---- editors ----------------------------------------------------------------------------
@@ -696,25 +698,30 @@ public final class Interaction {
         return s.withAreas(areas);
     }
 
-    /** Tells the focused editor's program where its caret is, whenever that changed. */
+    /**
+     * Tells the program where an editor's caret is whenever it moved: the focused one as the user types,
+     * and any other when the program moved it (find selecting a match while the find field has focus).
+     */
     private static <M> void caret(State<M> before, State<M> after, Measured<M> placed, List<Effect<M>> out) {
-        var id = after.focus().map(Focus::id);
-        if (id.isEmpty()) {
-            return;
+        var focusedBefore = before.focus().map(Focus::id);
+        for (var t : FocusTree.focusables(placed)) {
+            if (t.editor().isEmpty() || t.editor().get().onCaret().isEmpty()) {
+                continue;
+            }
+            var now = after.areas().get(t.id());
+            if (now == null) {
+                continue;
+            }
+            var then = before.areas().get(t.id());
+            boolean focused = after.focus().map(Focus::id).equals(Optional.of(t.id()));
+            boolean gotFocus = focused && !focusedBefore.equals(Optional.of(t.id()));
+            boolean moved = then == null || !then.edit().text().equals(now.edit().text())
+                    || then.edit().caret() != now.edit().caret() || then.edit().anchor() != now.edit().anchor();
+            if (moved || gotFocus) {
+                out.add(new Send<>(Objects.requireNonNull(t.editor().get().onCaret().get()
+                        .apply(Editors.position(now.edit())), "onCaret returned null")));
+            }
         }
-        var now = after.areas().get(id.get());
-        if (now == null) {
-            return;
-        }
-        var then = before.areas().get(id.get());
-        boolean focusMoved = !before.focus().map(Focus::id).equals(id);
-        if (!focusMoved && then != null && then.edit().text().equals(now.edit().text())
-                && then.edit().caret() == now.edit().caret() && then.edit().anchor() == now.edit().anchor()) {
-            return;
-        }
-        FocusTree.find(placed, id.get()).flatMap(FocusTree.Target::editor).flatMap(Node.Editor::onCaret)
-                .ifPresent(f -> out.add(new Send<>(Objects.requireNonNull(f.apply(Editors.position(now.edit())),
-                        "onCaret returned null"))));
     }
 
     // ---- frames -----------------------------------------------------------------------------
@@ -723,11 +730,20 @@ public final class Interaction {
         var focus = s.focus().flatMap(f -> FocusTree.find(measured, f.id()).filter(t -> FocusTree.focusable(t.box()))
                 .map(t -> new Focus(f.id(), f.visible(), t.input().map(in ->
                         f.edit().map(e -> e.adopt(in.value())).orElseGet(() -> TextEdit.of(in.value()))))));
-        if (focus.isEmpty() && !s.blurred()) {
-            focus = FocusTree.focusables(measured).stream()
-                    .filter(t -> t.input().map(Node.Input::autofocus).orElse(false)
-                            || t.editor().map(Node.Editor::autofocus).orElse(false)).findFirst()
-                    .map(t -> new Focus(t.id(), true, t.input().map(in -> TextEdit.of(in.value()))));
+        // autofocus: a field or editor that just appeared takes focus (a find bar opening); with nothing
+        // focused, the first one there does (the editor again, once the find bar closes)
+        var autofocus = FocusTree.focusables(measured).stream()
+                .filter(t -> t.input().map(Node.Input::autofocus).orElse(false)
+                        || t.editor().map(Node.Editor::autofocus).orElse(false)).toList();
+        var seenBefore = s.seen();
+        var appeared = autofocus.stream().filter(t -> !seenBefore.contains(t.id())).findFirst();
+        var seen = autofocus.stream().map(FocusTree.Target::id).collect(java.util.stream.Collectors.toSet());
+        if (appeared.isPresent() && !(s.seen().isEmpty() && focus.isPresent())) {
+            var t = appeared.get();
+            focus = Optional.of(new Focus(t.id(), true, t.input().map(in -> TextEdit.of(in.value()))));
+        } else if (focus.isEmpty() && !s.blurred() && !autofocus.isEmpty()) {
+            var t = autofocus.getFirst();
+            focus = Optional.of(new Focus(t.id(), true, t.input().map(in -> TextEdit.of(in.value()))));
         }
         // editors: adopt the program's text, apply its selection requests, keep scrolling in range
         var areas = new HashMap<>(s.areas());
@@ -748,7 +764,7 @@ public final class Interaction {
                 var r = request.get().range();
                 var selected = area.edit().select(Math.min(r.start(), area.edit().text().length()),
                         Math.min(r.end(), area.edit().text().length()));
-                area = Editors.reveal(area.with(selected), m, box, text);
+                area = Editors.centre(area.with(selected), m, box, text);
                 area = new Area(area.edit(), area.undo(), area.redo(), area.typedAt(), -1, area.scrollX(),
                         area.scrollY(), Optional.of(request.get().token()), area.usedAt());
             }
@@ -760,7 +776,7 @@ public final class Interaction {
         }
         s = s.withAreas(areas);
         return new State<>(s.pointer(), focus, s.selecting() && focus.isPresent(), s.shortcut(), s.blurred(),
-                s.scroll(), s.hover(), s.motion(), s.areas());
+                s.scroll(), s.hover(), s.motion(), s.areas(), seen);
     }
 
     // ---- scrolling ----------------------------------------------------------------------------
