@@ -65,6 +65,11 @@ interface LanguagePort {
         return List.of();
     }
 
+    /** The symbols {@code file} declares, in document order, the tree flattened with depths. */
+    default List<Lsp.Symbol> documentSymbols(Path file) throws Exception {
+        return List.of();
+    }
+
     /** The edits that format the whole file, indenting with {@code tabSize} spaces or tabs. */
     List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) throws Exception;
 

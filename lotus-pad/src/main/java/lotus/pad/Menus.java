@@ -454,6 +454,7 @@ final class Menus {
                 out.add(item("Select All", new CloseMenu()).presses("mod-a").shortcut("⌘A"));
                 out.add(item("Find and Replace…", new Pad.FindShow()).shortcut("⌘F").icon(Icons.SEARCH));
                 out.add(MenuEntry.separator());
+                out.add(item("Go to Symbol in File…", new Symbols.ShowInFile()).shortcut("⇧⌘O"));
                 out.add(item("Go to Definition", new Code.Define()).shortcut("F12"));
                 out.add(item("Go to Implementation", new Code.Implement()).shortcut("⌘F12"));
                 out.add(item("Go to Type Definition", new Code.TypeDefine()).shortcut("⌥F12"));

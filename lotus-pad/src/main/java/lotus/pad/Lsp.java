@@ -220,6 +220,77 @@ final class Lsp {
         return List.copyOf(out);
     }
 
+    // ---- symbols -----------------------------------------------------------------------------------
+
+    /** What kind of thing a symbol is: the kinds worth telling apart in a list. */
+    enum SymbolKind {
+        MODULE, CLASS, INTERFACE, ENUM, FUNCTION, CONSTRUCTOR, FIELD, VARIABLE, CONSTANT, OTHER
+    }
+
+    /**
+     * A named thing in code, as the Go to Symbol lists show it.
+     *
+     * @param name      what it is called
+     * @param kind      what it is
+     * @param container the name of what holds it (a class, a module), or {@code ""}
+     * @param at        where it is: the file, and the span of its name to select
+     * @param depth     how deep it is in its document's tree (0 for a top-level symbol, and for any that came flat)
+     */
+    record Symbol(String name, SymbolKind kind, String container, Location at, int depth) {
+        Symbol {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(container, "container");
+            Objects.requireNonNull(at, "at");
+            if (depth < 0) {
+                throw new IllegalArgumentException("a depth is never negative: " + depth);
+            }
+        }
+    }
+
+    /**
+     * A document symbol with the symbols inside it, as a server answers in its tree shape.
+     *
+     * @param name      what it is called
+     * @param kind      what it is
+     * @param selection the span of its name
+     * @param children  what it holds, in document order
+     */
+    record Outline(String name, SymbolKind kind, Span selection, List<Outline> children) {
+        Outline {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(selection, "selection");
+            children = List.copyOf(children);
+        }
+    }
+
+    /**
+     * The symbols of {@code roots} and everything inside them as one list of {@code file}'s symbols: each exactly
+     * once, parents before their children, in the order given. A child's container is its parent's name, and its
+     * depth is its parent's plus one.
+     */
+    static List<Symbol> flattenOutline(Path file, List<Outline> roots) {
+        var out = new ArrayList<Symbol>();
+        walk(file, roots, "", 0, out);
+        return List.copyOf(out);
+    }
+
+    private static void walk(Path file, List<Outline> level, String container, int depth, List<Symbol> out) {
+        for (var o : level) {
+            out.add(new Symbol(o.name(), o.kind(), container, new Location(file, o.selection()), depth));
+            walk(file, o.children(), o.name(), depth + 1, out);
+        }
+    }
+
+    /**
+     * The span to select for a symbol a server gave only a {@code range} of: that range when it is on one line (a
+     * name), else its start, since a whole body is not what a jump should select.
+     */
+    static Span nameSpan(Span range) {
+        return range.start().line() == range.end().line() ? range : new Span(range.start(), range.start());
+    }
+
     // ---- completion ------------------------------------------------------------------------------
 
     /** Where the word before {@code caret} starts: what a completion replaces. */

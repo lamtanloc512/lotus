@@ -468,6 +468,99 @@ final class LspClients implements LanguagePort, AutoCloseable {
         return out;
     }
 
+    // ---- symbols -----------------------------------------------------------------------------------
+
+    @Override
+    public List<Lsp.Symbol> documentSymbols(Path file) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty()) {
+            return List.of();
+        }
+        try {
+            return documentAnswer(file, server.get().remote().getTextDocumentService()
+                    .documentSymbol(new org.eclipse.lsp4j.DocumentSymbolParams(new TextDocumentIdentifier(uri(file))))
+                    .get(TIMEOUT_S, TimeUnit.SECONDS));
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (unsupported(e)) {
+                return List.of();
+            }
+            throw e;
+        }
+    }
+
+    /** Whether the server said it does not know the request: it has no such feature, which is no failure. */
+    private static boolean unsupported(java.util.concurrent.ExecutionException e) {
+        return e.getCause() instanceof org.eclipse.lsp4j.jsonrpc.ResponseErrorException r
+                && r.getResponseError().getCode() == org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode.MethodNotFound.getValue();
+    }
+
+    /** {@code file}'s symbols from a server's answer, in either shape: a tree of document symbols, or a flat list. */
+    static List<Lsp.Symbol> documentAnswer(Path file,
+            List<Either<org.eclipse.lsp4j.SymbolInformation, org.eclipse.lsp4j.DocumentSymbol>> answer) {
+        var out = new ArrayList<Lsp.Symbol>();
+        if (answer == null) {
+            return out;
+        }
+        for (var item : answer) {
+            if (item.isRight()) {
+                out.addAll(Lsp.flattenOutline(file, List.of(outline(item.getRight()))));
+            } else {
+                info(item.getLeft()).ifPresent(out::add);
+            }
+        }
+        return out;
+    }
+
+    private static Lsp.Outline outline(org.eclipse.lsp4j.DocumentSymbol d) {
+        var children = new ArrayList<Lsp.Outline>();
+        if (d.getChildren() != null) {
+            for (var c : d.getChildren()) {
+                children.add(outline(c));
+            }
+        }
+        var name = d.getSelectionRange() != null ? d.getSelectionRange() : d.getRange();
+        return new Lsp.Outline(d.getName() == null ? "" : d.getName(), symbolKind(d.getKind()), span(name), children);
+    }
+
+    @SuppressWarnings("deprecation") // the flat shape is deprecated, and servers still answer with it
+    private static Optional<Lsp.Symbol> info(org.eclipse.lsp4j.SymbolInformation s) {
+        return symbol(s.getName(), s.getKind(), s.getContainerName(), s.getLocation());
+    }
+
+    private static Optional<Lsp.Symbol> symbol(String name, org.eclipse.lsp4j.SymbolKind kind, String container,
+                                               Location at) {
+        return file(at.getUri()).map(f -> new Lsp.Symbol(name == null ? "" : name, symbolKind(kind),
+                container == null ? "" : container, new Lsp.Location(f, Lsp.nameSpan(span(at.getRange()))), 0));
+    }
+
+    /** The file a URI names, if it is one on disk (a server may also name a class inside a jar). */
+    private static Optional<Path> file(String uri) {
+        try {
+            var u = URI.create(uri);
+            return "file".equals(u.getScheme()) ? Optional.of(Path.of(u)) : Optional.empty();
+        } catch (IllegalArgumentException | java.nio.file.FileSystemNotFoundException e) {
+            return Optional.empty();
+        }
+    }
+
+    static Lsp.SymbolKind symbolKind(org.eclipse.lsp4j.SymbolKind k) {
+        if (k == null) {
+            return Lsp.SymbolKind.OTHER;
+        }
+        return switch (k) {
+            case File, Module, Namespace, Package -> Lsp.SymbolKind.MODULE;
+            case Class, Struct -> Lsp.SymbolKind.CLASS;
+            case Interface -> Lsp.SymbolKind.INTERFACE;
+            case Enum -> Lsp.SymbolKind.ENUM;
+            case Method, Function -> Lsp.SymbolKind.FUNCTION;
+            case Constructor -> Lsp.SymbolKind.CONSTRUCTOR;
+            case Property, Field, EnumMember -> Lsp.SymbolKind.FIELD;
+            case Variable -> Lsp.SymbolKind.VARIABLE;
+            case Constant -> Lsp.SymbolKind.CONSTANT;
+            case String, Number, Boolean, Array, Object, Key, Null, Event, Operator, TypeParameter -> Lsp.SymbolKind.OTHER;
+        };
+    }
+
     @Override
     public List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) throws Exception {
         var server = existing(file);
@@ -587,6 +680,10 @@ final class LspClients implements LanguagePort, AutoCloseable {
         text.setSignatureHelp(new SignatureHelpCapabilities(
                 new SignatureInformationCapabilities(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT)), false));
         text.setTypeDefinition(new TypeDefinitionCapabilities(false));
+        var kinds = new org.eclipse.lsp4j.SymbolKindCapabilities(List.of(org.eclipse.lsp4j.SymbolKind.values()));
+        var documentSymbol = new org.eclipse.lsp4j.DocumentSymbolCapabilities(kinds);
+        documentSymbol.setHierarchicalDocumentSymbolSupport(true);
+        text.setDocumentSymbol(documentSymbol);
         var caps = new ClientCapabilities();
         caps.setTextDocument(text);
         var workspace = new org.eclipse.lsp4j.WorkspaceClientCapabilities();

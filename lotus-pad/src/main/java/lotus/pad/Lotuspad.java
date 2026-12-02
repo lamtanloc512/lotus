@@ -145,7 +145,8 @@ public final class Lotuspad {
             lotus.api.Menu.edit(),
             lotus.api.Menu.of("Find", lotus.api.Menu.item("Find and Replace…", "mod-f"),
                     lotus.api.Menu.item("Find Next", "mod-g"), lotus.api.Menu.item("Find Previous", "mod-shift-g"),
-                    lotus.api.Menu.separator(), lotus.api.Menu.item("Go to Line…", "ctrl-g")),
+                    lotus.api.Menu.separator(), lotus.api.Menu.item("Go to Line…", "ctrl-g"),
+                    lotus.api.Menu.item("Go to Symbol in File…", "mod-shift-o")),
             lotus.api.Menu.of("View", lotus.api.Menu.item("Folder Panel", "mod-b"), lotus.api.Menu.separator(),
                     lotus.api.Menu.item("Next Tab", "ctrl-tab"), lotus.api.Menu.item("Previous Tab", "ctrl-shift-tab"),
                     lotus.api.Menu.separator(), lotus.api.Menu.item("Use Tab's Theme for Syntax Colours", "mod-shift-t")));
