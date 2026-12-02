@@ -13,6 +13,7 @@
 
     <modules>
         <module>lotus-motion</module>
+        <module>lotus-process</module>
         <module>lotus-api</module>
         <module>lotus-core</module>
         <module>lotus-kit</module>
