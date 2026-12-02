@@ -147,6 +147,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().wraps(true));
         }
 
+        /** This box giving up its width at {@code rank} when its row overflows; see {@link Style#giveUp}. */
+        public Box<M> giveUp(int rank) {
+            return style(Style.empty().giveUp(rank));
+        }
+
         /** Clips this box's children to its rounded shape; see {@link Style#clip}. */
         public Box<M> clip() {
             return style(Style.empty().clip(true));
@@ -304,6 +309,16 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This text on one line, never shrunk below its width in a row; see {@link Style#noWrap}. */
         public Text<M> noWrap() {
             return style(Style.empty().noWrap(true));
+        }
+
+        /** This text giving up its width at {@code rank} when its row overflows; see {@link Style#giveUp}. */
+        public Text<M> giveUp(int rank) {
+            return style(Style.empty().giveUp(rank));
+        }
+
+        /** This text on one line, cut at its start when it does not fit; see {@link Style#keepEnd}. */
+        public Text<M> keepEnd() {
+            return style(Style.empty().keepEnd(true));
         }
 
         /** This text cut to {@code lines} lines, ending in an ellipsis if cut. */

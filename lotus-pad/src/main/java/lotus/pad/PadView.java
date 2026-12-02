@@ -442,52 +442,82 @@ final class PadView {
         return Languages.of(d.name()).name();
     }
 
+    /**
+     * What the status bar gives up when the editor is narrow, first to last: the directories of the file's
+     * path (cut at their start, so the end stays), the language server's text, the encoding, the line ends, the
+     * language, the indent, the file's name (cut at its start too), "Edited". The caret and the problem counts
+     * stay whole.
+     */
+    private static final int PATH = 9, SERVER = 8, ENCODING = 7, ENDS = 6, LANGUAGE = 5, INDENT = 4, NAME = 3, EDITED = 2;
+
     private static Node<Msg> status(Model m, Kit<Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var parts = new ArrayList<Node<Msg>>();
         if (!m.notice().isEmpty()) {
-            parts.add(k.text(m.notice(), Type.XS).color(t.foreground()).maxLines(1).grow(1));
+            parts.add(item(k, k.text(m.notice(), Type.XS).color(t.foreground()).maxLines(1), PATH));
         } else {
             var where = m.tab().flatMap(Pad.Tab::path).map(p -> m.root().relativize(p.toAbsolutePath()).toString())
                     .orElse(m.tab().map(Pad.Tab::name).orElse(m.root().toString()));
-            parts.add(k.text(where, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1));
+            int slash = where.lastIndexOf('/') + 1; // the folder, then the name: only the folder gives way first
+            if (slash > 0) {
+                parts.add(ui.row(k.text(where.substring(0, slash), Type.XS).color(t.mutedForeground()).keepEnd())
+                        .padding(Insets.of(0, 0, 0, t.space(2))).giveUp(PATH).clip());
+            }
+            var name = fact(k, where.substring(slash), t.mutedForeground(), NAME, true);
+            parts.add(slash > 0 ? name.padding(Insets.of(0, t.space(2), 0, 0)) : name);
         }
+        parts.add(ui.spacer());
         m.tab().ifPresent(tab -> {
             switch (tab) {
                 case Pad.Doc d -> textFacts(m, d, k, parts);
                 case Pad.Picture p -> {
                     var image = p.image();
-                    for (var label : new String[] {image.width() + " \u00d7 " + image.height() + " pixels",
-                            image.format().label(), size(p.size())}) {
-                        parts.add(k.text(label, Type.XS).color(t.mutedForeground()));
-                    }
+                    parts.add(fact(k, image.width() + " \u00d7 " + image.height() + " pixels", t.mutedForeground(), 0, false));
+                    parts.add(fact(k, image.format().label(), t.mutedForeground(), ENCODING, false));
+                    parts.add(fact(k, size(p.size()), t.mutedForeground(), ENDS, false));
                 }
-                case Pad.Other o -> parts.add(k.text(size(o.size()), Type.XS).color(t.mutedForeground()));
+                case Pad.Other o -> parts.add(fact(k, size(o.size()), t.mutedForeground(), 0, false));
             }
         });
         var keyed = new ArrayList<Node.Keyed<Msg>>();
         for (int i = 0; i < parts.size(); i++) {
             keyed.add(parts.get(i).key(i));
         }
-        return ui.column(k.separator(), ui.row(keyed).gap(t.space(4)).align(Align.CENTER)
-                .height(t.space(7)).padding(Insets.symmetric(0, t.space(3))).background(t.muted().withAlpha(0.5)));
+        return ui.column(k.separator(), ui.row(keyed).align(Align.CENTER)
+                .height(t.space(7)).padding(Insets.of(0, t.space(1), 0, t.space(1))).background(t.muted().withAlpha(0.5)));
+    }
+
+    /** A status item: its side padding makes the gaps, so an item that gives up takes its gap with it. */
+    private static Node.Box<Msg> item(Kit<Msg> k, Node<Msg> content, int rank) {
+        var box = k.ui().row(content).align(Align.CENTER).padding(Insets.symmetric(0, k.theme().space(2)));
+        return rank > 0 ? box.giveUp(rank).clip() : box;
+    }
+
+    /** One fact on one line, which keeps its end if it is the file's name and is cut. */
+    private static Node.Box<Msg> fact(Kit<Msg> k, String label, lotus.api.Color tone, int rank, boolean name) {
+        var text = k.text(label, Type.XS).color(tone);
+        return item(k, name ? text.keepEnd() : text.noWrap(), rank);
     }
 
     /** What the status bar says of a text document: caret, language, encoding, line ends, indent, edits, code. */
     private static void textFacts(Model m, Pad.Doc d, Kit<Msg> k, List<Node<Msg>> parts) {
-        var ui = k.ui();
         var t = k.theme();
         var c = d.caret();
         var at = "Ln " + c.line() + ", Col " + c.column() + (c.selected() > 0 ? " (" + c.selected() + " selected)" : "");
-        for (var label : new String[] {at, language(d), "UTF-8", d.eol().label()}) {
-            parts.add(k.text(label, Type.XS).color(t.mutedForeground()));
-        }
-        parts.add(ui.row(k.text(d.indent().label(), Type.XS).color(t.mutedForeground()))
+        var server = Code.serverState(m, d);
+        parts.add(fact(k, at, t.mutedForeground(), 0, false));
+        parts.add(fact(k, language(d), t.mutedForeground(), LANGUAGE, false));
+        parts.add(fact(k, "UTF-8", t.mutedForeground(), ENCODING, false));
+        parts.add(fact(k, d.eol().label(), t.mutedForeground(), ENDS, false));
+        parts.add(item(k, k.text(d.indent().label(), Type.XS).color(t.mutedForeground()).noWrap(), INDENT)
                 .onPress(new Pad.CycleIndent()));
         if (d.dirty()) {
-            parts.add(k.text("Edited", Type.XS).color(t.warning()));
+            parts.add(fact(k, "Edited", t.warning(), EDITED, false));
         }
-        parts.add(Code.statusItems(m, d, k));
+        parts.add(item(k, Code.problemCounts(m, k), 0));
+        if (!server.isEmpty()) {
+            parts.add(item(k, k.text(server, Type.XS).color(t.mutedForeground()).maxLines(1), SERVER));
+        }
     }
 }

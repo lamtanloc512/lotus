@@ -52,6 +52,8 @@ public final class Style {
     private final Boolean passThrough;
     private final Boolean noWrap;
     private final Boolean wraps;
+    private final Integer giveUp;
+    private final Boolean keepEnd;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -82,6 +84,8 @@ public final class Style {
         passThrough = b.passThrough;
         noWrap = b.noWrap;
         wraps = b.wraps;
+        giveUp = b.giveUp;
+        keepEnd = b.keepEnd;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -124,6 +128,8 @@ public final class Style {
             if (other.passThrough != null) b.passThrough = other.passThrough;
             if (other.noWrap != null) b.noWrap = other.noWrap;
             if (other.wraps != null) b.wraps = other.wraps;
+            if (other.giveUp != null) b.giveUp = other.giveUp;
+            if (other.keepEnd != null) b.keepEnd = other.keepEnd;
         });
     }
 
@@ -398,6 +404,40 @@ public final class Style {
         return Optional.ofNullable(wraps);
     }
 
+    /**
+     * Sets the order in which a row that overflows takes width back from its children: the higher the rank,
+     * the earlier the child gives up. Children of the same rank share the loss in proportion to their natural
+     * widths, as {@code flex-shrink} does, down to their min-content widths; a child that is still in the way
+     * then gives up all of its width (give it {@code clip} so its content does not spill over its neighbours).
+     * Only when every ranked child is gone do the children without a rank shrink, as ever. 0 is no rank.
+     *
+     * @throws IllegalArgumentException if negative
+     */
+    public Style giveUp(int rank) {
+        if (rank < 0) {
+            throw new IllegalArgumentException("giveUp must be >= 0, got " + rank);
+        }
+        return with(b -> b.giveUp = rank);
+    }
+
+    /** The give-up rank, if set. */
+    public OptionalInt giveUp() {
+        return giveUp == null ? OptionalInt.empty() : OptionalInt.of(giveUp);
+    }
+
+    /**
+     * Keeps the end of a text that does not fit: it stays on one line, and what is cut is its start, replaced
+     * by an ellipsis (a file path keeps its file name). Applies to the text it is set on.
+     */
+    public Style keepEnd(boolean value) {
+        return with(b -> b.keepEnd = value);
+    }
+
+    /** Whether a text that does not fit keeps its end, if set. */
+    public Optional<Boolean> keepEnd() {
+        return Optional.ofNullable(keepEnd);
+    }
+
     /** Whether the pointer passes through the box, if set. */
     public Optional<Boolean> passThrough() {
         return Optional.ofNullable(passThrough);
@@ -553,14 +593,16 @@ public final class Style {
                 && Objects.equals(clip, s.clip)
                 && Objects.equals(passThrough, s.passThrough)
                 && Objects.equals(noWrap, s.noWrap)
-                && Objects.equals(wraps, s.wraps);
+                && Objects.equals(wraps, s.wraps)
+                && Objects.equals(giveUp, s.giveUp)
+                && Objects.equals(keepEnd, s.keepEnd);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, hover, active,
-                transition, clip, passThrough, noWrap, wraps);
+                transition, clip, passThrough, noWrap, wraps, giveUp, keepEnd);
     }
 
     @Override
@@ -594,6 +636,8 @@ public final class Style {
         append(b, "passThrough", passThrough);
         append(b, "noWrap", noWrap);
         append(b, "wraps", wraps);
+        append(b, "giveUp", giveUp);
+        append(b, "keepEnd", keepEnd);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -654,6 +698,8 @@ public final class Style {
         Boolean passThrough;
         Boolean noWrap;
         Boolean wraps;
+        Integer giveUp;
+        Boolean keepEnd;
 
         Builder() {
         }
@@ -687,6 +733,8 @@ public final class Style {
             passThrough = s.passThrough;
             noWrap = s.noWrap;
             wraps = s.wraps;
+            giveUp = s.giveUp;
+            keepEnd = s.keepEnd;
         }
 
         Style build() {

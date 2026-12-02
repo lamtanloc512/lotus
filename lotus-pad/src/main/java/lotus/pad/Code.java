@@ -1434,8 +1434,8 @@ final class Code {
         };
     }
 
-    /** The status bar's problem counts (a click lists them) and the server's state for this file. */
-    static lotus.api.Node<Pad.Msg> statusItems(Pad.Model m, Pad.Doc d, lotus.kit.Kit<Pad.Msg> k) {
+    /** The status bar's problem counts: errors and warnings in every file; a click lists them. */
+    static lotus.api.Node<Pad.Msg> problemCounts(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         int errors = 0;
@@ -1449,17 +1449,19 @@ final class Code {
                 }
             }
         }
-        var counts = ui.row(k.icon(lotus.kit.Icons.X, 12).color(errors > 0 ? t.destructive() : t.mutedForeground()),
-                        k.text(String.valueOf(errors), lotus.kit.Type.XS).color(t.mutedForeground()),
+        return ui.row(k.icon(lotus.kit.Icons.X, 12).color(errors > 0 ? t.destructive() : t.mutedForeground()),
+                        k.text(String.valueOf(errors), lotus.kit.Type.XS).color(t.mutedForeground()).noWrap(),
                         k.icon(lotus.kit.Icons.WARNING, 12).color(warnings > 0 ? t.warning() : t.mutedForeground()),
-                        k.text(String.valueOf(warnings), lotus.kit.Type.XS).color(t.mutedForeground()))
+                        k.text(String.valueOf(warnings), lotus.kit.Type.XS).color(t.mutedForeground()).noWrap())
                 .gap(t.space(1)).align(lotus.api.Align.CENTER).onPress(new ShowProblems());
+    }
+
+    /** What the language server for this file says it is doing ({@code ""} when there is none). */
+    static String serverState(Pad.Model m, Pad.Doc d) {
         var language = d.path().map(p -> Languages.of(p.getFileName().toString()).name().toLowerCase(java.util.Locale.ROOT))
                 .orElse("");
-        var state = m.code().status().entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(language)
+        return m.code().status().entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(language)
                 || language.startsWith(e.getKey())).map(Map.Entry::getValue).findFirst().orElse("");
-        return state.isEmpty() ? counts : ui.row(counts, k.text(state, lotus.kit.Type.XS).color(t.mutedForeground())
-                .maxLines(1)).gap(t.space(3)).align(lotus.api.Align.CENTER);
     }
 
     /** The problems bar: every file's problems, each a click from its place. */

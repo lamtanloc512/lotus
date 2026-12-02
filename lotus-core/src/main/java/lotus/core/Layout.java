@@ -30,6 +30,11 @@ import lotus.api.Style;
  *       unbreakable run, see {@link #minWidth}). Text then wraps to the width it is left. A child that
  *       reaches its min-content width stops there and the rest shrink further; if they all stop, the row
  *       overflows. In a column, only growers give space back, never below zero.</li>
+ *   <li>Children with a {@link Style#giveUp give-up rank} lose their width before the rest, highest rank
+ *       first: each shrinks to its min-content width and, if the row still overflows, to nothing (so a
+ *       ranked child adds nothing to its row's own min-content width). A text
+ *       that {@link Style#keepEnd keeps its end} is cut at its start, behind an ellipsis, to the width it
+ *       is left (see {@link #keepEnd}).</li>
  *   <li>On the cross axis, {@link Align#STRETCH} (the default) gives every child without a fixed cross size
  *       the full content size, capped by its {@code maxWidth}; {@code START}, {@code CENTER} and
  *       {@code END} keep the child's natural size and position it.</li>
@@ -47,6 +52,7 @@ import lotus.api.Style;
 public final class Layout {
 
     private static final float UNBOUNDED = Float.POSITIVE_INFINITY;
+    private static final float EPSILON = 0.001f;
 
     private Layout() {
     }
@@ -84,6 +90,36 @@ public final class Layout {
      */
     public static <M> float minWidth(Node<M> node, TextMeasurer text) {
         return new Pass<M>(Objects.requireNonNull(text, "text")).minContent(Objects.requireNonNull(node, "node"));
+    }
+
+    /**
+     * The end of {@code content} that fits in {@code width} behind an ellipsis: the longest suffix, cut at a
+     * code point, whose line is at most {@code width} wide. {@code content} itself when it fits, and empty when
+     * not even the ellipsis does.
+     */
+    public static String keepEnd(String content, float width, TextSpec spec, TextMeasurer text) {
+        Objects.requireNonNull(content, "content");
+        Objects.requireNonNull(spec, "spec");
+        Objects.requireNonNull(text, "text");
+        var line = spec.singleLine();
+        if (text.measure(content, line, UNBOUNDED).width() <= width) {
+            return content;
+        }
+        int[] points = content.codePoints().toArray();
+        if (text.measure("…", line, UNBOUNDED).width() > width) {
+            return "";
+        }
+        int low = 0; // code points cut off: the whole content does not fit
+        int high = points.length; // and cutting all of them leaves the ellipsis, which does
+        while (high - low > 1) {
+            int mid = (low + high) >>> 1;
+            if (text.measure("…" + new String(points, mid, points.length - mid), line, UNBOUNDED).width() <= width) {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        return "…" + new String(points, high, points.length - high);
     }
 
     /**
@@ -130,7 +166,7 @@ public final class Layout {
             float available = fixedWidth >= 0 ? Math.min(fixedWidth, limit) : limit;
             Size natural = switch (node) {
                 case Node.Box<M> box -> measureBox(box, available);
-                case Node.Text<M> t -> text.measure(t.content(), TextSpec.of(t.style()), available);
+                case Node.Text<M> t -> text.measure(t.content(), spec(t), available);
                 case Node.Input<M> in -> measureInput(in, available);
                 case Node.Editor<M> ed -> new Size(0, text.measure("X", TextSpec.of(ed.style()).singleLine(),
                         UNBOUNDED).height()); // one line; it is meant to grow
@@ -273,14 +309,14 @@ public final class Layout {
                         var pad = box.style().padding().orElse(Insets.ZERO);
                         float inner = 0;
                         for (var child : box.children()) {
-                            float m = minContent(child);
+                            float m = givesUpAll(child) ? 0 : minContent(child); // it may go to nothing
                             inner = box.axis() == Axis.ROW && !wraps(box) ? inner + m : Math.max(inner, m);
                         }
                         yield inner + (box.axis() == Axis.ROW && !wraps(box) ? gaps(box) : 0) + pad.horizontal();
                     }
                     case Node.Text<M> t -> t.style().noWrap().orElse(false) // its whole line
                             ? text.measure(t.content(), TextSpec.of(t.style()).singleLine(), UNBOUNDED).width()
-                            : text.minWidth(t.content(), TextSpec.of(t.style()));
+                            : text.minWidth(t.content(), spec(t));
                     case Node.Graphic<M> g -> (float) g.style().width().orElse(g.size());
                     case Node.Picture<M> _ -> 0; // a picture scales down instead
                     case Node.Input<M> _, Node.Editor<M> _, Node.Spacer<M> _ -> 0; // fields scroll their text instead
@@ -290,6 +326,18 @@ public final class Layout {
             }
             minMemo.put(node, min);
             return min;
+        }
+
+        /** Whether a row may take all of {@code node}'s width back: it has a give-up rank and no fixed width. */
+        private static <M> boolean givesUpAll(Node<M> node) {
+            var style = style(node);
+            return style.giveUp().orElse(0) > 0 && style.width().isEmpty();
+        }
+
+        /** The spec a text is measured with: on one line when it keeps its end. */
+        private static <M> TextSpec spec(Node.Text<M> t) {
+            var spec = TextSpec.of(t.style());
+            return t.style().keepEnd().orElse(false) ? spec.singleLine() : spec;
         }
 
         /** The widths of a row's children when its content may be {@code inner} wide. */
@@ -304,18 +352,62 @@ public final class Layout {
         }
 
         /**
-         * CSS flex-shrink with every factor 1: children without a fixed width shrink in proportion to their
-         * basis toward {@code room} in total; one that would go below its min-content width is frozen there and
-         * the others share the rest. Repeats until no child is frozen anew.
+         * CSS flex-shrink with every factor 1, in the order of the children's give-up ranks. Children without a
+         * fixed width shrink in proportion to their basis toward {@code room} in total; one that would go below
+         * its min-content width is frozen there and the others share the rest. Ranked children go first, highest
+         * rank first, and one that is still in the way at its minimum gives up all of its width; the children
+         * without a rank shrink only if that was not enough.
          */
         private float[] shrink(List<Node<M>> children, float[] basis, float room) {
             int n = basis.length;
             float[] out = basis.clone();
-            boolean[] frozen = new boolean[n];
             float[] min = new float[n];
+            int[] rank = new int[n];
+            var ranks = new java.util.TreeSet<Integer>(java.util.Comparator.reverseOrder());
+            boolean[] settled = new boolean[n];
             for (int i = 0; i < n; i++) {
+                var style = style(children.get(i));
                 min[i] = Math.min(minContent(children.get(i)), basis[i]);
-                frozen[i] = style(children.get(i)).width().isPresent() || basis[i] <= 0;
+                settled[i] = style.width().isPresent() || basis[i] <= 0;
+                rank[i] = settled[i] ? 0 : style.giveUp().orElse(0);
+                if (rank[i] > 0) {
+                    ranks.add(rank[i]);
+                }
+            }
+            for (int r : ranks) {
+                if (sum(out) <= room + EPSILON) {
+                    return out;
+                }
+                boolean[] active = new boolean[n];
+                for (int i = 0; i < n; i++) {
+                    active[i] = rank[i] == r;
+                }
+                squeeze(out, basis, min, active, room);
+                if (sum(out) > room + EPSILON) {
+                    for (int i = 0; i < n; i++) {
+                        out[i] = active[i] ? 0 : out[i];
+                    }
+                }
+            }
+            if (sum(out) > room + EPSILON) {
+                boolean[] active = new boolean[n];
+                for (int i = 0; i < n; i++) {
+                    active[i] = !settled[i] && rank[i] == 0;
+                }
+                squeeze(out, basis, min, active, room);
+            }
+            return out;
+        }
+
+        /**
+         * Shrinks the {@code active} children in proportion to their basis so that all of {@code out} fits
+         * {@code room}; those that reach their minimum stop there and the rest go on. The others stay as they are.
+         */
+        private static void squeeze(float[] out, float[] basis, float[] min, boolean[] active, float room) {
+            int n = out.length;
+            boolean[] frozen = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                frozen[i] = !active[i];
             }
             for (int round = 0; round <= n; round++) {
                 float taken = 0;
@@ -328,7 +420,7 @@ public final class Layout {
                     }
                 }
                 if (shrinkable <= 0) {
-                    break;
+                    return;
                 }
                 float scale = Math.max(0, room - taken) / shrinkable;
                 boolean froze = false;
@@ -343,10 +435,9 @@ public final class Layout {
                     }
                 }
                 if (!froze) {
-                    break;
+                    return;
                 }
             }
-            return out;
         }
 
         /** Distributes {@code free} (negative when overflowing) among the growers; others keep their basis. */
@@ -373,10 +464,18 @@ public final class Layout {
         LayoutBox<M> arrange(Node<M> node, Rect rect) {
             return switch (node) {
                 case Node.Box<M> box -> arrangeBox(box, rect);
-                case Node.Text<M> _, Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _, Node.Picture<M> _,
+                case Node.Text<M> t -> new LayoutBox<>(t.style().keepEnd().orElse(false) ? keptEnd(t, rect.width()) : t,
+                        rect, List.of());
+                case Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _, Node.Picture<M> _,
                      Node.Spacer<M> _ -> new LayoutBox<>(node, rect, List.of());
                 case Node.Keyed<M>(var _, var inner) -> new LayoutBox<>(node, rect, arrange(inner, rect).children());
             };
+        }
+
+        /** {@code t} as it is drawn in {@code width}: one line, its start cut behind an ellipsis if it does not fit. */
+        private Node.Text<M> keptEnd(Node.Text<M> t, float width) {
+            var shown = keepEnd(t.content(), width, TextSpec.of(t.style()), text);
+            return new Node.Text<>(shown, t.style().maxLines(1));
         }
 
         private LayoutBox<M> arrangeBox(Node.Box<M> box, Rect rect) {

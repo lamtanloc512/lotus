@@ -98,6 +98,8 @@ final class Gen {
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.5).map(c -> c == null ? s : s.clip(c)))
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.7).map(c -> c == null ? s : s.passThrough(c)))
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.7).map(c -> c == null ? s : s.noWrap(c)))
+                .flatMap(s -> Arbitraries.integers().between(0, 6).injectNull(0.7).map(r -> r == null ? s : s.giveUp(r)))
+                .flatMap(s -> Arbitraries.of(true, false).injectNull(0.7).map(c -> c == null ? s : s.keepEnd(c)))
                 .flatMap(s -> hovers().injectNull(0.6).map(h -> h == null ? s : s.hover(h)))
                 .flatMap(s -> hovers().injectNull(0.7).map(h -> h == null ? s : s.active(h)));
     }
