@@ -41,11 +41,17 @@ public final class FocusTree {
         public Optional<Node.Input<M>> input() {
             return box().content() instanceof Node.Input<M> in ? Optional.of(in) : Optional.empty();
         }
+
+        /** The editor, if this is one. */
+        public Optional<Node.Editor<M>> editor() {
+            return box().content() instanceof Node.Editor<M> ed ? Optional.of(ed) : Optional.empty();
+        }
     }
 
-    /** {@code true} for nodes that take focus: text inputs and boxes with a press handler. */
+    /** {@code true} for nodes that take focus: text inputs, editors and boxes with a press handler. */
     public static boolean focusable(LayoutBox<?> box) {
-        return box.content() instanceof Node.Input<?> || HitTest.pressMessage(box).isPresent();
+        return box.content() instanceof Node.Input<?> || box.content() instanceof Node.Editor<?>
+                || HitTest.pressMessage(box).isPresent();
     }
 
     /** Every focusable node, in Tab order. */

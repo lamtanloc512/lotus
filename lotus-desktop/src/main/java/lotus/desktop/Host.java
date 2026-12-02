@@ -238,28 +238,35 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     @Override
     public IRect getRectForMarkedRange(int selectionStart, int selectionEnd) {
         var origin = window.getContentRectAbsolute();
-        return Interaction.overlay(input, loop.measured(), text, platform).field()
-                .map(f -> IRect.makeXYWH(origin.getLeft() + Math.round(f.caret().x() * scale),
-                        origin.getTop() + Math.round(f.caret().y() * scale), Math.max(1, Math.round(f.caret().width() * scale)),
-                        Math.round(f.caret().height() * scale)))
+        var frame = Interaction.overlay(input, loop.measured(), text, platform);
+        var caret = frame.field().map(Interaction.Field::caret)
+                .or(() -> frame.editors().values().stream().flatMap(v -> v.caret().stream()).findFirst());
+        return caret
+                .map(c -> IRect.makeXYWH(origin.getLeft() + Math.round(c.x() * scale),
+                        origin.getTop() + Math.round(c.y() * scale), Math.max(1, Math.round(c.width() * scale)),
+                        Math.round(c.height() * scale)))
                 .orElse(IRect.makeXYWH(origin.getLeft(), origin.getTop(), 0, 0));
+    }
+
+    /** The focused field's or editor's editing state, which input methods ask about. */
+    private java.util.Optional<lotus.core.TextEdit> editing() {
+        return input.focus().flatMap(Interaction.Focus::edit).or(() -> input.area().map(Interaction.Area::edit));
     }
 
     @Override
     public IRange getSelectedRange() {
-        return input.focus().flatMap(Interaction.Focus::edit)
-                .map(e -> new IRange(e.selectionStart(), e.selectionEnd())).orElse(new IRange(0, 0));
+        return editing().map(e -> new IRange(e.selectionStart(), e.selectionEnd())).orElse(new IRange(0, 0));
     }
 
     @Override
     public IRange getMarkedRange() {
-        return input.focus().flatMap(Interaction.Focus::edit).flatMap(lotus.core.TextEdit::composition)
+        return editing().flatMap(lotus.core.TextEdit::composition)
                 .map(c -> new IRange(c.start(), c.start() + c.text().length())).orElse(new IRange(-1, -1));
     }
 
     @Override
     public String getSubstring(int start, int end) {
-        var shown = input.focus().flatMap(Interaction.Focus::edit).map(lotus.core.TextEdit::shown).orElse("");
+        var shown = editing().map(lotus.core.TextEdit::shown).orElse("");
         int from = Math.clamp(start, 0, shown.length());
         return shown.substring(from, Math.clamp(end, from, shown.length()));
     }

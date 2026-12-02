@@ -135,7 +135,8 @@ public final class Pointer {
     /** The cursor shape over {@code at}: I-beam over a text input, hand over a pressable, else arrow. */
     public static Cursor cursorAt(Measured<?> measured, Point at) {
         var path = HitTest.path(measured, at);
-        if (!path.isEmpty() && path.getLast().content() instanceof lotus.api.Node.Input<?>) {
+        if (!path.isEmpty() && (path.getLast().content() instanceof lotus.api.Node.Input<?>
+                || path.getLast().content() instanceof lotus.api.Node.Editor<?>)) {
             return Cursor.TEXT;
         }
         return HitTest.pressableAt(measured, at).isPresent() ? Cursor.HAND : Cursor.ARROW;

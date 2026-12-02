@@ -71,6 +71,18 @@ public final class TreeDump {
                     out.append(" autofocus");
                 }
             }
+            case Node.Editor<?> ed -> {
+                out.append("editor lines=").append(Lines.of(ed.text()).count()).append(" chars=")
+                        .append(ed.text().length());
+                bounds(out, box.bounds());
+                style(out, ed.style());
+                if (!ed.marks().isEmpty()) {
+                    out.append(" marks=").append(ed.marks().size());
+                }
+                if (ed.autofocus()) {
+                    out.append(" autofocus");
+                }
+            }
             case Node.Spacer<?>(var grow) -> {
                 out.append("spacer");
                 bounds(out, box.bounds());

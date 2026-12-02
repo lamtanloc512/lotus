@@ -108,6 +108,8 @@ public final class Layout {
                 case Node.Box<M> box -> measureBox(box, available);
                 case Node.Text<M> t -> text.measure(t.content(), TextSpec.of(t.style()), available);
                 case Node.Input<M> in -> measureInput(in, available);
+                case Node.Editor<M> ed -> new Size(0, text.measure("X", TextSpec.of(ed.style()).singleLine(),
+                        UNBOUNDED).height()); // one line; it is meant to grow
                 case Node.Spacer<M> _ -> Size.ZERO;
                 case Node.Keyed<M>(var _, var inner) -> measure(inner, available);
             };
@@ -170,7 +172,7 @@ public final class Layout {
                         yield inner + (box.axis() == Axis.ROW ? gaps(box) : 0) + pad.horizontal();
                     }
                     case Node.Text<M> t -> text.minWidth(t.content(), TextSpec.of(t.style()));
-                    case Node.Input<M> _, Node.Spacer<M> _ -> 0; // an input scrolls its text instead
+                    case Node.Input<M> _, Node.Editor<M> _, Node.Spacer<M> _ -> 0; // fields scroll their text instead
                     case Node.Keyed<M>(var _, var inner) -> minContent(inner);
                 };
                 min = Math.min(min, (float) style.maxWidth().orElse(UNBOUNDED));
@@ -260,7 +262,8 @@ public final class Layout {
         LayoutBox<M> arrange(Node<M> node, Rect rect) {
             return switch (node) {
                 case Node.Box<M> box -> arrangeBox(box, rect);
-                case Node.Text<M> _, Node.Input<M> _, Node.Spacer<M> _ -> new LayoutBox<>(node, rect, List.of());
+                case Node.Text<M> _, Node.Input<M> _, Node.Editor<M> _, Node.Spacer<M> _ ->
+                        new LayoutBox<>(node, rect, List.of());
                 case Node.Keyed<M>(var _, var inner) -> new LayoutBox<>(node, rect, arrange(inner, rect).children());
             };
         }
@@ -335,6 +338,7 @@ public final class Layout {
                 case Node.Box<M> b -> b.style();
                 case Node.Text<M> t -> t.style();
                 case Node.Input<M> in -> in.style();
+                case Node.Editor<M> ed -> ed.style();
                 case Node.Spacer<M> _ -> Style.empty();
                 case Node.Keyed<M>(var _, var inner) -> style(inner);
             };
@@ -345,7 +349,8 @@ public final class Layout {
             return switch (node) {
                 case Node.Spacer<M>(var g) -> g;
                 case Node.Keyed<M>(var _, var inner) -> grow(inner);
-                case Node.Box<M> _, Node.Text<M> _, Node.Input<M> _ -> (float) style(node).grow().orElse(0);
+                case Node.Box<M> _, Node.Text<M> _, Node.Input<M> _, Node.Editor<M> _ ->
+                        (float) style(node).grow().orElse(0);
             };
         }
     }

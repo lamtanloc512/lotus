@@ -9,14 +9,14 @@ import java.util.function.Function;
 /**
  * An immutable element of a UI tree. Build nodes with a {@link Ui}.
  *
- * <p>Closed set: {@link Box}, {@link Text}, {@link Input}, {@link Spacer} and {@link Keyed}. Switch over it without a
+ * <p>Closed set: {@link Box}, {@link Text}, {@link Input}, {@link Editor}, {@link Spacer} and {@link Keyed}. Switch over it without a
  * {@code default} branch, so adding a kind of node flags every place that must handle it.
  *
  * <p>Value type: immutable and thread-safe if its messages are.
  *
  * @param <M> the message type its handlers produce
  */
-public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Spacer, Node.Keyed {
+public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Editor, Node.Spacer, Node.Keyed {
 
     /** This node with an identity among its siblings. */
     default Keyed<M> key(Object key) {
@@ -315,6 +315,97 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Sp
         /** Sets a fixed width. */
         public Input<M> width(float width) {
             return style(Style.empty().width(width));
+        }
+    }
+
+    /**
+     * A multi-line text editor that fills its box and scrolls itself, drawing only the lines on screen, so
+     * large files stay fast. Like {@link Input}, it is controlled: the text lives in the program's state and
+     * each edit sends {@code onChange.apply(newText)}; the runtime owns the caret, the selection, undo and
+     * the scroll position, and keeps them per editor (by node id) even while another file is shown.
+     *
+     * <p>Give it a bound: {@code grow} in a column, or a fixed size. Its text is laid out on one line per
+     * line of text (no wrapping), tabs every {@code 4} columns; set a monospaced font in {@code style}.
+     *
+     * <p>Value type, but the functions are compared by identity.
+     *
+     * @param text        the text, lines separated by {@code \n}
+     * @param style       font, size, line height and colour of the text
+     * @param gutter      style of the line numbers (colour, background); line numbers are drawn when
+     *                    {@code lineNumbers}
+     * @param onChange    the message for new text
+     * @param onCaret     the message for a caret that moved (for a status bar), if wanted
+     * @param marks       ranges to highlight (find results), drawn in {@code markStyle}'s background
+     * @param markStyle   how marks look
+     * @param select      a selection the program asks for (find, go to line), applied once per token
+     * @param lineNumbers draw the line-number gutter
+     * @param autofocus   take focus when shown, if nothing else has it
+     * @param <M>         the message type
+     */
+    record Editor<M>(String text, Style style, Style gutter, Function<? super String, ? extends M> onChange,
+                     java.util.Optional<Function<? super Position, ? extends M>> onCaret, List<TextRange> marks,
+                     Style markStyle, java.util.Optional<Selection> select, boolean lineNumbers, boolean autofocus)
+            implements Node<M> {
+
+        public Editor {
+            Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(style, "style");
+            Objects.requireNonNull(gutter, "gutter");
+            Objects.requireNonNull(onChange, "onChange");
+            Objects.requireNonNull(onCaret, "onCaret");
+            marks = List.copyOf(marks);
+            Objects.requireNonNull(markStyle, "markStyle");
+            Objects.requireNonNull(select, "select");
+        }
+
+        /** The message for the text {@code text}. */
+        public M change(String text) {
+            return Objects.requireNonNull(onChange.apply(text), "onChange returned null");
+        }
+
+        /** This editor with {@code extra} combined over its text style. */
+        public Editor<M> style(Style extra) {
+            return new Editor<>(text, style.combine(extra), gutter, onChange, onCaret, marks, markStyle, select,
+                    lineNumbers, autofocus);
+        }
+
+        /** This editor with {@code extra} combined over its gutter style. */
+        public Editor<M> gutter(Style extra) {
+            return new Editor<>(text, style, gutter.combine(extra), onChange, onCaret, marks, markStyle, select,
+                    lineNumbers, autofocus);
+        }
+
+        /** Sends {@code onCaret.apply(position)} whenever the caret or selection moves. */
+        public Editor<M> onCaret(Function<? super Position, ? extends M> onCaret) {
+            return new Editor<>(text, style, gutter, onChange, java.util.Optional.of(onCaret), marks, markStyle,
+                    select, lineNumbers, autofocus);
+        }
+
+        /** Highlights {@code ranges} with {@code look}'s background. */
+        public Editor<M> marks(List<TextRange> ranges, Style look) {
+            return new Editor<>(text, style, gutter, onChange, onCaret, ranges, markStyle.combine(look), select,
+                    lineNumbers, autofocus);
+        }
+
+        /** Asks the editor to select and reveal {@code range}, once per {@code token}. */
+        public Editor<M> select(TextRange range, Object token) {
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle,
+                    java.util.Optional.of(new Selection(range, token)), lineNumbers, autofocus);
+        }
+
+        /** Draws line numbers ({@code true}) or not. */
+        public Editor<M> lineNumbers(boolean on) {
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, on, autofocus);
+        }
+
+        /** Takes focus when shown, if nothing else has it ({@code true}) or not. */
+        public Editor<M> autofocus(boolean on) {
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, on);
+        }
+
+        /** Grows along the parent's main axis. */
+        public Editor<M> grow(float grow) {
+            return style(Style.empty().grow(grow));
         }
     }
 

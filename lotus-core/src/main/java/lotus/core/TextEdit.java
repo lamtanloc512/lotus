@@ -19,8 +19,9 @@ import java.util.Optional;
  * @param anchor      where the selection began
  * @param caret       where the selection ends
  * @param composition the composition in progress, if any
+ * @param multiline   line breaks are text (a multi-line editor), not something to clean away
  */
-public record TextEdit(String text, int anchor, int caret, Optional<Composition> composition) {
+public record TextEdit(String text, int anchor, int caret, Optional<Composition> composition, boolean multiline) {
 
     /**
      * Text an input method is composing, shown in place of {@code text[start, end)}.
@@ -51,7 +52,14 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         /** To the edge of a word. */
         WORD,
         /** To the start or end of the line. */
-        LINE
+        LINE,
+        /** To the start or end of the whole text. */
+        DOCUMENT
+    }
+
+    /** A single-line edit. */
+    public TextEdit(String text, int anchor, int caret, Optional<Composition> composition) {
+        this(text, anchor, caret, composition, false);
     }
 
     public TextEdit {
@@ -78,6 +86,23 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
     public static TextEdit selectingAll(String text) {
         var clean = clean(text);
         return new TextEdit(clean, 0, clean.length(), Optional.empty());
+    }
+
+    /**
+     * {@code text} as a multi-line document (line breaks normalised to {@code \n}), the caret at its start.
+     */
+    public static TextEdit multiline(String text) {
+        var clean = cleanLines(text);
+        return new TextEdit(clean, 0, 0, Optional.empty(), true);
+    }
+
+    /** This edit's text with a selection from {@code anchor} to {@code caret} (clamped onto characters). */
+    public TextEdit select(int anchor, int caret) {
+        return with(text, Graphemes.floor(text, anchor), Graphemes.floor(text, caret), Optional.empty());
+    }
+
+    private TextEdit with(String text, int anchor, int caret, Optional<Composition> composition) {
+        return new TextEdit(text, anchor, caret, composition, multiline);
     }
 
     /** Where the selection starts. */
@@ -117,11 +142,11 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
 
     /** Replaces the selection with {@code typed} (line breaks become spaces, control characters go). */
     public TextEdit insert(String typed) {
-        var s = clean(typed);
+        var s = normalize(typed);
         int from = selectionStart();
         var t = text.substring(0, from) + s + text.substring(selectionEnd());
         int at = Graphemes.floor(t, from + s.length());
-        return new TextEdit(t, at, at, Optional.empty());
+        return with(t, at, at, Optional.empty());
     }
 
     /**
@@ -131,21 +156,21 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
     public TextEdit move(Direction direction, Unit unit, boolean extend) {
         if (!extend && hasSelection() && unit == Unit.CHARACTER) {
             int at = direction == Direction.BACKWARD ? selectionStart() : selectionEnd();
-            return new TextEdit(text, at, at, Optional.empty());
+            return with(text, at, at, Optional.empty());
         }
         int to = target(caret, direction, unit);
-        return new TextEdit(text, extend ? anchor : to, to, Optional.empty());
+        return with(text, extend ? anchor : to, to, Optional.empty());
     }
 
     /** Places the caret at the caret position nearest {@code index}; {@code extend} keeps the anchor. */
     public TextEdit placeCaret(int index, boolean extend) {
         int to = Graphemes.floor(text, index);
-        return new TextEdit(text, extend ? anchor : to, to, Optional.empty());
+        return with(text, extend ? anchor : to, to, Optional.empty());
     }
 
     /** Selects all the text. */
     public TextEdit selectAll() {
-        return new TextEdit(text, 0, text.length(), Optional.empty());
+        return with(text, 0, text.length(), Optional.empty());
     }
 
     /** Deletes the selection, or else the text from the caret by {@code unit} in {@code direction}. */
@@ -157,7 +182,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         int from = Math.min(caret, to);
         int end = Math.max(caret, to);
         var t = text.substring(0, from) + text.substring(end);
-        return new TextEdit(t, from, from, Optional.empty());
+        return with(t, from, from, Optional.empty());
     }
 
     /**
@@ -166,9 +191,9 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
      * that range is valid, else the selection.
      */
     public TextEdit compose(String composed, int cursor, int replaceStart, int replaceEnd) {
-        var s = clean(composed);
+        var s = normalize(composed);
         if (s.isEmpty()) {
-            return new TextEdit(text, anchor, caret, Optional.empty());
+            return with(text, anchor, caret, Optional.empty());
         }
         int start;
         int end;
@@ -182,7 +207,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             start = selectionStart();
             end = selectionEnd();
         }
-        return new TextEdit(text, anchor, caret,
+        return with(text, anchor, caret,
                 Optional.of(new Composition(start, end, s, Math.clamp(cursor, 0, s.length()))));
     }
 
@@ -204,7 +229,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             start = selectionStart();
             end = selectionEnd();
         }
-        return new TextEdit(text, start, end, Optional.empty()).insert(committed);
+        return with(text, start, end, Optional.empty()).insert(committed);
     }
 
     /**
@@ -217,11 +242,11 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         if (value.equals(text)) {
             return this;
         }
-        var clean = clean(value);
+        var clean = normalize(value);
         if (clean.length() != text.length()) {
-            return new TextEdit(clean, clean.length(), clean.length(), Optional.empty());
+            return with(clean, clean.length(), clean.length(), Optional.empty());
         }
-        return new TextEdit(clean, Graphemes.floor(clean, anchor), Graphemes.floor(clean, caret), Optional.empty());
+        return with(clean, Graphemes.floor(clean, anchor), Graphemes.floor(clean, caret), Optional.empty());
     }
 
     private boolean validRange(int start, int end) {
@@ -234,8 +259,117 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         return switch (unit) {
             case CHARACTER -> back ? Graphemes.previous(text, from) : Graphemes.next(text, from);
             case WORD -> back ? Graphemes.wordBefore(text, from) : Graphemes.wordAfter(text, from);
-            case LINE -> back ? 0 : text.length();
+            case LINE -> back ? lineStart(from) : lineEnd(from);
+            case DOCUMENT -> back ? 0 : text.length();
         };
+    }
+
+    private int lineStart(int i) {
+        return text.lastIndexOf('\n', i - 1) + 1;
+    }
+
+    private int lineEnd(int i) {
+        int n = text.indexOf('\n', i);
+        return n < 0 ? text.length() : n;
+    }
+
+    // ---- multi-line editing ---------------------------------------------------------------------
+
+    /**
+     * Moves the caret {@code lines} lines down (negative: up) to the character nearest display column
+     * {@code goal}; past the first or last line it goes to the start or end of the text, as editors do.
+     */
+    public TextEdit moveVertically(int lines, int goal, boolean extend) {
+        var index = Lines.of(text);
+        int line = index.lineOf(caret) + lines;
+        int to;
+        if (line < 0) {
+            to = 0;
+        } else if (line >= index.count()) {
+            to = text.length();
+        } else {
+            to = index.index(line, goal);
+        }
+        return with(text, extend ? anchor : to, to, Optional.empty());
+    }
+
+    /** A line break, then the current line's leading spaces and tabs: the new line keeps the indent. */
+    public TextEdit newline() {
+        int start = lineStart(selectionStart());
+        int end = start;
+        while (end < text.length() && (text.charAt(end) == ' ' || text.charAt(end) == '\t')) {
+            end++;
+        }
+        return insert("\n" + text.substring(start, Math.min(end, selectionStart())));
+    }
+
+    /**
+     * Tab: with a selection over several lines, adds {@code unit} at the start of each; otherwise inserts
+     * {@code unit} at the caret (replacing the selection).
+     */
+    public TextEdit indent(String unit) {
+        if (!hasSelection() || text.indexOf('\n', selectionStart()) < 0
+                || text.indexOf('\n', selectionStart()) >= selectionEnd()) {
+            return insert(unit);
+        }
+        return eachLine((line, out) -> out.append(unit).append(line));
+    }
+
+    /** Shift-Tab: removes up to one indent (a tab, or {@link Lines#TAB} spaces) from each selected line. */
+    public TextEdit outdent() {
+        return eachLine((line, out) -> {
+            int cut = 0;
+            if (line.startsWith("\t")) {
+                cut = 1;
+            } else {
+                while (cut < Lines.TAB && cut < line.length() && line.charAt(cut) == ' ') {
+                    cut++;
+                }
+            }
+            out.append(line, cut, line.length());
+        });
+    }
+
+    /** Rewrites every line the selection touches; the selection then covers the rewritten lines. */
+    private TextEdit eachLine(java.util.function.BiConsumer<String, StringBuilder> rewrite) {
+        int from = lineStart(selectionStart());
+        int last = selectionEnd() > selectionStart() && selectionEnd() == lineStart(selectionEnd())
+                ? selectionEnd() - 1 : selectionEnd(); // a selection ending at a line start leaves that line
+        int to = lineEnd(last);
+        var out = new StringBuilder();
+        var lines = text.substring(from, to).split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) {
+                out.append('\n');
+            }
+            rewrite.accept(lines[i], out);
+        }
+        var t = text.substring(0, from) + out + text.substring(to);
+        boolean forward = caret >= anchor;
+        int a = from;
+        int c = from + out.length();
+        return with(t, forward ? a : c, forward ? c : a, Optional.empty());
+    }
+
+    private String normalize(String s) {
+        return multiline ? cleanLines(s) : clean(s);
+    }
+
+    /** Line breaks as {@code \n}; tabs kept; other control characters go. */
+    static String cleanLines(String s) {
+        var out = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\r') {
+                out.append('\n');
+                if (i + 1 < s.length() && s.charAt(i + 1) == '\n') {
+                    i++;
+                }
+            } else if (c == '\n' || c == '\t' || !Character.isISOControl(c)) {
+                out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     /** One line, no control characters: line breaks and tabs become spaces. */

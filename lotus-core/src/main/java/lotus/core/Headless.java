@@ -104,8 +104,22 @@ public final class Headless<S, M> {
         input.focus().ifPresent(f -> {
             out.append("focus ").append(f.id());
             FocusTree.find(loop.measured(), f.id()).ifPresent(t -> out.append(' ').append(
-                    t.input().isPresent() ? "input" : "pressable"));
+                    t.input().isPresent() ? "input" : t.editor().isPresent() ? "editor" : "pressable"));
             f.edit().ifPresent(e -> out.append(" \"").append(marked(e)).append('"'));
+            var area = input.areas().get(f.id());
+            if (area != null) { // an editor: where the caret is, and its line
+                var e = area.edit();
+                var p = Editors.position(e);
+                var lines = Lines.of(e.text());
+                int line = lines.lineOf(e.caret());
+                var marked = marked(new TextEdit(lines.line(line), Math.clamp(e.anchor() - lines.start(line), 0,
+                        lines.line(line).length()), e.caret() - lines.start(line), java.util.Optional.empty()));
+                out.append(" ").append(p.line()).append(":").append(p.column());
+                if (p.selected() > 0) {
+                    out.append(" selected=").append(p.selected());
+                }
+                out.append(" \"").append(marked).append('"');
+            }
             out.append('\n');
         });
         return out.toString();
@@ -264,6 +278,15 @@ public final class Headless<S, M> {
      */
     public Headless<S, M> scroll(float x, float y, float dy) {
         feed(new Interaction.Wheel(Point.of(x, y), 0, dy));
+        return this;
+    }
+
+    /** Presses at ({@code x}, {@code y}), drags to ({@code toX}, {@code toY}) and releases: selects text. */
+    public Headless<S, M> feedDrag(float x, float y, float toX, float toY) {
+        feed(new Interaction.PointerInput(new Pointer.Move(Point.of(x, y))));
+        feed(new Interaction.PointerInput(new Pointer.Down(Point.of(x, y))));
+        feed(new Interaction.PointerInput(new Pointer.Move(Point.of(toX, toY))));
+        feed(new Interaction.PointerInput(new Pointer.Up(Point.of(toX, toY))));
         return this;
     }
 

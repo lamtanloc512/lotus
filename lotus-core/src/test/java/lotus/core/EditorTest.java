@@ -1,0 +1,176 @@
+package lotus.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import lotus.api.Platform;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+
+/** The multi-line editor: editing, moving, undo, mouse, scrolling, requests from the program. */
+class EditorTest {
+
+    static Headless<Notes.Model, Notes.Msg> notes(String text) {
+        return Headless.start(Notes.program(text), Size.of(400, 200), TextMeasurer.monospace(), Platform.MAC);
+    }
+
+    static String lines(int n) {
+        return IntStream.rangeClosed(1, n).mapToObj(i -> "line " + i).collect(Collectors.joining("\n"));
+    }
+
+    @Example
+    void typingLinesAndTheStatusFollows() {
+        var app = notes("").type("hello").key("enter").type("world").frame();
+        assertThat(app.state().text()).isEqualTo("hello\nworld");
+        assertThat(app.dump()).contains("editor 2:6 \"world|\"").contains("text \"Ln 2, Col 6\"");
+    }
+
+    @Example
+    void enterKeepsTheIndentAndTabIndentsTheSelectedLines() {
+        var app = notes("").type("\tif (x) {").key("enter").frame();
+        assertThat(app.state().text()).isEqualTo("\tif (x) {\n\t");
+        app = notes("a\nb\nc").key("mod-a").key("tab").frame();
+        assertThat(app.state().text()).isEqualTo("\ta\n\tb\n\tc");
+        app.key("shift-tab").frame();
+        assertThat(app.state().text()).isEqualTo("a\nb\nc");
+    }
+
+    @Example
+    void upAndDownKeepTheirColumnAndCommandArrowsReachTheEdges() {
+        var app = notes("abcdef\nab\nabcdef");
+        app.key("right").key("right").key("right").key("right").key("right"); // 1:6
+        app.key("down");
+        assertThat(app.dump()).contains("editor 2:3 \"ab|\"");
+        app.key("down");
+        assertThat(app.dump()).contains("editor 3:6 \"abcde|f\"");
+        app.key("cmd-up");
+        assertThat(app.dump()).contains("editor 1:1");
+        app.key("cmd-down");
+        assertThat(app.dump()).contains("editor 3:7");
+        app.key("up").key("up").key("up");
+        assertThat(app.dump()).contains("editor 1:1"); // past the top: the start of the text
+    }
+
+    @Example
+    void undoTakesBackTypingInStepsAndRedoBringsItBack() {
+        var app = notes("").type("a").type("b").type("c").frame(); // one burst: one step
+        app.advance(Duration.ofSeconds(2)).type(" d").frame(); // after a pause: another
+        assertThat(app.state().text()).isEqualTo("abc d");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo("abc");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEmpty();
+        app.key("mod-shift-z").key("mod-shift-z").frame();
+        assertThat(app.state().text()).isEqualTo("abc d");
+        app.key("mod-z").type("x").key("mod-shift-z").frame(); // new typing drops what could be redone
+        assertThat(app.state().text()).isEqualTo("abcx");
+    }
+
+    @Example
+    void clickingPlacesTheCaretAndDraggingSelects() {
+        var app = notes("first line\nsecond line\nthird");
+        var box = app.measured().root().children().getFirst().bounds();
+        // the gutter is 5 columns (3 digits and a column each side) and text starts a column later: 42 px
+        float x = box.x() + 42 + 3 * 7 + 1;
+        float y = box.y() + 17.5f + 5; // line 2
+        app.click(x, y);
+        assertThat(app.dump()).contains("editor 2:4 \"sec|ond line\"");
+        app.feedDrag(x, y, x + 4 * 7, y + 17.5f); // to line 3, which ends at column 6
+        assertThat(app.dump()).contains("editor 3:6 selected=14");
+    }
+
+    @Example
+    void theWheelScrollsAndOnlyVisibleLinesAreDrawn() {
+        var app = notes(lines(100));
+        var box = app.measured().root().children().getFirst().bounds();
+        app.scroll(box.center().x(), box.center().y(), 70);
+        var view = app.overlay().editors().values().iterator().next();
+        assertThat(view.rows().getFirst().number()).isEqualTo(5); // 70 / 17.5 = 4 lines scrolled away
+        assertThat(view.rows()).hasSizeLessThanOrEqualTo((int) (box.height() / 17.5f) + 2);
+    }
+
+    @Example
+    void pageDownMovesThePageAndKeepsTheCaretInView() {
+        var app = notes(lines(100));
+        app.key("pagedown").key("pagedown");
+        var view = app.overlay().editors().values().iterator().next();
+        var box = view.box().bounds();
+        var caret = view.caret().orElseThrow();
+        assertThat(caret.y()).isBetween(box.y(), box.bottom() - caret.height());
+        assertThat(app.dump()).contains("editor 19:1"); // a page is the lines that fit (10) less one, twice
+    }
+
+    @Example
+    void theProgramCanAskForASelectionOnce() {
+        var app = notes(lines(40) + "\nthe needle here");
+        app.key("mod-f").frame().frame();
+        assertThat(app.dump()).contains("editor 41:11 selected=6 \"the [needle] here\"");
+        var view = app.overlay().editors().values().iterator().next();
+        assertThat(view.marks()).hasSize(1);
+        assertThat(view.rows().getLast().number()).isEqualTo(41); // revealed
+        app.key("right").frame(); // the user moves on; the same request is not applied again
+        assertThat(app.dump()).contains("editor 41:11 \"the needle| here\"");
+    }
+
+    @Example
+    void anInputMethodComposesInTheEditor() {
+        var app = notes("").type("Xin ");
+        int before = app.pending();
+        app.compose("ch").compose("chà");
+        assertThat(app.pending()).isEqualTo(before); // composing sends nothing: the program sees committed text
+        app.type("chào").frame();
+        assertThat(app.state().text()).isEqualTo("Xin chào");
+    }
+
+    // ---- laws ---------------------------------------------------------------------------------
+
+    @Provide
+    Arbitrary<List<String>> scripts() {
+        return Arbitraries.of("a", "b", "\t", "ệ", "😀", " ", "enter", "backspace", "delete", "left", "right", "up",
+                "down", "pageup", "pagedown", "cmd-up", "cmd-down", "alt-left", "alt-right", "shift-down", "shift-left",
+                "mod-a", "tab", "shift-tab", "mod-z", "mod-shift-z", "alt-backspace", "cmd-backspace")
+                .list().ofMaxSize(30);
+    }
+
+    static Headless<Notes.Model, Notes.Msg> run(String text, List<String> script) {
+        var app = notes(text);
+        for (var step : script) {
+            if (step.codePointCount(0, step.length()) == 1) {
+                app.type(step);
+            } else {
+                app.key(step);
+            }
+            app.frame();
+        }
+        return app;
+    }
+
+    @Property(tries = 300)
+    void theCaretAlwaysStandsInTheTextAndInView(@ForAll("scripts") List<String> script) {
+        var app = run(lines(30), script);
+        var edit = app.interaction().area().orElseThrow().edit();
+        assertThat(edit.text()).isEqualTo(app.state().text());
+        assertThat(Graphemes.isBoundary(edit.text(), edit.caret())).isTrue();
+        assertThat(Graphemes.isBoundary(edit.text(), edit.anchor())).isTrue();
+        var view = app.overlay().editors().values().iterator().next();
+        view.caret().ifPresent(c -> assertThat(c.y()).isBetween(view.box().bounds().y() - 0.01f,
+                view.box().bounds().bottom() - c.height() + 0.01f));
+    }
+
+    @Property(tries = 200)
+    void undoingEverythingRestoresTheText(@ForAll("scripts") List<String> script) {
+        var original = lines(12);
+        var app = run(original, script);
+        for (int i = 0; i < 200 && !app.interaction().area().orElseThrow().undo().isEmpty(); i++) {
+            app.key("mod-z").frame();
+        }
+        assertThat(app.state().text()).isEqualTo(original);
+    }
+}

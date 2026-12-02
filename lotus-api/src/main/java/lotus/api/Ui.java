@@ -73,6 +73,15 @@ public final class Ui<M> {
         return new Node.Input<>(value, placeholder, Style.empty(), Style.empty(), onChange, false);
     }
 
+    /**
+     * A multi-line editor showing {@code text}, with line numbers; each edit sends
+     * {@code onChange.apply(newText)}. See {@link Node.Editor}.
+     */
+    public Node.Editor<M> editor(String text, Function<? super String, ? extends M> onChange) {
+        return new Node.Editor<>(text, Style.empty(), Style.empty(), onChange, java.util.Optional.empty(),
+                List.of(), Style.empty(), java.util.Optional.empty(), true, false);
+    }
+
     /** Flexible space with a share of 1. */
     public Node.Spacer<M> spacer() {
         return new Node.Spacer<>(1f);

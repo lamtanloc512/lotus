@@ -72,6 +72,7 @@ public final class Painter {
             case Node.Text<?> t -> text.draw(canvas, t.content(), TextSpec.of(t.style()),
                     t.style().color().orElse(options.text()).argb(), r.x(), r.y(), r.width());
             case Node.Input<?> in -> input(box, in, canvas, text, options, overlay, fill);
+            case Node.Editor<?> ed -> editor(box, ed, canvas, text, options, overlay, fill);
             case Node.Spacer<?> _ -> {
             }
             case Node.Keyed<?> _ -> throw new IllegalStateException("content() never returns a keyed node");
@@ -121,6 +122,64 @@ public final class Painter {
             text.draw(canvas, in.value(), spec, color, r.x(), r.y(), UNBOUNDED);
         }
         canvas.restoreToCount(save);
+    }
+
+    private static void editor(LayoutBox<?> box, Node.Editor<?> ed, Canvas canvas, SkiaText text,
+                               RenderOptions options, Interaction.Overlay overlay, Paint fill) {
+        var r = box.bounds();
+        var view = overlay.editors().get(box);
+        int ink = ed.style().color().orElse(options.text()).argb();
+        int save = canvas.save();
+        canvas.clipRect(rect(r));
+        ed.style().background().ifPresent(c -> {
+            fill.setColor(c.argb());
+            canvas.drawRect(rect(r), fill);
+        });
+        if (view == null) { // a still picture without the runtime: the first lines, unscrolled
+            var spec = lotus.core.TextSpec.of(ed.style()).singleLine();
+            float line = text.measure("X", spec, UNBOUNDED).height();
+            var lines = ed.text().split("\n", -1);
+            for (int i = 0; i < lines.length && i * line < r.height(); i++) {
+                text.draw(canvas, lotus.core.Lines.expand(lines[i]), spec, ink, r.x(), r.y() + i * line, UNBOUNDED);
+            }
+            canvas.restoreToCount(save);
+            return;
+        }
+        if (view.gutter() > 0) {
+            ed.gutter().background().ifPresent(c -> {
+                fill.setColor(c.argb());
+                canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(r.x(), r.y(), view.gutter(), r.height()), fill);
+            });
+            int numbers = ed.gutter().color().orElse(options.text().withAlpha(0.45)).argb();
+            for (var row : view.rows()) {
+                var label = String.valueOf(row.number());
+                float w = text.measure(label, view.spec(), UNBOUNDED).width();
+                float right = r.x() + view.gutter() - view.lineHeight() * 0.5f;
+                text.draw(canvas, label, view.spec(), numbers, right - w, row.y(), UNBOUNDED);
+            }
+        }
+        // the text area, right of the gutter
+        canvas.clipRect(io.github.humbleui.types.Rect.makeXYWH(r.x() + view.gutter(), r.y(),
+                Math.max(0, r.width() - view.gutter()), r.height()));
+        fill.setColor(ed.markStyle().background().orElse(options.accent().withAlpha(0.25)).argb());
+        for (var m : view.marks()) {
+            canvas.drawRect(rect(m), fill);
+        }
+        fill.setColor(options.accent().withAlpha(0.35).argb());
+        for (var sel : view.selection()) {
+            canvas.drawRect(rect(sel), fill);
+        }
+        for (var row : view.rows()) {
+            text.draw(canvas, row.text(), view.spec(), ink, view.left(), row.y(), UNBOUNDED);
+        }
+        fill.setColor(ink);
+        view.composition().ifPresent(u -> canvas.drawRect(rect(u), fill));
+        view.caret().ifPresent(c -> canvas.drawRect(rect(c), fill));
+        canvas.restoreToCount(save);
+    }
+
+    private static io.github.humbleui.types.Rect rect(Rect r) {
+        return io.github.humbleui.types.Rect.makeXYWH(r.x(), r.y(), r.width(), r.height());
     }
 
     private static void placeholder(Node.Input<?> in, Canvas canvas, SkiaText text, RenderOptions options, Rect r) {

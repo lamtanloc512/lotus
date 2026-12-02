@@ -36,7 +36,32 @@ public final class EditKeys {
     }
 
     /** What a key does to a text field. */
-    public sealed interface Command permits Move, Delete, SelectAll, Copy, Cut, Paste {
+    public sealed interface Command permits Move, Delete, SelectAll, Copy, Cut, Paste, MoveLines, Newline, Indent,
+            Outdent, Undo, Redo {
+    }
+
+    /** Moves the caret {@code lines} lines down (negative: up), or that many pages when {@code pages}. */
+    public record MoveLines(int lines, boolean pages, boolean extend) implements Command {
+    }
+
+    /** A line break that keeps the indent. */
+    public record Newline() implements Command {
+    }
+
+    /** Tab: indent the selected lines, or insert a tab. */
+    public record Indent() implements Command {
+    }
+
+    /** Shift-Tab: outdent the selected lines. */
+    public record Outdent() implements Command {
+    }
+
+    /** Undo the last edit. */
+    public record Undo() implements Command {
+    }
+
+    /** Redo the last undone edit. */
+    public record Redo() implements Command {
     }
 
     /** Moves the caret; {@code extend} grows the selection. */
@@ -63,8 +88,53 @@ public final class EditKeys {
     public record Paste() implements Command {
     }
 
-    /** The command {@code keystroke} stands for in a text field on {@code platform}, if any. */
+    /** The command {@code keystroke} stands for in a single-line text field on {@code platform}, if any. */
     public static Optional<Command> of(Keystroke keystroke, Platform platform) {
+        return of(keystroke, platform, false);
+    }
+
+    /**
+     * The command {@code keystroke} stands for in a text field on {@code platform}; a {@code multiline} editor
+     * adds line moves (↑ ↓ keep the column), pages, the document's edges (⌘↑ ⌘↓, Ctrl+Home/End), Enter,
+     * Tab and Shift-Tab, and undo (⌘Z, ⇧⌘Z; Ctrl+Z, Ctrl+Y).
+     */
+    public static Optional<Command> of(Keystroke keystroke, Platform platform, boolean multiline) {
+        if (multiline) {
+            var lines = lines(keystroke, platform);
+            if (lines != null) {
+                return Optional.of(lines);
+            }
+        }
+        return single(keystroke, platform);
+    }
+
+    private static Command lines(Keystroke k, Platform platform) {
+        boolean shift = k.has(Modifier.SHIFT);
+        var m = k.modifiers().stream().filter(x -> x != Modifier.SHIFT)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        boolean none = m.isEmpty();
+        boolean cmd = m.equals(Set.of(platform.command()));
+        boolean mac = platform == Platform.MAC;
+        return switch (k.key()) {
+            case UP -> none ? new MoveLines(-1, false, shift)
+                    : cmd && mac ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift) : null;
+            case DOWN -> none ? new MoveLines(1, false, shift)
+                    : cmd && mac ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift) : null;
+            case HOME -> cmd && !mac ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift) : null;
+            case END -> cmd && !mac ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift) : null;
+            case PAGE_UP -> none ? new MoveLines(-1, true, shift) : null;
+            case PAGE_DOWN -> none ? new MoveLines(1, true, shift) : null;
+            case ENTER -> none ? new Newline() : null;
+            case TAB -> none && !shift ? new Indent() : none ? new Outdent() : null;
+            case Z -> cmd ? (shift ? new Redo() : new Undo()) : null;
+            case Y -> cmd && !mac && !shift ? new Redo() : null;
+            case N -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(1, false, shift) : null;
+            case P -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(-1, false, shift) : null;
+            default -> null;
+        };
+    }
+
+    private static Optional<Command> single(Keystroke keystroke, Platform platform) {
         Objects.requireNonNull(keystroke, "keystroke");
         Objects.requireNonNull(platform, "platform");
         boolean shift = keystroke.has(Modifier.SHIFT);

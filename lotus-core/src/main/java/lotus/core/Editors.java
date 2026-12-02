@@ -1,0 +1,181 @@
+package lotus.core;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import lotus.api.Node;
+import lotus.api.Position;
+
+/**
+ * An editor's geometry, pure: lines, gutter, where the caret and selection are drawn, which index a point
+ * falls on, and how far to scroll to show the caret. One line of text is one line on screen, tabs every
+ * {@link Lines#TAB} columns; columns are measured on the line with tabs expanded.
+ */
+final class Editors {
+
+    private Editors() {
+    }
+
+    /**
+     * Sizes that follow from the editor's font.
+     *
+     * @param spec       the text's font, one line
+     * @param lineHeight one line's height
+     * @param advance    the width of one character of a monospaced font (used for the gutter and scrolling)
+     * @param textLeft   where text starts, from the editor's left edge: after the gutter and a margin
+     * @param gutter     the gutter's width (0 without line numbers)
+     */
+    record Metrics(TextSpec spec, float lineHeight, float advance, float textLeft, float gutter) {
+    }
+
+    static Metrics metrics(Node.Editor<?> ed, int lineCount, TextMeasurer text) {
+        var spec = TextSpec.of(ed.style()).singleLine();
+        float lineHeight = Math.max(1, text.measure("X", spec, Float.POSITIVE_INFINITY).height());
+        float advance = Math.max(1, text.measure("0000000000", spec, Float.POSITIVE_INFINITY).width() / 10);
+        float gutter = 0;
+        if (ed.lineNumbers()) {
+            int digits = Math.max(3, String.valueOf(lineCount).length());
+            gutter = (digits + 2) * advance;
+        }
+        return new Metrics(spec, lineHeight, advance, gutter + advance, gutter);
+    }
+
+    /** How far the text can scroll up: until its last line sits at the bottom. */
+    static float maxY(Lines lines, Metrics m, Rect box) {
+        return Math.max(0, lines.count() * m.lineHeight() - box.height());
+    }
+
+    /** How far the text can scroll left: until its longest line's end shows, with a little room. */
+    static float maxX(Lines lines, Metrics m, Rect box) {
+        int longest = 0;
+        for (int i = 0; i < lines.count(); i++) {
+            longest = Math.max(longest, Lines.expand(lines.line(i)).length());
+        }
+        return Math.max(0, (longest + 2) * m.advance() + m.textLeft() - box.width());
+    }
+
+    /** The x of index {@code i} within its line's text area, unscrolled (0 at the line's start). */
+    static float x(Lines lines, int i, Metrics m, TextMeasurer text) {
+        int line = lines.lineOf(i);
+        var raw = lines.line(line);
+        var shown = Lines.expand(raw);
+        return text.caretX(shown, m.spec(), Lines.expandedIndex(raw, i - lines.start(line)));
+    }
+
+    /** The index under {@code p}: the nearest caret position on the line under it. */
+    static int indexAt(Lines lines, Interaction.Area area, Metrics m, Rect box, Point p, TextMeasurer text) {
+        int line = Math.clamp((int) Math.floor((p.y() - box.y() + area.scrollY()) / m.lineHeight()), 0,
+                lines.count() - 1);
+        var raw = lines.line(line);
+        var shown = Lines.expand(raw);
+        int expanded = text.indexAt(shown, m.spec(), p.x() - box.x() - m.textLeft() + area.scrollX());
+        return lines.start(line) + Lines.rawIndex(raw, expanded);
+    }
+
+    /** {@code area} scrolled just enough to show its caret, and kept in range. */
+    static Interaction.Area reveal(Interaction.Area area, Metrics m, Rect box, TextMeasurer text) {
+        var lines = Lines.of(area.edit().shown());
+        int caret = area.edit().shownCaret();
+        int line = lines.lineOf(caret);
+        float top = line * m.lineHeight();
+        float y = area.scrollY();
+        if (top < y) {
+            y = top;
+        } else if (top + m.lineHeight() > y + box.height()) {
+            y = top + m.lineHeight() - box.height();
+        }
+        float cx = x(lines, caret, m, text);
+        float width = box.width() - m.textLeft() - m.advance();
+        float x = area.scrollX();
+        if (cx < x) {
+            x = Math.max(0, cx - 4 * m.advance());
+        } else if (cx > x + width) {
+            x = cx - width + 4 * m.advance();
+        }
+        return area.scrolled(Math.clamp(x, 0, Math.max(x, maxX(lines, m, box))), Math.clamp(y, 0, maxY(lines, m, box)));
+    }
+
+    /** {@code area} with its scroll kept in range for its text and box. */
+    static Interaction.Area clamp(Interaction.Area area, Metrics m, Rect box) {
+        var lines = Lines.of(area.edit().shown());
+        return area.scrolled(Math.clamp(area.scrollX(), 0, maxX(lines, m, box)),
+                Math.clamp(area.scrollY(), 0, maxY(lines, m, box)));
+    }
+
+    /** Where the caret is, as people count: line and column from 1. */
+    static Position position(TextEdit edit) {
+        var lines = Lines.of(edit.text());
+        return new Position(lines.lineOf(edit.caret()) + 1, lines.column(edit.caret()) + 1, edit.caret(),
+                edit.selectionEnd() - edit.selectionStart());
+    }
+
+    /** How many lines one page moves: the lines that fit, less one kept for context. */
+    static int page(Metrics m, Rect box) {
+        return Math.max(1, (int) (box.height() / m.lineHeight()) - 1);
+    }
+
+    // ---- what to draw ---------------------------------------------------------------------------
+
+    /** The editor as drawn: visible rows, caret, selection, marks and composition, in window coordinates. */
+    static Interaction.EditorView view(LayoutBox<?> box, Node.Editor<?> ed, Interaction.Area area, boolean focused,
+                                       boolean caretOn, TextMeasurer text) {
+        var edit = area.edit();
+        var lines = Lines.of(edit.shown());
+        var m = metrics(ed, lines.count(), text);
+        var b = box.bounds();
+        float left = b.x() + m.textLeft() - area.scrollX();
+        int first = Math.max(0, (int) Math.floor(area.scrollY() / m.lineHeight()));
+        int last = Math.min(lines.count() - 1, (int) Math.floor((area.scrollY() + b.height()) / m.lineHeight()));
+        var rows = new ArrayList<Interaction.Row>();
+        for (int i = first; i <= last; i++) {
+            rows.add(new Interaction.Row(i + 1, Lines.expand(lines.line(i)), b.y() + i * m.lineHeight() - area.scrollY()));
+        }
+        var selection = new ArrayList<Rect>();
+        if (edit.hasSelection() && !edit.composing()) {
+            spans(lines, edit.selectionStart(), edit.selectionEnd(), first, last, m, b, area, text, selection, true);
+        }
+        var marks = new ArrayList<Rect>();
+        for (var r : ed.marks()) {
+            if (r.end() <= edit.shown().length()) {
+                spans(lines, r.start(), r.end(), first, last, m, b, area, text, marks, false);
+            }
+        }
+        Optional<Rect> caret = Optional.empty();
+        if (focused && caretOn && !edit.hasSelection()) {
+            int at = edit.shownCaret();
+            int line = lines.lineOf(at);
+            caret = Optional.of(new Rect(left + x(lines, at, m, text), b.y() + line * m.lineHeight() - area.scrollY(),
+                    Interaction.CARET_WIDTH, m.lineHeight()));
+        }
+        Optional<Rect> composition = edit.composition().map(c -> {
+            int start = c.start();
+            int end = c.start() + c.text().length();
+            int line = lines.lineOf(start);
+            float x0 = x(lines, start, m, text);
+            float x1 = x(lines, end, m, text);
+            return new Rect(left + x0, b.y() + (line + 1) * m.lineHeight() - area.scrollY() - 1, Math.max(0, x1 - x0), 1);
+        });
+        return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, List.copyOf(rows),
+                List.copyOf(selection), List.copyOf(marks), caret, composition);
+    }
+
+    /** Rectangles covering {@code [from, to)} on the visible lines; selections reach past line ends. */
+    private static void spans(Lines lines, int from, int to, int first, int last, Metrics m, Rect b,
+                              Interaction.Area area, TextMeasurer text, List<Rect> out, boolean pastEnd) {
+        int a = Math.max(lines.lineOf(from), first);
+        int z = Math.min(lines.lineOf(to), last);
+        float left = b.x() + m.textLeft() - area.scrollX();
+        for (int line = a; line <= z; line++) {
+            int s = Math.max(from, lines.start(line));
+            int e = Math.min(to, lines.end(line));
+            float x0 = x(lines, s, m, text);
+            float x1 = x(lines, e, m, text);
+            if (pastEnd && to > lines.end(line)) {
+                x1 += m.advance() / 2; // a selected line break shows as a sliver past the line's end
+            }
+            if (x1 > x0) {
+                out.add(new Rect(left + x0, b.y() + line * m.lineHeight() - area.scrollY(), x1 - x0, m.lineHeight()));
+            }
+        }
+    }
+}
