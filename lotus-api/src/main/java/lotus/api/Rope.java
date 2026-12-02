@@ -1,7 +1,9 @@
 package lotus.api;
 
-import java.util.Arrays;
+import java.io.IOException;
+import java.io.Reader;
 import java.util.Objects;
+import lotus.api.RopeTree.Node;
 
 /**
  * An editor's text: an immutable sequence of UTF-16 code units with a line index, cheap to slice, join and
@@ -13,10 +15,12 @@ import java.util.Objects;
  * ordinary character here (files are read with their line ends normalised). A text with {@code n} line
  * breaks has {@code n + 1} lines; the offset of a line break belongs to the line it ends.
  *
- * <p>This is the reference implementation of task 1.1 (see {@code docs/research/text-model.md}): it keeps
- * one {@link String} and an array of line starts, so every edit copies. Task 1.2 replaces the inside with a
- * balanced tree of chunks that shares unchanged subtrees between versions; the public methods, their
- * complexity targets below and the laws stay.
+ * <p>Inside is a persistent B-tree of chunks (see {@code docs/research/text-model.md} and
+ * {@link RopeTree}): every node caches the length, line breaks and hash of its subtree, an edit builds
+ * O(log n) new nodes and shares the rest with the version before, and nothing changes after construction.
+ * A text longer than one chunk is cut into chunks of 512 to 2048 units, never between the halves of a
+ * surrogate pair. Texts that arrive in pieces (a file read through a {@link Reader}) go through
+ * {@link Builder}, which costs O(n) and never holds the whole text as one string.
  *
  * <p>Laws ({@code RopeLawsTest}):
  * <ul>
@@ -34,23 +38,16 @@ import java.util.Objects;
  */
 public final class Rope implements CharSequence {
 
-    private static final Rope EMPTY = new Rope("");
+    private static final Rope EMPTY = new Rope(RopeTree.EMPTY);
 
-    private final String text;
-    private final int[] starts;
+    private final Node root;
 
-    private Rope(String text) {
-        this.text = text;
-        int n = 1;
-        for (int i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) {
-            n++;
-        }
-        var s = new int[n];
-        int k = 1;
-        for (int i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) {
-            s[k++] = i + 1;
-        }
-        this.starts = s;
+    private Rope(Node root) {
+        this.root = root;
+    }
+
+    private static Rope wrap(Node root) {
+        return root.length() == 0 ? EMPTY : new Rope(root);
     }
 
     /** The empty text: one empty line. */
@@ -64,19 +61,77 @@ public final class Rope implements CharSequence {
         if (chars instanceof Rope r) {
             return r;
         }
-        return chars.isEmpty() ? EMPTY : new Rope(chars.toString());
+        return chars.isEmpty() ? EMPTY : wrap(new RopeTree.Builder().append(chars).build());
+    }
+
+    /**
+     * The text {@code reader} yields, read to its end. Costs O(n); the chunks are cut as they arrive, so a
+     * large file is never held as one string. The reader is not closed.
+     *
+     * @throws IOException if the reader does
+     */
+    public static Rope read(Reader reader) throws IOException {
+        Objects.requireNonNull(reader, "reader");
+        return wrap(new RopeTree.Builder().read(reader).build());
+    }
+
+    /** A builder for a text that arrives in pieces. */
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    /**
+     * Collects a text piece by piece, in order, and builds a balanced tree in time linear in the whole,
+     * with one copy of each unit. For a text that arrives as a stream, where {@link Rope#of} would first
+     * need it as one string. Mutable and confined to one thread; {@link #build()} empties it, so it can be
+     * used again.
+     */
+    public static final class Builder {
+
+        private final RopeTree.Builder tree = new RopeTree.Builder();
+
+        private Builder() {
+        }
+
+        /** Appends {@code chars}, copied. A {@link String} or a {@link Rope} goes by chunks, any other sequence by {@code charAt}. */
+        public Builder append(CharSequence chars) {
+            Objects.requireNonNull(chars, "chars");
+            if (chars instanceof Rope r) {
+                RopeTree.appendChunks(r.root, tree);
+            } else {
+                tree.append(chars);
+            }
+            return this;
+        }
+
+        /**
+         * Appends what {@code reader} yields until its end. The reader is not closed.
+         *
+         * @throws IOException if the reader does
+         */
+        public Builder append(Reader reader) throws IOException {
+            Objects.requireNonNull(reader, "reader");
+            tree.read(reader);
+            return this;
+        }
+
+        /** The text collected so far, which the builder then forgets. */
+        public Rope build() {
+            return wrap(tree.build());
+        }
     }
 
     /** How many UTF-16 code units. Target O(1). */
     @Override
     public int length() {
-        return text.length();
+        return root.length();
     }
 
     /** The code unit at {@code index}. Target O(log n). */
     @Override
     public char charAt(int index) {
-        return text.charAt(index);
+        Objects.checkIndex(index, length());
+        return RopeTree.charAt(root, index);
     }
 
     /**
@@ -90,7 +145,7 @@ public final class Rope implements CharSequence {
         if (from == 0 && to == length()) {
             return this;
         }
-        return of(text.substring(from, to));
+        return wrap(RopeTree.slice(root, from, to));
     }
 
     /** {@link #slice}, as {@link CharSequence} asks for it. */
@@ -108,7 +163,8 @@ public final class Rope implements CharSequence {
         if (isEmpty()) {
             return other;
         }
-        return new Rope(text + other.text);
+        Math.addExact(length(), other.length());
+        return new Rope(RopeTree.concat(root, other.root));
     }
 
     /**
@@ -123,7 +179,7 @@ public final class Rope implements CharSequence {
 
     /** How many lines: one more than the number of {@code '\n'}. Target O(1). */
     public int lineCount() {
-        return starts.length;
+        return root.lines() + 1;
     }
 
     /**
@@ -134,8 +190,7 @@ public final class Rope implements CharSequence {
      */
     public int lineOf(int offset) {
         Objects.checkIndex(offset, length() + 1);
-        int i = Arrays.binarySearch(starts, offset);
-        return i >= 0 ? i : -i - 2;
+        return RopeTree.lineOf(root, offset);
     }
 
     /**
@@ -145,7 +200,7 @@ public final class Rope implements CharSequence {
      */
     public int lineStart(int line) {
         Objects.checkIndex(line, lineCount());
-        return starts[line];
+        return line == 0 ? 0 : RopeTree.lineStart(root, line);
     }
 
     /**
@@ -155,7 +210,7 @@ public final class Rope implements CharSequence {
      */
     public int lineEnd(int line) {
         Objects.checkIndex(line, lineCount());
-        return line + 1 < starts.length ? starts[line + 1] - 1 : length();
+        return line + 1 < lineCount() ? RopeTree.lineStart(root, line + 1) - 1 : length();
     }
 
     /**
@@ -178,18 +233,30 @@ public final class Rope implements CharSequence {
     /** {@code true} if both hold the same code units. */
     @Override
     public boolean equals(Object o) {
-        return o instanceof Rope r && text.equals(r.text);
+        return o == this || o instanceof Rope r && RopeTree.same(root, r.root);
     }
 
     /** The {@link String#hashCode} of the content, which a tree can combine from its chunks. */
     @Override
     public int hashCode() {
-        return text.hashCode();
+        return root.hash();
     }
 
     /** The whole text as a string. O(n): for tests, small texts and the boundaries that need a string. */
     @Override
     public String toString() {
-        return text;
+        var out = new StringBuilder(length());
+        RopeTree.appendTo(root, out);
+        return out.toString();
+    }
+
+    /** The tree, for the tests that count nodes. */
+    Node root() {
+        return root;
+    }
+
+    /** Throws {@link IllegalStateException} if the tree breaks a shape invariant; see {@link RopeTree}. */
+    void check() {
+        RopeTree.check(root);
     }
 }
