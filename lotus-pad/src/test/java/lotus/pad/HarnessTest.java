@@ -297,6 +297,31 @@ class HarnessTest {
         assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
     }
 
+    /** Typing "/" offers the commands; built-in ones act, a custom one is sent as its request. */
+    @Example
+    void slashCommands() throws IOException {
+        Files.createDirectories(root.resolve(".lotuspad/commands"));
+        Files.writeString(root.resolve(".lotuspad/commands/review.md"),
+                "---\ndescription: Review a file for bugs\n---\nReview $ARGUMENTS for bugs.\n");
+        var agent = new Scripted();
+        var app = harness(agent);
+        app.type("/").settle();
+        assertThat(app.dump()).contains("text \"/compact\"").contains("text \"/review\"")
+                .contains("Review a file for bugs");
+        app.type("re").settle();
+        assertThat(app.dump()).contains("text \"/review\"").doesNotContain("text \"/compact\"");
+        app.press("/review").settle();
+        assertThat(app.state().harness().draft()).isEqualTo("/review ");
+        app.type("Greeting.java").key("enter").settle();
+        assertThat(agent.requests).containsExactly("Review Greeting.java for bugs.");
+        app.press("Deny").settle();
+        app.type("/mode plan").key("enter").settle();
+        assertThat(app.state().harness().session().mode()).isEqualTo(Session.Mode.PLAN);
+        app.type("/nothing").key("enter").settle();
+        assertThat(app.dump()).contains("No command /nothing");
+        assertThat(agent.requests).hasSize(1);
+    }
+
     /** "Always allow" allows the waiting edit and keeps a rule for that file in the settings. */
     @Example
     void alwaysAllowKeepsARule() throws IOException {

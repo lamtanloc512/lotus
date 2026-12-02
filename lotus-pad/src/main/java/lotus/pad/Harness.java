@@ -205,15 +205,27 @@ final class Harness {
      * @param reopened the ids of the sessions whose conversation the model does not remember (read back, or
      *                 rewound): their next request carries it ({@link lotus.agent.Replay})
      * @param stored   what was kept when Lotuspad started, for the History menu
+     * @param commands the custom commands ({@code /name}) of the user and of the open project
      */
-    record Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored) {
+    record Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored,
+                   List<lotus.agent.Skills.Command> commands) {
         Library {
             files = Map.copyOf(files);
             reopened = Set.copyOf(reopened);
             stored = List.copyOf(stored);
+            commands = List.copyOf(commands);
+        }
+
+        Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored) {
+            this(files, reopened, stored, List.of());
         }
 
         static final Library EMPTY = new Library(Map.of(), Set.of(), List.of());
+
+        /** With the user's and the project's custom commands {@code list}. */
+        Library commands(List<lotus.agent.Skills.Command> list) {
+            return new Library(files, reopened, stored, list);
+        }
 
         /** With session {@code id} read back from {@code file}. */
         Library reopened(String id, String file) {
@@ -221,25 +233,25 @@ final class Harness {
             map.put(id, file);
             var set = new java.util.HashSet<>(reopened);
             set.add(id);
-            return new Library(map, set, stored);
+            return new Library(map, set, stored, commands);
         }
 
         /** With the model given session {@code id}'s conversation again: it remembers it from now on. */
         Library remembered(String id) {
             var set = new java.util.HashSet<>(reopened);
             set.remove(id);
-            return new Library(files, set, stored);
+            return new Library(files, set, stored, commands);
         }
 
         /** Without {@code file}: it was deleted. */
         Library forgotten(String file) {
             var map = new HashMap<>(files);
             map.values().remove(file);
-            return new Library(map, reopened, stored.stream().filter(e -> !e.file().equals(file)).toList());
+            return new Library(map, reopened, stored.stream().filter(e -> !e.file().equals(file)).toList(), commands);
         }
 
         Library stored(List<SessionStore.Entry> list) {
-            return new Library(files, reopened, list);
+            return new Library(files, reopened, list, commands);
         }
     }
 
@@ -348,6 +360,18 @@ final class Harness {
      */
     record AnswerAlways() implements Msg {
     }
+
+    /** The custom commands were read again (when a {@code /} is typed), or could not be. */
+    record CommandsListed(Result<List<lotus.agent.Skills.Command>> commands) implements Msg {
+    }
+
+    /** The commands Lotuspad itself answers, with what each does. */
+    static final List<lotus.agent.Skills.Command> BUILT_IN = List.of(
+            new lotus.agent.Skills.Command("compact", "Sum up the conversation so far, to free the context", ""),
+            new lotus.agent.Skills.Command("new", "Start a new session", ""),
+            new lotus.agent.Skills.Command("mode", "Ask, edits, plan or auto: what the agent may do unasked", ""),
+            new lotus.agent.Skills.Command("model", "Talk to another model, by name", ""),
+            new lotus.agent.Skills.Command("help", "List the commands", ""));
 
     /** Take back request {@code index} waiting for session {@code session}'s turn (it goes back to the composer). */
     record Unqueue(String session, int index) implements Msg {
@@ -560,24 +584,23 @@ final class Harness {
         var port = env.agent();
         return switch (msg) {
             case ShowView(var v) -> Next.of(m.harness(h.view(v)));
-            case Draft(var text) -> Next.of(m.harness(h.draft(text)));
+            case Draft(var text) -> {
+                var next = m.harness(h.draft(text));
+                // the first "/" reads the custom commands again, so a file just written is offered
+                yield text.equals("/") && !h.draft().equals("/") ? Next.of(next, listCommands(m, env)) : Next.of(next);
+            }
+            case CommandsListed(var commands) -> Next.of(commands.fold(
+                    list -> m.harness(h.library(h.library().commands(list))), e -> m));
             case Send() -> {
                 var request = request(h.draft());
-                var s = h.session();
                 if (request.isEmpty()) {
                     yield Next.of(m);
                 }
-                if (s.busy()) { // waits for the turn to end
-                    var list = new ArrayList<>(h.layout().queue(s.id()));
-                    list.add(request);
-                    yield Next.of(m.harness(h.draft("").layout(h.layout().queue(s.id(), list))));
+                var slash = lotus.agent.Skills.slash(request);
+                if (slash.isPresent()) {
+                    yield slash(m.harness(h.draft("")), slash.get().getKey(), slash.get().getValue(), env);
                 }
-                if (!h.ready()) {
-                    yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Set up a model first",
-                            "Paste an API key in Settings to let the agent work.",
-                            Optional.of(new Toasts.Action("Open Settings", new Settings.Show(Settings.Section.MODEL))));
-                }
-                yield send(m.harness(h.draft("")), s.id(), request, env);
+                yield submit(m, request, env);
             }
             case Unqueue(var id, var index) -> {
                 var list = new ArrayList<>(h.layout().queue(id));
@@ -914,6 +937,68 @@ final class Harness {
                 yield drain(keep(Next.of(m.harness(forgot)), id, env), id, env);
             }
         };
+    }
+
+    /** Reads the custom commands of the user and of the folder the shown session works in. */
+    static Cmd<Pad.Msg> listCommands(Pad.Model m, Pad.Env env) {
+        var h = m.harness();
+        var root = h.layout().root(h.session().id(), m.root());
+        var home = lotus.agent.scope.AgentSettings.file().getParent();
+        return Cmd.perform(() -> new lotus.agent.scope.SkillFiles(home, root).commands(), CommandsListed::new);
+    }
+
+    /** What {@code /name arguments} does: a built-in command, a custom one sent as its request, or a warning. */
+    static Next<Pad.Model, Pad.Msg> slash(Pad.Model m, String name, String arguments, Pad.Env env) {
+        var h = m.harness();
+        return switch (name) {
+            case "compact" -> update(m, new Compact(), env);
+            case "new", "clear" -> update(m, new NewSession(), env);
+            case "mode" -> {
+                var mode = switch (arguments.strip().toLowerCase(java.util.Locale.ROOT)) {
+                    case "ask" -> Optional.of(Session.Mode.ASK);
+                    case "edits", "edit", "accept" -> Optional.of(Session.Mode.ACCEPT_EDITS);
+                    case "plan" -> Optional.of(Session.Mode.PLAN);
+                    case "auto" -> Optional.of(Session.Mode.AUTO);
+                    default -> Optional.<Session.Mode>empty();
+                };
+                yield mode.map(x -> update(m, new ChooseMode(x), env)).orElseGet(() -> Toasts.show(m,
+                        lotus.kit.Kit.Tone.WARNING, "Which mode?", "Write /mode ask, /mode edits, /mode plan or /mode auto."));
+            }
+            case "model" -> arguments.isBlank() ? Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Which model?",
+                    "Write /model and the model's name.") : update(m, new PickModel(arguments.strip()), env);
+            case "help" -> Toasts.show(m, lotus.kit.Kit.Tone.INFO, "Commands", String.join("  ·  ",
+                    java.util.stream.Stream.concat(BUILT_IN.stream(), h.library().commands().stream())
+                            .map(c -> "/" + c.name()).toList()));
+            default -> {
+                var custom = h.library().commands().stream().filter(c -> c.name().equals(name)).findFirst();
+                if (custom.isEmpty()) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "No command /" + name,
+                            "Commands are Markdown files in ~/.lotuspad/commands or the project's .lotuspad/commands."
+                                    + " /help lists them.");
+                }
+                yield submit(m, lotus.agent.Skills.expand(custom.get().template(), arguments), env);
+            }
+        };
+    }
+
+    /**
+     * {@code m} with {@code request} sent in the shown session, or waiting for its turn to end, the composer
+     * emptied; a warning when no model is set up.
+     */
+    static Next<Pad.Model, Pad.Msg> submit(Pad.Model m, String request, Pad.Env env) {
+        var h = m.harness();
+        var s = h.session();
+        if (s.busy()) { // waits for the turn to end
+            var list = new ArrayList<>(h.layout().queue(s.id()));
+            list.add(request);
+            return Next.of(m.harness(h.draft("").layout(h.layout().queue(s.id(), list))));
+        }
+        if (!h.ready()) {
+            return Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Set up a model first",
+                    "Paste an API key in Settings to let the agent work.",
+                    Optional.of(new Toasts.Action("Open Settings", new Settings.Show(Settings.Section.MODEL))));
+        }
+        return send(m.harness(h.draft("")), s.id(), request, env);
     }
 
     /** {@code m} sending {@code request} in session {@code id}, which is idle. */

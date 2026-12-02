@@ -688,23 +688,47 @@ final class HarnessView {
         var box = ui.column(ui.column(field).padding(Insets.symmetric(0, t.space(1))), tools)
                 .gap(t.space(2)).maxWidth(820).padding(Insets.of(t.space(3), inset, inset, inset))
                 .radius(k.metrics(Kit.Size.DEFAULT).radius() + inset).border(1, t.border()).background(t.card()).shadow(k.shadowXs());
+        // what shows above the box comes and goes; keyed, the box (and the caret in it) stays the same node
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        var offered = commands(h);
+        if (!offered.isEmpty()) {
+            var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+            for (var c : offered) {
+                rows.add(k.item(Kit.Size.SM, false, List.of(
+                                k.text("/" + c.name(), Type.SM).fontFamily(t.fonts().mono()).color(t.foreground()).noWrap(),
+                                k.text(c.description(), Type.XS).color(t.mutedForeground()).maxLines(1).grow(1)))
+                        .onPress(new Harness.Draft("/" + c.name() + " ")).key("command-" + c.name()));
+            }
+            parts.add(ui.column(rows).gap(t.space(0.5f)).padding(Insets.all(t.space(1.5f))).radius(t.radiusMd())
+                    .border(1, t.border()).background(t.card()).maxWidth(800).key("commands"));
+        }
         var waiting = h.layout().queue(s.id());
-        if (waiting.isEmpty()) {
-            return ui.column(box).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
+        if (!waiting.isEmpty()) {
+            var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+            for (int i = 0; i < waiting.size(); i++) {
+                rows.add(ui.row(k.icon(Icons.HISTORY, 13).color(t.mutedForeground()),
+                                k.text(waiting.get(i).strip().lines().findFirst().orElse(""), Type.XS).color(t.foreground())
+                                        .maxLines(1).grow(1),
+                                k.text(i == 0 ? "Next" : "Queued", Type.XS).color(t.mutedForeground()),
+                                k.iconButton(Icons.X, new Harness.Unqueue(s.id(), i), Kit.Size.XS))
+                        .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(3)))
+                        .radius(t.radiusMd()).background(t.muted()).key("queued-" + i));
+            }
+            parts.add(ui.column(rows).gap(t.space(1)).maxWidth(800).key("queue"));
         }
-        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
-        for (int i = 0; i < waiting.size(); i++) {
-            rows.add(ui.row(k.icon(Icons.HISTORY, 13).color(t.mutedForeground()),
-                            k.text(waiting.get(i).strip().lines().findFirst().orElse(""), Type.XS).color(t.foreground())
-                                    .maxLines(1).grow(1),
-                            k.text(i == 0 ? "Next" : "Queued", Type.XS).color(t.mutedForeground()),
-                            k.iconButton(Icons.X, new Harness.Unqueue(s.id(), i), Kit.Size.XS))
-                    .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(3)))
-                    .radius(t.radiusMd()).background(t.muted()).key("queued-" + i));
+        parts.add(box.key("box"));
+        return ui.column(parts).gap(t.space(2)).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
+    }
+
+    /** The commands a draft of {@code /} and a name so far could mean: built-in, then the user's and the project's. */
+    static List<lotus.agent.Skills.Command> commands(Harness.State h) {
+        var d = h.draft();
+        if (!d.startsWith("/") || d.chars().anyMatch(Character::isWhitespace)) {
+            return List.of();
         }
-        var queue = ui.column(rows).gap(t.space(1)).maxWidth(800);
-        return ui.column(queue, box).gap(t.space(2)).align(Align.CENTER)
-                .padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
+        var typed = d.substring(1).toLowerCase(Locale.ROOT);
+        return java.util.stream.Stream.concat(Harness.BUILT_IN.stream(), h.library().commands().stream())
+                .filter(c -> c.name().toLowerCase(Locale.ROOT).startsWith(typed)).limit(8).toList();
     }
 
     /** The mode's name in the composer. */

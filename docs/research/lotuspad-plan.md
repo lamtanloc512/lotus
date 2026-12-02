@@ -135,7 +135,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | ID | Task | Size | Model | Needs | Status |
 |---|---|---|---|---|---|
 | 6.1 | Subagents and custom agents (definitions as data, nested transcripts) | L | O | 3.1 | todo |
-| 6.2 | Skills, slash commands, custom commands | M | S | 2.3 | todo |
+| 6.2 | Skills, slash commands, custom commands | M | S | 2.3 | merged: `/compact`, `/new`, `/mode`, `/model`, `/help` and custom commands (Markdown with `$ARGUMENTS`, from `~/.lotuspad/commands`, `.lotuspad/commands`, `.claude/commands`), offered as `/` is typed; skills (`SKILL.md` folders in `~/.lotuspad/skills`, `.lotuspad/skills`, `.claude/skills`) listed in the prompt and read with the `skill` tool |
 | 6.3 | Split the agent into a server, headless mode, a command line | L | O | 3.1 | todo |
 | 6.4 | ACP | M | O | 6.3 | todo |
 | 6.5 | Inline assist, ⌘K | M | S | | todo |

@@ -135,7 +135,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | ID | Task | Cỡ | Model | Cần | Trạng thái |
 |---|---|---|---|---|---|
 | 6.1 | Subagent và agent tùy biến (định nghĩa là dữ liệu, transcript lồng nhau) | L | O | 3.1 | todo |
-| 6.2 | Skills, slash command, custom command | M | S | 2.3 | todo |
+| 6.2 | Skills, slash command, custom command | M | S | 2.3 | merged: `/compact`, `/new`, `/mode`, `/model`, `/help` và lệnh tự định nghĩa (Markdown có `$ARGUMENTS`, từ `~/.lotuspad/commands`, `.lotuspad/commands`, `.claude/commands`), được gợi ý khi gõ `/`; skills (thư mục có `SKILL.md` trong `~/.lotuspad/skills`, `.lotuspad/skills`, `.claude/skills`) được liệt kê trong prompt và đọc bằng tool `skill` |
 | 6.3 | Tách agent thành server, headless, CLI | L | O | 3.1 | todo |
 | 6.4 | ACP | M | O | 6.3 | todo |
 | 6.5 | Inline assist ⌘K | M | S | | todo |

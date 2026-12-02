@@ -62,7 +62,7 @@ public final class Agents implements AutoCloseable {
     static final int MAX_RULES = 40_000;
     /** Tools that only read: never asked about. */
     private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files",
-            "todo_write", "diagnostics", "read_background", "stop_background");
+            "todo_write", "diagnostics", "read_background", "stop_background", "skill");
     /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
     private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
 
@@ -100,11 +100,15 @@ public final class Agents implements AutoCloseable {
         this.background = new BackgroundTools(this.root, new lotus.process.PipeProcesses());
         toolkit.registerTool(background);
         toolkit.registerTool(new WebTools());
+        var skills = new SkillFiles(settingsFolder, this.root);
+        toolkit.registerTool(skills);
         var permissions = PermissionContextState.builder().mode(PermissionMode.DEFAULT);
         for (var name : READS) {
             permissions.addAllowRule(name, new PermissionRule(name, null, PermissionBehavior.ALLOW, "lotus"));
         }
-        var system = prompt(this.root, settingsFolder, options);
+        var known = skills.skills();
+        var system = prompt(this.root, settingsFolder, options) + (known.isEmpty() ? "" : "\nSkills you can use: read"
+                + " one with the skill tool before a task it fits.\n" + lotus.agent.Skills.listing(known));
         Objects.requireNonNull(model, "model");
         this.build = () -> ReActAgent.builder().name("lotus").sysPrompt(system).model(model).toolkit(toolkit)
                 .permissionContext(permissions.build()).maxIters(options.maxSteps()).build();
