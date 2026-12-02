@@ -72,6 +72,37 @@ final class Editors {
         return lines.start(line) + Lines.rawIndex(raw, expanded);
     }
 
+    /**
+     * The index of the character under {@code p}, if there is one: not in the gutter, not above the first line or
+     * below the last, not past the end of a line's last character. Unlike {@link #indexAt}, which gives the nearest
+     * caret position, the character is the one whose cell holds the point. It is always inside the text.
+     */
+    static java.util.OptionalInt charAt(Lines lines, Interaction.Area area, Metrics m, Rect box, Point p,
+                                        TextMeasurer text) {
+        float y = p.y() - box.y() + area.scrollY();
+        float x = p.x() - box.x() - m.textLeft() + area.scrollX();
+        int line = (int) Math.floor(y / m.lineHeight());
+        if (y < 0 || x < 0 || line >= lines.count()) {
+            return java.util.OptionalInt.empty();
+        }
+        var raw = lines.line(line);
+        var shown = Lines.expand(raw);
+        int nearest = Lines.rawIndex(raw, text.indexAt(shown, m.spec(), x));
+        float edge = text.caretX(shown, m.spec(), Lines.expandedIndex(raw, nearest));
+        if (x >= edge) {
+            return nearest < raw.length() ? java.util.OptionalInt.of(lines.start(line) + nearest)
+                    : java.util.OptionalInt.empty();
+        }
+        int before = 0;
+        for (int b : Graphemes.boundaries(raw)) {
+            if (b >= nearest) {
+                break;
+            }
+            before = b;
+        }
+        return java.util.OptionalInt.of(lines.start(line) + before);
+    }
+
     /** {@code area} scrolled just enough to show its caret, and kept in range. */
     static Interaction.Area reveal(Interaction.Area area, Metrics m, Rect box, TextMeasurer text) {
         var lines = Lines.of(area.edit().shown());
@@ -210,8 +241,11 @@ final class Editors {
                 waves.add(new Interaction.Wave(r, q.color()));
             }
         }
+        var links = new ArrayList<Rect>();
+        ed.assist().links().shown().filter(r -> r.end() <= edit.shown().length() && r.end() > r.start())
+                .ifPresent(r -> spans(lines, r.start(), r.end(), first, last, m, b, area, text, links, false));
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
-                brackets, caret, composition, guides, waves, minimap(id, ed, lines, area, m, b));
+                brackets, caret, composition, guides, waves, links, minimap(id, ed, lines, area, m, b));
     }
 
     // ---- the minimap ------------------------------------------------------------------------------

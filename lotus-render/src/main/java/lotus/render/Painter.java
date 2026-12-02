@@ -194,6 +194,10 @@ public final class Painter {
         for (var w : view.squiggles()) {
             squiggle(canvas, w);
         }
+        fill.setColor(ed.assist().links().look().color().orElse(options.accent()).argb());
+        for (var l : view.links()) { // a name the command key would follow: underlined
+            canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(l.x(), l.y() + l.height() - 2, l.width(), 1), fill);
+        }
         fill.setColor(ink);
         view.composition().ifPresent(u -> canvas.drawRect(rect(u), fill));
         view.caret().ifPresent(c -> canvas.drawRect(rect(c), fill));

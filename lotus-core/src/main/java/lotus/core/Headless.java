@@ -45,6 +45,7 @@ public final class Headless<S, M> {
     private final Platform platform;
     private Interaction.State<M> input;
     private String clipboard = "";
+    private Pointer.Cursor cursor = Pointer.Cursor.ARROW;
 
     private Headless(Program<S, M> program, Size viewport, TextMeasurer text, Platform platform,
                      boolean reduceMotion) {
@@ -181,6 +182,32 @@ public final class Headless<S, M> {
     public Headless<S, M> hover(float x, float y) {
         feed(new Interaction.PointerInput(new Pointer.Move(Point.of(x, y))));
         return this;
+    }
+
+    /** The pointer's shape as the last cursor effect set it: what a window would show now. */
+    public Pointer.Cursor cursor() {
+        return cursor;
+    }
+
+    /**
+     * Holds {@code modifiers} down (and only those) until {@link #release()}: clicks, moves and drags go on with
+     * them held, as the keys on a keyboard would. The host learns of them at once, as a window does on a key event.
+     */
+    public Headless<S, M> hold(lotus.api.Modifier... modifiers) {
+        var held = java.util.EnumSet.noneOf(lotus.api.Modifier.class);
+        held.addAll(java.util.Arrays.asList(modifiers));
+        feed(new Interaction.Held(held));
+        return this;
+    }
+
+    /** Holds this host's command key (Command on macOS, Control elsewhere). */
+    public Headless<S, M> holdCommand() {
+        return hold(platform.command());
+    }
+
+    /** Lets go of every modifier key. */
+    public Headless<S, M> release() {
+        return hold();
     }
 
     /** The interaction machine's state: focus, scrolling, motion. */
@@ -407,7 +434,8 @@ public final class Headless<S, M> {
                 case Interaction.Send<M>(var message) -> loop.send(message);
                 case Interaction.Copy<M>(var copied) -> clipboard = copied;
                 case Interaction.RequestPaste<M>() -> feed(new Interaction.Paste(clipboard));
-                case Interaction.SetCursor<M> _, Interaction.TextInputEnabled<M> _, Interaction.MoveWindow<M> _ -> {
+                case Interaction.SetCursor<M>(var shape) -> cursor = shape;
+                case Interaction.TextInputEnabled<M> _, Interaction.MoveWindow<M> _ -> {
                 }
             }
         }

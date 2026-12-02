@@ -449,14 +449,17 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * @param minimap    the file in miniature at the editor's right, the visible part marked; a click scrolls there
          * @param onHoverMove while a hover is open, sends each new index the pointer moves to along the text,
          *                   also when it comes back to the text from a card
+         * @param links      following a name with the pointer while the platform's command key is held; see {@link Links}
          * @param <M>        the message type
          */
         public record Assist<M>(List<Squiggle> squiggles, java.util.Optional<Function<Anchor, ? extends M>> onCaretAt,
                                 java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHover,
                                 java.util.Map<String, M> captures, boolean minimap,
-                                java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHoverMove) {
+                                java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHoverMove,
+                                Links<M> links) {
             public Assist {
                 squiggles = List.copyOf(squiggles);
+                Objects.requireNonNull(links, "links");
                 Objects.requireNonNull(onCaretAt, "onCaretAt");
                 Objects.requireNonNull(onHover, "onHover");
                 Objects.requireNonNull(onHoverMove, "onHoverMove");
@@ -475,7 +478,53 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             /** Nothing added. */
             public static <M> Assist<M> none() {
                 return new Assist<>(List.of(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Map.of(),
-                        false, java.util.Optional.empty());
+                        false, java.util.Optional.empty(), Links.none());
+            }
+        }
+
+        /**
+         * Following a name with the pointer, as in other code editors: with the platform's command key held alone
+         * (Command on macOS, Control on Windows and Linux; Control-click on macOS stays the context menu), a click
+         * on a character goes where that name points, and the name under the pointer shows as a link.
+         *
+         * <p>Both messages carry the index of the character under the pointer, never an index past a line's last
+         * character, in the line numbers or on the minimap, and the place of its line (as {@link Assist#onHover}
+         * does). What counts as a name is the program's to decide from that index.
+         *
+         * @param onClick sends the index when the command key is held and the primary button goes down and comes up on
+         *                the same character without selecting: the caret has been placed where the plain click would
+         *                place it, and no selection started. A drag that begins with the key held still selects; double
+         *                and triple clicks behave as without the key. The editor does nothing of this without it
+         * @param onOver  while the command key is held alone and the pointer is over a character, sends its index
+         *                each time it changes (also when the key goes down with the pointer there); then, once,
+         *                {@link Links#LINK_OFF} when the key is released or the pointer is no longer over a character
+         * @param shown   the range to show as a link now (the view sets it from what {@code onOver} sent): underlined in
+         *                {@code look}'s colour, and the pointer is a pointing hand while the command key is held over it
+         * @param look    how the link looks: its colour is the underline's, the accent when unset
+         * @param <M>     the message type
+         */
+        public record Links<M>(java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onClick,
+                               java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onOver,
+                               java.util.Optional<TextRange> shown, Style look) {
+            public Links {
+                Objects.requireNonNull(onClick, "onClick");
+                Objects.requireNonNull(onOver, "onOver");
+                Objects.requireNonNull(shown, "shown");
+                Objects.requireNonNull(look, "look");
+            }
+
+            /** What {@code onOver} gets when the key was released or the pointer left the text. */
+            public static final int LINK_OFF = -1;
+
+            /** Nothing asked: the editor treats the command key as no key at all. */
+            public static <M> Links<M> none() {
+                return new Links<>(java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.empty(),
+                        Style.empty());
+            }
+
+            /** {@code true} when the program wants to hear about the command key at all. */
+            public boolean asked() {
+                return onClick.isPresent() || onOver.isPresent() || shown.isPresent();
             }
         }
 
@@ -570,37 +619,60 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
 
         /** Wavy underlines, for problems a language server found; see {@link Squiggle}. */
         public Editor<M> squiggles(List<Squiggle> lines) {
-            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap(), assist.onHoverMove()));
+            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links()));
         }
 
         /** Sends {@code onCaretAt} of where the caret is drawn whenever it moves; see {@link Assist}. */
         public Editor<M> onCaretAt(Function<Anchor, ? extends M> onCaretAt) {
             return withAssist(new Assist<>(assist.squiggles(), java.util.Optional.of(onCaretAt), assist.onHover(),
-                    assist.captures(), assist.minimap(), assist.onHoverMove()));
+                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links()));
         }
 
         /** Sends {@code onHover} of the index and place the pointer rests on; see {@link Assist}. */
         public Editor<M> onHover(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHover) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), java.util.Optional.of(onHover),
-                    assist.captures(), assist.minimap(), assist.onHoverMove()));
+                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links()));
         }
 
         /** Sends {@code onHoverMove} of each new index the pointer moves to while a hover is open; see {@link Assist}. */
         public Editor<M> onHoverMove(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHoverMove) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), java.util.Optional.of(onHoverMove)));
+                    assist.minimap(), java.util.Optional.of(onHoverMove), assist.links()));
+        }
+
+        /** Sends {@code onClick} of the index of a command-click; see {@link Links}. */
+        public Editor<M> onCommandClick(java.util.function.BiFunction<Integer, Anchor, ? extends M> onClick) {
+            var l = assist.links();
+            return withLinks(new Links<>(java.util.Optional.of(onClick), l.onOver(), l.shown(), l.look()));
+        }
+
+        /** Sends {@code onOver} of the index under the pointer while the command key is held; see {@link Links}. */
+        public Editor<M> onCommandOver(java.util.function.BiFunction<Integer, Anchor, ? extends M> onOver) {
+            var l = assist.links();
+            return withLinks(new Links<>(l.onClick(), java.util.Optional.of(onOver), l.shown(), l.look()));
+        }
+
+        /** Shows {@code range} as a link in {@code look}'s colour (none: no link); see {@link Links}. */
+        public Editor<M> link(java.util.Optional<TextRange> range, Style look) {
+            var l = assist.links();
+            return withLinks(new Links<>(l.onClick(), l.onOver(), range, l.look().combine(look)));
+        }
+
+        private Editor<M> withLinks(Links<M> links) {
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
+                    assist.minimap(), assist.onHoverMove(), links));
         }
 
         /** Takes {@code keys} (keystroke to message) from the editor while set; see {@link Assist}. */
         public Editor<M> captures(java.util.Map<String, M> keys) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), keys, assist.minimap(),
-                    assist.onHoverMove()));
+                    assist.onHoverMove(), assist.links()));
         }
 
         /** Shows the file in miniature at the editor's right ({@code on}); see {@link Assist}. */
         public Editor<M> minimap(boolean on) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(), on,
-                    assist.onHoverMove()));
+                    assist.onHoverMove(), assist.links()));
         }
 
         private Editor<M> withAssist(Assist<M> a) {

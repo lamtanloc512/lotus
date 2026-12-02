@@ -3,8 +3,14 @@ package lotus.desktop;
 import io.github.humbleui.jwm.EventMouseScroll;
 import io.github.humbleui.jwm.Key;
 import io.github.humbleui.jwm.KeyModifier;
+import io.github.humbleui.jwm.Event;
+import io.github.humbleui.jwm.EventKey;
+import io.github.humbleui.jwm.EventMouseButton;
+import io.github.humbleui.jwm.EventMouseMove;
+import io.github.humbleui.jwm.EventWindowFocusOut;
 import java.util.EnumSet;
 import java.util.Optional;
+import java.util.Set;
 import lotus.api.KeyCode;
 import lotus.api.Keystroke;
 import lotus.api.Modifier;
@@ -28,6 +34,43 @@ final class JwmInput {
      */
     static Interaction.Wheel wheel(EventMouseScroll e, float scale) {
         return new Interaction.Wheel(Point.of(e._x / scale, e._y / scale), -e._deltaX / scale, -e._deltaY / scale);
+    }
+
+    /**
+     * The modifier keys held after {@code event}, if it tells: every mouse event and key event carries the mask,
+     * and losing focus lets go of all (a key released elsewhere is never seen). Other events say nothing.
+     */
+    static Optional<Set<Modifier>> held(Event event) {
+        return switch (event) {
+            case EventKey k -> Optional.of(held(k.getKey(), k.isPressed(), k._modifiers));
+            case EventMouseMove m -> Optional.of(modifiers(m._modifiers));
+            case EventMouseButton b -> Optional.of(modifiers(b._modifiers));
+            case EventWindowFocusOut _ -> Optional.of(Set.of());
+            default -> Optional.empty();
+        };
+    }
+
+    /**
+     * The modifiers held after {@code key} went down or up with the platform's mask {@code mask}: a modifier key's
+     * own event counts for itself, as X11 and Windows report the mask from before the event.
+     */
+    static Set<Modifier> held(Key key, boolean pressed, int mask) {
+        var out = modifiers(mask);
+        var own = switch (key) {
+            case SHIFT -> Modifier.SHIFT;
+            case CONTROL -> Modifier.CONTROL;
+            case ALT, MAC_OPTION -> Modifier.ALT;
+            case MAC_COMMAND, WIN_LOGO, LINUX_SUPER, LINUX_META -> Modifier.META;
+            default -> null;
+        };
+        if (own != null) {
+            if (pressed) {
+                out.add(own);
+            } else {
+                out.remove(own);
+            }
+        }
+        return out;
     }
 
     static EnumSet<Modifier> modifiers(int mask) {

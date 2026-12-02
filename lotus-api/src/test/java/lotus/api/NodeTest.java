@@ -135,6 +135,25 @@ class NodeTest {
     }
 
     @Example
+    void anEditorAsksForCommandClicksOneCallbackAtATimeAndAsksForNothingByDefault() {
+        var plain = ui.editor("f()", v -> v);
+        assertThat(plain.assist().links().asked()).isFalse();
+        var asked = plain.onCommandClick((i, a) -> "click" + i).onCommandOver((i, a) -> "over" + i)
+                .link(java.util.Optional.of(new TextRange(0, 1)), Style.empty().color(Color.hex(0x2255FF)))
+                .minimap(true).onHover((i, a) -> "hover");
+        var links = asked.assist().links();
+        assertThat(links.asked()).isTrue();
+        assertThat(links.onClick().orElseThrow().apply(3, null)).isEqualTo("click3");
+        assertThat(links.onOver().orElseThrow().apply(Node.Editor.Links.LINK_OFF, null)).isEqualTo("over-1");
+        assertThat(links.shown()).contains(new TextRange(0, 1));
+        assertThat(links.look().color()).contains(Color.hex(0x2255FF));
+        assertThat(asked.link(java.util.Optional.empty(), Style.empty()).assist().links().look().color())
+                .as("the look stays when the link goes").contains(Color.hex(0x2255FF));
+        assertThat(asked.assist().onHover()).as("other assists are kept").isPresent();
+        assertThat(plain.onHover((i, a) -> "h").assist().links()).isEqualTo(plain.assist().links());
+    }
+
+    @Example
     void switchingAutoCloseToItsCurrentValueGivesTheSameSyntax() {
         var syntax = Syntax.of("()", "\"");
         assertThat(syntax.autoClose(true)).isSameAs(syntax);
