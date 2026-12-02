@@ -46,7 +46,7 @@ public record Theme(
         Color secondary, Color secondaryForeground,
         Color border, Color input, Color ring,
         Color success, Color warning, Color destructive, Color info,
-        float radius, float spacing, Fonts fonts) {
+        float radius, float spacing, Fonts fonts, float textScale) {
 
     /** Nine units make a 32 px control: {@code calc(2rem / 9)} at a 16 px root. */
     public static final float DEFAULT_SPACING = 32f / 9f;
@@ -67,6 +67,19 @@ public record Theme(
             throw new IllegalArgumentException("spacing must be finite and > 0, got " + spacing);
         }
         Objects.requireNonNull(fonts, "fonts");
+        if (!Float.isFinite(textScale) || textScale <= 0) {
+            throw new IllegalArgumentException("textScale must be finite and > 0, got " + textScale);
+        }
+    }
+
+    /** A theme at text scale 1. */
+    public Theme(boolean darkMode, Color background, Color foreground, Color card, Color cardForeground, Color muted,
+                 Color mutedForeground, Color accent, Color accentForeground, Color primary, Color primaryForeground,
+                 Color secondary, Color secondaryForeground, Color border, Color input, Color ring, Color success,
+                 Color warning, Color destructive, Color info, float radius, float spacing, Fonts fonts) {
+        this(darkMode, background, foreground, card, cardForeground, muted, mutedForeground, accent, accentForeground,
+                primary, primaryForeground, secondary, secondaryForeground, border, input, ring, success, warning,
+                destructive, info, radius, spacing, fonts, 1f);
     }
 
     /** The Auvyx components' default light look, set in the platform's UI fonts. */
@@ -107,7 +120,22 @@ public record Theme(
     public Theme withFonts(Fonts fonts) {
         return new Theme(darkMode, background, foreground, card, cardForeground, muted, mutedForeground, accent,
                 accentForeground, primary, primaryForeground, secondary, secondaryForeground, border, input, ring,
-                success, warning, destructive, info, radius, spacing, fonts);
+                success, warning, destructive, info, radius, spacing, fonts, textScale);
+    }
+
+    /**
+     * This theme with every text size of the {@link Type} scale times {@code scale}: the workbench font size
+     * (1 is the scale's own, where body text is 14 px).
+     */
+    public Theme withTextScale(float scale) {
+        return new Theme(darkMode, background, foreground, card, cardForeground, muted, mutedForeground, accent,
+                accentForeground, primary, primaryForeground, secondary, secondaryForeground, border, input, ring,
+                success, warning, destructive, info, radius, spacing, fonts, scale);
+    }
+
+    /** {@code type}'s size in this theme, in logical pixels. */
+    public float size(Type type) {
+        return type.size() * textScale;
     }
 
     /** {@code units} spacing units in logical pixels: {@code space(9)} is a 32 px control. */

@@ -25,9 +25,25 @@ import lotus.kit.Theme;
  * @param defaultMode the mode new sessions start in
  * @param agent       the agent's steps, allowed commands and AGENTS.md
  * @param sidebar     the sidebar's width, in logical pixels ({@link #SIDEBAR_MIN} to {@link #SIDEBAR_MAX})
+ * @param uiSize      the workbench's body text size, in points (tabs, lists, the conversation)
+ * @param uiFont      the workbench's font: the system's or the bundled Auvyx faces
  */
 record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
-             Session.Mode defaultMode, AgentOptions agent, int sidebar) {
+             Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont) {
+
+    /** The workbench's font. */
+    enum UiFont {
+        SYSTEM, AUVYX
+    }
+
+    /** Workbench sizes offered; 14 is the design system's own. */
+    static final List<Integer> UI_SIZES = List.of(12, 13, 14, 15, 16);
+
+    /** With the default workbench font and size. */
+    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
+          Session.Mode defaultMode, AgentOptions agent, int sidebar) {
+        this(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, 14, UiFont.SYSTEM);
+    }
 
     /** The narrowest and widest sidebar. */
     static final int SIDEBAR_MIN = 180, SIDEBAR_MAX = 520;
@@ -56,47 +72,61 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         Objects.requireNonNull(agent, "agent");
         codeSize = Math.clamp(codeSize, 9, 32);
         sidebar = Math.clamp(sidebar, SIDEBAR_MIN, SIDEBAR_MAX);
+        uiSize = Math.clamp(uiSize, 11, 18);
+        Objects.requireNonNull(uiFont, "uiFont");
     }
 
     Prefs appearance(Appearance a) {
-        return new Prefs(a, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar);
+        return new Prefs(a, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont);
     }
 
     Prefs codeSize(int size) {
-        return new Prefs(appearance, size, indent, lineNumbers, guides, defaultMode, agent, sidebar);
+        return new Prefs(appearance, size, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont);
     }
 
     Prefs indent(Indent i) {
-        return new Prefs(appearance, codeSize, i, lineNumbers, guides, defaultMode, agent, sidebar);
+        return new Prefs(appearance, codeSize, i, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, uiFont);
     }
 
     Prefs lineNumbers(boolean on) {
-        return new Prefs(appearance, codeSize, indent, on, guides, defaultMode, agent, sidebar);
+        return new Prefs(appearance, codeSize, indent, on, guides, defaultMode, agent, sidebar, uiSize, uiFont);
     }
 
     Prefs guides(boolean on) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, on, defaultMode, agent, sidebar);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, on, defaultMode, agent, sidebar, uiSize, uiFont);
     }
 
     Prefs defaultMode(Session.Mode m) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, m, agent, sidebar);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, m, agent, sidebar, uiSize, uiFont);
     }
 
     Prefs agent(AgentOptions a) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, a, sidebar);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, a, sidebar, uiSize, uiFont);
     }
 
     Prefs sidebar(int width) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, width);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, width, uiSize, uiFont);
+    }
+
+    Prefs uiSize(int size) {
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, size, uiFont);
+    }
+
+    Prefs uiFont(UiFont font) {
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar, uiSize, font);
     }
 
     /** The theme to draw with: {@code system} (the look the system has) unless the user chose one. */
     Theme theme(Theme system) {
-        return switch (appearance) {
+        var base = switch (appearance) {
             case SYSTEM -> system;
             case LIGHT -> system.darkMode() ? Theme.light().withFonts(system.fonts()) : system;
             case DARK -> system.darkMode() ? system : Theme.dark().withFonts(system.fonts());
         };
+        if (uiFont == UiFont.AUVYX) {
+            base = base.withFonts(lotus.kit.Fonts.auvyx());
+        }
+        return base.withTextScale(uiSize / 14f);
     }
 
     /** The settings file's text. */
@@ -112,6 +142,8 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         p.setProperty("agent.allowedCommands", String.join("\n", agent.allowedCommands()));
         p.setProperty("agent.readAgentsMd", String.valueOf(agent.readAgentsMd()));
         p.setProperty("sidebar", String.valueOf(sidebar));
+        p.setProperty("uiSize", String.valueOf(uiSize));
+        p.setProperty("uiFont", uiFont.name().toLowerCase(java.util.Locale.ROOT));
         var out = new StringWriter();
         try {
             p.store(out, "Lotuspad settings");
@@ -142,7 +174,8 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         int steps = Math.max(1, integer(p.getProperty("agent.maxSteps"), d.agent().maxSteps()));
         var agent = new AgentOptions(steps, commands, bool(p.getProperty("agent.readAgentsMd"), d.agent().readAgentsMd()));
         return new Prefs(appearance, size, indent, bool(p.getProperty("lineNumbers"), d.lineNumbers()),
-                bool(p.getProperty("guides"), d.guides()), mode, agent, integer(p.getProperty("sidebar"), d.sidebar()));
+                bool(p.getProperty("guides"), d.guides()), mode, agent, integer(p.getProperty("sidebar"), d.sidebar()),
+                integer(p.getProperty("uiSize"), d.uiSize()), pick(UiFont.class, p.getProperty("uiFont"), d.uiFont()));
     }
 
     private static <E extends Enum<E>> E pick(Class<E> type, String value, E fallback) {

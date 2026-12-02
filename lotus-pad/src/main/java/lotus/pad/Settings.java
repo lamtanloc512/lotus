@@ -119,6 +119,15 @@ final class Settings {
     record SetAppearance(Prefs.Appearance appearance) implements Msg {
     }
 
+    /** The workbench's text size. */
+    record SetUiSize(int size) implements Msg {
+    }
+
+    /** The workbench's font. */
+    record SetUiFont(Prefs.UiFont font) implements Msg {
+    }
+
+    /** The code font size. */
     record SetCodeSize(int size) implements Msg {
     }
 
@@ -207,6 +216,8 @@ final class Settings {
             case Pick(var section) -> Next.of(with(m, o.section(section)));
             case SetAppearance(var a) -> keep(m, p.appearance(a), env, false);
             case SetCodeSize(var size) -> keep(m, p.codeSize(size), env, false);
+            case SetUiSize(var size) -> keep(m, p.uiSize(size), env, false);
+            case SetUiFont(var font) -> keep(m, p.uiFont(font), env, false);
             case SetIndent(var indent) -> keep(m, p.indent(indent), env, false);
             case ToggleLineNumbers() -> keep(m, p.lineNumbers(!p.lineNumbers()), env, false);
             case ToggleGuides() -> keep(m, p.guides(!p.guides()), env, false);

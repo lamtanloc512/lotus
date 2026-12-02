@@ -160,8 +160,17 @@ final class SettingsView {
             sizes.add(k.segment(String.valueOf(size), size == p.codeSize(), new Settings.SetCodeSize(size)));
         }
         var syntax = m.syntax().map(s -> s.name()).orElse("The theme's own");
+        var uiSizes = new ArrayList<Node<Pad.Msg>>();
+        for (int size : Prefs.UI_SIZES) {
+            uiSizes.add(k.segment(String.valueOf(size), size == p.uiSize(), new Settings.SetUiSize(size)));
+        }
+        var fonts = k.segmented(k.segment("System", p.uiFont() == Prefs.UiFont.SYSTEM, new Settings.SetUiFont(Prefs.UiFont.SYSTEM)),
+                k.segment("Auvyx", p.uiFont() == Prefs.UiFont.AUVYX, new Settings.SetUiFont(Prefs.UiFont.AUVYX)));
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(row(k, "Appearance", "Light, dark, or as macOS is.", looks));
+        out.add(row(k, "Workbench font", "The font of everything but code: the system's, or the bundled Auvyx faces.",
+                fonts));
+        out.add(row(k, "Workbench font size", "The size of lists, tabs, menus and the conversation.", segments(k, uiSizes)));
         out.add(row(k, "Code size", "The size of code in editors and diffs.", segments(k, sizes)));
         out.add(row(k, "Syntax colours", "Open a TextMate .tmTheme or VS Code theme .json and press ⇧⌘T to use it.",
                 k.text(syntax, Type.SM).color(k.theme().mutedForeground())));

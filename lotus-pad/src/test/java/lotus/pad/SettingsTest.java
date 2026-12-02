@@ -44,7 +44,9 @@ class SettingsTest {
         var agent = Combinators.combine(Arbitraries.integers().between(1, 500), pattern.list().ofMaxSize(4),
                 Arbitraries.of(true, false)).as(AgentOptions::new);
         return Combinators.combine(appearance, size, indent, Arbitraries.of(true, false), Arbitraries.of(true, false), mode,
-                agent, Arbitraries.integers().between(Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX)).as(Prefs::new);
+                agent, Arbitraries.integers().between(Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX)).as(Prefs::new)
+                .flatMap(p -> Combinators.combine(Arbitraries.of(Prefs.UI_SIZES), Arbitraries.of(Prefs.UiFont.class))
+                        .as((ui, font) -> p.uiSize(ui).uiFont(font)));
     }
 
     @Property(tries = 300)

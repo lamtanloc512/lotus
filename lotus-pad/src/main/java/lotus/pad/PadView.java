@@ -119,7 +119,13 @@ final class PadView {
                         .color(t.mutedForeground()).maxLines(1).grow(1))
                 .align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
         var tree = ui.column(ui.each(rows, r -> r.path().toString(), r -> {
-            var indent = ui.row().width(t.space(3.5f) * r.depth());
+            // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
+            var guides = new ArrayList<Node.Keyed<Msg>>();
+            for (int level = 0; level < r.depth(); level++) {
+                guides.add(ui.row(ui.row().width(1).height(t.space(8)).background(t.border()))
+                        .width(t.space(3.5f)).padding(Insets.of(0, 0, 0, 7)).key(level));
+            }
+            var indent = ui.row(guides);
             boolean open = m.expanded().contains(r.path());
             Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
                     : ui.row().width(14);
@@ -132,7 +138,7 @@ final class PadView {
             var item = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(1.5f)).align(Align.CENTER), label, "",
                     r.path().equals(current), press).onContextMenu(a -> new Menus.ShowMenu(target, a));
             return r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
-        })).gap(t.space(0.25f)).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY();
+        })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY(); // no gap: the guides run on
         return ui.column(header, tree).width(m.prefs().sidebar())
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Folder(m.root()), a));
     }
@@ -174,7 +180,8 @@ final class PadView {
                     ? ui.row(ui.spacer(), k.dot(t.space(2), t.foreground().withAlpha(0.6)), ui.spacer())
                             .align(Align.CENTER).size(t.space(5), t.space(5)).onPress(new Pad.Close(i))
                     : k.iconButton(Icons.X, new Pad.Close(i), Kit.Size.XS).width(t.space(5)).height(t.space(5));
-            var title = k.text(d.name(), Type.SM).color(shown ? t.foreground() : t.mutedForeground()).maxLines(1);
+            var title = k.text(d.name(), Type.SM).fontSize(t.size(Type.SM) * 13 / 14f) // a little smaller than lists
+                    .color(shown ? t.foreground() : t.mutedForeground()).maxLines(1);
             if (d.preview()) { // the preview tab: the next file opened with one click takes its place
                 title = title.style(Style.empty().italic(true));
             }

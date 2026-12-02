@@ -82,7 +82,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /** Text in the text face at {@code type}, in the foreground colour. */
     public Node.Text<M> text(String content, Type type) {
-        return ui.text(content).fontFamily(theme.fonts().sans()).fontSize(type.size()).lineHeight(type.leading())
+        return ui.text(content).fontFamily(theme.fonts().sans()).fontSize(theme.size(type)).lineHeight(type.leading())
                 .color(theme.foreground());
     }
 
@@ -99,7 +99,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     /** A headline in the display face, semibold, tracked tight. */
     public Node.Text<M> heading(String content, Type type) {
         return text(content, type).fontFamily(theme.fonts().display()).fontWeight(FontWeight.SEMI_BOLD)
-                .letterSpacing(-0.025f * type.size());
+                .letterSpacing(-0.025f * theme.size(type));
     }
 
     /** Code in the mono face at {@link Type#SM}. */
@@ -248,7 +248,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
      */
     public Node.Input<M> field(String value, String placeholder, Function<? super String, ? extends M> onChange) {
         return ui.input(value, placeholder, onChange)
-                .style(Style.empty().fontSize(Type.SM.size()).lineHeight(Type.SM.leading()).color(theme.foreground())
+                .style(Style.empty().fontSize(theme.size(Type.SM)).lineHeight(Type.SM.leading()).color(theme.foreground())
                         .fontFamily(theme.fonts().sans()))
                 .placeholderStyle(Style.empty().color(theme.mutedForeground()));
     }
