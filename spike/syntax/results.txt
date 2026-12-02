@@ -1,0 +1,40 @@
+18:32  up 10 days, 10:14, 7 users, load averages: 16.47 11.28 10.73
+openjdk version "25.0.5.1" 2026-11-17 LTS
+Apple M4 Pro
+lexer java lines=2589 load=24.2ms screen=3.3ms all=11.6ms allWarm=1.8ms openWarm=0.1ms frame=0.089ms firstEdit=0.203ms edit=0.107ms editP95=0.200ms comment=0.1ms commentToEnd=0.9ms heapGrammar=0.2MB heapDoc=0.03MB nativeDoc=0.01MB 
+  maxRSS=313MB
+ts java lines=2589 load=337.3ms screen=46.6ms all=125.1ms allWarm=14.7ms openWarm=5.2ms frame=0.232ms firstEdit=4.449ms edit=0.431ms editP95=0.637ms comment=1.4ms commentToEnd=4.9ms heapGrammar=0.6MB heapDoc=0.25MB nativeDoc=1.89MB errors=true changedRangesLastEdit=1
+  maxRSS=367MB
+tm java lines=2589 load=95.4ms screen=60.0ms all=296.4ms allWarm=99.5ms openWarm=0.0ms frame=2.699ms firstEdit=2.914ms edit=3.206ms editP95=7.844ms comment=1.4ms commentToEnd=81.5ms heapGrammar=1.6MB heapDoc=0.13MB nativeDoc=0.02MB stoppedEarly=0
+  maxRSS=353MB
+lexer typescript lines=5302 load=16.6ms screen=2.8ms all=16.9ms allWarm=2.5ms openWarm=0.2ms frame=0.071ms firstEdit=0.308ms edit=0.107ms editP95=0.188ms comment=0.1ms commentToEnd=2.3ms heapGrammar=0.2MB heapDoc=0.08MB nativeDoc=0.02MB 
+  maxRSS=324MB
+ts typescript lines=5302 load=60.4ms screen=68.1ms all=192.8ms allWarm=41.3ms openWarm=11.1ms frame=0.149ms firstEdit=9.965ms edit=0.685ms editP95=1.169ms comment=18.0ms commentToEnd=14.8ms heapGrammar=0.6MB heapDoc=0.37MB nativeDoc=4.01MB errors=true changedRangesLastEdit=1
+  maxRSS=381MB
+tm typescript lines=5302 load=107.1ms screen=159.1ms all=842.6ms allWarm=400.6ms openWarm=0.0ms frame=1.611ms firstEdit=4.244ms edit=4.160ms editP95=6.123ms comment=1.4ms commentToEnd=447.1ms heapGrammar=2.3MB heapDoc=0.15MB nativeDoc=0.02MB stoppedEarly=0
+  maxRSS=583MB
+lexer java lines=2589 load=18.9ms screen=3.0ms all=11.3ms allWarm=1.9ms openWarm=0.1ms frame=0.091ms firstEdit=0.211ms edit=0.115ms editP95=0.200ms comment=0.1ms commentToEnd=0.7ms heapGrammar=0.2MB heapDoc=0.03MB nativeDoc=0.01MB 
+  maxRSS=315MB
+ts java lines=2589 load=58.7ms screen=46.9ms all=128.5ms allWarm=24.0ms openWarm=5.5ms frame=0.246ms firstEdit=5.022ms edit=0.453ms editP95=0.653ms comment=1.4ms commentToEnd=5.3ms heapGrammar=0.6MB heapDoc=0.25MB nativeDoc=1.90MB errors=true changedRangesLastEdit=1
+  maxRSS=395MB
+tm java lines=2589 load=92.3ms screen=63.1ms all=307.9ms allWarm=99.9ms openWarm=0.0ms frame=2.818ms firstEdit=2.730ms edit=3.571ms editP95=8.534ms comment=1.5ms commentToEnd=90.8ms heapGrammar=1.5MB heapDoc=0.13MB nativeDoc=0.01MB stoppedEarly=0
+  maxRSS=352MB
+lexer typescript lines=5302 load=15.6ms screen=3.1ms all=19.3ms allWarm=2.5ms openWarm=0.2ms frame=0.072ms firstEdit=0.300ms edit=0.084ms editP95=0.165ms comment=0.1ms commentToEnd=1.5ms heapGrammar=0.2MB heapDoc=0.08MB nativeDoc=0.00MB 
+  maxRSS=316MB
+ts typescript lines=5302 load=64.7ms screen=68.8ms all=191.2ms allWarm=40.3ms openWarm=10.8ms frame=0.125ms firstEdit=5.498ms edit=0.692ms editP95=1.176ms comment=18.4ms commentToEnd=14.3ms heapGrammar=0.6MB heapDoc=0.33MB nativeDoc=4.00MB errors=true changedRangesLastEdit=1
+  maxRSS=372MB
+tm typescript lines=5302 load=102.0ms screen=164.9ms all=842.3ms allWarm=344.9ms openWarm=0.0ms frame=1.436ms firstEdit=4.197ms edit=3.803ms editP95=5.865ms comment=1.3ms commentToEnd=409.4ms heapGrammar=2.3MB heapDoc=0.21MB nativeDoc=0.02MB stoppedEarly=0
+  maxRSS=480MB
+lexer java lines=2589 load=16.0ms screen=2.1ms all=10.2ms allWarm=1.7ms openWarm=0.1ms frame=0.088ms firstEdit=0.206ms edit=0.107ms editP95=0.200ms comment=0.1ms commentToEnd=0.8ms heapGrammar=0.2MB heapDoc=0.03MB nativeDoc=0.01MB 
+  maxRSS=313MB
+ts java lines=2589 load=54.2ms screen=48.8ms all=132.0ms allWarm=22.9ms openWarm=5.4ms frame=0.259ms firstEdit=4.455ms edit=0.473ms editP95=0.669ms comment=1.5ms commentToEnd=5.8ms heapGrammar=0.6MB heapDoc=0.25MB nativeDoc=1.90MB errors=true changedRangesLastEdit=1
+  maxRSS=388MB
+tm java lines=2589 load=115.9ms screen=77.5ms all=422.6ms allWarm=102.2ms openWarm=0.0ms frame=2.810ms firstEdit=2.949ms edit=3.610ms editP95=9.001ms comment=1.5ms commentToEnd=91.6ms heapGrammar=1.6MB heapDoc=0.13MB nativeDoc=15.06MB stoppedEarly=0
+  maxRSS=341MB
+lexer typescript lines=5302 load=18.1ms screen=2.9ms all=19.4ms allWarm=2.4ms openWarm=0.2ms frame=0.071ms firstEdit=0.312ms edit=0.132ms editP95=0.215ms comment=0.1ms commentToEnd=1.6ms heapGrammar=0.2MB heapDoc=0.08MB nativeDoc=0.02MB 
+  maxRSS=316MB
+ts typescript lines=5302 load=83.4ms screen=82.0ms all=230.4ms allWarm=48.1ms openWarm=11.7ms frame=0.229ms firstEdit=11.144ms edit=0.868ms editP95=2.841ms comment=19.5ms commentToEnd=17.9ms heapGrammar=0.6MB heapDoc=0.41MB nativeDoc=4.01MB errors=true changedRangesLastEdit=1
+  maxRSS=474MB
+tm typescript lines=5302 load=142.2ms screen=180.8ms all=953.8ms allWarm=436.5ms openWarm=0.0ms frame=1.744ms firstEdit=4.931ms edit=4.724ms editP95=7.172ms comment=1.5ms commentToEnd=474.3ms heapGrammar=2.3MB heapDoc=0.24MB nativeDoc=7.91MB stoppedEarly=0
+  maxRSS=334MB
+18:33  up 10 days, 10:15, 7 users, load averages: 14.77 11.64 10.89
