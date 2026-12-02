@@ -6,29 +6,85 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import lotus.api.FontWeight;
 import lotus.api.Highlighter;
 import lotus.api.Style;
+import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 
 /**
- * Lotuspad's syntax colours: a few small lexers, line by line, coloured with theme tokens only (keywords in
- * {@code info}, strings in {@code success}, numbers in {@code warning}, comments muted). Pure; each
- * highlighter is made once per language and theme, so editors can remember its work.
+ * Lotuspad's syntax colours: a few small lexers, line by line, that name what they find with TextMate scopes
+ * ({@code keyword.control}, {@code string.quoted}, {@code comment.line}...) and colour it as a
+ * {@link SyntaxTheme} says: the Auvyx one made from the theme's tokens, or an imported TextMate or VS Code
+ * theme. Pure; each highlighter is made once per language and syntax theme, so editors can remember its work.
  */
 final class Languages {
 
     private Languages() {
     }
 
-    /** Colours for each kind of token, from the theme. */
-    record Palette(Style keyword, Style string, Style number, Style comment, Style type, Style annotation,
-                   Style heading, Style tag) {
+    /** The TextMate scope each kind of token is named with, as TextMate and VS Code grammars name it. */
+    enum Kind {
+        KEYWORD("keyword.control"), STRING("string.quoted"), NUMBER("constant.numeric"),
+        CONSTANT("constant.language"), COMMENT("comment.line"), BLOCK_COMMENT("comment.block"),
+        TYPE("entity.name.type"), ANNOTATION("storage.type.annotation"), HEADING("markup.heading"),
+        TAG("entity.name.tag"), ATTRIBUTE("entity.other.attribute-name"), KEY("support.type.property-name"),
+        LINK("markup.underline.link"), RAW("markup.inline.raw"), LIST("punctuation.definition.list");
+
+        final String scope;
+
+        Kind(String scope) {
+            this.scope = scope;
+        }
+    }
+
+    /** How each kind of token looks in a language, from a syntax theme. */
+    record Palette(Map<Kind, Style> styles) {
+        static Palette of(SyntaxTheme syntax, String root) {
+            var styles = new java.util.EnumMap<Kind, Style>(Kind.class);
+            for (var k : Kind.values()) {
+                styles.put(k, syntax.style(root, k.scope + "." + root.substring(root.lastIndexOf('.') + 1)));
+            }
+            return new Palette(Map.copyOf(styles));
+        }
+
         static Palette of(Theme t) {
-            return new Palette(Style.empty().color(t.info()).fontWeight(FontWeight.MEDIUM), Style.empty().color(t.success()),
-                    Style.empty().color(t.warning()), Style.empty().color(t.mutedForeground()),
-                    Style.empty().color(t.foreground()).fontWeight(FontWeight.MEDIUM), Style.empty().color(t.warning()),
-                    Style.empty().color(t.foreground()).fontWeight(FontWeight.BOLD), Style.empty().color(t.info()));
+            return of(SyntaxTheme.of(t), "source");
+        }
+
+        Style get(Kind k) {
+            return styles.get(k);
+        }
+
+        Style keyword() {
+            return get(Kind.KEYWORD);
+        }
+
+        Style string() {
+            return get(Kind.STRING);
+        }
+
+        Style number() {
+            return get(Kind.NUMBER);
+        }
+
+        Style comment() {
+            return get(Kind.COMMENT);
+        }
+
+        Style type() {
+            return get(Kind.TYPE);
+        }
+
+        Style annotation() {
+            return get(Kind.ANNOTATION);
+        }
+
+        Style heading() {
+            return get(Kind.HEADING);
+        }
+
+        Style tag() {
+            return get(Kind.TAG);
         }
     }
 
@@ -72,6 +128,26 @@ final class Languages {
 
     /** The language of a file name, as the status bar names it and the lexer to use. */
     record Language(String name, String lexer, String keywords) {
+
+        /** Its TextMate root scope, as grammars name it: {@code source.java}, {@code text.html.markdown}... */
+        String scope() {
+            return switch (name) {
+                case "C++" -> "source.cpp";
+                case "Shell" -> "source.shell";
+                case "Config" -> "source.ini";
+                case "Markdown" -> "text.html.markdown";
+                case "XML" -> "text.xml";
+                case "HTML" -> "text.html.basic";
+                case "Plain Text" -> "text.plain";
+                default -> "source." + name.toLowerCase(Locale.ROOT).replace("javascript", "js")
+                        .replace("typescript", "ts");
+            };
+        }
+
+        /** What opens a block at the end of a line: a colon too in Python and YAML. */
+        String opens() {
+            return name.equals("Python") || name.equals("YAML") ? "{([:" : "{([";
+        }
     }
 
     static Language of(String fileName) {
@@ -104,10 +180,15 @@ final class Languages {
 
     private static final Map<List<Object>, Highlighter> MADE = new ConcurrentHashMap<>();
 
-    /** The highlighter for {@code language} in {@code theme}: the same instance every time. */
+    /** The highlighter for {@code language} in {@code theme}'s own syntax colours. */
     static Highlighter highlighter(Language language, Theme theme) {
-        return MADE.computeIfAbsent(List.of(language, theme), k -> {
-            var p = Palette.of(theme);
+        return highlighter(language, SyntaxTheme.of(theme));
+    }
+
+    /** The highlighter for {@code language} in {@code syntax}: the same instance every time. */
+    static Highlighter highlighter(Language language, SyntaxTheme syntax) {
+        return MADE.computeIfAbsent(List.of(language, syntax), k -> {
+            var p = Palette.of(syntax, language.scope());
             var keywords = KEYWORDS.getOrDefault(language.keywords(), Set.of());
             return switch (language.lexer()) {
                 case "c" -> clike(keywords, p, language.keywords().equals("java"));
@@ -123,6 +204,10 @@ final class Languages {
     // ---- lexers ----------------------------------------------------------------------------------
 
     static final int BLOCK_COMMENT = 1;
+
+    /** Words that are values, not keywords: {@code constant.language}. */
+    private static final Set<String> CONSTANTS = Set.of("true", "false", "null", "nil", "nullptr", "undefined",
+            "None", "True", "False");
     static final int TEXT_BLOCK = 2;
 
     /** C family: // and block comments, strings and chars, numbers, keywords, Capitalised types, @annotations. */
@@ -135,11 +220,11 @@ final class Languages {
                 var close = state == BLOCK_COMMENT ? "*/" : "\"\"\"";
                 int end = line.indexOf(close);
                 if (end < 0) {
-                    out.add(new Highlighter.Token(0, n, state == BLOCK_COMMENT ? p.comment() : p.string()));
+                    out.add(new Highlighter.Token(0, n, state == BLOCK_COMMENT ? p.get(Kind.BLOCK_COMMENT) : p.string()));
                     return new Highlighter.Line(out, state);
                 }
                 i = end + close.length();
-                out.add(new Highlighter.Token(0, i, state == BLOCK_COMMENT ? p.comment() : p.string()));
+                out.add(new Highlighter.Token(0, i, state == BLOCK_COMMENT ? p.get(Kind.BLOCK_COMMENT) : p.string()));
             }
             while (i < n) {
                 char c = line.charAt(i);
@@ -150,10 +235,10 @@ final class Languages {
                 if (c == '/' && i + 1 < n && line.charAt(i + 1) == '*') {
                     int end = line.indexOf("*/", i + 2);
                     if (end < 0) {
-                        out.add(new Highlighter.Token(i, n, p.comment()));
+                        out.add(new Highlighter.Token(i, n, p.get(Kind.BLOCK_COMMENT)));
                         return new Highlighter.Line(out, BLOCK_COMMENT);
                     }
-                    out.add(new Highlighter.Token(i, end + 2, p.comment()));
+                    out.add(new Highlighter.Token(i, end + 2, p.get(Kind.BLOCK_COMMENT)));
                     i = end + 2;
                 } else if (textBlocks && line.startsWith("\"\"\"", i)) {
                     int end = line.indexOf("\"\"\"", i + 3);
@@ -178,7 +263,9 @@ final class Languages {
                 } else if (Character.isJavaIdentifierStart(c)) {
                     int end = word(line, i);
                     var w = line.substring(i, end);
-                    if (keywords.contains(w)) {
+                    if (CONSTANTS.contains(w)) {
+                        out.add(new Highlighter.Token(i, end, p.get(Kind.CONSTANT)));
+                    } else if (keywords.contains(w)) {
                         out.add(new Highlighter.Token(i, end, p.keyword()));
                     } else if (Character.isUpperCase(c) && w.length() > 1 && !w.equals(w.toUpperCase(Locale.ROOT))) {
                         out.add(new Highlighter.Token(i, end, p.type()));
@@ -213,7 +300,7 @@ final class Languages {
                         after++;
                     }
                     if (after < n && (line.charAt(after) == ':' || line.charAt(after) == '=')) {
-                        out.add(new Highlighter.Token(lead, sep, p.type()));
+                        out.add(new Highlighter.Token(lead, sep, p.get(Kind.KEY)));
                         i = after;
                     }
                 }
@@ -237,7 +324,10 @@ final class Languages {
                     i = end;
                 } else if (Character.isLetter(c) || c == '_') {
                     int end = word(line, i);
-                    if (keywords.contains(line.substring(i, end))) {
+                    var w = line.substring(i, end);
+                    if (CONSTANTS.contains(w) && !keywords.isEmpty()) {
+                        out.add(new Highlighter.Token(i, end, p.get(Kind.CONSTANT)));
+                    } else if (keywords.contains(w)) {
                         out.add(new Highlighter.Token(i, end, p.keyword()));
                     }
                     i = end;
@@ -263,7 +353,7 @@ final class Languages {
                     while (after < n && line.charAt(after) == ' ') {
                         after++;
                     }
-                    out.add(new Highlighter.Token(i, end, after < n && line.charAt(after) == ':' ? p.type() : p.string()));
+                    out.add(new Highlighter.Token(i, end, after < n && line.charAt(after) == ':' ? p.get(Kind.KEY) : p.string()));
                     i = end;
                 } else if (Character.isDigit(c) || (c == '-' && i + 1 < n && Character.isDigit(line.charAt(i + 1)))) {
                     int end = number(line, i + (c == '-' ? 1 : 0));
@@ -272,7 +362,7 @@ final class Languages {
                 } else if (Character.isLetter(c)) {
                     int end = word(line, i);
                     if (Set.of("true", "false", "null").contains(line.substring(i, end))) {
-                        out.add(new Highlighter.Token(i, end, p.keyword()));
+                        out.add(new Highlighter.Token(i, end, p.get(Kind.CONSTANT)));
                     }
                     i = end;
                 } else {
@@ -296,7 +386,7 @@ final class Languages {
                 return new Highlighter.Line(out, state == FENCE ? 0 : FENCE);
             }
             if (state == FENCE) {
-                out.add(new Highlighter.Token(0, n, p.string()));
+                out.add(new Highlighter.Token(0, n, p.get(Kind.RAW)));
                 return new Highlighter.Line(out, FENCE);
             }
             if (trimmed.startsWith("#")) {
@@ -305,20 +395,20 @@ final class Languages {
             }
             int lead = n - trimmed.length();
             if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("> ")) {
-                out.add(new Highlighter.Token(lead, lead + 1, p.keyword()));
+                out.add(new Highlighter.Token(lead, lead + 1, p.get(Kind.LIST)));
             }
             for (int i = 0; i < n; i++) {
                 char c = line.charAt(i);
                 if (c == '`') {
                     int end = line.indexOf('`', i + 1);
                     end = end < 0 ? n : end + 1;
-                    out.add(new Highlighter.Token(i, end, p.string()));
+                    out.add(new Highlighter.Token(i, end, p.get(Kind.RAW)));
                     i = end - 1;
                 } else if (c == '[') {
                     int close = line.indexOf("](", i);
                     int end = close < 0 ? -1 : line.indexOf(')', close);
                     if (end > 0) {
-                        out.add(new Highlighter.Token(i, end + 1, p.tag()));
+                        out.add(new Highlighter.Token(i, end + 1, p.get(Kind.LINK)));
                         i = end;
                     }
                 }
@@ -338,7 +428,7 @@ final class Languages {
             if (state == XML_COMMENT) {
                 int end = line.indexOf("-->");
                 if (end < 0) {
-                    out.add(new Highlighter.Token(0, n, p.comment()));
+                    out.add(new Highlighter.Token(0, n, p.get(Kind.BLOCK_COMMENT)));
                     return new Highlighter.Line(out, XML_COMMENT);
                 }
                 out.add(new Highlighter.Token(0, end + 3, p.comment()));
@@ -375,7 +465,7 @@ final class Languages {
                             while (w < n && (Character.isLetterOrDigit(line.charAt(w)) || ":-_".indexOf(line.charAt(w)) >= 0)) {
                                 w++;
                             }
-                            out.add(new Highlighter.Token(i, w, p.annotation()));
+                            out.add(new Highlighter.Token(i, w, p.get(Kind.ATTRIBUTE)));
                             i = w;
                         } else {
                             i++;

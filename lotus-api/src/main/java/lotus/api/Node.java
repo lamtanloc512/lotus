@@ -346,7 +346,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
     record Editor<M>(String text, Style style, Style gutter, Function<? super String, ? extends M> onChange,
                      java.util.Optional<Function<? super Position, ? extends M>> onCaret, List<TextRange> marks,
                      Style markStyle, java.util.Optional<Selection> select, boolean lineNumbers, boolean autofocus,
-                     Highlighter highlighter)
+                     Highlighter highlighter, Indent indent)
             implements Node<M> {
 
         public Editor {
@@ -359,6 +359,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             Objects.requireNonNull(markStyle, "markStyle");
             Objects.requireNonNull(select, "select");
             Objects.requireNonNull(highlighter, "highlighter");
+            Objects.requireNonNull(indent, "indent");
         }
 
         /** The message for the text {@code text}. */
@@ -369,47 +370,53 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This editor with {@code extra} combined over its text style. */
         public Editor<M> style(Style extra) {
             return new Editor<>(text, style.combine(extra), gutter, onChange, onCaret, marks, markStyle, select,
-                    lineNumbers, autofocus, highlighter);
+                    lineNumbers, autofocus, highlighter, indent);
         }
 
         /** This editor with {@code extra} combined over its gutter style. */
         public Editor<M> gutter(Style extra) {
             return new Editor<>(text, style, gutter.combine(extra), onChange, onCaret, marks, markStyle, select,
-                    lineNumbers, autofocus, highlighter);
+                    lineNumbers, autofocus, highlighter, indent);
         }
 
         /** Sends {@code onCaret.apply(position)} whenever the caret or selection moves. */
         public Editor<M> onCaret(Function<? super Position, ? extends M> onCaret) {
             return new Editor<>(text, style, gutter, onChange, java.util.Optional.of(onCaret), marks, markStyle,
-                    select, lineNumbers, autofocus, highlighter);
+                    select, lineNumbers, autofocus, highlighter, indent);
         }
 
         /** Highlights {@code ranges} with {@code look}'s background. */
         public Editor<M> marks(List<TextRange> ranges, Style look) {
             return new Editor<>(text, style, gutter, onChange, onCaret, ranges, markStyle.combine(look), select,
-                    lineNumbers, autofocus, highlighter);
+                    lineNumbers, autofocus, highlighter, indent);
         }
 
         /** Asks the editor to select and reveal {@code range}, once per {@code token}. */
         public Editor<M> select(TextRange range, Object token) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle,
-                    java.util.Optional.of(new Selection(range, token)), lineNumbers, autofocus, highlighter);
+                    java.util.Optional.of(new Selection(range, token)), lineNumbers, autofocus, highlighter, indent);
         }
 
         /** Draws line numbers ({@code true}) or not. */
         public Editor<M> lineNumbers(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, on, autofocus, highlighter);
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, on, autofocus, highlighter, indent);
         }
 
         /** Takes focus when shown, if nothing else has it ({@code true}) or not. */
         public Editor<M> autofocus(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, on, highlighter);
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, on, highlighter, indent);
         }
 
         /** Colours the text with {@code h}. */
         public Editor<M> highlight(Highlighter h) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
-                    h);
+                    h, indent);
+        }
+
+        /** Indents with {@code i}: its unit for Tab, block openers for Enter, its guides. */
+        public Editor<M> indent(Indent i) {
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+                    highlighter, i);
         }
 
         /** Grows along the parent's main axis. */

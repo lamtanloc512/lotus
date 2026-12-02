@@ -38,6 +38,7 @@ class StyleLawsTest {
         assertThat(c.color()).isEqualTo(b.color().or(a::color));
         assertThat(c.fontSize()).isEqualTo(b.fontSize().isPresent() ? b.fontSize() : a.fontSize());
         assertThat(c.fontWeight()).isEqualTo(b.fontWeight().or(a::fontWeight));
+        assertThat(c.italic()).isEqualTo(b.italic().or(a::italic));
         assertThat(c.width()).isEqualTo(b.width().isPresent() ? b.width() : a.width());
         assertThat(c.height()).isEqualTo(b.height().isPresent() ? b.height() : a.height());
         assertThat(c.grow()).isEqualTo(b.grow().isPresent() ? b.grow() : a.grow());

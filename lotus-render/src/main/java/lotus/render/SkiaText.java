@@ -2,6 +2,16 @@ package lotus.render;
 
 import io.github.humbleui.skija.Canvas;
 import io.github.humbleui.skija.Data;
+import io.github.humbleui.skija.Font;
+import io.github.humbleui.skija.FontEdging;
+import io.github.humbleui.skija.FontHinting;
+import io.github.humbleui.skija.Paint;
+import io.github.humbleui.skija.TextBlob;
+import io.github.humbleui.skija.shaper.RunHandler;
+import io.github.humbleui.skija.shaper.RunInfo;
+import io.github.humbleui.skija.shaper.Shaper;
+import io.github.humbleui.skija.shaper.ShapingOptions;
+import io.github.humbleui.types.Point;
 import io.github.humbleui.skija.FontVariation;
 import io.github.humbleui.skija.FontMgr;
 import io.github.humbleui.skija.FontSlant;
@@ -29,6 +39,12 @@ import lotus.core.TextSpec;
  * line height, letter spacing, and an ellipsis when {@code maxLines} cuts the text. Layout and painting use
  * the same paragraphs, so text always breaks the way it was measured.
  *
+ * <p>Glyphs are drawn without hinting, at sub-pixel positions, as macOS draws them: outlines keep their
+ * designed shapes instead of being snapped to the pixel grid. Skia's paragraph engine always hints
+ * (its {@code disableHinting} changes nothing), so each line it broke is shaped again with an unhinted font
+ * and drawn as glyph runs; with the paragraph's own hinting this draws exactly the paragraph's pixels
+ * ({@code SkiaTextTest}), so only the hinting differs.
+ *
  * <p>Narrower than its widest word, text breaks inside words. In that range Skia's line count is not
  * monotone in the width ("fa" in Inter 14 is one line at 5-7 px, two at 8-12 px), but measuring is still
  * consistent: laying out again at the returned width gives the same lines.
@@ -52,13 +68,38 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     private final List<Typeface> owned = new ArrayList<>();
     private final LinkedHashMap<Key, Paragraph> cache = new LinkedHashMap<>(64, 0.75f, true);
     private final java.util.HashMap<TextSpec, Float> leading = new java.util.HashMap<>();
+    private final LinkedHashMap<InkKey, List<Ink>> inks = new LinkedHashMap<>(64, 0.75f, true);
+    private final java.util.HashMap<Face, Typeface> typefaces = new java.util.HashMap<>();
+    private final Shaper shaper = Shaper.make(FontMgr.getDefault());
+    private final FontHinting hinting;
     private boolean closed;
 
     private record Key(String text, TextSpec spec, int argb, List<Highlighter.Token> runs) {
     }
 
+    /** Laid out lines of {@code key} at {@code width}, shaped into glyph runs. */
+    private record InkKey(Key key, float width) {
+    }
+
+    /** One run of glyphs in one font and colour, placed relative to the paragraph's top-left corner. */
+    private record Ink(TextBlob blob, int argb) {
+    }
+
+    private record Face(List<String> families, int weight, boolean italic) {
+    }
+
+    /** A stretch of text in one colour and weight. */
+    private record Segment(int from, int to, int argb, lotus.api.FontWeight weight, boolean italic) {
+    }
+
     private SkiaText(String family, List<FontFace> faces) {
+        this(family, faces, FontHinting.NONE);
+    }
+
+    /** With {@code hinting} for drawn glyphs: tests compare {@link FontHinting#SLIGHT} with the paragraph. */
+    SkiaText(String family, List<FontFace> faces, FontHinting hinting) {
         Objects.requireNonNull(family, "family");
+        this.hinting = Objects.requireNonNull(hinting, "hinting");
         families = java.util.stream.Stream.concat(resolve(stack(family)).stream(), FALLBACKS.stream())
                 .distinct().toArray(String[]::new);
         for (var face : faces) {
@@ -156,9 +197,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         if (text.isEmpty()) {
             return;
         }
-        var p = paragraph(text, spec, argb);
-        p.layout(width);
-        p.paint(canvas, x, y + halfLeading(spec));
+        paint(canvas, new Key(text, spec, argb, List.of()), width, x, y + halfLeading(spec));
     }
 
     /**
@@ -264,16 +303,232 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         if (text.isEmpty()) {
             return;
         }
+        paint(canvas, new Key(text, spec, argb, List.copyOf(runs)), UNBOUNDED_LAYOUT, x, y + halfLeading(spec));
+    }
+
+    /** Draws the paragraph of {@code key}, laid out in {@code width}, its top-left corner at ({@code x}, {@code y}). */
+    private void paint(Canvas canvas, Key key, float width, float x, float y) {
+        var ink = inks.get(new InkKey(key, width));
+        if (ink == null) {
+            var p = paragraph(key.text(), key.spec(), key.argb(), key.runs());
+            p.layout(width);
+            ink = shapeLines(p, key, width);
+            inks.put(new InkKey(key, width), ink);
+            if (inks.size() > MAX_PARAGRAPHS) {
+                var eldest = inks.entrySet().iterator().next();
+                eldest.getValue().forEach(i -> i.blob().close());
+                inks.remove(eldest.getKey());
+            }
+        }
+        try (var paint = new Paint()) {
+            for (var i : ink) {
+                paint.setColor(i.argb());
+                canvas.drawTextBlob(i.blob(), x, y, paint);
+            }
+        }
+    }
+
+    /** Draws the paragraph itself, hinted: what {@link #paint} must match but for the hinting. */
+    void paintParagraph(Canvas canvas, String text, TextSpec spec, int argb, List<Highlighter.Token> runs, float x,
+                        float y, float width) {
         var p = paragraph(text, spec, argb, runs);
-        p.layout(UNBOUNDED_LAYOUT);
+        p.layout(width);
         p.paint(canvas, x, y + halfLeading(spec));
     }
 
-    private TextStyle style(TextSpec spec, int argb, lotus.api.FontWeight weight) {
+    /** Each line the paragraph broke, shaped again in fonts hinted as this object says. */
+    private List<Ink> shapeLines(Paragraph p, Key key, float width) {
+        var text = key.text();
+        var segments = segments(key);
+        var lines = p.getLineMetrics();
+        var out = new ArrayList<Ink>();
+        double top = 0;
+        for (int i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            int start = (int) line.getStartIndex();
+            int end = (int) line.getEndExcludingWhitespaces();
+            // where Skia draws the glyphs: the line's ascent below its top, on a whole pixel of the paragraph
+            // (not the baseline it reports)
+            float baseline = Math.round(top + line.getAscent());
+            top += line.getHeight();
+            float left = (float) line.getLeft();
+            boolean last = i == lines.length - 1;
+            if (last && p.didExceedMaxLines()) {
+                int stop = text.indexOf('\n', start);
+                end = ellipsize(text, start, stop < 0 ? text.length() : stop, key, segments, width - left);
+                float after = shapeRange(text, start, end, key, segments, left, baseline, out);
+                shape("…", segmentAt(segments, Math.max(start, end - 1)), key.spec(), after, baseline, out);
+            } else {
+                shapeRange(text, start, end, key, segments, left, baseline, out);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** The end of the longest grapheme-whole prefix of {@code [start, stop)} that fits in {@code room} with "…". */
+    private int ellipsize(String text, int start, int stop, Key key, List<Segment> segments, float room) {
+        float ellipsis = advance("…", segmentAt(segments, start), key.spec());
+        var graphemes = java.text.BreakIterator.getCharacterInstance();
+        graphemes.setText(text.substring(start, stop));
+        int best = start;
+        for (int b = graphemes.next(); b != java.text.BreakIterator.DONE; b = graphemes.next()) {
+            int end = start + b;
+            if (rangeAdvance(text, start, end, key, segments) + ellipsis > room) {
+                break;
+            }
+            best = end;
+        }
+        while (best > start && Character.isWhitespace(text.charAt(best - 1))) {
+            best--;
+        }
+        return best;
+    }
+
+    private float rangeAdvance(String text, int start, int end, Key key, List<Segment> segments) {
+        float x = 0;
+        for (var seg : segments) {
+            int from = Math.max(seg.from(), start);
+            int to = Math.min(seg.to(), end);
+            if (to > from) {
+                x += advance(text.substring(from, to), seg, key.spec());
+            }
+        }
+        return x;
+    }
+
+    /** Shapes {@code [start, end)} segment by segment from {@code x}; returns where it ends. */
+    private float shapeRange(String text, int start, int end, Key key, List<Segment> segments, float x,
+                             float baseline, List<Ink> out) {
+        for (var seg : segments) {
+            int from = Math.max(seg.from(), start);
+            int to = Math.min(seg.to(), end);
+            if (to > from) {
+                x = shape(text.substring(from, to), seg, key.spec(), x, baseline, out);
+            }
+        }
+        return x;
+    }
+
+    private static Segment segmentAt(List<Segment> segments, int index) {
+        for (var seg : segments) {
+            if (index >= seg.from() && index < seg.to()) {
+                return seg;
+            }
+        }
+        return segments.getFirst();
+    }
+
+    /** The text of {@code key} cut where its colour or weight changes; covers all of it, in order. */
+    private static List<Segment> segments(Key key) {
+        var text = key.text();
+        var spec = key.spec();
+        var out = new ArrayList<Segment>();
+        int at = 0;
+        for (var run : key.runs()) {
+            int from = Math.clamp(run.start(), at, text.length());
+            int to = Math.clamp(run.end(), from, text.length());
+            if (from > at) {
+                out.add(new Segment(at, from, key.argb(), spec.weight(), false));
+            }
+            if (to > from) {
+                out.add(new Segment(from, to, run.style().color().map(lotus.api.Color::argb).orElse(key.argb()),
+                        run.style().fontWeight().orElse(spec.weight()), run.style().italic().orElse(false)));
+            }
+            at = to;
+        }
+        if (at < text.length() || out.isEmpty()) {
+            out.add(new Segment(at, text.length(), key.argb(), spec.weight(), false));
+        }
+        return out;
+    }
+
+    private float advance(String s, Segment seg, TextSpec spec) {
+        var scratch = new ArrayList<Ink>();
+        float x = shape(s, seg, spec, 0, 0, scratch);
+        scratch.forEach(i -> i.blob().close());
+        return x;
+    }
+
+    /**
+     * Shapes {@code s} in the segment's font (falling back per character as the paragraph does), adds the
+     * letter spacing after each cluster as the paragraph does, and appends its glyph runs placed from
+     * ({@code x}, {@code baseline}). Returns where the text ends.
+     */
+    private float shape(String s, Segment seg, TextSpec spec, float x, float baseline, List<Ink> out) {
+        if (s.isEmpty()) {
+            return x;
+        }
+        float spacing = spec.letterSpacing();
+        float[] pen = {x};
+        try (var font = new Font(typeface(spec, seg.weight(), seg.italic()), spec.fontSize())) {
+            font.setHinting(hinting);
+            font.setSubpixel(true);
+            font.setEdging(FontEdging.ANTI_ALIAS);
+            shaper.shape(s, font, ShapingOptions.DEFAULT, Float.POSITIVE_INFINITY, new RunHandler() {
+                @Override
+                public void beginLine() {
+                }
+
+                @Override
+                public void runInfo(RunInfo info) {
+                }
+
+                @Override
+                public void commitRunInfo() {
+                }
+
+                @Override
+                public Point runOffset(RunInfo info) {
+                    return new Point(0, 0);
+                }
+
+                @Override
+                public void commitRun(RunInfo info, short[] glyphs, Point[] positions, int[] clusters) {
+                    var placed = new Point[glyphs.length];
+                    float base = positions.length > 0 ? positions[0].getX() : 0;
+                    float extra = 0;
+                    for (int g = 0; g < glyphs.length; g++) {
+                        placed[g] = new Point(pen[0] + positions[g].getX() - base + extra,
+                                baseline + positions[g].getY());
+                        extra += spacing;
+                    }
+                    try (var runFont = info.getFont()) {
+                        if (glyphs.length > 0) {
+                            out.add(new Ink(TextBlob.makeFromPos(glyphs, placed, runFont), seg.argb()));
+                        }
+                    }
+                    pen[0] += info.getAdvanceX() + extra;
+                }
+
+                @Override
+                public void commitLine() {
+                }
+            });
+        }
+        return pen[0];
+    }
+
+    /** The first face of the text's families that has the weight, as the paragraph picks it. */
+    private Typeface typeface(TextSpec spec, lotus.api.FontWeight weight, boolean italic) {
+        var families = familiesFor(spec);
+        return typefaces.computeIfAbsent(new Face(List.of(families), weight.value(), italic), f -> {
+            var found = fonts.findTypefaces(families, fontStyle(weight, italic));
+            for (int i = 1; i < found.length; i++) {
+                found[i].close();
+            }
+            return found.length > 0 ? found[0] : fonts.defaultFallback();
+        });
+    }
+
+    private static FontStyle fontStyle(lotus.api.FontWeight weight, boolean italic) {
+        return new FontStyle(weight.value(), 5, italic ? FontSlant.ITALIC : FontSlant.UPRIGHT);
+    }
+
+    private TextStyle style(TextSpec spec, int argb, lotus.api.FontWeight weight, boolean italic) {
         var style = new TextStyle()
                 .setFontFamilies(familiesFor(spec))
                 .setFontSize(spec.fontSize())
-                .setFontStyle(new FontStyle(weight.value(), 5, FontSlant.UPRIGHT))
+                .setFontStyle(fontStyle(weight, italic))
                 .setColor(argb)
                 .setLetterSpacing(spec.letterSpacing());
         if (spec.lineHeight() > 0) {
@@ -317,7 +572,8 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
                     }
                     if (to > from) {
                         var w = run.style().fontWeight().orElse(spec.weight());
-                        try (var own = style(spec, run.style().color().map(lotus.api.Color::argb).orElse(argb), w)) {
+                        try (var own = style(spec, run.style().color().map(lotus.api.Color::argb).orElse(argb), w,
+                                run.style().italic().orElse(false))) {
                             builder.pushStyle(own).addText(text.substring(from, to)).popStyle();
                         }
                     }
@@ -347,6 +603,11 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         closed = true;
         cache.values().forEach(Paragraph::close);
         cache.clear();
+        inks.values().forEach(list -> list.forEach(i -> i.blob().close()));
+        inks.clear();
+        typefaces.values().forEach(Typeface::close);
+        typefaces.clear();
+        shaper.close();
         fonts.close();
         provider.close();
         owned.forEach(Typeface::close);

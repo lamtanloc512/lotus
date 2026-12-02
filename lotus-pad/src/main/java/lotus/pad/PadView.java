@@ -35,7 +35,8 @@ final class PadView {
                 .onKey("mod-alt-f", new Pad.FindShow()).onKey("mod-g", new Pad.FindNext())
                 .onKey("mod-shift-g", new Pad.FindPrev()).onKey("mod-b", new Pad.ToggleSidebar())
                 .onKey("ctrl-tab", new Pad.Cycle(1)).onKey("ctrl-shift-tab", new Pad.Cycle(-1))
-                .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit());
+                .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit())
+                .onKey("mod-shift-t", new Pad.UseSyntax());
         for (int i = 1; i <= 9; i++) {
             root = root.onKey("mod-" + i, new Pad.Show(i - 1));
         }
@@ -171,10 +172,20 @@ final class PadView {
                     .grow(1);
         }
         var d = m.doc().get();
+        var syntax = m.syntax().orElseGet(() -> lotus.kit.SyntaxTheme.of(t));
+        var ink = syntax.foreground().orElse(t.foreground());
+        var editorStyle = Style.empty().fontFamily(t.fonts().mono()).fontSize(13).lineHeight(1.6f).color(ink);
+        var gutter = Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground());
+        if (syntax.background().isPresent()) { // an imported theme brings its own page
+            var page = syntax.background().get();
+            editorStyle = editorStyle.background(page);
+            gutter = gutter.background(page).color(ink.withAlpha(0.45));
+        }
         var editor = ui.editor(d.text(), Pad.Edit::new).onCaret(Pad.Caret::new).autofocus(true).grow(1)
-                .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(13).lineHeight(1.6f).color(t.foreground()))
-                .gutter(Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground()))
-                .highlight(Languages.highlighter(Languages.of(d.name()), t));
+                .style(editorStyle).gutter(gutter)
+                .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
+                .indent(d.indent().opens(Languages.of(d.name()).opens())
+                        .guides(syntax.guides().orElse(syntax.background().isPresent() ? ink.withAlpha(0.15) : t.border())));
         if (m.panel() == Panel.FIND && !m.find().isEmpty()) {
             editor = editor.marks(Search.all(d.text(), m.find(), 2_000),
                     Style.empty().background(t.warning().withAlpha(0.25)));
@@ -214,6 +225,8 @@ final class PadView {
             for (var label : new String[] {at, language(d), "UTF-8", d.eol().label()}) {
                 parts.add(k.text(label, Type.XS).color(t.mutedForeground()));
             }
+            parts.add(ui.row(k.text(d.indent().label(), Type.XS).color(t.mutedForeground()))
+                    .onPress(new Pad.CycleIndent()));
             if (d.dirty()) {
                 parts.add(k.text("Edited", Type.XS).color(t.warning()));
             }

@@ -361,7 +361,9 @@ public final class Interaction {
                 var typed = new State<>(state.pointer(), state.focus(), state.selecting(), Optional.empty(),
                         state.blurred(), state.scroll(), state.hover(), state.motion(), state.areas(), state.seen(), state.clicks());
                 boolean stray = state.shortcut().map(k -> k.token().equalsIgnoreCase(t)).orElse(false);
-                yield stray ? typed : edit(typed, measured, text, out, true, e -> e.commit(t, start, end));
+                yield stray ? typed : edit(typed, measured, text, out, true, e -> e.commit(t, start, end),
+                        (e, indent) -> start < 0 && e.composition().isEmpty() ? e.type(t, indent)
+                                : e.commit(t, start, end));
             }
             case Compose(var t, var cursor, var start, var end) -> edit(state, measured, text, out, false,
                     e -> e.compose(t, cursor, start, end));
@@ -596,11 +598,18 @@ public final class Interaction {
 
     private static <M> State<M> edit(State<M> s, Measured<M> measured, TextMeasurer text, List<Effect<M>> out,
                                      boolean typing, java.util.function.UnaryOperator<TextEdit> change) {
+        return edit(s, measured, text, out, typing, change, (e, _) -> change.apply(e));
+    }
+
+    /** As above, with {@code inEditor} for the change in an editor, which knows the editor's indent. */
+    private static <M> State<M> edit(State<M> s, Measured<M> measured, TextMeasurer text, List<Effect<M>> out,
+                                     boolean typing, java.util.function.UnaryOperator<TextEdit> change,
+                                     java.util.function.BiFunction<TextEdit, lotus.api.Indent, TextEdit> inEditor) {
         var area = s.area();
         var editor = s.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         if (area.isPresent() && editor.isPresent() && editor.get().editor().isPresent()) {
             var before = area.get();
-            var next = change.apply(before.edit());
+            var next = inEditor.apply(before.edit(), editor.get().editor().get().indent());
             return areaEdited(s, before, next, typing, editor.get(), editor.get().editor().get(), text, out);
         }
         var focus = s.focus();
@@ -687,7 +696,9 @@ public final class Interaction {
         }
         var next = switch (command) {
             case EditKeys.Move(var direction, var unit, var extend) -> edit.move(direction, unit, extend);
-            case EditKeys.Delete(var direction, var unit) -> edit.delete(direction, unit);
+            case EditKeys.Delete(var direction, var unit) ->
+                    direction == TextEdit.Direction.BACKWARD && unit == TextEdit.Unit.CHARACTER
+                            ? edit.backspace(ed.indent()) : edit.delete(direction, unit);
             case EditKeys.SelectAll() -> edit.selectAll();
             case EditKeys.Cut() -> {
                 if (!edit.hasSelection()) {
@@ -696,9 +707,9 @@ public final class Interaction {
                 out.add(new Copy<>(edit.selected()));
                 yield edit.insert("");
             }
-            case EditKeys.Newline() -> edit.newline();
-            case EditKeys.Indent() -> edit.indent("\t");
-            case EditKeys.Outdent() -> edit.outdent();
+            case EditKeys.Newline() -> edit.newline(ed.indent());
+            case EditKeys.Indent() -> edit.indent(ed.indent());
+            case EditKeys.Outdent() -> edit.outdent(ed.indent());
             default -> edit;
         };
         boolean typing = command instanceof EditKeys.Delete(var _, var unit) && unit == TextEdit.Unit.CHARACTER;
@@ -890,7 +901,9 @@ public final class Interaction {
             track = from.with(now, SCROLL).retarget(now, clamped);
         }
         var scroll = new HashMap<>(s.scroll());
-        scroll.put(id, new Scroll(track, clamped >= max - 0.5f, now));
+        // at the end within half a pixel, or within half the range when it is that small (so the start is not
+        // the end too)
+        scroll.put(id, new Scroll(track, clamped >= max - Math.min(0.5f, max / 2), now));
         return s.withScroll(scroll);
     }
 
@@ -1058,10 +1071,18 @@ public final class Interaction {
      * @param marks       marked spans (find results)
      * @param caret       the caret, when focused and in the visible half of its blink
      * @param composition the underline under text an input method is composing
+     * @param guides      indent guides, one hairline per level per visible line, when the editor's
+     *                    {@link lotus.api.Indent} has a guide colour
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
                              List<Row> rows, List<Rect> selection, List<Rect> marks, Optional<Rect> caret,
-                             Optional<Rect> composition) {
+                             Optional<Rect> composition, List<Rect> guides) {
+        public EditorView {
+            rows = List.copyOf(rows);
+            selection = List.copyOf(selection);
+            marks = List.copyOf(marks);
+            guides = List.copyOf(guides);
+        }
     }
 
     /**

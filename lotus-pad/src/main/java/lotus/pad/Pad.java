@@ -41,7 +41,15 @@ public final class Pad {
      * @param eol   how its lines end on disk
      * @param caret where its caret is
      */
-    public record Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret) {
+    public record Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
+                      lotus.api.Indent indent) {
+
+        /** New files indent with four spaces. */
+        static final lotus.api.Indent DEFAULT_INDENT = lotus.api.Indent.spaces(4);
+
+        /** The units {@link #nextIndent} steps through, as the status bar shows them. */
+        static final List<lotus.api.Indent> INDENTS = List.of(lotus.api.Indent.spaces(4), lotus.api.Indent.spaces(2),
+                lotus.api.Indent.TABS, lotus.api.Indent.spaces(8));
 
         /** {@code true} when the text differs from what is on disk. */
         public boolean dirty() {
@@ -49,15 +57,26 @@ public final class Pad {
         }
 
         Doc text(String t) {
-            return new Doc(id, path, name, t, saved, eol, caret);
+            return new Doc(id, path, name, t, saved, eol, caret, indent);
         }
 
         Doc caret(Position p) {
-            return new Doc(id, path, name, text, saved, eol, p);
+            return new Doc(id, path, name, text, saved, eol, p, indent);
         }
 
         Doc savedAs(Path p, String written) {
-            return new Doc(id, Optional.of(p), p.getFileName().toString(), text, written, eol, caret);
+            return new Doc(id, Optional.of(p), p.getFileName().toString(), text, written, eol, caret, indent);
+        }
+
+        /** The next indent unit after this one's, for a click on the status bar. */
+        Doc nextIndent() {
+            int at = -1;
+            for (int i = 0; i < INDENTS.size(); i++) {
+                if (INDENTS.get(i).unit().equals(indent.unit())) {
+                    at = i;
+                }
+            }
+            return new Doc(id, path, name, text, saved, eol, caret, INDENTS.get((at + 1) % INDENTS.size()));
         }
     }
 
@@ -87,17 +106,23 @@ public final class Pad {
      * @param nextId    the next document id
      * @param closeArmed a dirty tab was asked to close once: the next ⌘W discards its changes
      * @param quitArmed  quitting was asked once with unsaved files: the next ⌘Q quits anyway
+     * @param syntax     imported TextMate colours, instead of the theme's own
      */
     public record Model(Path root, Map<Path, List<Entry>> listings, Set<Path> expanded, List<Path> index, List<Doc> docs,
                         int active, Panel panel, String find, String replace, String query, String saveAs,
                         Optional<TextRange> found, int token, String notice, boolean sidebar, int nextId,
-                        boolean closeArmed, boolean quitArmed) {
+                        boolean closeArmed, boolean quitArmed, Optional<lotus.kit.SyntaxTheme> syntax) {
 
         public Model {
             listings = Map.copyOf(listings);
             expanded = Set.copyOf(expanded);
             index = List.copyOf(index);
             docs = List.copyOf(docs);
+        }
+
+        Model syntax(Optional<lotus.kit.SyntaxTheme> colours) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, colours);
         }
 
         /** The shown document, if any. */
@@ -107,66 +132,66 @@ public final class Pad {
 
         Model docs(List<Doc> docs, int active) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs,
-                    Optional.empty(), token, notice, sidebar, nextId, false, quitArmed);
+                    Optional.empty(), token, notice, sidebar, nextId, false, quitArmed, syntax);
         }
 
         Model doc(Doc d) {
             var list = new ArrayList<>(docs);
             list.set(active, d);
             return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
-                    found, token, notice, sidebar, nextId, closeArmed, quitArmed);
+                    found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax);
         }
 
         Model panel(Panel p) {
             return new Model(root, listings, expanded, index, docs, active, p, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, false, quitArmed);
+                    token, notice, sidebar, nextId, false, quitArmed, syntax);
         }
 
         Model notice(String n) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, n, sidebar, nextId, closeArmed, quitArmed);
+                    token, n, sidebar, nextId, closeArmed, quitArmed, syntax);
         }
 
         Model found(Optional<TextRange> f) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, f,
-                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closeArmed, quitArmed);
+                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closeArmed, quitArmed, syntax);
         }
 
         Model texts(String find, String replace, String query, String saveAs) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax);
         }
 
         Model tree(Map<Path, List<Entry>> listings, Set<Path> expanded) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax);
         }
 
         Model index(List<Path> index) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax);
         }
 
         Model sidebar(boolean on) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, on, nextId, closeArmed, quitArmed);
+                    token, notice, on, nextId, closeArmed, quitArmed, syntax);
         }
 
         Model armed(boolean on) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, on, quitArmed);
+                    token, notice, sidebar, nextId, on, quitArmed, syntax);
         }
 
         Model quit(boolean armed) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, armed);
+                    token, notice, sidebar, nextId, closeArmed, armed, syntax);
         }
 
         Model added(Doc d) {
             var list = new ArrayList<>(docs);
             list.add(d);
             return new Model(root, listings, expanded, index, list, list.size() - 1, panel, find, replace, query,
-                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), false, quitArmed);
+                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), false, quitArmed, syntax);
         }
     }
 
@@ -174,7 +199,18 @@ public final class Pad {
     public sealed interface Msg permits Toggle, Listed, Indexed, Open, Opened, Edit, Caret, Show, Close, CloseActive,
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
-            ToggleSidebar, Quit, Quitting {
+            ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax {
+    }
+
+    /**
+     * Colour code with the TextMate or VS Code theme open in the current tab ({@code .tmTheme} or
+     * {@code .json}); in a tab that is not one, go back to the theme's own colours.
+     */
+    public record UseSyntax() implements Msg {
+    }
+
+    /** Indent the current file with the next unit (a click on the status bar's "Spaces: 4"). */
+    public record CycleIndent() implements Msg {
     }
 
     /** The user asked to quit (⌘Q, the window's close button). */
@@ -307,10 +343,21 @@ public final class Pad {
 
     // ---- start ---------------------------------------------------------------------------------
 
+    /** {@code monokai-color-theme.json} without its extension. */
+    static String baseName(String file) {
+        int dot = file.lastIndexOf('.');
+        return dot > 0 ? file.substring(0, dot) : file;
+    }
+
+    /** The empty editor on {@code root}, code coloured by {@code syntax} when given. */
+    static Model initial(Path root, Optional<lotus.kit.SyntaxTheme> syntax) {
+        return initial(root).syntax(syntax);
+    }
+
     /** The empty editor on {@code root}. */
     static Model initial(Path root) {
         return new Model(root, Map.of(), Set.of(root), List.of(), List.of(), -1, Panel.NONE, "", "", "", "",
-                Optional.empty(), 0, "", true, 1, false, false);
+                Optional.empty(), 0, "", true, 1, false, false, Optional.empty());
     }
 
     /** List the root and index it. */
@@ -358,6 +405,11 @@ public final class Pad {
     private static Next<Model, Msg> step(Model m, Msg msg, Runnable quit) {
         return switch (msg) {
             case Quit _, Quitting _ -> throw new IllegalStateException("handled in update");
+            case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));
+            case UseSyntax() -> Next.of(m.doc().map(d -> lotus.kit.SyntaxTheme.parse(d.text(), baseName(d.name())).fold(
+                    theme -> m.syntax(Optional.of(theme)).notice("Syntax colours: " + theme.name()),
+                    err -> m.syntax(Optional.empty()).notice("Syntax colours: the theme's own (" + d.name() + " is "
+                            + err + ")"))).orElse(m));
             case Toggle(var folder) -> {
                 var expanded = new HashSet<>(m.expanded());
                 if (!expanded.remove(folder)) {
@@ -386,7 +438,8 @@ public final class Pad {
             }
             case Opened(var file, var loaded) -> loaded.fold(
                     l -> Next.of(m.notice("").added(new Doc(m.nextId(), Optional.of(file), file.getFileName().toString(),
-                            l.text(), l.text(), l.eol(), new Position(1, 1, 0, 0)))),
+                            l.text(), l.text(), l.eol(), new Position(1, 1, 0, 0),
+                            lotus.api.Indent.detect(l.text(), Doc.DEFAULT_INDENT)))),
                     err -> Next.of(m.notice(err)));
             case Edit(var text) -> Next.of(m.doc().map(d -> m.doc(d.text(text)).armed(false)).orElse(m));
             case Caret(var at) -> Next.of(m.doc().map(d -> m.doc(d.caret(at))).orElse(m));
@@ -403,7 +456,7 @@ public final class Pad {
                     }
                 }
                 yield Next.of(m.added(new Doc(m.nextId(), Optional.empty(), "Untitled " + n, "", "", Eol.LF,
-                        new Position(1, 1, 0, 0))));
+                        new Position(1, 1, 0, 0), Doc.DEFAULT_INDENT)));
             }
             case Save() -> m.doc().map(d -> d.path().isPresent() ? Next.of(m.notice("Saving…"),
                     write(d, d.path().get())) : saveAsShow(m, d)).orElse(Next.of(m));

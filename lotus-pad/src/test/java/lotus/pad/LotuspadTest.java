@@ -155,4 +155,41 @@ class LotuspadTest {
         clean.send(new Pad.Quit()).settle();
         assertThat(quits.get()).isEqualTo(2); // nothing unsaved: at once
     }
+
+    @Example
+    void filesOpenWithTheIndentTheyUseAndTheStatusBarChangesIt() throws IOException {
+        Files.writeString(root.resolve("two.py"), "def f():\n  if x:\n    return 1\n");
+        var app = pad().press("two.py").settle();
+        assertThat(app.dump()).contains("text \"Spaces: 2\"");
+        app.key("cmd-down").type("def g():").key("enter").type("pass").frame(); // ':' opens a block in Python
+        assertThat(app.state().doc().orElseThrow().text()).endsWith("def g():\n  pass");
+        app.press("Spaces: 2").frame();
+        assertThat(app.dump()).contains("text \"Tabs\"");
+        app = pad().press("src").settle().press("Main.java").settle();
+        assertThat(app.dump()).contains("text \"Spaces: 4\"");
+    }
+
+    @Example
+    void aVsCodeThemeOpenInATabColoursTheCode() throws IOException {
+        Files.writeString(root.resolve("night.json"), """
+                {
+                  "name": "Night", // a comment, as VS Code allows
+                  "colors": { "editor.background": "#101020", "editor.foreground": "#e0e0f0" },
+                  "tokenColors": [
+                    { "scope": ["keyword", "storage"], "settings": { "foreground": "#ff79c6", "fontStyle": "bold" } },
+                  ],
+                }
+                """);
+        var app = pad().press("night.json").settle().key("mod-shift-t").frame();
+        assertThat(app.dump()).contains("Syntax colours: Night");
+        var syntax = app.state().syntax().orElseThrow();
+        assertThat(syntax.style("source.java", "keyword.control.java").color())
+                .contains(lotus.api.Color.hex(0xff79c6));
+        app.press("src").settle().press("Main.java").settle();
+        var editor = app.overlay().editors().keySet().iterator().next().content();
+        assertThat(((lotus.api.Node.Editor<?>) editor).style().background()).contains(lotus.api.Color.hex(0x101020));
+        app.press("notes.txt").settle().key("mod-shift-t").frame(); // not a theme: back to the theme's own
+        assertThat(app.state().syntax()).isEmpty();
+        assertThat(app.dump()).contains("the theme's own");
+    }
 }

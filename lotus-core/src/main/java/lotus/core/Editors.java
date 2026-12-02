@@ -180,8 +180,59 @@ final class Editors {
             float x1 = x(lines, end, m, text);
             return new Rect(left + x0, b.y() + (line + 1) * m.lineHeight() - area.scrollY() - 1, Math.max(0, x1 - x0), 1);
         });
-        return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, List.copyOf(rows),
-                List.copyOf(selection), List.copyOf(marks), caret, composition);
+        var guides = new ArrayList<Rect>();
+        if (ed.indent().guides().isPresent()) {
+            int step = ed.indent().columns();
+            for (int i = first; i <= last; i++) {
+                float y = b.y() + i * m.lineHeight() - area.scrollY();
+                for (int c = 0; c < guideDepth(lines, i); c += step) {
+                    guides.add(new Rect(left + text.caretX(" ".repeat(c), m.spec(), c), y, 1, m.lineHeight()));
+                }
+            }
+        }
+        return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
+                caret, composition, guides);
+    }
+
+    /** How far to look for a non-blank line around a blank one, for its guides. */
+    private static final int GUIDE_REACH = 200;
+
+    /**
+     * The display columns of line {@code i}'s indent; a blank line takes the lesser indent of the nearest
+     * non-blank lines around it, so guides run on through the gaps inside a block.
+     */
+    static int guideDepth(Lines lines, int i) {
+        int own = indentColumns(lines.line(i));
+        if (own >= 0) {
+            return own;
+        }
+        int up = 0;
+        for (int j = i - 1; j >= Math.max(0, i - GUIDE_REACH); j--) {
+            int d = indentColumns(lines.line(j));
+            if (d >= 0) {
+                up = d;
+                break;
+            }
+        }
+        int down = 0;
+        for (int j = i + 1; j < Math.min(lines.count(), i + GUIDE_REACH); j++) {
+            int d = indentColumns(lines.line(j));
+            if (d >= 0) {
+                down = d;
+                break;
+            }
+        }
+        return Math.min(up, down);
+    }
+
+    /** The display columns of {@code line}'s leading spaces and tabs, or -1 when it is blank. */
+    private static int indentColumns(String line) {
+        var expanded = Lines.expand(line);
+        int n = 0;
+        while (n < expanded.length() && expanded.charAt(n) == ' ') {
+            n++;
+        }
+        return n == expanded.length() ? -1 : n;
     }
 
     /** Rectangles covering {@code [from, to)} on the visible lines; selections reach past line ends. */

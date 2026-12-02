@@ -307,41 +307,113 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         return with(text, extend ? anchor : to, to, Optional.empty());
     }
 
-    /** A line break, then the current line's leading spaces and tabs: the new line keeps the indent. */
-    public TextEdit newline() {
-        int start = lineStart(selectionStart());
+    /**
+     * Enter: a line break that keeps the current line's indent, and adds one level of {@code indent} when
+     * the text before the caret ends with one of its openers. Between an opener and a closer
+     * ({@code {|}}) the closer moves to its own line at the outer indent and the caret sits on the indented
+     * line between them.
+     */
+    public TextEdit newline(lotus.api.Indent indent) {
+        int from = selectionStart();
+        int start = lineStart(from);
         int end = start;
-        while (end < text.length() && (text.charAt(end) == ' ' || text.charAt(end) == '\t')) {
+        while (end < from && (text.charAt(end) == ' ' || text.charAt(end) == '\t')) {
             end++;
         }
-        return insert("\n" + text.substring(start, Math.min(end, selectionStart())));
+        var leading = text.substring(start, end);
+        var before = text.substring(start, from).stripTrailing();
+        boolean opens = !before.isEmpty() && indent.opens().indexOf(before.charAt(before.length() - 1)) >= 0;
+        if (!opens) {
+            return insert("\n" + leading);
+        }
+        var inner = leading + indent.unit();
+        int after = selectionEnd();
+        while (after < text.length() && text.charAt(after) == ' ') {
+            after++;
+        }
+        boolean closes = after < text.length() && lotus.api.Indent.CLOSES.indexOf(text.charAt(after)) >= 0;
+        if (!closes) {
+            return insert("\n" + inner);
+        }
+        var t = text.substring(0, from) + "\n" + inner + "\n" + leading + text.substring(after);
+        int at = from + 1 + inner.length();
+        return with(t, at, at, Optional.empty());
     }
 
     /**
-     * Tab: with a selection over several lines, adds {@code unit} at the start of each; otherwise inserts
-     * {@code unit} at the caret (replacing the selection).
+     * Typing {@code typed}: as {@link #insert}, except that a closer ({@code } ] )}) typed where only
+     * indentation precedes the caret on its line first takes one level of {@code indent} off that line.
      */
-    public TextEdit indent(String unit) {
-        if (!hasSelection() || text.indexOf('\n', selectionStart()) < 0
-                || text.indexOf('\n', selectionStart()) >= selectionEnd()) {
-            return insert(unit);
+    public TextEdit type(String typed, lotus.api.Indent indent) {
+        if (typed.length() != 1 || lotus.api.Indent.CLOSES.indexOf(typed.charAt(0)) < 0 || hasSelection()
+                || composition.isPresent()) {
+            return insert(typed);
         }
-        return eachLine((line, out) -> out.append(unit).append(line));
+        int start = lineStart(caret);
+        var leading = text.substring(start, caret);
+        if (leading.isEmpty() || !leading.isBlank() || leading.indexOf('\n') >= 0) {
+            return insert(typed);
+        }
+        var outer = dedent(leading, indent);
+        var t = text.substring(0, start) + outer + typed + text.substring(caret);
+        int at = start + outer.length() + 1;
+        return with(t, at, at, Optional.empty());
     }
 
-    /** Shift-Tab: removes up to one indent (a tab, or {@link Lines#TAB} spaces) from each selected line. */
-    public TextEdit outdent() {
-        return eachLine((line, out) -> {
-            int cut = 0;
-            if (line.startsWith("\t")) {
-                cut = 1;
-            } else {
-                while (cut < Lines.TAB && cut < line.length() && line.charAt(cut) == ' ') {
-                    cut++;
-                }
+    /**
+     * Backspace: as {@link #delete} one character backwards, except that in an indent made of spaces it
+     * deletes back to the previous level of {@code indent}, so spaces behave like tabs.
+     */
+    public TextEdit backspace(lotus.api.Indent indent) {
+        if (hasSelection() || indent.tabs() || caret == 0) {
+            return delete(Direction.BACKWARD, Unit.CHARACTER);
+        }
+        int start = lineStart(caret);
+        var leading = text.substring(start, caret);
+        if (leading.isEmpty() || leading.chars().anyMatch(c -> c != ' ')) {
+            return delete(Direction.BACKWARD, Unit.CHARACTER);
+        }
+        int n = indent.columns();
+        int keep = (leading.length() - 1) / n * n;
+        var t = text.substring(0, start + keep) + text.substring(caret);
+        return with(t, start + keep, start + keep, Optional.empty());
+    }
+
+    /**
+     * Tab: with a selection over several lines, adds one level of {@code indent} at the start of each;
+     * otherwise inserts one level at the caret (replacing the selection), spaces up to the next level.
+     */
+    public TextEdit indent(lotus.api.Indent indent) {
+        if (!hasSelection() || text.indexOf('\n', selectionStart()) < 0
+                || text.indexOf('\n', selectionStart()) >= selectionEnd()) {
+            if (indent.tabs()) {
+                return insert("\t");
             }
+            int column = Lines.expand(text.substring(lineStart(selectionStart()), selectionStart())).length();
+            int n = indent.columns();
+            return insert(" ".repeat(n - column % n));
+        }
+        return eachLine((line, out) -> out.append(indent.unit()).append(line));
+    }
+
+    /** Shift-Tab: removes one level of {@code indent} (a tab, or up to a level of spaces) from each selected line. */
+    public TextEdit outdent(lotus.api.Indent indent) {
+        return eachLine((line, out) -> {
+            int cut = line.length() - dedent(line, indent).length();
             out.append(line, cut, line.length());
         });
+    }
+
+    /** {@code line} with one level of indent taken off its start: a tab, or up to a level of spaces. */
+    private static String dedent(String line, lotus.api.Indent indent) {
+        if (line.startsWith("\t")) {
+            return line.substring(1);
+        }
+        int cut = 0;
+        while (cut < indent.columns() && cut < line.length() && line.charAt(cut) == ' ') {
+            cut++;
+        }
+        return line.substring(cut);
     }
 
     /** Rewrites every line the selection touches; the selection then covers the rewritten lines. */

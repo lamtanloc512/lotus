@@ -34,8 +34,11 @@ class EditorTest {
 
     @Example
     void enterKeepsTheIndentAndTabIndentsTheSelectedLines() {
-        var app = notes("").type("\tif (x) {").key("enter").frame();
-        assertThat(app.state().text()).isEqualTo("\tif (x) {\n\t");
+        var app = notes("").type("\tcall();").key("enter").frame();
+        assertThat(app.state().text()).isEqualTo("\tcall();\n\t");
+        app = notes("").type("\tif (x) {").key("enter").type("go();").key("enter").type("}").frame();
+        assertThat(app.state().text()).as("a level in, then the closer back out")
+                .isEqualTo("\tif (x) {\n\t\tgo();\n\t}");
         app = notes("a\nb\nc").key("mod-a").key("tab").frame();
         assertThat(app.state().text()).isEqualTo("\ta\n\tb\n\tc");
         app.key("shift-tab").frame();

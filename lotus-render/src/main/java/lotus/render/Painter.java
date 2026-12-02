@@ -169,6 +169,10 @@ public final class Painter {
         for (var sel : view.selection()) {
             canvas.drawRect(rect(sel), fill);
         }
+        ed.indent().guides().ifPresent(c -> fill.setColor(c.argb()));
+        for (var g : view.guides()) {
+            canvas.drawRect(rect(g), fill);
+        }
         for (var row : view.rows()) {
             text.drawRuns(canvas, row.text(), view.spec(), ink, row.runs(), view.left(), row.y());
         }

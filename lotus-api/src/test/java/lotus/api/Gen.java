@@ -39,6 +39,7 @@ final class Gen {
         var color = colors().injectNull(0.5);
         var fontSize = Arbitraries.integers().between(1, 96).map(i -> (float) i).injectNull(0.5);
         var weight = Arbitraries.of(FontWeight.class).injectNull(0.5);
+        var italic = Arbitraries.of(Boolean.TRUE, Boolean.FALSE).injectNull(0.5);
         return Combinators.combine(padding, gap, background, radius, align, color, fontSize, weight)
                 .as((p, g, b, r, a, c, fs, fw) -> {
                     var s = Style.empty();
@@ -51,7 +52,7 @@ final class Gen {
                     if (fs != null) s = s.fontSize(fs);
                     if (fw != null) s = s.fontWeight(fw);
                     return s;
-                });
+                }).flatMap(s -> italic.map(i -> i == null ? s : s.italic(i)));
     }
 
     /** Styles with every property, sizing included. */

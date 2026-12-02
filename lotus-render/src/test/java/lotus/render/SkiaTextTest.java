@@ -157,4 +157,59 @@ class SkiaTextTest {
         assertThat(TEXT.measure("iiiiiiii", generic, NONE).width()).isEqualTo(TEXT.measure("WWWWWWWW", generic, NONE).width())
                 .isEqualTo(TEXT.measure("iiiiiiii", dejavu, NONE).width());
     }
+
+    /**
+     * Glyphs are drawn without hinting by shaping each laid-out line again; with the paragraph's own hinting
+     * that path must give exactly the paragraph's pixels, so the only difference left is the hinting:
+     * same fonts, fallbacks, positions, colours, weights, letter spacing, line breaks and ellipsis.
+     */
+    @Example
+    void unhintedDrawingIsTheParagraphButForTheHinting() {
+        var bold = lotus.api.Style.empty().color(lotus.api.Color.rgb(200, 30, 30)).fontWeight(FontWeight.BOLD);
+        var italic = lotus.api.Style.empty().color(lotus.api.Color.rgb(30, 120, 30)).italic(true);
+        var cases = List.of(
+                new Case("public int count = 42; // iiii", TextSpec.of(15), List.of(), 1e6f),
+                new Case("Save changes — Lotuspad ✓ 日本語", new TextSpec(14, FontWeight.MEDIUM, 1.5f, 0, 0), List.of(), 1e6f),
+                new Case("A heading with tight letters", new TextSpec(24, FontWeight.SEMI_BOLD, 1.2f, -0.6f, 0), List.of(), 1e6f),
+                new Case("for (var x : xs) { return x; }", new TextSpec(13, FontWeight.REGULAR, 1.6f, 0, 0),
+                        List.of(new lotus.api.Highlighter.Token(0, 3, bold), new lotus.api.Highlighter.Token(18, 24, bold),
+                                new lotus.api.Highlighter.Token(25, 30, italic)), 1e6f),
+                new Case("Wrapped text breaks into several lines the way it was measured, with a long tail",
+                        new TextSpec(14, FontWeight.REGULAR, 1.5f, 0, 0), List.of(), 160f),
+                new Case("A label far too long to fit in its sidebar row", new TextSpec(13, FontWeight.REGULAR, 1.4f, 0, 1),
+                        List.of(), 120f));
+        try (var hinted = new SkiaText("Inter", List.of(), io.github.humbleui.skija.FontHinting.SLIGHT)) {
+            for (var c : cases) {
+                for (var top : List.of(5f, 5.3f, 7.75f)) {
+                    float y = top;
+                    var own = pixels(canvas -> {
+                        if (c.runs().isEmpty()) {
+                            hinted.draw(canvas, c.text(), c.spec(), 0xFF101010, 4, y, c.width());
+                        } else {
+                            hinted.drawRuns(canvas, c.text(), c.spec(), 0xFF101010, c.runs(), 4, y);
+                        }
+                    });
+                    var paragraph = pixels(canvas -> hinted.paintParagraph(canvas, c.text(), c.spec(), 0xFF101010,
+                            c.runs(), 4, y, c.width()));
+                    assertThat(java.util.Arrays.equals(own, paragraph)).as("%s at y %s", c.text(), y).isTrue();
+                }
+            }
+        }
+    }
+
+    private record Case(String text, TextSpec spec, List<lotus.api.Highlighter.Token> runs, float width) {
+    }
+
+    private static byte[] pixels(java.util.function.Consumer<io.github.humbleui.skija.Canvas> draw) {
+        var info = io.github.humbleui.skija.ImageInfo.makeN32Premul(480, 120);
+        try (var surface = io.github.humbleui.skija.Surface.makeRaster(info)) {
+            surface.getCanvas().clear(0xFFFFFFFF);
+            draw.accept(surface.getCanvas());
+            try (var bitmap = new io.github.humbleui.skija.Bitmap()) {
+                bitmap.allocPixels(info);
+                surface.readPixels(bitmap, 0, 0);
+                return bitmap.readPixels();
+            }
+        }
+    }
 }

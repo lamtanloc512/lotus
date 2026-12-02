@@ -9,7 +9,7 @@ import java.util.Arrays;
 public final class Lines {
 
     /** Display columns one tab advances to the next multiple of. */
-    public static final int TAB = 4;
+    public static final int TAB = lotus.api.Indent.TAB_COLUMNS;
 
     private final String text;
     private final int[] starts;

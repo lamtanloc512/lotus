@@ -32,6 +32,7 @@ public final class Style {
     private final Color color;
     private final Float fontSize;
     private final FontWeight fontWeight;
+    private final Boolean italic;
     private final Float width;
     private final Float height;
     private final Float grow;
@@ -55,6 +56,7 @@ public final class Style {
         color = b.color;
         fontSize = b.fontSize;
         fontWeight = b.fontWeight;
+        italic = b.italic;
         width = b.width;
         height = b.height;
         grow = b.grow;
@@ -90,6 +92,7 @@ public final class Style {
             if (other.color != null) b.color = other.color;
             if (other.fontSize != null) b.fontSize = other.fontSize;
             if (other.fontWeight != null) b.fontWeight = other.fontWeight;
+            if (other.italic != null) b.italic = other.italic;
             if (other.width != null) b.width = other.width;
             if (other.height != null) b.height = other.height;
             if (other.grow != null) b.grow = other.grow;
@@ -166,6 +169,11 @@ public final class Style {
     public Style fontWeight(FontWeight value) {
         Objects.requireNonNull(value, "fontWeight");
         return with(b -> b.fontWeight = value);
+    }
+
+    /** Italic ({@code true}) or upright; drawn in the editor's syntax colours. */
+    public Style italic(boolean value) {
+        return with(b -> b.italic = value);
     }
 
     /**
@@ -343,6 +351,11 @@ public final class Style {
         return Optional.ofNullable(fontWeight);
     }
 
+    /** Whether the text is italic, if set. */
+    public Optional<Boolean> italic() {
+        return Optional.ofNullable(italic);
+    }
+
     /** The fixed width, if set. */
     public OptionalDouble width() {
         return optional(width);
@@ -419,6 +432,7 @@ public final class Style {
                 && Objects.equals(color, s.color)
                 && Objects.equals(fontSize, s.fontSize)
                 && fontWeight == s.fontWeight
+                && Objects.equals(italic, s.italic)
                 && Objects.equals(width, s.width)
                 && Objects.equals(height, s.height)
                 && Objects.equals(grow, s.grow)
@@ -436,7 +450,7 @@ public final class Style {
 
     @Override
     public int hashCode() {
-        return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, width, height, grow,
+        return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY, hover,
                 transition);
     }
@@ -452,6 +466,7 @@ public final class Style {
         append(b, "color", color);
         append(b, "fontSize", fontSize);
         append(b, "fontWeight", fontWeight);
+        append(b, "italic", italic);
         append(b, "width", width);
         append(b, "height", height);
         append(b, "grow", grow);
@@ -505,6 +520,7 @@ public final class Style {
         Color color;
         Float fontSize;
         FontWeight fontWeight;
+        Boolean italic;
         Float width;
         Float height;
         Float grow;
@@ -531,6 +547,7 @@ public final class Style {
             color = s.color;
             fontSize = s.fontSize;
             fontWeight = s.fontWeight;
+            italic = s.italic;
             width = s.width;
             height = s.height;
             grow = s.grow;
