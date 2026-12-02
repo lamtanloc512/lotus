@@ -651,7 +651,9 @@ public final class Interaction {
             } else {
                 var before = s.hover().flatMap(p -> spotAt(current, measured, text, shown.get(), p));
                 if (before.isEmpty() || before.get().index() != over.get().index()) {
-                    out.add(new Send<>(hoverMessage(shown.get(), over.get())));
+                    shown.get().editor().get().assist().onHoverMove().ifPresent(f -> out.add(new Send<>(
+                            Objects.requireNonNull(f.apply(over.get().index(), over.get().anchor()),
+                                    "onHoverMove returned null"))));
                 }
             }
         }
@@ -673,8 +675,10 @@ public final class Interaction {
             FocusTree.find(measured, s.rest().shown().get()).flatMap(FocusTree.Target::editor)
                     .flatMap(ed -> ed.assist().onHover()).ifPresent(f -> {
                         var w = measured.root().bounds();
-                        out.add(new Send<>(Objects.requireNonNull(f.apply(-1, new lotus.api.Anchor(0, 0, w.width(),
-                                w.height())), "onHover returned null")));
+                        out.add(new Send<>(Objects.requireNonNull(f.apply(
+                                e instanceof Pointer.Move || e instanceof Pointer.Leave
+                                        ? Node.Editor.Assist.HOVER_LEFT : Node.Editor.Assist.HOVER_ENDED,
+                                new lotus.api.Anchor(0, 0, w.width(), w.height())), "onHover returned null")));
                     });
         }
         return new State<>(press.state(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(),
@@ -1161,7 +1165,8 @@ public final class Interaction {
         }
         var w = measured.root().bounds();
         out.add(new Send<>(Objects.requireNonNull(shown.get().editor().get().assist().onHover().orElseThrow()
-                .apply(-1, new lotus.api.Anchor(0, 0, w.width(), w.height())), "onHover returned null")));
+                .apply(Node.Editor.Assist.HOVER_ENDED, new lotus.api.Anchor(0, 0, w.width(), w.height())),
+                "onHover returned null")));
         return new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
                 s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(s.rest().at(), s.rest().since(), true,
                 Optional.empty()));
