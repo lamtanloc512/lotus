@@ -36,7 +36,7 @@ final class Code {
      * @param typed    the last edit typed one character: the next caret move may ask for completions
      * @param reveal   a place to select once its file is open (go to definition, a problem)
      * @param seq      counts the documents' updates sent to the servers, so a late one is dropped
-     * @param refs     the places the last Find References found, with their lines
+     * @param refs     what the list bar shows: the places the last Find References or call list found
      * @param back     places visited before, the last one last (Go Back)
      * @param forward  places gone back from, the next one last (Go Forward)
      * @param highlights the other uses of the symbol at the caret, when the servers said (document highlight)
@@ -46,7 +46,7 @@ final class Code {
      * @param palette    the command palette: whether it is open and the commands run from it
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
-                 Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, List<Ref> refs,
+                 Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, Places refs,
                  List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
                  Optional<Renaming> renaming, Symbols.Picker symbols, Optional<Link> link, Palette.State palette) {
 
@@ -57,7 +57,7 @@ final class Code {
             Objects.requireNonNull(caretAt, "caretAt");
             status = Map.copyOf(status);
             Objects.requireNonNull(reveal, "reveal");
-            refs = List.copyOf(refs);
+            Objects.requireNonNull(refs, "refs");
             back = List.copyOf(back);
             forward = List.copyOf(forward);
             Objects.requireNonNull(renaming, "renaming");
@@ -66,10 +66,10 @@ final class Code {
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
-                Optional.empty(), 0, List.of(), List.of(), List.of(), Optional.empty(), Optional.empty(),
+                Optional.empty(), 0, Places.NONE, List.of(), List.of(), Optional.empty(), Optional.empty(),
                 Symbols.Picker.IDLE, Optional.empty(), Palette.State.CLOSED);
 
-        State refs(List<Ref> r) {
+        State refs(Places r) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, link, palette);
         }
 
@@ -150,8 +150,25 @@ final class Code {
     record Link(int doc, TextRange range) {
     }
 
-    /** A place found by Find References, and the text of its line. */
+    /** A place found by Find References, and the text of its line (a call's: the name of the function). */
     record Ref(Lsp.Location at, String line) {
+    }
+
+    /**
+     * Places, each a click from its place in a file: what Find References found, or the functions that call or are
+     * called by a symbol.
+     *
+     * @param title what the list is, and for what symbol: {@code Incoming calls to greet}
+     * @param rows  the places, in the order the server gave them
+     */
+    record Places(String title, List<Ref> rows) {
+        Places {
+            Objects.requireNonNull(title, "title");
+            rows = List.copyOf(rows);
+        }
+
+        /** Nothing found yet. */
+        static final Places NONE = new Places("References", List.of());
     }
 
     /**
@@ -256,7 +273,7 @@ final class Code {
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
             Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, HoverShown, Define, Defined, Declare, Declared, Implement, Implemented, TypeDefine,
-            TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back,
+            TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, ShowCalls, Called, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
             ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, LinkOver,
             CommandClicked {
@@ -421,8 +438,20 @@ final class Code {
     record FindReferences() implements Msg {
     }
 
-    /** The places found, with their lines. */
-    record Referenced(Result<List<Ref>> refs) implements Msg {
+    /** The places found for the symbol {@code symbol}, with their lines. */
+    record Referenced(String symbol, Result<List<Ref>> refs) implements Msg {
+    }
+
+    /** List the functions that call the thing at the caret ({@code incoming}), or that it calls (Option-Shift-H). */
+    record ShowCalls(boolean incoming) implements Msg {
+    }
+
+    /**
+     * The calls the server named for the thing at the caret of document {@code doc}, asked when its text was
+     * {@code text} and the caret at {@code caret}; the answer is dropped when either has changed since.
+     */
+    record Called(int doc, String text, int caret, boolean incoming, String symbol, Result<List<Lsp.Call>> calls)
+            implements Msg {
     }
 
     /** Go back to the place before the last jump (Control-minus). */
@@ -539,6 +568,17 @@ final class Code {
     /** Where the shown document's caret is, as the servers count. */
     private static Lsp.Pos caret(Pad.Doc d) {
         return Lsp.pos(d.text(), d.caret().index());
+    }
+
+    /** The name of the symbol the caret is in or at the end of, or {@code ""}. */
+    private static String symbolAt(Pad.Doc d) {
+        int caret = Math.clamp(d.caret().index(), 0, d.text().length());
+        return d.text().substring(Lsp.wordStart(d.text(), caret), Lsp.wordEnd(d.text(), caret));
+    }
+
+    /** {@code what}, then {@code preposition} and {@code symbol} when there is one: {@code Incoming calls to greet}. */
+    static String titled(String what, String preposition, String symbol) {
+        return symbol.isEmpty() ? what : what + " " + preposition + " " + symbol;
     }
 
     static boolean served(Pad.Doc d, Pad.Env env) {
@@ -673,17 +713,46 @@ final class Code {
             case FindReferences() -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var file = d.path().get();
                 var pos = caret(d);
+                var symbol = symbolAt(d);
                 var open = new HashMap<Path, String>();
                 for (var x : m.texts()) {
                     x.path().ifPresent(p -> open.put(p, x.text()));
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> lines(port.references(file, pos), open),
-                        Referenced::new));
+                        r -> new Referenced(symbol, r)));
             }).orElse(noServer(m));
-            case Referenced(var refs) -> refs.fold(
+            case Referenced(var symbol, var refs) -> refs.fold(
                     list -> list.isEmpty() ? Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No references found", "")
-                            : Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(list)).panel(Pad.Panel.REFERENCES)),
+                            : Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(new Places(titled("References", "to", symbol), list)))
+                                    .panel(Pad.Panel.REFERENCES)),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Find references failed", e));
+            case ShowCalls(var incoming) -> m.doc().filter(d -> served(d, env)).map(d -> {
+                var file = d.path().get();
+                var pos = caret(d);
+                var text = d.text();
+                int at = d.caret().index();
+                var symbol = symbolAt(d);
+                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> incoming ? port.incomingCalls(file, pos)
+                        : port.outgoingCalls(file, pos), r -> new Called(d.id(), text, at, incoming, symbol, r)));
+            }).orElse(noServer(m));
+            case Called(var doc, var text, var at, var incoming, var symbol, var calls) -> {
+                var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == at);
+                if (d.isEmpty()) {
+                    yield Next.of(m); // the text or the caret moved on: this answer is for something else
+                }
+                var what = incoming ? "incoming" : "outgoing";
+                yield calls.fold(list -> {
+                    if (list.isEmpty()) {
+                        return Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No " + what + " calls found", "");
+                    }
+                    var rows = new ArrayList<Ref>();
+                    for (var call : list) {
+                        rows.add(new Ref(call.at(), call.name()));
+                    }
+                    var title = titled(incoming ? "Incoming calls" : "Outgoing calls", incoming ? "to" : "from", symbol);
+                    return Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(new Places(title, rows))).panel(Pad.Panel.REFERENCES));
+                }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Show " + what + " calls failed", e));
+            }
             case Back() -> {
                 if (c.back().isEmpty() || here(m).isEmpty()) {
                     yield Next.of(m);
@@ -1468,8 +1537,7 @@ final class Code {
                 .onHoverMove(HoverMoved::new).onCommandClick(CommandClicked::new).onCommandOver(LinkOver::new)
                 .link(m.code().link().filter(l -> l.doc() == d.id()).map(Link::range),
                         lotus.api.Style.empty().color(t.info()));
-        // Option-letters type characters on macOS, so the editor hands Shift-Option-F over itself
-        var keys = new HashMap<String, Pad.Msg>(Map.of("shift-alt-f", new Format()));
+        var keys = new HashMap<String, Pad.Msg>(optionLetters(m));
         if (m.code().popup().filter(p -> p instanceof Completions).isPresent()) { // the list takes these keys
             keys.putAll(Map.of("up", new Move(-1), "down", new Move(1), "enter", new Accept(), "tab", new Accept(),
                     "escape", new Dismiss()));
@@ -1480,6 +1548,21 @@ final class Code {
                     "tab", new ActionPick(), "escape", new Dismiss()));
         }
         return editor.captures(keys);
+    }
+
+    /**
+     * The key map's Option-letter bindings (Shift-Option-F, Shift-Option-H) with their messages. Option-letters type
+     * characters on macOS, so a focused editor takes them for text unless it hands them over itself, as a capture.
+     */
+    private static Map<String, Pad.Msg> optionLetters(Pad.Model m) {
+        var out = new HashMap<String, Pad.Msg>();
+        for (var key : PadCommands.REGISTRY.keys(PadCommands.KEYS, Keymap.Context.APP, m)) {
+            var stroke = lotus.api.Keystroke.parse(key.keystroke(), lotus.api.Platform.current());
+            if (stroke.key().printable() && !stroke.isShortcut() && stroke.has(lotus.api.Modifier.ALT)) {
+                out.put(key.keystroke(), key.message());
+            }
+        }
+        return out;
     }
 
     static lotus.api.Color color(Lsp.Severity s, lotus.kit.Theme t) {
@@ -1556,26 +1639,28 @@ final class Code {
                 .gap(t.space(1));
     }
 
-    /** The references bar: each place a click away, grouped by file, with its line. */
+    /** The list bar: each place found a click away, with its line. */
     static lotus.api.Node.Box<Pad.Msg> references(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-        var refs = m.code().refs();
-        for (int i = 0; i < refs.size(); i++) {
-            var r = refs.get(i);
-            var name = m.root().relativize(r.at().file().toAbsolutePath()).toString();
+        var places = m.code().refs();
+        for (int i = 0; i < places.rows().size(); i++) {
+            var r = places.rows().get(i);
+            var file = m.root().relativize(r.at().file().toAbsolutePath()).toString();
             var at = (r.at().span().start().line() + 1) + ":" + (r.at().span().start().character() + 1);
-            rows.add(k.item(lotus.kit.Kit.Size.SM, false, java.util.List.of(k.text(r.line(), lotus.kit.Type.SM).fontFamily(t.fonts().mono())
-                                    .color(t.foreground()).maxLines(1).grow(1),
-                            k.text(name + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)))
+            rows.add(k.item(lotus.kit.Kit.Size.SM, false, java.util.List.of(k.text(r.line(), lotus.kit.Type.SM)
+                                    .fontFamily(t.fonts().mono()).color(t.foreground()).maxLines(1).grow(1),
+                            k.text(file + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)))
                     .onPress(new GoTo(r.at().file(), r.at().span())).key(i));
         }
-        var head = ui.row(k.text("References", lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM),
-                        k.text(String.valueOf(refs.size()), lotus.kit.Type.XS).color(t.mutedForeground()), ui.spacer(),
+        var title = places.title();
+        int count = places.rows().size();
+        var head = ui.row(k.text(title, lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM),
+                        k.text(String.valueOf(count), lotus.kit.Type.XS).color(t.mutedForeground()), ui.spacer(),
                         k.button("\u00d7", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
                 .gap(t.space(2)).align(lotus.api.Align.CENTER);
-        return ui.column(head, ui.column(rows).gap(t.space(0.25f)).scrollY().height(Math.min(240, listHeight(k, refs.size()))))
+        return ui.column(head, ui.column(rows).gap(t.space(0.25f)).scrollY().height(Math.min(240, listHeight(k, count))))
                 .gap(t.space(1));
     }
 

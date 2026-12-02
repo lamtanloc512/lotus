@@ -566,6 +566,49 @@ final class LspClients implements LanguagePort, AutoCloseable {
         return out;
     }
 
+    @Override
+    public List<Lsp.Call> incomingCalls(Path file, Lsp.Pos at) throws Exception {
+        return calls(file, at, true);
+    }
+
+    @Override
+    public List<Lsp.Call> outgoingCalls(Path file, Lsp.Pos at) throws Exception {
+        return calls(file, at, false);
+    }
+
+    /** One level of the call hierarchy of the thing at {@code at}: who calls it, or whom it calls. */
+    private List<Lsp.Call> calls(Path file, Lsp.Pos at, boolean incoming) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty() || !provides(server.get().capabilities().getCallHierarchyProvider())) {
+            return List.of();
+        }
+        var text = server.get().remote().getTextDocumentService();
+        var items = text.prepareCallHierarchy(new org.eclipse.lsp4j.CallHierarchyPrepareParams(
+                new TextDocumentIdentifier(uri(file)), position(at))).get(TIMEOUT_S, TimeUnit.SECONDS);
+        var out = new ArrayList<Lsp.Call>();
+        for (var item : items == null ? List.<org.eclipse.lsp4j.CallHierarchyItem>of() : items) {
+            if (incoming) {
+                var found = text.callHierarchyIncomingCalls(new org.eclipse.lsp4j.CallHierarchyIncomingCallsParams(item))
+                        .get(TIMEOUT_S, TimeUnit.SECONDS);
+                for (var call : found == null ? List.<org.eclipse.lsp4j.CallHierarchyIncomingCall>of() : found) {
+                    out.add(call(call.getFrom()));
+                }
+            } else {
+                var found = text.callHierarchyOutgoingCalls(new org.eclipse.lsp4j.CallHierarchyOutgoingCallsParams(item))
+                        .get(TIMEOUT_S, TimeUnit.SECONDS);
+                for (var call : found == null ? List.<org.eclipse.lsp4j.CallHierarchyOutgoingCall>of() : found) {
+                    out.add(call(call.getTo()));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Lsp.Call call(org.eclipse.lsp4j.CallHierarchyItem item) {
+        return new Lsp.Call(item.getName(), new Lsp.Location(Path.of(URI.create(item.getUri())),
+                span(item.getSelectionRange())));
+    }
+
     // ---- symbols -----------------------------------------------------------------------------------
 
     @Override
@@ -1151,6 +1194,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         text.setReferences(new org.eclipse.lsp4j.ReferencesCapabilities(false));
         text.setImplementation(new ImplementationCapabilities(false));
         text.setDeclaration(new org.eclipse.lsp4j.DeclarationCapabilities(false));
+        text.setCallHierarchy(new org.eclipse.lsp4j.CallHierarchyCapabilities(false));
         text.setDocumentHighlight(new DocumentHighlightCapabilities(false));
         text.setSignatureHelp(new SignatureHelpCapabilities(
                 new SignatureInformationCapabilities(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT)), false));

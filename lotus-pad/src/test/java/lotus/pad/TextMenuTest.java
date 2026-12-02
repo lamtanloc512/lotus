@@ -48,6 +48,8 @@ class TextMenuTest {
     final class Scripted implements LanguagePort {
         final List<String> asks = new ArrayList<>();
         List<Lsp.Location> declarations = List.of();
+        List<Lsp.Call> incoming = List.of();
+        List<Lsp.Call> outgoing = List.of();
         boolean failing;
 
         @Override
@@ -96,7 +98,26 @@ class TextMenuTest {
         }
 
         @Override
+        public List<Lsp.Call> incomingCalls(Path file, Lsp.Pos at) throws IOException {
+            asks.add("incoming " + file.getFileName() + " " + at.line() + ":" + at.character());
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return incoming;
+        }
+
+        @Override
+        public List<Lsp.Call> outgoingCalls(Path file, Lsp.Pos at) throws IOException {
+            asks.add("outgoing " + file.getFileName() + " " + at.line() + ":" + at.character());
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return outgoing;
+        }
+
+        @Override
         public List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) {
+            asks.add("format");
             return List.of();
         }
 
@@ -162,5 +183,80 @@ class TextMenuTest {
                 .singleElement().satisfies(i -> assertThat(i.enabled()).isFalse());
         app.press("Go to Declaration").settle(); // disabled: it asks nothing
         assertThat(port.asks).isEmpty();
+    }
+
+    // ---- 2. incoming and outgoing calls -----------------------------------------------------------
+
+    private Lsp.Call call(String name, String file, int line) {
+        return new Lsp.Call(name, new Lsp.Location(root.resolve(file), span(line, 4, line, 4 + name.length())));
+    }
+
+    /** The key asks at the caret; the list bar says which calls these are and for what, and a click jumps there. */
+    @Example
+    void incomingCallsAreListedWithTheirNameFileAndLineAndAClickJumpsThere() {
+        var port = new Scripted();
+        port.incoming = List.of(call("greet", "lib.py", 0), call("main", "main.py", 2));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("right").key("alt-shift-h").settle();
+        assertThat(port.asks).containsExactly("incoming main.py 1:1");
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
+        assertThat(app.dump()).contains("text \"Incoming calls to os\"").contains("text \"greet\"")
+                .contains("text \"lib.py 1:5\"").contains("text \"main\"").contains("text \"main.py 3:5\"");
+        app.press("greet").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+        app.key("ctrl-minus").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+    }
+
+    @Example
+    void outgoingCallsComeFromTheMenuWithTheirOwnTitle() {
+        var port = new Scripted();
+        port.outgoing = List.of(call("greet", "lib.py", 0));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 300, 1200, 800))).settle();
+        app.press("Show Outgoing Calls").settle();
+        assertThat(port.asks).containsExactly("outgoing main.py 0:0");
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
+        assertThat(app.dump()).contains("text \"Outgoing calls from import\"").contains("text \"greet\"");
+        assertThat(app.state().menu()).isEmpty();
+    }
+
+    @Example
+    void noCallsIsSaidAndAFailureSaysWhatFailed() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.send(new Code.ShowCalls(false)).settle();
+        assertThat(app.dump()).contains("No outgoing calls found");
+        assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
+        port.failing = true;
+        app.send(new Code.ShowCalls(true)).settle();
+        assertThat(app.dump()).contains("Show incoming calls failed").contains("server gone");
+        assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
+    }
+
+    /** An answer for text or a caret the user has moved past changes nothing. */
+    @Example
+    void aStaleCallListChangesNothing() {
+        var app = pad(new Scripted()).doubleClick("main.py").settle();
+        var d = app.state().doc().orElseThrow();
+        var calls = lotus.api.Result.ok(List.of(call("greet", "lib.py", 0)));
+        app.send(new Code.Called(d.id(), "import os\n", d.caret().index(), true, "os", calls)).settle();
+        app.send(new Code.Called(d.id(), d.text(), d.caret().index() + 1, true, "os", calls)).settle();
+        app.send(new Code.Called(d.id() + 1, d.text(), d.caret().index(), true, "os", calls)).settle();
+        assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
+        assertThat(app.state().code().refs().rows()).isEmpty();
+        app.send(new Code.Called(d.id(), d.text(), d.caret().index(), true, "os", calls)).settle();
+        assertThat(app.state().code().refs().rows()).hasSize(1);
+    }
+
+    /** Find References names its symbol in its title too. */
+    @Example
+    void theReferencesTitleNamesTheSymbol() {
+        var app = pad(new Scripted()).doubleClick("main.py").settle();
+        app.key("down").key("right").settle();
+        app.send(new Code.Referenced("os", lotus.api.Result.ok(List.of(new Code.Ref(
+                new Lsp.Location(root.resolve("lib.py"), span(0, 4, 0, 9)), "def greet():"))))).settle();
+        assertThat(app.dump()).contains("text \"References to os\"").contains("text \"def greet():\"");
     }
 }

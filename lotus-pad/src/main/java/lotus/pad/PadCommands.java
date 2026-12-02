@@ -96,6 +96,8 @@ final class PadCommands {
                 Command.send("code.format", "Format Document", "Code", new Code.Format()),
                 Command.send("code.problems", "Show Problems", "Code", new Code.ShowProblems()),
                 Command.send("code.declaration", "Go to Declaration", "Code", new Code.Declare()),
+                Command.send("code.incoming-calls", "Show Incoming Calls", "Code", new Code.ShowCalls(true)),
+                Command.send("code.outgoing-calls", "Show Outgoing Calls", "Code", new Code.ShowCalls(false)),
                 Command.send("code.implementation", "Go to Implementation", "Code", new Code.Implement()),
                 Command.send("code.type-definition", "Go to Type Definition", "Code", new Code.TypeDefine()),
                 Command.send("code.signature", "Show Signature", "Code", new Code.AskSignature()),
@@ -136,6 +138,8 @@ final class PadCommands {
                 Keymap.bind(APP, "ctrl-space", "code.complete"),
                 Keymap.bind(APP, "f12", "code.definition"),
                 Keymap.bind(APP, "shift-f12", "code.references"),
+                Keymap.bind(APP, "alt-shift-f12", "code.references"), // Zed's, beside the one above
+                Keymap.bind(APP, "alt-shift-h", "code.incoming-calls"),
                 Keymap.bind(APP, "ctrl-minus", "code.back"),
                 Keymap.bind(APP, "ctrl-shift-minus", "code.forward"),
                 Keymap.bind(APP, "shift-alt-f", "code.format"),

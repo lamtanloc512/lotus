@@ -70,6 +70,19 @@ interface LanguagePort {
         return List.of();
     }
 
+    /**
+     * The functions that call the thing at {@code at}, one level up ({@code callHierarchy/incomingCalls}); none when
+     * the server has no call hierarchy.
+     */
+    default List<Lsp.Call> incomingCalls(Path file, Lsp.Pos at) throws Exception {
+        return List.of();
+    }
+
+    /** The functions the thing at {@code at} calls, one level down ({@code callHierarchy/outgoingCalls}). */
+    default List<Lsp.Call> outgoingCalls(Path file, Lsp.Pos at) throws Exception {
+        return List.of();
+    }
+
     /** The symbols {@code file} declares, in document order, the tree flattened with depths. */
     default List<Lsp.Symbol> documentSymbols(Path file) throws Exception {
         return List.of();

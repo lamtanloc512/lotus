@@ -581,6 +581,8 @@ final class Menus {
         out.add(command("code.type-definition", "Go to Type Definition", new Code.TypeDefine()).enabled(served));
         out.add(command("code.implementation", "Go to Implementation", new Code.Implement()).enabled(served));
         out.add(command("code.references", "Find References", new Code.FindReferences()).enabled(served));
+        out.add(command("code.incoming-calls", "Show Incoming Calls", new Code.ShowCalls(true)).enabled(served));
+        out.add(command("code.outgoing-calls", "Show Outgoing Calls", new Code.ShowCalls(false)).enabled(served));
         out.add(command("go.symbol-in-file", "Go to Symbol in File…", new Symbols.ShowInFile()).enabled(served));
         out.add(command("go.symbol-in-project", "Go to Symbol in Project…", new Symbols.ShowInProject()).enabled(served));
         out.add(command("code.back", "Go Back", new Code.Back()).enabled(!c.back().isEmpty()));

@@ -130,6 +130,19 @@ final class Lsp {
         }
     }
 
+    /**
+     * A function a call hierarchy names: one that calls the thing asked about, or one it calls.
+     *
+     * @param name what the server calls it
+     * @param at   where it is declared (the span of its name)
+     */
+    record Call(String name, Location at) {
+        Call {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(at, "at");
+        }
+    }
+
     /** What a server reports on its own. */
     sealed interface Event permits Diagnostics, Status, ApplyEdit {
     }

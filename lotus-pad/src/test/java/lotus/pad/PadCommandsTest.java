@@ -207,6 +207,9 @@ class PadCommandsTest {
         for (int i = 1; i <= 9; i++) {
             box.add(Map.entry("mod-" + i, new Pad.Show(i - 1)));
         }
+        // bound since, in Zed's keys, none of them taking one above
+        box.add(Map.entry("alt-shift-f12", new Code.FindReferences()));
+        box.add(Map.entry("alt-shift-h", new Code.ShowCalls(true)));
         return box;
     }
 }
