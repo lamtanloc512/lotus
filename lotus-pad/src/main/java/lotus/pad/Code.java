@@ -273,7 +273,7 @@ final class Code {
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
             Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, HoverShown, Define, Defined, Declare, Declared, Implement, Implemented, TypeDefine,
-            TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, ShowCalls, Called, Back,
+            TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, Referenced, ShowCalls, Called, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
             ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, LinkOver,
             CommandClicked {
@@ -420,6 +420,10 @@ final class Code {
 
     /** Format the file (Shift-Option-F). */
     record Format() implements Msg {
+    }
+
+    /** Format the lines the selection touches. */
+    record FormatSelection() implements Msg {
     }
 
     /** The formatting edits for document {@code doc}, computed for {@code before}. */
@@ -702,13 +706,25 @@ final class Code {
                 return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> port.format(file, indent.columns(), !indent.tabs()),
                         r -> new Formatted(d.id(), text, r)));
             }).orElse(noServer(m));
+            case FormatSelection() -> m.doc().filter(d -> served(d, env)).map(d -> {
+                if (d.caret().selected() == 0) {
+                    return Next.<Pad.Model, Pad.Msg>of(m.notice("Select some lines first to format them"));
+                }
+                var file = d.path().get();
+                var text = d.text();
+                var indent = d.indent();
+                var range = SelectedLines.of(text, d.caret().start(), d.caret().end()).span(text);
+                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(
+                        () -> port.formatRange(file, range, indent.columns(), !indent.tabs()),
+                        r -> new Formatted(d.id(), text, r)));
+            }).orElse(noServer(m));
             case Formatted(var doc, var before, var edits) -> edits.fold(list -> {
                 var d = m.doc().filter(x -> x.id() == doc && x.text().equals(before));
                 if (d.isEmpty() || list.isEmpty()) {
                     return Next.<Pad.Model, Pad.Msg>of(m.notice(list.isEmpty() ? "Already formatted" : ""));
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m.doc(d.get().text(Lsp.apply(before, Lsp.forDocument(list)))).notice("Formatted"));
-            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not format the file", e));
+            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not format", e));
             case ShowProblems() -> Next.of(m.panel(Pad.Panel.PROBLEMS));
             case FindReferences() -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var file = d.path().get();
@@ -1116,8 +1132,7 @@ final class Code {
         var file = d.path().get();
         var text = d.text();
         int caret = d.caret().index();
-        int from = Math.max(0, caret - d.caret().selected()); // the caret is at the end of a selection, as Find assumes
-        var span = new Lsp.Span(Lsp.pos(text, from), Lsp.pos(text, caret));
+        var span = new Lsp.Span(Lsp.pos(text, d.caret().start()), Lsp.pos(text, d.caret().end()));
         var problems = Lsp.touching(m.code().of(d.path()), span);
         var asked = snapshot(m);
         return Next.of(m.notice("Looking for quick fixes\u2026"), Cmd.perform(

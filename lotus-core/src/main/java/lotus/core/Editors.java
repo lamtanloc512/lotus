@@ -149,7 +149,7 @@ final class Editors {
     static Position position(TextEdit edit) {
         var lines = Lines.of(edit.text());
         return new Position(lines.lineOf(edit.caret()) + 1, lines.column(edit.caret()) + 1, edit.caret(),
-                edit.selectionEnd() - edit.selectionStart());
+                edit.selectionEnd() - edit.selectionStart(), edit.anchor());
     }
 
     /** How many lines one page moves: the lines that fit, less one kept for context. */

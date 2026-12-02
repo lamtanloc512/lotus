@@ -45,11 +45,12 @@ class TextMenuTest {
     }
 
     /** A Python server that records what it is asked and answers what a test says. */
-    final class Scripted implements LanguagePort {
+    class Scripted implements LanguagePort {
         final List<String> asks = new ArrayList<>();
         List<Lsp.Location> declarations = List.of();
         List<Lsp.Call> incoming = List.of();
         List<Lsp.Call> outgoing = List.of();
+        List<Lsp.Edit> rangeEdits = List.of();
         boolean failing;
 
         @Override
@@ -113,6 +114,16 @@ class TextMenuTest {
                 throw new IOException("server gone");
             }
             return outgoing;
+        }
+
+        @Override
+        public List<Lsp.Edit> formatRange(Path file, Lsp.Span range, int tabSize, boolean spaces) throws IOException {
+            asks.add("range " + file.getFileName() + " " + range.start().line() + ":" + range.start().character() + "-"
+                    + range.end().line() + ":" + range.end().character() + " tab=" + tabSize + " spaces=" + spaces);
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return rangeEdits;
         }
 
         @Override
@@ -258,5 +269,112 @@ class TextMenuTest {
         app.send(new Code.Referenced("os", lotus.api.Result.ok(List.of(new Code.Ref(
                 new Lsp.Location(root.resolve("lib.py"), span(0, 4, 0, 9)), "def greet():"))))).settle();
         assertThat(app.dump()).contains("text \"References to os\"").contains("text \"def greet():\"");
+    }
+
+    // ---- 3. Format Selection and selections made backwards ----------------------------------------
+
+    private static Lsp.Edit edit(int l1, int c1, int l2, int c2, String text) {
+        return new Lsp.Edit(span(l1, c1, l2, c2), text);
+    }
+
+    /** From line 1 down to the end: the lines 1 and 2 whole, selected forwards. */
+    private Headless<Pad.Model, Pad.Msg> selectedForwards(Scripted port) {
+        var app = pad(port).doubleClick("main.py").settle();
+        return app.key("down").key("shift-down").key("shift-down").settle();
+    }
+
+    /** The same text selected the other way: the caret ends at the start, the anchor at the end. */
+    private Headless<Pad.Model, Pad.Msg> selectedBackwards(Scripted port) {
+        var app = pad(port).doubleClick("main.py").settle();
+        return app.key("down").key("cmd-down").key("shift-up").key("shift-up").settle();
+    }
+
+    private void openMenu(Headless<Pad.Model, Pad.Msg> app) {
+        app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 300, 1200, 800))).settle();
+    }
+
+    @Example
+    void theModelKnowsWhereASelectionMadeBackwardsStarts() {
+        var forwards = selectedForwards(new Scripted()).state().doc().orElseThrow().caret();
+        var backwards = selectedBackwards(new Scripted()).state().doc().orElseThrow().caret();
+        assertThat(forwards.backwards()).isFalse();
+        assertThat(backwards.backwards()).isTrue();
+        assertThat(backwards.index()).isEqualTo(10);
+        assertThat(backwards.anchor()).isEqualTo(24);
+        assertThat(new int[] {forwards.start(), forwards.end()}).containsExactly(10, 24);
+        assertThat(new int[] {backwards.start(), backwards.end()}).containsExactly(10, 24);
+    }
+
+    /** The selected lines go out whole, whichever way the selection was made. */
+    @Example
+    void formatSelectionAsksForTheSelectedLinesForwardsOrBackwards() {
+        var port = new Scripted();
+        var app = selectedBackwards(port);
+        openMenu(app);
+        app.press("Format Selection").settle();
+        assertThat(port.asks).containsExactly("range main.py 1:0-2:9 tab=4 spaces=true");
+        var other = new Scripted();
+        selectedForwards(other).send(new Code.FormatSelection()).settle();
+        assertThat(other.asks).isEqualTo(port.asks);
+    }
+
+    @Example
+    void formatSelectionAppliesTheEditsInOneUndoStepWithLfOnly() {
+        var port = new Scripted();
+        port.rangeEdits = List.of(edit(1, 0, 1, 3, "os.\r\n"), edit(2, 0, 2, 9, "print( os )"));
+        var app = selectedForwards(port);
+        app.send(new Code.FormatSelection()).settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n\nprint( os )\n");
+        assertThat(app.state().notice()).isEqualTo("Formatted");
+        app.key("mod-z").settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\nprint(os)\n");
+    }
+
+    @Example
+    void formatSelectionWithNothingSelectedIsDisabledAndSaysSo() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle().key("down").settle();
+        openMenu(app);
+        assertThat(items(app.state(), true)).filteredOn(i -> i.label().equals("Format Selection")).singleElement()
+                .satisfies(i -> assertThat(i.enabled()).isFalse());
+        assertThat(PadCommands.REGISTRY.find(Command.Id.of("code.format-selection")).orElseThrow().enabled(app.state()))
+                .isFalse();
+        app.send(new Code.FormatSelection()).settle();
+        assertThat(port.asks).isEmpty();
+        assertThat(app.state().notice()).contains("Select some lines");
+    }
+
+    @Example
+    void aStaleFormattedAnswerChangesNothingAndAFailureSaysWhatFailed() {
+        var port = new Scripted();
+        var app = selectedForwards(port);
+        var d = app.state().doc().orElseThrow();
+        app.send(new Code.Formatted(d.id(), "something else", lotus.api.Result.ok(List.of(edit(0, 0, 0, 0, "# x\n")))))
+                .settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo(d.text());
+        port.failing = true;
+        app.send(new Code.FormatSelection()).settle();
+        assertThat(app.dump()).contains("Could not format").contains("server gone");
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo(d.text());
+    }
+
+    @Example
+    void aServerThatCannotFormatARangeSaysSo() {
+        var app = selectedForwards(new Scripted() {
+            @Override
+            public List<Lsp.Edit> formatRange(Path file, Lsp.Span range, int tabSize, boolean spaces) throws IOException {
+                throw new IOException("the language server cannot format a selection");
+            }
+        });
+        app.send(new Code.FormatSelection()).settle();
+        assertThat(app.dump()).contains("the language server cannot format a selection");
+    }
+
+    /** Shift-Option-F still reaches the focused editor, now through the key map's Option-letter captures. */
+    @Example
+    void shiftOptionFStillFormatsWithTheEditorFocused() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle().key("down").key("shift-alt-f").settle();
+        assertThat(port.asks).containsExactly("format");
     }
 }

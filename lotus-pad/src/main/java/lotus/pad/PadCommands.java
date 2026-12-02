@@ -94,6 +94,8 @@ final class PadCommands {
                 Command.send("code.back", "Go Back", "Code", new Code.Back()),
                 Command.send("code.forward", "Go Forward", "Code", new Code.Forward()),
                 Command.send("code.format", "Format Document", "Code", new Code.Format()),
+                Command.when("code.format-selection", "Format Selection", "Code", m -> m.doc()
+                        .filter(d -> d.caret().selected() > 0).map(_ -> new Code.FormatSelection())),
                 Command.send("code.problems", "Show Problems", "Code", new Code.ShowProblems()),
                 Command.send("code.declaration", "Go to Declaration", "Code", new Code.Declare()),
                 Command.send("code.incoming-calls", "Show Incoming Calls", "Code", new Code.ShowCalls(true)),

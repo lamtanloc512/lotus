@@ -576,6 +576,7 @@ final class Menus {
     static List<MenuEntry<Pad.Msg>> text(Pad.Model m, boolean served, String finder) {
         var out = new ArrayList<MenuEntry<Pad.Msg>>();
         var c = m.code();
+        boolean selected = m.doc().filter(d -> d.caret().selected() > 0).isPresent();
         out.add(command("code.definition", "Go to Definition", new Code.Define()).enabled(served));
         out.add(command("code.declaration", "Go to Declaration", new Code.Declare()).enabled(served));
         out.add(command("code.type-definition", "Go to Type Definition", new Code.TypeDefine()).enabled(served));
@@ -591,6 +592,8 @@ final class Menus {
         out.add(MenuEntry.separator());
         out.add(command("code.rename-symbol", "Rename Symbol…", new Code.RenameSymbol()).enabled(served));
         out.add(command("code.format", "Format Document", new Code.Format()).enabled(served));
+        out.add(command("code.format-selection", "Format Selection", new Code.FormatSelection())
+                .enabled(served && selected));
         out.add(command("code.quick-fix", "Quick Fix…", new Code.QuickFix()).enabled(served));
         out.add(MenuEntry.separator());
         out.add(command("edit.cut", "Cut", new CloseMenu()).presses("mod-x").icon(Icons.SCISSORS));

@@ -1161,7 +1161,7 @@ public final class Pad {
 
     /** Where a search from the caret starts: at the selection's start, so typing refines the match in place. */
     private static int start(Doc d) {
-        return d.caret().index() - d.caret().selected();
+        return d.caret().start();
     }
 
     private static Next<Model, Msg> saveAsShow(Model m, Doc d) {

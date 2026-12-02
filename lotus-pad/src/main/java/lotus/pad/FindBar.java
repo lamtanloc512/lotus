@@ -60,7 +60,7 @@ final class FindBar {
     /** The selected text of the shown document, unless it is only the match find selected. */
     private static Optional<TextRange> selection(Model m) {
         return m.doc().filter(d -> d.caret().selected() > 0)
-                .map(d -> new TextRange(Math.max(0, d.caret().index() - d.caret().selected()), d.caret().index()))
+                .map(d -> new TextRange(d.caret().start(), d.caret().end()))
                 .filter(r -> !Optional.of(r).equals(m.found()));
     }
 
@@ -75,18 +75,18 @@ final class FindBar {
     }
 
     private static int start(Pad.Doc d) {
-        return d.caret().index() - d.caret().selected();
+        return d.caret().start();
     }
 
     /** Select the next match after the caret. */
     static Model next(Model m) {
-        return m.doc().map(d -> Search.next(d.text(), m.find(), d.caret().index())
+        return m.doc().map(d -> Search.next(d.text(), m.find(), d.caret().end())
                 .fold(r -> found(m, r), err -> m)).orElse(m);
     }
 
     /** Select the match before the selection. */
     static Model previous(Model m) {
-        return m.doc().map(d -> Search.previous(d.text(), m.find(), d.caret().index() - d.caret().selected() - 1)
+        return m.doc().map(d -> Search.previous(d.text(), m.find(), d.caret().start() - 1)
                 .fold(r -> found(m, r), err -> m)).orElse(m);
     }
 

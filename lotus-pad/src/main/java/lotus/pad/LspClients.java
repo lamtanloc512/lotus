@@ -828,6 +828,28 @@ final class LspClients implements LanguagePort, AutoCloseable {
         return out;
     }
 
+    @Override
+    public List<Lsp.Edit> formatRange(Path file, Lsp.Span range, int tabSize, boolean spaces) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty()) {
+            return List.of();
+        }
+        if (!provides(server.get().capabilities().getDocumentRangeFormattingProvider())) {
+            throw new IOException("the language server cannot format a selection");
+        }
+        var edits = server.get().remote().getTextDocumentService().rangeFormatting(
+                new org.eclipse.lsp4j.DocumentRangeFormattingParams(new TextDocumentIdentifier(uri(file)),
+                        new FormattingOptions(tabSize, spaces),
+                        new Range(position(range.start()), position(range.end())))).get(TIMEOUT_S, TimeUnit.SECONDS);
+        var out = new ArrayList<Lsp.Edit>();
+        if (edits != null) {
+            for (var e : edits) {
+                out.add(new Lsp.Edit(span(e.getRange()), e.getNewText()));
+            }
+        }
+        return out;
+    }
+
     // ---- rename and code actions -----------------------------------------------------------------
 
     @Override
@@ -1191,6 +1213,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         text.setPublishDiagnostics(new PublishDiagnosticsCapabilities(true));
         text.setDefinition(new org.eclipse.lsp4j.DefinitionCapabilities(false));
         text.setFormatting(new org.eclipse.lsp4j.FormattingCapabilities(false));
+        text.setRangeFormatting(new org.eclipse.lsp4j.RangeFormattingCapabilities(false));
         text.setReferences(new org.eclipse.lsp4j.ReferencesCapabilities(false));
         text.setImplementation(new ImplementationCapabilities(false));
         text.setDeclaration(new org.eclipse.lsp4j.DeclarationCapabilities(false));

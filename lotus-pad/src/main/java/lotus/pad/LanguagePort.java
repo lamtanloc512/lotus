@@ -105,6 +105,16 @@ interface LanguagePort {
     List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) throws Exception;
 
     /**
+     * The edits that format {@code range} of the file ({@code textDocument/rangeFormatting}), indenting with
+     * {@code tabSize} spaces or tabs.
+     *
+     * @throws java.io.IOException when the server cannot format a range
+     */
+    default List<Lsp.Edit> formatRange(Path file, Lsp.Span range, int tabSize, boolean spaces) throws Exception {
+        throw new java.io.IOException("the language server cannot format a selection");
+    }
+
+    /**
      * Whether the thing at {@code at} can be renamed, and what its name is. {@link Lsp.Unprepared} when the
      * server has no such check: the caller takes the word at the caret.
      */
