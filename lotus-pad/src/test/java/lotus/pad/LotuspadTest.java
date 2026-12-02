@@ -292,11 +292,11 @@ class LotuspadTest {
         assertThat(app.state().docs()).hasSize(1);
         assertThat(app.state().docs().getFirst().preview()).isTrue();
         app.press("src").settle().press("Main.java").settle();
-        assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("Main.java"); // the preview moved
+        assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("Main.java"); // the preview moved
         app.doubleClick("Main.java").settle();
         assertThat(app.state().docs().getFirst().preview()).isFalse();
         app.press("notes.txt").settle();
-        assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("Main.java", "notes.txt");
+        assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("Main.java", "notes.txt");
         app.type("x").frame(); // an edit keeps the preview
         assertThat(app.state().docs().get(1).preview()).isFalse();
         app.press("docs").settle().press("readme.md").settle();
@@ -347,7 +347,7 @@ class LotuspadTest {
         app.press("src").settle().doubleClick("Main.java").settle();
         app.press("docs").settle().doubleClick("readme.md").settle();
         app.send(new Menus.CloseOthers(2)).settle();
-        assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("notes.txt", "readme.md");
+        assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("notes.txt", "readme.md");
     }
 
     /** New File, New Folder and Rename ask for a name in a bar; renaming moves the open tab along. */
@@ -385,9 +385,9 @@ class LotuspadTest {
         app.press("src").settle().doubleClick("Main.java").settle();
         app.press("docs").settle().doubleClick("readme.md").settle();
         app.send(new Menus.Pin(2, true)).settle();
-        assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("readme.md", "notes.txt", "Main.java");
+        assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("readme.md", "notes.txt", "Main.java");
         app.send(new Menus.CloseAll()).settle();
-        assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("readme.md");
+        assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("readme.md");
     }
 
     /** A right click on a tab opens the tab's menu. */

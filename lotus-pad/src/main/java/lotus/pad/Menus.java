@@ -211,7 +211,7 @@ final class Menus {
             case CloseMenu() -> Next.of(m);
             case Reveal(var path) -> Next.of(m, run(() -> shell.reveal(path), "Reveal " + path.getFileName()));
             case Trash(var path) -> {
-                var docs = new ArrayList<Pad.Doc>();
+                var docs = new ArrayList<Pad.Tab>();
                 for (var d : m.docs()) {
                     if (d.path().filter(p -> !p.startsWith(path)).isPresent() || d.path().isEmpty() || d.dirty()) {
                         docs.add(d);
@@ -256,7 +256,7 @@ final class Menus {
                     () -> Disk.ignore(m.root(), path)));
             case FileDone(var what, var from, var result) -> result.fold(made -> {
                 if (what.startsWith("Rename")) { // tabs of the renamed file (or of files in the renamed folder) follow
-                    var docs = new java.util.ArrayList<Pad.Doc>();
+                    var docs = new java.util.ArrayList<Pad.Tab>();
                     for (var d : m.docs()) {
                         docs.add(d.path().filter(p -> p.startsWith(from))
                                 .map(p -> d.moved(made.resolve(from.relativize(p).toString()).normalize())).orElse(d));
@@ -328,7 +328,7 @@ final class Menus {
 
     /** Closes the tabs at the indices {@code which} accepts, keeping those with unsaved changes. */
     private static Pad.Model closeWhere(Pad.Model m, java.util.function.IntPredicate which) {
-        var docs = new ArrayList<Pad.Doc>();
+        var docs = new ArrayList<Pad.Tab>();
         int active = -1;
         for (int i = 0; i < m.docs().size(); i++) {
             var d = m.docs().get(i);
@@ -480,7 +480,7 @@ final class Menus {
                 out.add(item("Add files…", new Harness.Attach(false)).icon(Icons.PAPERCLIP));
                 out.add(item("Add a folder…", new Harness.Attach(true)).icon(Icons.FOLDER));
                 out.add(item("Mention the open file", new Harness.MentionOpenFile()).icon(Icons.FILE)
-                        .enabled(m.doc().flatMap(Pad.Doc::path).isPresent()));
+                        .enabled(m.tab().flatMap(Pad.Tab::path).isPresent()));
                 out.add(MenuEntry.separator());
                 out.add(item("New session", new Harness.NewSession()).icon(Icons.PLUS).shortcut("\u2318N"));
             }

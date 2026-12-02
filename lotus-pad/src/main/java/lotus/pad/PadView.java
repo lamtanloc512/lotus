@@ -105,7 +105,7 @@ final class PadView {
         var t = k.theme();
         var rows = new ArrayList<Row>();
         walk(m, m.root(), 0, rows);
-        var current = m.doc().flatMap(Pad.Doc::path).orElse(null);
+        var current = m.tab().flatMap(Pad.Tab::path).orElse(null);
         var name = m.root().getFileName() == null ? m.root().toString() : m.root().getFileName().toString();
         var header = ui.row(k.text(name.toUpperCase(Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
                         .color(t.mutedForeground()).maxLines(1).grow(1))
@@ -255,8 +255,11 @@ final class PadView {
         var t = k.theme();
         var bar = switch (m.panel()) {
             case NONE -> null;
-            case FIND -> FindBar.view(m, k);
+            case FIND -> m.textless() ? null : FindBar.view(m, k);
             case GO_TO_LINE -> {
+                if (m.textless()) {
+                    yield null;
+                }
                 var typed = m.query();
                 var at = m.doc().flatMap(d -> GoToLine.target(typed, d.text()));
                 var hint = typed.isBlank() ? "Line or line:column" : at.isEmpty() ? "Not a line"
@@ -315,22 +318,81 @@ final class PadView {
     // ---- the editor ------------------------------------------------------------------------------
 
     private static Node<Msg> body(Model m, Kit<Msg> k) {
+        return m.tab().map(tab -> switch (tab) {
+            case Pad.Doc d -> editor(m, d, k);
+            case Pad.Picture p -> picture(p, k);
+            case Pad.Other o -> other(o, k);
+        }).orElseGet(() -> empty(k));
+    }
+
+    /**
+     * A picture fitted in the tab when larger, at its own size when smaller, in the middle, over a grey midway
+     * between the theme's page and text, so transparent parts of dark and light pictures both read.
+     */
+    private static Node<Msg> picture(Pad.Picture p, Kit<Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        if (m.doc().isEmpty()) {
-            return ui.column(ui.spacer(),
-                            ui.row(ui.spacer(), ui.column(
-                                    k.heading("Lotuspad", Type.XL),
-                                    k.muted("A plain text editor, built with lotus-ui."),
-                                    k.space(2),
-                                    hint(k, "mod-n", "New file"),
-                                    hint(k, "mod-p", "Open a file from the folder"),
-                                    hint(k, "mod-b", "Show or hide the folder panel"),
-                                    hint(k, "mod-f", "Find and replace")).gap(t.space(2)), ui.spacer()),
-                            ui.spacer())
-                    .grow(1);
+        var picture = ui.picture(p.image()).fit(Node.Picture.Fit.SCALE_DOWN).grow(1)
+                .background(t.mutedForeground().withAlpha(0.4));
+        return ui.column(picture.key("picture-" + p.id())).padding(t.space(6)).grow(1)
+                .onContextMenu(a -> new Menus.ShowMenu(new Menus.File(p.file()), a));
+    }
+
+    /** A file Lotuspad cannot show: what it is, and the two places that can show it. */
+    private static Node<Msg> other(Pad.Other o, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var finder = lotus.api.Platform.current() == lotus.api.Platform.MAC ? "Reveal in Finder" : "Show in Folder";
+        var card = ui.column(
+                        ui.row(ui.spacer(), k.icon(Icons.FILE, 40).color(t.mutedForeground()), ui.spacer()),
+                        ui.row(ui.spacer(), k.heading(o.name(), Type.LG).maxLines(2), ui.spacer()),
+                        ui.row(ui.spacer(), k.muted(o.why()), ui.spacer()),
+                        ui.row(ui.spacer(), k.text(size(o.size()), Type.SM).color(t.mutedForeground()), ui.spacer()),
+                        k.space(2),
+                        ui.row(ui.spacer(),
+                                k.button("Open with Default App", new Menus.OpenDefault(o.file()), Kit.Variant.PRIMARY,
+                                        Kit.Size.SM),
+                                k.button(finder, new Menus.Reveal(o.file()), Kit.Variant.OUTLINE, Kit.Size.SM),
+                                ui.spacer()).gap(t.space(2)))
+                .gap(t.space(2)).maxWidth(t.space(140));
+        return ui.column(ui.spacer(), ui.row(ui.spacer(), card.key("other-" + o.id()), ui.spacer()), ui.spacer())
+                .padding(t.space(6)).grow(1);
+    }
+
+    /** A file's size as people read it: {@code 812 bytes}, {@code 4.2 KB}, {@code 2.4 MB}. */
+    static String size(long bytes) {
+        if (bytes < 1024) {
+            return bytes + (bytes == 1 ? " byte" : " bytes");
         }
-        var d = m.doc().get();
+        var units = new String[] {"KB", "MB", "GB", "TB"};
+        double value = bytes;
+        int unit = -1;
+        while (value >= 1024 && unit < units.length - 1) {
+            value /= 1024;
+            unit++;
+        }
+        return String.format(Locale.ROOT, value < 10 ? "%.1f %s" : "%.0f %s", value, units[unit]);
+    }
+
+    private static Node<Msg> empty(Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        return ui.column(ui.spacer(),
+                        ui.row(ui.spacer(), ui.column(
+                                k.heading("Lotuspad", Type.XL),
+                                k.muted("A plain text editor, built with lotus-ui."),
+                                k.space(2),
+                                hint(k, "mod-n", "New file"),
+                                hint(k, "mod-p", "Open a file from the folder"),
+                                hint(k, "mod-b", "Show or hide the folder panel"),
+                                hint(k, "mod-f", "Find and replace")).gap(t.space(2)), ui.spacer()),
+                        ui.spacer())
+                .grow(1);
+    }
+
+    private static Node<Msg> editor(Model m, Pad.Doc d, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
         var syntax = m.syntax().orElseGet(() -> lotus.kit.SyntaxTheme.of(t));
         var ink = syntax.foreground().orElse(t.foreground());
         var editorStyle = Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f)
@@ -387,22 +449,22 @@ final class PadView {
         if (!m.notice().isEmpty()) {
             parts.add(k.text(m.notice(), Type.XS).color(t.foreground()).maxLines(1).grow(1));
         } else {
-            var where = m.doc().flatMap(Pad.Doc::path).map(p -> m.root().relativize(p.toAbsolutePath()).toString())
-                    .orElse(m.doc().map(Pad.Doc::name).orElse(m.root().toString()));
+            var where = m.tab().flatMap(Pad.Tab::path).map(p -> m.root().relativize(p.toAbsolutePath()).toString())
+                    .orElse(m.tab().map(Pad.Tab::name).orElse(m.root().toString()));
             parts.add(k.text(where, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1));
         }
-        m.doc().ifPresent(d -> {
-            var c = d.caret();
-            var at = "Ln " + c.line() + ", Col " + c.column() + (c.selected() > 0 ? " (" + c.selected() + " selected)" : "");
-            for (var label : new String[] {at, language(d), "UTF-8", d.eol().label()}) {
-                parts.add(k.text(label, Type.XS).color(t.mutedForeground()));
+        m.tab().ifPresent(tab -> {
+            switch (tab) {
+                case Pad.Doc d -> textFacts(m, d, k, parts);
+                case Pad.Picture p -> {
+                    var image = p.image();
+                    for (var label : new String[] {image.width() + " \u00d7 " + image.height() + " pixels",
+                            image.format().label(), size(p.size())}) {
+                        parts.add(k.text(label, Type.XS).color(t.mutedForeground()));
+                    }
+                }
+                case Pad.Other o -> parts.add(k.text(size(o.size()), Type.XS).color(t.mutedForeground()));
             }
-            parts.add(ui.row(k.text(d.indent().label(), Type.XS).color(t.mutedForeground()))
-                    .onPress(new Pad.CycleIndent()));
-            if (d.dirty()) {
-                parts.add(k.text("Edited", Type.XS).color(t.warning()));
-            }
-            parts.add(Code.statusItems(m, d, k));
         });
         var keyed = new ArrayList<Node.Keyed<Msg>>();
         for (int i = 0; i < parts.size(); i++) {
@@ -410,5 +472,22 @@ final class PadView {
         }
         return ui.column(k.separator(), ui.row(keyed).gap(t.space(4)).align(Align.CENTER)
                 .height(t.space(7)).padding(Insets.symmetric(0, t.space(3))).background(t.muted().withAlpha(0.5)));
+    }
+
+    /** What the status bar says of a text document: caret, language, encoding, line ends, indent, edits, code. */
+    private static void textFacts(Model m, Pad.Doc d, Kit<Msg> k, List<Node<Msg>> parts) {
+        var ui = k.ui();
+        var t = k.theme();
+        var c = d.caret();
+        var at = "Ln " + c.line() + ", Col " + c.column() + (c.selected() > 0 ? " (" + c.selected() + " selected)" : "");
+        for (var label : new String[] {at, language(d), "UTF-8", d.eol().label()}) {
+            parts.add(k.text(label, Type.XS).color(t.mutedForeground()));
+        }
+        parts.add(ui.row(k.text(d.indent().label(), Type.XS).color(t.mutedForeground()))
+                .onPress(new Pad.CycleIndent()));
+        if (d.dirty()) {
+            parts.add(k.text("Edited", Type.XS).color(t.warning()));
+        }
+        parts.add(Code.statusItems(m, d, k));
     }
 }

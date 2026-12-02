@@ -16,7 +16,6 @@ import lotus.api.Result;
 import lotus.api.TextRange;
 import lotus.pad.Disk.Entry;
 import lotus.pad.Disk.Eol;
-import lotus.pad.Disk.Loaded;
 
 /**
  * Lotuspad's state and how it changes: pure. Every file operation is a command that reports back as a
@@ -34,7 +33,167 @@ public final class Pad {
     static final int INDEX_LIMIT = 20_000;
 
     /**
-     * An open document.
+     * What a tab holds: a {@link Doc} (text, the only case that edits, saves, finds and talks to language
+     * servers), a {@link Picture}, or an {@link Other} file Lotuspad cannot show. Code that works on any tab (the
+     * tab strip, closing, pinning, renaming, reloading) takes a {@code Tab}; code that only makes sense for text
+     * takes a {@code Doc}, reached through {@link Model#doc()} or {@link #asText()}.
+     */
+    public sealed interface Tab permits Doc, Picture, Other {
+
+        /** Unique for the session: keys the tab's view, so each keeps its own state. */
+        int id();
+
+        /** Where it lives; empty for a new, unsaved file. */
+        Optional<Path> path();
+
+        /** What its tab shows. */
+        String name();
+
+        /** It is the preview tab: the next file opened with one click takes its place. */
+        boolean preview();
+
+        /** Pinned to the left: Close Others, Left, Right and All leave it. */
+        boolean pinned();
+
+        /** {@code true} when it holds changes that are not on disk; only text can. */
+        boolean dirty();
+
+        /** Pinned ({@code on}): kept at the left, closed only by its own Close. */
+        Tab pinned(boolean on);
+
+        /** Kept: no longer the preview tab. */
+        Tab kept();
+
+        /** The same tab at {@code p} (renamed or moved on disk). */
+        Tab moved(Path p);
+
+        /** The document, when this tab holds text. */
+        default Optional<Doc> asText() {
+            return switch (this) {
+                case Doc d -> Optional.of(d);
+                case Picture _, Other _ -> Optional.empty();
+            };
+        }
+    }
+
+    /**
+     * A picture file, shown fitted in its tab.
+     *
+     * @param id      see {@link Tab#id}
+     * @param file    where it lives
+     * @param name    what its tab shows
+     * @param image   the picture, read once when the file was
+     * @param size    the file's size in bytes
+     * @param preview see {@link Tab#preview}
+     * @param pinned  see {@link Tab#pinned}
+     */
+    public record Picture(int id, Path file, String name, lotus.api.Image image, long size, boolean preview,
+                          boolean pinned) implements Tab {
+
+        @Override
+        public Optional<Path> path() {
+            return Optional.of(file);
+        }
+
+        @Override
+        public boolean dirty() {
+            return false;
+        }
+
+        @Override
+        public Picture pinned(boolean on) {
+            return new Picture(id, file, name, image, size, false, on);
+        }
+
+        @Override
+        public Picture kept() {
+            return new Picture(id, file, name, image, size, false, pinned);
+        }
+
+        @Override
+        public Picture moved(Path p) {
+            return new Picture(id, p, p.getFileName().toString(), image, size, preview, pinned);
+        }
+    }
+
+    /**
+     * A file Lotuspad cannot show (not text, not a picture it knows, or too large): its tab says so and offers the
+     * system's app and the Finder.
+     *
+     * @param id      see {@link Tab#id}
+     * @param file    where it lives
+     * @param name    what its tab shows
+     * @param size    the file's size in bytes
+     * @param why     a sentence that says why it is not shown
+     * @param preview see {@link Tab#preview}
+     * @param pinned  see {@link Tab#pinned}
+     */
+    public record Other(int id, Path file, String name, long size, String why, boolean preview, boolean pinned)
+            implements Tab {
+
+        @Override
+        public Optional<Path> path() {
+            return Optional.of(file);
+        }
+
+        @Override
+        public boolean dirty() {
+            return false;
+        }
+
+        @Override
+        public Other pinned(boolean on) {
+            return new Other(id, file, name, size, why, false, on);
+        }
+
+        @Override
+        public Other kept() {
+            return new Other(id, file, name, size, why, false, pinned);
+        }
+
+        @Override
+        public Other moved(Path p) {
+            return new Other(id, p, p.getFileName().toString(), size, why, preview, pinned);
+        }
+    }
+
+    /**
+     * A tab for {@code file}, holding what it was read as: a new text document opens with its caret at the start
+     * and the indent its lines use ({@code fallback} when they say nothing).
+     */
+    static Tab tab(int id, Path file, Disk.Contents contents, boolean preview, lotus.api.Indent fallback) {
+        var name = file.getFileName().toString();
+        return switch (contents) {
+            case Disk.Text(var text, var eol) -> new Doc(id, Optional.of(file), name, text, text, eol,
+                    new Position(1, 1, 0, 0), lotus.api.Indent.detect(text, fallback), preview);
+            case Disk.Picture(var image, var size) -> new Picture(id, file, name, image, size, preview, false);
+            case Disk.Other(var size, var why) -> new Other(id, file, name, size, why, preview, false);
+        };
+    }
+
+    /**
+     * {@code tab} after its file changed on disk to {@code now}. Unsaved text stays; a document whose file is
+     * still text takes the new text and keeps its caret; otherwise the tab becomes what the file now is, and stays
+     * the same instance when nothing changed (a picture's pixels then stay decoded).
+     */
+    static Tab reloaded(Tab tab, Path file, Disk.Contents now, lotus.api.Indent fallback) {
+        if (tab.dirty()) {
+            return tab;
+        }
+        var text = tab.asText();
+        return switch (now) {
+            case Disk.Text(var disk, var _) when text.isPresent() ->
+                    text.get().saved().equals(disk) ? text.get() : text.get().reloaded(disk);
+            case Disk.Text _, Disk.Picture _, Disk.Other _ -> {
+                var fresh = tab(tab.id(), file, now, tab.preview(), fallback);
+                var same = tab.pinned() ? fresh.pinned(true) : fresh;
+                yield same.equals(tab) ? tab : same;
+            }
+        };
+    }
+
+    /**
+     * An open text document.
      *
      * @param id    unique for the session: keys its editor, so each file keeps its own caret and undo
      * @param path  where it lives; empty for a new, unsaved file
@@ -49,7 +208,7 @@ public final class Pad {
      * @param pinned  pinned to the left: Close Others, Left, Right and All leave it
      */
     public record Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
-                      lotus.api.Indent indent, boolean preview, boolean pinned) {
+                      lotus.api.Indent indent, boolean preview, boolean pinned) implements Tab {
 
         /** A tab that stays. */
         public Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
@@ -63,13 +222,13 @@ public final class Pad {
             this(id, path, name, text, saved, eol, caret, indent, preview, false);
         }
 
-        /** Pinned ({@code on}): kept at the left, closed only by its own Close. */
-        Doc pinned(boolean on) {
+        @Override
+        public Doc pinned(boolean on) {
             return new Doc(id, path, name, text, saved, eol, caret, indent, false, on);
         }
 
-        /** The same document at {@code p} (renamed or moved on disk). */
-        Doc moved(Path p) {
+        @Override
+        public Doc moved(Path p) {
             return new Doc(id, Optional.of(p), p.getFileName().toString(), text, saved, eol, caret, indent, preview, pinned);
         }
 
@@ -81,6 +240,7 @@ public final class Pad {
                 lotus.api.Indent.TABS, lotus.api.Indent.spaces(8));
 
         /** {@code true} when the text differs from what is on disk. */
+        @Override
         public boolean dirty() {
             return !text.equals(saved);
         }
@@ -97,8 +257,8 @@ public final class Pad {
             return new Doc(id, Optional.of(p), p.getFileName().toString(), text, written, eol, caret, indent, false, pinned);
         }
 
-        /** Kept: no longer the preview tab. */
-        Doc kept() {
+        @Override
+        public Doc kept() {
             return new Doc(id, path, name, text, saved, eol, caret, indent, false, pinned);
         }
 
@@ -134,7 +294,7 @@ public final class Pad {
      * @param listings  the entries of every folder listed so far
      * @param expanded  the folders open in the panel
      * @param index     every file under the root, for quick open
-     * @param docs      open documents, in tab order
+     * @param docs      the open tabs, in order
      * @param active    the shown tab, or -1
      * @param panel     the bar above the editor
      * @param find      the find text and how to read it (regular expression, case, whole word, selection)
@@ -156,7 +316,7 @@ public final class Pad {
      * @param toasts     the notifications shown
      * @param nameFor    the file or folder the name bar names: the one renamed, or the folder a new one goes in
      */
-    public record Model(Path root, Map<Path, List<Entry>> listings, Set<Path> expanded, List<Path> index, List<Doc> docs,
+    public record Model(Path root, Map<Path, List<Entry>> listings, Set<Path> expanded, List<Path> index, List<Tab> docs,
                         int active, Panel panel, Search.Find find, String replace, String query, String saveAs,
                         Optional<TextRange> found, int token, String notice, boolean sidebar, int nextId,
                         boolean closeArmed, boolean quitArmed, Optional<lotus.kit.SyntaxTheme> syntax,
@@ -218,7 +378,7 @@ public final class Pad {
         }
 
         /** Tab {@code i} replaced by {@code d}, which is shown. */
-        Model replaced(int i, Doc d) {
+        Model replaced(int i, Tab d) {
             var list = new ArrayList<>(docs);
             list.set(i, d);
             return new Model(root, listings, expanded, index, list, i, panel, find, replace, query, saveAs,
@@ -226,12 +386,27 @@ public final class Pad {
                     harness, prefs, menu, code, toasts, nameFor, projects);
         }
 
-        /** The shown document, if any. */
-        public Optional<Doc> doc() {
+        /** The shown tab, if any. */
+        public Optional<Tab> tab() {
             return active >= 0 && active < docs.size() ? Optional.of(docs.get(active)) : Optional.empty();
         }
 
-        Model docs(List<Doc> docs, int active) {
+        /** The shown tab's document, when it holds text: what text commands work on. */
+        public Optional<Doc> doc() {
+            return tab().flatMap(Tab::asText);
+        }
+
+        /** The open text documents, in tab order. */
+        public List<Doc> texts() {
+            return docs.stream().flatMap(t -> t.asText().stream()).toList();
+        }
+
+        /** A tab is shown and holds no text (a picture, a file Lotuspad cannot show): text commands leave it. */
+        boolean textless() {
+            return tab().isPresent() && doc().isEmpty();
+        }
+
+        Model docs(List<Tab> docs, int active) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs,
                     Optional.empty(), token, notice, sidebar, nextId, false, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects);
         }
@@ -288,7 +463,7 @@ public final class Pad {
                     token, notice, sidebar, nextId, closeArmed, armed, syntax, harness, prefs, menu, code, toasts, nameFor, projects);
         }
 
-        Model added(Doc d) {
+        Model added(Tab d) {
             var list = new ArrayList<>(docs);
             list.add(d);
             return new Model(root, listings, expanded, index, list, list.size() - 1, panel, find, replace, query,
@@ -360,8 +535,8 @@ public final class Pad {
         }
     }
 
-    /** A file's text arrived. */
-    public record Opened(Path file, Result<Loaded> loaded, boolean keep) implements Msg {
+    /** A file was read: its text, picture or what it is. */
+    public record Opened(Path file, Result<Disk.Contents> loaded, boolean keep) implements Msg {
     }
 
     /** The splitter beside the sidebar is dragged: the sidebar's edge follows the pointer. */
@@ -377,7 +552,7 @@ public final class Pad {
     }
 
     /** An open file was read again after it changed on disk. */
-    public record Reloaded(int id, Result<Loaded> loaded) implements Msg {
+    public record Reloaded(int id, Result<Disk.Contents> loaded) implements Msg {
     }
 
     /** The watcher took the new set of folders. */
@@ -746,7 +921,7 @@ public final class Pad {
         var model = m;
         return switch (msg) {
             case Quit() -> {
-                long unsaved = model.docs().stream().filter(Doc::dirty).count();
+                long unsaved = model.docs().stream().filter(Tab::dirty).count();
                 if (unsaved == 0 || model.quitArmed()) {
                     yield Next.of(model.quit(false), Cmd.perform(() -> {
                         Harness.keepBusy(model, env);
@@ -814,9 +989,7 @@ public final class Pad {
             case Opened(var file, var loaded, var keep) when m.docs().stream()
                     .anyMatch(d -> d.path().equals(Optional.of(file))) -> step(m, new Open(file, keep), env); // a double click overtook the read
             case Opened(var file, var loaded, var keep) -> loaded.fold(
-                    l -> Next.of(opened(m.notice(""), new Doc(m.nextId(), Optional.of(file), file.getFileName().toString(),
-                            l.text(), l.text(), l.eol(), new Position(1, 1, 0, 0),
-                            lotus.api.Indent.detect(l.text(), m.prefs().indent()), !keep))),
+                    contents -> Next.of(opened(m.notice(""), tab(m.nextId(), file, contents, !keep, m.prefs().indent()))),
                     err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Could not open " + file.getFileName(), err));
             case ResizeSidebar(var drag) -> { // narrower than the least width it closes; the same drag can open it again
                 var fit = Prefs.fit(drag.x() - SPLITTER / 2f, Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX);
@@ -851,15 +1024,19 @@ public final class Pad {
                 }
                 yield Next.of(m, all);
             }
-            case Reloaded(var id, var loaded) -> Next.of(loaded.fold(l -> {
-                var docs = new ArrayList<Doc>();
+            case Reloaded(var id, var loaded) -> Next.of(loaded.fold(now -> {
+                var docs = new ArrayList<Tab>();
                 String changed = null;
                 for (var d : m.docs()) {
-                    if (d.id() == id && !d.saved().equals(l.text())) {
-                        if (d.dirty()) {
+                    if (d.id() == id && d.path().isPresent()) {
+                        boolean differs = switch (now) {
+                            case Disk.Text(var text, var _) -> d.asText().filter(x -> x.saved().equals(text)).isEmpty();
+                            case Disk.Picture _, Disk.Other _ -> d.asText().isPresent();
+                        };
+                        if (d.dirty() && differs) {
                             changed = d.name() + " changed on disk; you have unsaved changes (⌘S keeps yours)";
                         }
-                        docs.add(d.reloaded(l.text()));
+                        docs.add(reloaded(d, d.path().get(), now, m.prefs().indent()));
                     } else {
                         docs.add(d);
                     }
@@ -892,9 +1069,9 @@ public final class Pad {
             case Save() -> m.doc().map(d -> d.path().isPresent() ? Next.of(m.notice("Saving…"),
                     write(d, d.path().get())) : saveAsShow(m, d)).orElse(Next.of(m));
             case Saved(var id, var file, var text, var result) -> result.fold(p -> {
-                var docs = new ArrayList<Doc>();
+                var docs = new ArrayList<Tab>();
                 for (var d : m.docs()) {
-                    docs.add(d.id() == id ? d.savedAs(file, text) : d);
+                    docs.add(d.id() == id ? d.asText().<Tab>map(x -> x.savedAs(file, text)).orElse(d) : d);
                 }
                 return Next.of(m.docs(docs, m.active()).panel(m.panel() == Panel.SAVE_AS ? Panel.NONE : m.panel())
                         .notice("Saved " + m.root().relativize(file.toAbsolutePath()).toString()));
@@ -909,7 +1086,7 @@ public final class Pad {
                 var file = m.root().resolve(target).normalize();
                 yield Next.of(m.notice("Saving…"), write(m.doc().get(), file));
             }
-            case FindShow() -> Next.of(m.panel(Panel.FIND).notice(""));
+            case FindShow() -> Next.of(m.textless() ? m : m.panel(Panel.FIND).notice(""));
             case FindText(var t) -> Next.of(FindBar.text(m, t));
             case ReplaceText(var t) -> Next.of(m.texts(m.find(), t, m.query(), m.saveAs()));
             case FindNext() -> Next.of(FindBar.next(m));
@@ -923,7 +1100,7 @@ public final class Pad {
                     ? Next.of(m.harness(m.harness().dialog(Optional.empty())))
                     : Next.of(m.panel(Panel.NONE).found(Optional.empty()).notice(""));
             case QuickShow() -> Next.of(m.panel(Panel.QUICK_OPEN).texts(m.find(), m.replace(), "", m.saveAs()));
-            case GoToLineShow() -> Next.of(m.panel(Panel.GO_TO_LINE).texts(m.find(), m.replace(), "", m.saveAs()).notice(""));
+            case GoToLineShow() -> Next.of(m.textless() ? m : m.panel(Panel.GO_TO_LINE).texts(m.find(), m.replace(), "", m.saveAs()).notice(""));
             case GoToLineText(var t) -> Next.of(m.texts(m.find(), m.replace(), t, m.saveAs()));
             case GoToLineConfirm() -> {
                 var at = m.doc().flatMap(d -> GoToLine.target(m.query(), d.text()));
@@ -944,7 +1121,7 @@ public final class Pad {
      * {@code d} opened: a preview replaces the preview tab if there is one without changes, else it opens in
      * a new tab; a kept file always opens in a new tab.
      */
-    private static Model opened(Model m, Doc d) {
+    private static Model opened(Model m, Tab d) {
         if (d.preview()) {
             for (int i = 0; i < m.docs().size(); i++) {
                 var old = m.docs().get(i);
