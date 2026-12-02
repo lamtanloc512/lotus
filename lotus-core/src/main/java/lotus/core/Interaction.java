@@ -716,7 +716,8 @@ public final class Interaction {
                 yield edit;
             }
             case EditKeys.MoveLines _, EditKeys.Newline _, EditKeys.Indent _, EditKeys.Outdent _, EditKeys.Undo _,
-                 EditKeys.Redo _ -> edit; // single-line fields never get these
+                 EditKeys.Redo _, EditKeys.MoveLine _, EditKeys.DuplicateLines _, EditKeys.DeleteLines _,
+                 EditKeys.JoinLines _ -> edit; // single-line fields never get these
         };
         return withEdit(s, next, edit, field, out);
     }
@@ -860,6 +861,10 @@ public final class Interaction {
             case EditKeys.Newline() -> ed.lists() ? edit.newlineInList() : edit.newline(ed.indent());
             case EditKeys.Indent() -> edit.indent(ed.indent());
             case EditKeys.Outdent() -> edit.outdent(ed.indent());
+            case EditKeys.MoveLine(var down) -> edit.moveLines(down);
+            case EditKeys.DuplicateLines(var down) -> edit.duplicateLines(down);
+            case EditKeys.DeleteLines() -> edit.deleteLines();
+            case EditKeys.JoinLines() -> edit.joinLines();
             default -> edit;
         };
         boolean typing = command instanceof EditKeys.Delete(var _, var unit) && unit == TextEdit.Unit.CHARACTER;

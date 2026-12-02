@@ -37,7 +37,7 @@ public final class EditKeys {
 
     /** What a key does to a text field. */
     public sealed interface Command permits Move, Delete, SelectAll, Copy, Cut, Paste, MoveLines, Newline, Indent,
-            Outdent, Undo, Redo {
+            Outdent, Undo, Redo, MoveLine, DuplicateLines, DeleteLines, JoinLines {
     }
 
     /** Moves the caret {@code lines} lines down (negative: up), or that many pages when {@code pages}. */
@@ -58,6 +58,22 @@ public final class EditKeys {
 
     /** Undo the last edit. */
     public record Undo() implements Command {
+    }
+
+    /** Moves the selected lines one line down, or up when not {@code down}. */
+    public record MoveLine(boolean down) implements Command {
+    }
+
+    /** Copies the selected lines above them, or below them when {@code down}. */
+    public record DuplicateLines(boolean down) implements Command {
+    }
+
+    /** Deletes the selected lines. */
+    public record DeleteLines() implements Command {
+    }
+
+    /** Joins the caret's line with the next one. */
+    public record JoinLines() implements Command {
     }
 
     /** Redo the last undone edit. */
@@ -96,7 +112,8 @@ public final class EditKeys {
     /**
      * The command {@code keystroke} stands for in a text field on {@code platform}; a {@code multiline} editor
      * adds line moves (↑ ↓ keep the column), pages, the document's edges (⌘↑ ⌘↓, Ctrl+Home/End), Enter,
-     * Tab and Shift-Tab, and undo (⌘Z, ⇧⌘Z; Ctrl+Z, Ctrl+Y).
+     * Tab and Shift-Tab, undo (⌘Z, ⇧⌘Z; Ctrl+Z, Ctrl+Y), and on macOS the line commands: ⌥↑ ⌥↓ move the
+     * lines, ⇧⌥↑ ⇧⌥↓ duplicate them, ⇧⌘K deletes them, Ctrl+J joins with the next line.
      */
     public static Optional<Command> of(Keystroke keystroke, Platform platform, boolean multiline) {
         if (multiline) {
@@ -115,11 +132,14 @@ public final class EditKeys {
         boolean none = m.isEmpty();
         boolean cmd = m.equals(Set.of(platform.command()));
         boolean mac = platform == Platform.MAC;
+        boolean alt = mac && m.equals(Set.of(Modifier.ALT));
         return switch (k.key()) {
             case UP -> none ? new MoveLines(-1, false, shift)
-                    : cmd && mac ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift) : null;
+                    : cmd && mac ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift)
+                    : alt ? (shift ? new DuplicateLines(false) : new MoveLine(false)) : null;
             case DOWN -> none ? new MoveLines(1, false, shift)
-                    : cmd && mac ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift) : null;
+                    : cmd && mac ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift)
+                    : alt ? (shift ? new DuplicateLines(true) : new MoveLine(true)) : null;
             case HOME -> cmd && !mac ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift) : null;
             case END -> cmd && !mac ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift) : null;
             case PAGE_UP -> none ? new MoveLines(-1, true, shift) : null;
@@ -128,6 +148,8 @@ public final class EditKeys {
             case TAB -> none && !shift ? new Indent() : none ? new Outdent() : null;
             case Z -> cmd ? (shift ? new Redo() : new Undo()) : null;
             case Y -> cmd && !mac && !shift ? new Redo() : null;
+            case J -> mac && !shift && m.equals(Set.of(Modifier.CONTROL)) ? new JoinLines() : null;
+            case K -> mac && shift && cmd ? new DeleteLines() : null;
             case N -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(1, false, shift) : null;
             case P -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(-1, false, shift) : null;
             default -> null;
