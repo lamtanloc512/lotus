@@ -62,11 +62,23 @@ final class PadView {
         for (int i = 1; i <= 9; i++) {
             root = root.onKey("mod-" + i, new Pad.Show(i - 1));
         }
-        var dialog = m.harness().dialog();
-        if (dialog.isPresent()) {
-            return ui.stack(root, HarnessView.dialog(m, dialog.get(), k, t));
+        var layers = new ArrayList<Node<Msg>>();
+        layers.add(root);
+        m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, t)));
+        Menus.layer(m, k).ifPresent(layers::add);
+        if (layers.size() == 1) {
+            return root;
         }
-        return root;
+        return stacked(layers);
+    }
+
+    /** {@code layers} stacked, the first at the bottom. */
+    private static Node<Msg> stacked(List<Node<Msg>> layers) {
+        var keyed = new ArrayList<Node.Keyed<Msg>>();
+        for (int i = 0; i < layers.size(); i++) {
+            keyed.add(layers.get(i).key("layer-" + i));
+        }
+        return new Node.Box<>(lotus.api.Axis.STACK, List.copyOf(keyed), Style.empty(), List.of());
     }
 
     // ---- folder panel ----------------------------------------------------------------------------
@@ -92,11 +104,15 @@ final class PadView {
             var label = r.path().getFileName().toString();
             var kind = r.folder() ? k.icon(open ? Icons.FOLDER_OPEN : Icons.FOLDER, 15)
                     : k.icon(fileIcon(label), 15);
-            Msg press = r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path());
-            return k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(1.5f)).align(Align.CENTER), label, "",
-                    r.path().equals(current), press);
+            // one click shows a file in the preview tab; a double click keeps it open
+            Msg press = r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false);
+            Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
+            var item = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(1.5f)).align(Align.CENTER), label, "",
+                    r.path().equals(current), press).onContextMenu(a -> new Menus.ShowMenu(target, a));
+            return r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
         })).gap(t.space(0.25f)).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY();
-        return ui.column(header, tree).width(240).background(t.muted().withAlpha(0.5));
+        return ui.column(header, tree).width(240).background(t.muted().withAlpha(0.5))
+                .onContextMenu(a -> new Menus.ShowMenu(new Menus.Folder(m.root()), a));
     }
 
     /** The icon for a file, by its language. */
@@ -136,13 +152,17 @@ final class PadView {
                     ? ui.row(ui.spacer(), k.dot(t.space(2), t.foreground().withAlpha(0.6)), ui.spacer())
                             .align(Align.CENTER).size(t.space(5), t.space(5)).onPress(new Pad.Close(i))
                     : k.iconButton(Icons.X, new Pad.Close(i), Kit.Size.XS).width(t.space(5)).height(t.space(5));
+            var title = k.text(d.name(), Type.SM).color(shown ? t.foreground() : t.mutedForeground()).maxLines(1);
+            if (d.preview()) { // the preview tab: the next file opened with one click takes its place
+                title = title.style(Style.empty().italic(true));
+            }
             var pill = ui.row(k.icon(fileIcon(d.name()), 14).color(shown ? t.foreground() : t.mutedForeground()),
-                            k.text(d.name(), Type.SM).color(shown ? t.foreground() : t.mutedForeground()).maxLines(1),
-                            close)
+                            title, close)
                     .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7))
                     .padding(Insets.of(0, t.space(1), 0, t.space(2.5f))).radius(t.radiusMd())
                     .hover(Style.empty().background(shown ? t.border() : t.accent())).transition(Kit.COLORS)
-                    .onPress(new Pad.Show(i));
+                    .onPress(new Pad.Show(i)).onDoublePress(new Pad.Keep(i))
+                    .onContextMenu(a -> new Menus.ShowMenu(new Menus.Tab(i), a));
             return shown ? pill.background(t.border()) : pill;
         })).gap(t.space(1)).align(Align.CENTER);
         // room for the window buttons the system draws over a bar that replaces its title bar
@@ -261,7 +281,8 @@ final class PadView {
         if (m.found().isPresent()) {
             editor = editor.select(m.found().get(), m.token());
         }
-        return ui.column(editor.key("doc-" + d.id())).grow(1);
+        return ui.column(editor.key("doc-" + d.id())).grow(1)
+                .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
     }
 
     private static Node<Msg> hint(Kit<Msg> k, String keystroke, String what) {

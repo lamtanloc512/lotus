@@ -340,6 +340,32 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         return with(t, at, at, Optional.empty());
     }
 
+    private static final java.util.regex.Pattern ITEM =
+            java.util.regex.Pattern.compile("^(\\s*)([-*•]|(\\d+)([.)]))(\\s+)(.*)$");
+
+    /**
+     * A line break that continues a list, as chat boxes and note apps do: after {@code - item},
+     * {@code * item} or {@code 3. item} the new line starts with the same marker (the next number), at the
+     * same indent; on an item with nothing after its marker, the marker goes and the list ends. Elsewhere,
+     * a plain line break that keeps the indent.
+     */
+    public TextEdit newlineInList() {
+        int from = selectionStart();
+        int start = lineStart(from);
+        var line = text.substring(start, lineEnd(from));
+        var m = ITEM.matcher(line);
+        if (!m.matches() || from - start < m.end(5)) {
+            return newline(lotus.api.Indent.TABS.opens(""));
+        }
+        if (m.group(6).isBlank() && !hasSelection()) { // an empty item: end the list
+            var t = text.substring(0, start) + m.group(1) + text.substring(lineEnd(from));
+            int at = start + m.group(1).length();
+            return with(t, at, at, Optional.empty());
+        }
+        var marker = m.group(3) != null ? (Integer.parseInt(m.group(3)) + 1) + m.group(4) : m.group(2);
+        return insert("\n" + m.group(1) + marker + m.group(5));
+    }
+
     /**
      * Typing {@code typed}: as {@link #insert}, except that a closer ({@code } ] )}) typed where only
      * indentation precedes the caret on its line first takes one level of {@code indent} off that line.

@@ -39,10 +39,19 @@ public final class Pad {
      * @param text  its text now
      * @param saved its text on disk (or "" for a new file)
      * @param eol   how its lines end on disk
-     * @param caret where its caret is
+     * @param caret   where its caret is
+     * @param indent  how it indents
+     * @param preview it is the preview tab: opened by one click in the folder panel, shown in italics, and
+     *                replaced by the next file opened that way until it is kept (a double click, an edit)
      */
     public record Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
-                      lotus.api.Indent indent) {
+                      lotus.api.Indent indent, boolean preview) {
+
+        /** A tab that stays. */
+        public Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
+                   lotus.api.Indent indent) {
+            this(id, path, name, text, saved, eol, caret, indent, false);
+        }
 
         /** New files indent with four spaces. */
         static final lotus.api.Indent DEFAULT_INDENT = lotus.api.Indent.spaces(4);
@@ -57,15 +66,25 @@ public final class Pad {
         }
 
         Doc text(String t) {
-            return new Doc(id, path, name, t, saved, eol, caret, indent);
+            return new Doc(id, path, name, t, saved, eol, caret, indent, preview && t.equals(text));
         }
 
         Doc caret(Position p) {
-            return new Doc(id, path, name, text, saved, eol, p, indent);
+            return new Doc(id, path, name, text, saved, eol, p, indent, preview);
         }
 
         Doc savedAs(Path p, String written) {
             return new Doc(id, Optional.of(p), p.getFileName().toString(), text, written, eol, caret, indent);
+        }
+
+        /** Kept: no longer the preview tab. */
+        Doc kept() {
+            return new Doc(id, path, name, text, saved, eol, caret, indent, false);
+        }
+
+        /** {@code disk} is what its file holds now: taken in when it has no unsaved changes. */
+        Doc reloaded(String disk) {
+            return dirty() ? this : new Doc(id, path, name, disk, disk, eol, caret, indent, preview);
         }
 
         /** The next indent unit after this one's, for a click on the status bar. */
@@ -76,7 +95,7 @@ public final class Pad {
                     at = i;
                 }
             }
-            return new Doc(id, path, name, text, saved, eol, caret, INDENTS.get((at + 1) % INDENTS.size()));
+            return new Doc(id, path, name, text, saved, eol, caret, INDENTS.get((at + 1) % INDENTS.size()), preview);
         }
     }
 
@@ -109,12 +128,13 @@ public final class Pad {
      * @param syntax     imported TextMate colours, instead of the theme's own
      * @param harness    the coding agent's sessions and what the main area shows
      * @param prefs      the user's settings
+     * @param menu       the menu open over everything (a right click), if any
      */
     public record Model(Path root, Map<Path, List<Entry>> listings, Set<Path> expanded, List<Path> index, List<Doc> docs,
                         int active, Panel panel, String find, String replace, String query, String saveAs,
                         Optional<TextRange> found, int token, String notice, boolean sidebar, int nextId,
                         boolean closeArmed, boolean quitArmed, Optional<lotus.kit.SyntaxTheme> syntax,
-                        Harness.State harness, Prefs prefs) {
+                        Harness.State harness, Prefs prefs, Optional<Menus.Menu> menu) {
 
         public Model {
             listings = Map.copyOf(listings);
@@ -126,22 +146,36 @@ public final class Pad {
         /** The same tabs over the folder {@code folder}: its panel starts closed but for the top, listed afresh. */
         Model rooted(Path folder) {
             return new Model(folder, Map.of(), Set.of(folder), List.of(), docs, active, panel, find, replace, query,
-                    saveAs, found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
+                    saveAs, found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model prefs(Prefs p) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, p);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, p, menu);
         }
 
         Model harness(Harness.State h) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, h, prefs);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, h, prefs, menu);
         }
 
         Model syntax(Optional<lotus.kit.SyntaxTheme> colours) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, colours, harness, prefs);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, colours, harness, prefs, menu);
+        }
+
+        Model menu(Optional<Menus.Menu> open) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, open);
+        }
+
+        /** Tab {@code i} replaced by {@code d}, which is shown. */
+        Model replaced(int i, Doc d) {
+            var list = new ArrayList<>(docs);
+            list.set(i, d);
+            return new Model(root, listings, expanded, index, list, i, panel, find, replace, query, saveAs,
+                    Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), false, quitArmed, syntax,
+                    harness, prefs, menu);
         }
 
         /** The shown document, if any. */
@@ -151,66 +185,66 @@ public final class Pad {
 
         Model docs(List<Doc> docs, int active) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs,
-                    Optional.empty(), token, notice, sidebar, nextId, false, quitArmed, syntax, harness, prefs);
+                    Optional.empty(), token, notice, sidebar, nextId, false, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model doc(Doc d) {
             var list = new ArrayList<>(docs);
             list.set(active, d);
             return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
-                    found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
+                    found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model panel(Panel p) {
             return new Model(root, listings, expanded, index, docs, active, p, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, false, quitArmed, syntax, harness, prefs);
+                    token, notice, sidebar, nextId, false, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model notice(String n) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, n, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
+                    token, n, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model found(Optional<TextRange> f) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, f,
-                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
+                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model texts(String find, String replace, String query, String saveAs) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model tree(Map<Path, List<Entry>> listings, Set<Path> expanded) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model index(List<Path> index) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model sidebar(boolean on) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, on, nextId, closeArmed, quitArmed, syntax, harness, prefs);
+                    token, notice, on, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model armed(boolean on) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, on, quitArmed, syntax, harness, prefs);
+                    token, notice, sidebar, nextId, on, quitArmed, syntax, harness, prefs, menu);
         }
 
         Model quit(boolean armed) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, armed, syntax, harness, prefs);
+                    token, notice, sidebar, nextId, closeArmed, armed, syntax, harness, prefs, menu);
         }
 
         Model added(Doc d) {
             var list = new ArrayList<>(docs);
             list.add(d);
             return new Model(root, listings, expanded, index, list, list.size() - 1, panel, find, replace, query,
-                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), false, quitArmed, syntax, harness, prefs);
+                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), false, quitArmed, syntax, harness, prefs, menu);
         }
     }
 
@@ -219,7 +253,7 @@ public final class Pad {
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg {
+            Settings.Msg, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -265,12 +299,40 @@ public final class Pad {
     public record Indexed(Result<List<Path>> files) implements Msg {
     }
 
-    /** Open a file (or show its tab). */
-    public record Open(Path file) implements Msg {
+    /**
+     * Open a file (or show its tab): in the preview tab unless {@code keep}, as one click in the folder panel
+     * does; a double click keeps it.
+     */
+    public record Open(Path file, boolean keep) implements Msg {
+
+        /** Open {@code file} in a tab that stays. */
+        public Open(Path file) {
+            this(file, true);
+        }
     }
 
     /** A file's text arrived. */
-    public record Opened(Path file, Result<Loaded> loaded) implements Msg {
+    public record Opened(Path file, Result<Loaded> loaded, boolean keep) implements Msg {
+    }
+
+    /** Keep tab {@code index}: it stops being the preview tab (a double click on it). */
+    public record Keep(int index) implements Msg {
+    }
+
+    /** Something changed on disk in these watched folders. */
+    public record Changed(Set<Path> folders) implements Msg {
+    }
+
+    /** An open file was read again after it changed on disk. */
+    public record Reloaded(int id, Result<Loaded> loaded) implements Msg {
+    }
+
+    /** The watcher took the new set of folders. */
+    public record Watched() implements Msg {
+    }
+
+    /** The watcher stopped (it only does when it fails). */
+    public record WatchEnded(Result<Void> end) implements Msg {
     }
 
     /** The shown document's text changed. */
@@ -389,7 +451,8 @@ public final class Pad {
     /** The empty editor on {@code root}. */
     static Model initial(Path root) {
         return new Model(root, Map.of(), Set.of(root), List.of(), List.of(), -1, Panel.NONE, "", "", "", "",
-                Optional.empty(), 0, "", true, 1, false, false, Optional.empty(), Harness.State.initial(false, ""), Prefs.DEFAULT);
+                Optional.empty(), 0, "", true, 1, false, false, Optional.empty(), Harness.State.initial(false, ""), Prefs.DEFAULT,
+                Optional.empty());
     }
 
     /** List the root and index it. */
@@ -425,7 +488,14 @@ public final class Pad {
      */
     record Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
                java.util.function.Consumer<Path> remember, AgentPort agent,
-               java.util.function.Consumer<Prefs> savePrefs) {
+               java.util.function.Consumer<Prefs> savePrefs, Watcher watcher, Shell shell) {
+
+        /** Without a watcher or a shell: nothing on disk is followed, no file is revealed or trashed. */
+        Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
+            java.util.function.Consumer<Path> remember, AgentPort agent,
+            java.util.function.Consumer<Prefs> savePrefs) {
+            this(quit, chooseFolder, remember, agent, savePrefs, Watcher.NONE, Shell.NONE);
+        }
 
         /** With settings that are not saved anywhere. */
         Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
@@ -439,8 +509,111 @@ public final class Pad {
         }
     }
 
-    /** The next state for {@code msg}, running effects through {@code env}. */
+    /**
+     * Follows folders on disk, outside the pure update: the shell's side of {@link Changed}. Implementations
+     * are thread-safe: {@link #watch} comes from a command while {@link #run} blocks on its own thread.
+     */
+    interface Watcher {
+
+        /** Watch exactly {@code folders} from now on. */
+        void watch(Set<Path> folders) throws Exception;
+
+        /** Blocks, sending the folders in which something changed, a batch after each quiet moment. */
+        void run(java.util.function.Consumer<Set<Path>> changed) throws Exception;
+
+        /** Watches nothing; {@link #run} returns at once. */
+        Watcher NONE = new Watcher() {
+            @Override
+            public void watch(Set<Path> folders) {
+            }
+
+            @Override
+            public void run(java.util.function.Consumer<Set<Path>> changed) {
+            }
+        };
+    }
+
+    /**
+     * What the folder panel's menu asks of the desktop: reveal a file in the Finder, move it to the Trash,
+     * copy text. Each runs inside a command.
+     */
+    interface Shell {
+
+        /** Shows {@code file} in the system's file manager. */
+        void reveal(Path file) throws Exception;
+
+        /** Moves {@code file} to the Trash (or the desktop's wastebasket), where it can be restored. */
+        void trash(Path file) throws Exception;
+
+        /** Puts {@code text} on the clipboard. */
+        void copy(String text) throws Exception;
+
+        /** Does nothing. */
+        Shell NONE = new Shell() {
+            @Override
+            public void reveal(Path file) {
+            }
+
+            @Override
+            public void trash(Path file) {
+            }
+
+            @Override
+            public void copy(String text) {
+            }
+        };
+    }
+
+    /** Follow what changes on disk under {@code root}: start once, at launch. */
+    static Cmd<Msg> watch(Env env, Path root) {
+        return Cmd.stream(emit -> {
+            env.watcher().watch(Set.of(root));
+            env.watcher().run(folders -> emit.accept(new Changed(folders)));
+        }, WatchEnded::new);
+    }
+
+    /** A message that comes from work in the background, not from the user. */
+    static boolean background(Msg msg) {
+        return switch (msg) {
+            case Listed _, Indexed _, Opened _, Reloaded _, Changed _, Watched _, WatchEnded _, Saved _, Caret _,
+                 Remembered _, Quitting _, Harness.Event _, Harness.Ended _, Harness.FileLoaded _, Harness.KeySaved _,
+                 Harness.Done _, Menus.Done _ -> true;
+            default -> false;
+        };
+    }
+
+    /** The folders to follow: the root, the open folders shown in the panel, and those of open files. */
+    static Set<Path> watched(Model m) {
+        var out = new java.util.TreeSet<Path>();
+        out.add(m.root());
+        for (var f : m.expanded()) {
+            if (m.listings().containsKey(f)) {
+                out.add(f);
+            }
+        }
+        for (var d : m.docs()) {
+            d.path().map(Path::getParent).ifPresent(out::add);
+        }
+        return out;
+    }
+
+    /** The next state for {@code msg}, running effects through {@code env}; the watcher follows the model. */
     static Next<Model, Msg> update(Model m, Msg msg, Env env) {
+        if (m.menu().isPresent() && !(msg instanceof Menus.ShowMenu) && !background(msg)) {
+            m = m.menu(Optional.empty()); // whatever the user does next, the menu closes
+        }
+        var next = react(m, msg, env);
+        var folders = watched(next.state());
+        if (env.watcher() == Watcher.NONE || folders.equals(watched(m)) && !(msg instanceof FolderChosen)) {
+            return next;
+        }
+        return Next.of(next.state(), Cmd.batch(next.cmd(), Cmd.perform(() -> {
+            env.watcher().watch(folders);
+            return true;
+        }, r -> new Watched())));
+    }
+
+    private static Next<Model, Msg> react(Model m, Msg msg, Env env) {
         Runnable quit = env.quit();
         if (!(msg instanceof Quit) && !(msg instanceof Quitting) && m.quitArmed()
                 && !(msg instanceof Caret) && !(msg instanceof Listed) && !(msg instanceof Indexed)) {
@@ -502,20 +675,64 @@ public final class Pad {
                     },
                     err -> Next.of(m.notice("Cannot list " + folder.getFileName() + ": " + err)));
             case Indexed(var files) -> Next.of(files.fold(m::index, err -> m.notice("Cannot index the folder: " + err)));
-            case Open(var file) -> {
+            case Open(var file, var keep) -> {
                 for (int i = 0; i < m.docs().size(); i++) {
                     if (m.docs().get(i).path().equals(Optional.of(file))) {
-                        yield Next.of(m.docs(m.docs(), i).panel(Panel.NONE).notice(""));
+                        var shown = m.docs(m.docs(), i).panel(Panel.NONE).notice("");
+                        yield Next.of(keep ? keep(shown, i) : shown);
                     }
                 }
                 yield Next.of(m.panel(Panel.NONE).notice("Opening " + file.getFileName() + "…"),
-                        Cmd.perform(() -> Disk.read(file), r -> new Opened(file, r)));
+                        Cmd.perform(() -> Disk.read(file), r -> new Opened(file, r, keep)));
             }
-            case Opened(var file, var loaded) -> loaded.fold(
-                    l -> Next.of(m.notice("").added(new Doc(m.nextId(), Optional.of(file), file.getFileName().toString(),
+            case Opened(var file, var loaded, var keep) when m.docs().stream()
+                    .anyMatch(d -> d.path().equals(Optional.of(file))) -> step(m, new Open(file, keep), env); // a double click overtook the read
+            case Opened(var file, var loaded, var keep) -> loaded.fold(
+                    l -> Next.of(opened(m.notice(""), new Doc(m.nextId(), Optional.of(file), file.getFileName().toString(),
                             l.text(), l.text(), l.eol(), new Position(1, 1, 0, 0),
-                            lotus.api.Indent.detect(l.text(), m.prefs().indent())))),
+                            lotus.api.Indent.detect(l.text(), m.prefs().indent()), !keep))),
                     err -> Next.of(m.notice(err)));
+            case Keep(var i) -> Next.of(i >= 0 && i < m.docs().size() ? keep(m.docs(m.docs(), i), i) : m);
+            case Changed(var folders) -> {
+                var cmds = new ArrayList<Cmd<Msg>>();
+                for (var f : folders) {
+                    if (m.listings().containsKey(f)) {
+                        cmds.add(list(f));
+                    }
+                }
+                for (var d : m.docs()) {
+                    if (d.path().isPresent() && folders.contains(d.path().get().getParent())) {
+                        var file = d.path().get();
+                        cmds.add(Cmd.perform(() -> Disk.read(file), r -> new Reloaded(d.id(), r)));
+                    }
+                }
+                if (!cmds.isEmpty()) {
+                    cmds.add(Cmd.perform(() -> Disk.index(m.root(), INDEX_LIMIT), Indexed::new));
+                }
+                Cmd<Msg> all = Cmd.none();
+                for (var c : cmds) {
+                    all = all.combine(c);
+                }
+                yield Next.of(m, all);
+            }
+            case Reloaded(var id, var loaded) -> Next.of(loaded.fold(l -> {
+                var docs = new ArrayList<Doc>();
+                String changed = null;
+                for (var d : m.docs()) {
+                    if (d.id() == id && !d.saved().equals(l.text())) {
+                        if (d.dirty()) {
+                            changed = d.name() + " changed on disk; you have unsaved changes (⌘S keeps yours)";
+                        }
+                        docs.add(d.reloaded(l.text()));
+                    } else {
+                        docs.add(d);
+                    }
+                }
+                var after = m.docs(docs, m.active());
+                return changed == null ? after : after.notice(changed);
+            }, err -> m)); // gone or unreadable: the tab keeps its text
+            case Watched(), WatchEnded _ -> Next.of(m);
+            case Menus.Msg f -> Menus.update(m, f, env);
             case Edit(var text) -> Next.of(m.doc().map(d -> m.doc(d.text(text)).armed(false)).orElse(m));
             case Caret(var at) -> Next.of(m.doc().map(d -> m.doc(d.caret(at))).orElse(m));
             case Show(var i) -> Next.of(i >= 0 && i < m.docs().size() ? m.docs(m.docs(), i) : m);
@@ -594,18 +811,42 @@ public final class Pad {
                 yield Next.of(m.doc(d.text(out.toString())).found(Optional.empty())
                         .notice("Replaced " + all.size() + (all.size() == 1 ? " match" : " matches")));
             }
+            case PanelClose() when m.menu().isPresent() -> Next.of(m.menu(Optional.empty()));
             case PanelClose() -> m.harness().dialog().isPresent()
                     ? Next.of(m.harness(m.harness().dialog(Optional.empty())))
                     : Next.of(m.panel(Panel.NONE).found(Optional.empty()).notice(""));
             case QuickShow() -> Next.of(m.panel(Panel.QUICK_OPEN).texts(m.find(), m.replace(), "", m.saveAs()));
             case Query(var q) -> Next.of(m.texts(m.find(), m.replace(), q, m.saveAs()));
-            case QuickPick(var file) -> step(m, new Open(file), env);
+            case QuickPick(var file) -> step(m, new Open(file, true), env);
             case QuickFirst() -> {
                 var best = Search.files(m.root(), m.index(), m.query(), 1);
-                yield best.isEmpty() ? Next.of(m) : step(m, new Open(best.getFirst()), env);
+                yield best.isEmpty() ? Next.of(m) : step(m, new Open(best.getFirst(), true), env);
             }
             case ToggleSidebar() -> Next.of(m.sidebar(!m.sidebar()));
         };
+    }
+
+    /**
+     * {@code d} opened: a preview replaces the preview tab if there is one without changes, else it opens in
+     * a new tab; a kept file always opens in a new tab.
+     */
+    private static Model opened(Model m, Doc d) {
+        if (d.preview()) {
+            for (int i = 0; i < m.docs().size(); i++) {
+                var old = m.docs().get(i);
+                if (old.preview() && !old.dirty()) {
+                    return m.replaced(i, d);
+                }
+            }
+        }
+        return m.added(d);
+    }
+
+    /** Tab {@code i} kept. */
+    private static Model keep(Model m, int i) {
+        var docs = new ArrayList<>(m.docs());
+        docs.set(i, docs.get(i).kept());
+        return m.docs(docs, m.active());
     }
 
     /** Where a search from the caret starts: at the selection's start, so typing refines the match in place. */

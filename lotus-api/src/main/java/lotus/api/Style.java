@@ -46,6 +46,7 @@ public final class Style {
     private final ScrollAnchor scrollY;
     private final Style hover;
     private final Spring transition;
+    private final Boolean clip;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -70,6 +71,7 @@ public final class Style {
         scrollY = b.scrollY;
         hover = b.hover;
         transition = b.transition;
+        clip = b.clip;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -106,6 +108,7 @@ public final class Style {
             if (other.scrollY != null) b.scrollY = other.scrollY;
             if (other.hover != null) b.hover = b.hover == null ? other.hover : b.hover.combine(other.hover);
             if (other.transition != null) b.transition = other.transition;
+            if (other.clip != null) b.clip = other.clip;
         });
     }
 
@@ -311,6 +314,19 @@ public final class Style {
         return with(b -> b.transition = spring);
     }
 
+    /**
+     * Clips the box's children to its rounded shape, like CSS {@code overflow: hidden}, so a child's square
+     * background never covers the box's corners. The box's border is drawn over its children either way.
+     */
+    public Style clip(boolean value) {
+        return with(b -> b.clip = value);
+    }
+
+    /** Whether children are clipped to the box's rounded shape, if set. */
+    public Optional<Boolean> clip() {
+        return Optional.ofNullable(clip);
+    }
+
     /** The padding, if set. */
     public Optional<Insets> padding() {
         return Optional.ofNullable(padding);
@@ -445,14 +461,15 @@ public final class Style {
                 && Objects.equals(fontFamily, s.fontFamily)
                 && Objects.equals(scrollY, s.scrollY)
                 && Objects.equals(hover, s.hover)
-                && Objects.equals(transition, s.transition);
+                && Objects.equals(transition, s.transition)
+                && Objects.equals(clip, s.clip);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY, hover,
-                transition);
+                transition, clip);
     }
 
     @Override
@@ -480,6 +497,7 @@ public final class Style {
         append(b, "scrollY", scrollY);
         append(b, "hover", hover);
         append(b, "transition", transition);
+        append(b, "clip", clip);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -534,6 +552,7 @@ public final class Style {
         ScrollAnchor scrollY;
         Style hover;
         Spring transition;
+        Boolean clip;
 
         Builder() {
         }
@@ -561,6 +580,7 @@ public final class Style {
             scrollY = s.scrollY;
             hover = s.hover;
             transition = s.transition;
+            clip = s.clip;
         }
 
         Style build() {

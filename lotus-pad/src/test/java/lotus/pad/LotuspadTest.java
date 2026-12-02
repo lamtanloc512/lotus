@@ -64,7 +64,7 @@ class LotuspadTest {
 
     @Example
     void foldersOpenAndEachFileKeepsItsOwnCaret() {
-        var app = pad().press("src").settle().press("Main.java").settle();
+        var app = pad().press("src").settle().doubleClick("Main.java").settle(); // kept, not a preview
         app.key("down").key("end").frame();
         assertThat(app.dump()).contains("editor 2:18");
         app.press("notes.txt").settle();
@@ -211,5 +211,70 @@ class LotuspadTest {
         var cancelled = new Pad.Env(() -> { }, java.util.Optional::empty, remembered::add, AgentPort.NONE);
         var same = Pad.update(app.state(), new Pad.FolderChosen(lotus.api.Result.ok(java.util.Optional.empty())), cancelled);
         assertThat(same.state().root()).isEqualTo(app.state().root());
+    }
+
+    /** One click previews a file in one italic tab that the next click reuses; a double click or an edit keeps it. */
+    @Example
+    void oneClickPreviewsAndADoubleClickKeeps() {
+        var app = pad().press("notes.txt").settle();
+        assertThat(app.state().docs()).hasSize(1);
+        assertThat(app.state().docs().getFirst().preview()).isTrue();
+        app.press("src").settle().press("Main.java").settle();
+        assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("Main.java"); // the preview moved
+        app.doubleClick("Main.java").settle();
+        assertThat(app.state().docs().getFirst().preview()).isFalse();
+        app.press("notes.txt").settle();
+        assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("Main.java", "notes.txt");
+        app.type("x").frame(); // an edit keeps the preview
+        assertThat(app.state().docs().get(1).preview()).isFalse();
+        app.press("docs").settle().press("readme.md").settle();
+        assertThat(app.state().docs()).hasSize(3);
+    }
+
+    /** A double click on the preview tab keeps it. */
+    @Example
+    void aDoubleClickOnTheTabKeepsIt() {
+        var app = pad().press("notes.txt").settle();
+        app.send(new Pad.Keep(0)).settle();
+        assertThat(app.state().docs().getFirst().preview()).isFalse();
+    }
+
+    /** A change on disk lists the folder again and reloads open files without unsaved changes. */
+    @Example
+    void changesOnDiskReloadCleanFilesAndShowNewOnes() throws IOException {
+        var app = pad().doubleClick("notes.txt").settle();
+        Files.writeString(root.resolve("notes.txt"), "rewritten\n");
+        Files.writeString(root.resolve("added.txt"), "new\n");
+        app.send(new Pad.Changed(java.util.Set.of(root))).settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("rewritten\n");
+        assertThat(app.dump()).contains("text \"added.txt\"");
+        app.type("mine ").frame();
+        Files.writeString(root.resolve("notes.txt"), "again\n");
+        app.send(new Pad.Changed(java.util.Set.of(root))).settle();
+        assertThat(app.state().doc().orElseThrow().text()).contains("mine "); // unsaved work is never lost
+        assertThat(app.state().notice()).contains("changed on disk");
+    }
+
+    /** A right click on a file opens its menu; a command closes it; Escape closes it too. */
+    @Example
+    void aRightClickOpensTheFileMenu() {
+        var app = pad().rightClick("notes.txt").settle();
+        assertThat(app.dump()).contains("text \"Copy Relative Path\"").contains("text \"Move to Trash\"");
+        app.clickOn("Open").settle();
+        assertThat(app.state().menu()).isEmpty();
+        assertThat(app.state().doc().orElseThrow().preview()).isFalse();
+        app.rightClick("notes.txt").settle();
+        app.key("escape").settle();
+        assertThat(app.state().menu()).isEmpty();
+    }
+
+    /** Close Others keeps the tab asked about and those with unsaved changes. */
+    @Example
+    void closeOthersKeepsUnsavedTabs() {
+        var app = pad().doubleClick("notes.txt").settle().type("x").frame();
+        app.press("src").settle().doubleClick("Main.java").settle();
+        app.press("docs").settle().doubleClick("readme.md").settle();
+        app.send(new Menus.CloseOthers(2)).settle();
+        assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("notes.txt", "readme.md");
     }
 }

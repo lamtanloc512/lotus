@@ -169,4 +169,29 @@ class IndentLawsTest {
             }
         }
     }
+
+    /** In a list, a new line starts the next item the same way, numbers counting up; again on it ends the list. */
+    @Property(tries = 200)
+    void aNewLineInAListStartsTheNextItem(@ForAll("markers") String marker, @ForAll @IntRange(max = 3) int depth,
+                                         @ForAll @StringLength(min = 1, max = 10) @net.jqwik.api.constraints.AlphaChars String item) {
+        var lead = "  ".repeat(depth);
+        var line = lead + marker + " " + item;
+        var edit = TextEdit.multiline(line).select(line.length(), line.length()).newlineInList();
+        var next = marker.endsWith(".") ? (Integer.parseInt(marker.substring(0, marker.length() - 1)) + 1) + "." : marker;
+        assertThat(edit.text()).isEqualTo(line + "\n" + lead + next + " ");
+        var ended = edit.newlineInList();
+        assertThat(ended.text()).isEqualTo(line + "\n" + lead);
+        assertThat(ended.caret()).isEqualTo(ended.text().length());
+    }
+
+    @Provide
+    Arbitrary<String> markers() {
+        return Arbitraries.oneOf(Arbitraries.of("-", "*", "\u2022"), Arbitraries.integers().between(1, 98).map(n -> n + "."));
+    }
+
+    @Example
+    void outsideAListANewLineKeepsTheIndentOnly() {
+        assertThat(TextEdit.multiline("  plain").select(7, 7).newlineInList().text()).isEqualTo("  plain\n  ");
+        assertThat(TextEdit.multiline("-not a list").select(11, 11).newlineInList().text()).isEqualTo("-not a list\n");
+    }
 }

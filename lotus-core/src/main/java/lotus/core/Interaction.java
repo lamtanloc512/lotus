@@ -363,7 +363,14 @@ public final class Interaction {
         var out = new ArrayList<Effect<M>>();
         var measured = placed(state, laidOut);
         State<M> next = switch (event) {
-            case PointerInput(var e) -> pointer(state, e, measured, text, out);
+            case PointerInput(var e) -> {
+                var keys = new ArrayList<String>();
+                var after = pointer(state, e, measured, text, out, keys);
+                for (var k : keys) { // a menu item's Cut, Copy or Paste, for the focused field
+                    after = key(after, Keystroke.parse(k, platform), laidOut, placed(after, laidOut), platform, text, out);
+                }
+                yield after;
+            }
             case Wheel(var at, var dx, var dy) -> wheel(state, at, dx, dy, laidOut, measured, text);
             case KeyDown(var k) -> key(state, k, laidOut, measured, platform, text, out);
             case TextInput(var t, var start, var end) -> {
@@ -392,12 +399,13 @@ public final class Interaction {
     // ---- mouse ------------------------------------------------------------------------------
 
     private static <M> State<M> pointer(State<M> s, Pointer.Event e, Measured<M> measured, TextMeasurer text,
-                                        List<Effect<M>> out) {
+                                        List<Effect<M>> out, List<String> keys) {
         var press = Pointer.step(s.pointer(), e, measured);
         for (var effect : press.effects()) {
             switch (effect) {
                 case Pointer.Send<M>(var message) -> out.add(new Send<>(message));
                 case Pointer.SetCursor<M>(var cursor) -> out.add(new SetCursor<>(cursor));
+                case Pointer.PressKeys<M>(var keystroke) -> keys.add(keystroke);
             }
         }
         var focus = s.focus();
@@ -407,6 +415,7 @@ public final class Interaction {
             case Pointer.Move(var at) -> Optional.of(at);
             case Pointer.Down(var at) -> Optional.of(at);
             case Pointer.Up(var at) -> Optional.of(at);
+            case Pointer.SecondaryDown(var at) -> Optional.of(at);
             case Pointer.Leave _ -> Optional.<Point>empty();
         };
         var clicks = s.clicks();
@@ -418,7 +427,13 @@ public final class Interaction {
             clicks = new Clicks(s.now(), at, again ? last.count() % 3 + 1 : 1);
         }
         int count = clicks.count();
+        if (count == 2 && e instanceof Pointer.Down(var at) && !(press.state() instanceof Pointer.Dragging<M>)) {
+            Pointer.doublePressAt(measured, at).ifPresent(message -> out.add(new Send<>(message)));
+        }
         switch (e) {
+            case Pointer.Down _ when press.state() instanceof Pointer.Dragging<M> -> {
+                // a drag (a splitter) leaves focus and selection where they are
+            }
             case Pointer.Down(var at) -> {
                 var hit = FocusTree.at(measured, at);
                 var field = hit.flatMap(FocusTree.Target::input);
@@ -489,6 +504,28 @@ public final class Interaction {
                     }
                 }
             }
+            case Pointer.SecondaryDown(var at) -> { // a field under a menu takes focus, so its Cut and Paste act on it
+                var hit = FocusTree.at(measured, at).filter(t -> t.input().isPresent() || t.editor().isPresent());
+                if (hit.isPresent() && focus.map(f -> !f.id().equals(hit.get().id())).orElse(true)) {
+                    var target = hit.get();
+                    if (target.editor().isPresent()) {
+                        var area = areaFor(s, target.id(), target.editor().get());
+                        var lines = Lines.of(area.edit().shown());
+                        var m = Editors.metrics(target.editor().get(), lines.count(), text);
+                        int index = Editors.indexAt(lines, area, m, target.box().bounds(), at, text);
+                        var areas = new HashMap<>(s.areas());
+                        areas.put(target.id(), area.with(area.edit().placeCaret(index, false)));
+                        s = s.withAreas(areas);
+                        focus = Optional.of(new Focus(target.id(), true, Optional.empty()));
+                    } else {
+                        var edit = TextEdit.of(target.input().get().value());
+                        edit = edit.placeCaret(indexAt(target.box(), target.input().get(), edit, at, text), false);
+                        focus = Optional.of(new Focus(target.id(), true, Optional.of(edit)));
+                    }
+                    blurred = false;
+                }
+                selecting = false;
+            }
             case Pointer.Up _, Pointer.Leave _ -> selecting = false;
         }
         return new State<>(press.state(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(),
@@ -516,6 +553,16 @@ public final class Interaction {
         if (editor.isPresent() && area.isPresent()) {
             if (area.get().edit().composing()) {
                 return state;
+            }
+            var ed = editor.get();
+            boolean enter = k.key() == KeyCode.ENTER;
+            if (enter && ed.submit().isPresent() && k.modifiers().isEmpty()) { // a chat box: Enter sends
+                out.add(new Send<>(ed.submit().get()));
+                return state;
+            }
+            if (enter && k.modifiers().equals(java.util.Set.of(lotus.api.Modifier.SHIFT))
+                    && (ed.submit().isPresent() || ed.lists())) { // Shift+Enter breaks the line
+                return applyArea(state, new EditKeys.Newline(), area.get(), ed, target.get(), text, out);
             }
             var command = EditKeys.of(k, platform, true);
             if (command.isPresent()) {
@@ -723,7 +770,7 @@ public final class Interaction {
                 out.add(new Copy<>(edit.selected()));
                 yield edit.insert("");
             }
-            case EditKeys.Newline() -> edit.newline(ed.indent());
+            case EditKeys.Newline() -> ed.lists() ? edit.newlineInList() : edit.newline(ed.indent());
             case EditKeys.Indent() -> edit.indent(ed.indent());
             case EditKeys.Outdent() -> edit.outdent(ed.indent());
             default -> edit;

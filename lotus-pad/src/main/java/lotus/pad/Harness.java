@@ -123,6 +123,18 @@ final class Harness {
             return sessions.stream().filter(s -> s.id().equals(id)).findFirst();
         }
 
+        /** Without session {@code i}; the last one left gives way to a new, empty session in {@code mode}. */
+        State without(int i, Session.Mode mode) {
+            var list = new ArrayList<>(sessions);
+            list.remove(i);
+            int n = made;
+            if (list.isEmpty()) {
+                list.add(Session.start("s" + (++n), mode));
+            }
+            int shown = i < current ? current - 1 : Math.min(current, list.size() - 1);
+            return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n);
+        }
+
         /** A new, empty session in {@code mode}, shown. */
         State fresh(Session.Mode mode) {
             var list = new ArrayList<>(sessions);

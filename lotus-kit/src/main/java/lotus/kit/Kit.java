@@ -327,6 +327,83 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         return current ? row.background(theme.accent()) : row;
     }
 
+    // ---- menus -----------------------------------------------------------------------------------
+
+    /** How wide menus are. */
+    public static final float MENU_WIDTH = 232;
+
+    /** A menu's panel: its entries on the card surface, rounded, bordered and raised. */
+    public Node.Box<M> menu(List<MenuEntry<M>> entries) {
+        var rows = new ArrayList<Node.Keyed<M>>();
+        int i = 0;
+        for (var e : entries) {
+            rows.add(menuRow(e).key(i++));
+        }
+        return ui.column(rows).width(MENU_WIDTH).padding(Insets.all(MENU_PADDING)).radius(theme.radiusLg())
+                .border(1, theme.border()).background(theme.card()).shadow(shadowLg()).clip();
+    }
+
+    /** How tall {@link #menu} of {@code entries} is. */
+    public float menuHeight(List<MenuEntry<M>> entries) {
+        float h = 2 * MENU_PADDING + 2;
+        for (var e : entries) {
+            h += switch (e) {
+                case MenuEntry.Item<M> _ -> theme.space(8);
+                case MenuEntry.Header<M> _ -> theme.space(7);
+                case MenuEntry.Separator<M> _ -> 1 + 2 * MENU_PADDING;
+            };
+        }
+        return h;
+    }
+
+    /**
+     * A menu opened at {@code at} (a right click), as a layer for {@link Ui#stack}: it opens right of and below
+     * the point, or the other way near the window's edges. A click anywhere outside it sends {@code close}.
+     */
+    public Node.Box<M> contextMenu(lotus.api.Anchor at, M close, List<MenuEntry<M>> entries) {
+        return popover(at, MENU_WIDTH, menuHeight(entries), menu(entries), close);
+    }
+
+    /**
+     * {@code panel}, {@code width} by {@code height}, floating at {@code at} as a layer for {@link Ui#stack}; a
+     * click or a right click outside it sends {@code close}.
+     */
+    public Node.Box<M> popover(lotus.api.Anchor at, float width, float height, Node<M> panel, M close) {
+        var place = at.place(width, height, theme.space(2));
+        return ui.column(ui.row(panel)).padding(Insets.of(place[1], 0, 0, place[0])).onPress(close)
+                .onContextMenu(a -> close);
+    }
+
+    private static final float MENU_PADDING = 4;
+
+    private Node.Box<M> menuRow(MenuEntry<M> entry) {
+        return switch (entry) {
+            case MenuEntry.Separator<M> _ -> ui.column(separator()).padding(Insets.symmetric(MENU_PADDING, 0));
+            case MenuEntry.Header<M>(var label) -> ui.row(text(label, Type.XS).fontWeight(FontWeight.MEDIUM)
+                    .color(theme.mutedForeground())).align(Align.CENTER).height(theme.space(7))
+                    .padding(Insets.symmetric(0, theme.space(2)));
+            case MenuEntry.Item<M> item -> {
+                var tone = !item.enabled() ? theme.mutedForeground()
+                        : item.danger() ? theme.destructive() : theme.foreground();
+                var parts = new ArrayList<Node<M>>();
+                item.icon().ifPresent(i -> parts.add(icon(i, 15).color(item.danger() && item.enabled() ? tone
+                        : theme.mutedForeground())));
+                parts.add(text(item.label(), Type.SM).color(tone).maxLines(1).grow(1));
+                if (!item.shortcut().isEmpty()) {
+                    parts.add(text(item.shortcut(), Type.XS).color(theme.mutedForeground()));
+                }
+                var row = box(Axis.ROW, parts).gap(theme.space(2)).align(Align.CENTER).height(theme.space(8))
+                        .padding(Insets.symmetric(0, theme.space(2))).radius(theme.radiusMd());
+                if (!item.enabled()) {
+                    yield row;
+                }
+                row = row.hover(Style.empty().background(item.danger() ? theme.destructive().withAlpha(0.1)
+                        : theme.accent())).onPress(item.message());
+                yield item.keys().isPresent() ? row.pressKeys(item.keys().get()) : row;
+            }
+        };
+    }
+
     // ---- surfaces --------------------------------------------------------------------------------
 
     /** A card: header, sections and footer stacked {@code 6} units apart, on the card surface. */

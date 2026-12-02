@@ -57,6 +57,10 @@ public final class TreeDump {
                         case Handler.OnKey<?>(var keystroke, var message) ->
                                 out.append(" onKey(").append(keystroke).append(")=").append(message);
                         case Handler.DragWindow<?>() -> out.append(" dragWindow");
+                        case Handler.OnDrag<?> d -> out.append(" onDrag(").append(d.axis()).append(')');
+                        case Handler.OnDoublePress<?>(var message) -> out.append(" onDoublePress=").append(message);
+                        case Handler.OnContextMenu<?> _ -> out.append(" onContextMenu");
+                        case Handler.PressKeys<?>(var keystroke) -> out.append(" pressKeys=").append(keystroke);
                     }
                 }
             }

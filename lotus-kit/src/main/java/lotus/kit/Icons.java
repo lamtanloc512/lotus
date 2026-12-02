@@ -213,4 +213,41 @@ public final class Icons {
             "M12 4v16",
             "M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2",
             "M9 20h6");
+
+    /** Lucide {@code sparkles}: the agent. */
+    public static final Icon SPARKLES = Icon.lucide("sparkles",
+            "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5"
+                    + "l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964"
+                    + "L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z",
+            "M20 3v4",
+            "M22 5h-4",
+            "M4 17v2",
+            "M5 18H3");
+
+    /** Lucide {@code file-plus}: a new file. */
+    public static final Icon FILE_PLUS = Icon.lucide("file-plus",
+            "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+            "M14 2v4a2 2 0 0 0 2 2h4",
+            "M9 15h6",
+            "M12 18v-6");
+
+    /** Lucide {@code pin}: keep. */
+    public static final Icon PIN = Icon.lucide("pin",
+            "M12 17v5",
+            "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76"
+                    + "a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4"
+                    + " 1 1 0 0 1 1 1z");
+
+    /** Lucide {@code scissors}: cut. */
+    public static final Icon SCISSORS = Icon.lucide("scissors",
+            "M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+            "M8.12 8.12 12 12",
+            "M20 4 8.12 15.88",
+            "M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+            "M14.8 14.8 20 20");
+
+    /** Lucide {@code clipboard}: paste. */
+    public static final Icon CLIPBOARD = Icon.lucide("clipboard",
+            "M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z",
+            "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2");
 }

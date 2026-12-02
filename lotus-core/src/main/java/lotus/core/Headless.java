@@ -254,6 +254,69 @@ public final class Headless<S, M> {
     }
 
     /**
+     * Clicks the centre of the first node (in tree order) whose text is {@code label}: whatever is on top there
+     * gets the click, as for a user.
+     *
+     * @throws NoSuchElementException if no node shows {@code label}
+     */
+    public Headless<S, M> clickOn(String label) {
+        var at = boundsOf(label).center();
+        return click(at.x(), at.y());
+    }
+
+    /** Clicks twice at ({@code x}, {@code y}), quickly: a double click. */
+    public Headless<S, M> doubleClick(float x, float y) {
+        return click(x, y).click(x, y);
+    }
+
+    /** Clicks the secondary button at ({@code x}, {@code y}): queues the menu message of the node there. */
+    public Headless<S, M> rightClick(float x, float y) {
+        var at = Point.of(x, y);
+        feed(new Interaction.PointerInput(new Pointer.Move(at)));
+        feed(new Interaction.PointerInput(new Pointer.SecondaryDown(at)));
+        return this;
+    }
+
+    /**
+     * Right-clicks the centre of the first node (in tree order) whose text is {@code label}.
+     *
+     * @throws NoSuchElementException if no node shows {@code label}
+     */
+    public Headless<S, M> rightClick(String label) {
+        var at = boundsOf(label).center();
+        return rightClick(at.x(), at.y());
+    }
+
+    /**
+     * Double-clicks the centre of the first node (in tree order) whose text is {@code label}.
+     *
+     * @throws NoSuchElementException if no node shows {@code label}
+     */
+    public Headless<S, M> doubleClick(String label) {
+        var at = boundsOf(label).center();
+        return doubleClick(at.x(), at.y());
+    }
+
+    private Rect boundsOf(String label) {
+        Objects.requireNonNull(label, "label");
+        var found = new java.util.ArrayList<Rect>();
+        find(measured().root(), label, found);
+        if (found.isEmpty()) {
+            throw new NoSuchElementException("no node shows \"" + label + "\"\n" + dump());
+        }
+        return found.getFirst();
+    }
+
+    private static void find(LayoutBox<?> box, String label, java.util.List<Rect> found) {
+        if (box.content() instanceof lotus.api.Node.Text<?> t && t.content().equals(label)) {
+            found.add(box.bounds());
+        }
+        for (var child : box.children()) {
+            find(child, label, found);
+        }
+    }
+
+    /**
      * Presses the centre of the first pressable node (in tree order) that contains a text equal to
      * {@code label}, as a user would.
      *

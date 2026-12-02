@@ -19,7 +19,8 @@ import lotus.core.TextSpec;
  * The paint phase: draws a placed tree onto a Skia canvas, parents before children, siblings in order.
  *
  * <p>A box draws, back to front: its shadow (blurred, offset and spread as in CSS {@code box-shadow}), its
- * background (rounded by its radius), then its border as a line inside its edges. Text draws wrapped to its
+ * background (rounded by its radius), its children (clipped to its rounded shape when it scrolls or
+ * {@linkplain lotus.api.Style#clip clips}), then its border as a line inside its edges, over the children. Text draws wrapped to its
  * box's width from the box's top-left corner, in its colour or {@link RenderOptions#text()}. A text input
  * draws one line clipped to its box: its value, or its placeholder (in the placeholder's colour, else the
  * text colour at half strength). Spacers draw nothing.
@@ -79,9 +80,10 @@ public final class Painter {
             case Node.Keyed<?> _ -> throw new IllegalStateException("content() never returns a keyed node");
         }
         int save = -1;
-        if (box.content() instanceof Node.Box<?> b && b.style().scrollY().isPresent()) {
+        var boxStyle = box.content() instanceof Node.Box<?> b ? overlay.styleOf(box, b.style()) : null;
+        if (boxStyle != null && (boxStyle.scrollY().isPresent() || boxStyle.clip().orElse(false))) {
             save = canvas.save();
-            canvas.clipRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), (float) b.style().radius().orElse(0)),
+            canvas.clipRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), (float) boxStyle.radius().orElse(0)),
                     true);
         }
         for (var child : box.children()) {
@@ -89,6 +91,8 @@ public final class Painter {
         }
         if (save >= 0) {
             canvas.restoreToCount(save);
+        }        if (boxStyle != null) {
+            border(boxStyle, r, canvas); // over the children, as CSS keeps children inside the border
         }
     }
 
@@ -259,6 +263,10 @@ public final class Painter {
             fill.setColor(color.argb());
             canvas.drawRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), radius), fill);
         });
+    }
+
+    private static void border(Style style, Rect r, Canvas canvas) {
+        float radius = (float) style.radius().orElse(0);
         style.border().filter(b -> b.width() > 0).ifPresent(b -> {
             float w = b.width();
             try (var line = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(w)

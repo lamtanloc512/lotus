@@ -49,7 +49,7 @@ final class SettingsView {
                         t.space(6))).grow(1).scrollY().key("settings-" + o.section()))
                 .grow(1);
         var panel = ui.row(side, k.separatorVertical(), right).width(820).height(560).radius(t.radiusLg())
-                .border(1, t.border()).background(t.background()).shadow(k.shadowLg())
+                .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
                 .onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(new Harness.CloseDialog());
         return ui.stack(scrim, ui.stack(panel).align(Align.CENTER).padding(Insets.all(t.space(6))));

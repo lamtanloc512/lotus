@@ -231,7 +231,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
 
     /** The family text with {@code spec} is drawn in, after fallbacks (for characters the family has). */
     public String familyFor(TextSpec spec) {
-        var style = new FontStyle(spec.weight().value(), 5, FontSlant.UPRIGHT);
+        var style = new FontStyle(spec.weight().value(), 5, spec.italic() ? FontSlant.ITALIC : FontSlant.UPRIGHT);
         for (var family : familiesFor(spec)) {
             var bundled = provider.matchFamilyStyle(family, style);
             if (bundled != null) {
@@ -428,16 +428,16 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             int from = Math.clamp(run.start(), at, text.length());
             int to = Math.clamp(run.end(), from, text.length());
             if (from > at) {
-                out.add(new Segment(at, from, key.argb(), spec.weight(), false));
+                out.add(new Segment(at, from, key.argb(), spec.weight(), spec.italic()));
             }
             if (to > from) {
                 out.add(new Segment(from, to, run.style().color().map(lotus.api.Color::argb).orElse(key.argb()),
-                        run.style().fontWeight().orElse(spec.weight()), run.style().italic().orElse(false)));
+                        run.style().fontWeight().orElse(spec.weight()), run.style().italic().orElse(spec.italic())));
             }
             at = to;
         }
         if (at < text.length() || out.isEmpty()) {
-            out.add(new Segment(at, text.length(), key.argb(), spec.weight(), false));
+            out.add(new Segment(at, text.length(), key.argb(), spec.weight(), spec.italic()));
         }
         return out;
     }
@@ -549,7 +549,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         var style = new TextStyle()
                 .setFontFamilies(familiesFor(spec))
                 .setFontSize(spec.fontSize())
-                .setFontStyle(new FontStyle(spec.weight().value(), 5, FontSlant.UPRIGHT))
+                .setFontStyle(new FontStyle(spec.weight().value(), 5, spec.italic() ? FontSlant.ITALIC : FontSlant.UPRIGHT))
                 .setColor(argb)
                 .setLetterSpacing(spec.letterSpacing());
         if (spec.lineHeight() > 0) {
@@ -573,7 +573,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
                     if (to > from) {
                         var w = run.style().fontWeight().orElse(spec.weight());
                         try (var own = style(spec, run.style().color().map(lotus.api.Color::argb).orElse(argb), w,
-                                run.style().italic().orElse(false))) {
+                                run.style().italic().orElse(spec.italic()))) {
                             builder.pushStyle(own).addText(text.substring(from, to)).popStyle();
                         }
                     }

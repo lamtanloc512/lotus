@@ -11,7 +11,12 @@ import java.util.Optional;
  * <ul>
  *   <li>A press is a down and an up on the same pressable node: then its message is sent, once. Releasing
  *       elsewhere, or leaving the window, cancels it.</li>
- *   <li>The cursor is an I-beam over text inputs, a hand over pressable nodes and an arrow elsewhere; a
+ *   <li>A drag goes down on a node with {@link lotus.api.Handler.OnDrag}, follows the pointer while the button
+ *       is held and ends when it comes up, sending the distance from the start each time.</li>
+ *   <li>A secondary click (Control-click on macOS) sends the menu message of the deepest node under it with
+ *       {@link lotus.api.Handler.OnContextMenu}.</li>
+ *   <li>The cursor is an I-beam over text inputs, a hand over pressable nodes, a resize arrow over draggable
+ *       ones and an arrow elsewhere; a
  *       {@link SetCursor} effect is emitted only when the shape changes.</li>
  * </ul>
  */
@@ -27,7 +32,11 @@ public final class Pointer {
         /** Over something that can be pressed. */
         HAND,
         /** Over a text input: the I-beam. */
-        TEXT
+        TEXT,
+        /** Over something dragged left and right: a splitter between columns. */
+        RESIZE_COLUMN,
+        /** Over something dragged up and down. */
+        RESIZE_ROW
     }
 
     /**
@@ -35,7 +44,7 @@ public final class Pointer {
      *
      * @param <M> the message type
      */
-    public sealed interface State<M> permits Idle, Pressing {
+    public sealed interface State<M> permits Idle, Pressing, Dragging {
 
         /** The cursor shape currently shown. */
         Cursor cursor();
@@ -67,8 +76,47 @@ public final class Pointer {
         }
     }
 
+    /**
+     * Dragging {@code target} since the button went down at {@code origin}.
+     *
+     * @param target the draggable node
+     * @param drag   its drag handler
+     * @param origin where the button went down
+     * @param cursor the cursor shape shown
+     * @param <M>    the message type
+     */
+    public record Dragging<M>(LayoutBox<M> target, lotus.api.Handler.OnDrag<M> drag, Point origin, Cursor cursor)
+            implements State<M> {
+        public Dragging {
+            Objects.requireNonNull(target, "target");
+            Objects.requireNonNull(drag, "drag");
+            Objects.requireNonNull(origin, "origin");
+            Objects.requireNonNull(cursor, "cursor");
+        }
+    }
+
+    /** The deepest node under {@code at} that can be dragged, with its handler. */
+    static <M> Optional<Dragging<M>> draggableAt(Measured<M> measured, Point at) {
+        var path = HitTest.path(measured, at);
+        for (int i = path.size() - 1; i >= 0; i--) {
+            var box = path.get(i);
+            if (box.content() instanceof lotus.api.Node.Box<M> b) {
+                for (var h : b.handlers()) {
+                    if (h instanceof lotus.api.Handler.OnDrag<M> d) {
+                        return Optional.of(new Dragging<>(box, d, at, d.axis() == lotus.api.Axis.COLUMN
+                                ? Cursor.RESIZE_ROW : Cursor.RESIZE_COLUMN));
+                    }
+                }
+            }
+            if (HitTest.pressMessage(box).isPresent()) {
+                return Optional.empty(); // a pressable node nearer the pointer takes it
+            }
+        }
+        return Optional.empty();
+    }
+
     /** Raw pointer input, in logical pixels. */
-    public sealed interface Event permits Move, Down, Up, Leave {
+    public sealed interface Event permits Move, Down, Up, SecondaryDown, Leave {
     }
 
     /** The pointer moved to {@code at}. */
@@ -83,6 +131,10 @@ public final class Pointer {
     public record Up(Point at) implements Event {
     }
 
+    /** The secondary button went down at {@code at} (or Control and the primary button, on macOS): a menu. */
+    public record SecondaryDown(Point at) implements Event {
+    }
+
     /** The pointer left the window. */
     public record Leave() implements Event {
     }
@@ -92,7 +144,7 @@ public final class Pointer {
      *
      * @param <M> the message type
      */
-    public sealed interface Effect<M> permits Send, SetCursor {
+    public sealed interface Effect<M> permits Send, SetCursor, PressKeys {
     }
 
     /**
@@ -111,6 +163,47 @@ public final class Pointer {
      * @param <M>    the message type
      */
     public record SetCursor<M>(Cursor cursor) implements Effect<M> {
+    }
+
+    /**
+     * Press {@code keystroke} for the focused node: a pressed menu item's {@link lotus.api.Handler.PressKeys}.
+     *
+     * @param keystroke the keystroke as written
+     * @param <M>       the message type
+     */
+    public record PressKeys<M>(String keystroke) implements Effect<M> {
+    }
+
+    /** The message of the deepest node under {@code at} with a menu, for that point. */
+    static <M> Optional<M> contextMenuAt(Measured<M> measured, Point at) {
+        var path = HitTest.path(measured, at);
+        var window = measured.root().bounds();
+        for (int i = path.size() - 1; i >= 0; i--) {
+            if (path.get(i).content() instanceof lotus.api.Node.Box<M> b) {
+                for (var h : b.handlers()) {
+                    if (h instanceof lotus.api.Handler.OnContextMenu<M> menu) {
+                        return Optional.of(menu.message(new lotus.api.Anchor(at.x(), at.y(), window.width(),
+                                window.height())));
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The message of the deepest node under {@code at} that takes double clicks. */
+    static <M> Optional<M> doublePressAt(Measured<M> measured, Point at) {
+        var path = HitTest.path(measured, at);
+        for (int i = path.size() - 1; i >= 0; i--) {
+            if (path.get(i).content() instanceof lotus.api.Node.Box<M> b) {
+                for (var h : b.handlers()) {
+                    if (h instanceof lotus.api.Handler.OnDoublePress<M>(var message)) {
+                        return Optional.of(message);
+                    }
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -139,6 +232,11 @@ public final class Pointer {
                 || path.getLast().content() instanceof lotus.api.Node.Editor<?>)) {
             return Cursor.TEXT;
         }
+        @SuppressWarnings("unchecked")
+        var drag = draggableAt((Measured<Object>) measured, at);
+        if (drag.isPresent()) {
+            return drag.get().cursor();
+        }
         return HitTest.pressableAt(measured, at).isPresent() ? Cursor.HAND : Cursor.ARROW;
     }
 
@@ -149,16 +247,42 @@ public final class Pointer {
         Objects.requireNonNull(measured, "measured");
         return switch (event) {
             case Move(var at) -> {
+                if (state instanceof Dragging<M> d) { // the cursor keeps its resize shape for the whole drag
+                    var moved = new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, at.x() - d.origin().x(), at.y() - d.origin().y());
+                    yield new Step<>(d, List.of(new Send<>(d.drag().message(moved))));
+                }
                 var cursor = cursorAt(measured, at);
                 var next = switch (state) {
                     case Idle<M> _ -> new Idle<M>(cursor);
                     case Pressing<M>(var target, var _) -> new Pressing<>(target, cursor);
+                    case Dragging<M> d -> d;
                 };
                 yield new Step<>(next, cursor == state.cursor() ? List.of() : List.of(new SetCursor<>(cursor)));
             }
             case Down(var at) -> {
+                var drag = draggableAt(measured, at);
+                if (drag.isPresent()) {
+                    var d = drag.get();
+                    var started = d.drag().message(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0));
+                    var effects = new java.util.ArrayList<Effect<M>>();
+                    effects.add(new Send<>(started));
+                    if (d.cursor() != state.cursor()) {
+                        effects.add(new SetCursor<>(d.cursor()));
+                    }
+                    yield new Step<>(d, effects);
+                }
                 Optional<LayoutBox<M>> target = HitTest.pressableAt(measured, at);
                 yield new Step<>(target.<State<M>>map(t -> new Pressing<>(t, state.cursor())).orElse(state), List.of());
+            }
+            case Up(var at) when state instanceof Dragging<M> d -> {
+                var ended = new lotus.api.Drag(lotus.api.Drag.Phase.END, at.x() - d.origin().x(), at.y() - d.origin().y());
+                var cursor = cursorAt(measured, at);
+                var effects = new java.util.ArrayList<Effect<M>>();
+                effects.add(new Send<>(d.drag().message(ended)));
+                if (cursor != d.cursor()) {
+                    effects.add(new SetCursor<>(cursor));
+                }
+                yield new Step<>(new Idle<>(cursor), effects);
             }
             case Up(var at) -> {
                 var idle = new Idle<M>(state.cursor());
@@ -170,8 +294,23 @@ public final class Pointer {
                 boolean same = released.isPresent() && message.isPresent()
                         && released.get().bounds().equals(target.bounds())
                         && HitTest.pressMessage(released.get()).equals(message);
-                yield new Step<>(idle, same ? List.of(new Send<>(message.get())) : List.of());
+                if (!same) {
+                    yield new Step<>(idle, List.of());
+                }
+                var effects = new java.util.ArrayList<Effect<M>>();
+                effects.add(new Send<>(message.get()));
+                if (target.content() instanceof lotus.api.Node.Box<M> b) {
+                    for (var h : b.handlers()) {
+                        if (h instanceof lotus.api.Handler.PressKeys<M>(var keystroke)) {
+                            effects.add(new PressKeys<>(keystroke));
+                        }
+                    }
+                }
+                yield new Step<>(idle, effects);
             }
+            case SecondaryDown(var at) -> new Step<>(state instanceof Dragging<M> ? state : new Idle<>(state.cursor()),
+                    contextMenuAt(measured, at).<List<Effect<M>>>map(msg -> List.of(new Send<>(msg))).orElse(List.of()));
+            case Leave _ when state instanceof Dragging<M> d -> new Step<>(d, List.of()); // the drag goes on outside
             case Leave _ -> new Step<>(new Idle<>(Cursor.ARROW),
                     state.cursor() == Cursor.ARROW ? List.of() : List.of(new SetCursor<>(Cursor.ARROW)));
         };

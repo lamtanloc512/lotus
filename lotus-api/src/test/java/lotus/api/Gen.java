@@ -95,6 +95,7 @@ final class Gen {
                         .map(anchor -> anchor == null ? s : s.scrollY(anchor)))
                 .flatMap(s -> Arbitraries.of(lotus.motion.Spring.smooth(), lotus.motion.Spring.snappy()).injectNull(0.5)
                         .map(spring -> spring == null ? s : s.transition(spring)))
+                .flatMap(s -> Arbitraries.of(true, false).injectNull(0.5).map(c -> c == null ? s : s.clip(c)))
                 .flatMap(s -> hovers().injectNull(0.6).map(h -> h == null ? s : s.hover(h)));
     }
 

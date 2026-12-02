@@ -47,7 +47,8 @@ final class HarnessView {
                 case IDLE -> k.dot(8, t.mutedForeground().withAlpha(0.35));
             };
             var meta = s.changes().isEmpty() ? "" : String.valueOf(s.changes().size());
-            return k.sidebarItem(lead, s.title(), meta, i == h.current(), new Harness.PickSession(i));
+            return k.sidebarItem(lead, s.title(), meta, i == h.current(), new Harness.PickSession(i))
+                    .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(i), a));
         })).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
         var changes = Harness.changes(h);
         var changed = changes.isEmpty()
@@ -391,7 +392,7 @@ final class HarnessView {
                         k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM))
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(12)).padding(Insets.symmetric(0, t.space(4)));
         var panel = ui.column(header, k.separator(), body).width(980).height(640).radius(t.radiusLg())
-                .border(1, t.border()).background(t.background()).shadow(k.shadowLg())
+                .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
                 .onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90)).onPress(new Harness.CloseDialog());
         return ui.stack(scrim, ui.stack(panel).align(Align.CENTER).padding(Insets.all(t.space(6))));

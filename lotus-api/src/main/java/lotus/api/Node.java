@@ -130,6 +130,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return scrollY(ScrollAnchor.START);
         }
 
+        /** Clips this box's children to its rounded shape; see {@link Style#clip}. */
+        public Box<M> clip() {
+            return style(Style.empty().clip(true));
+        }
+
         /** Scrolls this column vertically, keeping {@code anchor}'s edge in view; see {@link Style#scrollY}. */
         public Box<M> scrollY(ScrollAnchor anchor) {
             return style(Style.empty().scrollY(anchor));
@@ -150,6 +155,36 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             var more = new ArrayList<Handler<M>>(handlers.size() + 1);
             more.addAll(handlers);
             more.add(new Handler.OnPress<>(message));
+            return new Box<>(axis, children, style, more);
+        }
+
+        /** Sends {@code toMessage} of each step as this box is dragged; see {@link Handler.OnDrag}. */
+        public Box<M> onDrag(Axis axis, java.util.function.Function<Drag, ? extends M> toMessage) {
+            var more = new ArrayList<Handler<M>>(handlers.size() + 1);
+            more.addAll(handlers);
+            more.add(new Handler.OnDrag<>(axis, toMessage));
+            return new Box<>(axis(), children, style, more);
+        }
+
+        /** Sends {@code message} on a double click on this box; see {@link Handler.OnDoublePress}. */
+        public Box<M> onDoublePress(M message) {
+            return handler(new Handler.OnDoublePress<>(message));
+        }
+
+        /** Sends {@code toMessage} of the point when the user asks for a menu here; see {@link Handler.OnContextMenu}. */
+        public Box<M> onContextMenu(java.util.function.Function<Anchor, ? extends M> toMessage) {
+            return handler(new Handler.OnContextMenu<>(toMessage));
+        }
+
+        /** Pressing this box presses {@code keystroke} for the focused node; see {@link Handler.PressKeys}. */
+        public Box<M> pressKeys(String keystroke) {
+            return handler(new Handler.PressKeys<>(keystroke));
+        }
+
+        private Box<M> handler(Handler<M> h) {
+            var more = new ArrayList<Handler<M>>(handlers.size() + 1);
+            more.addAll(handlers);
+            more.add(h);
             return new Box<>(axis, children, style, more);
         }
 
@@ -354,7 +389,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
     record Editor<M>(String text, Style style, Style gutter, Function<? super String, ? extends M> onChange,
                      java.util.Optional<Function<? super Position, ? extends M>> onCaret, List<TextRange> marks,
                      Style markStyle, java.util.Optional<Selection> select, boolean lineNumbers, boolean autofocus,
-                     Highlighter highlighter, Indent indent)
+                     Highlighter highlighter, Indent indent, java.util.Optional<M> submit, boolean lists)
             implements Node<M> {
 
         public Editor {
@@ -368,6 +403,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             Objects.requireNonNull(select, "select");
             Objects.requireNonNull(highlighter, "highlighter");
             Objects.requireNonNull(indent, "indent");
+            Objects.requireNonNull(submit, "submit");
         }
 
         /** The message for the text {@code text}. */
@@ -378,53 +414,65 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This editor with {@code extra} combined over its text style. */
         public Editor<M> style(Style extra) {
             return new Editor<>(text, style.combine(extra), gutter, onChange, onCaret, marks, markStyle, select,
-                    lineNumbers, autofocus, highlighter, indent);
+                    lineNumbers, autofocus, highlighter, indent, submit, lists);
         }
 
         /** This editor with {@code extra} combined over its gutter style. */
         public Editor<M> gutter(Style extra) {
             return new Editor<>(text, style, gutter.combine(extra), onChange, onCaret, marks, markStyle, select,
-                    lineNumbers, autofocus, highlighter, indent);
+                    lineNumbers, autofocus, highlighter, indent, submit, lists);
         }
 
         /** Sends {@code onCaret.apply(position)} whenever the caret or selection moves. */
         public Editor<M> onCaret(Function<? super Position, ? extends M> onCaret) {
             return new Editor<>(text, style, gutter, onChange, java.util.Optional.of(onCaret), marks, markStyle,
-                    select, lineNumbers, autofocus, highlighter, indent);
+                    select, lineNumbers, autofocus, highlighter, indent, submit, lists);
         }
 
         /** Highlights {@code ranges} with {@code look}'s background. */
         public Editor<M> marks(List<TextRange> ranges, Style look) {
             return new Editor<>(text, style, gutter, onChange, onCaret, ranges, markStyle.combine(look), select,
-                    lineNumbers, autofocus, highlighter, indent);
+                    lineNumbers, autofocus, highlighter, indent, submit, lists);
         }
 
         /** Asks the editor to select and reveal {@code range}, once per {@code token}. */
         public Editor<M> select(TextRange range, Object token) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle,
-                    java.util.Optional.of(new Selection(range, token)), lineNumbers, autofocus, highlighter, indent);
+                    java.util.Optional.of(new Selection(range, token)), lineNumbers, autofocus, highlighter, indent, submit, lists);
         }
 
         /** Draws line numbers ({@code true}) or not. */
         public Editor<M> lineNumbers(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, on, autofocus, highlighter, indent);
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, on, autofocus, highlighter, indent, submit, lists);
         }
 
         /** Takes focus when shown, if nothing else has it ({@code true}) or not. */
         public Editor<M> autofocus(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, on, highlighter, indent);
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, on, highlighter, indent, submit, lists);
         }
 
         /** Colours the text with {@code h}. */
         public Editor<M> highlight(Highlighter h) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
-                    h, indent);
+                    h, indent, submit, lists);
         }
 
         /** Indents with {@code i}: its unit for Tab, block openers for Enter, its guides. */
         public Editor<M> indent(Indent i) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
-                    highlighter, i);
+                    highlighter, i, submit, lists);
+        }
+
+        /** Enter sends {@code message} (a chat box); Shift+Enter breaks the line. */
+        public Editor<M> onSubmit(M message) {
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+                    highlighter, indent, java.util.Optional.of(message), lists);
+        }
+
+        /** Continues {@code - }, {@code * } and {@code 1. } lists on a new line ({@code true}) or not. */
+        public Editor<M> lists(boolean on) {
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+                    highlighter, indent, submit, on);
         }
 
         /** Grows along the parent's main axis. */

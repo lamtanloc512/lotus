@@ -147,9 +147,21 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 resize(content.getWidth(), content.getHeight());
             }
             case EventMouseMove m -> pointer(new Pointer.Move(logical(m.getX(), m.getY())));
+            case EventMouseButton b when b.getButton() == MouseButton.SECONDARY -> {
+                if (b.isPressed()) {
+                    pointer(new Pointer.SecondaryDown(logical(b.getX(), b.getY())));
+                }
+            }
             case EventMouseButton b when b.getButton() == MouseButton.PRIMARY -> {
                 var at = logical(b.getX(), b.getY());
-                pointer(b.isPressed() ? new Pointer.Down(at) : new Pointer.Up(at));
+                if (b.isPressed() && platform == Platform.MAC && b.isModifierDown(io.github.humbleui.jwm.KeyModifier.CONTROL)) {
+                    controlClick = true; // Control-click is the Mac's right click
+                    pointer(new Pointer.SecondaryDown(at));
+                } else if (!b.isPressed() && controlClick) {
+                    controlClick = false;
+                } else {
+                    pointer(b.isPressed() ? new Pointer.Down(at) : new Pointer.Up(at));
+                }
             }
             case EventKey k when k.isPressed() && platform == Platform.MAC
                     && JwmInput.keystroke(k.getKey(), k._modifiers).equals(java.util.Optional.of(QUIT)) -> requestClose();
@@ -193,6 +205,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         feed(new Interaction.Refresh());
         window.requestFrame();
     }
+
+    /** A Control-click is held: its release is not a click. */
+    private boolean controlClick;
 
     private void pointer(Pointer.Event event) {
         feed(new Interaction.PointerInput(event));
@@ -249,6 +264,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 case Interaction.SetCursor<M>(var cursor) -> window.setMouseCursor(switch (cursor) {
                     case HAND -> MouseCursor.POINTING_HAND;
                     case TEXT -> MouseCursor.IBEAM;
+                    case RESIZE_COLUMN -> MouseCursor.RESIZE_WE;
+                    case RESIZE_ROW -> MouseCursor.RESIZE_NS;
                     case ARROW -> MouseCursor.ARROW;
                 });
                 case Interaction.Copy<M>(var copied) -> Clipboard.set(ClipboardEntry.makePlainText(copied));

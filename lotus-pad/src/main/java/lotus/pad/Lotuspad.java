@@ -51,7 +51,8 @@ public final class Lotuspad {
         var dir = root.toAbsolutePath().normalize();
         var start = Pad.initial(dir, syntax).prefs(prefs)
                 .harness(Harness.State.initial(env.agent().ready(), env.agent().model(), prefs.defaultMode()));
-        return Program.of(start, Pad.start(dir), (m, ui) -> PadView.view(m, ui, theme, chrome),
+        var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
+        return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
                 (m, msg) -> Pad.update(m, msg, env));
     }
 
@@ -90,8 +91,15 @@ public final class Lotuspad {
         }
         boolean mac = lotus.api.Platform.current() == lotus.api.Platform.MAC;
         var prefs = loadPrefs();
+        Pad.Watcher watcher;
+        try {
+            watcher = new FolderWatcher();
+        } catch (java.io.IOException e) {
+            System.err.println("lotuspad: cannot follow changes on disk: " + e.getMessage());
+            watcher = Pad.Watcher.NONE;
+        }
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent()),
-                Lotuspad::savePrefs);
+                Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()));
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(theme.background(), theme.foreground(), theme.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);

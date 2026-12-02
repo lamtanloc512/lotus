@@ -15,9 +15,10 @@ import lotus.api.Style;
  * @param letterSpacing extra space after every character, in logical pixels
  * @param maxLines      the most lines; {@code 0} means no limit
  * @param family        the font family; empty means the measurer's default
+ * @param italic        slanted
  */
 public record TextSpec(float fontSize, FontWeight weight, float lineHeight, float letterSpacing, int maxLines,
-                       String family) {
+                       String family, boolean italic) {
 
     /**
      * @throws IllegalArgumentException if a value is out of range
@@ -39,6 +40,12 @@ public record TextSpec(float fontSize, FontWeight weight, float lineHeight, floa
         Objects.requireNonNull(family, "family");
     }
 
+    /** An upright spec. */
+    public TextSpec(float fontSize, FontWeight weight, float lineHeight, float letterSpacing, int maxLines,
+                    String family) {
+        this(fontSize, weight, lineHeight, letterSpacing, maxLines, family, false);
+    }
+
     /** A spec in the measurer's default family. */
     public TextSpec(float fontSize, FontWeight weight, float lineHeight, float letterSpacing, int maxLines) {
         this(fontSize, weight, lineHeight, letterSpacing, maxLines, "");
@@ -52,7 +59,8 @@ public record TextSpec(float fontSize, FontWeight weight, float lineHeight, floa
                 (float) style.lineHeight().orElse(0),
                 (float) style.letterSpacing().orElse(0),
                 style.maxLines().orElse(0),
-                style.fontFamily().orElse(""));
+                style.fontFamily().orElse(""),
+                style.italic().orElse(false));
     }
 
     /** A plain spec: {@code fontSize}, regular weight, default line height, no spacing, no line limit. */
@@ -62,6 +70,6 @@ public record TextSpec(float fontSize, FontWeight weight, float lineHeight, floa
 
     /** This spec on one line: what a text input lays out. */
     public TextSpec singleLine() {
-        return maxLines == 1 ? this : new TextSpec(fontSize, weight, lineHeight, letterSpacing, 1, family);
+        return maxLines == 1 ? this : new TextSpec(fontSize, weight, lineHeight, letterSpacing, 1, family, italic);
     }
 }

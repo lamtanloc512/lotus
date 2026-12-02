@@ -60,4 +60,74 @@ public sealed interface Handler<M> {
      */
     record DragWindow<M>() implements Handler<M> {
     }
+
+    /**
+     * Sends {@code toMessage} of the drag as the pointer drags this node with the button held: once when it
+     * starts, as it moves, and when it ends. The pointer shows a resize cursor over the node, across
+     * {@code axis} ({@link Axis#ROW}: left and right, for a splitter between columns; {@link Axis#COLUMN}:
+     * up and down). A drag takes the press: the node's pressable ancestors do not get it.
+     *
+     * @param axis      which way it resizes, for the cursor
+     * @param toMessage the message for each step of the drag
+     * @param <M>       the message type
+     */
+    record OnDrag<M>(Axis axis, java.util.function.Function<Drag, ? extends M> toMessage) implements Handler<M> {
+        public OnDrag {
+            Objects.requireNonNull(axis, "axis");
+            Objects.requireNonNull(toMessage, "toMessage");
+        }
+
+        /** The message for {@code drag}. */
+        public M message(Drag drag) {
+            return Objects.requireNonNull(toMessage.apply(drag), "onDrag returned null");
+        }
+    }
+
+    /**
+     * Sends {@code message} on a double click on this node (the second press of a pair). The first press of
+     * the pair still reaches {@link OnPress} handlers, as each click does.
+     *
+     * @param message the message to send
+     * @param <M>     the message type
+     */
+    record OnDoublePress<M>(M message) implements Handler<M> {
+        public OnDoublePress {
+            Objects.requireNonNull(message, "message");
+        }
+    }
+
+    /**
+     * Sends {@code toMessage} of where the pointer is when the user asks for a menu on this node: a click
+     * with the secondary button, or a Control-click on macOS. The deepest node with this handler under the
+     * pointer gets it. Text inputs under the pointer take focus first, so a menu's Cut, Copy and Paste
+     * ({@link PressKeys}) act on them.
+     *
+     * @param toMessage the message for the point the menu opens at
+     * @param <M>       the message type
+     */
+    record OnContextMenu<M>(java.util.function.Function<Anchor, ? extends M> toMessage) implements Handler<M> {
+        public OnContextMenu {
+            Objects.requireNonNull(toMessage, "toMessage");
+        }
+
+        /** The message for {@code at}. */
+        public M message(Anchor at) {
+            return Objects.requireNonNull(toMessage.apply(at), "onContextMenu returned null");
+        }
+    }
+
+    /**
+     * Pressing this node presses {@code keystroke} for the focused node, as an item of the system's menu bar
+     * does: for a menu's Cut, Copy, Paste and Select All. Pressable nodes leave focus where it is, so the
+     * keystroke reaches the field that had it. Any {@link OnPress} message of the same node is sent too.
+     *
+     * @param keystroke the keystroke as written, such as {@code mod-c}; checked when the handler is made
+     * @param <M>       the message type
+     */
+    record PressKeys<M>(String keystroke) implements Handler<M> {
+        public PressKeys {
+            Objects.requireNonNull(keystroke, "keystroke");
+            Keystroke.parse(keystroke, Platform.MAC);
+        }
+    }
 }
