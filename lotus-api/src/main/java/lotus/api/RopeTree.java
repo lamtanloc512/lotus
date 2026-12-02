@@ -16,9 +16,9 @@ import java.util.function.Consumer;
  * <p>Shape (checked by {@link #check}):
  * <ul>
  *   <li>all leaves are at one depth;</li>
- *   <li>a leaf holds {@link #MIN_LEAF} to {@link #MAX_LEAF} code units; a branch holds
- *       {@link #MIN_CHILDREN} to {@link #MAX_CHILDREN} children;</li>
- *   <li>the root is exempt: a lone leaf may be any size up to {@link #MAX_LEAF}, a root branch needs only
+ *   <li>a leaf holds {@link #minLeaf} to {@link #maxLeaf} code units; a branch holds
+ *       {@link #minChildren} to {@link #maxChildren} children;</li>
+ *   <li>the root is exempt: a lone leaf may be any size up to {@link #maxLeaf}, a root branch needs only
  *       two children;</li>
  *   <li>no chunk ends between the two halves of a surrogate pair;</li>
  *   <li>every cached summary equals the one recomputed from the children.</li>
@@ -30,21 +30,38 @@ import java.util.function.Consumer;
  */
 final class RopeTree {
 
+    /** The shape of every tree this program makes: chunks of 512 to 2048 units, 8 to 16 children. */
+    static final RopeTree DEFAULT = new RopeTree(512, 2048, 8, 16);
+
     /** Shortest chunk of a tree with more than one leaf. */
-    static final int MIN_LEAF = 512;
+    final int minLeaf;
     /** Longest chunk. */
-    static final int MAX_LEAF = 2048;
+    final int maxLeaf;
     /** Chunk size the builder cuts, leaving room for typing before a leaf has to split. */
-    static final int FILL_LEAF = MAX_LEAF - MIN_LEAF;
+    final int fillLeaf;
     /** Fewest children of a branch that is not the root. */
-    static final int MIN_CHILDREN = 8;
+    final int minChildren;
     /** Most children of a branch. */
-    static final int MAX_CHILDREN = 16;
+    final int maxChildren;
+
+    /**
+     * A tree shape. A merged pair of chunks is cut in two halves, one unit off the middle at most, so
+     * {@code 2 * minLeaf + 2 <= maxLeaf}; an overfull branch is cut in two halves, so
+     * {@code 2 * minChildren <= maxChildren}. The builder fills chunks to {@code maxLeaf - minLeaf}.
+     */
+    RopeTree(int minLeaf, int maxLeaf, int minChildren, int maxChildren) {
+        if (minLeaf < 1 || 2 * minLeaf + 2 > maxLeaf || minChildren < 2 || 2 * minChildren > maxChildren) {
+            throw new IllegalArgumentException("not a tree shape: " + minLeaf + ".." + maxLeaf + " units, "
+                    + minChildren + ".." + maxChildren + " children");
+        }
+        this.minLeaf = minLeaf;
+        this.maxLeaf = maxLeaf;
+        this.fillLeaf = maxLeaf - minLeaf;
+        this.minChildren = minChildren;
+        this.maxChildren = maxChildren;
+    }
 
     static final Leaf EMPTY = new Leaf("");
-
-    private RopeTree() {
-    }
 
     // ---------------------------------------------------------------- nodes
 
@@ -386,7 +403,7 @@ final class RopeTree {
     // ---------------------------------------------------------------- slice and join
 
     /** {@code [from, to)} of {@code n}, sharing the subtrees inside the range. */
-    static Node slice(Node n, int from, int to) {
+    Node slice(Node n, int from, int to) {
         if (from == to) {
             return EMPTY;
         }
@@ -416,7 +433,7 @@ final class RopeTree {
      * {@code a} followed by {@code b}. Neither may split a surrogate pair at the join; the caller checks.
      * Either may be a root exempt from the minimum sizes; the result is a valid root.
      */
-    static Node join(Node a, Node b) {
+    Node join(Node a, Node b) {
         if (a.length() == 0) {
             return b;
         }
@@ -456,8 +473,8 @@ final class RopeTree {
     }
 
     /** Whether the node meets the minimum of a node that is not the root. */
-    private static boolean isFull(Node n) {
-        return n instanceof Leaf l ? l.length() >= MIN_LEAF : ((Branch) n).kids.length >= MIN_CHILDREN;
+    private boolean isFull(Node n) {
+        return n instanceof Leaf l ? l.length() >= minLeaf : ((Branch) n).kids.length >= minChildren;
     }
 
     /** A join result of {@code height} as a list of nodes of that height: itself, or its two halves. */
@@ -467,10 +484,10 @@ final class RopeTree {
 
     /**
      * One node over {@code kids}, or two halves under a new node when there are more than
-     * {@link #MAX_CHILDREN}; each half then has at least {@link #MIN_CHILDREN}.
+     * {@link #maxChildren}; each half then has at least {@link #minChildren}.
      */
-    private static Node group(Node[] kids) {
-        if (kids.length <= MAX_CHILDREN) {
+    private Node group(Node[] kids) {
+        if (kids.length <= maxChildren) {
             return new Branch(kids);
         }
         int half = kids.length / 2;
@@ -491,17 +508,17 @@ final class RopeTree {
      * seam between them is an old one and never splits a pair, so a cut moved by one unit is safe, and the
      * seam itself is always a cut that fits.
      */
-    private static Node mergeLeaves(Leaf a, Leaf b) {
+    private Node mergeLeaves(Leaf a, Leaf b) {
         var s = a.chars.concat(b.chars);
         int n = s.length();
-        if (n <= MAX_LEAF) {
+        if (n <= maxLeaf) {
             return new Leaf(s);
         }
         int cut = n / 2;
         if (splitsPair(s, cut)) {
-            if (cut + 1 <= MAX_LEAF) {
+            if (cut + 1 <= maxLeaf) {
                 cut++;
-            } else if (n - (cut - 1) <= MAX_LEAF) {
+            } else if (n - (cut - 1) <= maxLeaf) {
                 cut--;
             } else {
                 cut = a.length();
@@ -519,7 +536,7 @@ final class RopeTree {
      * {@code a} followed by {@code b}, for any two texts: when the join would split a surrogate pair, the
      * two edge chunks are cut again around the seam.
      */
-    static Node concat(Node a, Node b) {
+    Node concat(Node a, Node b) {
         if (a.length() == 0) {
             return b;
         }
@@ -540,13 +557,17 @@ final class RopeTree {
     // ---------------------------------------------------------------- building
 
     /**
-     * Collects text in order and cuts it into chunks of {@link #FILL_LEAF}, then builds the tree from the
+     * Collects text in order and cuts it into chunks of {@link #fillLeaf}, then builds the tree from the
      * bottom, so a text of {@code n} units costs O(n) and one copy, whatever the pieces it arrives in.
      * Not thread-safe; {@link #build} empties it for reuse.
      */
-    static final class Builder {
+    Builder builder() {
+        return new Builder();
+    }
+
+    final class Builder {
         private final List<Node> leaves = new ArrayList<>();
-        private final char[] buffer = new char[MAX_LEAF];
+        private final char[] buffer = new char[maxLeaf];
         private int filled;
 
         Builder append(String s) {
@@ -554,7 +575,7 @@ final class RopeTree {
             int i = 0;
             while (i < n) {
                 if (filled == 0) {
-                    while (n - i >= MAX_LEAF) {
+                    while (n - i >= maxLeaf) {
                         int cut = cutAt(s, i);
                         leaves.add(new Leaf(s.substring(i, i + cut)));
                         i += cut;
@@ -563,11 +584,11 @@ final class RopeTree {
                         break;
                     }
                 }
-                int k = Math.min(MAX_LEAF - filled, n - i);
+                int k = Math.min(maxLeaf - filled, n - i);
                 s.getChars(i, i + k, buffer, filled);
                 filled += k;
                 i += k;
-                if (filled == MAX_LEAF) {
+                if (filled == maxLeaf) {
                     flush();
                 }
             }
@@ -581,7 +602,7 @@ final class RopeTree {
             int n = chars.length();
             for (int i = 0; i < n; i++) {
                 buffer[filled++] = chars.charAt(i);
-                if (filled == MAX_LEAF) {
+                if (filled == maxLeaf) {
                     flush();
                 }
             }
@@ -590,24 +611,24 @@ final class RopeTree {
 
         Builder read(Reader reader) throws IOException {
             while (true) {
-                int k = reader.read(buffer, filled, MAX_LEAF - filled);
+                int k = reader.read(buffer, filled, maxLeaf - filled);
                 if (k < 0) {
                     return this;
                 }
                 filled += k;
-                if (filled == MAX_LEAF) {
+                if (filled == maxLeaf) {
                     flush();
                 }
             }
         }
 
-        /** The size of the next chunk of {@code s} starting at {@code from}: {@link #FILL_LEAF}, or one less. */
-        private static int cutAt(String s, int from) {
-            return Character.isHighSurrogate(s.charAt(from + FILL_LEAF - 1)) ? FILL_LEAF - 1 : FILL_LEAF;
+        /** The size of the next chunk of {@code s} starting at {@code from}: {@link #fillLeaf}, or one less. */
+        private int cutAt(String s, int from) {
+            return Character.isHighSurrogate(s.charAt(from + fillLeaf - 1)) ? fillLeaf - 1 : fillLeaf;
         }
 
         private void flush() {
-            int cut = Character.isHighSurrogate(buffer[FILL_LEAF - 1]) ? FILL_LEAF - 1 : FILL_LEAF;
+            int cut = Character.isHighSurrogate(buffer[fillLeaf - 1]) ? fillLeaf - 1 : fillLeaf;
             leaves.add(new Leaf(new String(buffer, 0, cut)));
             System.arraycopy(buffer, cut, buffer, 0, filled - cut);
             filled -= cut;
@@ -628,9 +649,9 @@ final class RopeTree {
     }
 
     /** A balanced tree over valid leaves, each level cut into near equal groups. */
-    private static Node assemble(Node[] level) {
+    private Node assemble(Node[] level) {
         while (level.length > 1) {
-            int groups = (level.length + MAX_CHILDREN - 1) / MAX_CHILDREN;
+            int groups = (level.length + maxChildren - 1) / maxChildren;
             var up = new Node[groups];
             int at = 0;
             for (int g = 0; g < groups; g++) {
@@ -650,9 +671,9 @@ final class RopeTree {
      * the root, one depth for all leaves, summaries equal to their recomputation, no chunk ending inside a
      * surrogate pair.
      */
-    static void check(Node root) {
+    void check(Node root) {
         if (root instanceof Leaf l) {
-            require(l.length() <= MAX_LEAF, "root leaf longer than MAX_LEAF: " + l.length());
+            require(l.length() <= maxLeaf, "root leaf longer than maxLeaf: " + l.length());
         } else {
             require(((Branch) root).kids.length >= 2, "root branch with fewer than two children");
         }
@@ -668,10 +689,10 @@ final class RopeTree {
         }
     }
 
-    private static void checkNode(Node n, boolean root) {
+    private void checkNode(Node n, boolean root) {
         if (n instanceof Leaf l) {
-            require(l.length() <= MAX_LEAF, "leaf longer than MAX_LEAF: " + l.length());
-            require(root || l.length() >= MIN_LEAF, "leaf shorter than MIN_LEAF: " + l.length());
+            require(l.length() <= maxLeaf, "leaf longer than maxLeaf: " + l.length());
+            require(root || l.length() >= minLeaf, "leaf shorter than minLeaf: " + l.length());
             require(root || l.length() > 0, "empty leaf");
             require(l.lines() == (int) l.chars.chars().filter(c -> c == '\n').count(), "leaf line count");
             require(l.hash() == l.chars.hashCode(), "leaf hash");
@@ -684,8 +705,8 @@ final class RopeTree {
         }
         var b = (Branch) n;
         int count = b.kids.length;
-        require(count <= MAX_CHILDREN, "branch with more than MAX_CHILDREN children: " + count);
-        require(root || count >= MIN_CHILDREN, "branch with fewer than MIN_CHILDREN children: " + count);
+        require(count <= maxChildren, "branch with more than maxChildren children: " + count);
+        require(root || count >= minChildren, "branch with fewer than minChildren children: " + count);
         int length = 0;
         int lines = 0;
         int hash = 0;

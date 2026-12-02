@@ -38,16 +38,22 @@ import lotus.api.RopeTree.Node;
  */
 public final class Rope implements CharSequence {
 
-    private static final Rope EMPTY = new Rope(RopeTree.EMPTY);
+    private static final Rope EMPTY = new Rope(RopeTree.DEFAULT, RopeTree.EMPTY);
 
+    private final RopeTree tree;
     private final Node root;
 
-    private Rope(Node root) {
+    private Rope(RopeTree tree, Node root) {
+        this.tree = tree;
         this.root = root;
     }
 
-    private static Rope wrap(Node root) {
-        return root.length() == 0 ? EMPTY : new Rope(root);
+    private static Rope wrap(RopeTree tree, Node root) {
+        return root.length() == 0 && tree == RopeTree.DEFAULT ? EMPTY : new Rope(tree, root);
+    }
+
+    private Rope wrap(Node node) {
+        return wrap(tree, node);
     }
 
     /** The empty text: one empty line. */
@@ -61,7 +67,12 @@ public final class Rope implements CharSequence {
         if (chars instanceof Rope r) {
             return r;
         }
-        return chars.isEmpty() ? EMPTY : wrap(new RopeTree.Builder().append(chars).build());
+        return of(RopeTree.DEFAULT, chars);
+    }
+
+    /** {@link #of} with a chosen tree shape, for tests that want deep trees from short texts. */
+    static Rope of(RopeTree shape, CharSequence chars) {
+        return builder(shape).append(chars).build();
     }
 
     /**
@@ -72,12 +83,16 @@ public final class Rope implements CharSequence {
      */
     public static Rope read(Reader reader) throws IOException {
         Objects.requireNonNull(reader, "reader");
-        return wrap(new RopeTree.Builder().read(reader).build());
+        return wrap(RopeTree.DEFAULT, RopeTree.DEFAULT.builder().read(reader).build());
     }
 
     /** A builder for a text that arrives in pieces. */
     public static Builder builder() {
-        return new Builder();
+        return builder(RopeTree.DEFAULT);
+    }
+
+    static Builder builder(RopeTree shape) {
+        return new Builder(shape);
     }
 
     /**
@@ -88,9 +103,12 @@ public final class Rope implements CharSequence {
      */
     public static final class Builder {
 
-        private final RopeTree.Builder tree = new RopeTree.Builder();
+        private final RopeTree shape;
+        private final RopeTree.Builder tree;
 
-        private Builder() {
+        private Builder(RopeTree shape) {
+            this.shape = shape;
+            this.tree = shape.builder();
         }
 
         /** Appends {@code chars}, copied. A {@link String} or a {@link Rope} goes by chunks, any other sequence by {@code charAt}. */
@@ -117,7 +135,7 @@ public final class Rope implements CharSequence {
 
         /** The text collected so far, which the builder then forgets. */
         public Rope build() {
-            return wrap(tree.build());
+            return wrap(shape, tree.build());
         }
     }
 
@@ -145,7 +163,7 @@ public final class Rope implements CharSequence {
         if (from == 0 && to == length()) {
             return this;
         }
-        return wrap(RopeTree.slice(root, from, to));
+        return wrap(tree.slice(root, from, to));
     }
 
     /** {@link #slice}, as {@link CharSequence} asks for it. */
@@ -164,7 +182,7 @@ public final class Rope implements CharSequence {
             return other;
         }
         Math.addExact(length(), other.length());
-        return new Rope(RopeTree.concat(root, other.root));
+        return new Rope(tree, tree.concat(root, other.root));
     }
 
     /**
@@ -257,6 +275,6 @@ public final class Rope implements CharSequence {
 
     /** Throws {@link IllegalStateException} if the tree breaks a shape invariant; see {@link RopeTree}. */
     void check() {
-        RopeTree.check(root);
+        tree.check(root);
     }
 }
