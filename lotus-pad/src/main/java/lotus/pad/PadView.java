@@ -124,7 +124,7 @@ final class PadView {
                     : ui.row().width(14);
             var label = r.path().getFileName().toString();
             var kind = r.folder() ? k.icon(open ? Icons.FOLDER_OPEN : Icons.FOLDER, 15)
-                    : k.icon(fileIcon(label), 15);
+                    : fileGlyph(k, label, 15);
             // one click shows a file in the preview tab; a double click keeps it open
             Msg press = r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false);
             Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
@@ -155,7 +155,74 @@ final class PadView {
         return new Node.Box<>(item.axis(), children, item.style(), item.handlers());
     }
 
-    /** The icon for a file, by its language. */
+    /** The icon of the file {@code name} in a box {@code side} wide, in its kind's colour. */
+    static Node.Graphic<Msg> fileGlyph(Kit<Msg> k, String name, float side) {
+        var kind = fileKind(name);
+        var icon = k.icon(kind.icon(), side);
+        return kind.tint().map(icon::color).orElse(icon);
+    }
+
+    /**
+     * A file's kind as the panel and the tabs show it: an icon and the colour editors give it.
+     *
+     * @param icon the icon
+     * @param tint its colour; none: the muted text colour
+     */
+    record FileKind(lotus.api.Icon icon, java.util.Optional<lotus.api.Color> tint) {
+    }
+
+    private static FileKind seti(lotus.api.Icon icon, int rgb) {
+        return new FileKind(icon, java.util.Optional.of(lotus.api.Color.rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255)));
+    }
+
+    private static final int RED = 0xCC3E44, BLUE = 0x519ABA, YELLOW = 0xCBCB41, ORANGE = 0xE37933, GREEN = 0x8DC149,
+            PURPLE = 0xA074C4, PINK = 0xF55385, GREY = 0x6D8086;
+
+    /** The icon and colour of the file {@code name}, by its name and extension; a plain file icon when unknown. */
+    static FileKind fileKind(String name) {
+        var lower = name.toLowerCase(Locale.ROOT);
+        var ext = lower.contains(".") ? lower.substring(lower.lastIndexOf('.') + 1) : "";
+        var known = switch (lower) {
+            case "pom.xml" -> seti(lotus.kit.FileIcons.MAVEN, RED);
+            case "dockerfile" -> seti(lotus.kit.FileIcons.DOCKER, BLUE);
+            case ".gitignore", ".gitattributes", ".gitmodules" -> seti(lotus.kit.FileIcons.GIT, ORANGE);
+            case "license", "license.md", "license.txt", "notice" -> seti(lotus.kit.FileIcons.LICENSE, YELLOW);
+            default -> switch (ext) {
+                case "java" -> seti(Icons.COFFEE, 0xE0574F); // a cup, as Zed shows Java; Seti's is a letter J
+                case "py", "pyi" -> seti(lotus.kit.FileIcons.PYTHON, BLUE);
+                case "js", "mjs", "cjs" -> seti(lotus.kit.FileIcons.JAVASCRIPT, YELLOW);
+                case "ts" -> seti(lotus.kit.FileIcons.TYPESCRIPT, BLUE);
+                case "jsx", "tsx" -> seti(lotus.kit.FileIcons.REACT, BLUE);
+                case "json", "jsonc" -> seti(lotus.kit.FileIcons.JSON, YELLOW);
+                case "md", "markdown" -> seti(lotus.kit.FileIcons.MARKDOWN, BLUE);
+                case "html", "htm" -> seti(lotus.kit.FileIcons.HTML, ORANGE);
+                case "css" -> seti(lotus.kit.FileIcons.CSS, BLUE);
+                case "scss", "sass" -> seti(lotus.kit.FileIcons.SASS, PINK);
+                case "xml" -> seti(lotus.kit.FileIcons.XML, ORANGE);
+                case "yml", "yaml" -> seti(lotus.kit.FileIcons.YML, PURPLE);
+                case "rs" -> seti(lotus.kit.FileIcons.RUST, GREY);
+                case "go" -> seti(lotus.kit.FileIcons.GO, BLUE);
+                case "c", "h" -> seti(lotus.kit.FileIcons.C, BLUE);
+                case "cpp", "cc", "cxx", "hpp" -> seti(lotus.kit.FileIcons.CPP, BLUE);
+                case "swift" -> seti(lotus.kit.FileIcons.SWIFT, ORANGE);
+                case "scala" -> seti(lotus.kit.FileIcons.SCALA, RED);
+                case "rb" -> seti(lotus.kit.FileIcons.RUBY, RED);
+                case "php" -> seti(lotus.kit.FileIcons.PHP, PURPLE);
+                case "lua" -> seti(lotus.kit.FileIcons.LUA, BLUE);
+                case "sh", "bash", "zsh" -> seti(lotus.kit.FileIcons.SHELL, GREEN);
+                case "toml", "ini", "conf", "properties", "editorconfig" -> seti(lotus.kit.FileIcons.CONFIG, GREY);
+                case "csv" -> seti(lotus.kit.FileIcons.CSV, GREEN);
+                case "pdf" -> seti(lotus.kit.FileIcons.PDF, RED);
+                case "ttf", "otf", "woff", "woff2" -> seti(lotus.kit.FileIcons.FONT, RED);
+                case "svg" -> seti(lotus.kit.FileIcons.SVG, PURPLE);
+                case "png", "jpg", "jpeg", "gif", "webp", "ico", "icns", "bmp" -> seti(lotus.kit.FileIcons.IMAGE, PURPLE);
+                default -> null;
+            };
+        };
+        return known != null ? known : new FileKind(fileIcon(name), java.util.Optional.empty());
+    }
+
+    /** The line icon for a file, by its language: what {@link #fileKind} falls back to. */
     static lotus.api.Icon fileIcon(String name) {
         var lower = name.toLowerCase(Locale.ROOT);
         if (lower.matches(".*\\.(png|jpe?g|gif|svg|webp|ico|icns|bmp)$")) {
@@ -193,7 +260,8 @@ final class PadView {
                     ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(new Pad.Close(i))
                     : k.iconButton(Icons.X, new Pad.Close(i), Kit.Size.XS);
             // the preview tab, in italics: the next file opened with one click takes its place
-            return k.tab(k.tabIcon(fileIcon(d.name()), shown), d.name(), shown, d.preview(), close, new Pad.Show(i))
+            return k.tab(fileKind(d.name()).tint().map(c -> k.tabIcon(fileKind(d.name()).icon(), shown).color(c))
+                    .orElse(k.tabIcon(fileIcon(d.name()), shown)), d.name(), shown, d.preview(), close, new Pad.Show(i))
                     .onDoublePress(new Pad.Keep(i))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Tab(i), a));
         })).gap(t.space(1)).align(Align.CENTER);

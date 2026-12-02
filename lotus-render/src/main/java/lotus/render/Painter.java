@@ -278,10 +278,11 @@ public final class Painter {
                 .map(io.github.humbleui.skija.Path::makeFromSVGString)
                 .map(p -> i.filled() ? p.setFillMode(io.github.humbleui.skija.PathFillMode.EVEN_ODD) : p).toList());
         float side = Math.min(g.size(), Math.min(r.width(), r.height()));
-        float scale = side / icon.viewBox();
+        float scale = side / (icon.viewBox() - 2 * icon.crop());
         int save = canvas.save();
         canvas.translate(r.x() + (r.width() - side) / 2, r.y() + (r.height() - side) / 2);
         canvas.scale(scale, scale);
+        canvas.translate(-icon.crop(), -icon.crop());
         try (var stroke = new Paint().setAntiAlias(true).setMode(icon.filled()
                         ? io.github.humbleui.skija.PaintMode.FILL : io.github.humbleui.skija.PaintMode.STROKE)
                 .setStrokeWidth(icon.strokeWidth()).setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
