@@ -64,7 +64,30 @@ final class Gen {
             if (h != null) out = out.height(h);
             if (g != null) out = out.grow(g);
             return out;
-        });
+        }).flatMap(s -> extras().map(s::combine));
+    }
+
+    /** Borders, shadows and text properties, each set half the time. */
+    static Arbitrary<Style> extras() {
+        var border = Combinators.combine(Arbitraries.integers().between(0, 4), colors())
+                .as((w, c) -> Border.of(w, c)).injectNull(0.5);
+        var shadow = Combinators.combine(Arbitraries.integers().between(-8, 8), Arbitraries.integers().between(0, 30),
+                colors()).as((y, blur, c) -> Shadow.of(y, blur, c)).injectNull(0.5);
+        var lineHeight = Arbitraries.of(1.2f, 1.4f, 1.5f, 2f).injectNull(0.5);
+        var spacing = Arbitraries.integers().between(-2, 4).map(i -> i * 0.5f).injectNull(0.5);
+        var maxLines = Arbitraries.integers().between(1, 5).injectNull(0.5);
+        var maxWidth = Arbitraries.integers().between(0, 800).map(i -> (float) i).injectNull(0.5);
+        return Combinators.combine(border, shadow, lineHeight, spacing, maxLines, maxWidth)
+                .as((b, sh, lh, ls, ml, mw) -> {
+                    var s = Style.empty();
+                    if (b != null) s = s.border(b);
+                    if (sh != null) s = s.shadow(sh);
+                    if (lh != null) s = s.lineHeight(lh);
+                    if (ls != null) s = s.letterSpacing(ls);
+                    if (ml != null) s = s.maxLines(ml);
+                    if (mw != null) s = s.maxWidth(mw);
+                    return s;
+                });
     }
 
     /** A fixed pool of leaf commands, so equality by identity of their functions is meaningful. */

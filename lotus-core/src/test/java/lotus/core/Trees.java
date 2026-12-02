@@ -31,11 +31,17 @@ final class Trees {
     }
 
     private static Arbitrary<Node<String>> leaf() {
+        var words = Arbitraries.strings().withCharRange('a', 'z').ofMinLength(1).ofMaxLength(8)
+                .list().ofMaxSize(6).map(ws -> String.join(" ", ws));
         var text = Combinators.combine(
-                        Arbitraries.strings().withCharRange('a', 'z').ofMaxLength(12),
-                        Arbitraries.of(10f, 14f, 20f, 24f).injectNull(0.5))
-                .as((content, size) -> {
+                        words,
+                        Arbitraries.of(10f, 14f, 20f, 24f).injectNull(0.5),
+                        Arbitraries.of(1.2f, 1.5f).injectNull(0.7),
+                        Arbitraries.integers().between(1, 3).injectNull(0.7))
+                .as((content, size, lineHeight, maxLines) -> {
                     var style = size == null ? Style.empty() : Style.empty().fontSize(size);
+                    if (lineHeight != null) style = style.lineHeight(lineHeight);
+                    if (maxLines != null) style = style.maxLines(maxLines);
                     return new Node.Text<String>(content, style);
                 })
                 .flatMap(t -> sizing().map(extra -> (Node<String>) t.style(extra)));
@@ -47,11 +53,13 @@ final class Trees {
     private static Arbitrary<Style> sizing() {
         var side = Arbitraries.integers().between(0, 300).map(i -> (float) i).injectNull(0.8);
         var grow = Arbitraries.integers().between(1, 3).map(i -> (float) i).injectNull(0.8);
-        return Combinators.combine(side, side, grow).as((w, h, g) -> {
+        var maxWidth = Arbitraries.integers().between(0, 400).map(i -> (float) i).injectNull(0.85);
+        return Combinators.combine(side, side, grow, maxWidth).as((w, h, g, mw) -> {
             var s = Style.empty();
             if (w != null) s = s.width(w);
             if (h != null) s = s.height(h);
             if (g != null) s = s.grow(g);
+            if (mw != null) s = s.maxWidth(mw);
             return s;
         });
     }

@@ -106,6 +106,21 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Spacer, Node.K
             return style(Style.empty().grow(grow));
         }
 
+        /** This box with a {@code width}-pixel line in {@code color} inside its edges. */
+        public Box<M> border(float width, Color color) {
+            return style(Style.empty().border(Border.of(width, color)));
+        }
+
+        /** This box with {@code shadow} behind it. */
+        public Box<M> shadow(Shadow shadow) {
+            return style(Style.empty().shadow(shadow));
+        }
+
+        /** This box at most {@code width} wide, padding included. */
+        public Box<M> maxWidth(float width) {
+            return style(Style.empty().maxWidth(width));
+        }
+
         /** This box, sending {@code message} when pressed. */
         public Box<M> onPress(M message) {
             var more = new ArrayList<Handler<M>>(handlers.size() + 1);
@@ -156,6 +171,26 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Spacer, Node.K
         /** This text taking {@code grow} shares of its parent's free main-axis space. */
         public Text<M> grow(float grow) {
             return style(Style.empty().grow(grow));
+        }
+
+        /** This text with lines {@code multiple} times the font size apart. */
+        public Text<M> lineHeight(float multiple) {
+            return style(Style.empty().lineHeight(multiple));
+        }
+
+        /** This text with {@code spacing} extra pixels after every character. */
+        public Text<M> letterSpacing(float spacing) {
+            return style(Style.empty().letterSpacing(spacing));
+        }
+
+        /** This text cut to {@code lines} lines, ending in an ellipsis if cut. */
+        public Text<M> maxLines(int lines) {
+            return style(Style.empty().maxLines(lines));
+        }
+
+        /** This text wrapping at most {@code width} wide. */
+        public Text<M> maxWidth(float width) {
+            return style(Style.empty().maxWidth(width));
         }
     }
 

@@ -3,6 +3,7 @@ package lotus.api;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.function.Consumer;
 
 /**
@@ -33,6 +34,12 @@ public final class Style {
     private final Float width;
     private final Float height;
     private final Float grow;
+    private final Border border;
+    private final Shadow shadow;
+    private final Float lineHeight;
+    private final Float letterSpacing;
+    private final Integer maxLines;
+    private final Float maxWidth;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -46,6 +53,12 @@ public final class Style {
         width = b.width;
         height = b.height;
         grow = b.grow;
+        border = b.border;
+        shadow = b.shadow;
+        lineHeight = b.lineHeight;
+        letterSpacing = b.letterSpacing;
+        maxLines = b.maxLines;
+        maxWidth = b.maxWidth;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -71,6 +84,12 @@ public final class Style {
             if (other.width != null) b.width = other.width;
             if (other.height != null) b.height = other.height;
             if (other.grow != null) b.grow = other.grow;
+            if (other.border != null) b.border = other.border;
+            if (other.shadow != null) b.shadow = other.shadow;
+            if (other.lineHeight != null) b.lineHeight = other.lineHeight;
+            if (other.letterSpacing != null) b.letterSpacing = other.letterSpacing;
+            if (other.maxLines != null) b.maxLines = other.maxLines;
+            if (other.maxWidth != null) b.maxWidth = other.maxWidth;
         });
     }
 
@@ -168,6 +187,65 @@ public final class Style {
         return with(b -> b.grow = v);
     }
 
+    /** A line around the box, drawn inside its bounds. */
+    public Style border(Border value) {
+        Objects.requireNonNull(value, "border");
+        return with(b -> b.border = value);
+    }
+
+    /** A soft shadow behind the box. */
+    public Style shadow(Shadow value) {
+        Objects.requireNonNull(value, "shadow");
+        return with(b -> b.shadow = value);
+    }
+
+    /**
+     * Line height as a multiple of the font size (1.5 is airy body text).
+     *
+     * @throws IllegalArgumentException if not positive and finite
+     */
+    public Style lineHeight(float multiple) {
+        if (!Float.isFinite(multiple) || multiple <= 0) {
+            throw new IllegalArgumentException("lineHeight must be finite and > 0, got " + multiple);
+        }
+        return with(b -> b.lineHeight = multiple);
+    }
+
+    /**
+     * Extra space after every character, in logical pixels; negative tightens.
+     *
+     * @throws IllegalArgumentException if NaN or infinite
+     */
+    public Style letterSpacing(float value) {
+        if (!Float.isFinite(value)) {
+            throw new IllegalArgumentException("letterSpacing must be finite, got " + value);
+        }
+        var v = value == 0f ? 0f : value;
+        return with(b -> b.letterSpacing = v);
+    }
+
+    /**
+     * The most lines text may wrap to; the last one ends in an ellipsis if text is cut.
+     *
+     * @throws IllegalArgumentException if less than 1
+     */
+    public Style maxLines(int value) {
+        if (value < 1) {
+            throw new IllegalArgumentException("maxLines must be >= 1, got " + value);
+        }
+        return with(b -> b.maxLines = value);
+    }
+
+    /**
+     * The widest the node may be, padding included; text wraps to fit.
+     *
+     * @throws IllegalArgumentException if negative, NaN or infinite
+     */
+    public Style maxWidth(float value) {
+        var v = nonNegative("maxWidth", value);
+        return with(b -> b.maxWidth = v);
+    }
+
     /** The padding, if set. */
     public Optional<Insets> padding() {
         return Optional.ofNullable(padding);
@@ -223,6 +301,36 @@ public final class Style {
         return optional(grow);
     }
 
+    /** The border, if set. */
+    public Optional<Border> border() {
+        return Optional.ofNullable(border);
+    }
+
+    /** The shadow, if set. */
+    public Optional<Shadow> shadow() {
+        return Optional.ofNullable(shadow);
+    }
+
+    /** The line height multiple, if set. */
+    public OptionalDouble lineHeight() {
+        return optional(lineHeight);
+    }
+
+    /** The letter spacing, if set. */
+    public OptionalDouble letterSpacing() {
+        return optional(letterSpacing);
+    }
+
+    /** The most lines, if set. */
+    public OptionalInt maxLines() {
+        return maxLines == null ? OptionalInt.empty() : OptionalInt.of(maxLines);
+    }
+
+    /** The widest the node may be, if set. */
+    public OptionalDouble maxWidth() {
+        return optional(maxWidth);
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof Style s
@@ -236,12 +344,19 @@ public final class Style {
                 && fontWeight == s.fontWeight
                 && Objects.equals(width, s.width)
                 && Objects.equals(height, s.height)
-                && Objects.equals(grow, s.grow);
+                && Objects.equals(grow, s.grow)
+                && Objects.equals(border, s.border)
+                && Objects.equals(shadow, s.shadow)
+                && Objects.equals(lineHeight, s.lineHeight)
+                && Objects.equals(letterSpacing, s.letterSpacing)
+                && Objects.equals(maxLines, s.maxLines)
+                && Objects.equals(maxWidth, s.maxWidth);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, width, height, grow);
+        return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, width, height, grow,
+                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth);
     }
 
     @Override
@@ -258,6 +373,12 @@ public final class Style {
         append(b, "width", width);
         append(b, "height", height);
         append(b, "grow", grow);
+        append(b, "border", border);
+        append(b, "shadow", shadow);
+        append(b, "lineHeight", lineHeight);
+        append(b, "letterSpacing", letterSpacing);
+        append(b, "maxLines", maxLines);
+        append(b, "maxWidth", maxWidth);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -301,6 +422,12 @@ public final class Style {
         Float width;
         Float height;
         Float grow;
+        Border border;
+        Shadow shadow;
+        Float lineHeight;
+        Float letterSpacing;
+        Integer maxLines;
+        Float maxWidth;
 
         Builder() {
         }
@@ -317,6 +444,12 @@ public final class Style {
             width = s.width;
             height = s.height;
             grow = s.grow;
+            border = s.border;
+            shadow = s.shadow;
+            lineHeight = s.lineHeight;
+            letterSpacing = s.letterSpacing;
+            maxLines = s.maxLines;
+            maxWidth = s.maxWidth;
         }
 
         Style build() {

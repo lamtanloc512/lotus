@@ -88,6 +88,14 @@ public final class TreeDump {
         s.width().ifPresent(w -> out.append(" width=").append(num((float) w)));
         s.height().ifPresent(h -> out.append(" height=").append(num((float) h)));
         s.grow().ifPresent(g -> out.append(" grow=").append(num((float) g)));
+        s.maxWidth().ifPresent(w -> out.append(" maxWidth=").append(num((float) w)));
+        s.lineHeight().ifPresent(h -> out.append(" lineHeight=").append(num((float) h)));
+        s.letterSpacing().ifPresent(l -> out.append(" letterSpacing=").append(num((float) l)));
+        s.maxLines().ifPresent(n -> out.append(" maxLines=").append(n));
+        s.border().ifPresent(b -> out.append(" border=").append(num(b.width())).append(' ').append(hex(b.color())));
+        s.shadow().ifPresent(sh -> out.append(" shadow=").append(num(sh.x())).append(',').append(num(sh.y()))
+                .append(',').append(num(sh.blur())).append(',').append(num(sh.spread())).append(' ')
+                .append(hex(sh.color())));
     }
 
     private static String insets(Insets i) {

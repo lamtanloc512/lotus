@@ -78,6 +78,34 @@ class LayoutExamplesTest {
     }
 
     @Example
+    void textWrapsToTheColumnWidthAndPushesTheNextChildDown() {
+        // "hello world again" is 119 px on one line; in 80 px it wraps after "world": 2 lines of 17.5
+        var root = place(ui.column(ui.text("hello world again"), ui.text("next")), 80, 200);
+        assertThat(root.children().get(0).bounds()).isEqualTo(new Rect(0, 0, 80, 35));
+        assertThat(root.children().get(1).bounds().y()).isEqualTo(35f);
+    }
+
+    @Example
+    void aNestedFixedWidthColumnIsAsTallAsItsWrappedText() {
+        var root = place(ui.row(ui.column(ui.text("hello world again")).width(80)).align(Align.START), 400, 400);
+        assertThat(root.children().getFirst().bounds()).isEqualTo(new Rect(0, 0, 80, 35));
+    }
+
+    @Example
+    void aGrowingColumnBesideABadgeShrinksAndItsTextWraps() {
+        // badge 28 wide; the column grows into the other 72 px, so the 119 px sentence wraps to 3 lines
+        var root = place(ui.row(ui.row().size(28, 28), ui.column(ui.text("hello world again")).grow(1))
+                .align(Align.START), 100, 300);
+        assertThat(root.children().get(1).bounds()).isEqualTo(new Rect(28, 0, 72, 52.5f));
+    }
+
+    @Example
+    void maxWidthCapsAStretchedChildAndItsText() {
+        var root = place(ui.column(ui.column(ui.text("hello world again")).maxWidth(80)), 400, 400);
+        assertThat(root.children().getFirst().bounds()).isEqualTo(new Rect(0, 0, 80, 35));
+    }
+
+    @Example
     void anEmptyViewportIsAllowed() {
         assertThat(place(ui.row(ui.text("x")), 0, 0).bounds()).isEqualTo(new Rect(0, 0, 0, 0));
         assertThatThrownBy(() -> Size.of(-1, 0)).isInstanceOf(IllegalArgumentException.class)

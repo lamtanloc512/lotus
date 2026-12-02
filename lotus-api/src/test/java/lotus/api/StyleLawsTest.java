@@ -41,6 +41,12 @@ class StyleLawsTest {
         assertThat(c.width()).isEqualTo(b.width().isPresent() ? b.width() : a.width());
         assertThat(c.height()).isEqualTo(b.height().isPresent() ? b.height() : a.height());
         assertThat(c.grow()).isEqualTo(b.grow().isPresent() ? b.grow() : a.grow());
+        assertThat(c.border()).isEqualTo(b.border().or(a::border));
+        assertThat(c.shadow()).isEqualTo(b.shadow().or(a::shadow));
+        assertThat(c.lineHeight()).isEqualTo(b.lineHeight().isPresent() ? b.lineHeight() : a.lineHeight());
+        assertThat(c.letterSpacing()).isEqualTo(b.letterSpacing().isPresent() ? b.letterSpacing() : a.letterSpacing());
+        assertThat(c.maxLines()).isEqualTo(b.maxLines().isPresent() ? b.maxLines() : a.maxLines());
+        assertThat(c.maxWidth()).isEqualTo(b.maxWidth().isPresent() ? b.maxWidth() : a.maxWidth());
     }
 
     @Property
@@ -68,6 +74,12 @@ class StyleLawsTest {
                 .hasMessageContaining("width");
         assertThatThrownBy(() -> Style.empty().grow(Float.POSITIVE_INFINITY))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("grow");
+        assertThatThrownBy(() -> Style.empty().maxLines(0)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("maxLines");
+        assertThatThrownBy(() -> Style.empty().lineHeight(0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Border.of(-1, Color.BLACK)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Shadow(0, 0, -1, 0, Color.BLACK)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("blur");
     }
 
     @Example
