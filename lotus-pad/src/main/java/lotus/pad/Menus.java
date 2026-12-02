@@ -482,7 +482,7 @@ final class Menus {
                     out.add(item("Open in Terminal", new OpenTerminal(p.getParent())).icon(Icons.TERMINAL));
                 });
             }
-            case Text(var served) -> out.addAll(text(m, served, finder));
+            case Text(var served) -> out.addAll(text(m, served));
             case Plus() -> {
                 out.add(item("Add files…", new Harness.Attach(false)).icon(Icons.PAPERCLIP));
                 out.add(item("Add a folder…", new Harness.Attach(true)).icon(Icons.FOLDER));
@@ -594,7 +594,7 @@ final class Menus {
      * The editor's right-click menu: four groups, in the order Zed's has them. Where the language server's answer,
      * the selection or the repository is missing the items that need it stay, disabled, so the menu keeps its shape.
      */
-    static List<MenuEntry<Pad.Msg>> text(Pad.Model m, boolean served, String finder) {
+    static List<MenuEntry<Pad.Msg>> text(Pad.Model m, boolean served) {
         var out = new ArrayList<MenuEntry<Pad.Msg>>();
         var c = m.code();
         boolean selected = m.doc().filter(d -> d.caret().selected() > 0).isPresent();
@@ -619,15 +619,17 @@ final class Menus {
         out.add(command("agent.add-selection", "Add to Agent Thread", new Harness.MentionLines())
                 .icon(Icons.SPARKLES).enabled(m.doc().flatMap(Pad.Doc::path).isPresent()));
         out.add(MenuEntry.separator());
-        out.add(command("edit.cut", "Cut", new CloseMenu()).presses("mod-x").icon(Icons.SCISSORS));
-        out.add(command("edit.copy", "Copy", new CloseMenu()).presses("mod-c").icon(Icons.COPY));
+        out.add(command("edit.cut", "Cut", new CloseMenu()).presses("mod-x").icon(Icons.SCISSORS)
+                .enabled(selected));
+        out.add(command("edit.copy", "Copy", new CloseMenu()).presses("mod-c").icon(Icons.COPY)
+                .enabled(selected));
         out.add(command("edit.copy-trimmed", "Copy and Trim", new CopyTrimmed()).enabled(selected));
         out.add(command("edit.paste", "Paste", new CloseMenu()).presses("mod-v").icon(Icons.CLIPBOARD));
         out.add(command("edit.select-all", "Select All", new CloseMenu()).presses("mod-a"));
         out.add(command("find.show", "Find and Replace…", new Pad.FindShow()).icon(Icons.SEARCH));
         out.add(MenuEntry.separator());
         var file = m.doc().flatMap(Pad.Doc::path);
-        out.add(command("file.reveal", finder, new Reveal(file.orElse(m.root()))).icon(Icons.FOLDER_OPEN)
+        out.add(command("file.reveal", finder(), new Reveal(file.orElse(m.root()))).icon(Icons.FOLDER_OPEN)
                 .enabled(file.isPresent()));
         out.add(command("file.open-terminal", "Open in Terminal", new OpenTerminal(file.map(Path::getParent).orElse(m.root())))
                 .icon(Icons.TERMINAL).enabled(file.isPresent()));

@@ -183,7 +183,7 @@ class TextMenuTest {
     }
 
     private static List<MenuEntry.Item<Pad.Msg>> items(Pad.Model m, boolean served) {
-        return Menus.text(m, served, "Reveal in Finder").stream()
+        return Menus.text(m, served).stream()
                 .filter(e -> e instanceof MenuEntry.Item<Pad.Msg>).map(e -> (MenuEntry.Item<Pad.Msg>) e).toList();
     }
 
@@ -720,5 +720,154 @@ class TextMenuTest {
         app.send(new FileGit.OpenCommit(new Code.Commits(root, root.resolve("main.py"), "main.py", List.of()),
                 commit(C1, "Add main"))).settle();
         assertThat(app.state().harness().dialog()).isPresent(); // the file is nowhere in the commit: shown as empty
+    }
+
+    // ---- the menu as a whole ------------------------------------------------------------------------------
+
+    private static final List<List<String>> GROUPS = List.of(
+            List.of("Go to Definition", "Go to Declaration", "Go to Type Definition", "Go to Implementation",
+                    "Find References", "Show Incoming Calls", "Show Outgoing Calls", "Go to Symbol in File…",
+                    "Go to Symbol in Project…", "Go Back", "Go Forward", "Show Problems"),
+            List.of("Rename Symbol…", "Format Document", "Format Selection", "Quick Fix…", "Add to Agent Thread"),
+            List.of("Cut", "Copy", "Copy and Trim", "Paste", "Select All", "Find and Replace…"),
+            List.of(Menus.finder(), "Open in Terminal", "Copy Permalink to Line", "View File History"));
+
+    private static List<List<MenuEntry.Item<Pad.Msg>>> groups(Pad.Model m, boolean served) {
+        var out = new ArrayList<List<MenuEntry.Item<Pad.Msg>>>();
+        var group = new ArrayList<MenuEntry.Item<Pad.Msg>>();
+        for (var e : Menus.text(m, served)) {
+            if (e instanceof MenuEntry.Item<Pad.Msg> item) {
+                group.add(item);
+            } else {
+                out.add(group);
+                group = new ArrayList<>();
+            }
+        }
+        out.add(group);
+        return out;
+    }
+
+    private static List<String> enabled(Pad.Model m, boolean served) {
+        return groups(m, served).stream().flatMap(List::stream).filter(MenuEntry.Item::enabled)
+                .map(MenuEntry.Item::label).toList();
+    }
+
+    @Example
+    void theMenuHasZedsFourGroupsInZedsOrderWithLotuspadsOwnItemsInTheirGroups() {
+        var app = inRepository(new ScriptedGit(root), new Desk());
+        var labels = groups(app.state(), true).stream().map(g -> g.stream().map(MenuEntry.Item::label).toList()).toList();
+        assertThat(labels).isEqualTo(GROUPS);
+        assertThat(labels.get(0).subList(0, 7)).containsExactly("Go to Definition", "Go to Declaration",
+                "Go to Type Definition", "Go to Implementation", "Find References", "Show Incoming Calls",
+                "Show Outgoing Calls");
+    }
+
+    @Example
+    void withNoServerNoSelectionAndNoRepositoryTheItemsThatNeedThemAreDisabledAndTheShapeIsTheSame() {
+        var port = new Scripted();
+        var bare = pad(port).doubleClick("notes.txt").settle();
+        assertThat(enabled(bare.state(), false)).containsExactly("Show Problems", "Add to Agent Thread", "Paste",
+                "Select All", "Find and Replace…", Menus.finder(), "Open in Terminal");
+        var full = inRepository(withHistory(), new Desk()).key("down").key("shift-down").settle();
+        assertThat(enabled(full.state(), true)).containsExactlyElementsOf(GROUPS.stream().flatMap(List::stream)
+                .filter(l -> !l.equals("Go Back") && !l.equals("Go Forward")).toList());
+        var shape = Menus.text(bare.state(), false).stream().map(e -> e instanceof MenuEntry.Item<Pad.Msg> i ? i.label() : "-").toList();
+        assertThat(Menus.text(full.state(), true).stream().map(e -> e instanceof MenuEntry.Item<Pad.Msg> i ? i.label() : "-").toList())
+                .isEqualTo(shape);
+    }
+
+    @Example
+    void eachGroupOfDisabledItemsFollowsItsOwnCondition() {
+        var port = new Scripted();
+        var served = pad(port).doubleClick("main.py").settle();
+        assertThat(enabled(served.state(), true)).contains("Go to Definition", "Rename Symbol…", "Format Document",
+                "Quick Fix…").doesNotContain("Format Selection", "Copy and Trim", "Cut", "Copy", "Copy Permalink to Line",
+                "View File History", "Go Back");
+        var selected = served.key("down").key("shift-down").settle();
+        assertThat(enabled(selected.state(), true)).contains("Format Selection", "Copy and Trim", "Cut", "Copy");
+        var noServer = pad(port).doubleClick("notes.txt").settle().key("down").key("shift-down").settle();
+        assertThat(enabled(noServer.state(), false)).contains("Cut", "Copy", "Copy and Trim")
+                .doesNotContain("Format Selection", "Go to Definition");
+    }
+
+    /** The key beside each item is the one the key map binds, written for this platform, never a string typed into the menu. */
+    @Example
+    void theKeysTheMenuShowAreTheKeyMapsWrittenForThePlatform() {
+        var platform = Platform.current();
+        var ids = new java.util.LinkedHashMap<String, String>();
+        ids.put("Go to Definition", "code.definition");
+        ids.put("Go to Declaration", "code.declaration");
+        ids.put("Go to Type Definition", "code.type-definition");
+        ids.put("Go to Implementation", "code.implementation");
+        ids.put("Find References", "code.references");
+        ids.put("Show Incoming Calls", "code.incoming-calls");
+        ids.put("Show Outgoing Calls", "code.outgoing-calls");
+        ids.put("Go to Symbol in File…", "go.symbol-in-file");
+        ids.put("Go to Symbol in Project…", "go.symbol-in-project");
+        ids.put("Go Back", "code.back");
+        ids.put("Go Forward", "code.forward");
+        ids.put("Show Problems", "code.problems");
+        ids.put("Rename Symbol…", "code.rename-symbol");
+        ids.put("Format Document", "code.format");
+        ids.put("Format Selection", "code.format-selection");
+        ids.put("Quick Fix…", "code.quick-fix");
+        ids.put("Add to Agent Thread", "agent.add-selection");
+        ids.put("Find and Replace…", "find.show");
+        ids.put("Copy and Trim", "edit.copy-trimmed");
+        ids.put("Open in Terminal", "file.open-terminal");
+        ids.put("Copy Permalink to Line", "git.permalink");
+        ids.put("View File History", "git.file-history");
+        ids.put(Menus.finder(), "file.reveal");
+        var pressed = java.util.Map.of("Cut", "mod-x", "Copy", "mod-c", "Paste", "mod-v", "Select All", "mod-a");
+        var app = inRepository(withHistory(), new Desk());
+        int checked = 0;
+        for (var item : groups(app.state(), true).stream().flatMap(List::stream).toList()) {
+            String expected;
+            if (pressed.containsKey(item.label())) {
+                expected = Keymap.Keys.parse(pressed.get(item.label())).resolve(platform).getFirst().label(platform);
+            } else {
+                var bound = PadCommands.KEYS.bindings().stream()
+                        .filter(b -> b.command().value().equals(ids.get(item.label()))
+                                && b.keys().strokes().size() == 1).findFirst();
+                expected = bound.map(b -> b.keys().resolve(platform).getFirst().label(platform)).orElse("");
+            }
+            assertThat(item.shortcut()).as(item.label()).isEqualTo(expected);
+            checked++;
+        }
+        assertThat(checked).isEqualTo(GROUPS.stream().mapToInt(List::size).sum());
+        var shown = groups(app.state(), true).stream().flatMap(List::stream)
+                .collect(java.util.stream.Collectors.toMap(MenuEntry.Item::label, MenuEntry.Item::shortcut));
+        var key = (java.util.function.Function<String, String>) k -> Keymap.Keys.parse(k).resolve(platform).getFirst().label(platform);
+        assertThat(shown).containsEntry("Go to Definition", key.apply("f12"))
+                .containsEntry("Find References", key.apply("shift-f12"))
+                .containsEntry("Go to Type Definition", key.apply("alt-f12"))
+                .containsEntry("Go to Implementation", key.apply("mod-f12"))
+                .containsEntry("Rename Symbol…", key.apply("shift-f6"))
+                .containsEntry("Quick Fix…", key.apply("alt-enter"))
+                .containsEntry("Format Document", key.apply("shift-alt-f"))
+                .containsEntry("Show Incoming Calls", key.apply("alt-shift-h"))
+                .containsEntry("Add to Agent Thread", key.apply("mod-shift-period"))
+                .containsEntry("Go to Declaration", "").containsEntry("Show Outgoing Calls", "")
+                .containsEntry("Format Selection", "").containsEntry("Copy and Trim", "")
+                .containsEntry("Copy Permalink to Line", "").containsEntry("View File History", "");
+    }
+
+    /** What Zed binds that Lotuspad could not: none of those keys are invented, and what Lotuspad had keeps its key. */
+    @Example
+    void noBindingThatExistedBeforeChangedAndTheChordsHaveNoKeyBecauseTheRuntimeDeliversOneStrokeOnly() {
+        var keys = PadCommands.KEYS;
+        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("file.rename"))).map(Object::toString).contains("f2");
+        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("agent.stop"))).map(Object::toString).contains("mod-period");
+        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("code.rename-symbol"))).map(Object::toString).contains("shift-f6");
+        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("code.quick-fix"))).map(Object::toString).contains("alt-enter");
+        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("code.references"))).map(Object::toString).contains("shift-f12");
+        for (var chord : List.of("code.format-selection", "file.reveal", "code.declaration")) {
+            assertThat(keys.bindings()).as(chord).noneMatch(b -> b.command().value().equals(chord));
+        }
+        assertThat(keys.bindings()).noneMatch(b -> b.keys().strokes().size() > 1);
+        for (var p : Platform.values()) {
+            assertThat(keys.conflicts(p)).as("%s", p).isEmpty();
+            assertThat(PadCommands.REGISTRY.problems(keys, PadCommands.MENU_BAR, p)).as("%s", p).isEmpty();
+        }
     }
 }
