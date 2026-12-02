@@ -405,13 +405,18 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         return type(typed, indent);
     }
 
-    /** Typing the closer or quote {@code c} in front of the same character: the caret steps over it. */
+    /**
+     * Typing the closer or quote {@code c} in front of the same character: the caret steps over it, to the next
+     * boundary. Only when what follows the caret is {@code c} as a whole character: a closer with an accent on it
+     * is another character.
+     */
     Optional<TextEdit> overtype(char c, lotus.api.Syntax syntax) {
         if (hasSelection() || !(syntax.isCloser(c) || syntax.isQuote(c)) || caret >= text.length()
                 || text.charAt(caret) != c) {
             return Optional.empty();
         }
-        return Optional.of(with(text, caret + 1, caret + 1, Optional.empty()));
+        int over = Graphemes.next(text, caret);
+        return over == caret + 1 ? Optional.of(with(text, over, over, Optional.empty())) : Optional.empty();
     }
 
     /** Typing the opener or quote {@code c} over a selection: the selection goes between the pair, still selected. */
@@ -422,6 +427,9 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         int from = selectionStart();
         int to = selectionEnd();
         var t = text.substring(0, from) + c + text.substring(from, to) + syntax.closerOf(c) + text.substring(to);
+        if (!Graphemes.isBoundary(t, from + 1) || !Graphemes.isBoundary(t, to + 1)) {
+            return Optional.empty(); // the opener would join a mark that starts the selection
+        }
         return Optional.of(with(t, anchor < caret ? from + 1 : to + 1, anchor < caret ? to + 1 : from + 1,
                 Optional.empty()));
     }
@@ -451,14 +459,17 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
 
     /**
      * Backspace in a language with pairs: with the caret between an empty pair ({@code (|)}, {@code "|"}) it
-     * deletes both characters; otherwise as {@link #backspace(lotus.api.Indent)}.
+     * deletes both characters, when each is a whole character of its own (not one with an accent on it); otherwise as {@link #backspace(lotus.api.Indent)}.
      */
     public TextEdit backspace(lotus.api.Indent indent, lotus.api.Syntax syntax) {
         if (syntax.autoClose() && !hasSelection() && caret > 0 && caret < text.length()) {
             char before = text.charAt(caret - 1);
-            if ((syntax.isOpener(before) || syntax.isQuote(before)) && text.charAt(caret) == syntax.closerOf(before)) {
+            if ((syntax.isOpener(before) || syntax.isQuote(before)) && text.charAt(caret) == syntax.closerOf(before)
+                    && Graphemes.previous(text, caret) == caret - 1 && Graphemes.next(text, caret) == caret + 1) {
                 var t = text.substring(0, caret - 1) + text.substring(caret + 1);
-                return with(t, caret - 1, caret - 1, Optional.empty());
+                if (Graphemes.isBoundary(t, caret - 1)) {
+                    return with(t, caret - 1, caret - 1, Optional.empty());
+                }
             }
         }
         return backspace(indent);
@@ -623,7 +634,8 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         if (match.isEmpty()) {
             return this;
         }
-        int to = match.get().partner() + (caret > match.get().bracket() ? 1 : 0);
+        int partner = match.get().partner();
+        int to = caret > match.get().bracket() ? Graphemes.next(text, partner) : partner;
         return with(text, to, to, Optional.empty());
     }
 

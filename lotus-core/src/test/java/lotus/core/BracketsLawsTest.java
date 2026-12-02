@@ -27,7 +27,7 @@ class BracketsLawsTest {
     }
 
     static Arbitrary<String> nested(int depth) {
-        var leaf = Arbitraries.of("", "a", " ", "\n", "\"", "'", "x1");
+        var leaf = Arbitraries.of("", "a", " ", "\n", "\"", "'", "x1", "\u0301", "\uD83D\uDE00");
         if (depth == 0) {
             return leaf;
         }
@@ -40,8 +40,8 @@ class BracketsLawsTest {
     /** Any text over the alphabet of brackets, letters and quotes: nesting not guaranteed. */
     @Provide
     Arbitrary<String> anything() {
-        return Arbitraries.of('(', ')', '[', ']', '{', '}', 'a', ' ', '"', '\n').list().ofMaxSize(24)
-                .map(cs -> cs.stream().map(String::valueOf).reduce("", String::concat));
+        return Arbitraries.of("(", ")", "[", "]", "{", "}", "a", " ", "\"", "\n", "\u0301", "\uD83D\uDE00")
+                .list().ofMaxSize(24).map(cs -> String.join("", cs));
     }
 
     static boolean bracket(char c) {
@@ -141,6 +141,35 @@ class BracketsLawsTest {
     }
 
     @Example
+    void aBracketBeforeTheCaretWithoutAPartnerLeavesTheOneAfterIt() {
+        assertThat(Brackets.at("x)(y)", 2, CODE)).hasValue(new Brackets.Match(2, 4));
+        assertThat(Brackets.at("(]|)", 2, CODE)).as("the closer before has none: the one after has none either").isEmpty();
+        assertThat(Brackets.at("x)(y)", 3, CODE)).as("the opener before the caret has its partner").hasValue(new Brackets.Match(2, 4));
+        assertThat(Brackets.at("(a)(", 3, CODE)).as("the closer before it wins when it has a partner")
+                .hasValue(new Brackets.Match(2, 0));
+        var e = TextEdit.multiline("x)(y)").select(2, 2);
+        assertThat(e.goToBracket(CODE).caret()).isEqualTo(4);
+    }
+
+    @Property(tries = 600)
+    void theBracketBeforeTheCaretWinsOnlyWhenItHasAPartnerAndElseTheOneAfterIsTried(
+            @ForAll("anything") String text, @ForAll int at) {
+        int caret = Math.floorMod(at, text.length() + 1);
+        var expected = java.util.stream.IntStream.of(caret - 1, caret)
+                .filter(i -> i >= 0 && i < text.length() && bracket(text.charAt(i)))
+                .filter(i -> Brackets.partner(text, i, CODE).isPresent()).boxed().findFirst();
+        var match = Brackets.at(text, caret, CODE);
+        assertThat(match.map(Brackets.Match::bracket)).isEqualTo(expected);
+        match.ifPresent(m -> assertThat(m.partner()).isEqualTo(Brackets.partner(text, m.bracket(), CODE).getAsInt()));
+    }
+
+    @Example
+    void goingToABracketFollowedByAMarkLandsAfterTheWholeCharacter() {
+        var e = TextEdit.multiline("f(a)\u0301").select(2, 2);
+        assertThat(e.goToBracket(CODE).caret()).as("after the closer and its accent").isEqualTo(5);
+    }
+
+    @Example
     void examples() {
         assertThat(Brackets.partner("f(a[1], (b))", 1, CODE)).hasValue(11);
         assertThat(Brackets.partner("f(a[1], (b))", 11, CODE)).hasValue(1);
@@ -189,13 +218,16 @@ class BracketsLawsTest {
     void goingToTheBracketKeepsTheTextAndLandsBesideThePartner(@ForAll("nested") String text, @ForAll int at) {
         int caret = Math.floorMod(at, text.length() + 1);
         var e = TextEdit.multiline(text).select(caret, caret);
+        caret = e.caret();
         var there = e.goToBracket(CODE);
         assertThat(there.text()).isEqualTo(text);
         assertThat(there.hasSelection()).isFalse();
+        assertThat(Graphemes.isBoundary(text, there.caret())).as("caret %d in %s", there.caret(), text).isTrue();
+        assertThat(Graphemes.isBoundary(text, there.anchor())).as("anchor").isTrue();
         var match = Brackets.at(text, caret, CODE);
         if (match.isPresent()) {
-            assertThat(there.caret()).isIn(match.get().partner(), match.get().partner() + 1);
-            assertThat(there.caret() - match.get().partner()).isEqualTo(caret - match.get().bracket());
+            assertThat(there.caret()).isIn(match.get().partner(), Graphemes.next(text, match.get().partner()));
+            assertThat(there.caret() > match.get().partner()).isEqualTo(caret > match.get().bracket());
         } else {
             assertThat(there).isEqualTo(e);
         }

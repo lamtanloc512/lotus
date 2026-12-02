@@ -378,7 +378,7 @@ class EditorTest {
 
     @Property(tries = 300)
     void withPairsTheCaretStaysInTheTextAndUndoRestoresIt(@ForAll("pairScripts") List<String> script) {
-        var original = "(a)\n\"b\"";
+        var original = "(a)\u0301\n\"b\"\uD83D\uDE00)\u0301";
         var app = code(original);
         for (var step : script) {
             if (step.codePointCount(0, step.length()) == 1) {
@@ -391,6 +391,7 @@ class EditorTest {
         var edit = app.interaction().area().orElseThrow().edit();
         assertThat(edit.text()).isEqualTo(app.state().text());
         assertThat(Graphemes.isBoundary(edit.text(), edit.caret())).isTrue();
+        assertThat(Graphemes.isBoundary(edit.text(), edit.anchor())).isTrue();
         for (int i = 0; i < 200 && !app.interaction().area().orElseThrow().undo().isEmpty(); i++) {
             app.key("mod-z").frame();
         }
@@ -399,7 +400,8 @@ class EditorTest {
 
     @Provide
     Arbitrary<List<String>> pairScripts() {
-        return Arbitraries.of("(", ")", "[", "]", "\"", "'", "a", " ", "enter", "backspace", "left", "right",
+        return Arbitraries.of("(", ")", "[", "]", "\"", "'", "a", " ", "\u0301", "\uD83D\uDE00", "enter",
+                "backspace", "left", "right",
                 "mod-a", "shift-left", "mod-z", "mod-shift-z", "cmd-up", "cmd-down", "mod-slash", "ctrl-m")
                 .list().ofMaxSize(30);
     }
