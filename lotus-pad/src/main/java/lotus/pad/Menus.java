@@ -265,6 +265,10 @@ final class Menus {
                 out.add(MenuEntry.separator());
                 out.add(item("Select All", new CloseMenu()).presses("mod-a").shortcut("⌘A"));
                 out.add(item("Find and Replace…", new Pad.FindShow()).shortcut("⌘F").icon(Icons.SEARCH));
+                out.add(MenuEntry.separator());
+                out.add(item("Go to Definition", new Code.Define()).shortcut("F12"));
+                out.add(item("Format Document", new Code.Format()).shortcut("⇧⌥F"));
+                out.add(item("Show Problems", new Code.ShowProblems()).shortcut("⇧⌘M"));
                 m.doc().flatMap(Pad.Doc::path).ifPresent(p -> {
                     out.add(MenuEntry.separator());
                     out.add(item("Ask the Agent About It", new Mention(p)).icon(Icons.SPARKLES));

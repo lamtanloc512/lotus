@@ -74,7 +74,7 @@ public final class Interaction {
     public record State<M>(Pointer.State<M> pointer, Optional<Focus> focus, boolean selecting,
                            Optional<KeyCode> shortcut, boolean blurred, Map<NodeId, Scroll> scroll,
                            Optional<Point> hover, Motion motion, Map<NodeId, Area> areas, java.util.Set<NodeId> seen,
-                           Clicks clicks) {
+                           Clicks clicks, Rest rest) {
         public State {
             Objects.requireNonNull(pointer, "pointer");
             Objects.requireNonNull(focus, "focus");
@@ -85,14 +85,15 @@ public final class Interaction {
             areas = Map.copyOf(areas);
             seen = java.util.Set.copyOf(seen);
             Objects.requireNonNull(clicks, "clicks");
+            Objects.requireNonNull(rest, "rest");
         }
 
         State<M> withAreas(Map<NodeId, Area> areas) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest);
         }
 
         State<M> withFocus(Optional<Focus> focus) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest);
         }
 
         /** The focused editor's state, if an editor has focus. */
@@ -101,11 +102,11 @@ public final class Interaction {
         }
 
         State<M> withScroll(Map<NodeId, Scroll> scroll) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest);
         }
 
         State<M> withMotion(Motion motion) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest);
         }
 
         /** The clock, in seconds. */
@@ -146,6 +147,22 @@ public final class Interaction {
             Objects.requireNonNull(track, "track");
         }
     }
+
+    /**
+     * Where the pointer rests and since when, for an editor's {@link lotus.api.Node.Editor.Assist#onHover}.
+     *
+     * @param at    where it is, if over the window
+     * @param since when it got there
+     * @param sent  the hover was already reported (or a click cancelled it)
+     * @param shown the editor that reported a hover for this rest: told when the pointer moves on
+     */
+    public record Rest(Optional<Point> at, double since, boolean sent, Optional<NodeId> shown) {
+        /** Not over the window. */
+        public static final Rest NONE = new Rest(Optional.empty(), 0, true, Optional.empty());
+    }
+
+    /** How long the pointer must rest over text before an editor reports a hover, in seconds. */
+    public static final double HOVER_REST = 0.5;
 
     /**
      * The last press: where, when, and how many came in a row (2 for a double click).
@@ -343,7 +360,8 @@ public final class Interaction {
     /** Like {@link #initial()}; with {@code reduceMotion} every transition and smooth scroll jumps to its end. */
     public static <M> State<M> initial(boolean reduceMotion) {
         return new State<>(Pointer.initial(), Optional.empty(), false, Optional.empty(), false, Map.of(),
-                Optional.empty(), new Motion(0, Map.of(), 0, reduceMotion), Map.of(), java.util.Set.of(), Clicks.NONE);
+                Optional.empty(), new Motion(0, Map.of(), 0, reduceMotion), Map.of(), java.util.Set.of(), Clicks.NONE,
+                Rest.NONE);
     }
 
     /**
@@ -375,7 +393,8 @@ public final class Interaction {
             case KeyDown(var k) -> key(state, k, laidOut, measured, platform, text, out);
             case TextInput(var t, var start, var end) -> {
                 var typed = new State<>(state.pointer(), state.focus(), state.selecting(), Optional.empty(),
-                        state.blurred(), state.scroll(), state.hover(), state.motion(), state.areas(), state.seen(), state.clicks());
+                        state.blurred(), state.scroll(), state.hover(), state.motion(), state.areas(), state.seen(), state.clicks(),
+                        state.rest());
                 boolean stray = state.shortcut().map(k -> k.token().equalsIgnoreCase(t)).orElse(false);
                 yield stray ? typed : edit(typed, measured, text, out, true, e -> e.commit(t, start, end),
                         (e, indent) -> start < 0 && e.composition().isEmpty() ? e.type(t, indent)
@@ -385,11 +404,11 @@ public final class Interaction {
                     e -> e.compose(t, cursor, start, end));
             case Paste(var t) -> edit(state, measured, text, out, false, e -> e.insert(t));
             case Refresh() -> refresh(state, laidOut, measured, text);
-            case Tick(var now) -> state.withMotion(new Motion(Math.max(now, state.now()), state.motion().colors(),
-                    state.motion().caretSince(), state.motion().reduce()));
+            case Tick(var now) -> hover(state.withMotion(new Motion(Math.max(now, state.now()), state.motion().colors(),
+                    state.motion().caretSince(), state.motion().reduce())), measured, text, out);
         };
         next = sync(next, state, laidOut);
-        caret(state, next, placed(next, laidOut), out);
+        caret(state, next, placed(next, laidOut), text, out);
         if (next.editing() != state.editing()) {
             out.add(new TextInputEnabled<>(next.editing()));
         }
@@ -397,6 +416,40 @@ public final class Interaction {
     }
 
     // ---- mouse ------------------------------------------------------------------------------
+
+    /** After the pointer rested over an editor's text long enough, sends its hover message once. */
+    private static <M> State<M> hover(State<M> s, Measured<M> measured, TextMeasurer text, List<Effect<M>> out) {
+        var rest = s.rest();
+        if (rest.sent() || rest.at().isEmpty() || s.now() - rest.since() < HOVER_REST) {
+            return s;
+        }
+        var at = rest.at().get();
+        var done = new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
+                s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(rest.at(), rest.since(), true, Optional.empty()));
+        var hit = FocusTree.at(measured, at);
+        if (hit.isEmpty() || hit.get().editor().isEmpty() || hit.get().editor().get().assist().onHover().isEmpty()) {
+            return done;
+        }
+        var target = hit.get();
+        var ed = target.editor().get();
+        var area = areaFor(s, target.id(), ed);
+        var lines = Lines.of(area.edit().shown());
+        var m = Editors.metrics(ed, lines.count(), text);
+        var box = target.box().bounds();
+        if (at.x() < box.x() + m.textLeft()) {
+            return done; // over the line numbers
+        }
+        int index = Editors.indexAt(lines, area, m, box, at, text);
+        var window = measured.root().bounds();
+        int line = lines.lineOf(index);
+        float top = box.y() + line * m.lineHeight() - area.scrollY();
+        out.add(new Send<>(Objects.requireNonNull(ed.assist().onHover().get().apply(index,
+                new lotus.api.Anchor(at.x(), top, window.width(), window.height(), 0, m.lineHeight())),
+                "onHover returned null")));
+        return new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
+                s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(rest.at(), rest.since(), true,
+                Optional.of(target.id())));
+    }
 
     private static <M> State<M> pointer(State<M> s, Pointer.Event e, Measured<M> measured, TextMeasurer text,
                                         List<Effect<M>> out, List<String> keys) {
@@ -528,8 +581,22 @@ public final class Interaction {
             }
             case Pointer.Up _, Pointer.Leave _ -> selecting = false;
         }
+        var rest = switch (e) {
+            case Pointer.Move(var at) -> s.rest().at().equals(Optional.of(at)) ? s.rest()
+                    : new Rest(Optional.of(at), s.now(), false, Optional.empty());
+            case Pointer.Leave _ -> Rest.NONE;
+            default -> new Rest(hover, s.now(), true, Optional.empty()); // a click: no hover until the pointer moves
+        };
+        if (s.rest().shown().isPresent() && rest.shown().isEmpty()) { // the pointer left what it hovered: say so
+            FocusTree.find(measured, s.rest().shown().get()).flatMap(FocusTree.Target::editor)
+                    .flatMap(ed -> ed.assist().onHover()).ifPresent(f -> {
+                        var w = measured.root().bounds();
+                        out.add(new Send<>(Objects.requireNonNull(f.apply(-1, new lotus.api.Anchor(0, 0, w.width(),
+                                w.height())), "onHover returned null")));
+                    });
+        }
         return new State<>(press.state(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(),
-                s.areas(), s.seen(), clicks);
+                s.areas(), s.seen(), clicks, rest);
     }
 
     private static <M> int indexAt(LayoutBox<M> box, Node.Input<M> field, TextEdit edit, Point at, TextMeasurer text) {
@@ -544,7 +611,7 @@ public final class Interaction {
                                     Platform platform, TextMeasurer text, List<Effect<M>> out) {
         var state = new State<>(s.pointer(), s.focus(), s.selecting(),
                 k.isShortcut() ? Optional.of(k.key()) : Optional.<KeyCode>empty(), s.blurred(), s.scroll(), s.hover(),
-                s.motion(), s.areas(), s.seen(), s.clicks());
+                s.motion(), s.areas(), s.seen(), s.clicks(), s.rest());
         var target = state.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         var edit = state.focus().flatMap(Focus::edit);
         var field = target.flatMap(FocusTree.Target::input);
@@ -555,6 +622,12 @@ public final class Interaction {
                 return state;
             }
             var ed = editor.get();
+            for (var capture : ed.assist().captures().entrySet()) { // a completion list's Up, Down, Enter, Escape
+                if (Keystroke.parse(capture.getKey(), platform).equals(k)) {
+                    out.add(new Send<>(capture.getValue()));
+                    return state;
+                }
+            }
             boolean enter = k.key() == KeyCode.ENTER;
             if (enter && ed.submit().isPresent() && k.modifiers().isEmpty()) { // a chat box: Enter sends
                 out.add(new Send<>(ed.submit().get()));
@@ -653,7 +726,7 @@ public final class Interaction {
         var target = all.get(to);
         var edit = target.input().map(in -> TextEdit.selectingAll(in.value()));
         var focused = new State<>(s.pointer(), Optional.of(new Focus(target.id(), true, edit)), false, s.shortcut(),
-                false, s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks());
+                false, s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks(), s.rest());
         return reveal(focused, target, laidOut);
     }
 
@@ -691,7 +764,7 @@ public final class Interaction {
         }
         var f = s.focus().orElseThrow();
         return new State<>(s.pointer(), Optional.of(new Focus(f.id(), f.visible(), Optional.of(next))), s.selecting(),
-                s.shortcut(), s.blurred(), s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks());
+                s.shortcut(), s.blurred(), s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks(), s.rest());
     }
 
     // ---- editors ----------------------------------------------------------------------------
@@ -819,10 +892,12 @@ public final class Interaction {
      * Tells the program where an editor's caret is whenever it moved: the focused one as the user types,
      * and any other when the program moved it (find selecting a match while the find field has focus).
      */
-    private static <M> void caret(State<M> before, State<M> after, Measured<M> placed, List<Effect<M>> out) {
+    private static <M> void caret(State<M> before, State<M> after, Measured<M> placed, TextMeasurer text,
+                                  List<Effect<M>> out) {
         var focusedBefore = before.focus().map(Focus::id);
         for (var t : FocusTree.focusables(placed)) {
-            if (t.editor().isEmpty() || t.editor().get().onCaret().isEmpty()) {
+            if (t.editor().isEmpty() || t.editor().get().onCaret().isEmpty()
+                    && t.editor().get().assist().onCaretAt().isEmpty()) {
                 continue;
             }
             var now = after.areas().get(t.id());
@@ -835,8 +910,15 @@ public final class Interaction {
             boolean moved = then == null || !then.edit().text().equals(now.edit().text())
                     || then.edit().caret() != now.edit().caret() || then.edit().anchor() != now.edit().anchor();
             if (moved || gotFocus) {
-                out.add(new Send<>(Objects.requireNonNull(t.editor().get().onCaret().get()
-                        .apply(Editors.position(now.edit())), "onCaret returned null")));
+                var ed = t.editor().get();
+                ed.onCaret().ifPresent(f -> out.add(new Send<>(Objects.requireNonNull(f.apply(Editors.position(now.edit())),
+                        "onCaret returned null"))));
+                ed.assist().onCaretAt().ifPresent(f -> {
+                    var r = Editors.caretRect(t.box(), ed, now, text);
+                    var window = placed.root().bounds();
+                    out.add(new Send<>(Objects.requireNonNull(f.apply(new lotus.api.Anchor(r.x(), r.y(), window.width(),
+                            window.height(), 0, r.height())), "onCaretAt returned null")));
+                });
             }
         }
     }
@@ -902,7 +984,7 @@ public final class Interaction {
         }
         s = s.withAreas(areas);
         return new State<>(s.pointer(), focus, s.selecting() && focus.isPresent(), s.shortcut(), s.blurred(),
-                s.scroll(), s.hover(), s.motion(), s.areas(), seen, s.clicks());
+                s.scroll(), s.hover(), s.motion(), s.areas(), seen, s.clicks(), s.rest());
     }
 
     // ---- scrolling ----------------------------------------------------------------------------
@@ -1136,16 +1218,27 @@ public final class Interaction {
      * @param composition the underline under text an input method is composing
      * @param guides      indent guides, one hairline per level per visible line, when the editor's
      *                    {@link lotus.api.Indent} has a guide colour
+     * @param squiggles   wavy underlines, for problems
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
                              List<Row> rows, List<Rect> selection, List<Rect> marks, Optional<Rect> caret,
-                             Optional<Rect> composition, List<Rect> guides) {
+                             Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles) {
         public EditorView {
+            squiggles = List.copyOf(squiggles);
             rows = List.copyOf(rows);
             selection = List.copyOf(selection);
             marks = List.copyOf(marks);
             guides = List.copyOf(guides);
         }
+    }
+
+    /**
+     * A wavy underline: the span it runs under, one per line, and its colour.
+     *
+     * @param span  the underlined span of one line
+     * @param color its colour
+     */
+    public record Wave(Rect span, lotus.api.Color color) {
     }
 
     /**
@@ -1273,6 +1366,9 @@ public final class Interaction {
                     next = Math.min(next, at.shownAt() + SCROLLBAR_STAYS);
                 }
             }
+        }
+        if (!state.rest().sent() && state.rest().at().isPresent()) {
+            next = Math.min(next, state.rest().since() + HOVER_REST);
         }
         if (state.editing()) {
             double since = now - state.motion().caretSince();

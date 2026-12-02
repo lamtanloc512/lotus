@@ -190,8 +190,33 @@ final class Editors {
                 }
             }
         }
+        var waves = new ArrayList<Interaction.Wave>();
+        for (var q : ed.assist().squiggles()) {
+            int end = Math.min(q.range().end(), edit.shown().length());
+            int start = Math.min(q.range().start(), end);
+            if (end == start && end < edit.shown().length()) {
+                end++; // an empty range still underlines the character after it
+            }
+            var spans = new ArrayList<Rect>();
+            spans(lines, start, end, first, last, m, b, area, text, spans, false);
+            for (var r : spans) {
+                waves.add(new Interaction.Wave(r, q.color()));
+            }
+        }
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
-                caret, composition, guides);
+                caret, composition, guides, waves);
+    }
+
+    /** Where the caret of {@code area} is drawn in {@code box}, whether or not it blinks on now. */
+    static Rect caretRect(LayoutBox<?> box, Node.Editor<?> ed, Interaction.Area area, TextMeasurer text) {
+        var edit = area.edit();
+        var lines = Lines.of(edit.shown());
+        var m = metrics(ed, lines.count(), text);
+        var b = box.bounds();
+        int at = edit.shownCaret();
+        int line = lines.lineOf(at);
+        return new Rect(b.x() + m.textLeft() - area.scrollX() + x(lines, at, m, text),
+                b.y() + line * m.lineHeight() - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight());
     }
 
     /** How far to look for a non-blank line around a blank one, for its guides. */

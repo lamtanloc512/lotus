@@ -181,10 +181,33 @@ public final class Painter {
         for (var row : view.rows()) {
             text.drawRuns(canvas, row.text(), view.spec(), ink, row.runs(), view.left(), row.y());
         }
+        for (var w : view.squiggles()) {
+            squiggle(canvas, w);
+        }
         fill.setColor(ink);
         view.composition().ifPresent(u -> canvas.drawRect(rect(u), fill));
         view.caret().ifPresent(c -> canvas.drawRect(rect(c), fill));
         canvas.restoreToCount(save);
+    }
+
+    /** A wavy line along the bottom of {@code w}'s span: two pixels high, a wave every four. */
+    private static void squiggle(Canvas canvas, Interaction.Wave w) {
+        var r = w.span();
+        float base = r.y() + r.height() - 1.5f;
+        float end = r.x() + Math.max(r.width(), 4);
+        try (var path = new io.github.humbleui.skija.PathBuilder();
+             var line = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(1)
+                     .setColor(w.color().argb())) {
+            path.moveTo(r.x(), base);
+            boolean up = true;
+            for (float x = r.x() + 2; x <= end; x += 2) {
+                path.lineTo(x, up ? base - 2 : base);
+                up = !up;
+            }
+            try (var built = path.build()) {
+                canvas.drawPath(built, line);
+            }
+        }
     }
 
     /** Parsed icon paths, kept for the life of the program: icon sets are small and fixed. */

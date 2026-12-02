@@ -1,0 +1,673 @@
+package lotus.pad;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import lotus.api.Anchor;
+import lotus.api.Cmd;
+import lotus.api.Next;
+import lotus.api.Result;
+import lotus.api.TextRange;
+
+/**
+ * Language features in the editor, from language servers: problems, completion as you type, hover cards,
+ * go to definition and formatting. The state and its update are pure; the servers are behind
+ * {@link LanguagePort}, called in commands.
+ */
+final class Code {
+
+    private Code() {
+    }
+
+    /** How many completions the list shows. */
+    static final int SHOWN = 10;
+
+    /**
+     * The language features' state.
+     *
+     * @param problems what the servers found, by file
+     * @param popup    the completion list or hover card shown, if any
+     * @param caretAt  where the shown editor's caret is drawn, for the completion list
+     * @param status   each language's server state ({@code "pyright: ready"})
+     * @param typed    the last edit typed one character: the next caret move may ask for completions
+     * @param reveal   a place to select once its file is open (go to definition, a problem)
+     * @param seq      counts the documents' updates sent to the servers, so a late one is dropped
+     */
+    record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
+                 Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq) {
+
+        State {
+            problems = Map.copyOf(problems);
+            Objects.requireNonNull(popup, "popup");
+            Objects.requireNonNull(caretAt, "caretAt");
+            status = Map.copyOf(status);
+            Objects.requireNonNull(reveal, "reveal");
+        }
+
+        static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
+                Optional.empty(), 0);
+
+        State seq(long s) {
+            return new State(problems, popup, caretAt, status, typed, reveal, s);
+        }
+
+        State popup(Optional<Popup> p) {
+            return new State(problems, p, caretAt, status, typed, reveal, seq);
+        }
+
+        State caretAt(Anchor a) {
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq);
+        }
+
+        State typed(boolean t) {
+            return new State(problems, popup, caretAt, status, t, reveal, seq);
+        }
+
+        State reveal(Optional<Lsp.Location> r) {
+            return new State(problems, popup, caretAt, status, typed, r, seq);
+        }
+
+        State problems(Path file, List<Lsp.Diagnostic> found) {
+            var map = new HashMap<>(problems);
+            if (found.isEmpty()) {
+                map.remove(file);
+            } else {
+                map.put(file, found);
+            }
+            return new State(map, popup, caretAt, status, typed, reveal, seq);
+        }
+
+        State status(String language, String text) {
+            var map = new HashMap<>(status);
+            map.put(language, text);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq);
+        }
+
+        /** The problems of {@code file}, worst first, then in order. */
+        List<Lsp.Diagnostic> of(Optional<Path> file) {
+            return file.map(f -> problems.getOrDefault(f, List.of())).orElse(List.of());
+        }
+    }
+
+    /** What floats over the editor. */
+    sealed interface Popup permits Completions, Hover {
+    }
+
+    /**
+     * The completion list.
+     *
+     * @param doc      the document it completes
+     * @param from     where the word being completed starts
+     * @param all      what the server offered for it
+     * @param selected the chosen row of the filtered list
+     * @param at       where the caret was drawn when it opened
+     */
+    record Completions(int doc, int from, List<Lsp.Completion> all, int selected, Anchor at) implements Popup {
+        Completions {
+            all = List.copyOf(all);
+        }
+
+        /** What matches the word typed so far in {@code text}, with the caret at {@code caret}. */
+        List<Lsp.Completion> shown(String text, int caret) {
+            var typed = caret >= from && caret <= text.length() ? text.substring(from, caret) : "";
+            return Lsp.filter(all, typed, 200);
+        }
+    }
+
+    /** A hover card: what the thing under the pointer is, and problems there. */
+    record Hover(String text, List<Lsp.Diagnostic> problems, Anchor at) implements Popup {
+        Hover {
+            problems = List.copyOf(problems);
+        }
+    }
+
+    /** Messages of the language features. */
+    sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
+            Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Format, Formatted, ShowProblems, GoTo {
+    }
+
+    /** A server reported something on its own. */
+    record Event(Lsp.Event event) implements Msg {
+    }
+
+    /** The servers' event stream ended (it only does when it fails). */
+    record EventsEnded(Result<Void> end) implements Msg {
+    }
+
+    /** A document went to the servers, or not. */
+    record Synced(Result<Boolean> result) implements Msg {
+    }
+
+    /** Where the shown editor's caret is drawn. */
+    record CaretAt(Anchor at) implements Msg {
+    }
+
+    /** Ask for completions at the caret (Control-Space). */
+    record Complete() implements Msg {
+    }
+
+    /** Completions arrived for document {@code doc}, word starting at {@code from}. */
+    record Completed(int doc, int from, Result<List<Lsp.Completion>> items) implements Msg {
+    }
+
+    /** Move the completion list's choice by {@code delta}. */
+    record Move(int delta) implements Msg {
+    }
+
+    /** Type the chosen completion. */
+    record Accept() implements Msg {
+    }
+
+    /** Type completion {@code index} of the list (a click). */
+    record AcceptAt(int index) implements Msg {
+    }
+
+    /** Close the completion list or hover card. */
+    record Dismiss() implements Msg {
+    }
+
+    /** The pointer rests on text index {@code index} (-1: it moved away). */
+    record Hovered(int index, Anchor at) implements Msg {
+    }
+
+    /** The server's hover text arrived. */
+    record HoverShown(int doc, int index, Anchor at, Result<Optional<String>> text) implements Msg {
+    }
+
+    /** Go to where the thing at the caret is defined (F12). */
+    record Define() implements Msg {
+    }
+
+    /** Where it is defined. */
+    record Defined(Result<List<Lsp.Location>> places) implements Msg {
+    }
+
+    /** Format the file (Shift-Option-F). */
+    record Format() implements Msg {
+    }
+
+    /** The formatting edits for document {@code doc}, computed for {@code before}. */
+    record Formatted(int doc, String before, Result<List<Lsp.Edit>> edits) implements Msg {
+    }
+
+    /** Show the problems list. */
+    record ShowProblems() implements Msg {
+    }
+
+    /** Show {@code file} with {@code span} selected. */
+    record GoTo(Path file, Lsp.Span span) implements Msg {
+    }
+
+    // ---- update ------------------------------------------------------------------------------
+
+    /** Where the shown document's caret is, as the servers count. */
+    private static Lsp.Pos caret(Pad.Doc d) {
+        return Lsp.pos(d.text(), d.caret().index());
+    }
+
+    private static boolean served(Pad.Doc d, Pad.Env env) {
+        return d.path().flatMap(env.languages()::language).isPresent();
+    }
+
+    static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
+        var c = m.code();
+        var port = env.languages();
+        return switch (msg) {
+            case Event(Lsp.Diagnostics(var file, var found)) -> Next.of(m.code(c.problems(file, found)));
+            case Event(Lsp.Status(var language, var text)) -> Next.of(m.code(c.status(language, text)));
+            case EventsEnded _, Synced _ -> Next.of(m);
+            case CaretAt(var at) -> Next.of(m.code(c.caretAt(at)));
+            case Complete() -> m.doc().filter(d -> served(d, env)).map(d -> complete(m, d, env))
+                    .orElse(Next.of(m));
+            case Completed(var doc, var from, var items) -> {
+                var d = m.doc().filter(x -> x.id() == doc);
+                if (d.isEmpty() || items.fold(List::isEmpty, e -> true)) {
+                    yield Next.of(m.code(c.popup(Optional.empty())));
+                }
+                var list = new Completions(doc, from, items.fold(x -> x, e -> List.of()), 0,
+                        c.caretAt().orElse(new Anchor(0, 0, 0, 0)));
+                boolean any = !list.shown(d.get().text(), d.get().caret().index()).isEmpty();
+                yield Next.of(m.code(c.popup(any ? Optional.of(list) : Optional.empty())));
+            }
+            case Move(var delta) -> Next.of(c.popup().filter(p -> p instanceof Completions).map(p -> {
+                var list = (Completions) p;
+                var d = m.doc().orElseThrow();
+                int n = Math.min(SHOWN, list.shown(d.text(), d.caret().index()).size());
+                int next = n == 0 ? 0 : Math.floorMod(list.selected() + delta, n);
+                return m.code(c.popup(Optional.of(new Completions(list.doc(), list.from(), list.all(), next, list.at()))));
+            }).orElse(m));
+            case Accept() -> c.popup().filter(p -> p instanceof Completions)
+                    .map(p -> accept(m, (Completions) p, ((Completions) p).selected())).orElse(Next.of(m));
+            case AcceptAt(var i) -> c.popup().filter(p -> p instanceof Completions)
+                    .map(p -> accept(m, (Completions) p, i)).orElse(Next.of(m));
+            case Dismiss() -> Next.of(m.code(c.popup(Optional.empty())));
+            case Hovered(var index, var at) -> {
+                if (index < 0) { // the pointer moved on
+                    yield Next.of(c.popup().filter(p -> p instanceof Hover).isPresent() ? m.code(c.popup(Optional.empty())) : m);
+                }
+                if (m.doc().isEmpty() || c.popup().filter(p -> p instanceof Completions).isPresent()) {
+                    yield Next.of(m);
+                }
+                var d = m.doc().get();
+                if (!served(d, env)) {
+                    var here = problemsAt(c, d, index);
+                    yield Next.of(here.isEmpty() ? m : m.code(c.popup(Optional.of(new Hover("", here, at)))));
+                }
+                var file = d.path().get();
+                var pos = Lsp.pos(d.text(), index);
+                yield Next.of(m, Cmd.perform(() -> port.hover(file, pos), r -> new HoverShown(d.id(), index, at, r)));
+            }
+            case HoverShown(var doc, var index, var at, var text) -> {
+                var d = m.doc().filter(x -> x.id() == doc);
+                if (d.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var said = text.fold(t -> t.map(String::strip).orElse(""), e -> "");
+                var here = problemsAt(c, d.get(), index);
+                yield Next.of(said.isEmpty() && here.isEmpty() ? m
+                        : m.code(c.popup(Optional.of(new Hover(said, here, at)))));
+            }
+            case Define() -> m.doc().filter(d -> served(d, env)).map(d -> {
+                var file = d.path().get();
+                var pos = caret(d);
+                return Next.<Pad.Model, Pad.Msg>of(m.notice("Looking for the definition…"),
+                        Cmd.perform(() -> port.definition(file, pos), Defined::new));
+            }).orElse(Next.of(m.notice("No language server for this file")));
+            case Defined(var places) -> places.fold(
+                    list -> list.isEmpty() ? Next.<Pad.Model, Pad.Msg>of(m.notice("No definition found"))
+                            : update(m.notice(""), new GoTo(list.getFirst().file(), list.getFirst().span()), env),
+                    e -> Next.of(m.notice("Go to definition failed: " + e)));
+            case Format() -> m.doc().filter(d -> served(d, env)).map(d -> {
+                var file = d.path().get();
+                var text = d.text();
+                var indent = d.indent();
+                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> port.format(file, indent.columns(), !indent.tabs()),
+                        r -> new Formatted(d.id(), text, r)));
+            }).orElse(Next.of(m.notice("No language server for this file")));
+            case Formatted(var doc, var before, var edits) -> edits.fold(list -> {
+                var d = m.doc().filter(x -> x.id() == doc && x.text().equals(before));
+                if (d.isEmpty() || list.isEmpty()) {
+                    return Next.<Pad.Model, Pad.Msg>of(m.notice(list.isEmpty() ? "Already formatted" : ""));
+                }
+                return Next.<Pad.Model, Pad.Msg>of(m.doc(d.get().text(Lsp.apply(before, list))).notice("Formatted"));
+            }, e -> Next.of(m.notice("Format failed: " + e)));
+            case ShowProblems() -> Next.of(m.panel(Pad.Panel.PROBLEMS));
+            case GoTo(var file, var span) -> {
+                var place = new Lsp.Location(file, span);
+                var opened = Pad.update(m.code(c.reveal(Optional.of(place)).popup(Optional.empty())), new Pad.Open(file, true), env);
+                yield Next.of(reveal(opened.state()), opened.cmd());
+            }
+        };
+    }
+
+    private static List<Lsp.Diagnostic> problemsAt(State c, Pad.Doc d, int index) {
+        var out = new ArrayList<Lsp.Diagnostic>();
+        for (var p : c.of(d.path())) {
+            int from = Lsp.index(d.text(), p.span().start());
+            int to = Math.max(from + 1, Lsp.index(d.text(), p.span().end()));
+            if (index >= from && index <= to) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    private static Next<Pad.Model, Pad.Msg> complete(Pad.Model m, Pad.Doc d, Pad.Env env) {
+        var file = d.path().get();
+        int from = Lsp.wordStart(d.text(), d.caret().index());
+        var pos = caret(d);
+        return Next.of(m, Cmd.perform(() -> env.languages().complete(file, pos), r -> new Completed(d.id(), from, r)));
+    }
+
+    private static Next<Pad.Model, Pad.Msg> accept(Pad.Model m, Completions list, int i) {
+        var d = m.doc().filter(x -> x.id() == list.doc());
+        if (d.isEmpty()) {
+            return Next.of(m.code(m.code().popup(Optional.empty())));
+        }
+        var shown = list.shown(d.get().text(), d.get().caret().index());
+        if (i < 0 || i >= shown.size()) {
+            return Next.of(m.code(m.code().popup(Optional.empty())));
+        }
+        var done = Lsp.accept(d.get().text(), list.from(), d.get().caret().index(), shown.get(i));
+        var typed = m.doc(d.get().text(done.text())).code(m.code().popup(Optional.empty()).typed(false));
+        return Next.of(typed.found(Optional.of(new TextRange(done.caret(), done.caret()))));
+    }
+
+    /** Selects a place waiting for its file, once that file is shown. */
+    static Pad.Model reveal(Pad.Model m) {
+        var c = m.code();
+        if (c.reveal().isEmpty() || m.doc().flatMap(Pad.Doc::path).filter(p -> p.equals(c.reveal().get().file())).isEmpty()) {
+            return m;
+        }
+        var d = m.doc().get();
+        var span = c.reveal().get().span();
+        int from = Lsp.index(d.text(), span.start());
+        int to = Math.max(from, Lsp.index(d.text(), span.end()));
+        return m.code(c.reveal(Optional.empty())).found(Optional.of(new TextRange(from, to)));
+    }
+
+    // ---- following the editor ----------------------------------------------------------------
+
+    /**
+     * What the language features do after the editor handled {@code msg}: keep the servers' copies of the
+     * documents in step (open, change, save, close), ask for completions after a typed character, close
+     * popups the user moved away from, and select a place waiting for its file.
+     */
+    static Next<Pad.Model, Pad.Msg> follow(Pad.Model before, Pad.Msg msg, Next<Pad.Model, Pad.Msg> next, Pad.Env env) {
+        var synced = sync(before, reveal(next.state()), env);
+        var m = synced.state();
+        Cmd<Pad.Msg> cmd = next.cmd().combine(synced.cmd());
+        var c = m.code();
+        switch (msg) {
+            case Pad.Edit(var text) -> {
+                var was = before.doc().map(Pad.Doc::text).orElse("");
+                m = m.code(c.typed(text.length() == was.length() + 1));
+            }
+            case Pad.Caret(var at) -> {
+                var d = m.doc();
+                boolean typed = c.typed();
+                m = m.code(c.typed(false));
+                if (d.isPresent() && typed && at.index() > 0 && at.index() <= d.get().text().length()
+                        && Lsp.triggers(d.get().text().charAt(at.index() - 1)) && served(d.get(), env)) {
+                    var asked = complete(m, d.get(), env);
+                    return Next.of(asked.state(), cmd.combine(asked.cmd()));
+                }
+                if (c.popup().isPresent() && !(typed && c.popup().get() instanceof Completions)) {
+                    m = m.code(m.code().popup(Optional.empty())); // the caret moved on its own: close
+                }
+            }
+            case Pad.Show _, Pad.Cycle _, Pad.Close _, Pad.CloseActive _, Pad.Save _, Harness.ShowView _ ->
+                    m = m.code(c.popup(Optional.empty()));
+            default -> {
+            }
+        }
+        return Next.of(m, cmd);
+    }
+
+    /** The servers' updates for the documents that opened, changed, were saved or closed. */
+    private static Next<Pad.Model, Pad.Msg> sync(Pad.Model before, Pad.Model after, Pad.Env env) {
+        var port = env.languages();
+        if (port == LanguagePort.NONE) {
+            return Next.of(after);
+        }
+        var was = byPath(before);
+        var now = byPath(after);
+        var work = new ArrayList<Menus.Work>();
+        long seq = after.code().seq();
+        for (var e : now.entrySet()) {
+            var file = e.getKey();
+            var d = e.getValue();
+            if (port.language(file).isEmpty()) {
+                continue;
+            }
+            var old = was.get(file);
+            var root = after.root();
+            if (old == null) {
+                long n = ++seq;
+                work.add(() -> port.open(root, file, d.text(), n));
+            } else {
+                if (!old.text().equals(d.text())) {
+                    long n = ++seq;
+                    work.add(() -> port.change(root, file, d.text(), n));
+                }
+                if (!old.saved().equals(d.saved()) && !d.dirty()) {
+                    long n = ++seq;
+                    work.add(() -> port.save(file, n));
+                }
+            }
+        }
+        for (var file : was.keySet()) {
+            if (!now.containsKey(file) && port.language(file).isPresent()) {
+                long n = ++seq;
+                work.add(() -> port.close(file, n));
+            }
+        }
+        if (work.isEmpty()) {
+            return Next.of(after);
+        }
+        return Next.of(after.code(after.code().seq(seq)), Cmd.perform(() -> {
+            for (var w : work) {
+                w.run();
+            }
+            return true;
+        }, Synced::new));
+    }
+
+    private static Map<Path, Pad.Doc> byPath(Pad.Model m) {
+        var out = new HashMap<Path, Pad.Doc>();
+        for (var d : m.docs()) {
+            d.path().ifPresent(p -> out.put(p, d));
+        }
+        return out;
+    }
+
+    /** Follow the servers' reports: start once, at launch. */
+    static Cmd<Pad.Msg> events(Pad.Env env) {
+        return Cmd.stream(emit -> env.languages().events(e -> emit.accept(new Event(e))), EventsEnded::new);
+    }
+
+    // ---- views -------------------------------------------------------------------------------
+
+    /** The editor with the shown document's problems underlined, and the hooks for completion and hover. */
+    static lotus.api.Node.Editor<Pad.Msg> decorate(lotus.api.Node.Editor<Pad.Msg> editor, Pad.Model m, Pad.Doc d,
+                                                    lotus.kit.Theme t) {
+        var squiggles = new ArrayList<lotus.api.Squiggle>();
+        for (var p : m.code().of(d.path())) {
+            int from = Lsp.index(d.text(), p.span().start());
+            int to = Math.max(from, Lsp.index(d.text(), p.span().end()));
+            squiggles.add(new lotus.api.Squiggle(new TextRange(from, to), color(p.severity(), t)));
+        }
+        editor = editor.squiggles(squiggles).onCaretAt(CaretAt::new).onHover(Hovered::new);
+        // Option-letters type characters on macOS, so the editor hands Shift-Option-F over itself
+        var keys = new HashMap<String, Pad.Msg>(Map.of("shift-alt-f", new Format()));
+        if (m.code().popup().filter(p -> p instanceof Completions).isPresent()) { // the list takes these keys
+            keys.putAll(Map.of("up", new Move(-1), "down", new Move(1), "enter", new Accept(), "tab", new Accept(),
+                    "escape", new Dismiss()));
+        }
+        return editor.captures(keys);
+    }
+
+    static lotus.api.Color color(Lsp.Severity s, lotus.kit.Theme t) {
+        return switch (s) {
+            case ERROR -> t.destructive();
+            case WARNING -> t.warning();
+            case INFO, HINT -> t.info();
+        };
+    }
+
+    private static lotus.api.Icon icon(Lsp.Severity s) {
+        return switch (s) {
+            case ERROR -> lotus.kit.Icons.X;
+            case WARNING -> lotus.kit.Icons.WARNING;
+            case INFO, HINT -> lotus.kit.Icons.INFO;
+        };
+    }
+
+    /** The status bar's problem counts (a click lists them) and the server's state for this file. */
+    static lotus.api.Node<Pad.Msg> statusItems(Pad.Model m, Pad.Doc d, lotus.kit.Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        int errors = 0;
+        int warnings = 0;
+        for (var list : m.code().problems().values()) {
+            for (var p : list) {
+                if (p.severity() == Lsp.Severity.ERROR) {
+                    errors++;
+                } else if (p.severity() == Lsp.Severity.WARNING) {
+                    warnings++;
+                }
+            }
+        }
+        var counts = ui.row(k.icon(lotus.kit.Icons.X, 12).color(errors > 0 ? t.destructive() : t.mutedForeground()),
+                        k.text(String.valueOf(errors), lotus.kit.Type.XS).color(t.mutedForeground()),
+                        k.icon(lotus.kit.Icons.WARNING, 12).color(warnings > 0 ? t.warning() : t.mutedForeground()),
+                        k.text(String.valueOf(warnings), lotus.kit.Type.XS).color(t.mutedForeground()))
+                .gap(t.space(1)).align(lotus.api.Align.CENTER).onPress(new ShowProblems());
+        var language = d.path().map(p -> Languages.of(p.getFileName().toString()).name().toLowerCase(java.util.Locale.ROOT))
+                .orElse("");
+        var state = m.code().status().entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(language)
+                || language.startsWith(e.getKey())).map(Map.Entry::getValue).findFirst().orElse("");
+        return state.isEmpty() ? counts : ui.row(counts, k.text(state, lotus.kit.Type.XS).color(t.mutedForeground())
+                .maxLines(1)).gap(t.space(3)).align(lotus.api.Align.CENTER);
+    }
+
+    /** The problems bar: every file's problems, each a click from its place. */
+    static lotus.api.Node.Box<Pad.Msg> problems(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        var files = new ArrayList<>(m.code().problems().keySet());
+        files.sort(null);
+        for (var file : files) {
+            var name = m.root().relativize(file.toAbsolutePath()).toString();
+            for (var p : m.code().problems().get(file)) {
+                var at = (p.span().start().line() + 1) + ":" + (p.span().start().character() + 1);
+                rows.add(ui.row(k.icon(icon(p.severity()), 14).color(color(p.severity(), t)),
+                                k.text(p.message().lines().findFirst().orElse(""), lotus.kit.Type.SM).color(t.foreground())
+                                        .maxLines(1).grow(1),
+                                k.text(name + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1))
+                        .gap(t.space(2)).align(lotus.api.Align.CENTER).height(t.space(7))
+                        .padding(lotus.api.Insets.symmetric(0, t.space(2))).radius(t.radiusMd())
+                        .hover(lotus.api.Style.empty().background(t.accent())).onPress(new GoTo(file, p.span()))
+                        .key(file + "#" + rows.size()));
+            }
+        }
+        var head = ui.row(k.text("Problems", lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM),
+                        k.text(rows.isEmpty() ? "None found" : String.valueOf(rows.size()), lotus.kit.Type.XS)
+                                .color(t.mutedForeground()), ui.spacer(),
+                        k.button("\u00d7", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
+                .gap(t.space(2)).align(lotus.api.Align.CENTER);
+        return ui.column(head, ui.column(rows).gap(t.space(0.25f)).scrollY().height(Math.min(220, 30 * Math.max(1, rows.size()))))
+                .gap(t.space(1));
+    }
+
+    /** The completion list or hover card, over everything, if one is open. */
+    static Optional<lotus.api.Node<Pad.Msg>> layer(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var popup = m.code().popup();
+        if (popup.isEmpty() || m.harness().view() != Harness.View.EDITOR || m.doc().isEmpty()) {
+            return Optional.empty();
+        }
+        var d = m.doc().get();
+        return switch (popup.get()) {
+            case Completions list -> {
+                var shown = list.shown(d.text(), d.caret().index());
+                if (shown.isEmpty()) {
+                    yield Optional.empty();
+                }
+                int n = Math.min(SHOWN, shown.size());
+                int first = Math.clamp(list.selected() - n + 1, 0, Math.max(0, shown.size() - n));
+                var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+                for (int i = first; i < first + n; i++) {
+                    var c = shown.get(i);
+                    boolean chosen = i == list.selected();
+                    var row = ui.row(k.icon(kindIcon(c.kind()), 14).color(kindColor(c.kind(), t)),
+                                    k.text(c.label(), lotus.kit.Type.SM).fontFamily(t.fonts().mono()).color(t.foreground())
+                                            .maxLines(1).grow(1),
+                                    k.text(c.detail(), lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)
+                                            .maxWidth(180))
+                            .gap(t.space(2)).align(lotus.api.Align.CENTER).height(ROW).padding(lotus.api.Insets.symmetric(0, t.space(2)))
+                            .radius(t.radiusSm()).hover(lotus.api.Style.empty().background(t.accent()))
+                            .onPress(new AcceptAt(i));
+                    rows.add((chosen ? row.background(t.accent()) : row).key(c.label() + "#" + i));
+                }
+                float width = 420;
+                float height = n * ROW + 10;
+                var panel = ui.column(rows).width(width).padding(lotus.api.Insets.all(4)).radius(t.radiusMd())
+                        .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();
+                yield Optional.of(k.popover(list.at(), width, height, panel, new Dismiss()));
+            }
+            case Hover hover -> {
+                var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+                for (var p : hover.problems()) {
+                    parts.add(ui.row(k.icon(icon(p.severity()), 14).color(color(p.severity(), t)),
+                                    k.text(p.message() + (p.source().isEmpty() ? "" : "  (" + p.source() + ")"),
+                                            lotus.kit.Type.SM).color(t.foreground()).grow(1))
+                            .gap(t.space(2)).key("p" + parts.size()));
+                }
+                if (!hover.text().isEmpty()) {
+                    if (!parts.isEmpty()) {
+                        parts.add(k.separator().key("sep"));
+                    }
+                    var lines = hover.text().lines().toList();
+                    var cut = lines.size() > 16 ? String.join("\n", lines.subList(0, 16)) + "\n…" : hover.text();
+                    parts.add(markdown(cut, k).key("doc"));
+                }
+                float width = 520;
+                var panel = ui.column(parts).gap(t.space(2)).width(width).padding(lotus.api.Insets.all(t.space(3)))
+                        .radius(t.radiusMd()).border(1, t.border()).background(t.card()).shadow(k.shadowLg());
+                var place = hover.at().place(width, Math.min(320, 40 + 22 * hover.text().lines().count()
+                        + 24 * hover.problems().size()), t.space(2));
+                // not pressable: moving the pointer on closes it, and clicks go through after that
+                yield Optional.of(ui.column(ui.row(panel)).padding(lotus.api.Insets.of(place[1], 0, 0, place[0])));
+            }
+        };
+    }
+
+    /** How tall a completion row is. */
+    private static final float ROW = 26;
+
+    /** Hover text: Markdown's code fences in the code font, the rest as prose. */
+    static lotus.api.Node<Pad.Msg> markdown(String text, lotus.kit.Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var blocks = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        var prose = new StringBuilder();
+        var code = new StringBuilder();
+        boolean inCode = false;
+        for (var line : text.split("\n", -1)) {
+            if (line.strip().startsWith("```")) {
+                var done = inCode ? code : prose;
+                if (!done.toString().isBlank()) {
+                    blocks.add((inCode ? k.text(done.toString().stripTrailing(), lotus.kit.Type.SM).fontFamily(t.fonts().mono())
+                            .color(t.foreground()) : k.text(done.toString().strip(), lotus.kit.Type.SM).color(t.foreground()))
+                            .key(blocks.size()));
+                }
+                done.setLength(0);
+                inCode = !inCode;
+                continue;
+            }
+            if (!inCode && line.strip().matches("-{3,}|\\*{3,}|_{3,}")) { // a rule between parts
+                if (!prose.toString().isBlank()) {
+                    blocks.add(k.text(prose.toString().strip(), lotus.kit.Type.SM).color(t.foreground()).key(blocks.size()));
+                }
+                prose.setLength(0);
+                blocks.add(k.separator().key(blocks.size()));
+                continue;
+            }
+            (inCode ? code : prose).append(inCode ? line : line.replace("**", "").replace("`", "")).append('\n');
+        }
+        for (var rest : List.of(code, prose)) {
+            if (!rest.toString().isBlank()) {
+                blocks.add(k.text(rest.toString().strip(), lotus.kit.Type.SM).color(t.foreground()).key(blocks.size()));
+            }
+        }
+        return ui.column(blocks).gap(t.space(2));
+    }
+
+    private static lotus.api.Icon kindIcon(Lsp.Kind kind) {
+        return switch (kind) {
+            case METHOD, FUNCTION -> lotus.kit.Icons.BRACES;
+            case FIELD, PROPERTY, VARIABLE, CONSTANT -> lotus.kit.Icons.HASH;
+            case CLASS, INTERFACE -> lotus.kit.Icons.FILE_CODE;
+            case MODULE -> lotus.kit.Icons.FOLDER;
+            case KEYWORD -> lotus.kit.Icons.TYPE;
+            case SNIPPET -> lotus.kit.Icons.SPARKLES;
+            case OTHER -> lotus.kit.Icons.DOT;
+        };
+    }
+
+    private static lotus.api.Color kindColor(Lsp.Kind kind, lotus.kit.Theme t) {
+        return switch (kind) {
+            case METHOD, FUNCTION -> t.info();
+            case CLASS, INTERFACE, MODULE -> t.warning();
+            case FIELD, PROPERTY, VARIABLE, CONSTANT -> t.success();
+            default -> t.mutedForeground();
+        };
+    }
+}

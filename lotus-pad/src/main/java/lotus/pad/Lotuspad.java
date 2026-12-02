@@ -53,6 +53,9 @@ public final class Lotuspad {
                 .harness(Harness.State.initial(env.agent().ready(), env.agent().model(), prefs.defaultMode())
                         .model(env.agent().model(), env.agent().settings().effort()));
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
+        if (env.languages() != LanguagePort.NONE) {
+            begin = begin.combine(Code.events(env));
+        }
         return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
                 (m, msg) -> Pad.update(m, msg, env));
     }
@@ -92,6 +95,8 @@ public final class Lotuspad {
         }
         boolean mac = lotus.api.Platform.current() == lotus.api.Platform.MAC;
         var prefs = loadPrefs();
+        var languages = LspClients.ofLoginShell();
+        Runtime.getRuntime().addShutdownHook(new Thread(languages::close, "lotuspad-lsp-shutdown"));
         Pad.Watcher watcher;
         try {
             watcher = new FolderWatcher();
@@ -100,7 +105,8 @@ public final class Lotuspad {
             watcher = Pad.Watcher.NONE;
         }
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent()),
-                Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles);
+                Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
+                languages);
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(theme.background(), theme.foreground(), theme.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);

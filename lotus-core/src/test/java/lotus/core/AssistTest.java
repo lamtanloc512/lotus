@@ -1,0 +1,99 @@
+package lotus.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import lotus.api.Anchor;
+import lotus.api.Color;
+import lotus.api.Next;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.api.Squiggle;
+import lotus.api.TextRange;
+import lotus.api.Ui;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.constraints.IntRange;
+
+/** What a code editor offers a language's tools: squiggles, the caret's place, hovers, captured keys. */
+class AssistTest {
+
+    private static final Ui<Object> UI = Ui.of();
+
+    /** The editor under test logs every message it gets; its text follows its edits. */
+    private static Headless<List<Object>, Object> editor(String text, boolean capture) {
+        Program<List<Object>, Object> program = Program.of(List.of(), lotus.api.Cmd.none(), (log, ui) -> {
+            var ed = UI.editor(text, t -> "edit:" + t).lineNumbers(false).autofocus(true)
+                    .onCaretAt(a -> a).onHover((i, a) -> "hover:" + i)
+                    .squiggles(List.of(new Squiggle(new TextRange(4, 9), Color.rgb(255, 0, 0))));
+            if (capture) {
+                ed = ed.captures(Map.of("down", "next", "escape", "close"));
+            }
+            return UI.column(ed.grow(1)).grow(1);
+        }, (log, msg) -> {
+            var next = new ArrayList<>(log);
+            next.add(msg);
+            return Next.of(next);
+        });
+        return Headless.start(program, Size.of(400, 200), Trees.TEXT, Platform.MAC).settle();
+    }
+
+    @Example
+    void squigglesAreDrawnUnderTheirRange() {
+        var app = editor("one two three", false);
+        var view = app.overlay().editors().values().iterator().next();
+        assertThat(view.squiggles()).hasSize(1);
+        var wave = view.squiggles().getFirst();
+        assertThat(wave.color()).isEqualTo(Color.rgb(255, 0, 0));
+        assertThat(wave.span().width()).isPositive();
+        assertThat(wave.span().x()).isGreaterThan(view.left());
+    }
+
+    @Example
+    void theCaretsPlaceIsSentAsItMoves() {
+        var app = editor("one\ntwo", false);
+        app.key("down").frame();
+        var anchors = app.state().stream().filter(m -> m instanceof Anchor).map(m -> (Anchor) m).toList();
+        assertThat(anchors).isNotEmpty();
+        var last = anchors.getLast();
+        assertThat(last.spanY()).isPositive(); // one line high, so a list opens under the line
+        assertThat(last.y()).isEqualTo(last.spanY()); // on the second line
+        assertThat(last.width()).isEqualTo(400);
+    }
+
+    /** Resting the pointer half a second over text reports a hover once; moving starts the wait again. */
+    @Property(tries = 50)
+    void aRestingPointerHoversOnce(@ForAll @IntRange(min = 0, max = 12) int column) {
+        var app = editor("one two three", false);
+        float x = app.overlay().editors().values().iterator().next().left() + column * 8 + 2;
+        app.hover(x, 8).advance(Duration.ofMillis(200)).frame();
+        assertThat(hovers(app)).isEmpty();
+        app.advance(Duration.ofMillis(400)).frame();
+        assertThat(hovers(app)).hasSize(1);
+        app.advance(Duration.ofSeconds(2)).frame();
+        assertThat(hovers(app)).hasSize(1); // once per rest
+        app.hover(x + 1, 9).frame();
+        assertThat(hovers(app)).hasSize(2).last().isEqualTo("hover:-1"); // moving on ends the hover
+        app.advance(Duration.ofSeconds(1)).frame();
+        assertThat(hovers(app)).hasSize(3);
+    }
+
+    private static List<Object> hovers(Headless<List<Object>, Object> app) {
+        return app.state().stream().filter(m -> m instanceof String s && s.startsWith("hover:")).toList();
+    }
+
+    @Example
+    void capturedKeysGoToTheProgram() {
+        var app = editor("one\ntwo", true);
+        app.key("down").key("escape").frame();
+        assertThat(app.state()).contains("next", "close");
+        assertThat(app.overlay().editors().values().iterator().next().caret()).isPresent();
+        var plain = editor("one\ntwo", false);
+        plain.key("down").frame();
+        assertThat(plain.state()).doesNotContain("next");
+    }
+}

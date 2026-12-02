@@ -54,8 +54,20 @@ final class PadView {
             below = ui.row(content).padding(Insets.of(0, t.space(2), t.space(2), t.space(2)));
         }
         var root = ui.column(toolbar(m, k, chrome), below.grow(1));
-        root = root.background(shell(t))
-                .onKey("mod-n", agent ? new Harness.NewSession() : new Pad.NewDoc())
+        root = root.background(shell(t));
+        var layers = new ArrayList<Node<Msg>>();
+        layers.add(root);
+        m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, t)));
+        Code.layer(m, k).ifPresent(layers::add);
+        Menus.layer(m, k).ifPresent(layers::add);
+        // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
+        // over it, so its editors keep their carets and undo
+        return keys(stacked(layers), agent);
+    }
+
+    /** The app's shortcuts, on the window's root so they work with nothing focused. */
+    private static Node.Box<Msg> keys(Node.Box<Msg> box, boolean agent) {
+        box = box.onKey("mod-n", agent ? new Harness.NewSession() : new Pad.NewDoc())
                 .onKey("mod-shift-a", new Harness.ShowView(Harness.View.AGENT))
                 .onKey("mod-shift-e", new Harness.ShowView(Harness.View.EDITOR))
                 .onKey("mod-period", new Harness.Stop())
@@ -67,18 +79,13 @@ final class PadView {
                 .onKey("mod-shift-g", new Pad.FindPrev()).onKey("mod-b", new Pad.ToggleSidebar())
                 .onKey("ctrl-tab", new Pad.Cycle(1)).onKey("ctrl-shift-tab", new Pad.Cycle(-1))
                 .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit())
-                .onKey("mod-shift-t", new Pad.UseSyntax());
+                .onKey("mod-shift-t", new Pad.UseSyntax())
+                .onKey("ctrl-space", new Code.Complete()).onKey("f12", new Code.Define())
+                .onKey("shift-alt-f", new Code.Format()).onKey("mod-shift-m", new Code.ShowProblems());
         for (int i = 1; i <= 9; i++) {
-            root = root.onKey("mod-" + i, new Pad.Show(i - 1));
+            box = box.onKey("mod-" + i, new Pad.Show(i - 1));
         }
-        var layers = new ArrayList<Node<Msg>>();
-        layers.add(root);
-        m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, t)));
-        Menus.layer(m, k).ifPresent(layers::add);
-        if (layers.size() == 1) {
-            return root;
-        }
-        return stacked(layers);
+        return box;
     }
 
     /** The window's own colour, around the content panel. */
@@ -87,7 +94,7 @@ final class PadView {
     }
 
     /** {@code layers} stacked, the first at the bottom. */
-    private static Node<Msg> stacked(List<Node<Msg>> layers) {
+    private static Node.Box<Msg> stacked(List<Node<Msg>> layers) {
         var keyed = new ArrayList<Node.Keyed<Msg>>();
         for (int i = 0; i < layers.size(); i++) {
             keyed.add(layers.get(i).key("layer-" + i));
@@ -237,6 +244,7 @@ final class PadView {
                                         : list)
                         .gap(t.space(2)).onKey("enter", new Pad.QuickFirst());
             }
+            case PROBLEMS -> Code.problems(m, k);
             case SAVE_AS -> ui.row(k.text("Save as", Type.SM).fontWeight(FontWeight.MEDIUM),
                             k.input(m.saveAs(), "path/to/file.txt", Pad.SaveAsPath::new, true).grow(1),
                             k.button("Save", new Pad.SaveAsConfirm(), Kit.Variant.PRIMARY, Kit.Size.SM),
@@ -294,6 +302,7 @@ final class PadView {
         if (m.found().isPresent()) {
             editor = editor.select(m.found().get(), m.token());
         }
+        editor = Code.decorate(editor, m, d, t);
         return ui.column(editor.key("doc-" + d.id())).grow(1)
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
     }
@@ -332,6 +341,7 @@ final class PadView {
             if (d.dirty()) {
                 parts.add(k.text("Edited", Type.XS).color(t.warning()));
             }
+            parts.add(Code.statusItems(m, d, k));
         });
         var keyed = new ArrayList<Node.Keyed<Msg>>();
         for (int i = 0; i < parts.size(); i++) {

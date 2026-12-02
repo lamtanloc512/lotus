@@ -1,0 +1,96 @@
+package lotus.pad;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
+
+/**
+ * Language servers as the editor sees them: documents to follow, questions to ask, and what they report
+ * on their own. The real one runs the servers installed on the machine through LSP4J ({@code LspClients});
+ * tests use a scripted one. Every method may block, so they run inside commands, off the UI thread.
+ */
+interface LanguagePort {
+
+    /** The language a file is in for the servers ({@code "python"}), or empty when none serves it. */
+    Optional<String> language(Path file);
+
+    /**
+     * Starts following {@code file} in the folder {@code root}, with its text now. Updates of one file carry
+     * a rising {@code seq}: they run in commands, on their own threads, so one can arrive late; an update
+     * older than one already sent is dropped, and a change to a file not open yet opens it.
+     */
+    void open(Path root, Path file, String text, long seq) throws Exception;
+
+    /** {@code file}'s text changed (not saved yet). */
+    void change(Path root, Path file, String text, long seq) throws Exception;
+
+    /** {@code file} was saved. */
+    void save(Path file, long seq) throws Exception;
+
+    /** {@code file}'s tab closed. */
+    void close(Path file, long seq) throws Exception;
+
+    /** What could be typed at {@code at}. */
+    List<Lsp.Completion> complete(Path file, Lsp.Pos at) throws Exception;
+
+    /** What the thing at {@code at} is (Markdown), if the server says. */
+    Optional<String> hover(Path file, Lsp.Pos at) throws Exception;
+
+    /** Where the thing at {@code at} is defined. */
+    List<Lsp.Location> definition(Path file, Lsp.Pos at) throws Exception;
+
+    /** The edits that format the whole file, indenting with {@code tabSize} spaces or tabs. */
+    List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) throws Exception;
+
+    /** Blocks, sending what the servers report on their own (problems, their state) as it comes. */
+    void events(Consumer<Lsp.Event> emit) throws Exception;
+
+    /** No servers: no file has a language. */
+    LanguagePort NONE = new LanguagePort() {
+        @Override
+        public Optional<String> language(Path file) {
+            return Optional.empty();
+        }
+
+        @Override
+        public void open(Path root, Path file, String text, long seq) {
+        }
+
+        @Override
+        public void change(Path root, Path file, String text, long seq) {
+        }
+
+        @Override
+        public void save(Path file, long seq) {
+        }
+
+        @Override
+        public void close(Path file, long seq) {
+        }
+
+        @Override
+        public List<Lsp.Completion> complete(Path file, Lsp.Pos at) {
+            return List.of();
+        }
+
+        @Override
+        public Optional<String> hover(Path file, Lsp.Pos at) {
+            return Optional.empty();
+        }
+
+        @Override
+        public List<Lsp.Location> definition(Path file, Lsp.Pos at) {
+            return List.of();
+        }
+
+        @Override
+        public List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) {
+            return List.of();
+        }
+
+        @Override
+        public void events(Consumer<Lsp.Event> emit) {
+        }
+    };
+}

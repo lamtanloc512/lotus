@@ -394,8 +394,41 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
     record Editor<M>(String text, Style style, Style gutter, Function<? super String, ? extends M> onChange,
                      java.util.Optional<Function<? super Position, ? extends M>> onCaret, List<TextRange> marks,
                      Style markStyle, java.util.Optional<Selection> select, boolean lineNumbers, boolean autofocus,
-                     Highlighter highlighter, Indent indent, java.util.Optional<M> submit, boolean lists)
+                     Highlighter highlighter, Indent indent, java.util.Optional<M> submit, boolean lists,
+                     Assist<M> assist)
             implements Node<M> {
+
+        /**
+         * What a code editor adds for a language's tools: underlines for problems, where the caret is on screen
+         * (so a completion list can open there), what the pointer rests on (for a hover card), and keys the
+         * program takes from the editor while it shows such a list.
+         *
+         * @param squiggles  wavy underlines
+         * @param onCaretAt  sends where the caret is drawn whenever it moves: its line's top-left corner, one
+         *                   line high
+         * @param onHover    sends the text index and the place when the pointer rests over text half a second
+         * @param captures   keystrokes sent as messages instead of editing, while present (Up, Down, Enter and
+         *                   Escape for an open completion list)
+         * @param <M>        the message type
+         */
+        public record Assist<M>(List<Squiggle> squiggles, java.util.Optional<Function<Anchor, ? extends M>> onCaretAt,
+                                java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHover,
+                                java.util.Map<String, M> captures) {
+            public Assist {
+                squiggles = List.copyOf(squiggles);
+                Objects.requireNonNull(onCaretAt, "onCaretAt");
+                Objects.requireNonNull(onHover, "onHover");
+                captures = java.util.Map.copyOf(captures);
+                for (var k : captures.keySet()) {
+                    Keystroke.parse(k, Platform.MAC); // fail now, not at the first key press
+                }
+            }
+
+            /** Nothing added. */
+            public static <M> Assist<M> none() {
+                return new Assist<>(List.of(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Map.of());
+            }
+        }
 
         public Editor {
             Objects.requireNonNull(text, "text");
@@ -409,6 +442,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             Objects.requireNonNull(highlighter, "highlighter");
             Objects.requireNonNull(indent, "indent");
             Objects.requireNonNull(submit, "submit");
+            Objects.requireNonNull(assist, "assist");
         }
 
         /** The message for the text {@code text}. */
@@ -419,65 +453,92 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This editor with {@code extra} combined over its text style. */
         public Editor<M> style(Style extra) {
             return new Editor<>(text, style.combine(extra), gutter, onChange, onCaret, marks, markStyle, select,
-                    lineNumbers, autofocus, highlighter, indent, submit, lists);
+                    lineNumbers, autofocus, highlighter, indent, submit, lists, assist);
         }
 
         /** This editor with {@code extra} combined over its gutter style. */
         public Editor<M> gutter(Style extra) {
             return new Editor<>(text, style, gutter.combine(extra), onChange, onCaret, marks, markStyle, select,
-                    lineNumbers, autofocus, highlighter, indent, submit, lists);
+                    lineNumbers, autofocus, highlighter, indent, submit, lists, assist);
         }
 
         /** Sends {@code onCaret.apply(position)} whenever the caret or selection moves. */
         public Editor<M> onCaret(Function<? super Position, ? extends M> onCaret) {
             return new Editor<>(text, style, gutter, onChange, java.util.Optional.of(onCaret), marks, markStyle,
-                    select, lineNumbers, autofocus, highlighter, indent, submit, lists);
+                    select, lineNumbers, autofocus, highlighter, indent, submit, lists, assist);
         }
 
         /** Highlights {@code ranges} with {@code look}'s background. */
         public Editor<M> marks(List<TextRange> ranges, Style look) {
             return new Editor<>(text, style, gutter, onChange, onCaret, ranges, markStyle.combine(look), select,
-                    lineNumbers, autofocus, highlighter, indent, submit, lists);
+                    lineNumbers, autofocus, highlighter, indent, submit, lists, assist);
         }
 
         /** Asks the editor to select and reveal {@code range}, once per {@code token}. */
         public Editor<M> select(TextRange range, Object token) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle,
-                    java.util.Optional.of(new Selection(range, token)), lineNumbers, autofocus, highlighter, indent, submit, lists);
+                    java.util.Optional.of(new Selection(range, token)), lineNumbers, autofocus, highlighter, indent, submit, lists, assist);
         }
 
         /** Draws line numbers ({@code true}) or not. */
         public Editor<M> lineNumbers(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, on, autofocus, highlighter, indent, submit, lists);
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, on, autofocus, highlighter, indent, submit, lists, assist);
         }
 
         /** Takes focus when shown, if nothing else has it ({@code true}) or not. */
         public Editor<M> autofocus(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, on, highlighter, indent, submit, lists);
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, on, highlighter, indent, submit, lists, assist);
         }
 
         /** Colours the text with {@code h}. */
         public Editor<M> highlight(Highlighter h) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
-                    h, indent, submit, lists);
+                    h, indent, submit, lists, assist);
         }
 
         /** Indents with {@code i}: its unit for Tab, block openers for Enter, its guides. */
         public Editor<M> indent(Indent i) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
-                    highlighter, i, submit, lists);
+                    highlighter, i, submit, lists, assist);
+        }
+
+        /** Wavy underlines, for problems a language server found; see {@link Squiggle}. */
+        public Editor<M> squiggles(List<Squiggle> lines) {
+            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures()));
+        }
+
+        /** Sends {@code onCaretAt} of where the caret is drawn whenever it moves; see {@link Assist}. */
+        public Editor<M> onCaretAt(Function<Anchor, ? extends M> onCaretAt) {
+            return withAssist(new Assist<>(assist.squiggles(), java.util.Optional.of(onCaretAt), assist.onHover(),
+                    assist.captures()));
+        }
+
+        /** Sends {@code onHover} of the index and place the pointer rests on; see {@link Assist}. */
+        public Editor<M> onHover(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHover) {
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), java.util.Optional.of(onHover),
+                    assist.captures()));
+        }
+
+        /** Takes {@code keys} (keystroke to message) from the editor while set; see {@link Assist}. */
+        public Editor<M> captures(java.util.Map<String, M> keys) {
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), keys));
+        }
+
+        private Editor<M> withAssist(Assist<M> a) {
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+                    highlighter, indent, submit, lists, a);
         }
 
         /** Enter sends {@code message} (a chat box); Shift+Enter breaks the line. */
         public Editor<M> onSubmit(M message) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
-                    highlighter, indent, java.util.Optional.of(message), lists);
+                    highlighter, indent, java.util.Optional.of(message), lists, assist);
         }
 
         /** Continues {@code - }, {@code * } and {@code 1. } lists on a new line ({@code true}) or not. */
         public Editor<M> lists(boolean on) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
-                    highlighter, indent, submit, on);
+                    highlighter, indent, submit, on, assist);
         }
 
         /** Grows along the parent's main axis. */

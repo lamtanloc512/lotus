@@ -1,0 +1,288 @@
+package lotus.pad;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * What language servers tell the editor, as values: problems, completions, hover text, places and edits,
+ * with positions as the Language Server Protocol counts them (a line, and a UTF-16 offset in it, both from
+ * 0). Pure: the protocol itself lives in {@code LspClients}; this class never sees its types.
+ *
+ * <p>Laws ({@code LspLawsTest}): {@link #index} and {@link #pos} are inverse on a text's indices;
+ * {@link #apply} of no edits is the text; edits apply as if from the end, so their positions all refer to the
+ * text before any of them.
+ */
+final class Lsp {
+
+    private Lsp() {
+    }
+
+    /**
+     * A place in a text.
+     *
+     * @param line      the line, from 0
+     * @param character the UTF-16 offset in the line, from 0
+     */
+    record Pos(int line, int character) implements Comparable<Pos> {
+        Pos {
+            if (line < 0 || character < 0) {
+                throw new IllegalArgumentException("a position is never negative: " + line + ":" + character);
+            }
+        }
+
+        @Override
+        public int compareTo(Pos o) {
+            return line != o.line ? Integer.compare(line, o.line) : Integer.compare(character, o.character);
+        }
+    }
+
+    /** From {@code start} to {@code end}, end excluded. */
+    record Span(Pos start, Pos end) {
+        Span {
+            Objects.requireNonNull(start, "start");
+            Objects.requireNonNull(end, "end");
+        }
+    }
+
+    /** How bad a problem is. */
+    enum Severity {
+        ERROR, WARNING, INFO, HINT
+    }
+
+    /**
+     * A problem a server found.
+     *
+     * @param span     where
+     * @param severity how bad
+     * @param message  what
+     * @param source   which tool said so ({@code "Pyright"}), or {@code ""}
+     */
+    record Diagnostic(Span span, Severity severity, String message, String source) {
+        Diagnostic {
+            Objects.requireNonNull(span, "span");
+            Objects.requireNonNull(severity, "severity");
+            Objects.requireNonNull(message, "message");
+            Objects.requireNonNull(source, "source");
+        }
+    }
+
+    /** Text {@code text} in place of {@code span}. */
+    record Edit(Span span, String text) {
+        Edit {
+            Objects.requireNonNull(span, "span");
+            Objects.requireNonNull(text, "text");
+        }
+    }
+
+    /** What kind of thing a completion is, for its icon. */
+    enum Kind {
+        METHOD, FUNCTION, FIELD, VARIABLE, CLASS, INTERFACE, MODULE, PROPERTY, KEYWORD, SNIPPET, CONSTANT, OTHER
+    }
+
+    /**
+     * Something the server offers to type.
+     *
+     * @param label  what the list shows
+     * @param detail more about it (a signature, a type), or {@code ""}
+     * @param insert what goes in, snippets already flattened
+     * @param kind   what it is
+     * @param edit   the exact edit to make, when the server gave one ({@code insert} then is its text)
+     * @param sort   the key the server sorts by
+     */
+    record Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort) {
+        Completion {
+            Objects.requireNonNull(label, "label");
+            Objects.requireNonNull(detail, "detail");
+            Objects.requireNonNull(insert, "insert");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(edit, "edit");
+            Objects.requireNonNull(sort, "sort");
+        }
+    }
+
+    /** A place in a file. */
+    record Location(Path file, Span span) {
+        Location {
+            Objects.requireNonNull(file, "file");
+            Objects.requireNonNull(span, "span");
+        }
+    }
+
+    /** What a server reports on its own. */
+    sealed interface Event permits Diagnostics, Status {
+    }
+
+    /** The problems in {@code file} now (an empty list clears them). */
+    record Diagnostics(Path file, List<Diagnostic> diagnostics) implements Event {
+        Diagnostics {
+            Objects.requireNonNull(file, "file");
+            diagnostics = List.copyOf(diagnostics);
+        }
+    }
+
+    /** How the server for {@code language} is: starting, ready, missing, or failed. */
+    record Status(String language, String text) implements Event {
+        Status {
+            Objects.requireNonNull(language, "language");
+            Objects.requireNonNull(text, "text");
+        }
+    }
+
+    // ---- positions and indices -------------------------------------------------------------------
+
+    /** The index in {@code text} of {@code p}, clamped into the text (past a line's end: its end). */
+    static int index(String text, Pos p) {
+        int at = 0;
+        for (int line = 0; line < p.line(); line++) {
+            int nl = text.indexOf('\n', at);
+            if (nl < 0) {
+                return text.length();
+            }
+            at = nl + 1;
+        }
+        int end = text.indexOf('\n', at);
+        if (end < 0) {
+            end = text.length();
+        }
+        return Math.min(at + p.character(), end);
+    }
+
+    /** The position of index {@code i} in {@code text}. */
+    static Pos pos(String text, int i) {
+        int at = Math.clamp(i, 0, text.length());
+        int line = 0;
+        int start = 0;
+        for (int k = text.indexOf('\n'); k >= 0 && k < at; k = text.indexOf('\n', k + 1)) {
+            line++;
+            start = k + 1;
+        }
+        return new Pos(line, at - start);
+    }
+
+    /** {@code text} with {@code edits}, whose positions all refer to {@code text} as it is. */
+    static String apply(String text, List<Edit> edits) {
+        var sorted = new ArrayList<>(edits);
+        sorted.sort(Comparator.comparing((Edit e) -> e.span().start()).reversed());
+        var out = new StringBuilder(text);
+        int limit = text.length();
+        for (var e : sorted) {
+            int from = index(text, e.span().start());
+            int to = Math.max(from, index(text, e.span().end()));
+            if (to > limit) {
+                continue; // overlaps the edit after it: the protocol forbids it, skip rather than corrupt
+            }
+            out.replace(from, to, e.text());
+            limit = from;
+        }
+        return out.toString();
+    }
+
+    // ---- completion ------------------------------------------------------------------------------
+
+    /** Where the word before {@code caret} starts: what a completion replaces. */
+    static int wordStart(String text, int caret) {
+        int i = Math.clamp(caret, 0, text.length());
+        while (i > 0 && isWord(text.charAt(i - 1))) {
+            i--;
+        }
+        return i;
+    }
+
+    static boolean isWord(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+    }
+
+    /** Whether typing {@code c} should ask for completions: a word character, or a member access. */
+    static boolean triggers(char c) {
+        return isWord(c) || c == '.';
+    }
+
+    /**
+     * The items that match {@code typed}, best first: those that start with it as typed, then those that start
+     * with it in another case, then those that contain it; each group in the server's order.
+     */
+    static List<Completion> filter(List<Completion> items, String typed, int limit) {
+        var lower = typed.toLowerCase(Locale.ROOT);
+        var exact = new ArrayList<Completion>();
+        var starts = new ArrayList<Completion>();
+        var contains = new ArrayList<Completion>();
+        for (var c : items) {
+            var label = c.label();
+            if (label.startsWith(typed)) {
+                exact.add(c);
+            } else if (label.toLowerCase(Locale.ROOT).startsWith(lower)) {
+                starts.add(c);
+            } else if (!lower.isEmpty() && label.toLowerCase(Locale.ROOT).contains(lower)) {
+                contains.add(c);
+            }
+        }
+        var bySort = Comparator.comparing(Completion::sort);
+        exact.sort(bySort);
+        starts.sort(bySort);
+        contains.sort(bySort);
+        exact.addAll(starts);
+        exact.addAll(contains);
+        return List.copyOf(exact.subList(0, Math.min(limit, exact.size())));
+    }
+
+    /** A snippet's text without its tab stops and placeholders: {@code foo(${1:x})$0} as {@code foo(x)}. */
+    static String flatten(String snippet) {
+        var out = new StringBuilder();
+        for (int i = 0; i < snippet.length(); i++) {
+            char c = snippet.charAt(i);
+            if (c == '\\' && i + 1 < snippet.length()) {
+                out.append(snippet.charAt(++i));
+            } else if (c == '$' && i + 1 < snippet.length() && Character.isDigit(snippet.charAt(i + 1))) {
+                while (i + 1 < snippet.length() && Character.isDigit(snippet.charAt(i + 1))) {
+                    i++;
+                }
+            } else if (c == '$' && i + 1 < snippet.length() && snippet.charAt(i + 1) == '{') {
+                int colon = -1;
+                int depth = 0;
+                int j = i + 1;
+                for (; j < snippet.length(); j++) {
+                    char d = snippet.charAt(j);
+                    if (d == '{') {
+                        depth++;
+                    } else if (d == '}' && --depth == 0) {
+                        break;
+                    } else if (d == ':' && colon < 0 && depth == 1) {
+                        colon = j;
+                    }
+                }
+                if (colon > 0 && j < snippet.length()) {
+                    out.append(flatten(snippet.substring(colon + 1, j)));
+                }
+                i = Math.min(j, snippet.length() - 1);
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * The text after accepting {@code c} at {@code caret}, where the word being completed starts at
+     * {@code from}, and where the caret goes: after what was inserted.
+     *
+     * @return the new text and the caret index
+     */
+    static Accepted accept(String text, int from, int caret, Completion c) {
+        int start = Math.min(from, caret);
+        int end = caret;
+        if (c.edit().isPresent()) { // the server's range starts where it wants; it ends where the caret is now
+            start = Math.min(index(text, c.edit().get().span().start()), caret);
+        }
+        var out = text.substring(0, start) + c.insert() + text.substring(end);
+        return new Accepted(out, start + c.insert().length());
+    }
+
+    /** A text and where its caret goes. */
+    record Accepted(String text, int caret) {
+    }
+}
