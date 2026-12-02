@@ -4,7 +4,9 @@ import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -16,15 +18,28 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The coding agent's way to the web: {@code web_fetch} reads one http or https page and returns its text. One
- * GET, no cookies, no credentials, no body; redirects are followed but never from https down to http; only
- * text, JSON and XML come back, and no more than {@link #MAX_BODY_BYTES} of the body is read. It sends the
- * address off the machine, so the agent never runs it without the user's yes except in the mode that runs
- * everything ({@link Agents} sets that).
+ * GET, no cookies, no credentials, no body; only text, JSON and XML come back, and no more than
+ * {@link #MAX_BODY_BYTES} of the body is read. It sends the address off the machine, so the agent never runs it
+ * without the user's yes except in the mode that runs everything ({@link Agents} sets that).
+ *
+ * <p>What is checked. The user approves one URL. The HTTP client never follows a redirect by itself: the tool
+ * follows at most {@value WebPages#MAX_REDIRECTS}, and each hop must (1) be http or https with a host, (2) not go
+ * from https down to http, (3) carry no user name or password, (4) not lead from an address whose host is public to
+ * one whose host resolves to a loopback, link-local, site-local (private), any-local or IPv6 unique local address,
+ * and (5) be the approved URL's own host and port (compared without case) or the http to https upgrade of it. A
+ * redirect to any other host ends the fetch with a plain message that gives the target and says to fetch it with
+ * its own {@code web_fetch} call, which the user then sees. A URL the user approved that itself names localhost or
+ * a private address is fetched, since they saw it. One deadline ({@code totalTimeout}) covers connecting, headers
+ * and body of every hop together.
+ *
+ * <p>What is not checked. The host name is resolved once by the check and again by the client, so a name whose
+ * answer changes between the two (DNS rebinding) is not caught; nothing limits what a public host sends back; the
+ * resolution of a redirect target is not under the deadline.
  *
  * <p>Engine (OOP) with no state beyond its two time limits: each call builds its own client and shuts it down,
  * so nothing outlives a call and any thread may call it. It lives beside {@link ProjectTools} rather than in
- * it because it has no project folder and a different permission. The decisions (which address, which type, how
- * the result reads) are the pure functions of {@link WebPages} and {@link HtmlText}.
+ * it because it has no project folder and a different permission. The decisions (which address, which type, which
+ * redirect, how the result reads) are the pure functions of {@link WebPages} and {@link HtmlText}.
  */
 public final class WebTools {
 
@@ -54,6 +69,10 @@ public final class WebTools {
             + " text: HTML becomes readable text with its links, JSON, XML and plain text come as they are. Use it"
             + " for pages the user points to or that the task clearly needs, such as documentation, an API"
             + " reference or an issue. One GET request, no login or cookies; other content types are refused."
+            + " Redirects are followed (at most 5) only within the same host and port, or from http to https on"
+            + " it; a redirect to another host is not followed: the result names it, and you fetch it with its own"
+            + " web_fetch call, which the user is asked to approve. Redirects to local or private network"
+            + " addresses are refused. DNS rebinding is not guarded against."
             + " The user is asked before each fetch unless they allow everything. The result starts with the final URL, status and content type.")
     public String webFetch(@ToolParam(name = "url", description = "An absolute http or https address") String url,
                            @ToolParam(name = "max_chars", description = "Most characters of text to return"
@@ -73,26 +92,64 @@ public final class WebTools {
         };
     }
 
-    private String fetch(URI uri, int limit) throws IOException, InterruptedException {
+    /**
+     * One GET, then each redirect by hand: every hop is decided by {@link WebPages#redirect} and gets only the time
+     * left of the one deadline that covers connecting, headers and body of all hops together.
+     */
+    private String fetch(URI approved, int limit) throws IOException, InterruptedException {
         long deadline = System.nanoTime() + totalTimeout.toNanos();
-        var client = HttpClient.newBuilder().connectTimeout(connectTimeout).followRedirects(HttpClient.Redirect.NORMAL)
+        var client = HttpClient.newBuilder().connectTimeout(connectTimeout).followRedirects(HttpClient.Redirect.NEVER)
                 .build();
         try {
-            var request = HttpRequest.newBuilder(uri).timeout(totalTimeout).header("User-Agent", USER_AGENT)
-                    .header("Accept", ACCEPT).GET().build();
-            var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (var in = response.body()) {
-                return answer(response, in, limit, deadline);
+            var uri = approved;
+            for (int followed = 0;; followed++) {
+                long left = deadline - System.nanoTime();
+                if (left <= 0) {
+                    throw new HttpTimeoutException("the request ran out of time");
+                }
+                var request = HttpRequest.newBuilder(uri).timeout(Duration.ofNanos(left))
+                        .header("User-Agent", USER_AGENT).header("Accept", ACCEPT).GET().build();
+                var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                try (var in = response.body()) {
+                    int status = response.statusCode();
+                    var location = response.headers().firstValue("location").orElse("");
+                    if (!WebPages.isRedirect(status)) {
+                        return answer(response, uri, in, limit, deadline);
+                    }
+                    if (followed == WebPages.MAX_REDIRECTS) {
+                        return "Error: too many redirects: more than " + WebPages.MAX_REDIRECTS + ", the last from "
+                                + uri + " to " + WebPages.shorten(location, 300);
+                    }
+                    switch (WebPages.redirect(approved, uri, status, location, WebTools::resolvesToPrivate)) {
+                        case WebPages.Hop.End end -> {
+                            return end.result();
+                        }
+                        case WebPages.Hop.Follow next -> uri = next.uri();
+                    }
+                }
             }
         } finally {
             client.shutdownNow();
         }
     }
 
-    private static String answer(HttpResponse<InputStream> response, InputStream in, int limit, long deadline)
+    /** Whether any address the name resolves to is loopback, link-local, private or any-local; false when it does not resolve. */
+    private static boolean resolvesToPrivate(String host) {
+        try {
+            for (var address : InetAddress.getAllByName(host)) {
+                if (WebPages.isPrivate(address)) {
+                    return true;
+                }
+            }
+        } catch (UnknownHostException e) {
+            return false;
+        }
+        return false;
+    }
+
+    private static String answer(HttpResponse<InputStream> response, URI url, InputStream in, int limit, long deadline)
             throws IOException, InterruptedException {
         int status = response.statusCode();
-        var url = response.uri();
         var type = response.headers().firstValue("content-type").orElse("");
         if (status >= 300 && status < 400) {
             return WebPages.unfollowed(url, status, response.headers().firstValue("location").orElse(""));

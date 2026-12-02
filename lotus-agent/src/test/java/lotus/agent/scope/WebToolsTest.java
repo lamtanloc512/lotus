@@ -129,6 +129,107 @@ class WebToolsTest {
         assertThat(result).startsWith("URL: " + url("/new") + "\nStatus: 200").endsWith("arrived");
     }
 
+    private void redirect(String path, int status, String location) {
+        server.createContext(path, ex -> {
+            requests.add(Map.of("path", List.of(path)));
+            ex.getResponseHeaders().add("Location", location);
+            ex.sendResponseHeaders(status, -1);
+            ex.close();
+        });
+    }
+
+    private int hits(String path) {
+        return (int) requests.stream().filter(r -> r.getOrDefault("path", List.of()).contains(path)).count();
+    }
+
+    @Example
+    void aRedirectToAnotherHostIsReportedNotFollowed() {
+        var secret = "http://localhost:" + server.getAddress().getPort() + "/secret";
+        redirect("/old", 302, secret);
+        serve("/secret", "text/plain", "TOP SECRET");
+        var result = tools.webFetch(url("/old"), null);
+        assertThat(result).doesNotStartWith("Error:").doesNotContain("TOP SECRET").contains("redirects to " + secret)
+                .contains("its own web_fetch call");
+        assertThat(hits("/secret")).isZero();
+    }
+
+    @Example
+    void aRedirectToACloudMetadataAddressIsNeverRequested() {
+        redirect("/docs", 302, "http://169.254.169.254/latest/meta-data/iam");
+        server.start();
+        var result = tools.webFetch(url("/docs"), null);
+        assertThat(result).contains("redirects to http://169.254.169.254/latest/meta-data/iam")
+                .contains("its own web_fetch call");
+    }
+
+    @Example
+    void aRedirectToAnotherPortOfTheSameHostIsReportedToo() {
+        var other = "http://127.0.0.1:" + (server.getAddress().getPort() + 1) + "/x";
+        redirect("/old", 307, other);
+        server.start();
+        assertThat(tools.webFetch(url("/old"), null)).contains("redirects to " + other)
+                .contains("its own web_fetch call");
+    }
+
+    @Example
+    void aRedirectCarryingAUserNameIsRefused() {
+        redirect("/old", 302, "http://user:pw@127.0.0.1:" + server.getAddress().getPort() + "/new");
+        serve("/new", "text/plain", "arrived");
+        var result = tools.webFetch(url("/old"), null);
+        assertThat(result).startsWith("Error: ").contains("user name or password").doesNotContain("pw@");
+        assertThat(hits("/new")).isZero();
+    }
+
+    @Example
+    void aRedirectToAnotherSchemeIsRefused() {
+        redirect("/old", 302, "file:///etc/passwd");
+        server.start();
+        assertThat(tools.webFetch(url("/old"), null)).startsWith("Error: ").contains("only http and https");
+    }
+
+    @Example
+    void atMostFiveRedirectsAreFollowed() {
+        for (int i = 0; i < 8; i++) {
+            redirect("/hop" + i, 302, "/hop" + (i + 1));
+        }
+        alsoServe("/hop8", "text/plain", "end");
+        redirect("/a0", 302, "/a1");
+        redirect("/a1", 302, "/a2");
+        redirect("/a2", 302, "/a3");
+        redirect("/a3", 302, "/a4");
+        redirect("/a4", 302, "/a5");
+        alsoServe("/a5", "text/plain", "five hops");
+        server.start();
+        assertThat(tools.webFetch(url("/hop0"), null)).startsWith("Error: ").contains("too many redirects");
+        assertThat(hits("/hop5")).isEqualTo(1);
+        assertThat(hits("/hop6")).isZero();
+        assertThat(tools.webFetch(url("/a0"), null)).endsWith("five hops");
+    }
+
+    @Example
+    void slowRedirectHopsShareOneDeadline() {
+        for (int i = 0; i < 5; i++) {
+            int next = i + 1;
+            server.createContext("/slow" + i, ex -> {
+                try {
+                    Thread.sleep(300);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                ex.getResponseHeaders().add("Location", "/slow" + next);
+                ex.sendResponseHeaders(302, -1);
+                ex.close();
+            });
+        }
+        serve("/slow5", "text/plain", "arrived");
+        var limited = new WebTools(Duration.ofSeconds(5), Duration.ofMillis(1000));
+        long start = System.nanoTime();
+        var result = limited.webFetch(url("/slow0"), null);
+        long took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        assertThat(result).isEqualTo("Error: timed out talking to 127.0.0.1");
+        assertThat(took).isLessThan(1600);
+    }
+
     @Example
     void aNotFoundIsAnErrorWithTheStartOfThePage() {
         serve("/missing", 404, "text/html", "<html><body><h1>Not here</h1><p>Try the index.</p></body></html>"

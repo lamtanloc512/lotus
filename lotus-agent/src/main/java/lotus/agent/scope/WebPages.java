@@ -1,6 +1,8 @@
 package lotus.agent.scope;
 
 import java.net.ConnectException;
+import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
@@ -13,6 +15,7 @@ import java.nio.charset.UnsupportedCharsetException;
 import java.security.cert.CertificateException;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import javax.net.ssl.SSLException;
 
@@ -215,6 +218,119 @@ final class WebPages {
         boolean down = "https".equalsIgnoreCase(url.getScheme()) && location.regionMatches(true, 0, "http:", 0, 5);
         return "Error: HTTP " + status + " from " + url + " redirects to " + shorten(location, 300)
                 + (down ? ", which is not followed: web_fetch never goes from https down to http" : ", which was not followed");
+    }
+
+    /** The most redirects one fetch follows. */
+    static final int MAX_REDIRECTS = 5;
+
+    /** What to do with a 301, 302, 303, 307 or 308 answer. */
+    sealed interface Hop permits Hop.Follow, Hop.End {
+
+        /**
+         * A target the tool may request next.
+         *
+         * @param uri the absolute address
+         */
+        record Follow(URI uri) implements Hop {
+            public Follow {
+                Objects.requireNonNull(uri, "uri");
+            }
+        }
+
+        /**
+         * A target the tool does not request: the fetch ends with this result.
+         *
+         * @param result the text for the model; starts with {@code Error:} when the redirect was refused, and
+         *               is plain information when the target is another host the user can approve itself
+         */
+        record End(String result) implements Hop {
+            public End {
+                Objects.requireNonNull(result, "result");
+            }
+        }
+    }
+
+    /** Whether a status is a redirect that the tool follows, as a GET. */
+    static boolean isRedirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    /**
+     * Decides one redirect hop. The checks, in order: the {@code Location} resolves to an http or https address
+     * with a host; it is not from https down to http; it has no user name or password; its host does not resolve
+     * to a loopback, link-local, private or any-local address unless the approved URL's host did too; it is the
+     * approved URL's own origin (same host name and port, compared without case, or the http to https upgrade
+     * of it), otherwise the fetch ends and the model is told to fetch that address with its own call.
+     *
+     * @param approved    the address the user approved
+     * @param from        the address that answered with the redirect
+     * @param status      the 3xx status
+     * @param location    the Location header
+     * @param privateHost whether a host name resolves to a non-public address; the only impure input
+     */
+    static Hop redirect(URI approved, URI from, int status, String location, Predicate<String> privateHost) {
+        var origin = "HTTP " + status + " from " + from;
+        if (location.isBlank()) {
+            return new Hop.End(unfollowed(from, status, ""));
+        }
+        URI target;
+        try {
+            target = from.resolve(new URI(location.strip()));
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            return new Hop.End("Error: " + origin + " redirects to a Location that is not a URL: "
+                    + shorten(location, 200));
+        }
+        var scheme = target.getScheme() == null ? "" : target.getScheme().toLowerCase(Locale.ROOT);
+        if (!scheme.equals("http") && !scheme.equals("https")) {
+            return new Hop.End("Error: " + origin + " redirects to " + shorten(target.toString(), 300)
+                    + ", which is not fetched: only http and https URLs can be fetched");
+        }
+        if (target.getHost() == null || target.getHost().isEmpty()) {
+            return new Hop.End("Error: " + origin + " redirects to an address with no host: "
+                    + shorten(target.toString(), 300));
+        }
+        if ("https".equalsIgnoreCase(from.getScheme()) && scheme.equals("http")) {
+            return new Hop.End(unfollowed(from, status, target.toString()));
+        }
+        if (target.getUserInfo() != null) {
+            return new Hop.End("Error: " + origin
+                    + " redirects to a URL that carries a user name or password, which web_fetch never sends");
+        }
+        if (privateHost.test(target.getHost()) && !privateHost.test(approved.getHost())) {
+            return new Hop.End("Error: " + origin + " redirects to " + shorten(target.toString(), 300)
+                    + ", which is a local or private network address; a public page cannot lead web_fetch there");
+        }
+        if (!sameOrigin(approved, target)) {
+            return new Hop.End(origin + " redirects to " + shorten(target.toString(), 300)
+                    + ", another address than the one that was approved, so web_fetch did not follow it."
+                    + " To read it, fetch it with its own web_fetch call, which is shown to the user for approval.");
+        }
+        return new Hop.Follow(target);
+    }
+
+    /** Whether {@code target} is {@code approved}'s host and port, or the http to https upgrade of them. */
+    static boolean sameOrigin(URI approved, URI target) {
+        if (approved.getHost() == null || target.getHost() == null
+                || !approved.getHost().equalsIgnoreCase(target.getHost())) {
+            return false;
+        }
+        int was = effectivePort(approved);
+        int now = effectivePort(target);
+        boolean sameScheme = approved.getScheme().equalsIgnoreCase(target.getScheme());
+        boolean upgrade = "http".equalsIgnoreCase(approved.getScheme()) && "https".equalsIgnoreCase(target.getScheme())
+                && (was == 80 ? now == 443 : now == was);
+        return sameScheme ? was == now : upgrade;
+    }
+
+    private static int effectivePort(URI uri) {
+        return uri.getPort() >= 0 ? uri.getPort() : "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
+
+    /** Whether an address is loopback, link-local, site-local, any-local, or in IPv6's unique local range fc00::/7. */
+    static boolean isPrivate(InetAddress address) {
+        return address.isLoopbackAddress() || address.isLinkLocalAddress() || address.isSiteLocalAddress()
+                || address.isAnyLocalAddress()
+                || address instanceof Inet6Address v6 && (v6.getAddress()[0] & 0xFE) == 0xFC;
     }
 
     /**
