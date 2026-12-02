@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import lotus.api.Highlighter;
 import lotus.api.Style;
+import lotus.api.Syntax;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 
@@ -144,11 +145,46 @@ final class Languages {
             };
         }
 
+        /**
+         * The pairs it closes as typed: round, square and curly brackets, and the quotes it writes strings with
+         * (a Rust apostrophe is a lifetime as often as a character, so Rust has only double quotes). Languages
+         * Lotuspad knows nothing about close nothing.
+         */
+        Syntax syntax() {
+            var pairs = switch (name) {
+                case "Java", "Scala", "C", "C++", "Python", "YAML", "TOML", "Config" -> Syntax.of(BRACKETS, "\"'");
+                case "Kotlin", "JavaScript", "TypeScript", "Go", "Shell" -> Syntax.of(BRACKETS, "\"'`");
+                case "Rust", "Swift" -> Syntax.of(BRACKETS, "\"");
+                case "CSS", "HTML", "XML" -> Syntax.of(BRACKETS, "\"'");
+                case "JSON" -> Syntax.of("[]{}", "\"");
+                case "Markdown" -> Syntax.of("()[]", "`");
+                default -> Syntax.NONE;
+            };
+            return pairs.comment(comment());
+        }
+
+        /**
+         * How it comments lines out: {@code //} for the C family and its kin, {@code #} for Python, shell and the
+         * configuration formats, a block pair for CSS, Markdown, XML and HTML, none for JSON and plain text.
+         */
+        Syntax.Comment comment() {
+            return switch (name) {
+                case "Java", "Kotlin", "Scala", "JavaScript", "TypeScript", "C", "C++", "Rust", "Go", "Swift" ->
+                        new Syntax.Comment.Line("//");
+                case "Python", "Shell", "YAML", "TOML", "Config" -> new Syntax.Comment.Line("#");
+                case "CSS" -> new Syntax.Comment.Block("/*", "*/");
+                case "HTML", "XML", "Markdown" -> new Syntax.Comment.Block("<!--", "-->");
+                default -> Syntax.Comment.NONE;
+            };
+        }
+
         /** What opens a block at the end of a line: a colon too in Python and YAML. */
         String opens() {
             return name.equals("Python") || name.equals("YAML") ? "{([:" : "{([";
         }
     }
+
+    private static final String BRACKETS = "()[]{}";
 
     static Language of(String fileName) {
         var name = fileName.toLowerCase(Locale.ROOT);

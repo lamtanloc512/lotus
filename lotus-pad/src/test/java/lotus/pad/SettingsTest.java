@@ -43,8 +43,9 @@ class SettingsTest {
                 .ofMaxLength(12).filter(p -> !p.isBlank());
         var agent = Combinators.combine(Arbitraries.integers().between(1, 500), pattern.list().ofMaxSize(4),
                 Arbitraries.of(true, false)).as(AgentOptions::new);
-        return Combinators.combine(appearance, size, indent, Arbitraries.of(true, false), Arbitraries.of(true, false), mode,
-                agent, Arbitraries.integers().between(Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX)).as(Prefs::new)
+        return Combinators.combine(appearance, size, indent, Arbitraries.of(true, false), Arbitraries.of(true, false),
+                Arbitraries.of(true, false), mode, agent).as(Prefs::new)
+                .flatMap(p -> Arbitraries.integers().between(Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX).map(p::sidebar))
                 .flatMap(p -> Combinators.combine(Arbitraries.of(Prefs.UI_SIZES), Arbitraries.of(Prefs.UiFont.class))
                         .as((ui, font) -> p.uiSize(ui).uiFont(font)))
                 .flatMap(p -> Arbitraries.integers().between(Prefs.PANEL_MIN, Prefs.PANEL_MAX).map(p::panel));
@@ -53,6 +54,14 @@ class SettingsTest {
     @Property(tries = 300)
     void theSettingsFileReadsBackAsWritten(@ForAll("prefs") Prefs p) {
         assertThat(Prefs.parse(p.print())).isEqualTo(p);
+    }
+
+    @Example
+    void aFileWrittenBeforeClosingPairsExistedLoadsWithItOn() {
+        var older = Prefs.DEFAULT.autoClose(false).print().lines().filter(l -> !l.startsWith("autoClose")).toList();
+        assertThat(older).noneMatch(l -> l.contains("autoClose"));
+        assertThat(Prefs.parse(String.join("\n", older)).autoClose()).isTrue();
+        assertThat(Prefs.parse(Prefs.DEFAULT.autoClose(false).print()).autoClose()).isFalse();
     }
 
     @Example

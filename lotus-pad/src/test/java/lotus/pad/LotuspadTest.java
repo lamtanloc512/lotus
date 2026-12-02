@@ -98,6 +98,57 @@ class LotuspadTest {
     }
 
     @Example
+    void bracketsAndQuotesCloseInCodeAndTheSettingTurnsItOff() throws IOException {
+        var app = pad().doubleClick("notes.txt").settle(); // plain text: no pairs
+        app.key("cmd-down").type("(").frame();
+        assertThat(app.state().doc().orElseThrow().text()).endsWith("again\r\n(".replace("\r\n", "\n"));
+        app.key("mod-w").settle();
+        app = app.press("src").settle().doubleClick("Main.java").settle();
+        app.key("cmd-down").type("f").type("(").type("\"").frame();
+        assertThat(app.state().doc().orElseThrow().text()).endsWith("f(\"\")");
+        app.key("mod-z").frame();
+        assertThat(app.state().doc().orElseThrow().text()).as("one undo").endsWith("}\n");
+        app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.EDITOR)).settle();
+        assertThat(app.dump()).contains("text \"Close brackets and quotes\"");
+        app.send(new Settings.ToggleAutoClose()).settle();
+        assertThat(app.state().prefs().autoClose()).isFalse();
+        app.key("escape").settle().key("cmd-down").type("(").frame();
+        assertThat(app.state().doc().orElseThrow().text()).endsWith("}\n(");
+    }
+
+    @Example
+    void theBracketAtTheCaretAndItsPartnerAreMarkedAndAKeyGoesThere() {
+        var app = pad().press("src").settle().doubleClick("Main.java").settle();
+        app.key("end").frame(); // after the { that opens the class
+        var view = app.overlay().editors().values().iterator().next();
+        assertThat(view.brackets()).hasSize(2);
+        assertThat(view.brackets().get(0).y()).isLessThan(view.brackets().get(1).y());
+        app.key("ctrl-m").frame();
+        assertThat(app.dump()).contains("editor 3:2"); // after the closing brace of the class
+        app.key("ctrl-m").frame();
+        assertThat(app.dump()).contains("editor 1:13");
+        app.key("down").key("end").frame(); // after the method's {}: its own pair
+        assertThat(app.overlay().editors().values().iterator().next().brackets()).hasSize(2);
+        app.press("notes.txt").settle().key("cmd-down").frame();
+        assertThat(app.overlay().editors().values().iterator().next().brackets()).isEmpty();
+    }
+
+    @Example
+    void commandSlashTogglesTheCommentOfTheCaretLineInCodeAndDoesNothingInPlainText() throws IOException {
+        var app = pad().press("src").settle().doubleClick("Main.java").settle();
+        app.key("down").key("end").key("mod-slash").frame();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("class Main {\n    // void run() {}\n}\n");
+        app.key("mod-slash").frame();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("class Main {\n    void run() {}\n}\n");
+        app.key("mod-slash").key("mod-z").frame();
+        assertThat(app.state().doc().orElseThrow().text()).as("one undo").isEqualTo("class Main {\n    void run() {}\n}\n");
+        app.press("notes.txt").settle().key("mod-slash").frame();
+        assertThat(app.state().doc().orElseThrow().text()).startsWith("alpha\nbeta");
+        app.press("docs").settle().press("readme.md").settle().key("mod-slash").frame();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("<!-- # Readme -->\n");
+    }
+
+    @Example
     void goToLineMovesTheCaretAndTextThatIsNoPlaceKeepsThePanel() {
         var app = pad().press("notes.txt").settle();
         app.key("ctrl-g").frame();

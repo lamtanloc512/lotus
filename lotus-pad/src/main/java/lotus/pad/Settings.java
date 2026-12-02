@@ -151,6 +151,9 @@ final class Settings {
     record ToggleGuides() implements Msg {
     }
 
+    record ToggleAutoClose() implements Msg {
+    }
+
     record SetDefaultMode(Session.Mode mode) implements Msg {
     }
 
@@ -246,6 +249,7 @@ final class Settings {
             case SetIndent(var indent) -> keep(m, p.indent(indent), env, false);
             case ToggleLineNumbers() -> keep(m, p.lineNumbers(!p.lineNumbers()), env, false);
             case ToggleGuides() -> keep(m, p.guides(!p.guides()), env, false);
+            case ToggleAutoClose() -> keep(m, p.autoClose(!p.autoClose()), env, false);
             case SetDefaultMode(var mode) -> keep(m, p.defaultMode(mode), env, false);
             case StepsDraft(var text) -> {
                 var next = with(m, o.steps(text));

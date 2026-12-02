@@ -397,7 +397,7 @@ public final class Interaction {
                         state.rest());
                 boolean stray = state.shortcut().map(k -> k.token().equalsIgnoreCase(t)).orElse(false);
                 yield stray ? typed : edit(typed, measured, text, out, true, e -> e.commit(t, start, end),
-                        (e, indent) -> start < 0 && e.composition().isEmpty() ? e.type(t, indent)
+                        (e, ed) -> start < 0 && e.composition().isEmpty() ? e.type(t, ed.indent(), ed.syntax())
                                 : e.commit(t, start, end));
             }
             case Compose(var t, var cursor, var start, var end) -> edit(state, measured, text, out, false,
@@ -651,7 +651,7 @@ public final class Interaction {
                     && (ed.submit().isPresent() || ed.lists())) { // Shift+Enter breaks the line
                 return applyArea(state, new EditKeys.Newline(), area.get(), ed, target.get(), text, out);
             }
-            var command = EditKeys.of(k, platform, true);
+            var command = EditKeys.of(k, platform, true).filter(c -> offered(c, ed));
             if (command.isPresent()) {
                 return applyArea(state, command.get(), area.get(), editor.get(), target.get(), text, out);
             }
@@ -692,6 +692,18 @@ public final class Interaction {
         return state;
     }
 
+    /**
+     * Whether editor {@code ed} takes {@code command}: the commands that need what its language says are for
+     * editors given it; elsewhere the key goes on up to the bindings of the boxes around the editor.
+     */
+    private static boolean offered(EditKeys.Command command, Node.Editor<?> ed) {
+        return switch (command) {
+            case EditKeys.GoToBracket _ -> !ed.syntax().brackets().isEmpty();
+            case EditKeys.ToggleComment _ -> !(ed.syntax().comment() instanceof lotus.api.Syntax.Comment.None);
+            default -> true;
+        };
+    }
+
     private static <M> State<M> apply(State<M> s, EditKeys.Command command, TextEdit edit, Node.Input<M> field,
                                       List<Effect<M>> out) {
         var next = switch (command) {
@@ -717,7 +729,7 @@ public final class Interaction {
             }
             case EditKeys.MoveLines _, EditKeys.Newline _, EditKeys.Indent _, EditKeys.Outdent _, EditKeys.Undo _,
                  EditKeys.Redo _, EditKeys.MoveLine _, EditKeys.DuplicateLines _, EditKeys.DeleteLines _,
-                 EditKeys.JoinLines _ -> edit; // single-line fields never get these
+                 EditKeys.JoinLines _, EditKeys.GoToBracket _, EditKeys.ToggleComment _ -> edit; // single-line fields never get these
         };
         return withEdit(s, next, edit, field, out);
     }
@@ -752,15 +764,15 @@ public final class Interaction {
         return edit(s, measured, text, out, typing, change, (e, _) -> change.apply(e));
     }
 
-    /** As above, with {@code inEditor} for the change in an editor, which knows the editor's indent. */
+    /** As above, with {@code inEditor} for the change in an editor, which knows its indent and syntax. */
     private static <M> State<M> edit(State<M> s, Measured<M> measured, TextMeasurer text, List<Effect<M>> out,
                                      boolean typing, java.util.function.UnaryOperator<TextEdit> change,
-                                     java.util.function.BiFunction<TextEdit, lotus.api.Indent, TextEdit> inEditor) {
+                                     java.util.function.BiFunction<TextEdit, Node.Editor<M>, TextEdit> inEditor) {
         var area = s.area();
         var editor = s.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         if (area.isPresent() && editor.isPresent() && editor.get().editor().isPresent()) {
             var before = area.get();
-            var next = inEditor.apply(before.edit(), editor.get().editor().get().indent());
+            var next = inEditor.apply(before.edit(), editor.get().editor().get());
             return areaEdited(s, before, next, typing, editor.get(), editor.get().editor().get(), text, out);
         }
         var focus = s.focus();
@@ -849,7 +861,7 @@ public final class Interaction {
             case EditKeys.Move(var direction, var unit, var extend) -> edit.move(direction, unit, extend);
             case EditKeys.Delete(var direction, var unit) ->
                     direction == TextEdit.Direction.BACKWARD && unit == TextEdit.Unit.CHARACTER
-                            ? edit.backspace(ed.indent()) : edit.delete(direction, unit);
+                            ? edit.backspace(ed.indent(), ed.syntax()) : edit.delete(direction, unit);
             case EditKeys.SelectAll() -> edit.selectAll();
             case EditKeys.Cut() -> {
                 if (!edit.hasSelection()) {
@@ -865,6 +877,8 @@ public final class Interaction {
             case EditKeys.DuplicateLines(var down) -> edit.duplicateLines(down);
             case EditKeys.DeleteLines() -> edit.deleteLines();
             case EditKeys.JoinLines() -> edit.joinLines();
+            case EditKeys.GoToBracket() -> edit.goToBracket(ed.syntax());
+            case EditKeys.ToggleComment() -> edit.toggleComment(ed.syntax().comment());
             default -> edit;
         };
         boolean typing = command instanceof EditKeys.Delete(var _, var unit) && unit == TextEdit.Unit.CHARACTER;
@@ -1233,6 +1247,7 @@ public final class Interaction {
      * @param rows        the visible lines
      * @param selection   selected spans, one per line
      * @param marks       marked spans (find results)
+     * @param brackets    the bracket at the caret and its partner, when the caret touches one
      * @param caret       the caret, when focused and in the visible half of its blink
      * @param composition the underline under text an input method is composing
      * @param guides      indent guides, one hairline per level per visible line, when the editor's
@@ -1241,7 +1256,8 @@ public final class Interaction {
      * @param minimap     the file in miniature at the right, when the editor shows one
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
-                             List<Row> rows, List<Rect> selection, List<Rect> marks, Optional<Rect> caret,
+                             List<Row> rows, List<Rect> selection, List<Rect> marks, List<Rect> brackets,
+                             Optional<Rect> caret,
                              Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
                              Optional<Minimap> minimap) {
         public EditorView {
@@ -1250,6 +1266,7 @@ public final class Interaction {
             rows = List.copyOf(rows);
             selection = List.copyOf(selection);
             marks = List.copyOf(marks);
+            brackets = List.copyOf(brackets);
             guides = List.copyOf(guides);
         }
     }

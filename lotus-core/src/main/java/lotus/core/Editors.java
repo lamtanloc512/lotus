@@ -128,7 +128,7 @@ final class Editors {
 
     // ---- what to draw ---------------------------------------------------------------------------
 
-    /** The editor as drawn: visible rows, caret, selection, marks and composition, in window coordinates. */
+    /** The editor as drawn: visible rows, caret, selection, marks, matched brackets and composition, in window coordinates. */
     static Interaction.EditorView view(NodeId id, LayoutBox<?> box, Node.Editor<?> ed, Interaction.Area area,
                                        boolean focused, boolean caretOn, TextMeasurer text) {
         var edit = area.edit();
@@ -164,6 +164,13 @@ final class Editors {
             if (r.end() <= edit.shown().length()) {
                 spans(lines, r.start(), r.end(), first, last, m, b, area, text, marks, false);
             }
+        }
+        var brackets = new ArrayList<Rect>();
+        if (focused && !edit.hasSelection() && !edit.composing() && !ed.syntax().brackets().isEmpty()) {
+            Brackets.at(edit.text(), edit.caret(), ed.syntax()).ifPresent(match -> {
+                spans(lines, match.bracket(), match.bracket() + 1, first, last, m, b, area, text, brackets, false);
+                spans(lines, match.partner(), match.partner() + 1, first, last, m, b, area, text, brackets, false);
+            });
         }
         Optional<Rect> caret = Optional.empty();
         if (focused && caretOn && !edit.hasSelection()) {
@@ -204,7 +211,7 @@ final class Editors {
             }
         }
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
-                caret, composition, guides, waves, minimap(id, ed, lines, area, m, b));
+                brackets, caret, composition, guides, waves, minimap(id, ed, lines, area, m, b));
     }
 
     // ---- the minimap ------------------------------------------------------------------------------
