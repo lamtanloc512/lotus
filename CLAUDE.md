@@ -37,6 +37,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 - Windows (2026-12-02): JWM (JetBrains Window Management) for windows and input, Skia's GPU backends for drawing, in `lotus.desktop`. Headless and windowed hosts run the same `Loop` and `Interaction` machine.
 - Scrolling (2026-12-02): `scrollY(START | END)` on a column; offsets are runtime state in `Interaction` (by `NodeId`), applied after layout and before hit-test and paint, never seen by `view`. `END` follows new content while the user is at the end.
 - Keyboard (2026-12-02): bindings as data on boxes (`onKey("mod-s", msg)`, bubbling from the focused node), focus as a `NodeId` in the runtime, controlled text inputs whose caret, selection and IME composition the runtime owns. macOS conventions first (`mod` = Command, ⌥/⌘ editing keys).
+- Processes (2026-12-02, see `docs/research/pty.md`): pseudo-terminals through the Foreign Function API (`posix_openpt` and `posix_spawn` with `POSIX_SPAWN_SETSID` on macOS and Linux, ConPTY on Windows), no pty4j and no native library of our own. Never `fork` in the JVM. Processes are reached through `ProcessPort` in `lotus.process`, by a `ProcessId` the model picks; their events (`Started`, `Output` as raw bytes, `Ended`) arrive through `Cmd.stream`.
 
 ## Modules
 
@@ -44,6 +45,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: public types | FP | built |
 | `lotus.motion` | `Spring(duration, bounce)`, `Track` (exact position and velocity, retarget keeps both) | FP | built |
+| `lotus.process` | Processes on pseudo-terminals or pipes: `ProcessPort` (run, write, resize, stop, the registry of running processes), `Launch`, `ProcessEvent`, `Exit`, `ProcessState`, `OutputTail` | FP values + OOP port | port and laws built; implementation planned |
 | `lotus.core` | Flexbox layout, hit test, tree dump, the shared `Loop` (Model-Update-View, commands inline or on virtual threads), the `Interaction` machine (pointer, focus, key bindings, text editing with IME composition, scrolling), headless host (built); keyed diff (planned) | FP core + OOP runtime | partly built |
 | `lotus.kit` | Auvyx design system: `Theme` tokens, `Type` scale, `Kit` components, bundled fonts (OFL, see `lotus-kit/NOTICE`), `SyntaxTheme` (TextMate and VS Code themes) | FP | built |
 | `lotus.render` | Skia (Skija 0.143.18): text measuring, painting, PNG snapshots | OOP, local mutation | built |
@@ -53,7 +55,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 | `lotus.pad` | Lotuspad, an agent harness (sessions, tool cards, approvals, diffs in dialogs) and a Notepad++-style editor: its own title bar with tab pills and a menu bar on macOS, reopens the last folder (⌘O for another), folder panel with icons that follows the disk (`FolderWatcher`), preview tabs (italic until a double click or an edit), right-click menus (`Menus`), a resizable sidebar and right panel that close when dragged too narrow, a Claude-style composer (multi-line, lists, + menu, mode, model and effort, context ring), session tabs with a History menu, a projects panel (git branch and worktrees, `Projects`), and a right-hand panel (context, changes, or the conversation beside code), notifications (`Toasts`), workbench font settings, language servers through LSP4J (`LspClients`, pure `Lsp` and `Code`: problems, completion, hover, definition, references, format; back and forward), a minimap, ⌘P, find and replace, syntax colours with imported TextMate themes (⇧⌘T), smart indent and guides, status bar, safe ⌘Q (`lotus.pad.Lotuspad [folder] [--dark] [--syntax theme]`) | FP views, disk work as `Cmd` | built |
 | `lotus.platform` | What JWM lacks: accessibility | OOP | planned |
 
-`lotus.api`, `lotus.motion` and `lotus.core` may only `requires java.base` (and each other); `lotus.api` reads `lotus.motion` for `Spring`.
+`lotus.api`, `lotus.motion`, `lotus.process` and `lotus.core` may only `requires java.base` (and each other); `lotus.api` reads `lotus.motion` for `Spring`.
 
 ## Build
 
