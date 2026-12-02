@@ -1,0 +1,207 @@
+# Git trong Lotuspad
+
+> Bản tiếng Anh cho agent: [git.md](git.md).
+
+Task 4.1 của kế hoạch Lotuspad: Lotuspad nói chuyện với git bằng cách nào, và các kiểu dữ liệu mà các task
+git dựa vào. Tháng 12 năm 2026.
+
+## Quyết định
+
+Lotuspad chạy **git dòng lệnh** đã cài trên máy và đọc các định dạng dành cho máy của nó
+(`status --porcelain=v2 -z`, `for-each-ref` với các trường ngăn bằng NUL, `worktree list --porcelain -z`,
+unified diff, `blame --porcelain`). Lotuspad không nhúng JGit.
+
+Các parser và mọi giá trị đều thuần, nằm trong một module mới `lotus-git` (JPMS module `lotus.git`, chỉ
+requires `java.base`). Các hiệu ứng nằm sau một interface, `GitPort`, được gọi từ command giống
+`LanguagePort` và `AgentPort`.
+
+## Bằng chứng
+
+Đo trên máy này (macOS, arm64, JDK 25.0.5.1) ngày 2026-12-02. JGit là bản 7.8.1.202611041320-r, bản mới
+nhất trên Maven Central, chạy bằng một probe nháp bên ngoài repository.
+
+| Câu hỏi | git dòng lệnh | JGit 7.8.1 |
+|---|---|---|
+| Dung lượng thêm vào `Lotuspad.app` | 0 byte | 4,1 MB (`org.eclipse.jgit` 3,45 MB, commons-codec 0,42 MB, JavaEWAH 0,17 MB, slf4j-api 0,07 MB). SSH cho fetch và push thêm `org.eclipse.jgit.ssh.apache` 0,30 MB và `sshd-osgi` 1,92 MB, thành 6,3 MB |
+| JPMS | không phải dependency | `Automatic-Module-Name: org.eclipse.jgit`, không có `module-info`. Điều đó không chặn gì: `lotus-pad` và `lotus-agent` không có `module-info` và chạy trên class path. Nhưng `lotus.git` sẽ không còn chỉ requires `java.base` |
+| Worktree | `git worktree add`, `list`, `remove`, `lock` | Mở được một linked worktree: probe đọc được nhánh và status của worktree này qua `.git/worktrees/git-port` và `commondir`. Không có lệnh nào để thêm, liệt kê hay xoá worktree (không có `WorktreeCommand` trong các lớp `*Command` của `org.eclipse.jgit.api`). Task 4.10 cần đúng những lệnh đó |
+| Status, 50.055 file được theo dõi và 20.910 file chưa theo dõi (`~/Tools/unstopable`) | 0,28 s mỗi lần, mỗi lần một tiến trình mới (`-uall`, 3 lần) | 1,64 s ở lần gọi đầu trong một JVM mới, sau đó 0,46 đến 0,51 s |
+| Status, worktree này | trung vị 23 ms qua 10 lần | 3,07 s ở lần gọi đầu, sau đó 13 đến 15 ms |
+| Chi phí một lần gọi | trung vị 9 ms với git 2.55 của Homebrew, 14 đến 18 ms qua `/usr/bin/git` của Apple (`rev-parse HEAD`, 10 lần). `show`, `blame` và `diff` một file: 20 đến 24 ms | không có |
+| Tính năng cho repository lớn | `core.fsmonitor`, `core.untrackedCache`, sparse checkout, đúng như người dùng đã cấu hình | trong jar không có chuỗi `fsmonitor` hay `untrackedCache`: mỗi lần nó duyệt cả cây |
+| Thông tin đăng nhập cho fetch và push | helper và agent của chính người dùng: ở đây là `osxkeychain` và Git Credential Manager, cùng `ssh-agent` | không hỗ trợ `credential.helper` (chuỗi này không có trong jar). Chỉ có `.netrc` và provider ta tự viết; SSH qua Apache MINA, tự quản khoá riêng |
+| Không cài git | các tính năng git tắt; xem bên dưới | mọi thứ vẫn chạy |
+| Thấy giống terminal của người dùng và của agent | có: cùng config, hook, filter, LFS, ký commit | mỗi thứ là cài đặt riêng của JGit, nếu nó có |
+
+Các sự thật về định dạng lấy từ release notes của git (`RelNotes` đi kèm git của Homebrew): status
+porcelain v2 có từ 2.11, `--no-optional-locks` từ 2.15, `worktree list -z` từ 2.36. Vậy Lotuspad cần
+**git 2.36 trở lên**. Git của Apple trên máy này là 2.54 (Apple Git-157).
+
+JGit chỉ thắng khi máy không có git. Trường hợp đó có thật trên một máy Mac mới, nhưng cách sửa (cài
+command line tools) chỉ là một hộp thoại, và mọi coding agent mà Lotuspad chạy đều dùng git dòng lệnh. JGit
+thua ở những thứ task 4.10 và fetch, push sau này cần (worktree, thông tin đăng nhập của người dùng), ở tốc
+độ trên repository lớn, và ở 4 đến 6 MB.
+
+Không theo đuổi: libgit2 qua Foreign Function API. Nó cần một thư viện native cho mỗi nền tảng và, giống
+JGit, không chạy credential helper hay hook của người dùng. Không điều gì ở trên nghiêng về nó hơn dòng lệnh.
+
+## Mã nằm ở đâu
+
+`lotus-git`, một module mới, vì cả hai bên gọi đều cần nó. `lotus-pad` sẽ dùng nó cho mọi task git, còn
+`lotus-agent` đã chạy git rồi (`Codex.committed`, `git show HEAD:path`). Đặt `Git` trong `lotus-pad` thì lời
+gọi đó không chuyển sang được, vì `lotus-pad` phụ thuộc `lotus-agent` chứ không ngược lại.
+
+Module không có dependency nào. Bộ test của nó chứa các luật và một spike (bên dưới). Chưa ai phụ thuộc vào
+nó; task 4.2 thêm nó vào `lotus-pad` và `lotus-agent`.
+
+## Các kiểu
+
+Mọi giá trị là record hoặc enum, bất biến, được kiểm tra trong constructor. Đường dẫn là tương đối so với
+gốc working tree, ngăn bằng `/`, đúng như git in ra với `-z` (không bao giờ có ngoặc kép).
+
+### `Git` (thuần)
+
+| Kiểu | Là gì |
+|---|---|
+| `Status(Head head, List<Entry> entries)` | trạng thái working tree, từ `git status --porcelain=v2 -z --branch` |
+| `Head(oid, branch, upstream, ahead, behind)` | `""` khi chưa có commit, khi detached, khi không có upstream; ahead và behind bằng 0 nếu không có upstream |
+| `Entry`, sealed: `Changed(path, index, worktree)`, `Renamed(path, from, index, worktree)`, `Unmerged(path, conflict)`, `Untracked(path)`, `Ignored(path)` | mỗi loại dòng porcelain một record (`1`, `2`, `u`, `?`, `!`). `staged()` và `unstaged()` cho biết nó vào danh sách nào của panel commit |
+| `Change` (`.MTADRC`), `Conflict` (`DD AU UD UA DU AA UU`) | các chữ cái trạng thái, nên không dựng được một cặp vô lý |
+| `Tint` và `tints(Status)` | màu của panel thư mục cho từng đường dẫn, và cho mỗi thư mục là màu khẩn nhất bên dưới nó |
+| `Branch(ref, oid, current, upstream, ahead, behind, gone)` | từ `for-each-ref`; `name()` và `remote()` |
+| `Worktree(path, oid, branch, bare, locked)` | từ `worktree list --porcelain -z`; thay cho `Projects.Worktree` và `Projects.parse` |
+| `Rev`, sealed: `Index`, `Ref(name)`, với `Rev.HEAD` và `Rev.INDEX` | đọc phiên bản nào của một file |
+| `Compare` (`UNSTAGED`, `STAGED`, `HEAD`) | một diff so hai phiên bản nào |
+| `Commit(oid, author, email, time, summary)` | commit của một dòng trong blame; `uncommitted()` cho id toàn số 0 |
+| `Git.Args` | đúng các tham số mà mỗi parser đọc output của nó (`STATUS`, `BRANCHES`, `WORKTREES`, `show`, `diff`, `blame`), để một định dạng và parser của nó đổi cùng một chỗ |
+
+Các hàm: `status`, `branches`, `worktrees` và `blame` đọc output của git và ném `IllegalArgumentException`
+nêu tên bản ghi không đọc được. `render`, `renderBranches`, `renderWorktrees` và `renderBlame` in lại đúng
+các định dạng đó, cho các luật và cho một port giả lập trong test.
+
+### `Patch` (thuần)
+
+`Patch(List<Hunk> hunks, boolean binary)` là các thay đổi của một file. `Hunk(oldStart, newStart,
+List<Line> lines)` tự đánh số như header `@@`, và số dòng của nó tính từ các dòng, nên không thể lệch nhau.
+`Line(kind, text, newline)` giữ được `\ No newline at end of file`, nên stage một hunk là chính xác.
+
+- `Patch.parse(diff)` đọc unified diff của một file.
+- `patch.render(path)` in nó ra như git, đặt đường dẫn trong ngoặc kép ở chỗ git làm vậy; `git apply
+  --cached` nhận nó (spike có kiểm tra). Đó là cách stage một hunk.
+- `patch.apply(text)` áp dụng nó chính xác, hoặc không trả gì. Dùng để hoàn tác một hunk trong buffer.
+- `Patch.of(script, context)` dựng hunk từ một diff theo dòng của cả file, đúng dạng `lotus.agent.Diff.lines`
+  đang tạo ra. Gutter cần nó để diff buffer với văn bản gốc ngay trong tiến trình.
+
+### `Gutter` (thuần)
+
+`Mark(from, to, kind)` đánh dấu các dòng của buffer (đếm từ 0, không gồm `to`) là `ADDED` hoặc `MODIFIED`,
+hoặc là một điểm `REMOVED` giữa hai dòng. `Gutter.marks(patch)` chuyển hunk thành dấu, mỗi đoạn thay đổi một
+dấu. `Gutter.follow(marks, edit)` dời các dấu theo một lần sửa dòng (`Edit(from, to, lines)`, hoặc
+`Edit.between(before, after)`), để chúng nằm đúng dòng giữa hai lần diff.
+
+### `GitPort` (hiệu ứng)
+
+```java
+public interface GitPort {
+    boolean available();
+    Optional<Path> root(Path folder) throws IOException;
+    Git.Status status(Path root) throws IOException;
+    List<Git.Branch> branches(Path root) throws IOException;
+    List<Git.Worktree> worktrees(Path root) throws IOException;
+    Optional<String> show(Path root, Git.Rev rev, String path) throws IOException;
+    Patch diff(Path root, Git.Compare compare, String path, int context) throws IOException;
+    List<Git.Commit> blame(Path root, String path, String text) throws IOException;
+    void stage(Path root, List<String> paths) throws IOException;
+    void unstage(Path root, List<String> paths) throws IOException;
+    void apply(Path root, String path, Patch patch, Apply how) throws IOException;   // STAGE, UNSTAGE, DISCARD
+    String commit(Path root, String message, boolean amend) throws IOException;
+    void switchTo(Path root, String branch, boolean create) throws IOException;
+    void addWorktree(Path root, Path at, String branch, String base) throws IOException;
+    void removeWorktree(Path root, Path at, boolean force) throws IOException;
+    GitPort NONE = ...;   // không có git, không đâu là repository
+}
+```
+
+Mọi phương thức đều có thể chặn, nên view chỉ chạm tới nó qua command, như với `LanguagePort`. Lỗi là một
+`GitException` (một `IOException`) mang nguyên thông báo của git, được `Cmd.perform` chuyển thành một
+`Result` lỗi để hiện toast:
+
+```java
+Cmd.perform(() -> env.git().status(root), r -> new GitRead(root, r))
+```
+
+## Các luật
+
+Mỗi luật là một test `@Property` trong `lotus-git/src/test/java/lotus/git`.
+
+| Luật | Test |
+|---|---|
+| `status(render(s)) == s`, và tương tự cho branch, worktree và blame | `GitLawsTest` |
+| `Tint.combine` kết hợp được, với `CLEAN` là phần tử đơn vị; màu của một thư mục là kết hợp của mọi thứ bên dưới nó | `GitLawsTest` |
+| `Patch.parse(p.render(path)) == p`, với đường dẫn có dấu cách, ngoặc kép, gạch chéo ngược và ký tự ngoài ASCII | `PatchLawsTest` |
+| `Patch.of(script, c)`: hunk theo thứ tự, không chồng nhau, nằm trong cả hai văn bản, mọi thay đổi đều nằm trong một hunk, ngữ cảnh đúng như git; `of(script, c).apply(old) == new` | `PatchLawsTest` |
+| Các dấu theo thứ tự, nằm trong buffer, giữa hai dấu có một dòng không đánh dấu; `ADDED` và `MODIFIED` phủ đúng các dòng được thêm | `GutterLawsTest` |
+| `follow` giữ nguyên các dấu phía trên chỗ sửa, dời các dấu phía dưới theo số dòng thêm bớt, đánh dấu mọi dòng nó viết, vẫn giữ các luật trên; một lần sửa không đổi gì thì không đổi gì | `GutterLawsTest` |
+
+`GitCliSpikeTest` là một spike, không phải port. Nó chạy git đã cài trên một repository nháp: một commit đi
+trước upstream, một nhánh có upstream đã bị xoá, một linked worktree bị khoá có dấu cách trong đường dẫn,
+một lần đổi tên đã stage, một file khác nhau ở HEAD, index và trên đĩa, và một file chưa theo dõi. Nó kiểm
+tra rằng mọi lệnh `Git.Args` parse ra đúng những gì có ở đó, từ checkout chính và từ bên trong linked
+worktree. Một property 40 lần thử diff các văn bản sinh ngẫu nhiên bằng `git diff --no-index` rồi áp dụng
+patch đã parse. Git nhận output của `Patch.render` bằng `git apply --cached`. Nó bỏ qua khi git không chạy.
+
+## Ghi chú cho task 4.2, cái port
+
+- **Tìm git.** App mở từ Dock nhận một `PATH` ngắn, nên dùng `PATH` của login shell, như
+  `LspClients.searchPath` đã làm, rồi `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`. Trên macOS,
+  `/usr/bin/git` là một stub khi thiếu command line tools, và chạy nó sẽ mở hộp thoại cài đặt của Apple. Kiểm
+  tra `xcode-select -p` trước khi dùng nó. Máy này đã cài công cụ đó, nên hộp thoại kia chưa được thấy ở đây.
+  Chạy `git --version` một lần và yêu cầu 2.36.
+- **Thiếu git hoặc git quá cũ.** `available()` là false. Panel git, dấu ở gutter và màu ở cây thư mục đều ẩn,
+  và một toast hướng dẫn cài git (`xcode-select --install` hoặc Homebrew trên macOS, Git for Windows, gói của
+  bản phân phối trên Linux). Ngoài ra không gì thay đổi.
+- **Git in ra đường dẫn thật.** Nó giải các symbolic link: một thư mục tạm `/var/folders/...` trên macOS trở
+  về thành `/private/var/folders/...` từ `worktree list` và `rev-parse --show-toplevel`. So các đường dẫn đó
+  với `Path.toRealPath()` của thư mục. `HarnessTest.projectsShowBranchesAndWorktreesOpen` cũng hỏng trên máy
+  này ở `main` (dòng 488), có lẽ vì lý do này; chưa kiểm tra thêm.
+- **Đọc không giữ khoá.** Mọi lệnh đọc trong `Git.Args` đều truyền `--no-optional-locks`, nên làm mới status
+  không bao giờ giữ `index.lock` khi người dùng hay một agent đang chạy git.
+- **Ghi được tuần tự hoá theo repository** (theo git dir chung, nên một worktree và checkout chính dùng chung
+  một khoá): hai cú bấm nhanh vào Stage và Commit không được tranh nhau `index.lock`.
+- **Môi trường.** `GIT_TERMINAL_PROMPT=0`, để git không bao giờ chờ một terminal không tồn tại. Standard input
+  đóng, trừ `blame`, lệnh đọc buffer từ đó. Mọi lần gọi đều có timeout (10 s cho lệnh đọc, như
+  `Pad.Shell.git` hiện nay).
+- **Thông tin đăng nhập**, khi có fetch và push: dòng lệnh dùng nguyên helper và `ssh-agent` của người dùng.
+  Một câu hỏi cần người dùng trả lời (passphrase, lần đăng nhập đầu) cần `GIT_ASKPASS` trỏ tới một helper
+  nhỏ hỏi qua Lotuspad. Đó là một task sau.
+
+## Mỗi task dùng nó thế nào
+
+| Task | Dùng |
+|---|---|
+| 4.2 status, diff, nhánh | dựng `GitPort` chạy dòng lệnh; thêm `GitPort git` vào `Pad.Env` với mặc định `GitPort.NONE`; `status`, `branches`, `diff` |
+| 4.3 dấu ở gutter, trạng thái cây | khi mở hoặc lưu file, và khi HEAD hay index đổi: `show(root, Rev.INDEX, path)` lấy văn bản gốc. Mỗi lần sửa: `Gutter.follow` ngay trong `update`, rồi một command latest-wins diff văn bản gốc với buffer (`lotus.agent.Diff.lines` sang `Patch.Line`, rồi `Patch.of(script, 0)` và `Gutter.marks`). Panel thư mục: `tints(status)` |
+| 4.4 stage, commit, đổi nhánh | `status` chia theo `staged()` và `unstaged()`; `stage` và `unstage` theo file; `diff(root, compare, path, 3)` rồi `apply(.., STAGE / UNSTAGE / DISCARD)` theo hunk; `commit`; `branches` và `switchTo` |
+| 4.5 blame, diff với HEAD | `blame(root, path, bufferText)`, để các dòng chưa lưu hiện là chưa commit; `diff(root, HEAD, path, 3)` hoặc `show(root, Rev.HEAD, path)` so với buffer |
+| 4.10 mỗi phiên agent một worktree | `addWorktree(root, at, "lotus/<session>", "HEAD")` (bị khoá), agent của phiên nhận `at` làm gốc; `worktrees` cho panel projects; `removeWorktree` khi đóng phiên |
+| 4.11 review và commit từ một phiên | `status` và `diff(root, HEAD, path, 3)` trong worktree của phiên cho mọi file đã đổi; `stage`, `apply` và `commit` ở đó |
+
+Ba lời gọi tự phát sẽ chuyển sang ở 4.2, không phải bây giờ:
+
+- `Pad.Shell.git` (chạy `git args` bất kỳ trong một thư mục) bị bỏ; `Projects.read` gọi `GitPort.worktrees`,
+  còn `Projects.Git`, `Projects.Worktree` và `Projects.parse` nhường chỗ cho `Git.Worktree` và `Git.worktrees`.
+- `Codex.committed` (`git show HEAD:path`) gọi `GitPort.show(root, Rev.HEAD, path)`.
+- `HarnessTest` chạy git để dựng fixture; nó có thể giữ nguyên.
+
+## Câu hỏi còn mở
+
+1. Diff theo dòng đặt ở đâu. `lotus.agent.Diff` (Myers) cấp dữ liệu cho `Patch.of` để vẽ gutter. Khi
+   `lotus-agent` phụ thuộc `lotus-git`, có nên chuyển `Diff` vào `lotus.git` để chỉ còn một diff theo dòng?
+2. File chưa theo dõi trong repository lớn. `Git.Args.STATUS` giữ mặc định của git (`-unormal`: một thư mục
+   chưa theo dõi là một mục). Panel commit có thể muốn từng file (`-uall`), tức 20.910 mục trong repository
+   đã đo ở trên.
+3. File bị ignore trong panel thư mục (làm mờ, như VS Code) cần `--ignored`, một lần status thứ hai hoặc một
+   cờ.
+4. Bản git cũ nhất Lotuspad hỗ trợ: 2.36 (vì `worktree list -z`), hay cũ hơn kèm đường lui.
+5. Tên nhánh cho worktree của agent (`lotus/<session>`?) và chỗ đặt chúng trên đĩa (bên cạnh project, như các
+   worktree của chính kế hoạch này, hay trong thư mục dữ liệu của app).

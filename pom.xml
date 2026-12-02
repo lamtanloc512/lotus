@@ -19,6 +19,7 @@
         <module>lotus-render</module>
         <module>lotus-desktop</module>
         <module>lotus-examples</module>
+        <module>lotus-git</module>
         <module>lotus-agent</module>
         <module>lotus-pad</module>
     </modules>
