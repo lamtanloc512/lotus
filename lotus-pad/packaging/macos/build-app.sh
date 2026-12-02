@@ -61,7 +61,18 @@ fi
 exec "$CONTENTS/MacOS/Lotuspad" -XstartOnFirstThread --enable-native-access=ALL-UNNAMED \
   -cp "$CONTENTS/Resources/lib/*" lotus.pad.Lotuspad "${ARGS[@]+"${ARGS[@]}"}"
 EOF
-chmod +x "$APP/MacOS/lotuspad-launch" "$APP/MacOS/Lotuspad"
+cat > "$APP/MacOS/lotus-agent" <<'EOF'
+#!/bin/bash
+# The agent from a terminal, on the bundled runtime: lotus-agent [-C folder] [--mode m] [--yes] [--json]
+# [--session file] request..., or lotus-agent acp for editors (ACP). Link it into a folder on your PATH:
+#   ln -s /Applications/Lotuspad.app/Contents/MacOS/lotus-agent /usr/local/bin/lotus-agent
+SELF="$0"
+while [ -L "$SELF" ]; do SELF="$(readlink "$SELF")"; done
+CONTENTS="$(cd "$(dirname "$SELF")/.." && pwd)"
+exec "$CONTENTS/MacOS/Lotuspad" --enable-native-access=ALL-UNNAMED -Djava.awt.headless=true \
+  -cp "$CONTENTS/Resources/lib/*" lotus.agent.cli.Cli "$@"
+EOF
+chmod +x "$APP/MacOS/lotuspad-launch" "$APP/MacOS/Lotuspad" "$APP/MacOS/lotus-agent"
 
 PLIST_ARCH=$([ "$ARCH" = arm64 ] && echo arm64 || echo x86_64)
 cat > "$APP/Info.plist" <<EOF

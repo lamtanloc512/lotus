@@ -136,8 +136,8 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 |---|---|---|---|---|---|
 | 6.1 | Subagent và agent tùy biến (định nghĩa là dữ liệu, transcript lồng nhau) | L | O | 3.1 | merged: tool `task`; subagent là Markdown (`~/.lotuspad/agents`, `.claude/agents`, `.lotuspad/agents`: mô tả, tool, chỉ dẫn) bên cạnh `general` có sẵn; mỗi subagent chạy trong cuộc hội thoại riêng, chỉ được làm những gì chế độ cho làm không cần hỏi, các lệnh gọi của nó hiện trong phiên dưới tên nó |
 | 6.2 | Skills, slash command, custom command | M | S | 2.3 | merged: `/compact`, `/new`, `/mode`, `/model`, `/help` và lệnh tự định nghĩa (Markdown có `$ARGUMENTS`, từ `~/.lotuspad/commands`, `.lotuspad/commands`, `.claude/commands`), được gợi ý khi gõ `/`; skills (thư mục có `SKILL.md` trong `~/.lotuspad/skills`, `.lotuspad/skills`, `.claude/skills`) được liệt kê trong prompt và đọc bằng tool `skill` |
-| 6.3 | Tách agent thành server, headless, CLI | L | O | 3.1 | todo |
-| 6.4 | ACP | M | O | 6.3 | todo |
+| 6.3 | Tách agent thành server, headless, CLI | L | O | 3.1 | merged: `lotus.agent.cli` (`Engine` theo cài đặt của người dùng, AgentScope hoặc Codex); `lotus-agent yêu-cầu…` in quá trình chạy hoặc JSON lines (`--json`), từ chối những gì lẽ ra phải hỏi trừ khi có `--yes`, tiếp tục một file phiên (`--session`); `Lotuspad.app/Contents/MacOS/lotus-agent` |
+| 6.4 | ACP | M | O | 6.3 | merged: `lotus-agent acp` phục vụ ACP v1 qua stdio (`AcpServer`): initialize, session/new với bốn chế độ, session/prompt với các cập nhật tin nhắn, suy nghĩ, lệnh gọi tool (có diff) và kế hoạch, session/request_permission cho những gì chế độ cần hỏi, session/set_mode, session/cancel |
 | 6.5 | Inline assist ⌘K | M | S | | merged: ⌘K (Ctrl+K) trên các dòng đang chọn hoặc dòng có con trỏ: model viết lại chúng theo yêu cầu (một lần gọi, không có tool), câu trả lời hiện thành diff phía trên editor, Accept đưa nó vào thành một lần sửa Undo được (`InlineEdit`) |
 | 6.6 | Edit prediction (ghost text) | L | O | 5.9 | todo |
 

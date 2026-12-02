@@ -136,8 +136,8 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 |---|---|---|---|---|---|
 | 6.1 | Subagents and custom agents (definitions as data, nested transcripts) | L | O | 3.1 | merged: the `task` tool; subagents are Markdown (`~/.lotuspad/agents`, `.claude/agents`, `.lotuspad/agents`: description, tools, instructions) beside a built-in `general`; each runs in its own conversation, allowed only what the mode lets it do unasked, its calls shown in the session under its name |
 | 6.2 | Skills, slash commands, custom commands | M | S | 2.3 | merged: `/compact`, `/new`, `/mode`, `/model`, `/help` and custom commands (Markdown with `$ARGUMENTS`, from `~/.lotuspad/commands`, `.lotuspad/commands`, `.claude/commands`), offered as `/` is typed; skills (`SKILL.md` folders in `~/.lotuspad/skills`, `.lotuspad/skills`, `.claude/skills`) listed in the prompt and read with the `skill` tool |
-| 6.3 | Split the agent into a server, headless mode, a command line | L | O | 3.1 | todo |
-| 6.4 | ACP | M | O | 6.3 | todo |
+| 6.3 | Split the agent into a server, headless mode, a command line | L | O | 3.1 | merged: `lotus.agent.cli` (`Engine` over the user's settings, AgentScope or Codex); `lotus-agent request…` prints the run or JSON lines (`--json`), refuses what it would ask unless `--yes`, continues a session file (`--session`); `Lotuspad.app/Contents/MacOS/lotus-agent` |
+| 6.4 | ACP | M | O | 6.3 | merged: `lotus-agent acp` serves ACP v1 on stdio (`AcpServer`): initialize, session/new with the four modes, session/prompt with message, thought, tool call (diffs) and plan updates, session/request_permission for what the mode asks, session/set_mode, session/cancel |
 | 6.5 | Inline assist, ⌘K | M | S | | merged: ⌘K (Ctrl+K) on the selected lines or the caret's: the model rewrites them as asked (one call, no tools), the answer shows as a diff above the editor, Accept puts it in as one undoable edit (`InlineEdit`) |
 | 6.6 | Edit prediction (ghost text) | L | O | 5.9 | todo |
 
