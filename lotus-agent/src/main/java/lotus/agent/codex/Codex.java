@@ -34,13 +34,49 @@ public final class Codex {
     public static final String INSTALL = "npm install -g @openai/codex";
 
     private final Path codex;
+    private final List<Path> path;
     private final Map<String, String> threads = new ConcurrentHashMap<>();
     private final Map<String, Process> running = new ConcurrentHashMap<>();
     private final Map<Path, String> known = new ConcurrentHashMap<>();
 
-    /** Running the {@code codex} program at {@code codex}. */
+    /** Running the {@code codex} program at {@code codex}, with this process's {@code PATH}. */
     public Codex(Path codex) {
+        this(codex, List.of());
+    }
+
+    /**
+     * Running the {@code codex} program at {@code codex} with {@code path} as its {@code PATH} (after its own
+     * folder), as a terminal would: the npm package is a script for {@code node}, which an app started from the
+     * Dock does not find, and the commands Codex runs need the user's programs too.
+     */
+    public Codex(Path codex, List<Path> path) {
         this.codex = Objects.requireNonNull(codex, "codex");
+        this.path = List.copyOf(path);
+    }
+
+    /** The {@code PATH} Codex runs with: its own folder, {@code path}, then this process's. */
+    String searchPath() {
+        var dirs = new java.util.LinkedHashSet<String>();
+        var own = codex.toAbsolutePath().getParent();
+        if (own != null) {
+            dirs.add(own.toString());
+        }
+        path.forEach(p -> dirs.add(p.toString()));
+        var inherited = System.getenv("PATH");
+        if (inherited != null) {
+            for (var d : inherited.split(java.io.File.pathSeparator)) {
+                if (!d.isBlank()) {
+                    dirs.add(d);
+                }
+            }
+        }
+        return String.join(java.io.File.pathSeparator, dirs);
+    }
+
+    private ProcessBuilder process(List<String> command) {
+        var pb = new ProcessBuilder(command);
+        pb.environment().put("PATH", searchPath());
+        return pb;
     }
 
     /** The {@code codex} program in one of {@code dirs}, if it is installed. */
@@ -124,7 +160,7 @@ public final class Codex {
         var dir = root.toAbsolutePath().normalize();
         Process p;
         try {
-            var pb = new ProcessBuilder(command(session, mode, model, effort)).directory(dir.toFile());
+            var pb = process(command(session, mode, model, effort)).directory(dir.toFile());
             pb.redirectError(ProcessBuilder.Redirect.DISCARD);
             p = pb.start();
         } catch (IOException e) {
@@ -238,7 +274,7 @@ public final class Codex {
         var command = new ArrayList<String>();
         command.add(codex.toString());
         command.addAll(List.of(args));
-        var p = new ProcessBuilder(command).redirectErrorStream(true).start();
+        var p = process(command).redirectErrorStream(true).start();
         try {
             p.getOutputStream().close();
             var out = new java.io.ByteArrayOutputStream();

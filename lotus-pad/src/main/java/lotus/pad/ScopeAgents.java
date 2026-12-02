@@ -22,7 +22,8 @@ final class ScopeAgents implements AgentPort {
     private lotus.agent.scope.AgentOptions options;
     private Agents agents;
     private final java.util.Optional<ConsoleLogin> login;
-    private final java.util.Optional<Codex> codex;
+    private final Supplier<java.util.Optional<Codex>> findCodex;
+    private java.util.Optional<Codex> codex = java.util.Optional.empty();
 
     /** Without Console sign-in or Codex. */
     ScopeAgents(lotus.agent.scope.AgentOptions options) {
@@ -35,14 +36,31 @@ final class ScopeAgents implements AgentPort {
      */
     ScopeAgents(lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
                 java.util.Optional<Codex> codex) {
+        this(options, login, () -> codex);
+    }
+
+    /**
+     * Signing in with {@code login}, and running on the Codex {@code findCodex} finds: looked for again until it is
+     * found, so Codex installed while Lotuspad runs is used without a restart.
+     */
+    ScopeAgents(lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
+                Supplier<java.util.Optional<Codex>> findCodex) {
         this.options = options;
         this.login = login;
-        this.codex = codex;
+        this.findCodex = findCodex;
+    }
+
+    /** Codex, if it is installed (looked for again while it is not). */
+    private synchronized java.util.Optional<Codex> codex() {
+        if (codex.isEmpty()) {
+            codex = findCodex.get();
+        }
+        return codex;
     }
 
     /** The Codex runner, when the settings choose Codex and it is installed. */
     private synchronized java.util.Optional<Codex> onCodex() {
-        return settings.provider() == AgentSettings.Provider.CODEX ? codex : java.util.Optional.empty();
+        return settings.provider() == AgentSettings.Provider.CODEX ? codex() : java.util.Optional.empty();
     }
 
     private synchronized Agents on(Path root) {
@@ -89,7 +107,7 @@ final class ScopeAgents implements AgentPort {
 
     @Override
     public synchronized void stop(String session) {
-        codex.ifPresent(c -> c.stop(session));
+        codex.ifPresent(c -> c.stop(session)); // only one that was found can be running
         if (agents != null) {
             agents.stop(session);
         }
@@ -145,12 +163,12 @@ final class ScopeAgents implements AgentPort {
 
     @Override
     public boolean canUseCodex() {
-        return codex.isPresent();
+        return codex().isPresent();
     }
 
     @Override
     public String signInCodex() throws IOException {
-        var c = codex.orElseThrow(() -> new IOException("Install Codex first: " + Codex.INSTALL));
+        var c = codex().orElseThrow(() -> new IOException("Install Codex first: " + Codex.INSTALL));
         if (!c.signedIn()) {
             c.login(); // not holding the lock: this waits for the browser
         }

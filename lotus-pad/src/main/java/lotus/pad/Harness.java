@@ -587,8 +587,9 @@ final class Harness {
             case SignInCodex() -> {
                 if (!port.canUseCodex()) {
                     yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Install Codex",
-                            "Lotuspad runs OpenAI's Codex command line, which signs in with your ChatGPT account. Install"
-                                    + " it with: " + lotus.agent.codex.Codex.INSTALL + ", then try again.",
+                            "Lotuspad runs OpenAI's Codex command line, which signs in with your ChatGPT account, and"
+                                    + " looks for it where your terminal does. Install it with: "
+                                    + lotus.agent.codex.Codex.INSTALL + ", then try again.",
                             Optional.of(new Toasts.Action("Copy command",
                                     new Menus.Copy(lotus.agent.codex.Codex.INSTALL))));
                 }

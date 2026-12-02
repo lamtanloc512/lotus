@@ -111,7 +111,8 @@ public final class Lotuspad {
         }
         boolean mac = lotus.api.Platform.current() == lotus.api.Platform.MAC;
         var prefs = loadPrefs();
-        var languages = LspClients.ofLoginShell();
+        var path = SearchPath.ofLoginShell(); // where servers, git, ant and codex are, as a terminal finds them
+        var languages = new LspClients(path);
         Runtime.getRuntime().addShutdownHook(new Thread(languages::close, "lotuspad-lsp-shutdown"));
         Pad.Watcher watcher;
         try {
@@ -120,9 +121,8 @@ public final class Lotuspad {
             System.err.println("lotuspad: cannot follow changes on disk: " + e.getMessage());
             watcher = Pad.Watcher.NONE;
         }
-        var path = LspClients.searchPath(); // where ant and codex are, as the login shell sees it
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent(), ConsoleLogin.find(path).map(ConsoleLogin::new),
-                lotus.agent.codex.Codex.find(path).map(lotus.agent.codex.Codex::new)),
+                () -> lotus.agent.codex.Codex.find(path).map(c -> new lotus.agent.codex.Codex(c, path))),
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
                 languages, SessionFiles.home(), git(path));
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))

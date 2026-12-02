@@ -107,6 +107,30 @@ class CodexTest {
         }
     }
 
+    /**
+     * Codex runs with the user's {@code PATH}: npm's {@code codex} is a script for {@code node}, which an app
+     * started from the Dock does not find on its own.
+     */
+    @Example
+    void codexRunsWithTheUsersPath() throws IOException {
+        var tools = Files.createDirectory(dir.resolve("tools"));
+        var node = tools.resolve("fake-node");
+        Files.writeString(node, """
+                #!/bin/sh
+                echo '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"from node"}}'
+                echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'
+                """);
+        Files.setPosixFilePermissions(node, PosixFilePermissions.fromString("rwx------"));
+        var shim = dir.resolve("codex-shim");
+        Files.writeString(shim, "#!/bin/sh\ncat > /dev/null\nexec fake-node\n");
+        Files.setPosixFilePermissions(shim, PosixFilePermissions.fromString("rwx------"));
+        var events = new ArrayList<AgentEvent>();
+        new Codex(shim, List.of(tools)).run(root, "s1", "hi", Session.Mode.ASK, "", "low", events::add);
+        assertThat(events).contains(new AgentEvent.Text("m1", "from node"));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(new Codex(shim, List.of(tools)).searchPath()).startsWith(dir + java.io.File.pathSeparator + tools);
+    }
+
     /** {@code codex} is found on the search path. */
     @Example
     void findsCodexOnThePath() {

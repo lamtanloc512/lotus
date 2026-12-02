@@ -1448,34 +1448,8 @@ final class LspClients implements LanguagePort, AutoCloseable {
         return spec.id();
     }
 
-    /**
-     * Where to look for servers: the login shell's {@code PATH} (read once, as editors do, since an app
-     * started from the Dock does not get it), this process's, and where package managers put programs.
-     */
+    /** Where to look for servers: {@link SearchPath#ofLoginShell()}. */
     static List<Path> searchPath() {
-        var dirs = new LinkedHashSet<String>();
-        var shell = Optional.ofNullable(System.getenv("SHELL")).orElse("/bin/zsh");
-        try {
-            var p = new ProcessBuilder(shell, "-l", "-c", "printf %s \"$PATH\"").redirectErrorStream(false).start();
-            if (p.waitFor(3, TimeUnit.SECONDS) && p.exitValue() == 0) {
-                var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
-                dirs.addAll(List.of(out.split(File.pathSeparator)));
-            } else {
-                p.destroy();
-            }
-        } catch (IOException | InterruptedException e) {
-            // no login shell: what this process has, and the usual places
-        }
-        dirs.addAll(List.of(Optional.ofNullable(System.getenv("PATH")).orElse("").split(File.pathSeparator)));
-        var home = System.getProperty("user.home");
-        dirs.addAll(List.of("/opt/homebrew/bin", "/usr/local/bin", home + "/.local/bin", home + "/.cargo/bin",
-                home + "/go/bin", home + "/.npm-global/bin", home + "/.bun/bin", "/usr/bin", "/bin"));
-        var out = new ArrayList<Path>();
-        for (var d : dirs) {
-            if (!d.isBlank()) {
-                out.add(Path.of(d));
-            }
-        }
-        return out;
+        return SearchPath.ofLoginShell();
     }
 }
