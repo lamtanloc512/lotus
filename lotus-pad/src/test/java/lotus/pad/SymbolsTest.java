@@ -62,6 +62,8 @@ class SymbolsTest {
         List<Lsp.Symbol> fileSymbols = mainSymbols();
         /** What every workspace query answers. */
         List<Lsp.Symbol> projectSymbols = List.of();
+        /** What a workspace query answers when it is not the same for every query. */
+        java.util.function.Function<String, List<Lsp.Symbol>> answer = q -> projectSymbols;
         boolean running = true;
         boolean failing;
 
@@ -121,7 +123,7 @@ class SymbolsTest {
             if (failing) {
                 throw new IOException("server gone");
             }
-            return projectSymbols;
+            return answer.apply(query);
         }
 
         @Override
@@ -458,13 +460,173 @@ class SymbolsTest {
     }
 
     @Example
-    void aFailingSearchSaysWhatFailedAndClosesTheBar() {
+    void aFailingSearchSaysWhatFailedInTheListAndKeepsTheBarAndTheText() {
         var port = new Scripted();
         port.failing = true;
         var app = pad(port).doubleClick("main.py").settle();
         app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
-        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.SYMBOLS);
+        assertThat(app.state().code().symbols().typed()).isEqualTo("gre");
         assertThat(app.dump()).contains("Could not search the symbols").contains("server gone");
+        port.failing = false;
+        port.projectSymbols = projectAnswer();
+        app.type("e").settle().advance(Symbols.PROJECT_REST).settle();
+        assertThat(names(app)).containsExactly("Greeter", "greet", "runner");
+        assertThat(app.dump()).doesNotContain("Could not search the symbols");
+    }
+
+    // ---- stale rows, remembered Enter, clicks ----------------------------------------------------
+
+    /** Query "gre" answers Greeter (main.py) and greet; any longer query answers the same names with lib.py first. */
+    private Scripted twoAnswers() {
+        var port = new Scripted();
+        port.answer = q -> q.equals("gre") ? projectAnswer()
+                : List.of(symbol("lib.py", "greet", Lsp.SymbolKind.FUNCTION, "lib", 0, 4, 0),
+                        symbol("main.py", "Greeter", Lsp.SymbolKind.CLASS, "", 0, 6, 0));
+        return port;
+    }
+
+    @Example
+    void whenTheRowsAreNotForTheTextNowTypedTheStatusSaysSearchingAndEnterDoesNotJump() {
+        var port = twoAnswers();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
+        assertThat(app.dump()).contains("3 symbols");
+        app.key("down").frame(); // the second row, greet in lib.py, is chosen
+        app.type("e").settle(); // the new answer is not here yet
+        assertThat(app.dump()).contains("Searching…").doesNotContain("3 symbols");
+        app.key("enter").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.SYMBOLS);
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+    }
+
+    @Example
+    void enterBeforeTheAnswerIsRememberedAndGoesToTheFirstRowOfTheAnswerForTheCurrentText() {
+        var port = twoAnswers();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
+        app.type("e").settle().key("enter").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.SYMBOLS);
+        app.advance(Symbols.PROJECT_REST).settle();
+        assertThat(port.log).containsExactly("workspace gre", "workspace gree");
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py"); // the first row of "gree", not of "gre"
+    }
+
+    @Example
+    void aRememberedEnterIsForgottenWhenTheTextChangesAgainOrTheBarCloses() {
+        var port = twoAnswers();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
+        app.type("e").settle().key("enter").settle();
+        app.type("e").settle().advance(Symbols.PROJECT_REST).settle(); // the text moved on: "gree" is no longer wanted
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.SYMBOLS);
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+        assertThat(app.state().code().symbols().typed()).isEqualTo("greee");
+        app.key("escape").settle();
+        app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
+        app.type("e").settle().key("enter").settle();
+        app.key("escape").settle();
+        app.advance(Symbols.PROJECT_REST).settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+    }
+
+    @Example
+    void aClickOnARowOfAnOldAnswerDoesNotJump() {
+        var port = twoAnswers();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
+        app.type("e").settle();
+        app.clickOn("runner").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.SYMBOLS);
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+    }
+
+    @Example
+    void aClickJumpsToTheSymbolThatWasClickedEvenIfTheRowsChangedUnderneath() {
+        var app = pad(new Scripted()).doubleClick("main.py").settle();
+        app.key("mod-shift-o").settle();
+        var asked = app.state().code().symbols();
+        var doc = app.state().doc().orElseThrow();
+        var clicked = asked.rows().get(2); // run, as drawn
+        var replaced = List.of(symbol("main.py", "other", Lsp.SymbolKind.CLASS, "", 0, 0, 0),
+                symbol("main.py", "more", Lsp.SymbolKind.CLASS, "", 1, 0, 0),
+                symbol("main.py", "last", Lsp.SymbolKind.CLASS, "", 2, 0, 0));
+        app.send(new Symbols.FileAnswer(asked.id(), doc.id(), doc.text(), Result.ok(replaced)));
+        app.frame();
+        assertThat(names(app)).containsExactly("other", "more", "last"); // what index 2 is now
+        app.send(new Symbols.Pick(clicked)).settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        int run = MAIN.indexOf("run");
+        assertThat(app.state().found()).contains(new TextRange(run, run + 3));
+    }
+
+    // ---- servers that are still starting ------------------------------------------------------
+
+    @Example
+    void anEmptyFileAnswerWhileTheServerStartsSaysItIsStarting() {
+        var port = new Scripted();
+        port.fileSymbols = List.of();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.send(new Code.Event(Lsp.Status.starting("python", "pyright"))).settle();
+        app.key("mod-shift-o").settle();
+        assertThat(app.dump()).contains("starting").doesNotContain("No symbols in this file");
+        app.send(new Code.Event(Lsp.Status.ready("python", "pyright"))).settle();
+        assertThat(app.dump()).contains("No symbols in this file");
+    }
+
+    @Example
+    void anEmptyProjectAnswerWhileAServerStartsSaysItIsStarting() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.send(new Code.Event(Lsp.Status.starting("python", "pyright"))).settle();
+        app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
+        assertThat(app.dump()).contains("starting").doesNotContain("No symbol matches");
+        app.send(new Code.Event(Lsp.Status.ready("python", "pyright"))).settle();
+        assertThat(app.dump()).contains("No symbol matches");
+    }
+
+    // ---- the window follows the chosen row -----------------------------------------------------
+
+    @Example
+    void theDrawnWindowOfTwelveRowsFollowsTheChosenRowDownAndUpAndWrapsRound() {
+        var port = new Scripted();
+        var many = new ArrayList<Lsp.Symbol>();
+        for (int i = 0; i < 30; i++) {
+            many.add(symbol("main.py", String.format("item%02d", i), Lsp.SymbolKind.VARIABLE, "", 0, 0, 0));
+        }
+        port.fileSymbols = many;
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-shift-o").settle();
+        assertThat(drawn(app)).hasSize(Symbols.SHOWN).first().isEqualTo("item00");
+        for (int chosen = 1; chosen < 30; chosen++) { // past the twelfth row the window moves with the chosen one
+            app.key("down").frame();
+            assertThat(app.state().code().symbols().selected()).isEqualTo(chosen);
+            assertThat(drawn(app)).hasSize(Symbols.SHOWN).contains(String.format("item%02d", chosen))
+                    .first().isEqualTo(String.format("item%02d", Math.max(0, chosen - Symbols.SHOWN + 1)));
+        }
+        app.key("down").frame(); // wraps round to the first row: the window goes back to the top
+        assertThat(app.state().code().symbols().selected()).isZero();
+        assertThat(drawn(app)).first().isEqualTo("item00");
+        app.key("up").frame(); // and up from the first row to the last
+        assertThat(app.state().code().symbols().selected()).isEqualTo(29);
+        assertThat(drawn(app)).hasSize(Symbols.SHOWN).first().isEqualTo("item18");
+        assertThat(drawn(app)).last().isEqualTo("item29");
+        for (int chosen = 28; chosen >= 0; chosen--) {
+            app.key("up").frame();
+            assertThat(drawn(app)).contains(String.format("item%02d", chosen));
+        }
+    }
+
+    /** The names of the rows drawn now, top to bottom. */
+    private static List<String> drawn(Headless<Pad.Model, Pad.Msg> app) {
+        var out = new ArrayList<String>();
+        var matcher = java.util.regex.Pattern.compile("text \"(item\\d\\d)\"").matcher(app.dump());
+        while (matcher.find()) {
+            out.add(matcher.group(1));
+        }
+        return out;
     }
 
     @Example
