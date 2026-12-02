@@ -488,6 +488,44 @@ final class LspClients implements LanguagePort, AutoCloseable {
         }
     }
 
+    @Override
+    public List<Lsp.Symbol> workspaceSymbols(String query) throws Exception {
+        List<CompletableFuture<Server>> starts;
+        synchronized (this) {
+            starts = new ArrayList<>(servers.values());
+        }
+        var asked = new ArrayList<CompletableFuture<Either<List<? extends org.eclipse.lsp4j.SymbolInformation>,
+                List<? extends org.eclipse.lsp4j.WorkspaceSymbol>>>>();
+        for (var start : starts) {
+            var server = start.getNow(null); // one still starting has no index to ask yet
+            if (server != null) {
+                asked.add(server.remote().getWorkspaceService().symbol(new org.eclipse.lsp4j.WorkspaceSymbolParams(query)));
+            }
+        }
+        var out = new ArrayList<Lsp.Symbol>();
+        Exception failure = null;
+        boolean answered = false;
+        for (var request : asked) {
+            try {
+                out.addAll(workspaceAnswer(request.get(TIMEOUT_S, TimeUnit.SECONDS)));
+                answered = true;
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+                if (!(e instanceof java.util.concurrent.ExecutionException x && unsupported(x))) {
+                    failure = e;
+                }
+            }
+        }
+        if (!answered && failure != null) {
+            throw failure;
+        }
+        return out;
+    }
+
+    @Override
+    public synchronized boolean running() {
+        return servers.values().stream().anyMatch(f -> !f.isDone() || f.getNow(null) != null);
+    }
+
     /** Whether the server said it does not know the request: it has no such feature, which is no failure. */
     private static boolean unsupported(java.util.concurrent.ExecutionException e) {
         return e.getCause() instanceof org.eclipse.lsp4j.jsonrpc.ResponseErrorException r
@@ -520,6 +558,32 @@ final class LspClients implements LanguagePort, AutoCloseable {
         }
         var name = d.getSelectionRange() != null ? d.getSelectionRange() : d.getRange();
         return new Lsp.Outline(d.getName() == null ? "" : d.getName(), symbolKind(d.getKind()), span(name), children);
+    }
+
+    /** The symbols a workspace answer holds, in either shape; those not in a file on disk are left out. */
+    static List<Lsp.Symbol> workspaceAnswer(
+            Either<List<? extends org.eclipse.lsp4j.SymbolInformation>, List<? extends org.eclipse.lsp4j.WorkspaceSymbol>> answer) {
+        var out = new ArrayList<Lsp.Symbol>();
+        if (answer == null) {
+            return out;
+        }
+        if (answer.isLeft()) {
+            for (var s : answer.getLeft()) {
+                info(s).ifPresent(out::add);
+            }
+        } else {
+            for (var s : answer.getRight()) {
+                var at = s.getLocation();
+                if (at.isLeft()) {
+                    symbol(s.getName(), s.getKind(), s.getContainerName(), at.getLeft()).ifPresent(out::add);
+                } else { // no range: the server wants the symbol resolved, which is not asked for; the file's start
+                    file(at.getRight().getUri()).ifPresent(f -> out.add(new Lsp.Symbol(s.getName(), symbolKind(s.getKind()),
+                            s.getContainerName() == null ? "" : s.getContainerName(),
+                            new Lsp.Location(f, new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0))), 0)));
+                }
+            }
+        }
+        return out;
     }
 
     @SuppressWarnings("deprecation") // the flat shape is deprecated, and servers still answer with it
@@ -689,6 +753,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         var workspace = new org.eclipse.lsp4j.WorkspaceClientCapabilities();
         workspace.setWorkspaceFolders(true);
         workspace.setConfiguration(true);
+        workspace.setSymbol(new org.eclipse.lsp4j.SymbolCapabilities(kinds)); // no resolve support: ranges only
         caps.setWorkspace(workspace);
         return caps;
     }

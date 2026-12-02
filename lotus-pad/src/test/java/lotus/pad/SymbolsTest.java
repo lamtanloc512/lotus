@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.time.Duration;
 import java.util.function.Consumer;
 import lotus.api.Platform;
 import lotus.api.Result;
@@ -59,6 +60,9 @@ class SymbolsTest {
     final class Scripted implements LanguagePort {
         final List<String> log = Collections.synchronizedList(new ArrayList<>());
         List<Lsp.Symbol> fileSymbols = mainSymbols();
+        /** What every workspace query answers. */
+        List<Lsp.Symbol> projectSymbols = List.of();
+        boolean running = true;
         boolean failing;
 
         @Override
@@ -109,6 +113,20 @@ class SymbolsTest {
                 throw new IOException("server gone");
             }
             return fileSymbols;
+        }
+
+        @Override
+        public List<Lsp.Symbol> workspaceSymbols(String query) throws Exception {
+            log.add("workspace " + query);
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return projectSymbols;
+        }
+
+        @Override
+        public boolean running() {
+            return running;
         }
 
         @Override
@@ -294,5 +312,183 @@ class SymbolsTest {
         assertThat(app.dump()).contains("No symbols in this file");
         app.type("zzz").frame().settle();
         assertThat(app.dump()).contains("No symbols in this file");
+    }
+
+    // ---- Go to Symbol in Project ---------------------------------------------------------------
+
+    /** What the servers answer for any query: symbols of main.py and lib.py. */
+    private List<Lsp.Symbol> projectAnswer() {
+        return List.of(symbol("main.py", "Greeter", Lsp.SymbolKind.CLASS, "", 0, 6, 0),
+                symbol("lib.py", "greet", Lsp.SymbolKind.FUNCTION, "lib", 0, 4, 0),
+                symbol("lib.py", "runner", Lsp.SymbolKind.FUNCTION, "", 3, 4, 0));
+    }
+
+    private static Duration ms(int n) {
+        return Duration.ofMillis(n);
+    }
+
+    @Example
+    void theProjectKeyOpensABarThatAsksNothingAndShowsAHint() {
+        var port = new Scripted();
+        port.projectSymbols = projectAnswer();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.SYMBOLS);
+        assertThat(app.dump()).contains("Type a name to search the symbols of the project");
+        app.type("  ").frame().advance(Symbols.PROJECT_REST).settle(); // blanks are no query
+        assertThat(port.log).isEmpty();
+    }
+
+    @Example
+    void severalQuickKeystrokesMakeOneRequestOnceTypingRests() {
+        var port = new Scripted();
+        port.projectSymbols = projectAnswer();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle();
+        app.type("g").settle().advance(ms(100)).settle();
+        app.type("r").settle().advance(ms(100)).settle(); // the rest after "g" passes with "gr" typed
+        app.type("e").settle().advance(ms(150)).settle();
+        assertThat(port.log).isEmpty();
+        app.advance(ms(60)).settle();
+        assertThat(port.log).containsExactly("workspace gre");
+        assertThat(names(app)).containsExactly("Greeter", "greet", "runner");
+    }
+
+    @Example
+    void textEditedBackToAnEarlierQueryAsksOnlyWhenItRestsAndNotTwice() {
+        var port = new Scripted();
+        port.projectSymbols = projectAnswer();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle();
+        app.type("a").settle().advance(ms(100)).settle();
+        app.type("b").settle().advance(ms(50)).settle();
+        app.key("backspace").settle().advance(ms(100)).settle(); // 250 ms after "a", but only 100 after the last edit
+        assertThat(port.log).isEmpty();
+        app.advance(ms(100)).settle();
+        assertThat(port.log).containsExactly("workspace a");
+        app.type("b").settle().key("backspace").settle().advance(Symbols.PROJECT_REST).settle(); // "a" again: known
+        assertThat(port.log).containsExactly("workspace a");
+    }
+
+    @Example
+    void everyRowShowsKindNameContainerAndThePathUnderTheProject() {
+        var port = new Scripted();
+        port.projectSymbols = projectAnswer();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
+        var dump = app.dump();
+        assertThat(dump).contains("\"Greeter\"").contains("\"greet\"").contains("\"lib\"")
+                .contains("main.py:1").contains("lib.py:4");
+        assertThat(dump).doesNotContain("text \"" + root);
+        assertThat(dump).contains("3 symbols");
+    }
+
+    @Example
+    void whileTheServersAnswerTheLastListStaysAndAFreshBarSaysItIsSearching() {
+        var port = new Scripted();
+        port.projectSymbols = projectAnswer();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle().type("g").settle().advance(Symbols.PROJECT_REST).frame();
+        assertThat(app.dump()).contains("Searching…");
+        app.settle();
+        app.type("r").settle().advance(Symbols.PROJECT_REST).frame();
+        assertThat(app.state().code().symbols().load()).isInstanceOf(Symbols.Loading.class);
+        assertThat(app.dump()).contains("\"Greeter\"").contains("Searching…"); // the old rows stay meanwhile
+    }
+
+    @Example
+    void enterOrAClickOpensTheFileAtTheSymbolAndGoBackReturns() {
+        var port = new Scripted();
+        port.projectSymbols = projectAnswer();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
+        app.key("down").key("enter").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        assertThat(app.state().found()).contains(new TextRange(4, 9));
+        app.key("ctrl-minus").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+        app.key("mod-t").settle().type("run").settle().advance(Symbols.PROJECT_REST).settle();
+        app.clickOn("runner").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        int runner = app.state().doc().orElseThrow().text().indexOf("runner");
+        assertThat(app.state().found()).contains(new TextRange(runner, runner + 6));
+    }
+
+    @Example
+    void rowsAreCappedAtFiftyAndAnEmptiedFieldClearsTheList() {
+        var port = new Scripted();
+        var many = new ArrayList<Lsp.Symbol>();
+        for (int i = 0; i < 80; i++) {
+            many.add(symbol("lib.py", "item" + i, Lsp.SymbolKind.VARIABLE, "", 0, 0, 0));
+        }
+        port.projectSymbols = many;
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle().type("item").settle().advance(Symbols.PROJECT_REST).settle();
+        assertThat(names(app)).hasSize(Symbols.MAX_ROWS).startsWith("item0");
+        app.key("backspace").key("backspace").key("backspace").key("backspace").settle();
+        assertThat(names(app)).isEmpty();
+        assertThat(app.dump()).contains("Type a name to search");
+    }
+
+    @Example
+    void anAnswerForAnotherQueryOrBarChangesNothing() {
+        var port = new Scripted();
+        port.projectSymbols = projectAnswer();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
+        var shown = app.state().code().symbols();
+        var late = Result.ok(List.of(symbol("lib.py", "late", Lsp.SymbolKind.CLASS, "", 0, 0, 0)));
+        app.send(new Symbols.ProjectAnswer(shown.id(), "gr", late));
+        app.send(new Symbols.ProjectAnswer(shown.id() - 1, "gre", late));
+        app.settle();
+        assertThat(app.state().code().symbols()).isEqualTo(shown);
+        var m = app.state();
+        var waiting = new Symbols.Picker(shown.id(), new Symbols.InProject(), "grex", shown.rev() + 1, 0,
+                new Symbols.Loading("gre", List.of())); // the field moved on while "gre" was out
+        var asked = m.code(m.code().symbols(waiting));
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, AgentPort.NONE, p -> { }, Pad.Watcher.NONE,
+                Pad.Shell.NONE, List::of, port);
+        assertThat(Symbols.update(asked, new Symbols.ProjectAnswer(shown.id(), "gre", late), env).state()).isEqualTo(asked);
+        app.key("escape").settle();
+        app.send(new Symbols.ProjectAnswer(shown.id(), "gre", late)).settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.state().code().symbols()).isEqualTo(shown);
+    }
+
+    @Example
+    void aFailingSearchSaysWhatFailedAndClosesTheBar() {
+        var port = new Scripted();
+        port.failing = true;
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-t").settle().type("gre").settle().advance(Symbols.PROJECT_REST).settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.dump()).contains("Could not search the symbols").contains("server gone");
+    }
+
+    @Example
+    void withNoServerRunningANotificationSaysAFileMustBeOpenFirst() {
+        var port = new Scripted();
+        port.running = false;
+        var app = pad(port).doubleClick("notes.txt").settle();
+        app.key("mod-t").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.dump()).contains("No language server running").contains("must be open first");
+        assertThat(port.log).isEmpty();
+    }
+
+    @Example
+    void bothPickersAreOnTheRightClickMenuAndTheMenuBar() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.rightClick(700, 400).settle(); // on the text
+        assertThat(app.dump()).contains("Go to Symbol in File…").contains("Go to Symbol in Project…");
+        app.clickOn("Go to Symbol in File…").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.SYMBOLS);
+        assertThat(app.state().code().symbols().scope()).isInstanceOf(Symbols.InFile.class);
+        var find = Lotuspad.MENUS.stream().filter(x -> x.title().equals("Find")).findFirst().orElseThrow();
+        assertThat(find.items()).contains(new lotus.api.Menu.Command("Go to Symbol in File…", "mod-shift-o"),
+                new lotus.api.Menu.Command("Go to Symbol in Project…", "mod-t"));
     }
 }

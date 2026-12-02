@@ -119,6 +119,30 @@ class LspClientsTest {
         assertThat(got.get(1).kind()).isEqualTo(Lsp.SymbolKind.INTERFACE);
     }
 
+    @SuppressWarnings("deprecation")
+    @Example
+    void workspaceSymbolsComeInBothShapesAndThoseOutsideTheDiskAreLeftOut() {
+        var file = Path.of("/project/a.py");
+        var at = new org.eclipse.lsp4j.Location(file.toUri().toString(), range(2, 4, 2, 9));
+        var info = new org.eclipse.lsp4j.SymbolInformation("greet", org.eclipse.lsp4j.SymbolKind.Function, at);
+        var inJar = new org.eclipse.lsp4j.SymbolInformation("Map", org.eclipse.lsp4j.SymbolKind.Class,
+                new org.eclipse.lsp4j.Location("jdt://contents/rt.jar/java.util/Map.class", range(0, 0, 0, 3)));
+        var flat = LspClients.workspaceAnswer(org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(List.of(info, inJar)));
+        assertThat(flat).extracting(Lsp.Symbol::name).containsExactly("greet");
+        var located = new org.eclipse.lsp4j.WorkspaceSymbol("Box", org.eclipse.lsp4j.SymbolKind.Struct,
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(at), "pkg");
+        var unlocated = new org.eclipse.lsp4j.WorkspaceSymbol("Lazy", org.eclipse.lsp4j.SymbolKind.Constant,
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(
+                        new org.eclipse.lsp4j.WorkspaceSymbolLocation(file.toUri().toString())));
+        var rich = LspClients.workspaceAnswer(org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(List.of(located, unlocated)));
+        assertThat(rich).extracting(Lsp.Symbol::name).containsExactly("Box", "Lazy");
+        assertThat(rich).extracting(Lsp.Symbol::container).containsExactly("pkg", "");
+        assertThat(rich).extracting(Lsp.Symbol::kind).containsExactly(Lsp.SymbolKind.CLASS, Lsp.SymbolKind.CONSTANT);
+        assertThat(rich.get(1).at().span()).isEqualTo(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)));
+        assertThat(LspClients.workspaceAnswer(null)).isEmpty();
+        assertThat(LspClients.documentAnswer(file, null)).isEmpty();
+    }
+
     @Example
     void everyProtocolKindHasAKind() {
         for (var k : org.eclipse.lsp4j.SymbolKind.values()) {
