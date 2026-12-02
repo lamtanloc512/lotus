@@ -43,11 +43,12 @@ final class Code {
      * @param renaming   what the rename bar is renaming, while it is open
      * @param symbols    the symbol picker: what it lists and which row is chosen
      * @param link       the name shown as a link while the command key is held over it, in the document it is in
+     * @param palette    the command palette: whether it is open and the commands run from it
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, List<Ref> refs,
                  List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
-                 Optional<Renaming> renaming, Symbols.Picker symbols, Optional<Link> link) {
+                 Optional<Renaming> renaming, Symbols.Picker symbols, Optional<Link> link, Palette.State palette) {
 
         State {
             Objects.requireNonNull(link, "link");
@@ -61,51 +62,56 @@ final class Code {
             forward = List.copyOf(forward);
             Objects.requireNonNull(renaming, "renaming");
             Objects.requireNonNull(symbols, "symbols");
+            Objects.requireNonNull(palette, "palette");
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
                 Optional.empty(), 0, List.of(), List.of(), List.of(), Optional.empty(), Optional.empty(),
-                Symbols.Picker.IDLE, Optional.empty());
+                Symbols.Picker.IDLE, Optional.empty(), Palette.State.CLOSED);
 
         State refs(List<Ref> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, link);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, link, palette);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, link);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, link, palette);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, link);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, link, palette);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, link);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette);
         }
 
         State highlights(Optional<Highlights> h) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, link);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, link, palette);
         }
 
         State symbols(Symbols.Picker p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, p, link);
+                    renaming, p, link, palette);
+        }
+
+        State palette(Palette.State p) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, p);
         }
 
         State renaming(Optional<Renaming> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, link);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, link, palette);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, link);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, link, palette);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -115,18 +121,18 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette);
         }
 
         State link(Optional<Link> l) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, l);
+                    renaming, symbols, l, palette);
         }
 
         /** The problems of {@code file}, worst first, then in order. */

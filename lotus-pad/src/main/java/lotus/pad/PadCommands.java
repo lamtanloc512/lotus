@@ -34,8 +34,8 @@ final class PadCommands {
             menu("Find", item("find.show"), item("find.next"), item("find.previous"), separator(),
                     item("find.match-case"), item("find.whole-word"), item("find.regex"), item("find.in-selection"),
                     separator(), item("go.line"), item("go.symbol-in-file"), item("go.symbol-in-project")),
-            menu("View", item("view.folder-panel"), separator(), item("view.next-tab"), item("view.previous-tab"),
-                    separator(), item("view.syntax-from-theme")));
+            menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), separator(),
+                    item("view.next-tab"), item("view.previous-tab"), separator(), item("view.syntax-from-theme")));
 
     private static List<Command<Model, Msg>> commands() {
         var out = new ArrayList<>(List.<Command<Model, Msg>>of(
@@ -67,6 +67,7 @@ final class PadCommands {
                 Command.send("find.regex", "Regular Expression", "Find", new FindBar.Switch(FindBar.Option.REGEX)),
                 Command.send("find.in-selection", "In Selection", "Find", new FindBar.Switch(FindBar.Option.IN_SELECTION)),
                 Command.send("view.folder-panel", "Folder Panel", "View", new Pad.ToggleSidebar()),
+                Command.send("view.command-palette", "Command Palette…", "View", new Palette.Show()),
                 Command.send("view.right-panel", "Toggle Right Panel", "View", new Harness.ToggleRight()),
                 Command.send("view.next-tab", "Next Tab", "View", new Pad.Cycle(1)),
                 Command.send("view.previous-tab", "Previous Tab", "View", new Pad.Cycle(-1)),
@@ -117,6 +118,7 @@ final class PadCommands {
                 Keymap.bind(APP, "escape", "view.close-panel"),
                 Keymap.bind(APP, "mod-q", "app.quit"),
                 Keymap.bind(APP, "mod-shift-t", "view.syntax-from-theme"),
+                Keymap.bind(APP, "mod-shift-p", "view.command-palette"),
                 Keymap.bind(APP, "ctrl-space", "code.complete"),
                 Keymap.bind(APP, "f12", "code.definition"),
                 Keymap.bind(APP, "shift-f12", "code.references"),

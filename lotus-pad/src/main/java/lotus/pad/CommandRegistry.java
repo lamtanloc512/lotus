@@ -133,8 +133,9 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
 
     /**
      * The commands whose {@code category + ": " + title} holds {@code query} (stripped, case ignored) as a
-     * subsequence: titles that start with it first, then titles that contain it, then the rest, each in
-     * registry order. A blank query gives every command in registry order.
+     * subsequence: titles that start with it first, then titles that contain it, then those whose category and
+     * title together contain it ({@code find reg} for Find: Regular Expression), then the rest, each in registry
+     * order. A blank query gives every command in registry order.
      */
     List<Command<S, M>> palette(String query) {
         var q = query.strip().toLowerCase(Locale.ROOT);
@@ -205,11 +206,12 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
     }
 
     private static int rank(Command<?, ?> command, String query) {
-        var title = command.title().toLowerCase(Locale.ROOT);
-        if (title.startsWith(query)) {
-            return 0;
+        int title = Search.tier(command.title().toLowerCase(Locale.ROOT), query);
+        if (title == 0 || title == 1) {
+            return title;
         }
-        return title.contains(query) ? 1 : 2;
+        int whole = Search.tier((command.category() + " " + command.title()).toLowerCase(Locale.ROOT), query);
+        return whole == 0 || whole == 1 ? 2 : title == 2 ? 3 : 4;
     }
 
     private static boolean subsequence(String query, String text) {

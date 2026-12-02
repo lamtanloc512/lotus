@@ -148,8 +148,10 @@ lệnh `Send` đã đăng ký và đang bật ở `state`, kèm message của n�
 
 `palette` so chuỗi tìm, đã chuyển chữ thường và cắt khoảng trắng, như một dãy con của
 `category + ": " + title`. Nó xếp trước các tiêu đề bắt đầu bằng chuỗi tìm, rồi đến tiêu đề chứa chuỗi tìm,
-rồi phần còn lại, và giữ thứ tự của registry trong cùng một hạng. Chuỗi tìm rỗng trả về mọi lệnh theo thứ tự
-registry. Lọc bỏ lệnh bị tắt là việc của nơi gọi (task 2.4), vì `palette` không thấy state.
+rồi các lệnh mà nhóm cộng tiêu đề chứa chuỗi tìm (`find reg` cho Find: Regular Expression), rồi phần còn lại,
+và giữ thứ tự của registry trong cùng một hạng (các bậc là `Search.tier`, dùng chung với quick open và
+các picker ký hiệu). Chuỗi tìm rỗng trả về mọi lệnh theo thứ tự registry. Lọc bỏ lệnh bị tắt là việc của
+nơi gọi (task 2.4), vì `palette` không thấy state.
 
 `problems` trả về mỗi lỗi một dòng dễ đọc:
 
@@ -192,16 +194,32 @@ và `java-api-design` nói API public là lời hứa mãi mãi. Code trong `lot
 generic theo `S` và `M` và chỉ import `lotus.api` với `java.base`, nên chuyển chúng đi chỉ là đổi tên
 package.
 
-`lotus.kit` là design system: token và component. Giao diện của palette (task 2.4) thuộc về đó, có thể là
-một `Kit.palette` bên cạnh `Kit.contextMenu`, còn model lệnh thì không.
+`lotus.kit` là design system: token và component. Giao diện của palette (task 2.4) vẫn nằm trong `lotus.pad`
+(`Palette`, `Picking`): danh sách của nó dựng từ component của kit, còn ô nhập dùng chung với các picker ký
+hiệu cần một editor bắt phím, thứ kit chưa có component. Model lệnh cũng không thuộc về kit.
 
 ## Các task sau gắn vào thế nào
 
-**2.4, command palette.** Một lớp giống menu chuột phải: một ô nhập gắn với chuỗi tìm trong model, các dòng
-lấy từ `registry.palette(query)` đã bỏ lệnh bị tắt (`command.enabled(model)`), phím tắt của mỗi dòng lấy từ
-`keymap.first(APP, id)` và ghi nhãn bằng `Keystroke.label(platform)`. Chọn một dòng `Send` thì gửi message
-của nó. Chọn một dòng `Press` thì phải bấm phím cho editor đã có focus trước khi palette mở, giống cách
-`MenuEntry.presses` làm cho menu chuột phải. Trả focus lại là việc của palette.
+**2.4, command palette (đã xây, `Palette`).** Một lớp `ui.stack` phủ lên cả hai view (xếp sau các menu, nên
+chạy được cả ở view Agent vốn không có thanh bar). State của nó, `Palette.State`, gồm thanh đang mở (chuỗi
+gõ và dòng được chọn) và các lệnh đã chạy từ palette trong lần chạy app này, mới nhất trước, tối đa năm,
+không ghi ra đĩa; nó nằm trong `Code.State` cạnh state của picker ký hiệu, nên các lời gọi constructor của
+`Pad.Model` không đổi. Các dòng là `Palette.listed(registry, state, recent, typed)`, một hàm thuần: các lệnh
+`Send` của registry có message trong state (lệnh bị tắt thì bỏ ra, như câu hỏi mở đã cho phép), trừ chính
+palette, mỗi lệnh một lần. Ô rỗng bắt đầu bằng các lệnh vừa chạy mà còn chạy được, rồi đến thứ tự registry.
+Chuỗi gõ giữ thứ hạng của `registry.palette(query)`, nên nhóm cũng được tính. Mỗi dòng hiện nhóm, tiêu đề và
+`keymap.first(APP, id)` dưới dạng `Keystroke.label(platform)` (⇧⌘P trên macOS, Ctrl+Shift+P ở nơi khác); lệnh
+có nhiều phím hiện phím đầu. Enter hoặc một cú click gửi message của lệnh cho state hiện tại qua
+`Pad.update`, như phím của nó, rồi đóng thanh; Escape đóng và không đổi gì. Ô nhập và cửa sổ các dòng đi theo
+dòng được chọn là `Picking`, dùng chung với các picker ký hiệu.
+
+Các lệnh `Press` không được liệt kê. Phím bấm đi tới node đang focus, và ô nhập của chính palette là node
+đang focus cho đến khi lớp của nó biến mất; không có `Effect` hay `Cmd` nào bấm phím thay cho chương trình
+sau một khung hình, nên không gửi được phím tới editor đã có focus trước đó. Focus thì tự quay lại: khi ô
+của thanh rời cây, runtime focus lại node `autofocus` đầu tiên (editor, hoặc ô soạn ở view Agent). Muốn liệt
+kê Undo, Copy và các lệnh còn lại cần một `lotus.api.Cmd` hoặc `Interaction.Effect` mới bấm phím cho node
+đang focus (câu hỏi mở 8). Chỉ lần chạy từ palette được tính là gần đây: một phím gửi message trần, không có
+id lệnh để ghi lại.
 
 **2.5, key map của người dùng.** Parse `~/.lotuspad/keymap` thành một `Keymap` ở biên (một `Result`, không
 bao giờ là exception, có luật round-trip), giữ nó trong `Prefs`, và dùng `defaults.then(user)` ở mọi chỗ
@@ -279,3 +297,6 @@ từ key map sẽ làm đổi những gì chúng hiện (xem các câu hỏi m�
    2.5.
 7. Lệnh `Press` chưa gán lại được cho tới khi `EditKeys` trở thành dữ liệu trong `lotus.core`. Tới lúc đó,
    `problems` báo lỗi cho luật người dùng gán một lệnh như vậy.
+8. Palette không liệt kê các lệnh `Press` (Undo, Redo, Cut, Copy, Paste, Select All), vì chưa có gì cho
+   chương trình bấm một phím cho ô sẽ có focus khi lớp của chính nó đóng. Một `Cmd` hoặc `Effect` bấm phím
+   sau khung hình kế tiếp, trong `lotus.api` và `lotus.core`, sẽ cho phép liệt kê chúng.

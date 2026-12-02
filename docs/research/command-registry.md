@@ -151,9 +151,11 @@ An item it cannot resolve (an unknown id, a `Send` command with no one-stroke bi
 out, and `problems` names it.
 
 `palette` matches the query, lower-cased and stripped, as a subsequence of `category + ": " + title`. It
-ranks titles that start with the query first, then titles that contain it, then the rest, and keeps
-registry order within a rank. A blank query returns every command in registry order. Filtering out
-disabled commands is the caller's choice (task 2.4), since `palette` does not see the state.
+ranks titles that start with the query first, then titles that contain it, then commands whose category
+and title together contain it (`find reg` for Find: Regular Expression), then the rest, and keeps registry
+order within a rank (the tiers are `Search.tier`, shared with quick open and the symbol pickers). A blank
+query returns every command in registry order. Filtering out disabled commands is the caller's choice
+(task 2.4), since `palette` does not see the state.
 
 `problems` returns one readable line per fault:
 
@@ -196,17 +198,34 @@ neither), and `java-api-design` says a public API is a promise forever. Code in 
 freely. The types are generic in `S` and `M` and import only `lotus.api` and `java.base`, so moving them is
 a package rename.
 
-`lotus.kit` is the design system: tokens and components. The palette's look (task 2.4) belongs there,
-perhaps as a `Kit.palette` beside `Kit.contextMenu`, but the command model does not.
+`lotus.kit` is the design system: tokens and components. The palette's look (task 2.4) stayed in `lotus.pad`
+(`Palette`, `Picking`): its list is built from kit components, and the field it shares with the symbol
+pickers needs an editor with captured keys, which the kit has no component for. The command model does not
+belong in the kit either.
 
 ## How the later tasks plug in
 
-**2.4, command palette.** A layer like the right-click menus: an input bound to a query in the model,
-rows from `registry.palette(query)` with disabled commands left out (`command.enabled(model)`), each row's
-shortcut from `keymap.first(APP, id)` labelled with `Keystroke.label(platform)`. Choosing a `Send` row
-sends its message. Choosing a `Press` row has to press the key for the editor that had focus before the
-palette opened, the way `MenuEntry.presses` does for the right-click menu. Restoring that focus is the
-palette's job.
+**2.4, command palette (built, `Palette`).** A layer over either view (a `ui.stack` layer after the
+menus, so it works in the Agent view, which has no bar). Its state, `Palette.State`, is the open bar (text
+and chosen row) and the commands run from it in this run of the app, most recent first, at most five, not
+on disk; it lives in `Code.State` beside the symbol picker's, so `Pad.Model`'s constructor calls did not
+change. The rows are `Palette.listed(registry, state, recent, typed)`, a pure function: the registry's `Send`
+commands that give a message in the state (a disabled command is left out, as the open question said it
+could be), except the palette itself, each once. An empty field starts with the recent commands that still
+qualify, then registry order. Typed text keeps what `registry.palette(query)` ranks, so the category
+counts. Each row shows the category, the title and `keymap.first(APP, id)` as `Keystroke.label(platform)`
+(⇧⌘P on macOS, Ctrl+Shift+P elsewhere); a command with several bindings shows the first. Enter or a click
+sends the command's message for the state through `Pad.update`, as its key would, and closes the bar;
+Escape closes it and changes nothing. The field and the window of rows that follows the chosen row are
+`Picking`, shared with the symbol pickers.
+
+`Press` commands are not listed. A pressed key reaches the focused node, and the palette's own field is
+the focused node until its layer is gone; no `Effect` or `Cmd` presses a key for the program after a frame,
+so the keystroke cannot be sent to the editor that had focus before. Focus does come back by itself:
+when the bar's field leaves the tree, the runtime focuses the first `autofocus` node again (the editor, or
+the composer in the Agent view). Listing Undo, Copy and the rest needs a new `lotus.api.Cmd` or
+`Interaction.Effect` that presses a key for the focused node (open question 8). Only runs from the palette
+count as recent: a key sends a bare message, with no command id to record.
 
 **2.5, user key map.** Parse `~/.lotuspad/keymap` into a `Keymap` at the boundary (a `Result`, never an
 exception, with a round-trip law), keep it in `Prefs`, and use `defaults.then(user)` everywhere the
@@ -285,3 +304,6 @@ questions).
    with 2.5.
 7. `Press` commands cannot be rebound until `EditKeys` becomes data in `lotus.core`. Until then
    `problems` reports a user rule that binds one.
+8. The palette does not list `Press` commands (Undo, Redo, Cut, Copy, Paste, Select All), because nothing
+   lets a program press a key for the field that will have focus once its own layer closes. A `Cmd` or
+   `Effect` that presses a key after the next frame, in `lotus.api` and `lotus.core`, would let it list them.

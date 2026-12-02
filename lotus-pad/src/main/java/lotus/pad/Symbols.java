@@ -39,7 +39,7 @@ final class Symbols {
     static final int MAX_ROWS = 50;
 
     /** How many rows the bar draws at once: the window follows the chosen row. */
-    static final int SHOWN = 12;
+    static final int SHOWN = Picking.SHOWN;
 
     /** How long typing rests before the servers are asked for the project's symbols. */
     static final Duration PROJECT_REST = Duration.ofMillis(200);
@@ -374,23 +374,14 @@ final class Symbols {
         var p = m.code().symbols();
         boolean inFile = p.scope() instanceof InFile;
         var rows = p.rows();
-        int n = Math.min(SHOWN, rows.size());
-        int first = Math.clamp(p.selected() - n + 1, 0, Math.max(0, rows.size() - n));
-
-        var editor = ui.editor(p.typed(), Typed::new).lineNumbers(false).autofocus(true)
-                .captures(Map.<String, Pad.Msg>of("up", new Move(-1), "down", new Move(1), "enter", new Confirm(),
-                        "escape", new Pad.PanelClose()));
-        var hint = p.typed().isEmpty() ? inFile ? "Go to symbol in file…" : "Go to symbol in project…" : "";
-        var framed = k.framed(ui.stack(ui.column(k.fieldHint(hint, Kit.Size.SM)).padding(Insets.of(0, 0, 0, 6)),
-                k.lineEditor(editor, Kit.Size.SM).key("symbol-text")), Kit.Size.SM);
+        var framed = Picking.field(k, p.typed(), inFile ? "Go to symbol in file…" : "Go to symbol in project…", Typed::new,
+                Map.<String, Pad.Msg>of("up", new Move(-1), "down", new Move(1), "enter", new Confirm(),
+                        "escape", new Pad.PanelClose()), "symbol-text");
 
         boolean searching = p.load() instanceof Loading || !p.fresh();
         var status = rows.isEmpty() ? "" : searching ? "Searching…" : rows.size() + (rows.size() == 1 ? " symbol" : " symbols");
-        var list = new ArrayList<Node.Keyed<Pad.Msg>>();
-        for (int i = first; i < first + n; i++) {
-            list.add(row(rows.get(i), i == p.selected(), inFile, m.root(), k).key(i));
-        }
-        Node<Pad.Msg> body = rows.isEmpty() ? k.muted(empty(m, p)) : ui.column(list).gap(t.space(0.25f));
+        Node<Pad.Msg> body = rows.isEmpty() ? k.muted(empty(m, p))
+                : Picking.list(k, rows.size(), p.selected(), (i, chosen) -> row(rows.get(i), chosen, inFile, m.root(), k));
         return ui.column(
                         ui.row(framed.grow(1), k.text(status, Type.XS).color(t.mutedForeground()).maxLines(1),
                                         k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
