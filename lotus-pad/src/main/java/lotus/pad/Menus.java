@@ -145,11 +145,11 @@ final class Menus {
                         docs.add(d);
                     }
                 }
-                var after = m.docs(docs, Math.min(m.active(), docs.size() - 1)).notice("Moved " + path.getFileName()
-                        + " to the Trash");
-                yield Next.of(after, run(() -> shell.trash(path), "Move " + path.getFileName() + " to the Trash"));
+                var after = m.docs(docs, Math.min(m.active(), docs.size() - 1));
+                yield Toasts.also(Next.of(after, run(() -> shell.trash(path), "Move " + path.getFileName() + " to the Trash")),
+                        lotus.kit.Kit.Tone.SUCCESS, "Moved to the Trash", path.getFileName().toString());
             }
-            case Copy(var text) -> Next.of(m.notice("Copied " + text), run(() -> shell.copy(text), "Copy"));
+            case Copy(var text) -> Toasts.also(Next.of(m, run(() -> shell.copy(text), "Copy")), lotus.kit.Kit.Tone.SUCCESS, "Copied", text);
             case CloseOthers(var keep) -> Next.of(closeWhere(m, i -> i != keep));
             case CloseRight(var from) -> Next.of(closeWhere(m, i -> i > from));
             case CloseSaved() -> Next.of(closeWhere(m, i -> true));
@@ -172,11 +172,12 @@ final class Menus {
                     yield Next.of(m);
                 }
                 if (h.sessions().get(i).busy()) {
-                    yield Next.of(m.notice("Stop the session before deleting it"));
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "The session is working", "Stop it before deleting it.");
                 }
                 yield Next.of(m.harness(h.without(i, m.prefs().defaultMode())));
             }
-            case Done(var what, var result) -> Next.of(result.fold(ok -> m, err -> m.notice(what + " failed: " + err)));
+            case Done(var what, var result) -> result.fold(ok -> Next.<Pad.Model, Pad.Msg>of(m),
+                    err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, what + " failed", err));
         };
     }
 

@@ -130,6 +130,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return scrollY(ScrollAnchor.START);
         }
 
+        /** Lets the pointer through this box (and its children, unless they say otherwise); see {@link Style#passThrough}. */
+        public Box<M> passThrough(boolean on) {
+            return style(Style.empty().passThrough(on));
+        }
+
         /** Clips this box's children to its rounded shape; see {@link Style#clip}. */
         public Box<M> clip() {
             return style(Style.empty().clip(true));

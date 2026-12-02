@@ -420,6 +420,60 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         };
     }
 
+    // ---- notifications ----------------------------------------------------------------------------
+
+    /** What a notification is about: its icon and accent. */
+    public enum Tone {
+        INFO, SUCCESS, WARNING, ERROR
+    }
+
+    /** How wide notifications are. */
+    public static final float TOAST_WIDTH = 360;
+
+    /**
+     * A notification card, as Sonner and shadcn/ui draw toasts: an icon in the tone's colour, a title, a
+     * message, an optional action button, and a close button sending {@code close}.
+     *
+     * @param action the action's label and message, if it has one
+     */
+    public Node.Box<M> toast(Tone tone, String title, String message, java.util.Optional<java.util.Map.Entry<String, M>> action,
+                             M close) {
+        var color = switch (tone) {
+            case INFO -> theme.info();
+            case SUCCESS -> theme.success();
+            case WARNING -> theme.warning();
+            case ERROR -> theme.destructive();
+        };
+        var glyph = switch (tone) {
+            case INFO -> Icons.INFO;
+            case SUCCESS -> Icons.CHECK;
+            case WARNING -> Icons.WARNING;
+            case ERROR -> Icons.X;
+        };
+        var text = new ArrayList<Node<M>>();
+        text.add(text(title, Type.SM).fontWeight(FontWeight.MEDIUM).color(theme.foreground()));
+        if (!message.isEmpty()) {
+            text.add(text(message, Type.XS).color(theme.mutedForeground()));
+        }
+        action.ifPresent(a -> text.add(ui.row(button(a.getKey(), a.getValue(), Variant.OUTLINE, Size.SM))
+                .padding(Insets.of(theme.space(1), 0, 0, 0))));
+        return ui.row(ui.column(icon(glyph, 16).color(color)).padding(Insets.of(2, 0, 0, 0)),
+                        box(Axis.COLUMN, text).gap(theme.space(1)).grow(1),
+                        iconButton(Icons.X, close, Size.XS))
+                .gap(theme.space(3)).width(TOAST_WIDTH).padding(Insets.of(theme.space(3), theme.space(2), theme.space(3),
+                        theme.space(3.5f))).radius(theme.radiusLg()).border(1, theme.border()).background(theme.card())
+                .shadow(shadowLg()).passThrough(false); // the card itself takes the pointer
+    }
+
+    /**
+     * Notifications as a layer for {@link Ui#stack}: stacked in the bottom-right corner, newest at the bottom.
+     * Only the cards take the pointer; the page under the layer gets it everywhere else.
+     */
+    public Node.Box<M> toasts(List<Node.Keyed<M>> cards) {
+        return ui.column(ui.spacer(), ui.row(ui.spacer(), ui.column(cards).gap(theme.space(2))))
+                .padding(Insets.of(0, theme.space(4), theme.space(4), 0)).passThrough(true);
+    }
+
     // ---- surfaces --------------------------------------------------------------------------------
 
     /** A card: header, sections and footer stacked {@code 6} units apart, on the card surface. */

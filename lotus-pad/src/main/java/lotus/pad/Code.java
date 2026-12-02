@@ -218,7 +218,14 @@ final class Code {
         var port = env.languages();
         return switch (msg) {
             case Event(Lsp.Diagnostics(var file, var found)) -> Next.of(m.code(c.problems(file, found)));
-            case Event(Lsp.Status(var language, var text)) -> Next.of(m.code(c.status(language, text)));
+            case Event(Lsp.Status(var language, var text)) -> {
+                var next = m.code(c.status(language, text));
+                if (text.startsWith("No ")) { // a server is missing: say how to get one, once
+                    yield Toasts.show(next, lotus.kit.Kit.Tone.INFO, "No language server for " + language, text.substring(text.indexOf('(') + 1)
+                            .replace(")", ""));
+                }
+                yield text.contains("failed") ? Toasts.show(next, lotus.kit.Kit.Tone.ERROR, "Language server failed", text) : Next.of(next);
+            }
             case EventsEnded _, Synced _ -> Next.of(m);
             case CaretAt(var at) -> Next.of(m.code(c.caretAt(at)));
             case Complete() -> m.doc().filter(d -> served(d, env)).map(d -> complete(m, d, env))
@@ -276,25 +283,25 @@ final class Code {
                 var pos = caret(d);
                 return Next.<Pad.Model, Pad.Msg>of(m.notice("Looking for the definition…"),
                         Cmd.perform(() -> port.definition(file, pos), Defined::new));
-            }).orElse(Next.of(m.notice("No language server for this file")));
+            }).orElse(noServer(m));
             case Defined(var places) -> places.fold(
-                    list -> list.isEmpty() ? Next.<Pad.Model, Pad.Msg>of(m.notice("No definition found"))
+                    list -> list.isEmpty() ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No definition found", "")
                             : update(m.notice(""), new GoTo(list.getFirst().file(), list.getFirst().span()), env),
-                    e -> Next.of(m.notice("Go to definition failed: " + e)));
+                    e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to definition failed", e));
             case Format() -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var file = d.path().get();
                 var text = d.text();
                 var indent = d.indent();
                 return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> port.format(file, indent.columns(), !indent.tabs()),
                         r -> new Formatted(d.id(), text, r)));
-            }).orElse(Next.of(m.notice("No language server for this file")));
+            }).orElse(noServer(m));
             case Formatted(var doc, var before, var edits) -> edits.fold(list -> {
                 var d = m.doc().filter(x -> x.id() == doc && x.text().equals(before));
                 if (d.isEmpty() || list.isEmpty()) {
                     return Next.<Pad.Model, Pad.Msg>of(m.notice(list.isEmpty() ? "Already formatted" : ""));
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m.doc(d.get().text(Lsp.apply(before, list))).notice("Formatted"));
-            }, e -> Next.of(m.notice("Format failed: " + e)));
+            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not format the file", e));
             case ShowProblems() -> Next.of(m.panel(Pad.Panel.PROBLEMS));
             case GoTo(var file, var span) -> {
                 var place = new Lsp.Location(file, span);
@@ -302,6 +309,12 @@ final class Code {
                 yield Next.of(reveal(opened.state()), opened.cmd());
             }
         };
+    }
+
+    private static Next<Pad.Model, Pad.Msg> noServer(Pad.Model m) {
+        var name = m.doc().map(d -> Languages.of(d.name()).name()).orElse("this file");
+        return Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No language server for " + name,
+                "Install one and open the file again; see the README for the servers Lotuspad uses.");
     }
 
     private static List<Lsp.Diagnostic> problemsAt(State c, Pad.Doc d, int index) {
@@ -603,8 +616,9 @@ final class Code {
                         .radius(t.radiusMd()).border(1, t.border()).background(t.card()).shadow(k.shadowLg());
                 var place = hover.at().place(width, Math.min(320, 40 + 22 * hover.text().lines().count()
                         + 24 * hover.problems().size()), t.space(2));
-                // not pressable: moving the pointer on closes it, and clicks go through after that
-                yield Optional.of(ui.column(ui.row(panel)).padding(lotus.api.Insets.of(place[1], 0, 0, place[0])));
+                // the pointer goes through it to the text, which closes it as the pointer moves on
+                yield Optional.of(ui.column(ui.row(panel)).padding(lotus.api.Insets.of(place[1], 0, 0, place[0]))
+                        .passThrough(true));
             }
         };
     }

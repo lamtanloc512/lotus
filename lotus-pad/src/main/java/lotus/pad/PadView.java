@@ -59,6 +59,7 @@ final class PadView {
         layers.add(root);
         m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, t)));
         Code.layer(m, k).ifPresent(layers::add);
+        Toasts.layer(m, k).ifPresent(layers::add);
         Menus.layer(m, k).ifPresent(layers::add);
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo

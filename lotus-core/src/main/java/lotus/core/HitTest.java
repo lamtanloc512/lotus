@@ -21,29 +21,39 @@ public final class HitTest {
     private HitTest() {
     }
 
-    /** The placed nodes under {@code p}, from the root down to the deepest. Empty if {@code p} is outside. */
+    /**
+     * The placed nodes under {@code p}, from the root down to the deepest. Empty if {@code p} is outside. A box
+     * that lets the pointer through ({@link lotus.api.Style#passThrough}, inherited) is on the path only when
+     * something under the point inside it takes the pointer; otherwise the search goes on below it.
+     */
     public static <M> List<LayoutBox<M>> path(Measured<M> measured, Point p) {
         Objects.requireNonNull(measured, "measured");
         Objects.requireNonNull(p, "p");
         var out = new ArrayList<LayoutBox<M>>();
-        var current = measured.root();
-        if (!current.bounds().contains(p)) {
+        if (!hit(measured.root(), p, false, out)) {
             return List.of();
         }
-        out.add(current);
-        descend:
-        while (true) {
-            var children = current.children();
-            for (int i = children.size() - 1; i >= 0; i--) {
-                var child = children.get(i);
-                if (child.bounds().contains(p)) {
-                    out.add(child);
-                    current = child;
-                    continue descend;
-                }
-            }
-            return List.copyOf(out);
+        return List.copyOf(out);
+    }
+
+    /** Adds {@code box} and the path under it to {@code out} when the point hits it; {@code through}: inherited. */
+    private static <M> boolean hit(LayoutBox<M> box, Point p, boolean through, List<LayoutBox<M>> out) {
+        if (!box.bounds().contains(p)) {
+            return false;
         }
+        boolean passes = box.content() instanceof Node.Box<M> b ? b.style().passThrough().orElse(through) : through;
+        out.add(box);
+        var children = box.children();
+        for (int i = children.size() - 1; i >= 0; i--) {
+            if (hit(children.get(i), p, passes, out)) {
+                return true;
+            }
+        }
+        if (passes) {
+            out.removeLast();
+            return false;
+        }
+        return true;
     }
 
     /** The deepest node under {@code p} that handles a press. */

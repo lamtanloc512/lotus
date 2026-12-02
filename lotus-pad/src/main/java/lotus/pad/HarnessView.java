@@ -125,9 +125,8 @@ final class HarnessView {
         }
         var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6))))
                 .align(Align.CENTER).grow(1).scrollY(lotus.api.ScrollAnchor.END);
-        var notice = m.notice().isEmpty() ? ui.row()
-                : ui.row(k.text(m.notice(), Type.XS).color(t.mutedForeground()).maxLines(1)).padding(Insets.symmetric(0, t.space(6)));
-        return ui.column(transcript.key("transcript-" + s.id()), notice.key("notice"), composer(m, k).key("composer")).grow(1);
+        // what went wrong or finished shows as a notification in the corner, not as a line here
+        return ui.column(transcript.key("transcript-" + s.id()), composer(m, k).key("composer")).grow(1);
     }
 
     private static Node<Pad.Msg> setup(Harness.State h, Kit<Pad.Msg> k) {

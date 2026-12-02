@@ -273,7 +273,9 @@ final class Harness {
                     yield Next.of(m);
                 }
                 if (!h.ready()) {
-                    yield Next.of(m.notice("Set up a model first: paste an API key in the card above the composer"));
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Set up a model first",
+                            "Paste an API key in Settings to let the agent work.",
+                            Optional.of(new Toasts.Action("Open Settings", new Settings.Show(Settings.Section.MODEL))));
                 }
                 var started = s.ask(request);
                 var root = m.root();
@@ -337,15 +339,15 @@ final class Harness {
                 }
                 yield Next.of(m, Cmd.perform(() -> port.saveKey(key), KeySaved::new));
             }
-            case KeySaved(var model) -> model.fold(name -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.setUp(name))
-                            .notice("Model ready: " + name)),
-                    e -> Next.of(m.notice("Could not save the key: " + e)));
+            case KeySaved(var model) -> model.fold(
+                    name -> Toasts.show(m.harness(h.setUp(name)), lotus.kit.Kit.Tone.SUCCESS, "Model ready", name),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not save the key", e));
             case Done() -> Next.of(m);
             case PickModel(var model) -> configure(m, port, port.settings().withModel(model).withEffort(h.effort()));
             case PickEffort(var effort) -> configure(m, port, port.settings().withModel(h.model()).withEffort(effort));
             case Configured(var settings) -> settings.fold(
                     s -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.model(s.model(), s.effort()))),
-                    e -> Next.of(m.notice("Could not change the model: " + e)));
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not change the model", e));
             case Attach(var folder) -> Next.of(m, Cmd.perform(() -> folder
                     ? env.chooseFolder().call().map(List::of).orElse(List.of()) : env.chooseFiles().call(), Attached::new));
             case Attached(var files) -> files.fold(list -> {
@@ -355,7 +357,7 @@ final class Harness {
                     draft = mention(draft, rel);
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m.harness(h.draft(draft)));
-            }, e -> Next.of(m.notice("Could not add files: " + e)));
+            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not add files", e));
             case MentionOpenFile() -> Next.of(m.doc().flatMap(Pad.Doc::path)
                     .map(p -> m.harness(h.draft(mention(h.draft(), relative(m.root(), p))))).orElse(m));
             case Compact() -> Next.of(h.session().busy() ? m : m.harness(h.fresh(h.session().mode())));

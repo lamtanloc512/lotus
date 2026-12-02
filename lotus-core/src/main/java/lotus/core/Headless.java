@@ -200,12 +200,14 @@ public final class Headless<S, M> {
 
     /**
      * Moves the virtual clock on by {@code time}: transitions, smooth scrolls, blinking and fading move to
-     * where they would be. Messages still wait for {@link #frame()}.
+     * where they would be, and delayed messages ({@link lotus.api.Cmd#after}) that come due are queued. Messages
+     * still wait for {@link #frame()}.
      */
     public Headless<S, M> advance(java.time.Duration time) {
         if (time.isNegative()) {
             throw new IllegalArgumentException("time goes forward, got " + time);
         }
+        loop.advance(time);
         feed(new Interaction.Tick(input.now() + time.toNanos() / 1e9));
         return this;
     }

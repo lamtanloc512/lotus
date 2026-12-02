@@ -1,0 +1,127 @@
+package lotus.pad;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import lotus.api.Cmd;
+import lotus.api.Next;
+import lotus.kit.Kit;
+
+/**
+ * Notifications in the corner of the window: what went wrong, what finished, what to do next, with an action
+ * when there is one. Information and success hide themselves after a few seconds, warnings later, errors
+ * stay until closed. Pure.
+ */
+final class Toasts {
+
+    private Toasts() {
+    }
+
+    /** At most this many show at once; older ones make room. */
+    static final int MAX = 4;
+
+    /**
+     * One notification.
+     *
+     * @param id      unique for the session
+     * @param tone    what it is about
+     * @param title   what happened
+     * @param message more, or {@code ""}
+     * @param action  a button: its label and what it sends, if any
+     */
+    record Toast(int id, Kit.Tone tone, String title, String message, Optional<Action> action) {
+        Toast {
+            Objects.requireNonNull(tone, "tone");
+            Objects.requireNonNull(title, "title");
+            Objects.requireNonNull(message, "message");
+            Objects.requireNonNull(action, "action");
+        }
+    }
+
+    /** A notification's button. */
+    record Action(String label, Pad.Msg message) {
+    }
+
+    /** The notifications shown, oldest first, and the next id. */
+    record State(List<Toast> shown, int next) {
+        State {
+            shown = List.copyOf(shown);
+        }
+
+        static final State EMPTY = new State(List.of(), 1);
+    }
+
+    /** Messages of the notifications. */
+    sealed interface Msg extends Pad.Msg permits Close {
+    }
+
+    /** Close notification {@code id} (its button, or its time ran out). */
+    record Close(int id) implements Msg {
+    }
+
+    /** How long a notification of {@code tone} stays, if it goes by itself. */
+    static Optional<Duration> stays(Kit.Tone tone) {
+        return switch (tone) {
+            case INFO, SUCCESS -> Optional.of(Duration.ofSeconds(4));
+            case WARNING -> Optional.of(Duration.ofSeconds(8));
+            case ERROR -> Optional.empty();
+        };
+    }
+
+    /** {@code m} showing a new notification, and the timer that hides it. */
+    static Next<Pad.Model, Pad.Msg> show(Pad.Model m, Kit.Tone tone, String title, String message,
+                                         Optional<Action> action) {
+        var s = m.toasts();
+        var list = new ArrayList<Toast>();
+        for (var t : s.shown()) {
+            if (!(t.title().equals(title) && t.message().equals(message))) { // the same one again moves to the end
+                list.add(t);
+            }
+        }
+        var toast = new Toast(s.next(), tone, title, message, action);
+        list.add(toast);
+        while (list.size() > MAX) {
+            list.removeFirst();
+        }
+        var next = m.toasts(new State(list, s.next() + 1));
+        return stays(tone).map(d -> Next.<Pad.Model, Pad.Msg>of(next, Cmd.after(d, new Close(toast.id()))))
+                .orElse(Next.of(next));
+    }
+
+    /** {@link #show} without an action. */
+    static Next<Pad.Model, Pad.Msg> show(Pad.Model m, Kit.Tone tone, String title, String message) {
+        return show(m, tone, title, message, Optional.empty());
+    }
+
+    /** {@code next} with a notification shown too. */
+    static Next<Pad.Model, Pad.Msg> also(Next<Pad.Model, Pad.Msg> next, Kit.Tone tone, String title, String message) {
+        var shown = show(next.state(), tone, title, message);
+        return Next.of(shown.state(), next.cmd().combine(shown.cmd()));
+    }
+
+    static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg) {
+        return switch (msg) {
+            case Close(var id) -> {
+                var list = new ArrayList<>(m.toasts().shown());
+                list.removeIf(t -> t.id() == id);
+                yield Next.of(m.toasts(new State(list, m.toasts().next())));
+            }
+        };
+    }
+
+    /** The notifications, as a layer over everything, if any show. */
+    static Optional<lotus.api.Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
+        if (m.toasts().shown().isEmpty()) {
+            return Optional.empty();
+        }
+        var cards = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        for (var t : m.toasts().shown()) {
+            cards.add(k.toast(t.tone(), t.title(), t.message(),
+                    t.action().map(a -> Map.entry(a.label(), a.message())), new Close(t.id())).key(t.id()));
+        }
+        return Optional.of(k.toasts(cards));
+    }
+}

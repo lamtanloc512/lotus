@@ -42,6 +42,9 @@ public final class Loop<S, M> implements AutoCloseable {
     private final ConcurrentLinkedQueue<M> queue = new ConcurrentLinkedQueue<>();
     private final ExecutorService executor; // null when commands run inline
     private final Runnable wake;
+    private final java.util.PriorityQueue<Timer<M>> timers = new java.util.PriorityQueue<>(); // inline mode only
+    private double clock; // inline mode: virtual seconds, moved by advance()
+    private long timersMade;
     private S state;
     private Size viewport;
     private Measured<M> measured;
@@ -139,8 +142,43 @@ public final class Loop<S, M> implements AutoCloseable {
         }
     }
 
+    /** A delayed message waiting for the virtual clock, in order of time, then of creation. */
+    private record Timer<M>(double due, long order, M message) implements Comparable<Timer<M>> {
+        @Override
+        public int compareTo(Timer<M> o) {
+            return due != o.due ? Double.compare(due, o.due) : Long.compare(order, o.order);
+        }
+    }
+
+    /**
+     * Moves an inline loop's virtual clock on by {@code time}, queuing the delayed messages that come due, in
+     * order. Background loops keep real time and ignore this.
+     */
+    public void advance(java.time.Duration time) {
+        clock += time.toNanos() / 1e9;
+        while (!timers.isEmpty() && timers.peek().due() <= clock + 1e-9) {
+            queue.add(timers.poll().message());
+        }
+    }
+
     private void start(Cmd<M> cmd) {
         for (var leaf : cmd.leaves()) {
+            if (leaf instanceof Cmd.After<M>(var delay, var message)) {
+                if (executor == null) {
+                    timers.add(new Timer<>(clock + delay.toNanos() / 1e9, timersMade++, message));
+                } else {
+                    executor.execute(() -> {
+                        try {
+                            Thread.sleep(delay);
+                            queue.add(message);
+                            wake.run();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt(); // the loop is closing
+                        }
+                    });
+                }
+                continue;
+            }
             if (executor == null) {
                 run(leaf, queue::add);
             } else {
@@ -156,6 +194,7 @@ public final class Loop<S, M> implements AutoCloseable {
     private static <M> void run(Cmd.Leaf<M> leaf, java.util.function.Consumer<M> out) {
         switch (leaf) {
             case Cmd.Perform<?, M> p -> out.accept(perform(p));
+            case Cmd.After<M> _ -> throw new IllegalStateException("delays are started by start()");
             case Cmd.Stream<M>(var work, var done) -> {
                 Result<Void> outcome;
                 try {

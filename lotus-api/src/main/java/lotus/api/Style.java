@@ -47,6 +47,7 @@ public final class Style {
     private final Style hover;
     private final Spring transition;
     private final Boolean clip;
+    private final Boolean passThrough;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -72,6 +73,7 @@ public final class Style {
         hover = b.hover;
         transition = b.transition;
         clip = b.clip;
+        passThrough = b.passThrough;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -109,6 +111,7 @@ public final class Style {
             if (other.hover != null) b.hover = b.hover == null ? other.hover : b.hover.combine(other.hover);
             if (other.transition != null) b.transition = other.transition;
             if (other.clip != null) b.clip = other.clip;
+            if (other.passThrough != null) b.passThrough = other.passThrough;
         });
     }
 
@@ -322,6 +325,20 @@ public final class Style {
         return with(b -> b.clip = value);
     }
 
+    /**
+     * Lets the pointer through to what lies under the box, like CSS {@code pointer-events: none}: for a layer
+     * that covers the window but only shows a few things (notifications, a hover card). Inherited: the box's
+     * children let it through too, unless one sets it {@code false} again (a notification's card).
+     */
+    public Style passThrough(boolean value) {
+        return with(b -> b.passThrough = value);
+    }
+
+    /** Whether the pointer passes through the box, if set. */
+    public Optional<Boolean> passThrough() {
+        return Optional.ofNullable(passThrough);
+    }
+
     /** Whether children are clipped to the box's rounded shape, if set. */
     public Optional<Boolean> clip() {
         return Optional.ofNullable(clip);
@@ -462,14 +479,15 @@ public final class Style {
                 && Objects.equals(scrollY, s.scrollY)
                 && Objects.equals(hover, s.hover)
                 && Objects.equals(transition, s.transition)
-                && Objects.equals(clip, s.clip);
+                && Objects.equals(clip, s.clip)
+                && Objects.equals(passThrough, s.passThrough);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY, hover,
-                transition, clip);
+                transition, clip, passThrough);
     }
 
     @Override
@@ -498,6 +516,7 @@ public final class Style {
         append(b, "hover", hover);
         append(b, "transition", transition);
         append(b, "clip", clip);
+        append(b, "passThrough", passThrough);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -553,6 +572,7 @@ public final class Style {
         Style hover;
         Spring transition;
         Boolean clip;
+        Boolean passThrough;
 
         Builder() {
         }
@@ -581,6 +601,7 @@ public final class Style {
             hover = s.hover;
             transition = s.transition;
             clip = s.clip;
+            passThrough = s.passThrough;
         }
 
         Style build() {

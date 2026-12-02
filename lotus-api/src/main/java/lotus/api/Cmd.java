@@ -23,7 +23,7 @@ import java.util.function.Function;
 public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
 
     /** One piece of work: {@link Perform} (one outcome) or {@link Stream} (messages as they come). */
-    sealed interface Leaf<M> extends Cmd<M> permits Perform, Stream {
+    sealed interface Leaf<M> extends Cmd<M> permits Perform, Stream, After {
     }
 
     /**
@@ -100,6 +100,29 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
             Objects.requireNonNull(work, "work");
             Objects.requireNonNull(toMessage, "toMessage");
         }
+    }
+
+    /**
+     * Sends {@code message} after {@code delay}: a notification that hides itself, a debounce. The runtime keeps
+     * the time, so a headless host's virtual clock decides when it comes.
+     *
+     * @param delay   how long to wait, not negative
+     * @param message what to send then
+     * @param <M>     the message type
+     */
+    record After<M>(java.time.Duration delay, M message) implements Leaf<M> {
+        public After {
+            Objects.requireNonNull(delay, "delay");
+            Objects.requireNonNull(message, "message");
+            if (delay.isNegative()) {
+                throw new IllegalArgumentException("a delay is never negative, got " + delay);
+            }
+        }
+    }
+
+    /** Sends {@code message} after {@code delay}; see {@link After}. */
+    static <M> Cmd<M> after(java.time.Duration delay, M message) {
+        return new After<>(delay, message);
     }
 
     /** No work; the identity of {@link #combine}. */

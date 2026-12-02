@@ -172,7 +172,7 @@ class HarnessTest {
         assertThat(app.dump()).contains("Connect a model");
         app.send(new Harness.KeyDraft("sk-ant-test")).send(new Harness.SaveKey()).settle();
         assertThat(agent.key).isEqualTo("sk-ant-test");
-        assertThat(app.dump()).doesNotContain("Connect a model").contains("Model ready: scripted");
+        assertThat(app.dump()).doesNotContain("Connect a model").contains("text \"Model ready\"");
     }
 
     /** The composer takes many lines: Shift+Enter breaks the line, lists go on, Enter sends without the empty item. */
@@ -259,4 +259,37 @@ class HarnessTest {
         app.feedDrag(364, 400, 20, 400).settle(); // never narrower than the least width
         assertThat(app.state().prefs().sidebar()).isEqualTo(Prefs.SIDEBAR_MIN);
     }
+
+    /** Without a model, sending shows a warning in the corner whose button opens the settings. */
+    @Example
+    void notificationsSayWhatToDoAndGoAway() {
+        var agent = new Scripted();
+        agent.ready = false;
+        var app = harness(agent);
+        app.type("Say new").key("enter").settle();
+        assertThat(app.state().toasts().shown()).extracting(Toasts.Toast::title).containsExactly("Set up a model first");
+        app.press("Open Settings").settle();
+        assertThat(app.state().harness().dialog()).containsInstanceOf(Settings.Open.class);
+        app.key("escape").settle();
+        app.advance(java.time.Duration.ofSeconds(9)).settle(); // warnings go after eight seconds
+        assertThat(app.state().toasts().shown()).isEmpty();
+        app.send(new Menus.Copy("a/b.txt")).settle();
+        assertThat(app.dump()).contains("text \"Copied\"");
+        app.advance(java.time.Duration.ofSeconds(3)).settle();
+        assertThat(app.state().toasts().shown()).hasSize(1);
+        app.advance(java.time.Duration.ofSeconds(2)).settle(); // success: four seconds
+        assertThat(app.state().toasts().shown()).isEmpty();
+    }
+
+    /** The page under the notifications still takes clicks; only the cards cover it. */
+    @Example
+    void notificationsLeaveThePageClickable() {
+        var agent = new Scripted();
+        agent.ready = false;
+        var app = harness(agent);
+        app.type("Say new").key("enter").settle();
+        app.press("Ask before edits").settle(); // the composer's mode button, beside the notification
+        assertThat(app.state().menu()).isPresent();
+    }
+
 }
