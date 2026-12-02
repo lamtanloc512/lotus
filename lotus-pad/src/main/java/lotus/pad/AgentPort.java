@@ -76,6 +76,17 @@ public interface AgentPort {
     default void signOut() throws IOException {
     }
 
+    /**
+     * The models the service {@code settings} sends to lists ({@link lotus.agent.scope.Catalog}): asked over the
+     * network, so call it in a command.
+     */
+    default java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings settings)
+            throws IOException {
+        return lotus.agent.scope.Catalog.fetch(settings, () -> {
+            throw new IllegalStateException("Not signed in to an Anthropic Console account");
+        });
+    }
+
     /** No agent: never ready. */
     AgentPort NONE = new AgentPort() {
         @Override

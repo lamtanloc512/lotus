@@ -162,6 +162,12 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public java.util.List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s) throws IOException {
+        return lotus.agent.scope.Catalog.fetch(s, () -> login.orElseThrow(() -> new IllegalStateException(
+                "Install the Anthropic command line: " + ConsoleLogin.INSTALL)).get());
+    }
+
+    @Override
     public boolean canUseCodex() {
         return codex().isPresent();
     }

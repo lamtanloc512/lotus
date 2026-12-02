@@ -19,8 +19,16 @@ import java.util.Properties;
  * @param baseUrl  the service's address, or {@code ""} for the provider's own
  * @param effort   how hard the model thinks before it answers
  * @param auth     how Lotuspad authenticates to Anthropic: the key, or the Console account {@code ant} signed in
+ * @param keys     the keys of the other services, by host ({@code openrouter.ai}, {@code opencode.ai}...), kept for
+ *                 when the user goes back to one ({@link #withAddress})
  */
-public record AgentSettings(Provider provider, String apiKey, String model, String baseUrl, Effort effort, Auth auth) {
+public record AgentSettings(Provider provider, String apiKey, String model, String baseUrl, Effort effort, Auth auth,
+                            java.util.Map<String, String> keys) {
+
+    /** Without other services' keys. */
+    public AgentSettings(Provider provider, String apiKey, String model, String baseUrl, Effort effort, Auth auth) {
+        this(provider, apiKey, model, baseUrl, effort, auth, java.util.Map.of());
+    }
 
     /**
      * How Lotuspad authenticates to Anthropic: with an API key, or with the Anthropic Console account that the
@@ -86,17 +94,17 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
 
     /** These settings with {@code m} as the model. */
     public AgentSettings withModel(String m) {
-        return new AgentSettings(provider, apiKey, m, baseUrl, effort, auth);
+        return new AgentSettings(provider, apiKey, m, baseUrl, effort, auth, keys);
     }
 
     /** These settings at effort {@code e}. */
     public AgentSettings withEffort(Effort e) {
-        return new AgentSettings(provider, apiKey, model, baseUrl, e, auth);
+        return new AgentSettings(provider, apiKey, model, baseUrl, e, auth, keys);
     }
 
     /** These settings authenticating with {@code a} (Claude only: other providers keep their key). */
     public AgentSettings withAuth(Auth a) {
-        return new AgentSettings(provider, apiKey, model, baseUrl, effort, a);
+        return new AgentSettings(provider, apiKey, model, baseUrl, effort, a, keys);
     }
 
     /** Whether calls go out with the Console account {@code ant} signed in, not a key. */
@@ -129,6 +137,65 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         Objects.requireNonNull(baseUrl, "baseUrl");
         Objects.requireNonNull(effort, "effort");
         Objects.requireNonNull(auth, "auth");
+        keys = java.util.Map.copyOf(keys);
+    }
+
+    /** The host a provider's own service is at, when no address is set. */
+    static String defaultHost(Provider p) {
+        return switch (p) {
+            case ANTHROPIC -> "api.anthropic.com";
+            case OPENAI -> "api.openai.com";
+            case CODEX -> "chatgpt.com";
+        };
+    }
+
+    /**
+     * The host {@code baseUrl} names ({@code localhost:11434} keeps its port, since two local services are two
+     * services), or the provider's own when there is none: what keys are kept by.
+     */
+    public static String host(Provider p, String baseUrl) {
+        var u = baseUrl.strip();
+        if (u.isEmpty()) {
+            return defaultHost(p);
+        }
+        u = u.replaceFirst("^[a-zA-Z][a-zA-Z0-9+.-]*://", "");
+        int slash = u.indexOf('/');
+        if (slash >= 0) {
+            u = u.substring(0, slash);
+        }
+        int at = u.lastIndexOf('@');
+        if (at >= 0) {
+            u = u.substring(at + 1);
+        }
+        u = u.toLowerCase(java.util.Locale.ROOT);
+        return u.isEmpty() ? defaultHost(p) : u;
+    }
+
+    /** The host these settings send requests to. */
+    public String host() {
+        return host(provider, baseUrl);
+    }
+
+    /** The key kept for {@code host}: this one for its own host, a kept one for another, else {@code ""}. */
+    public String keyFor(String host) {
+        return host.equals(host()) ? apiKey : keys.getOrDefault(host, "");
+    }
+
+    /**
+     * These settings sending to {@code next} at {@code address}: the current key is kept for the current host
+     * and the key kept for the new host, if any, is used. Going back gives the key back. The Console account
+     * applies to Anthropic's own service only.
+     */
+    public AgentSettings withAddress(Provider next, String address) {
+        var map = new java.util.HashMap<>(keys);
+        if (!apiKey.isBlank()) {
+            map.put(host(), apiKey);
+        }
+        var to = host(next, address);
+        var key = to.equals(host()) ? apiKey : map.getOrDefault(to, "");
+        map.remove(to);
+        var a = next == Provider.ANTHROPIC && address.isBlank() ? auth : Auth.KEY;
+        return new AgentSettings(next, key, model, address.strip(), effort, a, map);
     }
 
     /**
@@ -141,7 +208,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
 
     /** These settings with {@code key}, which they then use. */
     public AgentSettings withKey(String key) {
-        return new AgentSettings(provider, key.strip(), model, baseUrl, effort, Auth.KEY);
+        return new AgentSettings(provider, key.strip(), model, baseUrl, effort, Auth.KEY, keys);
     }
 
     /** The file the app keeps the settings in. */
@@ -175,9 +242,29 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
             }
         }
         var auth = "console".equalsIgnoreCase(p.getProperty("auth", "").strip()) ? Auth.CONSOLE : Auth.KEY;
-        return new AgentSettings(provider, key.isBlank() ? envKey : key, model, p.getProperty("baseUrl", ""), effort,
-                auth);
+        var keys = new java.util.HashMap<String, String>();
+        for (var e : ENV_KEYS.entrySet()) {
+            var v = System.getenv(e.getValue());
+            if (v != null && !v.isBlank()) {
+                keys.put(e.getKey(), v.strip());
+            }
+        }
+        for (var name : p.stringPropertyNames()) {
+            if (name.startsWith("key.") && !p.getProperty(name).isBlank()) {
+                keys.put(name.substring("key.".length()), p.getProperty(name).strip());
+            }
+        }
+        var baseUrl = p.getProperty("baseUrl", "");
+        var own = host(provider, baseUrl);
+        var chosen = key.isBlank() ? (own.equals(defaultHost(provider)) ? envKey : keys.getOrDefault(own, "")) : key;
+        keys.remove(own);
+        return new AgentSettings(provider, chosen, model, baseUrl, effort, auth, keys);
     }
+
+    /** The environment variables services' keys are read from when none is saved, by host. */
+    static final java.util.Map<String, String> ENV_KEYS = java.util.Map.of("api.anthropic.com", "ANTHROPIC_API_KEY",
+            "api.openai.com", "OPENAI_API_KEY", "openrouter.ai", "OPENROUTER_API_KEY", "opencode.ai", "OPENCODE_API_KEY",
+            "api.deepseek.com", "DEEPSEEK_API_KEY", "api.groq.com", "GROQ_API_KEY");
 
     /** Writes the settings to {@link #file()}, readable by this user only where the system allows. */
     public void save() throws IOException {
@@ -188,6 +275,12 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         p.setProperty("baseUrl", baseUrl);
         p.setProperty("effort", effort.name().toLowerCase(java.util.Locale.ROOT));
         p.setProperty("auth", auth.name().toLowerCase(java.util.Locale.ROOT));
+        for (var e : keys.entrySet()) {
+            var env = Optional.ofNullable(ENV_KEYS.get(e.getKey())).map(System::getenv).orElse("");
+            if (!e.getValue().equals(env.strip())) { // a key from the environment stays there
+                p.setProperty("key." + e.getKey(), e.getValue());
+            }
+        }
         Files.createDirectories(file().getParent());
         try (var out = Files.newBufferedWriter(file())) {
             p.store(out, "Lotuspad agent settings");

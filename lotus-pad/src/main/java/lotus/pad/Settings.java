@@ -6,6 +6,8 @@ import java.util.Optional;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.agent.scope.Services;
 import lotus.api.Cmd;
 import lotus.api.Indent;
 import lotus.api.Next;
@@ -57,8 +59,18 @@ final class Settings {
          * account while signed in, unless a new key was typed.
          */
         AgentSettings apply(AgentSettings saved) {
-            return new AgentSettings(provider, key.isBlank() ? saved.apiKey() : key.strip(), model.strip(), baseUrl.strip(),
-                    saved.effort(), key.isBlank() ? auth : AgentSettings.Auth.KEY);
+            var moved = saved.withAddress(provider, baseUrl.strip()); // the key kept for this service, if any
+            return new AgentSettings(provider, key.isBlank() ? moved.apiKey() : key.strip(), model.strip(),
+                    baseUrl.strip(), saved.effort(), key.isBlank() ? auth : AgentSettings.Auth.KEY, moved.keys());
+        }
+
+        /** The host requests go to. */
+        String host() {
+            return AgentSettings.host(provider, baseUrl);
+        }
+
+        ModelDraft model(String m) {
+            return new ModelDraft(provider, key, m, baseUrl, auth);
         }
 
         /** This draft authenticating with {@code a}. */
@@ -68,42 +80,101 @@ final class Settings {
     }
 
     /**
+     * The models a service lists, as far as they are known.
+     *
+     * @param host    the service they are of
+     * @param loading whether they are being asked for
+     * @param entries the list, in the service's order
+     * @param error   why it could not be had, or {@code ""}
+     */
+    record Models(String host, boolean loading, java.util.List<Catalog.Entry> entries, String error) {
+        Models {
+            Objects.requireNonNull(host, "host");
+            entries = java.util.List.copyOf(entries);
+            Objects.requireNonNull(error, "error");
+        }
+
+        static final Models NONE = new Models("", false, java.util.List.of(), "");
+
+        /** The most rows the list shows at once: typing narrows it. */
+        static final int SHOWN = 40;
+
+        /**
+         * The entries whose id or name holds every word of {@code filter}, ignoring case, the usable ones first,
+         * at most {@link #SHOWN}; all of them (as many) for an empty filter or the exact name of one.
+         */
+        java.util.List<Catalog.Entry> matching(String filter) {
+            var words = filter.strip().toLowerCase(java.util.Locale.ROOT).split("\\s+");
+            boolean exact = entries.stream().anyMatch(e -> e.id().equals(filter.strip()));
+            var out = new ArrayList<Catalog.Entry>();
+            for (boolean usable : new boolean[] {true, false}) {
+                for (var e : entries) {
+                    if (e.usable() != usable) {
+                        continue;
+                    }
+                    var text = (e.id() + " " + e.name()).toLowerCase(java.util.Locale.ROOT);
+                    boolean all = true;
+                    for (var w : words) {
+                        all &= exact || w.isEmpty() || text.contains(w);
+                    }
+                    if (all && out.size() < SHOWN) {
+                        out.add(e);
+                    }
+                }
+            }
+            return out;
+        }
+    }
+
+    /**
      * The open dialog.
      *
-     * @param section  the shown section
-     * @param draft    the model fields being edited
-     * @param pattern  the command pattern being typed in the Agent section
-     * @param steps    the step limit being typed
-     * @param savedKey the saved key, masked ({@code sk-ant-…abcd}), or {@code ""} when there is none
+     * @param section the shown section
+     * @param draft   the model fields being edited
+     * @param pattern the command pattern being typed in the Agent section
+     * @param steps   the step limit being typed
+     * @param saved   the model settings as saved, whose keys the dialog shows masked
+     * @param models  the models of the draft's service, once asked for
      */
-    record Open(Section section, ModelDraft draft, String pattern, String steps, String savedKey)
+    record Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models)
             implements Harness.Dialog {
         Open {
             Objects.requireNonNull(section, "section");
             Objects.requireNonNull(draft, "draft");
             Objects.requireNonNull(pattern, "pattern");
             Objects.requireNonNull(steps, "steps");
-            Objects.requireNonNull(savedKey, "savedKey");
+            Objects.requireNonNull(saved, "saved");
+            Objects.requireNonNull(models, "models");
+        }
+
+        /** The saved key for the draft's service, masked ({@code sk-ant-…abcd}), or {@code ""} when there is none. */
+        String savedKey() {
+            return masked(saved.keyFor(draft.host()));
         }
 
         Open section(Section s) {
-            return new Open(s, draft, pattern, steps, savedKey);
+            return new Open(s, draft, pattern, steps, saved, models);
         }
 
+        /** With {@code d}; the list of models goes when {@code d} is another service. */
         Open draft(ModelDraft d) {
-            return new Open(section, d, pattern, steps, savedKey);
+            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE);
         }
 
         Open pattern(String p) {
-            return new Open(section, draft, p, steps, savedKey);
+            return new Open(section, draft, p, steps, saved, models);
         }
 
         Open steps(String s) {
-            return new Open(section, draft, pattern, s, savedKey);
+            return new Open(section, draft, pattern, s, saved, models);
         }
 
-        Open savedKey(String masked) {
-            return new Open(section, draft, pattern, steps, masked);
+        Open saved(AgentSettings s) {
+            return new Open(section, draft, pattern, steps, s, models);
+        }
+
+        Open models(Models m) {
+            return new Open(section, draft, pattern, steps, saved, m);
         }
     }
 
@@ -175,6 +246,22 @@ final class Settings {
     record SetProvider(AgentSettings.Provider provider) implements Msg {
     }
 
+    /** Use a named service: its protocol and address, and the key kept for it. */
+    record SetService(Services.Service service) implements Msg {
+    }
+
+    /** Ask the draft's service for its models. */
+    record LoadModels() implements Msg {
+    }
+
+    /** The models {@code host} listed, or why not. */
+    record ModelsLoaded(String host, Result<java.util.List<Catalog.Entry>> models) implements Msg {
+    }
+
+    /** Use a model from the list, on the API that serves it. */
+    record UseModel(Catalog.Entry entry) implements Msg {
+    }
+
     record KeyDraft(String text) implements Msg {
     }
 
@@ -225,8 +312,8 @@ final class Settings {
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
         if (msg instanceof Show(var section)) {
             var saved = env.agent().settings();
-            var o = new Open(section, ModelDraft.of(saved), "", String.valueOf(m.prefs().agent().maxSteps()),
-                    masked(saved.apiKey()));
+            var o = new Open(section, ModelDraft.of(saved), "", String.valueOf(m.prefs().agent().maxSteps()), saved,
+                    Models.NONE);
             return Next.of(with(m, o));
         }
         if (msg instanceof Saved(var note)) {
@@ -241,6 +328,31 @@ final class Settings {
         var agent = p.agent();
         return switch (msg) {
             case Show _, Saved _ -> Next.of(m);
+            case SetService(var service) -> {
+                var d = o.draft();
+                // a model's name belongs to its service: another service starts with none, and its list
+                var model = service.host().equals(d.host()) ? d.model() : "";
+                var draft = new ModelDraft(service.provider(), "", model, service.address(), AgentSettings.Auth.KEY);
+                yield load(with(m, o.draft(draft)), env);
+            }
+            case LoadModels() -> load(m, env);
+            case ModelsLoaded(var host, var models) -> {
+                if (!host.equals(o.draft().host())) {
+                    yield Next.of(m); // the user went on to another service
+                }
+                yield Next.of(with(m, o.models(models.fold(list -> new Models(host, false, list, ""),
+                        e -> new Models(host, false, java.util.List.of(), e)))));
+            }
+            case UseModel(var entry) -> {
+                if (!entry.usable()) {
+                    yield Next.of(m);
+                }
+                var d = o.draft();
+                var run = Catalog.use(d.apply(o.saved()), entry);
+                var models = o.models();
+                yield Next.of(with(m, o.draft(new ModelDraft(run.provider(), d.key(), run.model(), run.baseUrl(),
+                        d.auth())).models(models)));
+            }
             case Pick(var section) -> Next.of(with(m, o.section(section)));
             case SetAppearance(var a) -> keep(m, p.appearance(a), env, false);
             case SetCodeSize(var size) -> keep(m, p.codeSize(size), env, false);
@@ -287,7 +399,9 @@ final class Settings {
                 var names = suggestions(provider);
                 var name = suggestions(d.provider()).contains(d.model()) || d.model().isBlank()
                         ? (names.isEmpty() ? "" : names.getFirst()) : d.model();
-                yield Next.of(with(m, o.draft(new ModelDraft(provider, d.key(), name, d.baseUrl(), d.auth()))));
+                // a named service's address belongs to it: Anthropic or OpenAI's own then, else keep the proxy
+                var address = Services.of(d.provider(), d.baseUrl()).isPresent() ? "" : d.baseUrl();
+                yield Next.of(with(m, o.draft(new ModelDraft(provider, d.key(), name, address, d.auth()))));
             }
             case KeyDraft(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), text, o.draft().model(),
                     o.draft().baseUrl(), o.draft().auth()))));
@@ -305,14 +419,27 @@ final class Settings {
                 var h = m.harness().setUp(settings.model());
                 var ready = settings.ready() ? h : new Harness.State(h.view(), h.sessions(), h.current(), h.draft(),
                         h.dialog(), false, h.keyDraft(), settings.model(), h.made(), h.effort(), h.layout(), h.library());
-                var next = m.harness(ready.dialog(Optional.of(o.draft(ModelDraft.of(settings))
-                        .savedKey(masked(settings.apiKey())))));
+                var next = m.harness(ready.dialog(Optional.of(o.draft(ModelDraft.of(settings)).saved(settings))));
                 yield Next.of(next, Cmd.perform(() -> {
                     port.configure(settings, options);
                     return "Model: " + settings.model();
                 }, Saved::new));
             }
         };
+    }
+
+    /** {@code m} asking the draft's service for its models, with the key typed or kept for it. */
+    private static Next<Pad.Model, Pad.Msg> load(Pad.Model m, Pad.Env env) {
+        var o = open(m).orElseThrow();
+        var d = o.draft();
+        if (d.provider() == AgentSettings.Provider.CODEX) {
+            return Next.of(m);
+        }
+        var settings = d.apply(o.saved());
+        var host = d.host();
+        var port = env.agent();
+        return Next.of(with(m, o.models(new Models(host, true, o.models().entries(), ""))),
+                Cmd.perform(() -> port.models(settings), r -> new ModelsLoaded(host, r)));
     }
 
     /** {@code m} with {@code prefs}, saved, and given to the agent when its options changed. */

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Services;
 import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.FontWeight;
@@ -89,22 +90,18 @@ final class SettingsView {
         var ui = k.ui();
         var t = k.theme();
         var d = o.draft();
+        boolean codex = d.provider() == AgentSettings.Provider.CODEX;
+        boolean anthropic = d.provider() == AgentSettings.Provider.ANTHROPIC
+                && d.host().equals(AgentSettings.host(AgentSettings.Provider.ANTHROPIC, ""));
+        boolean other = !codex && !anthropic;
         var providers = k.segmented(
-                k.segment("Anthropic", d.provider() == AgentSettings.Provider.ANTHROPIC,
-                        new Settings.SetProvider(AgentSettings.Provider.ANTHROPIC)),
-                k.segment("OpenAI-compatible", d.provider() == AgentSettings.Provider.OPENAI,
-                        new Settings.SetProvider(AgentSettings.Provider.OPENAI)),
-                k.segment("Codex", d.provider() == AgentSettings.Provider.CODEX,
-                        new Settings.SetProvider(AgentSettings.Provider.CODEX)));
-        var keyNote = o.savedKey().isBlank() ? "No key saved yet."
-                : "Saved: " + o.savedKey() + ". Paste a new key to replace it.";
-        var chips = new ArrayList<Node.Keyed<Pad.Msg>>();
-        for (var name : Settings.suggestions(d.provider())) {
-            chips.add(k.segment(name, name.equals(d.model()), new Settings.ModelName(name)).key(name));
-        }
+                k.segment("Anthropic", anthropic, new Settings.SetProvider(AgentSettings.Provider.ANTHROPIC)),
+                k.segment("Other services", other, other ? new Harness.Done()
+                        : new Settings.SetProvider(AgentSettings.Provider.OPENAI)),
+                k.segment("Codex", codex, new Settings.SetProvider(AgentSettings.Provider.CODEX)));
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(row(k, "Provider", "Who serves the model.", providers));
-        if (d.provider() == AgentSettings.Provider.CODEX) {
+        if (codex) {
             out.add(row(k, "Account", "OpenAI's Codex command line runs the agent and signs in by itself, with your"
                             + " ChatGPT plan (codex login). Codex does not stop to ask: Ask and Plan only read, Edits"
                             + " may change the folder, Auto may also use the network.",
@@ -115,7 +112,20 @@ final class SettingsView {
                     .padding(Insets.of(t.space(4), 0, 0, 0)));
             return out;
         }
-        if (d.provider() == AgentSettings.Provider.ANTHROPIC) {
+        var service = Services.of(d.provider(), d.baseUrl());
+        if (other) {
+            var cloud = new ArrayList<Node.Keyed<Pad.Msg>>();
+            var local = new ArrayList<Node.Keyed<Pad.Msg>>();
+            for (var s : Services.COMPATIBLE) {
+                var chip = k.segment(s.name(), service.equals(java.util.Optional.of(s)), new Settings.SetService(s))
+                        .key(s.name());
+                (s.local() ? local : cloud).add(chip);
+            }
+            out.add(block(k, "Service", "Each service keeps its own key here. For another, choose the nearest and"
+                            + " change the address below.",
+                    ui.column(ui.row(cloud).gap(t.space(1.5f)), ui.row(local).gap(t.space(1.5f))).gap(t.space(1.5f))));
+        }
+        if (anthropic) {
             boolean in = d.auth() == AgentSettings.Auth.CONSOLE;
             var account = in
                     ? ui.row(k.button("Sign in again", new Harness.SignIn(), Kit.Variant.OUTLINE, Kit.Size.SM),
@@ -127,18 +137,87 @@ final class SettingsView {
                     : "Instead of a key, sign in with an Anthropic Console account (API usage, not a Claude"
                             + " subscription), through Anthropic's ant command line.", account));
         }
+        var name = service.map(Services.Service::name).orElse(anthropic ? "Anthropic" : d.host());
+        var keyNote = o.savedKey().isBlank()
+                ? (service.map(Services.Service::local).orElse(false) ? "A local service usually needs none."
+                        : "No key saved for " + name + " yet.")
+                : "Saved for " + name + ": " + o.savedKey() + ". Paste a new key to replace it.";
+        var hint = service.map(Services.Service::keyHint).filter(h -> !h.isEmpty())
+                .orElse(anthropic ? "sk-ant-…" : "sk-…");
         out.add(block(k, "API key", keyNote + " Kept in ~/.lotuspad/agent.properties, readable by you only.",
-                k.input(d.key(), d.provider() == AgentSettings.Provider.ANTHROPIC ? "sk-ant-…" : "sk-…",
-                        Settings.KeyDraft::new, Kit.Size.DEFAULT)));
-        out.add(block(k, "Model", "The model's name as the provider spells it.",
-                ui.column(k.input(d.model(), "model name", Settings.ModelName::new, Kit.Size.DEFAULT), ui.row(chips).gap(t.space(1.5f)))
-                        .gap(t.space(2))));
-        out.add(block(k, "Address", d.provider() == AgentSettings.Provider.OPENAI
-                        ? "For Ollama, DeepSeek, OpenRouter or a proxy, such as http://localhost:11434/v1."
+                k.input(d.key(), hint, Settings.KeyDraft::new, Kit.Size.DEFAULT)));
+        out.add(block(k, "Model", "Type to search the service's models, or the model's name as the service spells it.",
+                models(o, k)));
+        out.add(block(k, "Address", other
+                        ? "Where the service's API is: set by the service above, or any OpenAI-compatible address,"
+                                + " such as a proxy."
                         : "Leave empty for Anthropic's own; set it for a proxy.",
                 k.input(d.baseUrl(), "default", Settings.BaseUrl::new, Kit.Size.DEFAULT)));
         out.add(ui.row(ui.spacer(), k.button("Save model", new Settings.SaveModel())).padding(Insets.of(t.space(4), 0, 0, 0)));
         return out;
+    }
+
+    /** The model's field and the service's list of models under it, narrowed by what is typed. */
+    private static Node<Pad.Msg> models(Settings.Open o, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var d = o.draft();
+        var list = o.models();
+        var field = ui.row(k.input(d.model(), "model name", Settings.ModelName::new, Kit.Size.DEFAULT).grow(1),
+                k.button(list.loading() ? "Loading…" : list.entries().isEmpty() ? "Load models" : "Reload",
+                        new Settings.LoadModels(), Kit.Variant.OUTLINE, Kit.Size.DEFAULT)).gap(t.space(2))
+                .align(Align.CENTER);
+        if (list.entries().isEmpty()) {
+            var chips = new ArrayList<Node.Keyed<Pad.Msg>>();
+            if (Services.of(d.provider(), d.baseUrl()).isEmpty()) {
+                for (var name : Settings.suggestions(d.provider())) {
+                    chips.add(k.segment(name, name.equals(d.model()), new Settings.ModelName(name)).key(name));
+                }
+            }
+            var note = list.loading() ? "Asking " + d.host() + " for its models…"
+                    : !list.error().isEmpty() ? "Could not list the models: " + list.error() : "";
+            return ui.column(field, ui.row(chips).gap(t.space(1.5f)),
+                    k.text(note, Type.XS).color(list.error().isEmpty() ? t.mutedForeground() : t.destructive()))
+                    .gap(t.space(2));
+        }
+        int usable = (int) list.entries().stream().filter(lotus.agent.scope.Catalog.Entry::usable).count();
+        var shown = list.matching(d.model());
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (var e : shown) {
+            rows.add(modelRow(e, e.id().equals(d.model().strip()), k).key(e.id()));
+        }
+        var count = list.entries().size() + " models" + (usable < list.entries().size()
+                ? ", " + usable + " Lotuspad can run" : "") + (shown.size() < list.entries().size()
+                ? ". Showing " + shown.size() + ": type to narrow." : ".");
+        return ui.column(field, k.text(count, Type.XS).color(t.mutedForeground()),
+                ui.column(rows).gap(t.space(0.5f))).gap(t.space(2));
+    }
+
+    /** A model of the list: its id, its name and how much it reads; greyed when Lotuspad cannot run it. */
+    private static Node.Box<Pad.Msg> modelRow(lotus.agent.scope.Catalog.Entry e, boolean chosen, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var ink = e.usable() ? t.foreground() : t.mutedForeground();
+        var detail = e.usable() ? context(e.context()) : "Needs an API Lotuspad does not speak yet";
+        var row = k.item(Kit.Size.SM, chosen, List.of(
+                k.text(e.id(), Type.XS).fontFamily(t.fonts().mono()).color(ink).noWrap(),
+                ui.row(k.text(e.name().equals(e.id()) ? "" : e.name(), Type.XS).color(t.mutedForeground())).grow(1)
+                        .giveUp(2),
+                ui.row(k.text(detail, Type.XS).color(t.mutedForeground()).noWrap()).giveUp(1)));
+        return e.usable() ? row.onPress(new Settings.UseModel(e)) : row;
+    }
+
+    /** {@code 1048576} as {@code 1M}, {@code 200000} as {@code 200K}; {@code ""} for unknown. */
+    static String context(int tokens) {
+        if (tokens <= 0) {
+            return "";
+        }
+        if (tokens >= 1_000_000) {
+            var m = tokens / 1_000_000.0;
+            return (m == Math.floor(m) || tokens % 1_048_576 == 0 ? String.valueOf((int) Math.round(m))
+                    : String.format(java.util.Locale.ROOT, "%.1f", m)) + "M";
+        }
+        return Math.round(tokens / 1000.0) + "K";
     }
 
     private static List<Node<Pad.Msg>> agentSection(Pad.Model m, Settings.Open o, Kit<Pad.Msg> k) {

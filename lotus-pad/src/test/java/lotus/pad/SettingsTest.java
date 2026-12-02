@@ -89,7 +89,7 @@ class SettingsTest {
     }
 
     /** An agent port that only remembers how it was configured. */
-    static final class Recording implements AgentPort {
+    static class Recording implements AgentPort {
         AgentSettings settings = new AgentSettings(AgentSettings.Provider.ANTHROPIC, "", "claude-sonnet-5-5", "");
         AgentOptions options = AgentOptions.DEFAULT;
 
@@ -144,7 +144,7 @@ class SettingsTest {
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
 
         app.key("mod-comma").settle();
-        assertThat(app.dump()).contains("text \"Settings\"").contains("text \"Provider\"").contains("No key saved yet.");
+        assertThat(app.dump()).contains("text \"Settings\"").contains("text \"Provider\"").contains("No key saved for Anthropic yet.");
 
         app.press("Appearance").settle().press("Dark").settle();
         assertThat(app.state().prefs().appearance()).isEqualTo(Prefs.Appearance.DARK);
@@ -175,6 +175,74 @@ class SettingsTest {
         app.send(new Harness.ShowView(Harness.View.EDITOR)).settle().press("A.java").settle();
         assertThat(app.dump()).contains("size=16");
         assertThat(app.state().doc().orElseThrow().indent()).isEqualTo(Indent.TABS); // no indented line: the default
+    }
+
+    /**
+     * A service's models come in a list that typing narrows; a model is used on the API that serves it, and each
+     * service keeps its own key.
+     */
+    @Example
+    void servicesListTheirModelsAndKeepTheirKeys() {
+        var port = new Recording() {
+            final List<String> asked = new ArrayList<>();
+
+            @Override
+            public List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s) {
+                asked.add(s.host() + " " + s.apiKey());
+                return s.host().equals("opencode.ai") ? List.of(
+                        new lotus.agent.scope.Catalog.Entry("kimi-k3", "Kimi K3", 1_048_576,
+                                lotus.agent.scope.Catalog.Api.CHAT, "https://opencode.ai/inference/openai/v1"),
+                        new lotus.agent.scope.Catalog.Entry("claude-opus-5-5", "Claude Opus 5.5", 1_000_000,
+                                lotus.agent.scope.Catalog.Api.MESSAGES, "https://opencode.ai/inference/anthropic"),
+                        new lotus.agent.scope.Catalog.Entry("gpt-5.5", "GPT 5.5", 1_050_000,
+                                lotus.agent.scope.Catalog.Api.OTHER, ""))
+                        : List.of(new lotus.agent.scope.Catalog.Entry("z-ai/glm-5.4", "Z.ai: GLM 5.4", 1_048_576,
+                                lotus.agent.scope.Catalog.Api.CHAT, ""),
+                        new lotus.agent.scope.Catalog.Entry("qwen/qwen4", "Qwen 4", 262_144,
+                                lotus.agent.scope.Catalog.Api.CHAT, ""));
+            }
+        };
+        port.settings = new AgentSettings(AgentSettings.Provider.ANTHROPIC, "sk-ant-own-key-1111", "claude-sonnet-5-5", "");
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, port);
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
+        app.key("mod-comma").settle();
+        app.press("Other services").settle().press("OpenRouter").settle();
+        assertThat(port.asked).containsExactly("openrouter.ai ");
+        assertThat(app.dump()).contains("text \"z-ai/glm-5.4\"").contains("text \"2 models.\"")
+                .contains("No key saved for OpenRouter yet.");
+        app.send(new Settings.ModelName("qwen")).settle();
+        assertThat(app.dump()).contains("text \"qwen/qwen4\"").doesNotContain("text \"z-ai/glm-5.4\"");
+        app.press("qwen/qwen4").settle();
+        app.send(new Settings.KeyDraft("sk-or-router-key-2222")).send(new Settings.SaveModel()).settle();
+        assertThat(port.settings.baseUrl()).isEqualTo("https://openrouter.ai/api/v1");
+        assertThat(port.settings.model()).isEqualTo("qwen/qwen4");
+        assertThat(port.settings.apiKey()).isEqualTo("sk-or-router-key-2222");
+        assertThat(port.settings.keyFor("api.anthropic.com")).isEqualTo("sk-ant-own-key-1111");
+
+        app.press("OpenCode Zen").settle();
+        assertThat(app.dump()).contains("text \"Needs an API Lotuspad does not speak yet\"");
+        app.press("claude-opus-5-5").settle();
+        app.send(new Settings.KeyDraft("sk-zen-key-3333")).send(new Settings.SaveModel()).settle();
+        assertThat(port.settings.provider()).isEqualTo(AgentSettings.Provider.ANTHROPIC);
+        assertThat(port.settings.baseUrl()).isEqualTo("https://opencode.ai/inference/anthropic");
+        assertThat(port.settings.apiKey()).isEqualTo("sk-zen-key-3333");
+
+        app.press("OpenRouter").settle();
+        assertThat(app.dump()).contains("Saved for OpenRouter: sk-or-r…2222");
+        app.press("Anthropic").settle().send(new Settings.SaveModel()).settle();
+        assertThat(port.settings.baseUrl()).isEmpty();
+        assertThat(port.settings.apiKey()).isEqualTo("sk-ant-own-key-1111");
+        assertThat(port.settings.keyFor("opencode.ai")).isEqualTo("sk-zen-key-3333");
+        assertThat(port.settings.keyFor("openrouter.ai")).isEqualTo("sk-or-router-key-2222");
+    }
+
+    @Example
+    void contextSizesReadShort() {
+        assertThat(SettingsView.context(1_048_576)).isEqualTo("1M");
+        assertThat(SettingsView.context(1_050_000)).isEqualTo("1.1M");
+        assertThat(SettingsView.context(200_000)).isEqualTo("200K");
+        assertThat(SettingsView.context(0)).isEmpty();
     }
 
     @Example
