@@ -32,6 +32,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 - Animation: một module thuần riêng, `lotus.motion`.
 - Design system (2026-12-02): giao diện mặc định của bộ component Auvyx trong `auvyx-kits`, nằm ở `lotus.kit`. View chỉ dùng token và component của nó. Font thuộc về theme: font Auvyx đóng gói hoặc font của nền tảng.
 - Hàng co các con bị tràn như `flex-shrink: 1` của CSS, không bao giờ dưới min-content.
+- Cửa sổ (2026-12-02): JWM (JetBrains Window Management) lo cửa sổ và input, backend GPU của Skia lo vẽ, nằm trong `lotus.desktop`. Host headless và host có cửa sổ chạy cùng một `Loop` và `Pointer`.
 
 ## Module
 
@@ -39,12 +40,12 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: kiểu công khai | FP | đã có |
 | `lotus.motion` | Spring, track, `Live<T>` | FP | dự kiến |
-| `lotus.core` | Layout flexbox, hit-test, xuất cây, host headless (đã có); diff theo key, state machine, runtime có cửa sổ (dự kiến) | FP lõi + runtime OOP | có một phần |
+| `lotus.core` | Layout flexbox, hit-test, xuất cây, `Loop` dùng chung (Model-Update-View, command chạy ngay hoặc trên virtual thread), state machine `Pointer`, host headless (đã có); diff theo key, bàn phím và focus (dự kiến) | FP lõi + runtime OOP | có một phần |
 | `lotus.kit` | Design system Auvyx: token `Theme`, thang chữ `Type`, component `Kit`, font đóng gói (OFL, xem `lotus-kit/NOTICE`) | FP | đã có |
 | `lotus.render` | Skia (Skija 0.143.18): đo chữ, vẽ, chụp PNG | OOP, mutation cục bộ | đã có |
-| `lotus.examples` | App mẫu (counter, agent panel) và `Gallery` render chúng ra PNG | View FP | đã có |
-| `lotus.platform` | Service interface: cửa sổ, input, IME, accessibility | OOP | dự kiến |
-| `lotus.platform.{macos,windows,linux}` | Provider cho từng hệ điều hành | OOP | dự kiến |
+| `lotus.desktop` | Cửa sổ thật: JWM 0.4.25 lo cửa sổ và input, Skia vẽ trên GPU; `Desktop.run(program, options, text)` | Vỏ OOP | đã có (chuột; chưa có bàn phím) |
+| `lotus.examples` | App mẫu (counter, agent panel), `Gallery` render chúng ra PNG, và `DesktopDemo` mở chúng trong cửa sổ | View FP | đã có |
+| `lotus.platform` | Phần JWM còn thiếu: gõ IME, accessibility | OOP | dự kiến |
 
 `lotus.api`, `lotus.motion` và `lotus.core` chỉ được `requires java.base` (và lẫn nhau).
 
@@ -65,6 +66,14 @@ mvn -q -pl lotus-examples dependency:build-classpath -Dmdep.outputFile=target/cp
 ```bash
 /opt/jdk-25/bin/java --enable-native-access=ALL-UNNAMED -cp "lotus-examples/target/classes:$(cat lotus-examples/target/cp.txt)" lotus.examples.Gallery target/gallery
 ```
+
+Mở một ví dụ trong cửa sổ thật (JWM; Metal trên macOS, Direct3D 12 trên Windows, OpenGL trên Linux; `-Dlotus.backend=metal|direct3d|opengl|raster` để chọn khác, dù raster từng bị crash dưới Xvfb). Tham số: `counter`, hoặc bỏ trống để mở agent panel, kèm `--dark` và `--platform-fonts`:
+
+```bash
+/opt/jdk-25/bin/java --enable-native-access=ALL-UNNAMED -cp "lotus-examples/target/classes:$(cat lotus-examples/target/cp.txt)" lotus.examples.DesktopDemo counter
+```
+
+Khi không có màn hình (container cloud), chạy dưới Xvfb: `xvfb-run -a -s "-screen 0 1280x800x24"`, click bằng `xdotool mousemove X Y click 1` (cửa sổ nằm ở 0,0, toạ độ lấy từ tree dump) và chụp màn hình bằng `import -window root`. Trên Linux, cửa sổ cần `libgl1 libglx-mesa0 libgl1-mesa-dri libopengl0`; Xvfb, xdotool và ImageMagick chỉ dùng cho bước kiểm tra này.
 
 Xem các file PNG trước khi coi một thay đổi UI là xong.
 

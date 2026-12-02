@@ -1,16 +1,14 @@
 package lotus.core;
 
-import java.util.ArrayDeque;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
-import lotus.api.Cmd;
 import lotus.api.Node;
 import lotus.api.Program;
 import lotus.api.Result;
 
 /**
- * Runs a {@link Program} without a window: the same frame loop a real host runs, driven by a script.
+ * Runs a {@link Program} without a window: the same {@link Loop} a real host runs, driven by a script.
  * Agents and tests use it to click, type and read the tree.
  *
  * <p>The loop, one {@link #frame()} at a time:
@@ -21,10 +19,11 @@ import lotus.api.Result;
  * </ol>
  * A frame with no queued message does nothing: an idle host does no work.
  * Input ({@link #click}, {@link #press}, {@link #send}) only queues messages: nothing changes until the
- * next frame, exactly as handlers run between frames in a windowed host.
+ * next frame, exactly as handlers run between frames in a windowed host. A click goes through the same
+ * {@link Pointer} machine as a real mouse.
  *
- * <p>Commands run synchronously on the calling thread, so scripts are deterministic. A command that
- * throws produces a {@link Result.Err} carrying the exception's message.
+ * <p>Commands run synchronously on the calling thread ({@link Loop#inline}), so scripts are deterministic.
+ * A command that throws produces a {@link Result.Err} carrying the exception's message.
  *
  * <p>Engine (OOP): owns mutable state. Not thread-safe; use it from one thread.
  *
@@ -36,20 +35,11 @@ public final class Headless<S, M> {
     /** The most frames {@link #settle()} runs before deciding commands loop forever. */
     public static final int MAX_SETTLE_FRAMES = 1_000;
 
-    private final Program<S, M> program;
-    private final TextMeasurer text;
-    private final ArrayDeque<M> queue = new ArrayDeque<>();
-    private S state;
-    private Size viewport;
-    private Measured<M> measured;
+    private final Loop<S, M> loop;
+    private Pointer.State<M> pointer = Pointer.initial();
 
     private Headless(Program<S, M> program, Size viewport, TextMeasurer text) {
-        this.program = Objects.requireNonNull(program, "program");
-        this.viewport = Objects.requireNonNull(viewport, "viewport");
-        this.text = Objects.requireNonNull(text, "text");
-        this.state = program.init();
-        run(program.initCmd());
-        relayout();
+        this.loop = Loop.inline(program, viewport, text);
     }
 
     /** Starts {@code program} in {@code viewport} with the {@link TextMeasurer#monospace()} measurer. */
@@ -64,33 +54,39 @@ public final class Headless<S, M> {
 
     /** The current state. */
     public S state() {
-        return state;
+        return loop.state();
     }
 
     /** The current placed tree. */
     public Measured<M> measured() {
-        return measured;
+        return loop.measured();
     }
 
     /** The current tree as text; see {@link TreeDump}. */
     public String dump() {
-        return TreeDump.of(measured);
+        return TreeDump.of(loop.measured());
     }
 
     /** Messages waiting for the next frame. */
     public int pending() {
-        return queue.size();
+        return loop.pending();
     }
 
     /** Queues {@code message} for the next frame. */
     public Headless<S, M> send(M message) {
-        queue.add(Objects.requireNonNull(message, "message"));
+        loop.send(message);
         return this;
     }
 
-    /** Presses at ({@code x}, {@code y}); queues the message of whatever handles it there, if anything. */
+    /**
+     * Presses and releases at ({@code x}, {@code y}); queues the message of whatever handles a press there,
+     * if anything.
+     */
     public Headless<S, M> click(float x, float y) {
-        HitTest.pressAt(measured, Point.of(x, y)).ifPresent(queue::add);
+        var at = Point.of(x, y);
+        feed(new Pointer.Move(at));
+        feed(new Pointer.Down(at));
+        feed(new Pointer.Up(at));
         return this;
     }
 
@@ -102,6 +98,7 @@ public final class Headless<S, M> {
      */
     public Headless<S, M> press(String label) {
         Objects.requireNonNull(label, "label");
+        var measured = loop.measured();
         var target = findPressable(measured.root(), label).orElseThrow(() ->
                 new NoSuchElementException("no pressable node shows \"" + label + "\"\n" + dump()));
         var center = target.bounds().center();
@@ -114,25 +111,13 @@ public final class Headless<S, M> {
 
     /** Lays the tree out again in {@code size}. */
     public Headless<S, M> resize(Size size) {
-        viewport = Objects.requireNonNull(size, "size");
-        relayout();
+        loop.resize(size);
         return this;
     }
 
     /** Runs one frame; see the class description. */
     public Headless<S, M> frame() {
-        int n = queue.size();
-        if (n == 0) {
-            return this;
-        }
-        Cmd<M> work = Cmd.none();
-        for (int i = 0; i < n; i++) {
-            var next = program.step(state, queue.poll());
-            state = next.state();
-            work = work.combine(next.cmd());
-        }
-        run(work);
-        relayout();
+        loop.frame();
         return this;
     }
 
@@ -142,37 +127,24 @@ public final class Headless<S, M> {
      * @throws IllegalStateException if messages are still waiting after {@link #MAX_SETTLE_FRAMES} frames
      */
     public Headless<S, M> settle() {
-        for (int i = 0; i < MAX_SETTLE_FRAMES && !queue.isEmpty(); i++) {
-            frame();
+        for (int i = 0; i < MAX_SETTLE_FRAMES && loop.pending() > 0; i++) {
+            loop.frame();
         }
-        if (!queue.isEmpty()) {
-            throw new IllegalStateException("still " + queue.size() + " messages after " + MAX_SETTLE_FRAMES
-                    + " frames; a command probably answers itself forever. Next: " + queue.peek());
+        if (loop.pending() > 0) {
+            throw new IllegalStateException("still " + loop.pending() + " messages after " + MAX_SETTLE_FRAMES
+                    + " frames; a command probably answers itself forever. Next: " + loop.peek().orElse(null));
         }
         return this;
     }
 
-    private void run(Cmd<M> cmd) {
-        for (var leaf : cmd.leaves()) {
-            queue.add(perform(leaf));
+    private void feed(Pointer.Event event) {
+        var step = Pointer.step(pointer, event, loop.measured());
+        pointer = step.state();
+        for (var effect : step.effects()) {
+            if (effect instanceof Pointer.Send<M>(var message)) {
+                loop.send(message);
+            }
         }
-    }
-
-    private <T> M perform(Cmd.Perform<T, M> p) {
-        Result<T> outcome;
-        try {
-            outcome = Result.ok(p.work().call());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            outcome = Result.err("interrupted");
-        } catch (Exception e) {
-            outcome = Result.err(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
-        }
-        return Objects.requireNonNull(p.toMessage().apply(outcome), "command produced a null message");
-    }
-
-    private void relayout() {
-        measured = Layout.measure(program.render(state), viewport, text);
     }
 
     private static <M> Optional<LayoutBox<M>> findPressable(LayoutBox<M> box, String label) {

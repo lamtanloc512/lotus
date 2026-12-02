@@ -25,6 +25,11 @@
             <artifactId>lotus-render</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-desktop</artifactId>
+            <version>${project.version}</version>
+        </dependency>
     </dependencies>
 
     <build>

@@ -69,10 +69,13 @@ No clusters of booleans, nullable fields and timestamps whose combinations encod
 
 - Keyboard input resolves to **actions** (records) through a keymap with key contexts; dispatch walks the focus path, capture phase down then bubble phase up.
 - Focus is a value (`FocusHandle`), not a hidden widget flag.
+- The pointer is a pure state machine (`Pointer.step(state, event, measured) -> Step(state, effects)`): a press is a down and an up on the same pressable node; moves never send; the cursor is a hand exactly over pressables. Hosts perform its effects; they never hit-test on their own.
 
 ## 8. Headless first
 
 Every app runs without a window: virtual clock, element-tree dump, scripted input, and (once `lotus.render` exists) render to PNG. Tests and agents verify UI this way. A feature is not done until it is observable headlessly.
+
+The headless host and the window host (`lotus.desktop`) run the same `Loop` and the same `Pointer`; only the clock, the command executor and the canvas differ. A script that passes headless means the same clicks work under a real mouse. Never put behaviour in a host.
 
 ## 9. Design system: Auvyx, through lotus.kit
 
@@ -97,7 +100,8 @@ Every app runs without a window: virtual clock, element-tree dump, scripted inpu
 | `lotus.core` | runtime, keyed diff, flexbox layout, state machines, headless host | `lotus.api`, `lotus.motion` |
 | `lotus.kit` | Auvyx design system: `Theme`, `Type`, `Kit`, `AuvyxFonts` | `lotus.api` |
 | `lotus.render` | Skia (Skija) renderer behind an interface | `lotus.core` |
-| `lotus.platform*` | windows, input, IME, accessibility per OS | `lotus.core` |
+| `lotus.desktop` | JWM window host: device pixels to logical, events to `Pointer`, frames on demand | `lotus.render` |
+| `lotus.platform*` | what JWM lacks: IME, accessibility per OS | `lotus.core` |
 
 ## Review checklist
 

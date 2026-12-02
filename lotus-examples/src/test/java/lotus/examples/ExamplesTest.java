@@ -24,7 +24,8 @@ class ExamplesTest {
         var app = Headless.start(CounterApp.program(0, Theme.light()), Size.of(560, 440), TEXT);
         app.press("More").frame().press("More").frame().press("Less").frame();
         assertThat(app.state().count()).isEqualTo(1);
-        assertThat(app.dump()).contains("text \"1 press so far\"");
+        assertThat(app.state().presses()).isEqualTo(3);
+        assertThat(app.dump()).contains("text \"3 presses so far\"");
     }
 
     @Example

@@ -16,6 +16,7 @@
         <module>lotus-core</module>
         <module>lotus-kit</module>
         <module>lotus-render</module>
+        <module>lotus-desktop</module>
         <module>lotus-examples</module>
     </modules>
 
@@ -26,6 +27,7 @@
         <jqwik.version>1.9.2</jqwik.version>
         <assertj.version>3.26.3</assertj.version>
         <skija.version>0.143.18</skija.version>
+        <jwm.version>0.4.25</jwm.version>
     </properties>
 
     <dependencyManagement>
@@ -36,6 +38,12 @@
                 <version>${junit.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <!-- JWM asks for types 0.1.1; Skija needs 0.2.0, which keeps the same API -->
+                <groupId>io.github.humbleui</groupId>
+                <artifactId>types</artifactId>
+                <version>0.2.0</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

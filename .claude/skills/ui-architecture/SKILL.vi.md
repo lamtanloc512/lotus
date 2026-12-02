@@ -65,10 +65,13 @@ Không dùng cụm boolean, field nullable và timestamp mà tổ hợp của ch
 
 - Bàn phím được phân giải thành **action** (record) qua keymap có key context; dispatch đi theo đường focus, pha capture đi xuống rồi pha bubble đi lên.
 - Focus là một giá trị (`FocusHandle`), không phải cờ ẩn trong widget.
+- Con trỏ chuột là một state machine thuần (`Pointer.step(state, event, measured) -> Step(state, effects)`): một lần bấm là nhấn xuống và nhả ra trên cùng một node bấm được; di chuột không bao giờ gửi message; con trỏ thành bàn tay đúng khi nằm trên node bấm được. Host thực hiện effect của nó, không tự hit-test.
 
 ## 8. Headless trước
 
 Mọi app chạy được không cần cửa sổ: đồng hồ ảo, xuất cây element, input viết sẵn, và (khi có `lotus.render`) render ra PNG. Test và agent kiểm chứng UI theo cách này. Một tính năng chưa xong nếu chưa quan sát được ở chế độ headless.
+
+Host headless và host cửa sổ (`lotus.desktop`) chạy cùng một `Loop` và cùng một `Pointer`; chỉ khác đồng hồ, nơi chạy command và canvas. Script đã chạy đúng ở headless nghĩa là cùng các cú click đó chạy đúng với chuột thật. Không bao giờ đặt hành vi vào host.
 
 ## 9. Design system: Auvyx, qua lotus.kit
 
@@ -93,7 +96,8 @@ Mọi app chạy được không cần cửa sổ: đồng hồ ảo, xuất câ
 | `lotus.core` | runtime, diff theo key, layout flexbox, state machine, host headless | `lotus.api`, `lotus.motion` |
 | `lotus.kit` | design system Auvyx: `Theme`, `Type`, `Kit`, `AuvyxFonts` | `lotus.api` |
 | `lotus.render` | renderer Skia (Skija) sau một interface | `lotus.core` |
-| `lotus.platform*` | cửa sổ, input, IME, accessibility cho từng hệ điều hành | `lotus.core` |
+| `lotus.desktop` | host cửa sổ JWM: đổi pixel thiết bị sang pixel logic, event thành `Pointer`, chỉ vẽ khi cần | `lotus.render` |
+| `lotus.platform*` | phần JWM còn thiếu: IME, accessibility cho từng hệ điều hành | `lotus.core` |
 
 ## Checklist review
 

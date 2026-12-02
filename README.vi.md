@@ -52,9 +52,21 @@ column [0,0 400x300] padding=16 gap=8
 
 Build: `JAVA_HOME=/opt/jdk-25 mvn -q verify` (JDK 25, Maven 3.9).
 
+## Chạy trong cửa sổ
+
+```java
+try (var text = SkiaText.inter()) {
+    Desktop.run(COUNTER, WindowOptions.of("Counter", Size.of(400, 300)), text);
+}
+```
+
+<p align="center"><img src="docs/images/desktop-agents-dark.png" alt="Agent panel trong cửa sổ thật sau khi bấm search-latency và Stop" width="70%"> <img src="docs/images/desktop-counter.png" alt="Counter trong cửa sổ thật sau bốn lần bấm" width="28%"></p>
+
+Ảnh chụp cửa sổ thật (JWM, Skia trên OpenGL, chạy dưới Xvfb) sau những cú click thật: worktree được chọn rồi dừng, counter bằng 2 sau ba lần "More" và một lần "Less". Nhấn một nút, kéo sang nút khác rồi nhả thì không có gì xảy ra, giống mọi app desktop. Host cửa sổ chạy cùng vòng lặp và cùng state machine con trỏ với host headless, và chỉ vẽ khi có gì thay đổi.
+
 ## Trạng thái
 
-Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; font đóng gói; chụp PNG) và `lotus.kit` (design system Auvyx: token, thang chữ, font, component); `lotus.examples` chứa các app mẫu. Hàng co các con như `flex-shrink` của CSS. Tiếp theo: animation và cửa sổ thật. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
+Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; font đóng gói; chụp PNG) và `lotus.kit` (design system Auvyx: token, thang chữ, font, component); `lotus.desktop` mở cửa sổ thật (hiện mới có chuột); `lotus.examples` chứa các app mẫu. Hàng co các con như `flex-shrink` của CSS. Tiếp theo: bàn phím và focus, rồi đến animation. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
 
 | Skill | Nội dung |
 |---|---|

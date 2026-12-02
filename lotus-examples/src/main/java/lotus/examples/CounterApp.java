@@ -15,10 +15,15 @@ public final class CounterApp {
     private CounterApp() {
     }
 
-    /** The state: just the count. */
-    public record Model(int count) {
+    /**
+     * The state.
+     *
+     * @param count   the number shown
+     * @param presses how many times either button was pressed
+     */
+    public record Model(int count, int presses) {
         Model plus(int n) {
-            return new Model(count + n);
+            return new Model(count + n, presses + 1);
         }
     }
 
@@ -28,7 +33,7 @@ public final class CounterApp {
                         k.cardHeader("Counter", "Press the buttons to change the count."),
                         k.cardSection(ui.column(
                                 k.heading(String.valueOf(m.count()), Type.XXXL).fontSize(64).lineHeight(1.05f),
-                                k.muted(m.count() == 1 ? "1 press so far" : m.count() + " presses so far"))
+                                k.muted(m.presses() == 1 ? "1 press so far" : m.presses() + " presses so far"))
                                 .gap(theme.space(1))),
                         k.cardFooter(
                                 k.button("Less", s -> s.plus(-1), Kit.Variant.OUTLINE).grow(1),
@@ -40,6 +45,6 @@ public final class CounterApp {
 
     /** The program, starting at {@code count}, in {@code theme}. */
     public static Program<Model, Update<Model>> program(int count, Theme theme) {
-        return Program.simple(new Model(count), (m, ui) -> view(m, ui, theme));
+        return Program.simple(new Model(count, 0), (m, ui) -> view(m, ui, theme));
     }
 }

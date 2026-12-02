@@ -52,9 +52,21 @@ column [0,0 400x300] padding=16 gap=8
 
 Build: `JAVA_HOME=/opt/jdk-25 mvn -q verify` (JDK 25, Maven 3.9).
 
+## Run it in a window
+
+```java
+try (var text = SkiaText.inter()) {
+    Desktop.run(COUNTER, WindowOptions.of("Counter", Size.of(400, 300)), text);
+}
+```
+
+<p align="center"><img src="docs/images/desktop-agents-dark.png" alt="The agent panel in a real window after clicking search-latency and Stop" width="70%"> <img src="docs/images/desktop-counter.png" alt="The counter in a real window after four clicks" width="28%"></p>
+
+Screenshots of real windows (JWM, Skia on OpenGL, under Xvfb), taken after real clicks: the worktree selected and stopped, the counter at 2 after three "More" and one "Less". A press dragged from one button and released on another does nothing, as on every desktop. The window host runs the same loop and pointer machine as the headless one, and draws only when something changed.
+
 ## Status
 
-`lotus.api` (values), `lotus.core` (flexbox layout with fixed sizes and grow, hit test, tree dump, headless host) and `lotus.render` (Skia paragraphs with wrapping, ellipsis, line height and letter spacing; rounded backgrounds, borders and soft shadows; bundled fonts; PNG snapshots) and `lotus.kit` (the Auvyx design system: tokens, type scale, fonts, components) are built and tested; `lotus.examples` holds the sample apps. Rows shrink like CSS `flex-shrink`. Next: animation and real windows. The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
+`lotus.api` (values), `lotus.core` (flexbox layout with fixed sizes and grow, hit test, tree dump, headless host) and `lotus.render` (Skia paragraphs with wrapping, ellipsis, line height and letter spacing; rounded backgrounds, borders and soft shadows; bundled fonts; PNG snapshots) and `lotus.kit` (the Auvyx design system: tokens, type scale, fonts, components) are built and tested; `lotus.desktop` opens real windows (mouse input so far); `lotus.examples` holds the sample apps. Rows shrink like CSS `flex-shrink`. Next: keyboard and focus, then animation. The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
 
 | Skill | Covers |
 |---|---|
