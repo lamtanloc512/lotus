@@ -18,23 +18,35 @@ import java.util.Properties;
  * @param model    the model's name
  * @param baseUrl  the service's address, or {@code ""} for the provider's own
  * @param effort   how hard the model thinks before it answers
+ * @param auth     how Lotuspad authenticates to Anthropic: the key, or the Console account {@code ant} signed in
  */
-public record AgentSettings(Provider provider, String apiKey, String model, String baseUrl, Effort effort) {
+public record AgentSettings(Provider provider, String apiKey, String model, String baseUrl, Effort effort, Auth auth) {
 
     /**
-     * How hard the model thinks: Claude's extended thinking with a token budget, or OpenAI's reasoning effort.
-     * Low does not think first.
+     * How Lotuspad authenticates to Anthropic: with an API key, or with the Anthropic Console account that the
+     * official {@code ant} command line signed in ({@code ant auth login}), billed to that account's API usage.
+     */
+    public enum Auth {
+        /** The API key in these settings. */
+        KEY,
+        /** The Console account {@code ant auth login} signed in; a short-lived token is fetched per call. */
+        CONSOLE
+    }
+
+    /**
+     * How hard the model thinks: Claude's {@code output_config.effort} with adaptive thinking, or OpenAI's
+     * reasoning effort.
      */
     public enum Effort {
-        LOW(0, "low"), MEDIUM(4_096, "medium"), HIGH(16_384, "high"), EXTRA(32_768, "high");
+        LOW("low", "low"), MEDIUM("medium", "medium"), HIGH("high", "high"), EXTRA("xhigh", "high");
 
-        /** Claude's thinking budget, in tokens; 0 for none. */
-        public final int budget;
+        /** Claude's {@code output_config.effort}. */
+        public final String claude;
         /** OpenAI's {@code reasoning_effort}. */
         public final String reasoning;
 
-        Effort(int budget, String reasoning) {
-            this.budget = budget;
+        Effort(String claude, String reasoning) {
+            this.claude = claude;
             this.reasoning = reasoning;
         }
 
@@ -54,23 +66,38 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         this(provider, apiKey, model, baseUrl, Effort.MEDIUM);
     }
 
+    /** With an API key. */
+    public AgentSettings(Provider provider, String apiKey, String model, String baseUrl, Effort effort) {
+        this(provider, apiKey, model, baseUrl, effort, Auth.KEY);
+    }
+
     /** The Claude models offered in the composer, best first. */
     public static final java.util.List<String> CLAUDE_MODELS = java.util.List.of("claude-opus-5-5", "claude-sonnet-5-5",
             "claude-haiku-5-5");
 
     /** How many tokens the model can read at once. */
     public int contextWindow() {
-        return provider == Provider.ANTHROPIC ? 200_000 : 128_000;
+        return provider == Provider.ANTHROPIC ? 1_000_000 : 128_000;
     }
 
     /** These settings with {@code m} as the model. */
     public AgentSettings withModel(String m) {
-        return new AgentSettings(provider, apiKey, m, baseUrl, effort);
+        return new AgentSettings(provider, apiKey, m, baseUrl, effort, auth);
     }
 
     /** These settings at effort {@code e}. */
     public AgentSettings withEffort(Effort e) {
-        return new AgentSettings(provider, apiKey, model, baseUrl, e);
+        return new AgentSettings(provider, apiKey, model, baseUrl, e, auth);
+    }
+
+    /** These settings authenticating with {@code a} (Claude only: other providers keep their key). */
+    public AgentSettings withAuth(Auth a) {
+        return new AgentSettings(provider, apiKey, model, baseUrl, effort, a);
+    }
+
+    /** Whether calls go out with the Console account {@code ant} signed in, not a key. */
+    public boolean console() {
+        return provider == Provider.ANTHROPIC && auth == Auth.CONSOLE;
     }
 
     /** Who serves the model. */
@@ -92,16 +119,20 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         Objects.requireNonNull(model, "model");
         Objects.requireNonNull(baseUrl, "baseUrl");
         Objects.requireNonNull(effort, "effort");
+        Objects.requireNonNull(auth, "auth");
     }
 
-    /** Whether a key is set (a local service may not need one, but must then have an address). */
+    /**
+     * Whether a model is set up: a key, a local address (a local service may not need a key), or the Console
+     * account (whether {@code ant} is still signed in shows when a call is made).
+     */
     public boolean ready() {
-        return !apiKey.isBlank() || !baseUrl.isBlank();
+        return console() || !apiKey.isBlank() || !baseUrl.isBlank();
     }
 
-    /** These settings with {@code key}. */
+    /** These settings with {@code key}, which they then use. */
     public AgentSettings withKey(String key) {
-        return new AgentSettings(provider, key.strip(), model, baseUrl, effort);
+        return new AgentSettings(provider, key.strip(), model, baseUrl, effort, Auth.KEY);
     }
 
     /** The file the app keeps the settings in. */
@@ -128,7 +159,9 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
                 effort = e;
             }
         }
-        return new AgentSettings(provider, key.isBlank() ? envKey : key, model, p.getProperty("baseUrl", ""), effort);
+        var auth = "console".equalsIgnoreCase(p.getProperty("auth", "").strip()) ? Auth.CONSOLE : Auth.KEY;
+        return new AgentSettings(provider, key.isBlank() ? envKey : key, model, p.getProperty("baseUrl", ""), effort,
+                auth);
     }
 
     /** Writes the settings to {@link #file()}, readable by this user only where the system allows. */
@@ -139,6 +172,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         p.setProperty("model", model);
         p.setProperty("baseUrl", baseUrl);
         p.setProperty("effort", effort.name().toLowerCase(java.util.Locale.ROOT));
+        p.setProperty("auth", auth.name().toLowerCase(java.util.Locale.ROOT));
         Files.createDirectories(file().getParent());
         try (var out = Files.newBufferedWriter(file())) {
             p.store(out, "Lotuspad agent settings");

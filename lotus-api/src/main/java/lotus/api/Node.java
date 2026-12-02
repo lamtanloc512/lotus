@@ -284,6 +284,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().letterSpacing(spacing));
         }
 
+        /** This text on one line, never shrunk below its width in a row; see {@link Style#noWrap}. */
+        public Text<M> noWrap() {
+            return style(Style.empty().noWrap(true));
+        }
+
         /** This text cut to {@code lines} lines, ending in an ellipsis if cut. */
         public Text<M> maxLines(int lines) {
             return style(Style.empty().maxLines(lines));

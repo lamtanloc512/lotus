@@ -95,6 +95,26 @@ class HarnessTest {
             key = k;
             return "scripted";
         }
+
+        boolean ant = true;
+        int signIns;
+
+        @Override
+        public boolean canSignIn() {
+            return ant;
+        }
+
+        @Override
+        public String signIn() {
+            signIns++;
+            ready = true;
+            return "scripted";
+        }
+
+        @Override
+        public void signOut() {
+            ready = false;
+        }
     }
 
     private Headless<Pad.Model, Pad.Msg> harness(AgentPort agent) {
@@ -242,7 +262,7 @@ class HarnessTest {
                 .send(new Harness.Event(id, new AgentEvent.Usage(64_000, 200))).settle();
         assertThat(app.state().harness().session().usage()).isEqualTo(new Session.Usage(64_000, 500));
         app.send(new Menus.ShowMenu(new Menus.Usage(), new lotus.api.Anchor(1000, 700, 1300, 820, 32, 32))).settle();
-        assertThat(app.dump()).contains("64K of 128K tokens (50%)");
+        assertThat(app.dump()).contains("64K of 128K tokens (50%)"); // "scripted" is not a Claude model
     }
 
     /** Dragging the splitter moves the sidebar's edge with the pointer, and the width is saved at the end. */
@@ -359,5 +379,34 @@ class HarnessTest {
         assertThat(app.state().prefs().panel()).isEqualTo(before + 60);
         app.key("mod-alt-b").settle();
         assertThat(app.dump()).doesNotContain("Ask the agent to do something");
+    }
+
+    /** Without a model, the card offers to sign in with a Console account; it waits for the browser, then works. */
+    @Example
+    void signingInWithTheConsoleSetsUpTheModel() {
+        var agent = new Scripted();
+        agent.ready = false;
+        var app = harness(agent);
+        assertThat(app.dump()).contains("Sign in with Anthropic");
+        app.press("Sign in with Anthropic").settle();
+        assertThat(agent.signIns).isEqualTo(1);
+        assertThat(app.dump()).doesNotContain("Connect a model").contains("text \"Signed in\"");
+        app.send(new Harness.SignOut()).settle();
+        assertThat(app.dump()).contains("Connect a model").contains("text \"Signed out\"");
+    }
+
+    /** Without the ant command line, signing in says how to install it, with a button that copies the command. */
+    @Example
+    void withoutAntSigningInSaysHowToInstallIt() {
+        var agent = new Scripted();
+        agent.ready = false;
+        agent.ant = false;
+        var app = harness(agent);
+        app.press("Sign in with Anthropic").settle();
+        assertThat(agent.signIns).isZero();
+        assertThat(app.state().toasts().shown()).extracting(Toasts.Toast::title)
+                .containsExactly("Install the Anthropic command line");
+        app.press("Copy command").settle();
+        assertThat(app.dump()).contains("text \"Copied\"");
     }
 }

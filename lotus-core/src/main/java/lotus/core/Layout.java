@@ -182,7 +182,9 @@ public final class Layout {
                         }
                         yield inner + (box.axis() == Axis.ROW ? gaps(box) : 0) + pad.horizontal();
                     }
-                    case Node.Text<M> t -> text.minWidth(t.content(), TextSpec.of(t.style()));
+                    case Node.Text<M> t -> t.style().noWrap().orElse(false) // its whole line
+                            ? text.measure(t.content(), TextSpec.of(t.style()).singleLine(), UNBOUNDED).width()
+                            : text.minWidth(t.content(), TextSpec.of(t.style()));
                     case Node.Graphic<M> g -> (float) g.style().width().orElse(g.size());
                     case Node.Input<M> _, Node.Editor<M> _, Node.Spacer<M> _ -> 0; // fields scroll their text instead
                     case Node.Keyed<M>(var _, var inner) -> minContent(inner);

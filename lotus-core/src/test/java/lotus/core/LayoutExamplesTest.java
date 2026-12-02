@@ -57,6 +57,16 @@ class LayoutExamplesTest {
     }
 
     @Example
+    void aNoWrapTextKeepsItsWholeLineWhileItsSiblingShrinks() {
+        // like a button beside a long description: "Sign in" (49 px) stays one line, the other text takes the rest
+        var root = place(ui.row(ui.text("hello world again and again").grow(1), ui.text("Sign in").noWrap())
+                .align(Align.START), 120, 200);
+        var label = root.children().get(1).bounds();
+        assertThat(label.width()).isEqualTo(49f);
+        assertThat(root.children().get(0).bounds().width()).isEqualTo(120f - 49f);
+    }
+
+    @Example
     void siblingsShrinkInProportionToTheirNaturalWidths() {
         // naturals 119 and 77: 196 in 91 px, both shrink by the same ratio and stay above their longest words
         var root = place(ui.row(ui.text("hello world again"), ui.text("aaa bbb ccc")).align(Align.START), 91, 200);

@@ -45,6 +45,24 @@ public interface AgentPort {
             throws IOException {
     }
 
+    /** Whether signing in with an Anthropic Console account works here: the {@code ant} command line is installed. */
+    default boolean canSignIn() {
+        return false;
+    }
+
+    /**
+     * Signs in with an Anthropic Console account ({@code ant auth login}: the browser opens, and this waits until
+     * the user finishes there), uses it from the next run on, and returns the model's name. Usage is billed to that
+     * account's API usage.
+     */
+    default String signIn() throws IOException {
+        throw new IOException("Install the Anthropic command line first: " + lotus.agent.scope.ConsoleLogin.INSTALL);
+    }
+
+    /** Signs out of the Console account and goes back to the saved key, if any. */
+    default void signOut() throws IOException {
+    }
+
     /** No agent: never ready. */
     AgentPort NONE = new AgentPort() {
         @Override

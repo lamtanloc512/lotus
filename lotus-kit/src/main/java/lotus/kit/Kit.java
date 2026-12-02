@@ -150,7 +150,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
             case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.4 : 0.26);
         };
         float radius = size == Size.XS ? Math.min(theme.radiusMd(), 8) : theme.radiusMd();
-        var box = ui.row(ui.spacer(), text(label, size.type).fontWeight(FontWeight.MEDIUM).color(ink), ui.spacer())
+        var box = ui.row(ui.spacer(), text(label, size.type).fontWeight(FontWeight.MEDIUM).color(ink).noWrap(), ui.spacer())
                 .align(Align.CENTER).height(theme.space(size.height))
                 .padding(Insets.symmetric(0, theme.space(size.padding))).radius(radius).background(fill)
                 .hover(Style.empty().background(hover)).active(Style.empty().background(pressed)).transition(COLORS)

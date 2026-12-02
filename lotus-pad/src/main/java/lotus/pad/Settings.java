@@ -35,10 +35,13 @@ final class Settings {
     /**
      * The model fields as typed.
      *
-     * @param key a new key, or {@code ""} to keep the saved one
+     * @param key  a new key, or {@code ""} to keep the saved one
+     * @param auth how the saved settings authenticate: a key, or the signed-in Console account
      */
-    record ModelDraft(AgentSettings.Provider provider, String key, String model, String baseUrl) {
+    record ModelDraft(AgentSettings.Provider provider, String key, String model, String baseUrl,
+                      AgentSettings.Auth auth) {
         ModelDraft {
+            Objects.requireNonNull(auth, "auth");
             Objects.requireNonNull(provider, "provider");
             Objects.requireNonNull(key, "key");
             Objects.requireNonNull(model, "model");
@@ -46,13 +49,21 @@ final class Settings {
         }
 
         static ModelDraft of(AgentSettings s) {
-            return new ModelDraft(s.provider(), "", s.model(), s.baseUrl());
+            return new ModelDraft(s.provider(), "", s.model(), s.baseUrl(), s.auth());
         }
 
-        /** The settings this draft makes from {@code saved}: its key unless a new one was typed. */
+        /**
+         * The settings this draft makes from {@code saved}: its key unless a new one was typed, and the Console
+         * account while signed in, unless a new key was typed.
+         */
         AgentSettings apply(AgentSettings saved) {
             return new AgentSettings(provider, key.isBlank() ? saved.apiKey() : key.strip(), model.strip(), baseUrl.strip(),
-                    saved.effort());
+                    saved.effort(), key.isBlank() ? auth : AgentSettings.Auth.KEY);
+        }
+
+        /** This draft authenticating with {@code a}. */
+        ModelDraft auth(AgentSettings.Auth a) {
+            return new ModelDraft(provider, key, model, baseUrl, a);
         }
     }
 
@@ -189,6 +200,12 @@ final class Settings {
         return m.harness().dialog().filter(d -> d instanceof Open).map(d -> (Open) d);
     }
 
+    /** {@code m} with an open Settings dialog showing that the model now authenticates with {@code auth}. */
+    static Pad.Model console(Pad.Model m, AgentSettings.Auth auth) {
+        return m.harness().dialog().filter(d -> d instanceof Open).map(d -> (Open) d)
+                .map(o -> with(m, o.draft(o.draft().auth(auth)))).orElse(m);
+    }
+
     private static Pad.Model with(Pad.Model m, Open o) {
         return m.harness(m.harness().dialog(Optional.of(o)));
     }
@@ -257,14 +274,14 @@ final class Settings {
                 var d = o.draft();
                 var names = suggestions(provider);
                 var name = suggestions(d.provider()).contains(d.model()) || d.model().isBlank() ? names.getFirst() : d.model();
-                yield Next.of(with(m, o.draft(new ModelDraft(provider, d.key(), name, d.baseUrl()))));
+                yield Next.of(with(m, o.draft(new ModelDraft(provider, d.key(), name, d.baseUrl(), d.auth()))));
             }
             case KeyDraft(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), text, o.draft().model(),
-                    o.draft().baseUrl()))));
+                    o.draft().baseUrl(), o.draft().auth()))));
             case ModelName(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), o.draft().key(), text,
-                    o.draft().baseUrl()))));
+                    o.draft().baseUrl(), o.draft().auth()))));
             case BaseUrl(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), o.draft().key(),
-                    o.draft().model(), text))));
+                    o.draft().model(), text, o.draft().auth()))));
             case SaveModel() -> {
                 var port = env.agent();
                 var settings = o.draft().apply(port.settings());

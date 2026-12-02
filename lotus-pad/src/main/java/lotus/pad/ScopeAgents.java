@@ -8,6 +8,8 @@ import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Agents;
+import lotus.agent.scope.ConsoleLogin;
+import java.util.function.Supplier;
 
 /**
  * The agent port on AgentScope: one {@link Agents} for the open folder, made again when the folder or the
@@ -18,9 +20,17 @@ final class ScopeAgents implements AgentPort {
     private AgentSettings settings = AgentSettings.load();
     private lotus.agent.scope.AgentOptions options;
     private Agents agents;
+    private final java.util.Optional<ConsoleLogin> login;
 
+    /** Without Console sign-in. */
     ScopeAgents(lotus.agent.scope.AgentOptions options) {
+        this(options, java.util.Optional.empty());
+    }
+
+    /** Signing in to a Console account with {@code login}, when the {@code ant} command line is installed. */
+    ScopeAgents(lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login) {
         this.options = options;
+        this.login = login;
     }
 
     private synchronized Agents on(Path root) {
@@ -29,7 +39,10 @@ final class ScopeAgents implements AgentPort {
             if (agents != null) {
                 agents.close();
             }
-            agents = Agents.of(dir, settings, options);
+            Supplier<String> tokens = login.<Supplier<String>>map(l -> l).orElse(() -> {
+                throw new IllegalStateException("Install the Anthropic command line: " + ConsoleLogin.INSTALL);
+            });
+            agents = Agents.of(dir, settings, options, tokens);
         }
         return agents;
     }
@@ -78,6 +91,43 @@ final class ScopeAgents implements AgentPort {
         if (agents != null) {
             agents.close();
             agents = null; // the next run builds the agent with these
+        }
+    }
+
+    @Override
+    public boolean canSignIn() {
+        return login.isPresent();
+    }
+
+    @Override
+    public String signIn() throws IOException {
+        var l = login.orElseThrow(() -> new IOException("Install the Anthropic command line first: "
+                + ConsoleLogin.INSTALL));
+        l.login(); // not holding the lock: this waits for the browser
+        synchronized (this) {
+            settings = settings.withAuth(AgentSettings.Auth.CONSOLE);
+            settings.save();
+            reset();
+            return settings.model();
+        }
+    }
+
+    @Override
+    public void signOut() throws IOException {
+        if (login.isPresent()) {
+            login.get().logout();
+        }
+        synchronized (this) {
+            settings = settings.withAuth(AgentSettings.Auth.KEY);
+            settings.save();
+            reset();
+        }
+    }
+
+    private synchronized void reset() {
+        if (agents != null) {
+            agents.close();
+            agents = null; // the next run builds the agent with these settings
         }
     }
 

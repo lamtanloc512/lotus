@@ -277,6 +277,22 @@ final class Harness {
     record KeyDraft(String text) implements Msg {
     }
 
+    /** Sign in with an Anthropic Console account, through the {@code ant} command line. */
+    record SignIn() implements Msg {
+    }
+
+    /** The sign-in finished: the model's name, or why it failed. */
+    record SignedIn(Result<String> model) implements Msg {
+    }
+
+    /** Sign out of the Console account. */
+    record SignOut() implements Msg {
+    }
+
+    /** The sign-out finished. */
+    record SignedOut(Result<Boolean> done) implements Msg {
+    }
+
     /** Save the typed key. */
     record SaveKey() implements Msg {
     }
@@ -413,6 +429,33 @@ final class Harness {
                 }
                 yield Next.of(m, Cmd.perform(() -> port.saveKey(key), KeySaved::new));
             }
+            case SignIn() -> {
+                if (!port.canSignIn()) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Install the Anthropic command line",
+                            "Signing in uses Anthropic's ant command. Install it with: "
+                                    + lotus.agent.scope.ConsoleLogin.INSTALL + ", then sign in again.",
+                            Optional.of(new Toasts.Action("Copy command",
+                                    new Menus.Copy(lotus.agent.scope.ConsoleLogin.INSTALL))));
+                }
+                var waiting = Toasts.show(m, lotus.kit.Kit.Tone.INFO, "Finish signing in in your browser",
+                        "Choose the organization and workspace whose API usage the agent bills to.");
+                yield Next.of(waiting.state(), waiting.cmd().combine(Cmd.perform(port::signIn, SignedIn::new)));
+            }
+            case SignedIn(var model) -> model.fold(name -> Toasts.show(Settings.console(m.harness(h.setUp(name)),
+                                    lotus.agent.scope.AgentSettings.Auth.CONSOLE), lotus.kit.Kit.Tone.SUCCESS,
+                            "Signed in", "The agent uses your Anthropic Console account."),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign in", e));
+            case SignOut() -> Next.of(m, Cmd.perform(() -> {
+                port.signOut();
+                return true;
+            }, SignedOut::new));
+            case SignedOut(var done) -> done.fold(ok -> {
+                var after = port.ready() ? h : new State(h.view(), h.sessions(), h.current(), h.draft(), h.dialog(),
+                        false, h.keyDraft(), h.model(), h.made(), h.effort(), h.layout());
+                return Toasts.show(Settings.console(m.harness(after), lotus.agent.scope.AgentSettings.Auth.KEY),
+                        lotus.kit.Kit.Tone.INFO, "Signed out",
+                        port.ready() ? "The agent uses your API key again." : "Paste a key or sign in again.");
+            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign out", e));
             case KeySaved(var model) -> model.fold(
                     name -> Toasts.show(m.harness(h.setUp(name)), lotus.kit.Kit.Tone.SUCCESS, "Model ready", name),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not save the key", e));

@@ -1,5 +1,7 @@
 package lotus.pad;
 
+import lotus.agent.scope.ConsoleLogin;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -104,7 +106,7 @@ public final class Lotuspad {
             System.err.println("lotuspad: cannot follow changes on disk: " + e.getMessage());
             watcher = Pad.Watcher.NONE;
         }
-        var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent()),
+        var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent(), ConsoleLogin.find(LspClients.searchPath()).map(ConsoleLogin::new)),
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
                 languages);
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))

@@ -49,6 +49,7 @@ public final class Style {
     private final Spring transition;
     private final Boolean clip;
     private final Boolean passThrough;
+    private final Boolean noWrap;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -76,6 +77,7 @@ public final class Style {
         transition = b.transition;
         clip = b.clip;
         passThrough = b.passThrough;
+        noWrap = b.noWrap;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -115,6 +117,7 @@ public final class Style {
             if (other.transition != null) b.transition = other.transition;
             if (other.clip != null) b.clip = other.clip;
             if (other.passThrough != null) b.passThrough = other.passThrough;
+            if (other.noWrap != null) b.noWrap = other.noWrap;
         });
     }
 
@@ -351,6 +354,19 @@ public final class Style {
         return with(b -> b.passThrough = value);
     }
 
+    /**
+     * Keeps a text on one line, like CSS {@code white-space: nowrap}: a row never shrinks it below its whole
+     * width (a button's label). Applies to the text it is set on.
+     */
+    public Style noWrap(boolean value) {
+        return with(b -> b.noWrap = value);
+    }
+
+    /** Whether the text stays on one line, if set. */
+    public Optional<Boolean> noWrap() {
+        return Optional.ofNullable(noWrap);
+    }
+
     /** Whether the pointer passes through the box, if set. */
     public Optional<Boolean> passThrough() {
         return Optional.ofNullable(passThrough);
@@ -498,14 +514,15 @@ public final class Style {
                 && Objects.equals(active, s.active)
                 && Objects.equals(transition, s.transition)
                 && Objects.equals(clip, s.clip)
-                && Objects.equals(passThrough, s.passThrough);
+                && Objects.equals(passThrough, s.passThrough)
+                && Objects.equals(noWrap, s.noWrap);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY, hover, active,
-                transition, clip, passThrough);
+                transition, clip, passThrough, noWrap);
     }
 
     @Override
@@ -536,6 +553,7 @@ public final class Style {
         append(b, "transition", transition);
         append(b, "clip", clip);
         append(b, "passThrough", passThrough);
+        append(b, "noWrap", noWrap);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -593,6 +611,7 @@ public final class Style {
         Spring transition;
         Boolean clip;
         Boolean passThrough;
+        Boolean noWrap;
 
         Builder() {
         }
@@ -623,6 +642,7 @@ public final class Style {
             transition = s.transition;
             clip = s.clip;
             passThrough = s.passThrough;
+            noWrap = s.noWrap;
         }
 
         Style build() {

@@ -102,6 +102,18 @@ final class SettingsView {
         }
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(row(k, "Provider", "Who serves the model.", providers));
+        if (d.provider() == AgentSettings.Provider.ANTHROPIC) {
+            boolean in = d.auth() == AgentSettings.Auth.CONSOLE;
+            var account = in
+                    ? ui.row(k.button("Sign in again", new Harness.SignIn(), Kit.Variant.OUTLINE, Kit.Size.SM),
+                            k.button("Sign out", new Harness.SignOut(), Kit.Variant.GHOST, Kit.Size.SM)).gap(t.space(2))
+                    : ui.row(k.button("Sign in", new Harness.SignIn(), Kit.Variant.OUTLINE, Kit.Size.SM));
+            out.add(row(k, "Account", in
+                    ? "Signed in with your Anthropic Console account: the agent bills to its API usage, and the key"
+                            + " below is not used."
+                    : "Instead of a key, sign in with an Anthropic Console account (API usage, not a Claude"
+                            + " subscription), through Anthropic's ant command line.", account));
+        }
         out.add(block(k, "API key", keyNote + " Kept in ~/.lotuspad/agent.properties, readable by you only.",
                 k.input(d.key(), d.provider() == AgentSettings.Provider.ANTHROPIC ? "sk-ant-…" : "sk-…",
                         Settings.KeyDraft::new)));

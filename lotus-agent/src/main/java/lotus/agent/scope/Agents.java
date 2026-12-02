@@ -89,6 +89,15 @@ public final class Agents implements AutoCloseable {
         return new Agents(root, Models.of(settings), options);
     }
 
+    /**
+     * An agent on {@code root} with the model {@code settings} name, working as {@code options} say; when the
+     * settings use the Console account, each call takes its token from {@code tokens} (a {@link ConsoleLogin}).
+     */
+    public static Agents of(Path root, AgentSettings settings, AgentOptions options,
+                            java.util.function.Supplier<String> tokens) {
+        return new Agents(root, Models.of(settings, tokens), options);
+    }
+
     /** The options it works with. */
     public AgentOptions options() {
         return options;

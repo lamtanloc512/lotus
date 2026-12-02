@@ -248,12 +248,18 @@ final class HarnessView {
     private static Node<Pad.Msg> setup(Harness.State h, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
+        var or = ui.row(ui.column(k.separator()).grow(1), k.text("or", Type.XS).color(t.mutedForeground()),
+                ui.column(k.separator()).grow(1)).gap(t.space(3)).align(Align.CENTER);
+        var console = ui.row(k.button("Sign in with Anthropic", new Harness.SignIn(), Kit.Variant.OUTLINE),
+                        k.text("Uses your Anthropic Console account (API usage), through the ant command line.", Type.XS)
+                                .color(t.mutedForeground()).grow(1))
+                .gap(t.space(3)).align(Align.CENTER);
         return k.card(k.cardHeader("Connect a model", "Paste an Anthropic API key to let the agent work. It is saved"
                         + " in ~/.lotuspad/agent.properties, readable by you only. Other providers: edit that file."),
-                k.cardSection(ui.row(k.input(h.keyDraft(), "sk-ant-…", Harness.KeyDraft::new).grow(1)
+                k.cardSection(ui.column(ui.row(k.input(h.keyDraft(), "sk-ant-…", Harness.KeyDraft::new).grow(1)
                                         .onKey("enter", new Harness.SaveKey()),
                                 k.button("Save", new Harness.SaveKey()))
-                        .gap(t.space(2)).align(Align.CENTER)));
+                        .gap(t.space(2)).align(Align.CENTER), or, console).gap(t.space(3))));
     }
 
     private static Node<Pad.Msg> item(Session.Item item, Session s, Kit<Pad.Msg> k) {
@@ -591,7 +597,7 @@ final class HarnessView {
 
     /** How many tokens {@code model} reads at once. */
     static int contextWindow(String model) {
-        return model.startsWith("claude") ? 200_000 : 128_000;
+        return model.startsWith("claude") ? 1_000_000 : 128_000; // the current Claude models read a million tokens
     }
 
     /** {@code 42100} as "42.1K". */

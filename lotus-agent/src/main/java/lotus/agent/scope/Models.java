@@ -1,8 +1,17 @@
 package lotus.agent.scope;
 
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.model.ChatResponse;
+import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
+import io.agentscope.core.model.ToolSchema;
 import io.agentscope.extensions.model.anthropic.AnthropicChatModel;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Supplier;
+import reactor.core.publisher.Flux;
 
 /** The AgentScope model for some {@link AgentSettings}. */
 final class Models {
@@ -10,28 +19,18 @@ final class Models {
     private Models() {
     }
 
-    static Model of(AgentSettings s) {
+    /** Room for the answer, thinking included; streamed, so a long one does not time out. */
+    static final int MAX_TOKENS = 64_000;
+
+    /** The model {@code s} names; with the Console account, tokens come from {@code tokens}. */
+    static Model of(AgentSettings s, Supplier<String> tokens) {
         return switch (s.provider()) {
-            case ANTHROPIC -> {
-                var b = AnthropicChatModel.builder().apiKey(s.apiKey()).modelName(s.model()).stream(true)
-                        .contextWindowSize(s.contextWindow());
-                if (s.effort().budget > 0) { // extended thinking: the budget, and room to answer after it
-                    b.defaultOptions(io.agentscope.core.model.GenerateOptions.builder()
-                            .additionalBodyParam("thinking", java.util.Map.of("type", "enabled", "budget_tokens",
-                                    s.effort().budget))
-                            .maxTokens(s.effort().budget + 16_000).build());
-                }
-                if (!s.baseUrl().isBlank()) {
-                    b.baseUrl(s.baseUrl());
-                }
-                yield b.build();
-            }
+            case ANTHROPIC -> s.console() ? new Signed(s, tokens) : claude(s, b -> b.apiKey(s.apiKey()));
             case OPENAI -> {
                 var b = OpenAIChatModel.builder().apiKey(s.apiKey().isBlank() ? "none" : s.apiKey()).modelName(s.model())
                         .stream(true);
                 if (s.effort() != AgentSettings.Effort.LOW) {
-                    b.generateOptions(io.agentscope.core.model.GenerateOptions.builder()
-                            .reasoningEffort(s.effort().reasoning).build());
+                    b.generateOptions(GenerateOptions.builder().reasoningEffort(s.effort().reasoning).build());
                 }
                 if (!s.baseUrl().isBlank()) {
                     b.baseUrl(s.baseUrl());
@@ -39,5 +38,74 @@ final class Models {
                 yield b.build();
             }
         };
+    }
+
+    /** {@link #of(AgentSettings, Supplier)} for settings with a key. */
+    static Model of(AgentSettings s) {
+        return of(s, () -> {
+            throw new IllegalStateException("Not signed in to an Anthropic Console account");
+        });
+    }
+
+    /**
+     * Claude with adaptive thinking (the current models reject a fixed thinking budget) at the chosen effort,
+     * authenticated as {@code auth} says.
+     */
+    static AnthropicChatModel claude(AgentSettings s,
+                                     java.util.function.UnaryOperator<AnthropicChatModel.Builder> auth) {
+        var b = auth.apply(AnthropicChatModel.builder()).modelName(s.model()).stream(true)
+                .contextWindowSize(s.contextWindow())
+                .defaultOptions(GenerateOptions.builder().maxTokens(MAX_TOKENS)
+                        .additionalBodyParam("thinking", Map.of("type", "adaptive"))
+                        .additionalBodyParam("output_config", Map.of("effort", s.effort().claude)).build());
+        if (!s.baseUrl().isBlank()) {
+            b.baseUrl(s.baseUrl());
+        }
+        return b.build();
+    }
+
+    /**
+     * Claude with the Console account: a new client whenever {@code ant} hands out a new token, so a run never
+     * goes out with an expired one. Engine: keeps the client for the current token; thread-safe.
+     */
+    static final class Signed implements Model {
+        private final AgentSettings settings;
+        private final Supplier<String> tokens;
+        private String token = "";
+        private AnthropicChatModel model;
+
+        Signed(AgentSettings settings, Supplier<String> tokens) {
+            this.settings = Objects.requireNonNull(settings, "settings");
+            this.tokens = Objects.requireNonNull(tokens, "tokens");
+        }
+
+        private synchronized AnthropicChatModel current() {
+            var now = tokens.get();
+            if (model == null || !now.equals(token)) {
+                token = now;
+                model = claude(settings, b -> b.authToken(now));
+            }
+            return model;
+        }
+
+        @Override
+        public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+            return Flux.defer(() -> current().stream(messages, tools, options));
+        }
+
+        @Override
+        public String getModelName() {
+            return settings.model();
+        }
+
+        @Override
+        public int getContextWindowSize() {
+            return settings.contextWindow();
+        }
+
+        @Override
+        public boolean supportsToolChoiceSpecific() {
+            return false; // the current Claude models reject a forced tool choice
+        }
     }
 }
