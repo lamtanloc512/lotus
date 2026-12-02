@@ -56,6 +56,28 @@ class LayoutExamplesTest {
     }
 
     @Example
+    void aFixedSidebarAndAGrowingMainPanel() {
+        var root = place(ui.row(ui.column(ui.text("nav")).width(260), ui.column(ui.text("main")).grow(1)), 1000, 600);
+        assertThat(root.children().get(0).bounds()).isEqualTo(new Rect(0, 0, 260, 600));
+        assertThat(root.children().get(1).bounds()).isEqualTo(new Rect(260, 0, 740, 600));
+    }
+
+    @Example
+    void aFixedSizeIsNotStretched() {
+        var root = place(ui.row(ui.row().size(8, 8), ui.text("x")), 100, 40);
+        assertThat(root.children().get(0).bounds()).isEqualTo(new Rect(0, 0, 8, 8));
+        assertThat(root.children().get(1).bounds()).isEqualTo(new Rect(8, 0, 7, 40));
+    }
+
+    @Example
+    void growAddsToTheBasis() {
+        // basis 14 ("ab") + 1/2 of free (100 - 14 - 0) = 14 + 43 = 57; the spacer gets the other 43
+        var root = place(ui.row(ui.text("ab").grow(1), ui.spacer(1)), 100, 20);
+        assertThat(root.children().get(0).bounds().width()).isEqualTo(57f);
+        assertThat(root.children().get(1).bounds().width()).isEqualTo(43f);
+    }
+
+    @Example
     void anEmptyViewportIsAllowed() {
         assertThat(place(ui.row(ui.text("x")), 0, 0).bounds()).isEqualTo(new Rect(0, 0, 0, 0));
         assertThatThrownBy(() -> Size.of(-1, 0)).isInstanceOf(IllegalArgumentException.class)

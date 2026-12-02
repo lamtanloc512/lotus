@@ -81,6 +81,9 @@ class NodeTest {
         var box = ui.row().gap(8).padding(16).background(Color.WHITE).radius(6).align(Align.CENTER);
         assertThat(box.style()).isEqualTo(Style.empty().gap(8).padding(Insets.all(16))
                 .background(Color.WHITE).radius(6).align(Align.CENTER));
+        assertThat(ui.row().size(10, 20).grow(1).style())
+                .isEqualTo(Style.empty().width(10).height(20).grow(1));
+        assertThat(ui.text("w").width(5).grow(2).style()).isEqualTo(Style.empty().width(5).grow(2));
         var text = ui.text("t").fontSize(24).fontWeight(FontWeight.BOLD).color(Color.BLACK);
         assertThat(text.style().fontSize().getAsDouble()).isEqualTo(24.0);
         assertThat(text.style().fontWeight()).contains(FontWeight.BOLD);

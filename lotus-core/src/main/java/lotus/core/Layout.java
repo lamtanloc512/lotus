@@ -9,6 +9,7 @@ import lotus.api.Axis;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Style;
 
 /**
  * The layout phase: places a node tree in a viewport. A subset of flexbox.
@@ -16,13 +17,15 @@ import lotus.api.Node;
  * <ul>
  *   <li>A {@link Node.Box} lays its children out along its {@link Axis}, inside its padding, with its gap
  *       between adjacent children.</li>
- *   <li>Each child takes its intrinsic size on the main axis; {@link Node.Spacer}s share the free space in
- *       proportion to their {@code grow}. Children are never shrunk: content wider than the box
- *       overflows.</li>
- *   <li>On the cross axis, {@link Align#STRETCH} (the default) gives every child the full content size;
- *       {@code START}, {@code CENTER} and {@code END} keep the child's intrinsic size and position it.</li>
+ *   <li>Each child starts at its intrinsic size on the main axis. Children with a {@code grow} (every
+ *       {@link Node.Spacer}, and any node whose style sets {@code grow}) then share the free space in
+ *       proportion to it. Children are never shrunk: content wider than the box overflows.</li>
+ *   <li>On the cross axis, {@link Align#STRETCH} (the default) gives every child without a fixed cross size
+ *       the full content size; {@code START}, {@code CENTER} and {@code END} keep the child's intrinsic size
+ *       and position it.</li>
  *   <li>A box's intrinsic size is the sum of its children's on the main axis plus gaps, the largest on the
- *       cross axis, plus padding. Text is measured by a {@link TextMeasurer}; a spacer is zero.</li>
+ *       cross axis, plus padding. Text is measured by a {@link TextMeasurer}; a spacer is zero. A fixed
+ *       {@code width} or {@code height} in the style replaces the intrinsic one (padding included).</li>
  *   <li>The root fills the viewport.</li>
  * </ul>
  *
@@ -61,7 +64,7 @@ public final class Layout {
             if (cached != null) {
                 return cached;
             }
-            Size size = switch (node) {
+            Size natural = switch (node) {
                 case Node.Box<M> box -> intrinsicBox(box);
                 case Node.Text<M> t -> text.measure(t.content(),
                         (float) t.style().fontSize().orElse(TextMeasurer.DEFAULT_FONT_SIZE),
@@ -69,6 +72,9 @@ public final class Layout {
                 case Node.Spacer<M> _ -> Size.ZERO;
                 case Node.Keyed<M>(var _, var inner) -> intrinsic(inner);
             };
+            var style = style(node);
+            var size = new Size((float) style.width().orElse(natural.width()),
+                    (float) style.height().orElse(natural.height()));
             memo.put(node, size);
             return size;
         }
@@ -108,12 +114,9 @@ public final class Layout {
             float used = gaps(box);
             float totalGrow = 0;
             for (var child : box.children()) {
-                if (unwrap(child) instanceof Node.Spacer<M>(var grow)) {
-                    totalGrow += grow;
-                } else {
-                    var s = intrinsic(child);
-                    used += row ? s.width() : s.height();
-                }
+                var s = intrinsic(child);
+                used += row ? s.width() : s.height();
+                totalGrow += grow(child);
             }
             float free = Math.max(0, availMain - used);
 
@@ -121,10 +124,12 @@ public final class Layout {
             float cursor = row ? content.x() : content.y();
             for (var child : box.children()) {
                 var s = intrinsic(child);
-                float main = unwrap(child) instanceof Node.Spacer<M>(var grow)
-                        ? free * grow / totalGrow
-                        : (row ? s.width() : s.height());
-                float cross = align == Align.STRETCH ? availCross : (row ? s.height() : s.width());
+                float basis = row ? s.width() : s.height();
+                float g = grow(child);
+                float main = g > 0 ? basis + free * g / totalGrow : basis;
+                var childStyle = style(child);
+                boolean fixedCross = (row ? childStyle.height() : childStyle.width()).isPresent();
+                float cross = align == Align.STRETCH && !fixedCross ? availCross : (row ? s.height() : s.width());
                 float offset = switch (align) {
                     case START, STRETCH -> 0;
                     case CENTER -> (availCross - cross) / 2;
@@ -144,8 +149,23 @@ public final class Layout {
             return n > 1 ? (float) box.style().gap().orElse(0) * (n - 1) : 0;
         }
 
-        private static <M> Node<M> unwrap(Node<M> node) {
-            return node instanceof Node.Keyed<M>(var _, var inner) ? inner : node;
+        /** The node's style; a spacer has none. */
+        private static <M> Style style(Node<M> node) {
+            return switch (node) {
+                case Node.Box<M> b -> b.style();
+                case Node.Text<M> t -> t.style();
+                case Node.Spacer<M> _ -> Style.empty();
+                case Node.Keyed<M>(var _, var inner) -> style(inner);
+            };
+        }
+
+        /** The node's share of free space: a spacer's grow, or the style's, else 0. */
+        private static <M> float grow(Node<M> node) {
+            return switch (node) {
+                case Node.Spacer<M>(var g) -> g;
+                case Node.Keyed<M>(var _, var inner) -> grow(inner);
+                case Node.Box<M> _, Node.Text<M> _ -> (float) style(node).grow().orElse(0);
+            };
         }
     }
 }

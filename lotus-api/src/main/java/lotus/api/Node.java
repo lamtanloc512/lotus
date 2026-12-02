@@ -86,6 +86,26 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Spacer, Node.K
             return style(Style.empty().align(align));
         }
 
+        /** This box at a fixed width, padding included. */
+        public Box<M> width(float width) {
+            return style(Style.empty().width(width));
+        }
+
+        /** This box at a fixed height, padding included. */
+        public Box<M> height(float height) {
+            return style(Style.empty().height(height));
+        }
+
+        /** This box at a fixed size, padding included. */
+        public Box<M> size(float width, float height) {
+            return style(Style.empty().width(width).height(height));
+        }
+
+        /** This box taking {@code grow} shares of its parent's free main-axis space. */
+        public Box<M> grow(float grow) {
+            return style(Style.empty().grow(grow));
+        }
+
         /** This box, sending {@code message} when pressed. */
         public Box<M> onPress(M message) {
             var more = new ArrayList<Handler<M>>(handlers.size() + 1);
@@ -127,6 +147,15 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Spacer, Node.K
         /** This text in {@code color}. */
         public Text<M> color(Color color) {
             return style(Style.empty().color(color));
+        }
+        /** This text at a fixed width. */
+        public Text<M> width(float width) {
+            return style(Style.empty().width(width));
+        }
+
+        /** This text taking {@code grow} shares of its parent's free main-axis space. */
+        public Text<M> grow(float grow) {
+            return style(Style.empty().grow(grow));
         }
     }
 

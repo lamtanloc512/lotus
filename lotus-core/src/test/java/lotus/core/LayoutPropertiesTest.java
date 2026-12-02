@@ -76,12 +76,12 @@ class LayoutPropertiesTest {
     }
 
     @Property
-    void spacersFillTheFreeSpace(@ForAll("trees") Node<String> tree, @ForAll("viewports") Size viewport) {
+    void growersFillTheFreeSpace(@ForAll("trees") Node<String> tree, @ForAll("viewports") Size viewport) {
         for (var box : boxes(Layout.measure(tree, viewport, Trees.TEXT).root())) {
             var b = (Node.Box<String>) box.content();
             var content = content(box);
-            boolean hasSpacer = box.children().stream().anyMatch(c -> c.content() instanceof Node.Spacer<String>);
-            if (hasSpacer && mainUsed(b) <= main(b, content) + EPS) {
+            boolean hasGrower = b.children().stream().anyMatch(c -> grow(c) > 0);
+            if (hasGrower && mainUsed(b) <= main(b, content) + EPS) {
                 assertThat(end(b, box.children().getLast().bounds())).isCloseTo(end(b, content), within(EPS));
             }
         }
@@ -97,14 +97,25 @@ class LayoutPropertiesTest {
             }
             var content = content(box);
             for (var child : box.children()) {
+                if (fixedCross(b, child.node())) {
+                    continue;
+                }
                 assertThat(cross(b, child.bounds())).isCloseTo(cross(b, content), within(EPS));
             }
         }
     }
 
     @Property
+    void fixedSizesReplaceIntrinsicOnes(@ForAll("trees") Node<String> tree) {
+        var style = style(tree);
+        var size = Layout.intrinsic(tree, Trees.TEXT);
+        style.width().ifPresent(w -> assertThat(size.width()).isEqualTo((float) w));
+        style.height().ifPresent(h -> assertThat(size.height()).isEqualTo((float) h));
+    }
+
+    @Property
     void intrinsicSizeOfABoxIsItsChildrenPlusGapsAndPadding(@ForAll("trees") Node<String> tree) {
-        if (!(tree instanceof Node.Box<String> b)) {
+        if (!(tree instanceof Node.Box<String> b) || b.style().width().isPresent() || b.style().height().isPresent()) {
             return;
         }
         var size = Layout.intrinsic(b, Trees.TEXT);
@@ -150,17 +161,34 @@ class LayoutPropertiesTest {
         return n > 1 ? (float) b.style().gap().orElse(0) * (n - 1) : 0;
     }
 
-    /** Main-axis space the non-spacer children and gaps need. */
+    /** Main-axis space the children's intrinsic sizes and the gaps need. */
     private static float mainUsed(Node.Box<String> b) {
         float used = gaps(b);
         for (var child : b.children()) {
-            var inner = child instanceof Node.Keyed<String>(var _, var n) ? n : child;
-            if (!(inner instanceof Node.Spacer<String>)) {
-                var s = Layout.intrinsic(child, Trees.TEXT);
-                used += b.axis() == Axis.ROW ? s.width() : s.height();
-            }
+            var s = Layout.intrinsic(child, Trees.TEXT);
+            used += b.axis() == Axis.ROW ? s.width() : s.height();
         }
         return used;
+    }
+
+    private static Node<String> unwrap(Node<String> n) {
+        return n instanceof Node.Keyed<String>(var _, var inner) ? inner : n;
+    }
+
+    private static lotus.api.Style style(Node<String> n) {
+        return switch (unwrap(n)) {
+            case Node.Box<String> b -> b.style();
+            case Node.Text<String> t -> t.style();
+            default -> lotus.api.Style.empty();
+        };
+    }
+
+    private static float grow(Node<String> n) {
+        return unwrap(n) instanceof Node.Spacer<String>(var g) ? g : (float) style(n).grow().orElse(0);
+    }
+
+    private static boolean fixedCross(Node.Box<String> b, Node<String> child) {
+        return (b.axis() == Axis.ROW ? style(child).height() : style(child).width()).isPresent();
     }
 
     /** True when every child's intrinsic size fits the content box on both axes. */
@@ -168,10 +196,11 @@ class LayoutPropertiesTest {
         if (mainUsed(b) > main(b, content) + EPS) {
             return false;
         }
-        if (b.style().align().orElse(Align.STRETCH) == Align.STRETCH) {
-            return true;
-        }
+        boolean stretch = b.style().align().orElse(Align.STRETCH) == Align.STRETCH;
         for (var child : b.children()) {
+            if (stretch && !fixedCross(b, child)) {
+                continue;
+            }
             var s = Layout.intrinsic(child, Trees.TEXT);
             if ((b.axis() == Axis.ROW ? s.height() : s.width()) > cross(b, content) + EPS) {
                 return false;

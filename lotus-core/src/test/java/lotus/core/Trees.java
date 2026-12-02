@@ -36,18 +36,32 @@ final class Trees {
                         Arbitraries.of(10f, 14f, 20f, 24f).injectNull(0.5))
                 .as((content, size) -> {
                     var style = size == null ? Style.empty() : Style.empty().fontSize(size);
-                    return (Node<String>) new Node.Text<String>(content, style);
-                });
+                    return new Node.Text<String>(content, style);
+                })
+                .flatMap(t -> sizing().map(extra -> (Node<String>) t.style(extra)));
         var spacer = Arbitraries.integers().between(1, 3).map(g -> (Node<String>) new Node.Spacer<String>(g));
         return Arbitraries.oneOf(text, text, text, spacer); // three texts to one spacer
+    }
+
+    /** Sometimes a fixed width, height or grow; mostly nothing. */
+    private static Arbitrary<Style> sizing() {
+        var side = Arbitraries.integers().between(0, 300).map(i -> (float) i).injectNull(0.8);
+        var grow = Arbitraries.integers().between(1, 3).map(i -> (float) i).injectNull(0.8);
+        return Combinators.combine(side, side, grow).as((w, h, g) -> {
+            var s = Style.empty();
+            if (w != null) s = s.width(w);
+            if (h != null) s = s.height(h);
+            if (g != null) s = s.grow(g);
+            return s;
+        });
     }
 
     private static Arbitrary<Node<String>> box(Arbitrary<Node<String>> child) {
         var style = Combinators.combine(
                 Arbitraries.integers().between(0, 20).injectNull(0.5),
                 Arbitraries.integers().between(0, 12).injectNull(0.5),
-                Arbitraries.of(Align.class).injectNull(0.5)).as((pad, gap, align) -> {
-                    var s = Style.empty();
+                Arbitraries.of(Align.class).injectNull(0.5), sizing()).as((pad, gap, align, sizing) -> {
+                    var s = sizing;
                     if (pad != null) s = s.padding(Insets.all(pad));
                     if (gap != null) s = s.gap(gap);
                     if (align != null) s = s.align(align);

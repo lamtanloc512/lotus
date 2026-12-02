@@ -54,6 +54,19 @@ final class Gen {
                 });
     }
 
+    /** Styles with every property, sizing included. */
+    static Arbitrary<Style> fullStyles() {
+        var side = Arbitraries.integers().between(0, 500).map(i -> (float) i).injectNull(0.5);
+        var grow = Arbitraries.integers().between(0, 4).map(i -> (float) i).injectNull(0.5);
+        return Combinators.combine(styles(), side, side, grow).as((s, w, h, g) -> {
+            var out = s;
+            if (w != null) out = out.width(w);
+            if (h != null) out = out.height(h);
+            if (g != null) out = out.grow(g);
+            return out;
+        });
+    }
+
     /** A fixed pool of leaf commands, so equality by identity of their functions is meaningful. */
     static final List<Cmd.Perform<?, String>> LEAVES = List.of(
             new Cmd.Perform<Integer, String>(() -> 1, r -> "a" + r),

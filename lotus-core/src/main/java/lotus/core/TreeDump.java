@@ -85,6 +85,9 @@ public final class TreeDump {
         s.fontSize().ifPresent(f -> out.append(" size=").append(num((float) f)));
         s.fontWeight().ifPresent(w -> out.append(" weight=").append(w.value()));
         s.color().ifPresent(c -> out.append(" color=").append(hex(c)));
+        s.width().ifPresent(w -> out.append(" width=").append(num((float) w)));
+        s.height().ifPresent(h -> out.append(" height=").append(num((float) h)));
+        s.grow().ifPresent(g -> out.append(" grow=").append(num((float) g)));
     }
 
     private static String insets(Insets i) {

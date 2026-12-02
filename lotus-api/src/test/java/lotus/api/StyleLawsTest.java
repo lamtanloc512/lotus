@@ -13,7 +13,7 @@ class StyleLawsTest {
 
     @Provide
     Arbitrary<Style> styles() {
-        return Gen.styles();
+        return Gen.fullStyles();
     }
 
     @Property
@@ -38,6 +38,9 @@ class StyleLawsTest {
         assertThat(c.color()).isEqualTo(b.color().or(a::color));
         assertThat(c.fontSize()).isEqualTo(b.fontSize().isPresent() ? b.fontSize() : a.fontSize());
         assertThat(c.fontWeight()).isEqualTo(b.fontWeight().or(a::fontWeight));
+        assertThat(c.width()).isEqualTo(b.width().isPresent() ? b.width() : a.width());
+        assertThat(c.height()).isEqualTo(b.height().isPresent() ? b.height() : a.height());
+        assertThat(c.grow()).isEqualTo(b.grow().isPresent() ? b.grow() : a.grow());
     }
 
     @Property
@@ -61,6 +64,10 @@ class StyleLawsTest {
         assertThatThrownBy(() -> Style.empty().radius(Float.NaN)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> Style.empty().fontSize(0)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("fontSize");
+        assertThatThrownBy(() -> Style.empty().width(-2)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("width");
+        assertThatThrownBy(() -> Style.empty().grow(Float.POSITIVE_INFINITY))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("grow");
     }
 
     @Example
