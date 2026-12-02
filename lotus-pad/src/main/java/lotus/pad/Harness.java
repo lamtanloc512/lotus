@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import lotus.agent.AgentEvent;
+import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import lotus.api.Cmd;
 import lotus.api.Next;
@@ -58,9 +60,11 @@ final class Harness {
      * @param made     sessions made so far, for their ids
      * @param effort   how hard the model thinks
      * @param layout   the sessions open as tabs, and the right-hand panel
+     * @param library  the sessions kept on disk
      */
     record State(View view, List<Session> sessions, int current, String draft, Optional<Dialog> dialog, boolean ready,
-                 String keyDraft, String model, int made, lotus.agent.scope.AgentSettings.Effort effort, Layout layout) {
+                 String keyDraft, String model, int made, lotus.agent.scope.AgentSettings.Effort effort, Layout layout,
+                 Library library) {
 
         State {
             sessions = List.copyOf(sessions);
@@ -75,6 +79,7 @@ final class Harness {
             Objects.requireNonNull(model, "model");
             Objects.requireNonNull(effort, "effort");
             Objects.requireNonNull(layout, "layout");
+            Objects.requireNonNull(library, "library");
         }
 
         static State initial(boolean ready, String model) {
@@ -83,16 +88,17 @@ final class Harness {
 
         static State initial(boolean ready, String model, Session.Mode mode) {
             return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, "", Optional.empty(), ready, "", model, 1,
-                    lotus.agent.scope.AgentSettings.Effort.MEDIUM, new Layout(List.of("s1"), false, RightTab.CONTEXT, 0));
+                    lotus.agent.scope.AgentSettings.Effort.MEDIUM, new Layout(List.of("s1"), false, RightTab.CONTEXT, 0),
+                    Library.EMPTY);
         }
 
         /** Thinking at {@code e}, on the model {@code m}. */
         State model(String m, lotus.agent.scope.AgentSettings.Effort e) {
-            return new State(view, sessions, current, draft, dialog, ready, keyDraft, m, made, e, layout);
+            return new State(view, sessions, current, draft, dialog, ready, keyDraft, m, made, e, layout, library);
         }
 
         State layout(Layout l) {
-            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, l);
+            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, l, library);
         }
 
         Session session() {
@@ -100,29 +106,29 @@ final class Harness {
         }
 
         State view(View v) {
-            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout);
+            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout, library);
         }
 
         State draft(String d) {
-            return new State(view, sessions, current, d, dialog, ready, keyDraft, model, made, effort, layout);
+            return new State(view, sessions, current, d, dialog, ready, keyDraft, model, made, effort, layout, library);
         }
 
         State dialog(Optional<Dialog> d) {
-            return new State(view, sessions, current, draft, d, ready, keyDraft, model, made, effort, layout);
+            return new State(view, sessions, current, draft, d, ready, keyDraft, model, made, effort, layout, library);
         }
 
         State key(String k) {
-            return new State(view, sessions, current, draft, dialog, ready, k, model, made, effort, layout);
+            return new State(view, sessions, current, draft, dialog, ready, k, model, made, effort, layout, library);
         }
 
         State setUp(String modelName) {
-            return new State(view, sessions, current, draft, dialog, true, "", modelName, made, effort, layout);
+            return new State(view, sessions, current, draft, dialog, true, "", modelName, made, effort, layout, library);
         }
 
         /** Session {@code i} shown, opened as a tab if it was not. */
         State current(int i) {
             var id = sessions.get(Math.clamp(i, 0, sessions.size() - 1)).id();
-            return new State(view, sessions, i, draft, dialog, ready, keyDraft, model, made, effort, layout.opened(id));
+            return new State(view, sessions, i, draft, dialog, ready, keyDraft, model, made, effort, layout.opened(id), library);
         }
 
         /** {@code s} in place of the session with its id. */
@@ -133,11 +139,26 @@ final class Harness {
                     list.set(i, s);
                 }
             }
-            return new State(view, list, current, draft, dialog, ready, keyDraft, model, made, effort, layout);
+            return new State(view, list, current, draft, dialog, ready, keyDraft, model, made, effort, layout, library);
         }
 
         Optional<Session> byId(String id) {
             return sessions.stream().filter(s -> s.id().equals(id)).findFirst();
+        }
+
+        /** The kept {@code saved} session shown as a new session, in the folder it worked in; {@code file} is where it is kept. */
+        State reopen(SavedSession saved, String file) {
+            var id = "s" + (made + 1);
+            var s = saved.session();
+            var list = new ArrayList<>(sessions);
+            list.add(new Session(id, s.title(), s.items(), s.phase(), s.reply(), s.changes(), s.mode(), s.usage()));
+            var tabs = layout.rooted(id, Path.of(saved.root())).opened(id);
+            return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1,
+                    effort, tabs, library.reopened(id, file));
+        }
+
+        State library(Library l) {
+            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout, l);
         }
 
         /** Without session {@code i}; the last one left gives way to a new, empty session in {@code mode}. */
@@ -150,7 +171,7 @@ final class Harness {
             }
             int shown = i < current ? current - 1 : Math.min(current, list.size() - 1);
             var tabs = layout.closed(sessions.get(i).id()).opened(list.get(shown).id());
-            return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n, effort, tabs);
+            return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n, effort, tabs, library);
         }
 
         /** A new, empty session in {@code mode}, shown. */
@@ -158,7 +179,45 @@ final class Harness {
             var list = new ArrayList<>(sessions);
             list.add(Session.start("s" + (made + 1), mode));
             return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1, effort,
-                    layout.opened("s" + (made + 1)));
+                    layout.opened("s" + (made + 1)), library);
+        }
+    }
+
+    /**
+     * The sessions kept on disk.
+     *
+     * @param files    the file of each session that was read back from one, by its id in this run; any other
+     *                 session's file is named by {@link SessionStore#name}
+     * @param reopened the ids of the sessions read back: the model does not remember them yet
+     * @param stored   what was kept when Lotuspad started, for the History menu
+     */
+    record Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored) {
+        Library {
+            files = Map.copyOf(files);
+            reopened = Set.copyOf(reopened);
+            stored = List.copyOf(stored);
+        }
+
+        static final Library EMPTY = new Library(Map.of(), Set.of(), List.of());
+
+        /** With session {@code id} read back from {@code file}. */
+        Library reopened(String id, String file) {
+            var map = new HashMap<>(files);
+            map.put(id, file);
+            var set = new java.util.HashSet<>(reopened);
+            set.add(id);
+            return new Library(map, set, stored);
+        }
+
+        /** Without {@code file}: it was deleted. */
+        Library forgotten(String file) {
+            var map = new HashMap<>(files);
+            map.values().remove(file);
+            return new Library(map, reopened, stored.stream().filter(e -> !e.file().equals(file)).toList());
+        }
+
+        Library stored(List<SessionStore.Entry> list) {
+            return new Library(files, reopened, list);
         }
     }
 
@@ -331,6 +390,22 @@ final class Harness {
     record KeySaved(Result<String> model) implements Msg {
     }
 
+    /** What is kept on disk, listed at launch. */
+    record StoredListed(Result<List<SessionStore.Entry>> entries) implements Msg {
+    }
+
+    /** Open the session kept in {@code file}, from the History menu. */
+    record Reopen(String file) implements Msg {
+    }
+
+    /** The session kept in {@code file} was read, or could not be. */
+    record Reopened(String file, Result<SavedSession> session) implements Msg {
+    }
+
+    /** A session was written to disk, or could not be. */
+    record Kept(Result<Boolean> outcome) implements Msg {
+    }
+
     /** A command whose outcome needs nothing. */
     record Done() implements Msg {
     }
@@ -401,9 +476,9 @@ final class Harness {
                 var id = s.id();
                 var root = h.layout().root(id, m.root()); // a session keeps working in the folder it started in
                 var mode = s.mode();
-                yield Next.of(m.harness(h.put(started).draft("").layout(h.layout().rooted(id, root))), Cmd.<Pad.Msg>stream(
+                yield keep(Next.of(m.harness(h.put(started).draft("").layout(h.layout().rooted(id, root))), Cmd.<Pad.Msg>stream(
                         emit -> port.run(root, id, request, mode, e -> emit.accept(new Event(id, e))),
-                        r -> new Ended(id, r)));
+                        r -> new Ended(id, r))), id, env);
             }
             case Stop() -> {
                 var id = h.session().id();
@@ -429,16 +504,36 @@ final class Harness {
                         r -> new Ended(id, r)));
             }
             case ChooseMode(var mode) -> Next.of(m.harness(h.put(h.session().mode(mode))));
-            case Event(var id, var event) -> Next.of(h.byId(id).map(s -> m.harness(h.put(Session.apply(s, event))))
-                    .orElse(m));
-            case Ended(var id, var outcome) -> Next.of(h.byId(id).map(s -> {
-                // the agent ends every run itself; a command that failed outside it ends the session here
-                if (s.phase() == Session.Phase.RUNNING) {
+            case Event(var id, var event) -> {
+                Next<Pad.Model, Pad.Msg> next = Next.of(h.byId(id).map(s -> m.harness(h.put(Session.apply(s, event)))).orElse(m));
+                // a turn that ended or paused is worth keeping; the text streaming in is not
+                yield event instanceof AgentEvent.Finished || event instanceof AgentEvent.Approval
+                        ? keep(next, id, env) : next;
+            }
+            case Ended(var id, var outcome) -> {
+                var ended = h.byId(id).filter(s -> s.phase() == Session.Phase.RUNNING).map(s -> {
+                    // the agent ends every run itself; a command that failed outside it ends the session here
                     var error = outcome.fold(v -> "", e -> e);
                     return m.harness(h.put(Session.apply(s, new AgentEvent.Finished(error, false))));
+                });
+                yield ended.map(next -> keep(Next.of(next), id, env)).orElse(Next.of(m));
+            }
+            case StoredListed(var entries) -> entries.fold(
+                    list -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.library(h.library().stored(list)))),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list earlier sessions", e));
+            case Reopen(var file) -> {
+                var open = h.library().files().entrySet().stream().filter(e -> e.getValue().equals(file)).findFirst()
+                        .flatMap(e -> h.byId(e.getKey()));
+                if (open.isPresent()) { // already open in this run: show it, do not read it twice
+                    yield Next.of(m.harness(h.current(h.sessions().indexOf(open.get())).view(View.AGENT)));
                 }
-                return m;
-            }).orElse(m));
+                yield Next.of(m, Cmd.perform(() -> env.sessions().load(file), r -> new Reopened(file, r.flatMap(x -> x))));
+            }
+            case Reopened(var file, var session) -> session.fold(
+                    saved -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.reopen(saved, file))),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open the session", e));
+            case Kept(var outcome) -> outcome.fold(ok -> Next.<Pad.Model, Pad.Msg>of(m),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not update the saved sessions", e));
             case OpenFile(var path) -> {
                 var file = m.root().resolve(path).normalize();
                 yield Next.of(m, Cmd.perform(() -> Files.readString(file), r -> new FileLoaded(path, r)));
@@ -497,7 +592,7 @@ final class Harness {
             }, SignedOut::new));
             case SignedOut(var done) -> done.fold(ok -> {
                 var after = port.ready() ? h : new State(h.view(), h.sessions(), h.current(), h.draft(), h.dialog(),
-                        false, h.keyDraft(), h.model(), h.made(), h.effort(), h.layout());
+                        false, h.keyDraft(), h.model(), h.made(), h.effort(), h.layout(), h.library());
                 return Toasts.show(Settings.console(m.harness(after), lotus.agent.scope.AgentSettings.Auth.KEY),
                         lotus.kit.Kit.Tone.INFO, "Signed out",
                         port.ready() ? "The agent uses your API key again." : "Paste a key or sign in again.");
@@ -557,6 +652,74 @@ final class Harness {
             }
             case Compact() -> Next.of(h.session().busy() ? m : m.harness(h.fresh(h.session().mode())));
         };
+    }
+
+    /** The file session {@code id} is kept in. */
+    static String file(State h, String id, SessionStore store) {
+        return h.library().files().getOrDefault(id, store.name(id));
+    }
+
+    /** {@code next} and, as a command, writing session {@code id} to disk, unless nothing was asked in it yet. */
+    static Next<Pad.Model, Pad.Msg> keep(Next<Pad.Model, Pad.Msg> next, String id, Pad.Env env) {
+        var m = next.state();
+        var kept = m.harness().byId(id).filter(s -> s.items().stream().anyMatch(i -> i instanceof Session.User));
+        if (kept.isEmpty()) {
+            return next;
+        }
+        var session = kept.get();
+        var store = env.sessions();
+        var file = file(m.harness(), id, store);
+        var root = m.harness().layout().root(id, m.root());
+        return Next.of(m, Cmd.batch(next.cmd(), Cmd.perform(() -> {
+            store.save(file, session, root);
+            return true;
+        }, Kept::new)));
+    }
+
+    /** Writes every session that is working or waiting, as the app closes. Blocks; call it off the UI thread. */
+    static void keepBusy(Pad.Model m, Pad.Env env) {
+        for (var s : m.harness().sessions()) {
+            if (s.busy()) {
+                try {
+                    env.sessions().save(file(m.harness(), s.id(), env.sessions()), s, m.harness().layout().root(s.id(), m.root()));
+                } catch (java.io.IOException e) {
+                    System.err.println("lotuspad: could not keep session " + s.title() + ": " + e.getMessage());
+                }
+            }
+        }
+    }
+
+    /** Reads what was kept, at launch. */
+    static Cmd<Pad.Msg> listStored(Pad.Env env) {
+        return Cmd.perform(() -> env.sessions().list(), StoredListed::new);
+    }
+
+    /**
+     * What History offers beyond the open sessions: sessions kept for this project and not open, newest first,
+     * and files that could not be read (so the user sees why).
+     */
+    static List<SessionStore.Entry> earlier(Pad.Model m) {
+        var h = m.harness();
+        var open = h.library().files().values(); // what was kept at launch is never a session of this run, unless reopened
+        var shown = new ArrayList<SessionStore.Entry>();
+        for (var e : h.library().stored()) {
+            if (!open.contains(e.file()) && e.summary().fold(x -> sameProject(m, x.root()), err -> true)) {
+                shown.add(e);
+            }
+        }
+        shown.sort(java.util.Comparator.comparingLong((SessionStore.Entry e) -> e.summary()
+                .fold(x -> x.saved(), err -> Long.MAX_VALUE)).reversed());
+        return shown;
+    }
+
+    private static boolean sameProject(Pad.Model m, String saved) {
+        try {
+            var there = Path.of(saved);
+            return there.equals(m.root()) || m.projects().owner(there)
+                    .flatMap(a -> m.projects().owner(m.root()).map(a::equals)).orElse(false);
+        } catch (java.nio.file.InvalidPathException e) {
+            return false;
+        }
     }
 
     private static final java.util.regex.Pattern EMPTY_ITEM = java.util.regex.Pattern.compile(

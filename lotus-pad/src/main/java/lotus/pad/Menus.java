@@ -314,7 +314,12 @@ final class Menus {
                 if (h.sessions().get(i).busy()) {
                     yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "The session is working", "Stop it before deleting it.");
                 }
-                yield Next.of(m.harness(h.without(i, m.prefs().defaultMode())));
+                var file = Harness.file(h, h.sessions().get(i).id(), env.sessions());
+                var gone = h.without(i, m.prefs().defaultMode());
+                yield Next.of(m.harness(gone.library(gone.library().forgotten(file))), Cmd.perform(() -> {
+                    env.sessions().delete(file);
+                    return true;
+                }, r -> new Harness.Kept(r)));
             }
             case Done(var what, var result) -> result.fold(ok -> Next.<Pad.Model, Pad.Msg>of(m),
                     err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, what + " failed", err));
@@ -521,6 +526,21 @@ final class Menus {
                     out.add(item(s.title(), new Harness.PickSession(i)).detail(where + state)
                             .checked(h.layout().tabs().contains(s.id())));
                 }
+                var earlier = Harness.earlier(m);
+                if (!earlier.isEmpty()) {
+                    out.add(MenuEntry.separator());
+                    out.add(MenuEntry.header("Earlier"));
+                    int shown = 0;
+                    for (var e : earlier) {
+                        if (e.summary() instanceof lotus.api.Result.Ok<lotus.agent.SessionCodec.Summary>(var x)) {
+                            if (shown++ < EARLIER_SHOWN) {
+                                out.add(item(x.title(), new Harness.Reopen(e.file())).detail(earlier(x)));
+                            }
+                        } else if (e.summary() instanceof lotus.api.Result.Err<lotus.agent.SessionCodec.Summary>(var why)) {
+                            out.add(item("Unreadable: " + e.file(), new Harness.Reopen(e.file())).detail(why));
+                        }
+                    }
+                }
                 out.add(MenuEntry.separator());
                 out.add(item("New Session", new Harness.NewSession()).shortcut("⌘N").icon(Icons.PLUS));
             }
@@ -544,6 +564,18 @@ final class Menus {
             }
         }
         return out;
+    }
+
+    /** How many earlier sessions History lists. */
+    private static final int EARLIER_SHOWN = 20;
+
+    private static final java.time.format.DateTimeFormatter WHEN = java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm");
+
+    /** What History says under an earlier session: when it was kept, and how many files it changed. */
+    private static String earlier(lotus.agent.SessionCodec.Summary x) {
+        var when = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(x.saved()),
+                java.time.ZoneId.systemDefault()).format(WHEN);
+        return when + (x.changes() == 0 ? "" : " · " + x.changes() + " changed");
     }
 
     private static MenuEntry.Item<Pad.Msg> item(String label, Pad.Msg message) {

@@ -541,11 +541,21 @@ public final class Pad {
      * @param shell        the desktop's file manager, Trash and clipboard
      * @param chooseFiles  asks for files; empty when the user cancels
      * @param languages    the language servers
+     * @param sessions     where the agent's sessions are kept between launches
      */
     record Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
                java.util.function.Consumer<Path> remember, AgentPort agent,
                java.util.function.Consumer<Prefs> savePrefs, Watcher watcher, Shell shell,
-               java.util.concurrent.Callable<List<Path>> chooseFiles, LanguagePort languages) {
+               java.util.concurrent.Callable<List<Path>> chooseFiles, LanguagePort languages, SessionStore sessions) {
+
+        /** Keeping no sessions between launches. */
+        Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
+            java.util.function.Consumer<Path> remember, AgentPort agent, java.util.function.Consumer<Prefs> savePrefs,
+            Watcher watcher, Shell shell, java.util.concurrent.Callable<List<Path>> chooseFiles,
+            LanguagePort languages) {
+            this(quit, chooseFolder, remember, agent, savePrefs, watcher, shell, chooseFiles, languages,
+                    SessionStore.NONE);
+        }
 
         /** Without language servers. */
         Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
@@ -673,7 +683,7 @@ public final class Pad {
         return switch (msg) {
             case Listed _, Indexed _, Opened _, Reloaded _, Changed _, Watched _, WatchEnded _, Saved _, Caret _,
                  Remembered _, Quitting _, Harness.Event _, Harness.Ended _, Harness.FileLoaded _, Harness.KeySaved _, Harness.SignedIn _, Harness.SignedOut _, Harness.CodexReady _,
-                 Harness.Done _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
+                 Harness.Done _, Harness.Kept _, Harness.StoredListed _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.HoverShown _, Code.Hovered _, Toasts.Close _ -> true;
             default -> false;
         };
@@ -722,6 +732,7 @@ public final class Pad {
                 long unsaved = model.docs().stream().filter(Doc::dirty).count();
                 if (unsaved == 0 || model.quitArmed()) {
                     yield Next.of(model.quit(false), Cmd.perform(() -> {
+                        Harness.keepBusy(model, env);
                         quit.run();
                         return true;
                     }, r -> new Quitting()));
