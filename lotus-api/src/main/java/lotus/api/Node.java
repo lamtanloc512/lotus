@@ -9,14 +9,16 @@ import java.util.function.Function;
 /**
  * An immutable element of a UI tree. Build nodes with a {@link Ui}.
  *
- * <p>Closed set: {@link Box}, {@link Text}, {@link Input}, {@link Editor}, {@link Spacer} and {@link Keyed}. Switch over it without a
+ * <p>Closed set: {@link Box}, {@link Text}, {@link Input}, {@link Editor}, {@link Graphic}, {@link Picture}, {@link Spacer}
+ * and {@link Keyed}. Switch over it without a
  * {@code default} branch, so adding a kind of node flags every place that must handle it.
  *
  * <p>Value type: immutable and thread-safe if its messages are.
  *
  * @param <M> the message type its handlers produce
  */
-public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Editor, Node.Graphic, Node.Spacer, Node.Keyed {
+public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Editor, Node.Graphic, Node.Picture,
+        Node.Spacer, Node.Keyed {
 
     /** This node with an identity among its siblings. */
     default Keyed<M> key(Object key) {
@@ -621,6 +623,80 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This icon with {@code extra} combined over its style. */
         public Graphic<M> style(Style extra) {
             return new Graphic<>(icon, style.combine(extra));
+        }
+    }
+
+    /**
+     * A picture: an {@link Image} drawn inside its box, keeping its proportions, centred, never outside the box.
+     *
+     * <p>Layout sizes it like any leaf, from its natural size (one logical pixel per picture pixel):
+     * <ul>
+     *   <li>nothing set: its natural size, scaled down to the width it is given when wider;</li>
+     *   <li>only {@code width}: that width, and the height that keeps its proportions;</li>
+     *   <li>only {@code height}: that height, and the width that keeps its proportions, at most the width it is
+     *       given;</li>
+     *   <li>both, {@code grow}, or a stretching parent: the box it is given.</li>
+     * </ul>
+     * In a box of other proportions the picture is drawn as {@code fit} says and centred; the style's background
+     * fills the part it covers (so transparent pixels show it), the rest of the box stays clear. Not interactive
+     * itself: wrap it in a box to press it.
+     *
+     * <p>Value type. The image is compared by its bytes, which is quick for the same instance.
+     *
+     * @param image the picture
+     * @param fit   how it fills a box of other proportions
+     * @param style size, grow and the background behind it
+     * @param <M>   the message type
+     */
+    record Picture<M>(Image image, Fit fit, Style style) implements Node<M> {
+
+        /** How a picture fills a box of other proportions, as CSS {@code object-fit} names it. */
+        public enum Fit {
+            /** As large as fits in the box: scaled up or down. */
+            CONTAIN,
+            /** As {@link #CONTAIN}, but never larger than its natural size. */
+            SCALE_DOWN
+        }
+
+        public Picture {
+            Objects.requireNonNull(image, "image");
+            Objects.requireNonNull(fit, "fit");
+            Objects.requireNonNull(style, "style");
+        }
+
+        /** This picture with {@code extra} combined over its style. */
+        public Picture<M> style(Style extra) {
+            return new Picture<>(image, fit, style.combine(extra));
+        }
+
+        /** This picture filling a box of other proportions as {@code f} says. */
+        public Picture<M> fit(Fit f) {
+            return new Picture<>(image, f, style);
+        }
+
+        /** This picture at a fixed width; its height follows unless set. */
+        public Picture<M> width(float width) {
+            return style(Style.empty().width(width));
+        }
+
+        /** This picture at a fixed height; its width follows unless set. */
+        public Picture<M> height(float height) {
+            return style(Style.empty().height(height));
+        }
+
+        /** This picture in a box of {@code width} by {@code height}. */
+        public Picture<M> size(float width, float height) {
+            return style(Style.empty().width(width).height(height));
+        }
+
+        /** This picture taking {@code grow} shares of its parent's free main-axis space. */
+        public Picture<M> grow(float grow) {
+            return style(Style.empty().grow(grow));
+        }
+
+        /** This picture over {@code color} where it is transparent. */
+        public Picture<M> background(Color color) {
+            return style(Style.empty().background(color));
         }
     }
 

@@ -97,6 +97,14 @@ public final class TreeDump {
                 out.append("icon ").append(g.icon().name());
                 bounds(out, box.bounds());
             }
+            case Node.Picture<?> p -> {
+                out.append("picture ").append(p.image());
+                if (p.fit() == Node.Picture.Fit.SCALE_DOWN) {
+                    out.append(" fit=scale-down");
+                }
+                bounds(out, box.bounds());
+                style(out, p.style());
+            }
             case Node.Spacer<?>(var grow) -> {
                 out.append("spacer");
                 bounds(out, box.bounds());
