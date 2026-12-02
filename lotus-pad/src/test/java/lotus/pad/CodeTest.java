@@ -40,6 +40,10 @@ class CodeTest {
     /** Answers like a Python server; records what it was sent. */
     final class Scripted implements LanguagePort {
         final List<String> log = new ArrayList<>();
+        /** What implementation and type definition answer; {@code failing} makes every answer fail. */
+        List<Lsp.Location> implementations = List.of();
+        List<Lsp.Location> types = List.of();
+        boolean failing;
 
         @Override
         public Optional<String> language(Path file) {
@@ -84,6 +88,22 @@ class CodeTest {
         public List<Lsp.Location> definition(Path file, Lsp.Pos at) {
             return List.of(new Lsp.Location(root.resolve("lib.py"),
                     new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9))));
+        }
+
+        @Override
+        public List<Lsp.Location> implementation(Path file, Lsp.Pos at) throws IOException {
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return implementations;
+        }
+
+        @Override
+        public List<Lsp.Location> typeDefinition(Path file, Lsp.Pos at) throws IOException {
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return types;
         }
 
         @Override
@@ -160,6 +180,39 @@ class CodeTest {
         var d = app.state().doc().orElseThrow();
         assertThat(d.name()).isEqualTo("lib.py");
         assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+    }
+
+    /** Implementation and type definition go where the server says, and Go Back comes back from them. */
+    @Example
+    void implementationAndTypeDefinitionGoToTheirPlace() {
+        var port = new Scripted();
+        port.implementations = List.of(new Lsp.Location(root.resolve("lib.py"),
+                new Lsp.Span(new Lsp.Pos(1, 4), new Lsp.Pos(1, 8))));
+        port.types = List.of(new Lsp.Location(root.resolve("lib.py"),
+                new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9))));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-f12").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        assertThat(app.state().found()).contains(new lotus.api.TextRange(17, 21));
+        app.key("ctrl-minus").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+        app.key("alt-f12").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+    }
+
+    /** No answer says so, as Go to Definition does; a failing server says what failed, and nothing moves. */
+    @Example
+    void aMissingOrFailingAnswerIsSaidNotFollowed() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-f12").settle();
+        assertThat(app.dump()).contains("No implementation found");
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+        port.failing = true;
+        app.key("alt-f12").settle();
+        assertThat(app.dump()).contains("Go to type definition failed").contains("server gone");
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
     }
 
     @Example

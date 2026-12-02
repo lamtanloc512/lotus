@@ -88,6 +88,7 @@ final class PadView {
                 .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit())
                 .onKey("mod-shift-t", new Pad.UseSyntax())
                 .onKey("ctrl-space", new Code.Complete()).onKey("f12", new Code.Define())
+                .onKey("mod-f12", new Code.Implement()).onKey("alt-f12", new Code.TypeDefine())
                 .onKey("shift-f12", new Code.FindReferences()).onKey("ctrl-minus", new Code.Back())
                 .onKey("ctrl-shift-minus", new Code.Forward())
                 .onKey("shift-alt-f", new Code.Format()).onKey("mod-alt-b", new Harness.ToggleRight())

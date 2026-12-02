@@ -149,8 +149,8 @@ final class Code {
 
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
-            Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Format, Formatted, ShowProblems, GoTo,
-            FindReferences, Referenced, Back, Forward {
+            Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
+            TypeDefined, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back, Forward {
     }
 
     /** A server reported something on its own. */
@@ -207,6 +207,22 @@ final class Code {
 
     /** Where it is defined. */
     record Defined(Result<List<Lsp.Location>> places) implements Msg {
+    }
+
+    /** Go to where the thing at the caret is implemented (Command-F12). */
+    record Implement() implements Msg {
+    }
+
+    /** Where it is implemented. */
+    record Implemented(Result<List<Lsp.Location>> places) implements Msg {
+    }
+
+    /** Go to the definition of the thing at the caret's type (Option-F12). */
+    record TypeDefine() implements Msg {
+    }
+
+    /** Where its type is defined. */
+    record TypeDefined(Result<List<Lsp.Location>> places) implements Msg {
     }
 
     /** Format the file (Shift-Option-F). */
@@ -317,16 +333,12 @@ final class Code {
                 yield Next.of(said.isEmpty() && here.isEmpty() ? m
                         : m.code(c.popup(Optional.of(new Hover(said, here, at)))));
             }
-            case Define() -> m.doc().filter(d -> served(d, env)).map(d -> {
-                var file = d.path().get();
-                var pos = caret(d);
-                return Next.<Pad.Model, Pad.Msg>of(m.notice("Looking for the definition…"),
-                        Cmd.perform(() -> port.definition(file, pos), Defined::new));
-            }).orElse(noServer(m));
-            case Defined(var places) -> places.fold(
-                    list -> list.isEmpty() ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No definition found", "")
-                            : update(m.notice(""), new GoTo(list.getFirst().file(), list.getFirst().span()), env),
-                    e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to definition failed", e));
+            case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
+            case Defined(var places) -> jumpTo(m, "definition", places, env);
+            case Implement() -> lookFor(m, "implementation", port::implementation, Implemented::new, env);
+            case Implemented(var places) -> jumpTo(m, "implementation", places, env);
+            case TypeDefine() -> lookFor(m, "type definition", port::typeDefinition, TypeDefined::new, env);
+            case TypeDefined(var places) -> jumpTo(m, "type definition", places, env);
             case Format() -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var file = d.path().get();
                 var text = d.text();
@@ -385,6 +397,32 @@ final class Code {
                 yield show(m.code(c.history(back, List.of())), new Lsp.Location(file, span), env);
             }
         };
+    }
+
+    /** A question the servers answer with places, asked at a position of a file. */
+    @FunctionalInterface
+    interface Query {
+        List<Lsp.Location> run(Path file, Lsp.Pos at) throws Exception;
+    }
+
+    /** Asks {@code query} where the caret's thing is, in a command; no server for the file: say so. */
+    private static Next<Pad.Model, Pad.Msg> lookFor(Pad.Model m, String what, Query query,
+                                                    java.util.function.Function<Result<List<Lsp.Location>>, Pad.Msg> reply,
+                                                    Pad.Env env) {
+        return m.doc().filter(d -> served(d, env)).map(d -> {
+            var file = d.path().get();
+            var pos = caret(d);
+            return Next.<Pad.Model, Pad.Msg>of(m.notice("Looking for the " + what + "…"),
+                    Cmd.perform(() -> query.run(file, pos), reply));
+        }).orElse(noServer(m));
+    }
+
+    /** Goes to the first of {@code places}; none: say so; a failure: say what failed. */
+    private static Next<Pad.Model, Pad.Msg> jumpTo(Pad.Model m, String what, Result<List<Lsp.Location>> places, Pad.Env env) {
+        return places.fold(
+                list -> list.isEmpty() ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No " + what + " found", "")
+                        : update(m.notice(""), new GoTo(list.getFirst().file(), list.getFirst().span()), env),
+                e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to " + what + " failed", e));
     }
 
     /** The shown document's caret as a place, if the document has a file. */
