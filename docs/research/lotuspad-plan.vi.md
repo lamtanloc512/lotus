@@ -76,7 +76,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | ID | Task | Cỡ | Model | Cần | Trạng thái |
 |---|---|---|---|---|---|
 | 3.1 | Codec cho `Session` (luật round-trip), lưu vào `~/.lotuspad/sessions` | M | S | | merged |
-| 3.2 | Khôi phục hội thoại phía model (bộ nhớ AgentScope, thread Codex) khi mở lại phiên | M | O | 3.1 | todo |
+| 3.2 | Khôi phục hội thoại phía model (bộ nhớ AgentScope, thread Codex) khi mở lại phiên | M | O | 3.1 | merged: yêu cầu kế tiếp phát lại cuộc hội thoại (`Replay`), cho cả hai backend; cả sau khi rewind |
 | 3.3 | Checkpoint và revert theo lượt, xử lý file đã bị sửa sau đó | M | O | | merged: mỗi yêu cầu giữ một `Session.Checkpoint` cho mỗi file (codec định dạng 2), `Session.rewind`, `Merge.three` giữ lại phần người dùng sửa sau đó, nút "Revert" dưới mỗi yêu cầu |
 | 3.4 | Chấp nhận hoặc từ chối từng hunk | M | S | 3.3 | merged: `FileChange.accepted` (phần đã duyệt), `accept` và `reject` theo hunk kèm luật; hunk bị từ chối được gỡ khỏi file qua `Merge.three` |
 | 3.5 | Compact thật: tóm tắt, tự chạy khi gần đầy | M | S | | todo |

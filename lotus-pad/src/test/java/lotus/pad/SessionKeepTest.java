@@ -43,8 +43,11 @@ class SessionKeepTest {
 
     /** Pauses for approval on the first request, then reports an edit and finishes once answered. */
     private static final class Scripted implements AgentPort {
+        final List<String> requests = new java.util.ArrayList<>();
+
         @Override
         public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+            requests.add(request);
             emit.accept(new AgentEvent.Text("b1", "On it."));
             emit.accept(new AgentEvent.ToolCall("c1", "edit_file", "{\"path\":\"a.txt\"}", "a.txt"));
             emit.accept(new AgentEvent.Approval("r1", List.of("c1")));
@@ -79,9 +82,12 @@ class SessionKeepTest {
         }
     }
 
+    private Scripted agent;
+
     /** A run of Lotuspad on {@code folder}: its own launch, over the shared sessions folder. */
     private Headless<Pad.Model, Pad.Msg> launch(Path folder, long now) {
-        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted(), p -> { }, Pad.Watcher.NONE,
+        agent = new Scripted();
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent, p -> { }, Pad.Watcher.NONE,
                 Pad.Shell.NONE, List::of, LanguagePort.NONE, new SessionFiles(kept, now, () -> now));
         return Headless.start(Lotuspad.program(folder, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
@@ -125,6 +131,24 @@ class SessionKeepTest {
 
         history(second);
         assertThat(second.dump()).doesNotContain("text \"Earlier\""); // it is open now
+    }
+
+    /**
+     * The model of a later run does not remember a reopened session: the first request after reopening carries the
+     * conversation so far, the next one does not.
+     */
+    @Example
+    void aReopenedSessionIsReplayedToTheModelOnce() {
+        launch(root, 1_700_000_000_000L).type("Say hello").key("enter").settle().press("Allow").settle();
+        var second = launch(root, 1_700_000_100_000L);
+        history(second);
+        second.press("Say hello").settle().type("And again").key("enter").settle();
+        assertThat(agent.requests).hasSize(1);
+        assertThat(agent.requests.getFirst()).startsWith(lotus.agent.Replay.HEAD.strip().substring(0, 30))
+                .contains("User: Say hello").contains("Agent: Done.").endsWith("And again");
+        assertThat(second.dump()).doesNotContain(HarnessView.REOPENED);
+        second.press("Allow").settle().type("Once more").key("enter").settle();
+        assertThat(agent.requests.getLast()).isEqualTo("Once more");
     }
 
     /** Continuing a reopened session writes to the file it came from, not to a second one. */

@@ -85,8 +85,14 @@ trạng thái rảnh, các lệnh gọi còn mở đánh dấu thất bại, cu�
 nguyên tử) khi một lượt xong hoặc dừng chờ duyệt, khi gửi yêu cầu, và khi thoát với các phiên còn đang chạy;
 không bao giờ ghi vì chữ đang chảy về. Phiên chưa có yêu cầu nào thì không ghi. Xóa phiên thì xóa file của nó.
 
-Model chưa nhớ phiên được mở lại (bộ nhớ AgentScope và thread của Codex nằm trong RAM): cuộc hội thoại hiện
-một dòng nói rõ điều đó, và vẫn tiếp tục được.
+Model không nhớ phiên được mở lại (bộ nhớ AgentScope và thread của Codex nằm trong RAM), cũng không nhớ phiên
+đã rewind về một yêu cầu trước: cuộc hội thoại hiện một dòng nói rõ điều đó, và yêu cầu kế tiếp được gửi kèm
+cuộc hội thoại tới lúc đó ở đầu (`lotus.agent.Replay`), nên backend nào cũng nối tiếp được.
+
+Checkpoint: lần đầu một yêu cầu sửa một file thì phiên giữ nội dung file trước yêu cầu đó (`Session.Checkpoint`).
+Nút "Revert" dưới một yêu cầu đưa mọi file bị sửa từ đó trở đi về như cũ và bỏ phần hội thoại từ đó; nếu người
+dùng đã tự sửa file sau đó thì chỉ phần agent sửa bị gỡ (`Merge.three`). Hộp diff cho chấp nhận hoặc từ chối từng
+hunk (`FileChange.accept`, `reject`).
 
 Chưa có: lệnh làm đổi file (`sed -i`, `git checkout`) không vào danh sách thay
 đổi; mỗi thư mục chạy một agent một lúc; chưa có git worktree.

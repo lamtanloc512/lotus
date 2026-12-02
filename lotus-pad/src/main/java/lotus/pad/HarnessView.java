@@ -149,7 +149,7 @@ final class HarnessView {
                             + " diff, and approve edits and commands as the mode below says."))
                     .gap(t.space(2)).padding(Insets.of(t.space(16), 0, 0, 0)));
         }
-        if (h.library().reopened().contains(s.id())) {
+        if (h.library().reopened().contains(s.id()) && !s.items().isEmpty()) {
             parts.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()));
         }
         for (int i = 0; i < s.items().size(); i++) {
@@ -177,8 +177,8 @@ final class HarnessView {
     }
 
     /** What a session read back from disk says above its transcript: the model's side is not restored yet. */
-    static final String REOPENED = "Reopened from an earlier session. The agent does not remember this conversation yet:"
-            + " it starts fresh from your next message.";
+    static final String REOPENED = "The agent does not remember this conversation by itself any more: your next message"
+            + " gives it what was said and done so far.";
 
     /** The conversation's header: the folder and the session, how much context it uses. */
     private static Node<Pad.Msg> header(Pad.Model m, Kit<Pad.Msg> k) {

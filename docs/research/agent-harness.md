@@ -85,8 +85,14 @@ nothing is running after a restart. A session is written (temporary file, then a
 or pauses for approval, when a request is sent, and on quit for sessions still working; never for streamed
 text. A session with no request is not written. Deleting a session deletes its file.
 
-The model does not remember a reopened session yet (the AgentScope memory and the Codex thread are kept in
-memory): the conversation shows one line saying so, and can be continued.
+The model does not remember a reopened session (the AgentScope memory and the Codex thread are kept in
+memory), nor one rewound to an earlier request: the conversation shows one line saying so, and the next request
+goes out with the conversation so far in front of it (`lotus.agent.Replay`), so either backend picks it up.
+
+Checkpoints: the first change a request makes to a file keeps the file's text before the request in the session
+(`Session.Checkpoint`). "Revert" under a request puts every file changed from there on back and removes the
+transcript from there; where the user edited a file since, only the agent's changes are undone (`Merge.three`).
+The diff dialog accepts or rejects each hunk (`FileChange.accept`, `reject`).
 
 Not yet: commands that change files (`sed -i`, `git checkout`) are not
 in the change list; one agent runs at a time per folder; no git worktrees.

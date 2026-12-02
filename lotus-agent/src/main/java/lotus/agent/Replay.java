@@ -1,0 +1,85 @@
+package lotus.agent;
+
+import java.util.ArrayList;
+import java.util.Objects;
+
+/**
+ * The conversation so far, as text for a model that no longer remembers it: after Lotuspad restarted and the
+ * session was reopened, or after a rewind. The next request goes out with it in front, so any backend (AgentScope
+ * or Codex) picks the conversation up again. Pure.
+ *
+ * <p>Laws ({@code ReplayLawsTest}): with nothing said before, the message is the request itself; otherwise it
+ * ends with the request, and the replayed part is never longer than the limit (the oldest lines go first).
+ */
+public final class Replay {
+
+    private Replay() {
+    }
+
+    /** How many characters of earlier conversation a replay holds at most. */
+    public static final int LIMIT = 40_000;
+
+    /** What a replay starts with. */
+    public static final String HEAD = """
+            This conversation started earlier and your memory of it was lost (Lotuspad restarted, or the user \
+            went back to an earlier point). Here is what was said and done so far, oldest first. Files may have \
+            changed since: read them again before relying on this.
+            """;
+    static final String CUT = "[earlier lines left out]";
+    static final String NEXT = "The user's new request:";
+
+    /** The message to send for {@code request} in {@code earlier}, which the model does not remember. */
+    public static String message(Session earlier, String request) {
+        return message(earlier, request, LIMIT);
+    }
+
+    /** {@link #message(Session, String)} with at most {@code limit} characters of earlier conversation. */
+    public static String message(Session earlier, String request, int limit) {
+        Objects.requireNonNull(earlier, "earlier");
+        Objects.requireNonNull(request, "request");
+        var lines = new ArrayList<String>();
+        for (var item : earlier.items()) {
+            switch (item) {
+                case Session.User(var text) -> lines.add("User: " + text.strip());
+                case Session.Reply(var b, var text) -> {
+                    if (!text.isBlank()) {
+                        lines.add("Agent: " + text.strip());
+                    }
+                }
+                case Session.Tool t -> lines.add("Tool " + t.name() + (t.path().isEmpty() ? "" : " " + t.path()) + ": "
+                        + t.state().name().toLowerCase(java.util.Locale.ROOT));
+                case Session.Notice(var text, var error) -> lines.add((error ? "Error: " : "Note: ") + text.strip());
+                case Session.Thought _, Session.Checkpoint _ -> {
+                    // reasoning and checkpoints are not part of what was said
+                }
+            }
+        }
+        if (lines.isEmpty()) {
+            return request;
+        }
+        // the newest lines that fit
+        var kept = new ArrayList<String>();
+        int size = 0;
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            var line = lines.get(i);
+            if (size + line.length() + 1 > limit) {
+                if (kept.isEmpty() && limit > CUT.length() + 2) { // one long line: its end
+                    kept.add(line.substring(line.length() - (limit - CUT.length() - 2)));
+                }
+                kept.add(CUT);
+                break;
+            }
+            kept.add(line);
+            size += line.length() + 1;
+        }
+        java.util.Collections.reverse(kept);
+        return HEAD + "\n<conversation>\n" + String.join("\n", kept) + "\n</conversation>\n\n" + NEXT + "\n" + request;
+    }
+
+    /** The replayed conversation's characters in {@code message}, for the law; 0 for a plain request. */
+    static int replayed(String message) {
+        int a = message.indexOf("<conversation>\n");
+        int b = message.lastIndexOf("\n</conversation>");
+        return a < 0 || b < 0 ? 0 : b - a - "<conversation>\n".length();
+    }
+}

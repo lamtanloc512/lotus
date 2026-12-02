@@ -202,7 +202,8 @@ final class Harness {
      *
      * @param files    the file of each session that was read back from one, by its id in this run; any other
      *                 session's file is named by {@link SessionStore#name}
-     * @param reopened the ids of the sessions read back: the model does not remember them yet
+     * @param reopened the ids of the sessions whose conversation the model does not remember (read back, or
+     *                 rewound): their next request carries it ({@link lotus.agent.Replay})
      * @param stored   what was kept when Lotuspad started, for the History menu
      */
     record Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored) {
@@ -221,6 +222,13 @@ final class Harness {
             var set = new java.util.HashSet<>(reopened);
             set.add(id);
             return new Library(map, set, stored);
+        }
+
+        /** With the model given session {@code id}'s conversation again: it remembers it from now on. */
+        Library remembered(String id) {
+            var set = new java.util.HashSet<>(reopened);
+            set.remove(id);
+            return new Library(files, set, stored);
         }
 
         /** Without {@code file}: it was deleted. */
@@ -521,8 +529,13 @@ final class Harness {
                 var id = s.id();
                 var root = h.layout().root(id, m.root()); // a session keeps working in the folder it started in
                 var mode = s.mode();
-                yield keep(Next.of(m.harness(h.put(started).draft("").layout(h.layout().rooted(id, root))), Cmd.<Pad.Msg>stream(
-                        emit -> port.run(root, id, request, mode, e -> emit.accept(new Event(id, e))),
+                // a model that forgot the conversation (reopened, or rewound) is given it again with this request
+                var forgot = h.library().reopened().contains(id);
+                var message = forgot ? lotus.agent.Replay.message(s, request) : request;
+                var library = forgot ? h.library().remembered(id) : h.library();
+                yield keep(Next.of(m.harness(h.put(started).draft("").layout(h.layout().rooted(id, root)).library(library)),
+                        Cmd.<Pad.Msg>stream(
+                        emit -> port.run(root, id, message, mode, e -> emit.accept(new Event(id, e))),
                         r -> new Ended(id, r))), id, env);
             }
             case Stop() -> {

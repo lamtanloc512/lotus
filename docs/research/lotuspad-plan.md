@@ -76,7 +76,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | ID | Task | Size | Model | Needs | Status |
 |---|---|---|---|---|---|
 | 3.1 | Codec for `Session` (round-trip law), stored in `~/.lotuspad/sessions` | M | S | | merged |
-| 3.2 | Restore the model's side of a conversation (AgentScope memory, Codex thread) when a session reopens | M | O | 3.1 | todo |
+| 3.2 | Restore the model's side of a conversation (AgentScope memory, Codex thread) when a session reopens | M | O | 3.1 | merged: the next request replays the conversation (`Replay`), for both backends; also after a rewind |
 | 3.3 | Checkpoints and revert by turn, handling files edited afterwards | M | O | | merged: a `Session.Checkpoint` per file per request (codec format 2), `Session.rewind`, `Merge.three` keeps the user's later edits, "Revert" under each request |
 | 3.4 | Accept or reject each hunk | M | S | 3.3 | merged: `FileChange.accepted` (what is reviewed), `accept` and `reject` by hunk with laws; a rejected hunk leaves the file through `Merge.three` |
 | 3.5 | Real compaction: a summary, run automatically near the limit | M | S | | todo |
