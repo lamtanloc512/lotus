@@ -72,12 +72,38 @@ working tree's root with `/`, as git prints them with `-z` (never quoted).
 | `Rev`, sealed: `Index`, `Ref(name)`, with `Rev.HEAD` and `Rev.INDEX` | which version of a file to read |
 | `Compare` (`UNSTAGED`, `STAGED`, `HEAD`) | which two versions a diff compares |
 | `Commit(oid, author, email, time, summary)` | a line's commit in blame; `uncommitted()` for the all-zero id |
-| `Git.Args` | the exact arguments whose output each parser reads (`STATUS`, `BRANCHES`, `WORKTREES`, `show`, `diff`, `blame`), so a format and its parser change in one place |
+| `Remote(name, url)`, `origin(remotes)` | a remote and the address it fetches from, from `git remote -v`; `origin` is the one named `origin`, else the first |
+| `Git.Args` | the exact arguments whose output each parser reads (`STATUS`, `BRANCHES`, `WORKTREES`, `REMOTES`, `show`, `diff`, `blame`, `history`), so a format and its parser change in one place |
+| `Permalink` | a link to lines of a file on the repository's web host, built from a remote's address, a commit, a path and lines; see below |
 
-Functions: `status`, `branches`, `worktrees` and `blame` read git's output and throw
+Functions: `status`, `branches`, `worktrees`, `blame`, `remotes` and `history` read git's output and throw
 `IllegalArgumentException` naming the record they cannot read. `render`, `renderBranches`,
-`renderWorktrees` and `renderBlame` print the same formats back, for the laws and for a scripted port in
-tests.
+`renderWorktrees`, `renderBlame`, `renderRemotes` and `renderHistory` print the same formats back, for the
+laws and for a scripted port in tests.
+
+`Git.history` reads `git log -z --max-count=100 --format=%H%x00%an%x00%ae%x00%at%x00%s -- path`: five
+NUL-separated fields to a commit, and a NUL after each commit too, so the output is `5n + 1` fields with the
+last one empty. The commit is the same `Commit` blame uses (author time). `Git.HISTORY_LIMIT` (100) is the
+bound; a file is followed by its name only, so history before a rename is not in it. `Git.remotes` reads the
+`(fetch)` lines of `git remote -v`, which print the address with any `url.*.insteadOf` applied.
+
+### `Permalink` (pure)
+
+`Permalink.of(remote, commit, path, first, last)` gives the link or nothing; `Permalink.host(remote)` says
+which site an address is on, so a caller can say why there is no link. The address is read in the forms git
+takes (`https`, `http`, `ssh`, `git`, and the short `user@host:owner/repo`), with or without `.git`, a user
+name or token (never copied) and a port (kept for `http` and `https`, dropped for ssh). The result is `https`
+unless the address is `http` on a host that is not one of the three public ones. The path is percent-encoded
+byte by byte (everything but `A-Za-z0-9-._~` and the slashes between segments), so the link is a valid URL
+whatever the file is called. Where each site puts lines (written in the class's Javadoc too):
+
+| Site | Hosts | Link |
+|---|---|---|
+| GitHub | `github.com`, first label `github` | `https://host/owner/repo/blob/COMMIT/path#L12-L20`, one line `#L12` |
+| GitLab | `gitlab.com`, first label `gitlab` | `https://host/group/sub/project/-/blob/COMMIT/path#L12-20`, one line `#L12` |
+| Bitbucket Cloud | `bitbucket.org` | `https://bitbucket.org/workspace/repo/src/COMMIT/path#lines-12:20`, one line `#lines-12` |
+
+Any other host gives nothing: Bitbucket Server and Gitea use other forms and are not built.
 
 ### `Patch` (pure)
 
@@ -111,6 +137,8 @@ public interface GitPort {
     Optional<String> show(Path root, Git.Rev rev, String path) throws IOException;
     Patch diff(Path root, Git.Compare compare, String path, int context) throws IOException;
     List<Git.Commit> blame(Path root, String path, String text) throws IOException;
+    List<Git.Remote> remotes(Path root) throws IOException;
+    List<Git.Commit> history(Path root, String path) throws IOException;   // newest first, at most Git.HISTORY_LIMIT
     void stage(Path root, List<String> paths) throws IOException;
     void unstage(Path root, List<String> paths) throws IOException;
     void apply(Path root, String path, Patch patch, Apply how) throws IOException;   // STAGE, UNSTAGE, DISCARD
@@ -136,7 +164,9 @@ Each is an `@Property` test in `lotus-git/src/test/java/lotus/git`.
 
 | Law | Test |
 |---|---|
-| `status(render(s)) == s`, and the same for branches, worktrees and blame | `GitLawsTest` |
+| `status(render(s)) == s`, and the same for branches, worktrees, blame, remotes and history | `GitLawsTest` |
+| `origin(remotes)` is the remote named `origin`, else the first, else nothing | `GitLawsTest` |
+| A permalink is a valid URL for any path, its path decodes back to the repository's path, the commit and the file's path, its fragment names exactly the lines, and every form of one address gives one link | `PermalinkLawsTest` |
 | `Tint.combine` is associative with `CLEAN` as identity; a folder's tint combines everything below it | `GitLawsTest` |
 | `Patch.parse(p.render(path)) == p`, for paths with spaces, quotes, backslashes and non-ASCII | `PatchLawsTest` |
 | `Patch.of(script, c)`: hunks ordered, never overlapping, inside both texts, every change in a hunk, the context git would give; `of(script, c).apply(old) == new` | `PatchLawsTest` |
@@ -249,6 +279,23 @@ The three ad hoc calls move in 4.2, not now:
 - **`.git` is watched.** `FolderWatcher` is not recursive and `Pad.watched` listed only the root, the open folders and the folders of open files, so a commit was invisible. The status now carries `Changes.gitFolders`: `.git` (HEAD, the index and the message are written there) and `.git/refs/heads` (the branch's ref), or for a linked worktree the folder its `.git` file points at. `GitEndToEndTest` shows the watcher reporting staging and a commit.
 - **Not seen:** an edit inside a folder the panel shows closed (the watcher is not recursive) does not move the tints until something else asks for a status. Git's own folders are watched by polling on macOS (two seconds), as every folder is.
 - **Finding git.** `Lotuspad.git(path)` takes the first `git` in the login shell's `PATH` as `LspClients.searchPath` reads it, else `GitCli.onPath()`; if that git does not run (`available()`: missing, older than 2.36, or the macOS stub without the command line tools, which `rev-parse` would run and so open Apple's dialog) the port is `GitPort.NONE` and Lotuspad shows nothing of git, with no toast. Asked once, at launch.
+
+## The editor's menu (task 4.3 and after)
+
+Lotuspad's right-click menu on text reads git for two items. The model keeps the repository the last status found
+(`Changes.Repo`, now with its `origin` remote, read with the status through `GitPort.remotes`; a failing remote
+read leaves it empty and never fails the status), so the menu can show **Copy Permalink to Line** and **View File
+History** disabled when the file is in no repository or the repository has no remote, without asking git.
+
+- **Copy Permalink to Line** reads git again when chosen, in a command (`FileGit.read`): `root`, `remotes` and
+  `status`, so the commit is HEAD as it is now and the file's state (`changed` when the status lists it) is current.
+  `Permalink.of` then builds the link. An unknown host, a repository with no remote or no commit, and a file in no
+  repository copy nothing and say so; a file with changes not committed gets its link and a notice that the link
+  shows the committed lines. The answer is dropped if the text or the selection changed meanwhile.
+- **View File History** asks `history(root, path)` and lists the commits in the same bar as Find References
+  (`Code.Commits`). A click reads the file at the commit and at its parent (`show(root, Ref(oid), path)` and
+  `Ref(oid + "^")`; a file the parent lacks is empty, so a file's first commit is all added) and opens
+  `Harness.CommitView`, the agent's diff dialog read-only.
 
 ## Open questions
 
