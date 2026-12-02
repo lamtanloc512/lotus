@@ -48,6 +48,45 @@ public final class Skills {
         }
     }
 
+    /**
+     * A subagent the agent may hand work to ({@code agents/<name>.md}): what it is for, the tools it may use (none
+     * named: all it is allowed), and its instructions.
+     */
+    public record AgentDef(String name, String description, java.util.Set<String> tools, String prompt) {
+        public AgentDef {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(description, "description");
+            tools = java.util.Set.copyOf(tools);
+            Objects.requireNonNull(prompt, "prompt");
+        }
+    }
+
+    /** The subagent there is when none is defined, or besides those defined. */
+    public static final AgentDef GENERAL = new AgentDef("general", "A helper for a focused search, a review or a"
+            + " self-contained change", java.util.Set.of(), "");
+
+    /** The subagent {@code text} (a file {@code name.md}) describes. */
+    public static AgentDef agent(String name, String text) {
+        var doc = read(text);
+        var tools = new java.util.LinkedHashSet<String>();
+        for (var t : doc.field("tools").orElse("").split("[,\\s]+")) {
+            if (!t.isBlank()) {
+                tools.add(t.strip());
+            }
+        }
+        return new AgentDef(doc.field("name").orElse(name), doc.field("description").orElseGet(() -> firstLine(doc.body())),
+                tools, doc.body().strip());
+    }
+
+    /** The subagents as the prompt lists them: one line each. */
+    public static String agentListing(List<AgentDef> agents) {
+        var out = new StringBuilder();
+        for (var a : agents) {
+            out.append("- ").append(a.name()).append(": ").append(a.description()).append('\n');
+        }
+        return out.toString();
+    }
+
     /** A command the user types as {@code /name}: what it is for and its template. */
     public record Command(String name, String description, String template) {
         public Command {

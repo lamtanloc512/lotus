@@ -20,6 +20,8 @@ import io.agentscope.core.permission.PermissionBehavior;
 import io.agentscope.core.permission.PermissionContextState;
 import io.agentscope.core.permission.PermissionMode;
 import io.agentscope.core.permission.PermissionRule;
+import io.agentscope.core.tool.Tool;
+import io.agentscope.core.tool.ToolParam;
 import io.agentscope.core.tool.Toolkit;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -62,7 +64,7 @@ public final class Agents implements AutoCloseable {
     static final int MAX_RULES = 40_000;
     /** Tools that only read: never asked about. */
     private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files",
-            "todo_write", "diagnostics", "read_background", "stop_background", "skill");
+            "todo_write", "diagnostics", "read_background", "stop_background", "skill", "task");
     /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
     private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
 
@@ -71,6 +73,13 @@ public final class Agents implements AutoCloseable {
     private final Toolkit toolkit;
     private final BackgroundTools background;
     private volatile ReActAgent agent;
+    /** Each running session's mode, by the model's name for it: what its subagents may do. */
+    private final Map<String, Session.Mode> modes = new ConcurrentHashMap<>();
+    /** The subagents the agent may hand work to. */
+    private final List<lotus.agent.Skills.AgentDef> subagents;
+    private final Model model;
+    private final SkillFiles skills;
+    private final java.util.concurrent.atomic.AtomicInteger tasks = new java.util.concurrent.atomic.AtomicInteger();
     /** Makes the agent again over the toolkit as it is now: the agent reads the tools when it is made. */
     private final java.util.function.Supplier<ReActAgent> build;
     private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
@@ -101,14 +110,21 @@ public final class Agents implements AutoCloseable {
         toolkit.registerTool(background);
         toolkit.registerTool(new WebTools());
         var skills = new SkillFiles(settingsFolder, this.root);
+        this.skills = skills;
         toolkit.registerTool(skills);
+        this.model = Objects.requireNonNull(model, "model");
+        this.subagents = skills.agents();
+        toolkit.registerTool(new Tasks());
         var permissions = PermissionContextState.builder().mode(PermissionMode.DEFAULT);
         for (var name : READS) {
             permissions.addAllowRule(name, new PermissionRule(name, null, PermissionBehavior.ALLOW, "lotus"));
         }
         var known = skills.skills();
         var system = prompt(this.root, settingsFolder, options) + (known.isEmpty() ? "" : "\nSkills you can use: read"
-                + " one with the skill tool before a task it fits.\n" + lotus.agent.Skills.listing(known));
+                + " one with the skill tool before a task it fits.\n" + lotus.agent.Skills.listing(known))
+                + "\nHand a focused piece of work (a search across many files, a review) to a subagent with the task"
+                + " tool; it starts with no memory of this conversation, so say everything it needs. Subagents:\n"
+                + lotus.agent.Skills.agentListing(subagents);
         Objects.requireNonNull(model, "model");
         this.build = () -> ReActAgent.builder().name("lotus").sysPrompt(system).model(model).toolkit(toolkit)
                 .permissionContext(permissions.build()).maxIters(options.maxSteps()).build();
@@ -383,6 +399,7 @@ public final class Agents implements AutoCloseable {
     private void drive(String sessionId, Msg msg, Session.Mode mode, Consumer<AgentEvent> emit) {
         var ctx = context(sessionId);
         var key = ctx.getSessionId(); // the tools see the model's name for the session
+        modes.put(key, mode); // what the session's subagents may do
         agent.setPermissionMode(USER, key, permission(mode));
         stopping.remove(sessionId);
         tools.listen(key, emit);
@@ -420,6 +437,11 @@ public final class Agents implements AutoCloseable {
 
     /** One stream of the agent: its events as ours; the approval request it paused on, if any. */
     private RequireUserConfirmEvent turn(Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit) {
+        return turn(agent, msg, ctx, emit);
+    }
+
+    /** One stream of {@code agent}: its events as ours; the approval request it paused on, if any. */
+    private static RequireUserConfirmEvent turn(ReActAgent agent, Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit) {
         var inputs = new HashMap<String, StringBuilder>();
         var outputs = new HashMap<String, StringBuilder>();
         var names = new HashMap<String, String>();
@@ -453,6 +475,106 @@ public final class Agents implements AutoCloseable {
             }
         }).blockLast();
         return asked[0];
+    }
+
+    /**
+     * The {@code task} tool: a subagent does a piece of work in a conversation of its own and answers with its
+     * result. It may only do what the session's mode lets it do without asking (reading always, editing in the
+     * Edits and Auto modes, commands and the web in Auto), as it cannot stop to ask; and only the tools its
+     * definition names. Its tool calls show in the session as the parent's, named after it.
+     */
+    public final class Tasks {
+
+        Tasks() {
+        }
+
+        @Tool(name = "task", readOnly = true, description = "Hand a focused piece of work to a subagent (one of those"
+                + " listed in your instructions): it works on its own, then answers with its result. It does not"
+                + " know this conversation: give it everything it needs in the prompt.")
+        public String task(RuntimeContext ctx,
+                           @ToolParam(name = "agent", description = "The subagent's name") String name,
+                           @ToolParam(name = "prompt", description = "The work, with all it needs to know") String prompt) {
+            var def = subagents.stream().filter(a -> a.name().equals(name == null ? "" : name.strip())).findFirst()
+                    .orElse(null);
+            if (def == null) {
+                return "No subagent " + name + ". There are: " + String.join(", ",
+                        subagents.stream().map(lotus.agent.Skills.AgentDef::name).toList());
+            }
+            var parent = ctx == null || ctx.getSessionId() == null ? "" : ctx.getSessionId();
+            Consumer<AgentEvent> out = tools.listener(parent).orElse(e -> { });
+            var mode = modes.getOrDefault(parent, Session.Mode.ASK);
+            int n = tasks.incrementAndGet();
+            var key = parent + "/task-" + n;
+            var calls = new HashMap<String, String>();
+            var replies = new java.util.LinkedHashMap<String, StringBuilder>();
+            Consumer<AgentEvent> shown = e -> {
+                switch (e) {
+                    case AgentEvent.ToolCall(var call, var tool, var input, var path) -> {
+                        calls.put(call, "task-" + n + "-" + call);
+                        out.accept(new AgentEvent.ToolCall(calls.get(call), def.name() + " \u203a " + tool, input, path));
+                    }
+                    case AgentEvent.ToolResult(var call, var output, var outcome) ->
+                            out.accept(new AgentEvent.ToolResult(calls.getOrDefault(call, "task-" + n + "-" + call),
+                                    output, outcome));
+                    case AgentEvent.Text(var block, var delta) ->
+                            replies.computeIfAbsent(block, b -> new StringBuilder()).append(delta);
+                    default -> {
+                    }
+                }
+            };
+            tools.listen(key, out); // its edits are the session's changes
+            try {
+                var sub = subagent(def, mode);
+                var subCtx = RuntimeContext.builder().userId(USER).sessionId(key).build();
+                Msg next = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(prompt).build()).build();
+                for (int round = 0; next != null && round < 20; round++) {
+                    var asked = turn(sub, next, subCtx, shown);
+                    // what it may not do unasked is refused: a subagent cannot stop to ask
+                    next = asked == null ? null : confirmations(asked.getToolCalls(), Map.of());
+                }
+            } catch (RuntimeException e) {
+                return "The subagent failed: " + message(e);
+            } finally {
+                tools.unlisten(key);
+            }
+            var last = replies.values().stream().reduce((a, b) -> b).map(StringBuilder::toString).orElse("").strip();
+            return last.isEmpty() ? "The subagent gave no answer." : last;
+        }
+    }
+
+    /** A ReActAgent for {@code def}, allowed what {@code mode} lets it do unasked and its definition names. */
+    private ReActAgent subagent(lotus.agent.Skills.AgentDef def, Session.Mode mode) {
+        var kit = new Toolkit();
+        kit.registerTool(tools);
+        kit.registerTool(new WebTools());
+        kit.registerTool(skills);
+        var allowed = new java.util.HashSet<>(READS);
+        allowed.remove("task");
+        if (mode == Session.Mode.ACCEPT_EDITS || mode == Session.Mode.AUTO) {
+            allowed.addAll(EDITS);
+        }
+        if (mode == Session.Mode.AUTO) {
+            allowed.addAll(List.of("execute", "web_fetch"));
+        }
+        if (!def.tools().isEmpty()) {
+            allowed.retainAll(def.tools());
+        }
+        var permissions = PermissionContextState.builder().mode(PermissionMode.DEFAULT);
+        for (var t : List.of("read_file", "list_files", "glob_files", "grep_files", "todo_write", "diagnostics", "skill",
+                "write_file", "edit_file", "multi_edit", "execute", "web_fetch")) {
+            var rule = new PermissionRule(t, null, allowed.contains(t) ? PermissionBehavior.ALLOW : PermissionBehavior.DENY,
+                    "lotus");
+            if (allowed.contains(t)) {
+                permissions.addAllowRule(t, rule);
+            } else {
+                permissions.addDenyRule(t, rule);
+            }
+        }
+        var system = "You are " + def.name() + ", a subagent working in the project folder " + root
+                + ". Paths are relative to it. Do the work you are given with the tools you have, then answer with"
+                + " the result in a short report: what you found or changed, with paths and lines.\n\n" + def.prompt();
+        return ReActAgent.builder().name(def.name()).sysPrompt(system).model(model).toolkit(kit)
+                .permissionContext(permissions.build()).maxIters(Math.min(options.maxSteps(), 40)).build();
     }
 
     /** A picture a request mentions: its media type and its bytes in base 64. */

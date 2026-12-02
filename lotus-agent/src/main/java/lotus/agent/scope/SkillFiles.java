@@ -22,6 +22,7 @@ public final class SkillFiles {
 
     private final List<Path> skillDirs;
     private final List<Path> commandDirs;
+    private final List<Path> agentDirs;
 
     /** The skills and commands of {@code settingsFolder} (the user's) and of the project at {@code root}. */
     public SkillFiles(Path settingsFolder, Path root) {
@@ -29,6 +30,8 @@ public final class SkillFiles {
                 root.resolve(".lotuspad/skills"));
         commandDirs = List.of(settingsFolder.resolve("commands"), root.resolve(".claude/commands"),
                 root.resolve(".lotuspad/commands"));
+        agentDirs = List.of(settingsFolder.resolve("agents"), root.resolve(".claude/agents"),
+                root.resolve(".lotuspad/agents"));
     }
 
     /** The skills found, by name; later folders take the place of earlier ones. */
@@ -55,6 +58,24 @@ public final class SkillFiles {
                 if (name.endsWith(".md")) {
                     read(file).ifPresent(text -> out.put(name.substring(0, name.length() - 3),
                             Skills.command(name.substring(0, name.length() - 3), text)));
+                }
+            }
+        }
+        return List.copyOf(out.values());
+    }
+
+    /** The subagents defined, by name, after the general one; later folders take the place of earlier ones. */
+    public List<Skills.AgentDef> agents() {
+        var out = new LinkedHashMap<String, Skills.AgentDef>();
+        out.put(Skills.GENERAL.name(), Skills.GENERAL);
+        for (var dir : agentDirs) {
+            for (var file : list(dir)) {
+                var name = file.getFileName().toString();
+                if (name.endsWith(".md")) {
+                    read(file).ifPresent(text -> {
+                        var a = Skills.agent(name.substring(0, name.length() - 3), text);
+                        out.put(a.name(), a);
+                    });
                 }
             }
         }

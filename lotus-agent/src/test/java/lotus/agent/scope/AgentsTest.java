@@ -162,6 +162,58 @@ class AgentsTest {
         }
     }
 
+    /**
+     * A subagent does a piece of work in its own conversation and answers; its tool calls show in the session under
+     * its name, and in Ask mode it may read but not edit.
+     */
+    @Example
+    void aSubagentWorksAndAnswers() throws Exception {
+        Files.createDirectories(userFolder.resolve("agents"));
+        Files.writeString(userFolder.resolve("agents/reviewer.md"),
+                "---\ndescription: Reviews code\ntools: read_file, edit_file\n---\nReview carefully.\n");
+        var mainCalls = new AtomicInteger();
+        var subCalls = new AtomicInteger();
+        Model model = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                boolean sub = messages.stream().anyMatch(m -> m.getTextContent() != null
+                        && m.getTextContent().contains("You are reviewer"));
+                if (sub) {
+                    return switch (subCalls.incrementAndGet()) {
+                        case 1 -> Flux.just(response(ToolUseBlock.builder().id("r1").name("read_file")
+                                .input(Map.of("path", "Greeting.java")).content("{\"path\":\"Greeting.java\"}").build()));
+                        case 2 -> Flux.just(response(ToolUseBlock.builder().id("e1").name("edit_file")
+                                .input(Map.of("path", "Greeting.java", "old_string", "old", "new_string", "new"))
+                                .content("{}").build()));
+                        default -> Flux.just(response(TextBlock.builder().text("Found \"old\" on line 2.").build()));
+                    };
+                }
+                if (mainCalls.incrementAndGet() == 1) {
+                    assertThat(messages.stream().anyMatch(m -> m.getTextContent() != null
+                            && m.getTextContent().contains("reviewer: Reviews code"))).isTrue();
+                    return Flux.just(response(ToolUseBlock.builder().id("t1").name("task")
+                            .input(Map.of("agent", "reviewer", "prompt", "Review Greeting.java"))
+                            .content("{\"agent\":\"reviewer\",\"prompt\":\"Review Greeting.java\"}").build()));
+                }
+                return Flux.just(response(TextBlock.builder().text("The reviewer is done.").build()));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+        };
+        try (var agents = new Agents(root, model, AgentOptions.DEFAULT, userFolder)) {
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "Have it reviewed", Session.Mode.ASK, events::add);
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolCall c && c.name().equals("reviewer \u203a read_file"));
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolResult r && r.output().contains("Found \"old\""));
+            assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval); // the subagent never stops to ask
+            assertThat(Files.readString(root.resolve("Greeting.java"))).contains("old"); // no edits in Ask mode
+            assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        }
+    }
+
     /** A picture the request mentions reaches the model as an image, beside the text. */
     @Example
     void aMentionedPictureGoesAsAnImage() throws Exception {

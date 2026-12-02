@@ -176,6 +176,11 @@ public final class ProjectTools {
         listeners.put(sessionId, listener);
     }
 
+    /** Where session {@code sessionId}'s events go while it runs, if it runs. */
+    java.util.Optional<Consumer<AgentEvent>> listener(String sessionId) {
+        return java.util.Optional.ofNullable(listeners.get(sessionId));
+    }
+
     void unlisten(String sessionId) {
         listeners.remove(sessionId);
     }
