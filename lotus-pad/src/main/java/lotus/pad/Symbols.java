@@ -367,9 +367,6 @@ final class Symbols {
 
     // ---- view --------------------------------------------------------------------------------
 
-    /** How tall a row is. */
-    private static final float ROW = 28;
-
     /** The bar above the editor: the field, and the rows under it. */
     static Node<Pad.Msg> bar(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
@@ -451,9 +448,7 @@ final class Symbols {
             parts.add(k.text(shown + ":" + (s.at().span().start().line() + 1), Type.XS).color(t.mutedForeground())
                     .maxLines(1).key("path"));
         }
-        var row = ui.row(parts).gap(t.space(2)).align(Align.CENTER).height(ROW)
-                .padding(Insets.symmetric(0, t.space(2))).radius(t.radiusMd())
-                .hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed()))
+        var row = k.item(Kit.Size.DEFAULT, false, new ArrayList<Node<Pad.Msg>>(parts))
                 .onPress(new Pick(s));
         return chosen ? row.background(t.accent()) : row;
     }

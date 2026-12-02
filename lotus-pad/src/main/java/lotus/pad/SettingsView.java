@@ -153,11 +153,10 @@ final class SettingsView {
                 k.segment("Auto", mode == Session.Mode.AUTO, new Settings.SetDefaultMode(Session.Mode.AUTO)));
         var patterns = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var pattern : a.allowedCommands()) {
-            patterns.add(ui.row(k.icon(Icons.TERMINAL, 14), k.text(pattern, Type.SM).fontFamily(t.fonts().mono())
+            patterns.add(k.framed(ui.row(k.icon(Icons.TERMINAL, 14), k.text(pattern, Type.SM).fontFamily(t.fonts().mono())
                                     .color(t.foreground()).grow(1),
-                            k.iconButton(Icons.X, new Settings.RemovePattern(pattern), Kit.Size.XS))
-                    .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
-                    .radius(t.radiusMd()).border(1, t.border()).key(pattern));
+                            k.iconButton(Icons.X, new Settings.RemovePattern(pattern), Kit.Size.XS)).gap(t.space(2))
+                    .align(Align.CENTER), Kit.Size.DEFAULT).key(pattern));
         }
         var add = ui.row(k.input(o.pattern(), "mvn test  ·  git *  ·  npm run *", Settings.PatternDraft::new).grow(1)
                         .onKey("enter", new Settings.AddPattern()),

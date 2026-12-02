@@ -47,18 +47,29 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         DESTRUCTIVE
     }
 
-    /** Control sizes, in spacing units of height and side padding. */
+    /**
+     * Control sizes. Each is a row of the table behind {@link Metrics}: height, side padding and icon gap in
+     * spacing units, the icon's side in pixels, and the text: a {@link Type} step times a ratio. {@code SM} is the
+     * file tab's own size (24.9 px tall, 13 px text, 14 px icon).
+     */
     public enum Size {
-        XS(6, 2, Type.XS), SM(8, 2.5, Type.SM), DEFAULT(9, 2.5, Type.SM), LG(10, 2.5, Type.SM);
+        XS(5, 1.5, 1, 12, Type.XS, 1), SM(7, 2.5, 1.5, 14, Type.SM, 13 / 14f), DEFAULT(8, 2.5, 2, 16, Type.SM, 1),
+        LG(9, 3, 2, 18, Type.BASE, 1);
 
         final double height;
         final double padding;
+        final double gap;
+        final float icon;
         final Type type;
+        final float ratio;
 
-        Size(double height, double padding, Type type) {
+        Size(double height, double padding, double gap, float icon, Type type, float ratio) {
             this.height = height;
             this.padding = padding;
+            this.gap = gap;
+            this.icon = icon;
             this.type = type;
+            this.ratio = ratio;
         }
     }
 
@@ -76,6 +87,11 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     /** A kit for message type {@code M} with {@code theme}. */
     public static <M> Kit<M> of(Theme theme) {
         return new Kit<>(Ui.of(), theme);
+    }
+
+    /** The geometry shared by every control of {@code size}; see {@link Metrics}. */
+    public Metrics metrics(Size size) {
+        return Metrics.of(theme, size);
     }
 
     // ---- text ------------------------------------------------------------------------------------
@@ -119,10 +135,11 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         return button(label, onPress, variant, Size.DEFAULT);
     }
 
-    /** A button: label centred, {@code size} tall, rounded {@code md}, medium weight. */
-    public Node.Box<M> button(String label, M onPress, Variant variant, Size size) {
-        Objects.requireNonNull(variant, "variant");
-        Objects.requireNonNull(size, "size");
+    /** What a variant looks like: its fill, its ink, and the fills under the pointer and under a press. */
+    private record Look(Color fill, Color ink, Color hover, Color pressed) {
+    }
+
+    private Look look(Variant variant) {
         var fill = switch (variant) {
             case PRIMARY -> theme.primary();
             case SECONDARY -> theme.secondary();
@@ -149,11 +166,19 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
             case OUTLINE, GHOST -> pressed();
             case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.4 : 0.26);
         };
-        float radius = size == Size.XS ? Math.min(theme.radiusMd(), 8) : theme.radiusMd();
-        var box = ui.row(ui.spacer(), text(label, size.type).fontWeight(FontWeight.MEDIUM).color(ink).noWrap(), ui.spacer())
-                .align(Align.CENTER).height(theme.space(size.height))
-                .padding(Insets.symmetric(0, theme.space(size.padding))).radius(radius).background(fill)
-                .hover(Style.empty().background(hover)).active(Style.empty().background(pressed)).transition(COLORS)
+        return new Look(fill, ink, hover, pressed);
+    }
+
+    /** A button: label centred, {@code size}'s height, radius and padding (see {@link Metrics}), medium weight. */
+    public Node.Box<M> button(String label, M onPress, Variant variant, Size size) {
+        Objects.requireNonNull(variant, "variant");
+        Objects.requireNonNull(size, "size");
+        var look = look(variant);
+        var m = metrics(size);
+        var box = ui.row(ui.spacer(), label(label, m).fontWeight(FontWeight.MEDIUM).color(look.ink).noWrap(), ui.spacer())
+                .align(Align.CENTER).height(m.height())
+                .padding(Insets.symmetric(0, m.padding())).radius(m.radius()).background(look.fill)
+                .hover(Style.empty().background(look.hover)).active(Style.empty().background(look.pressed)).transition(COLORS)
                 .onPress(onPress);
         return variant == Variant.OUTLINE ? box.border(1, theme.border()).shadow(shadowXs()) : box;
     }
@@ -163,12 +188,26 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         return ui.icon(icon).size(size).color(theme.mutedForeground());
     }
 
-    /**
-     * A square ghost button holding {@code icon}: {@code size}'s height on each side, the icon at half of it
-     * (but never under 12 pixels), muted until hovered.
-     */
+    /** A square ghost button holding {@code icon}: {@code size}'s height on each side, its icon size, muted until hovered. */
     public Node.Box<M> iconButton(lotus.api.Icon icon, M onPress, Size size) {
         return iconBox(icon, size).onPress(onPress);
+    }
+
+    /**
+     * A square icon button of {@code variant}: a {@link Variant#PRIMARY} one is filled with the primary colour
+     * and its icon in the colour on it (send), the others as {@code iconButton(icon, onPress, size)}.
+     */
+    public Node.Box<M> iconButton(lotus.api.Icon icon, M onPress, Size size, Variant variant) {
+        Objects.requireNonNull(variant, "variant");
+        if (variant == Variant.GHOST) {
+            return iconButton(icon, onPress, size);
+        }
+        var look = look(variant);
+        var m = metrics(size);
+        return ui.row(ui.spacer(), ui.icon(icon).size(m.icon()).color(look.ink), ui.spacer())
+                .align(Align.CENTER).width(m.height()).height(m.height()).radius(m.radius()).background(look.fill)
+                .hover(Style.empty().background(look.hover)).active(Style.empty().background(look.pressed))
+                .transition(COLORS).onPress(onPress);
     }
 
     /** An icon button that opens a menu or popover beside itself: {@code open} gets the button's place. */
@@ -179,12 +218,25 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     private Node.Box<M> iconBox(lotus.api.Icon icon, Size size) {
         Objects.requireNonNull(size, "size");
-        float side = theme.space(size.height);
-        float radius = size == Size.XS ? Math.min(theme.radiusMd(), 8) : theme.radiusMd();
-        return ui.row(ui.spacer(), icon(icon, Math.max(12, Math.round(side / 2))), ui.spacer())
-                .align(Align.CENTER).width(side).height(side).radius(radius)
+        var m = metrics(size);
+        return ui.row(ui.spacer(), icon(icon, m.icon()), ui.spacer())
+                .align(Align.CENTER).width(m.height()).height(m.height()).radius(m.radius())
                 .hover(Style.empty().background(theme.accent())).active(Style.empty().background(pressed()))
                 .transition(COLORS);
+    }
+
+    /**
+     * A quiet pressable row of {@code size}: its height, radius, side padding and gap, nothing on it until the
+     * pointer comes (the accent) and a step more when pressed. {@code shown} raises it on the border colour as a
+     * tab is. A list row, a panel's tab or a chip of a toolbar is this; add {@code onPress} and the rest.
+     */
+    public Node.Box<M> item(Size size, boolean shown, List<Node<M>> content) {
+        var m = metrics(size);
+        var row = box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height())
+                .padding(Insets.symmetric(0, m.padding())).radius(m.radius())
+                .hover(Style.empty().background(shown ? theme.border() : theme.accent()))
+                .active(Style.empty().background(pressed())).transition(COLORS);
+        return shown ? row.background(theme.border()) : row;
     }
 
     /** The background of a quiet control (ghost button, icon button, list row) while it is pressed. */
@@ -193,39 +245,106 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     }
 
     /**
-     * One choice of a segmented control: the chosen one is raised on the background, the others muted
-     * until hovered. Put them in {@link #segmented}.
+     * One choice of a segmented control at {@link Size#SM}: the chosen one is raised on the background, the
+     * others muted until hovered. Put them in {@link #segmented}.
      */
     public Node.Box<M> segment(String label, boolean chosen, M onPress) {
-        var b = ui.row(text(label, Type.XS).fontWeight(chosen ? FontWeight.MEDIUM : FontWeight.REGULAR)
+        return segment(label, chosen, onPress, Size.SM);
+    }
+
+    /**
+     * One choice of a segmented control, as tall as a button of {@code size}: a press area that fills the track's
+     * height around the raised or quiet pill, which is inset by {@link #segmentInset}.
+     */
+    public Node.Box<M> segment(String label, boolean chosen, M onPress, Size size) {
+        var m = metrics(size);
+        float inset = segmentInset(m);
+        var pill = ui.row(label(label, m).fontWeight(chosen ? FontWeight.MEDIUM : FontWeight.REGULAR)
                         .color(chosen ? theme.foreground() : theme.mutedForeground()))
-                .align(Align.CENTER).height(theme.space(6)).padding(Insets.symmetric(0, theme.space(2.5)))
-                .radius(Math.max(0, theme.radiusMd() - 2))
+                .align(Align.CENTER).padding(Insets.symmetric(0, m.padding() - inset))
+                .radius(Math.max(0, m.radius() - inset))
                 .hover(Style.empty().background(chosen ? theme.background() : theme.accent()))
                 .active(Style.empty().background(chosen ? theme.background() : pressed())).transition(COLORS)
                 .onPress(onPress);
-        return chosen ? b.background(theme.background()).shadow(shadowXs()) : b;
+        return ui.row(chosen ? pill.background(theme.background()).shadow(shadowXs()) : pill)
+                .padding(Insets.all(inset)).height(m.height()).radius(m.radius()).onPress(onPress);
     }
 
-    /** A segmented control: {@code segments} side by side in a muted track. */
+    /** The space between a segmented control's track and its raised pill. */
+    private float segmentInset(Metrics m) {
+        return m.height() / 14;
+    }
+
+    /** A segmented control: {@code segments} side by side in a muted track, as tall as they are. */
     @SafeVarargs
     public final Node.Box<M> segmented(Node<M>... segments) {
         var list = new ArrayList<Node<M>>(segments.length);
         for (var segment : segments) { // element by element: the varargs array never escapes (Item 32)
             list.add(Objects.requireNonNull(segment, "segment"));
         }
-        return box(Axis.ROW, list).gap(theme.space(0.5)).padding(Insets.all(theme.space(0.5))).radius(theme.radiusMd())
+        return box(Axis.ROW, list).radius(metrics(Size.DEFAULT).radius()) // every size has the one radius
                 .background(theme.muted()).border(1, theme.border());
     }
 
     /** A switch: on, a primary track with the knob right; off, the input colour with the knob left. */
     public Node.Box<M> toggle(boolean on, M onPress) {
-        float h = theme.space(5);
-        float knob = h - 4;
+        float h = metrics(Size.XS).height();
+        float inset = h / 9;
+        float knob = h - 2 * inset;
         var dot = ui.row().width(knob).height(knob).radius(knob).background(theme.background()).shadow(shadowXs());
         var track = on ? ui.row(ui.spacer(), dot) : ui.row(dot, ui.spacer());
-        return track.align(Align.CENTER).width(theme.space(9)).height(h).padding(Insets.all(2)).radius(h)
+        return track.align(Align.CENTER).width(h * 9 / 5).height(h).padding(Insets.all(inset)).radius(h)
                 .background(on ? theme.primary() : theme.input()).transition(COLORS).onPress(onPress);
+    }
+
+    /** A control's label: the text of {@code m}, in the foreground colour. */
+    private Node.Text<M> label(String content, Metrics m) {
+        return ui.text(content).fontFamily(theme.fonts().sans()).fontSize(m.text()).lineHeight(m.leading())
+                .color(theme.foreground());
+    }
+
+    // ---- tabs ------------------------------------------------------------------------------------
+
+    /** The colour of a tab's text and icon: the foreground for the shown tab, muted for the others. */
+    public Color tabInk(boolean shown) {
+        return shown ? theme.foreground() : theme.mutedForeground();
+    }
+
+    /** A tab's label: a control's text at {@link Size#SM} in the tab's ink, on one line. */
+    public Node.Text<M> tabLabel(String text, boolean shown) {
+        return label(text, metrics(Size.SM)).color(tabInk(shown)).maxLines(1);
+    }
+
+    /** {@code icon} at a tab's icon size in the tab's ink. */
+    public Node.Graphic<M> tabIcon(lotus.api.Icon icon, boolean shown) {
+        return ui.icon(icon).size(metrics(Size.SM).icon()).color(tabInk(shown));
+    }
+
+    /** A dot of {@code color}, half a tab icon wide: a tab's busy, asking or unsaved mark. */
+    public Node.Box<M> tabDot(Color color) {
+        return dot(metrics(Size.SM).icon() / 2, color);
+    }
+
+    /** A square of an {@link Size#XS} control's side with {@code content} in the middle: a tab's pin or edit mark. */
+    public Node.Box<M> slot(Node<M> content) {
+        float side = metrics(Size.XS).height();
+        return ui.row(ui.spacer(), content, ui.spacer()).align(Align.CENTER).size(side, side);
+    }
+
+    /**
+     * A tab, the shape every control follows: a quiet pill of {@link Size#SM} holding {@code lead} (an icon, a
+     * dot), the label ({@code italic} for a preview) and {@code trail} (a close button, a {@link #slot}). The
+     * shown tab is raised on the border colour; the others show the accent on hover and a step more when pressed.
+     */
+    public Node.Box<M> tab(Node<M> lead, String text, boolean shown, boolean italic, Node<M> trail, M onPress) {
+        var m = metrics(Size.SM);
+        var title = tabLabel(text, shown);
+        var pill = ui.row(lead, italic ? title.style(Style.empty().italic(true)) : title, trail).gap(m.gap())
+                .align(Align.CENTER).height(m.height())
+                .padding(Insets.of(0, (m.height() - metrics(Size.XS).height()) / 2, 0, m.padding())).radius(m.radius())
+                .hover(Style.empty().background(shown ? theme.border() : theme.accent()))
+                .active(Style.empty().background(pressed())).transition(COLORS).onPress(onPress);
+        return shown ? pill.background(theme.border()) : pill;
     }
 
     /** A pill-shaped label of {@code variant}. */
@@ -270,18 +389,25 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
      * focus ring.
      */
     public Node.Input<M> field(String value, String placeholder, Function<? super String, ? extends M> onChange) {
+        return field(value, placeholder, onChange, Size.DEFAULT);
+    }
+
+    /** {@link #field} with the text of a control of {@code size}, so it sits on a button's baseline. */
+    public Node.Input<M> field(String value, String placeholder, Function<? super String, ? extends M> onChange,
+                               Size size) {
+        var m = metrics(size);
         return ui.input(value, placeholder, onChange)
-                .style(Style.empty().fontSize(theme.size(Type.SM)).lineHeight(Type.SM.leading()).color(theme.foreground())
+                .style(Style.empty().fontSize(m.text()).lineHeight(m.leading()).color(theme.foreground())
                         .fontFamily(theme.fonts().sans()))
                 .placeholderStyle(Style.empty().color(theme.mutedForeground()));
     }
 
     /**
-     * An Auvyx text input: a 36 px framed field showing {@code value}, or {@code placeholder} in the muted
-     * colour while it is empty; each edit sends {@code onChange.apply(newValue)}.
+     * An Auvyx text input at {@link Size#DEFAULT}: a framed field showing {@code value}, or {@code placeholder} in
+     * the muted colour while it is empty; each edit sends {@code onChange.apply(newValue)}.
      */
     public Node.Box<M> input(String value, String placeholder, Function<? super String, ? extends M> onChange) {
-        return input(value, placeholder, onChange, false);
+        return input(value, placeholder, onChange, false, Size.DEFAULT);
     }
 
     /**
@@ -290,9 +416,37 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
      */
     public Node.Box<M> input(String value, String placeholder, Function<? super String, ? extends M> onChange,
                              boolean autofocus) {
-        return ui.row(field(value, placeholder, onChange).autofocus(autofocus).grow(1)).align(Align.CENTER).height(theme.space(9))
-                .padding(Insets.symmetric(0, theme.space(2.5)))
-                .radius(theme.radiusMd()).border(1, theme.input())
+        return input(value, placeholder, onChange, autofocus, Size.DEFAULT);
+    }
+
+    /** An input of {@code size}. */
+    public Node.Box<M> input(String value, String placeholder, Function<? super String, ? extends M> onChange,
+                             Size size) {
+        return input(value, placeholder, onChange, false, size);
+    }
+
+    /**
+     * An input of {@code size}: the height, corner radius and padding of a button of that size, and its text on
+     * the same baseline as that button's label (law: see {@link Metrics}).
+     */
+    public Node.Box<M> input(String value, String placeholder, Function<? super String, ? extends M> onChange,
+                             boolean autofocus, Size size) {
+        return frame(field(value, placeholder, onChange, size).autofocus(autofocus).grow(1), size);
+    }
+
+    /**
+     * {@code content} in the frame of an {@link #input} of {@code size}: its height, corner radius and padding,
+     * so it lines up with buttons of that size.
+     */
+    public Node.Box<M> framed(Node<M> content, Size size) {
+        return frame(content, size);
+    }
+
+    private Node.Box<M> frame(Node<M> content, Size size) {
+        var m = metrics(size);
+        return ui.row(content).align(Align.CENTER)
+                .height(m.height()).padding(Insets.symmetric(0, m.padding()))
+                .radius(m.radius()).border(1, theme.input())
                 .background(theme.darkMode() ? theme.input().withAlpha(0.3) : Color.TRANSPARENT).shadow(shadowXs());
     }
 
@@ -339,13 +493,14 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     private Node.Box<M> sidebarItem(List<Node<M>> lead, String label, String meta, boolean current, M onPress) {
         Objects.requireNonNull(meta, "meta");
         var parts = new ArrayList<Node<M>>(lead);
-        parts.add(text(label, Type.SM).fontWeight(current ? FontWeight.MEDIUM : FontWeight.REGULAR)
+        parts.add(label(label, metrics(Size.DEFAULT)).fontWeight(current ? FontWeight.MEDIUM : FontWeight.REGULAR)
                 .color(current ? theme.accentForeground() : theme.foreground()).maxLines(1).grow(1));
         if (!meta.isEmpty()) {
             parts.add(text(meta, Type.XS).color(theme.mutedForeground()));
         }
-        var row = box(Axis.ROW, parts).gap(theme.space(2)).align(Align.CENTER).height(theme.space(8))
-                .padding(Insets.symmetric(0, theme.space(2))).radius(theme.radiusMd())
+        var m = metrics(Size.DEFAULT);
+        var row = box(Axis.ROW, parts).gap(m.gap()).align(Align.CENTER).height(m.height())
+                .padding(Insets.symmetric(0, m.padding())).radius(m.radius())
                 .hover(Style.empty().background(theme.accent())).active(Style.empty().background(pressed()))
                 .transition(COLORS).onPress(onPress);
         return current ? row.background(theme.accent()) : row;
@@ -377,8 +532,8 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         float h = 2 * MENU_PADDING + 2;
         for (var e : entries) {
             h += switch (e) {
-                case MenuEntry.Item<M> i -> i.detail().isEmpty() ? theme.space(8) : theme.space(13);
-                case MenuEntry.Header<M> _ -> theme.space(7);
+                case MenuEntry.Item<M> i -> itemHeight(!i.detail().isEmpty());
+                case MenuEntry.Header<M> _ -> metrics(Size.SM).height();
                 case MenuEntry.Separator<M> _ -> 1 + 2 * MENU_PADDING;
             };
         }
@@ -410,30 +565,37 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     private static final float MENU_PADDING = 4;
 
+    /** A menu item's height: a control of the default size, or a half as tall again with a second line. */
+    private float itemHeight(boolean detailed) {
+        float h = metrics(Size.DEFAULT).height();
+        return detailed ? h * 13 / 8 : h;
+    }
+
     private Node.Box<M> menuRow(MenuEntry<M> entry) {
         return switch (entry) {
             case MenuEntry.Separator<M> _ -> ui.column(separator()).padding(Insets.symmetric(MENU_PADDING, 0));
             case MenuEntry.Header<M>(var label) -> ui.row(text(label, Type.XS).fontWeight(FontWeight.MEDIUM)
-                    .color(theme.mutedForeground())).align(Align.CENTER).height(theme.space(7))
-                    .padding(Insets.symmetric(0, theme.space(2)));
+                    .color(theme.mutedForeground())).align(Align.CENTER).height(metrics(Size.SM).height())
+                    .padding(Insets.symmetric(0, metrics(Size.SM).padding()));
             case MenuEntry.Item<M> item -> {
+                var m = metrics(Size.DEFAULT);
                 var tone = !item.enabled() ? theme.mutedForeground()
                         : item.danger() ? theme.destructive() : theme.foreground();
                 var parts = new ArrayList<Node<M>>();
-                item.icon().ifPresent(i -> parts.add(icon(i, 15).color(item.danger() && item.enabled() ? tone
+                item.icon().ifPresent(i -> parts.add(icon(i, m.icon()).color(item.danger() && item.enabled() ? tone
                         : theme.mutedForeground())));
-                var label = text(item.label(), Type.SM).color(tone).maxLines(1);
+                var label = label(item.label(), m).color(tone).maxLines(1);
                 parts.add(item.detail().isEmpty() ? label.grow(1) : ui.column(label, text(item.detail(), Type.XS)
                         .color(theme.mutedForeground()).maxLines(1)).gap(theme.space(0.5f)).grow(1));
                 if (!item.shortcut().isEmpty()) {
                     parts.add(text(item.shortcut(), Type.XS).color(theme.mutedForeground()));
                 }
                 if (item.checked()) {
-                    parts.add(icon(Icons.CHECK, 15).color(theme.foreground()));
+                    parts.add(icon(Icons.CHECK, m.icon()).color(theme.foreground()));
                 }
-                var row = box(Axis.ROW, parts).gap(theme.space(2)).align(Align.CENTER)
-                        .height(item.detail().isEmpty() ? theme.space(8) : theme.space(13))
-                        .padding(Insets.symmetric(0, theme.space(2))).radius(theme.radiusMd());
+                var row = box(Axis.ROW, parts).gap(m.gap()).align(Align.CENTER)
+                        .height(itemHeight(!item.detail().isEmpty()))
+                        .padding(Insets.symmetric(0, m.padding())).radius(m.radius());
                 if (!item.enabled()) {
                     yield row;
                 }

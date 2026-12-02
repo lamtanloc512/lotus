@@ -114,7 +114,7 @@ final class PadView {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
             var guides = new ArrayList<Node.Keyed<Msg>>();
             for (int level = 0; level < r.depth(); level++) {
-                guides.add(ui.row(ui.row().width(1).height(t.space(8)).background(t.border()))
+                guides.add(ui.row(ui.row().width(1).height(k.metrics(Kit.Size.DEFAULT).height()).background(t.border()))
                         .width(t.space(3.5f)).padding(Insets.of(0, 0, 0, 7)).key(level));
             }
             var indent = ui.row(guides);
@@ -168,25 +168,14 @@ final class PadView {
         var tabs = ui.row(ui.each(indices, i -> m.docs().get(i).id(), i -> {
             var d = m.docs().get(i);
             boolean shown = i == m.active();
-            var close = d.pinned() ? ui.row(k.icon(Icons.PIN, 12).color(t.mutedForeground())).align(Align.CENTER)
-                    .width(t.space(5)).height(t.space(5))
+            Node<Msg> close = d.pinned() ? k.slot(k.icon(Icons.PIN, k.metrics(Kit.Size.XS).icon()).color(t.mutedForeground()))
                     : d.dirty()
-                    ? ui.row(ui.spacer(), k.dot(t.space(2), t.foreground().withAlpha(0.6)), ui.spacer())
-                            .align(Align.CENTER).size(t.space(5), t.space(5)).onPress(new Pad.Close(i))
-                    : k.iconButton(Icons.X, new Pad.Close(i), Kit.Size.XS).width(t.space(5)).height(t.space(5));
-            var title = k.text(d.name(), Type.SM).fontSize(t.size(Type.SM) * 13 / 14f) // a little smaller than lists
-                    .color(shown ? t.foreground() : t.mutedForeground()).maxLines(1);
-            if (d.preview()) { // the preview tab: the next file opened with one click takes its place
-                title = title.style(Style.empty().italic(true));
-            }
-            var pill = ui.row(k.icon(fileIcon(d.name()), 14).color(shown ? t.foreground() : t.mutedForeground()),
-                            title, close)
-                    .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7))
-                    .padding(Insets.of(0, t.space(1), 0, t.space(2.5f))).radius(t.radiusMd())
-                    .hover(Style.empty().background(shown ? t.border() : t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS)
-                    .onPress(new Pad.Show(i)).onDoublePress(new Pad.Keep(i))
+                    ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(new Pad.Close(i))
+                    : k.iconButton(Icons.X, new Pad.Close(i), Kit.Size.XS);
+            // the preview tab, in italics: the next file opened with one click takes its place
+            return k.tab(k.tabIcon(fileIcon(d.name()), shown), d.name(), shown, d.preview(), close, new Pad.Show(i))
+                    .onDoublePress(new Pad.Keep(i))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Tab(i), a));
-            return shown ? pill.background(t.border()) : pill;
         })).gap(t.space(1)).align(Align.CENTER);
         // room for the window buttons the system draws over a bar that replaces its title bar
         var buttons = ui.row().width(chrome == Chrome.MAC ? lotus.desktop.WindowOptions.Titlebar.INSET : 0);
@@ -229,21 +218,16 @@ final class PadView {
             }
             var s = h.sessions().get(index);
             boolean shown = index == h.current();
-            var lead = switch (s.phase()) {
-                case RUNNING -> k.dot(7, t.info());
-                case ASKING -> k.dot(7, t.warning());
-                case IDLE -> k.icon(Icons.SPARKLES, 13).color(shown ? t.foreground() : t.mutedForeground());
+            Node<Msg> lead = switch (s.phase()) {
+                case RUNNING -> k.tabDot(t.info());
+                case ASKING -> k.tabDot(t.warning());
+                case IDLE -> k.tabIcon(Icons.SPARKLES, shown);
             };
             var title = s.title().length() > 28 ? s.title().substring(0, 27) + "…" : s.title();
-            var pill = ui.row(lead, k.text(title, Type.SM).fontSize(t.size(Type.SM) * 13 / 14f)
-                                    .color(shown ? t.foreground() : t.mutedForeground()).maxLines(1),
-                            k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS).width(t.space(5)).height(t.space(5)))
-                    .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7))
-                    .padding(Insets.of(0, t.space(1), 0, t.space(2.5f))).radius(t.radiusMd())
-                    .hover(Style.empty().background(shown ? t.border() : t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS)
-                    .onPress(new Harness.PickSession(index))
+            var pill = k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS),
+                            new Harness.PickSession(index))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(h.sessions().indexOf(s)), a));
-            pills.add((shown ? pill.background(t.border()) : pill).key(id));
+            pills.add(pill.key(id));
         }
         return ui.row(pills).gap(t.space(1)).align(Align.CENTER);
     }
