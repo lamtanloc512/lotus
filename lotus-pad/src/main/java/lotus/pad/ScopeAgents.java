@@ -114,6 +114,44 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public String summarize(Path root, String prompt) throws IOException {
+        AgentSettings now;
+        synchronized (this) {
+            now = settings;
+        }
+        if (now.provider() == AgentSettings.Provider.CODEX) {
+            var c = onCodex().orElseThrow(() -> new IOException("Install Codex first: " + Codex.INSTALL));
+            var id = "summary-" + java.util.UUID.randomUUID();
+            var text = new StringBuilder();
+            var error = new StringBuilder();
+            c.run(root, id, prompt, lotus.agent.Session.Mode.PLAN, now.model(), now.effort().claude, e -> {
+                if (e instanceof AgentEvent.Text(var b, var delta)) {
+                    text.append(delta);
+                } else if (e instanceof AgentEvent.Finished(var why, var stopped) && !why.isEmpty()) {
+                    error.append(why);
+                }
+            });
+            c.forget(id);
+            if (text.isEmpty()) {
+                throw new IOException(error.isEmpty() ? "Codex wrote no summary" : error.toString());
+            }
+            return text.toString().strip();
+        }
+        try {
+            Supplier<String> tokens = login.<Supplier<String>>map(l -> l).orElse(() -> {
+                throw new IllegalStateException("Install the Anthropic command line: " + ConsoleLogin.INSTALL);
+            });
+            var text = Agents.ask(now, tokens, prompt);
+            if (text.isEmpty()) {
+                throw new IOException("The model wrote no summary");
+            }
+            return text;
+        } catch (RuntimeException e) {
+            throw new IOException(e.getMessage() == null ? e.toString() : e.getMessage(), e);
+        }
+    }
+
+    @Override
     public synchronized void forget(String session) {
         codex.ifPresent(c -> c.forget(session));
         if (agents != null) {

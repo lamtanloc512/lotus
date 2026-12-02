@@ -79,9 +79,9 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 3.2 | Restore the model's side of a conversation (AgentScope memory, Codex thread) when a session reopens | M | O | 3.1 | merged: the next request replays the conversation (`Replay`), for both backends; also after a rewind |
 | 3.3 | Checkpoints and revert by turn, handling files edited afterwards | M | O | | merged: a `Session.Checkpoint` per file per request (codec format 2), `Session.rewind`, `Merge.three` keeps the user's later edits, "Revert" under each request |
 | 3.4 | Accept or reject each hunk | M | S | 3.3 | merged: `FileChange.accepted` (what is reviewed), `accept` and `reject` by hunk with laws; a rejected hunk leaves the file through `Merge.three` |
-| 3.5 | Real compaction: a summary, run automatically near the limit | M | S | | todo |
+| 3.5 | Real compaction: a summary, run automatically near the limit | M | S | | merged: `Session.Summary`, the model sums up (`AgentPort.summarize`), by hand (palette) or when a turn ends 80% full; the replay starts at the summary |
 | 3.6 | Record changes made by shell commands | M | O | | todo |
-| 3.7 | Queue messages, edit and resend an earlier one | M | S | | todo |
+| 3.7 | Queue messages, edit and resend an earlier one | M | S | | merged: requests written while busy wait above the composer and go out as turns end; "Revert" brings an earlier request back to edit and resend |
 | 3.8 | Give the agent LSP diagnostics (a new tool, and attached after each edit) | M | O | | todo. Not S: when the agent writes a file the editor also has open, who tells the server, and how long to wait for its answer, needs a design first |
 | 3.9 | `multi_edit` tool | S | H | | merged |
 | 3.10 | `web_fetch` tool, todo list (with an `AgentEvent` and a card) | M | S | | `web_fetch` merged. The todo list adds a field to `Session`, so it waits for 3.1 like 3.5 |

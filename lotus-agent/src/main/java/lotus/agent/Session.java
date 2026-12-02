@@ -121,6 +121,16 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     }
 
     /**
+     * The conversation before this point, summed up by the model when the session was compacted: the model
+     * remembers only this and what follows ({@link Replay} starts here).
+     */
+    public record Summary(String text) implements Item {
+        public Summary {
+            Objects.requireNonNull(text, "text");
+        }
+    }
+
+    /**
      * A checkpoint, not shown: {@code path}'s text before the request it follows first changed it ({@code ""}
      * when the file did not exist). One per file per request, so a request's edits can be undone
      * ({@link #rewind}).
@@ -157,6 +167,21 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
             list.add(item instanceof Tool t && t.state() == ToolState.ASKING ? t.with(ToolState.RUNNING, t.output()) : item);
         }
         return new Session(id, title, list, Phase.RUNNING, "", changes, mode, usage);
+    }
+
+    /** This session while the model sums it up: busy, so nothing is sent meanwhile. */
+    public Session compacting() {
+        return new Session(id, title, items, Phase.RUNNING, "", changes, mode, usage);
+    }
+
+    /**
+     * This session compacted into {@code summary}: idle, with the summary after what came before (the transcript
+     * stays for the user), and no context in use until the next call says how much.
+     */
+    public Session compacted(String summary) {
+        var list = new ArrayList<>(items);
+        list.add(new Summary(summary));
+        return new Session(id, title, list, Phase.IDLE, "", changes, mode, new Usage(0, usage.output()));
     }
 
     /** The calls waiting for the user's answer. */

@@ -79,9 +79,9 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 3.2 | Khôi phục hội thoại phía model (bộ nhớ AgentScope, thread Codex) khi mở lại phiên | M | O | 3.1 | merged: yêu cầu kế tiếp phát lại cuộc hội thoại (`Replay`), cho cả hai backend; cả sau khi rewind |
 | 3.3 | Checkpoint và revert theo lượt, xử lý file đã bị sửa sau đó | M | O | | merged: mỗi yêu cầu giữ một `Session.Checkpoint` cho mỗi file (codec định dạng 2), `Session.rewind`, `Merge.three` giữ lại phần người dùng sửa sau đó, nút "Revert" dưới mỗi yêu cầu |
 | 3.4 | Chấp nhận hoặc từ chối từng hunk | M | S | 3.3 | merged: `FileChange.accepted` (phần đã duyệt), `accept` và `reject` theo hunk kèm luật; hunk bị từ chối được gỡ khỏi file qua `Merge.three` |
-| 3.5 | Compact thật: tóm tắt, tự chạy khi gần đầy | M | S | | todo |
+| 3.5 | Compact thật: tóm tắt, tự chạy khi gần đầy | M | S | | merged: `Session.Summary`, model tự tóm tắt (`AgentPort.summarize`), chạy bằng tay (bảng lệnh) hoặc khi một lượt xong mà context đã đầy 80%; phần phát lại bắt đầu từ bản tóm tắt |
 | 3.6 | Ghi nhận thay đổi do lệnh shell gây ra | M | O | | todo |
-| 3.7 | Xếp hàng tin nhắn, sửa và gửi lại tin cũ | M | S | | todo |
+| 3.7 | Xếp hàng tin nhắn, sửa và gửi lại tin cũ | M | S | | merged: yêu cầu viết lúc agent đang chạy chờ phía trên ô chat và được gửi khi mỗi lượt xong; "Revert" đưa một yêu cầu cũ về để sửa và gửi lại |
 | 3.8 | Đưa diagnostics của LSP cho agent (tool mới, và kèm sau mỗi lần sửa) | M | O | | todo. Không phải S: khi agent ghi một file mà editor cũng đang mở thì ai báo cho server, và đợi câu trả lời bao lâu, cần thiết kế trước |
 | 3.9 | Tool `multi_edit` | S | H | | merged |
 | 3.10 | Tool `web_fetch`, todo list (có `AgentEvent` và thẻ UI) | M | S | | `web_fetch` merged. Todo list thêm một trường vào `Session`, nên đợi 3.1 như 3.5 |

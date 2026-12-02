@@ -76,7 +76,17 @@ class HarnessTest {
                 emit.accept(new AgentEvent.ToolResult("c1", "The user said no.", AgentEvent.Outcome.DENIED));
             }
             emit.accept(new AgentEvent.Text("b2", "Done."));
+            emit.accept(new AgentEvent.Usage(context, 10));
             emit.accept(new AgentEvent.Finished("", false));
+        }
+
+        int context = 1000;
+        final List<String> summarized = new ArrayList<>();
+
+        @Override
+        public String summarize(Path folder, String prompt) {
+            summarized.add(prompt);
+            return "We changed the greeting to new.";
         }
 
         @Override
@@ -223,6 +233,53 @@ class HarnessTest {
         assertThat(Files.readString(root.resolve("Greeting.java"))).contains("\"old\"");
         assertThat(app.state().harness().session().changes()).isEmpty();
         assertThat(id).isNotEqualTo(second);
+    }
+
+    /**
+     * Compacting sums the conversation up: the summary shows, the model forgets, and the next request carries the
+     * summary instead of what came before it. A turn that leaves the context nearly full compacts by itself.
+     */
+    @Example
+    void compactingSumsUpAndTheNextRequestCarriesTheSummary() {
+        var agent = new Scripted();
+        var app = harness(agent);
+        app.type("Say new").key("enter").settle().press("Allow").settle();
+        var id = app.state().harness().session().id();
+        app.send(new Harness.Compact()).settle();
+        assertThat(agent.summarized).hasSize(1);
+        assertThat(agent.summarized.getFirst()).contains("User: Say new").contains("Agent: Done.");
+        assertThat(app.state().harness().session().items().getLast())
+                .isEqualTo(new lotus.agent.Session.Summary("We changed the greeting to new."));
+        assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.IDLE);
+        assertThat(agent.forgotten).containsExactly(id);
+        assertThat(app.dump()).contains("Conversation compacted.");
+        app.type("Now in French").key("enter").settle();
+        assertThat(agent.requests.getLast()).contains("Summary of the conversation before: We changed the greeting")
+                .doesNotContain("User: Say new").endsWith("Now in French");
+
+        agent.context = 120_000; // of the scripted model's 128,000
+        app.press("Allow").settle();
+        assertThat(agent.summarized).hasSize(2);
+        assertThat(app.state().harness().session().items().getLast()).isInstanceOf(lotus.agent.Session.Summary.class);
+        assertThat(app.state().harness().session().usage().context()).isZero();
+    }
+
+    /** A request written while the agent works waits, shows above the composer, and goes out when the turn ends. */
+    @Example
+    void requestsWrittenWhileTheAgentWorksAreQueued() {
+        var agent = new Scripted();
+        var app = harness(agent);
+        app.type("Say new").key("enter").settle(); // waits for approval: busy
+        app.type("Then add a test").key("enter").settle();
+        app.type("And a changelog line").key("enter").settle();
+        var id = app.state().harness().session().id();
+        assertThat(app.state().harness().layout().queue(id)).containsExactly("Then add a test", "And a changelog line");
+        assertThat(app.dump()).contains("text \"Then add a test\"").contains("text \"Next\"");
+        app.send(new Harness.Unqueue(id, 1)).settle();
+        assertThat(app.state().harness().draft()).isEqualTo("And a changelog line");
+        app.press("Allow").settle();
+        assertThat(agent.requests).containsExactly("Say new", "Then add a test");
+        assertThat(app.state().harness().layout().queue(id)).isEmpty();
     }
 
     @Example

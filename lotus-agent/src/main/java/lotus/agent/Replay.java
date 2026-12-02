@@ -37,9 +37,19 @@ public final class Replay {
     public static String message(Session earlier, String request, int limit) {
         Objects.requireNonNull(earlier, "earlier");
         Objects.requireNonNull(request, "request");
+        var conversation = conversation(earlier, limit);
+        return conversation.isEmpty() ? request : HEAD + "\n" + conversation + "\n\n" + NEXT + "\n" + request;
+    }
+
+    /**
+     * The conversation of {@code s} from its last summary on, between {@code <conversation>} tags, its newest
+     * lines that fit in {@code limit} characters; {@code ""} when nothing was said.
+     */
+    static String conversation(Session s, int limit) {
         var lines = new ArrayList<String>();
-        for (var item : earlier.items()) {
+        for (var item : sinceSummary(s)) {
             switch (item) {
+                case Session.Summary(var text) -> lines.add("Summary of the conversation before: " + text.strip());
                 case Session.User(var text) -> lines.add("User: " + text.strip());
                 case Session.Reply(var b, var text) -> {
                     if (!text.isBlank()) {
@@ -55,7 +65,7 @@ public final class Replay {
             }
         }
         if (lines.isEmpty()) {
-            return request;
+            return "";
         }
         // the newest lines that fit
         var kept = new ArrayList<String>();
@@ -73,7 +83,33 @@ public final class Replay {
             size += line.length() + 1;
         }
         java.util.Collections.reverse(kept);
-        return HEAD + "\n<conversation>\n" + String.join("\n", kept) + "\n</conversation>\n\n" + NEXT + "\n" + request;
+        return "<conversation>\n" + String.join("\n", kept) + "\n</conversation>";
+    }
+
+    /** The items from the last summary on: what came before it is in the summary. */
+    static java.util.List<Session.Item> sinceSummary(Session s) {
+        var items = s.items();
+        for (int i = items.size() - 1; i >= 0; i--) {
+            if (items.get(i) instanceof Session.Summary) {
+                return items.subList(i, items.size());
+            }
+        }
+        return items;
+    }
+
+    /** The longest conversation a summary is asked of, in characters. */
+    public static final int SUMMARY_LIMIT = 120_000;
+
+    /**
+     * What the model is asked to compact {@code s} with: the conversation (from its last summary on) and how to
+     * sum it up.
+     */
+    public static String summaryRequest(Session s) {
+        var conversation = conversation(s, SUMMARY_LIMIT);
+        return """
+                Sum up the conversation below so that you can carry on the work from your summary alone: the                 user's goals and wishes, decisions taken and why, files read and changed and what changed,                 commands run and their results, what is done, what is left, and open questions. Keep names, paths                 and numbers exact. Write plain text, under 800 words. Do not call tools.
+
+                """ + conversation;
     }
 
     /** The replayed conversation's characters in {@code message}, for the law; 0 for a plain request. */

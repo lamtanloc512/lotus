@@ -79,6 +79,14 @@ public interface AgentPort {
     default void forget(String session) {
     }
 
+    /**
+     * The model's answer to {@code prompt}, asked once in {@code root} without tools or memory: how a session is
+     * summed up when it is compacted. Blocks; call it in a command.
+     */
+    default String summarize(Path root, String prompt) throws IOException {
+        throw new IOException("This agent cannot sum up a conversation");
+    }
+
     /** Signs out of the Console account and goes back to the saved key, if any. */
     default void signOut() throws IOException {
     }

@@ -66,6 +66,7 @@ final class PadCommands {
                 Command.when("file.open-terminal", "Open in Terminal", "File", m -> m.doc().flatMap(Pad.Doc::path)
                         .map(p -> new Menus.OpenTerminal(p.getParent()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
+                Command.send("agent.compact", "Compact Conversation", "Agent", new Harness.Compact()),
                 Command.send("agent.show", "Show Agent", "Agent", new Harness.ShowView(Harness.View.AGENT)),
                 Command.when("agent.add-selection", "Add to Agent Thread", "Agent", m -> m.doc()
                         .filter(d -> d.path().isPresent()).map(_ -> new Harness.MentionLines())),

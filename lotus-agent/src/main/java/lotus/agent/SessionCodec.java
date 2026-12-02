@@ -16,7 +16,7 @@ import lotus.api.Result;
  * <pre>
  * lotus-session  1
  * id  title  root  saved  phase  reply  mode  usage(context, output)  items(n)  changes(n)   one line each, key first
- * item  user|reply|thought|tool|notice|checkpoint  fields...  (checkpoint: version 2)           n lines
+ * item  user|reply|thought|tool|notice|checkpoint|summary  fields...  (the last two: version 2) n lines
  * change  key  path  before  after  accepted   (accepted: version 2; before it, the same as before) n lines
  * end
  * </pre>
@@ -84,6 +84,7 @@ public final class SessionCodec {
                         row(out, "item", "tool", call, name, input, path, state.name(), output);
                 case Session.Notice(var text, var error) -> row(out, "item", "notice", text, String.valueOf(error));
                 case Session.Checkpoint(var path, var before) -> row(out, "item", "checkpoint", path, before);
+                case Session.Summary(var text) -> row(out, "item", "summary", text);
             }
         }
         s.changes().forEach((key, c) -> row(out, "change", key, c.path(), c.before(), c.after(), c.accepted()));
@@ -258,6 +259,7 @@ public final class SessionCodec {
                         choice(Session.ToolState.class, cols[6]), cols[7]) : bad();
                 case "notice" -> sized(cols, 4) ? new Session.Notice(cols[2], bool(cols[3])) : bad();
                 case "checkpoint" -> sized(cols, 4) ? new Session.Checkpoint(cols[2], cols[3]) : bad();
+                case "summary" -> sized(cols, 3) ? new Session.Summary(cols[2]) : bad();
                 default -> {
                     fail("unknown item " + shown(cols[1]));
                     yield bad();

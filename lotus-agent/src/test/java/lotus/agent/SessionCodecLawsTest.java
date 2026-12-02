@@ -38,7 +38,8 @@ class SessionCodecLawsTest {
                 Combinators.combine(t, t).as(Session.Thought::new),
                 Combinators.combine(t, t, t, t, Arbitraries.of(Session.ToolState.class), t).as(Session.Tool::new),
                 Combinators.combine(t, Arbitraries.of(true, false)).as(Session.Notice::new),
-                Combinators.combine(t, t).as(Session.Checkpoint::new));
+                Combinators.combine(t, t).as(Session.Checkpoint::new),
+                t.map(Session.Summary::new));
     }
 
     @Provide

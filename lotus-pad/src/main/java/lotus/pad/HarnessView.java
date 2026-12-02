@@ -338,6 +338,13 @@ final class HarnessView {
             case Session.Notice(var text, var error) -> k.text(text, Type.SM)
                     .color(error ? t.destructive() : t.mutedForeground());
             case Session.Checkpoint _ -> ui.row();
+            case Session.Summary(var text) -> ui.column(
+                            ui.row(k.icon(Icons.HISTORY, 14).color(t.mutedForeground()),
+                                    k.text("Conversation compacted. The agent goes on from this summary:", Type.XS)
+                                            .fontWeight(FontWeight.MEDIUM).color(t.mutedForeground())).gap(t.space(1.5f))
+                                    .align(Align.CENTER),
+                            k.text(text.strip(), Type.SM).color(t.mutedForeground()))
+                    .gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border());
         };
     }
 
@@ -621,7 +628,7 @@ final class HarnessView {
                 .key("composer-text");
         // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,
         // so the editor keeps its caret and undo when the first character comes
-        var hint = !h.draft().isEmpty() ? "" : s.busy() ? "The agent is working… write your next request"
+        var hint = !h.draft().isEmpty() ? "" : s.busy() ? "The agent is working… your next request is sent when it ends"
                 : "Ask the agent to do something…";
         Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground())
                 .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)), editor);
@@ -649,7 +656,23 @@ final class HarnessView {
         var box = ui.column(ui.column(field).padding(Insets.symmetric(0, t.space(1))), tools)
                 .gap(t.space(2)).maxWidth(820).padding(Insets.of(t.space(3), inset, inset, inset))
                 .radius(k.metrics(Kit.Size.DEFAULT).radius() + inset).border(1, t.border()).background(t.card()).shadow(k.shadowXs());
-        return ui.column(box).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
+        var waiting = h.layout().queue(s.id());
+        if (waiting.isEmpty()) {
+            return ui.column(box).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
+        }
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (int i = 0; i < waiting.size(); i++) {
+            rows.add(ui.row(k.icon(Icons.HISTORY, 13).color(t.mutedForeground()),
+                            k.text(waiting.get(i).strip().lines().findFirst().orElse(""), Type.XS).color(t.foreground())
+                                    .maxLines(1).grow(1),
+                            k.text(i == 0 ? "Next" : "Queued", Type.XS).color(t.mutedForeground()),
+                            k.iconButton(Icons.X, new Harness.Unqueue(s.id(), i), Kit.Size.XS))
+                    .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(3)))
+                    .radius(t.radiusMd()).background(t.muted()).key("queued-" + i));
+        }
+        var queue = ui.column(rows).gap(t.space(1)).maxWidth(800);
+        return ui.column(queue, box).gap(t.space(2)).align(Align.CENTER)
+                .padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
     }
 
     /** The mode's name in the composer. */

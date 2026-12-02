@@ -255,18 +255,28 @@ final class Harness {
      * @param right the right-hand panel shows (the conversation in the Editor view; the session's context and
      *              changes in the Agent view)
      * @param tab   what the panel shows in the Agent view
-     * @param base  the panel's width when a resize began
+     * @param base   the panel's width when a resize began
+     * @param roots  the folder each session works in
+     * @param queued the requests typed while each session was busy, sent one by one as its turns end
      */
-    record Layout(List<String> tabs, boolean right, RightTab tab, int base, Map<String, java.nio.file.Path> roots) {
+    record Layout(List<String> tabs, boolean right, RightTab tab, int base, Map<String, java.nio.file.Path> roots,
+                  Map<String, List<String>> queued) {
         Layout {
             tabs = List.copyOf(tabs);
             Objects.requireNonNull(tab, "tab");
             roots = Map.copyOf(roots);
+            var q = new HashMap<String, List<String>>();
+            queued.forEach((k, v) -> {
+                if (!v.isEmpty()) {
+                    q.put(k, List.copyOf(v));
+                }
+            });
+            queued = Map.copyOf(q);
         }
 
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, RightTab tab, int base) {
-            this(tabs, right, tab, base, Map.of());
+            this(tabs, right, tab, base, Map.of(), Map.of());
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -281,7 +291,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, tab, base, map);
+            return new Layout(tabs, right, tab, base, map, queued);
         }
 
         Layout opened(String id) {
@@ -290,25 +300,37 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, tab, base, roots);
+            return new Layout(list, right, tab, base, roots, queued);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, tab, base, roots);
+            return new Layout(list, right, tab, base, roots, queued);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, tab, base, roots);
+            return new Layout(tabs, on, tab, base, roots, queued);
         }
 
         Layout tab(RightTab t) {
-            return new Layout(tabs, true, t, base, roots);
+            return new Layout(tabs, true, t, base, roots, queued);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, tab, b, roots);
+            return new Layout(tabs, right, tab, b, roots, queued);
+        }
+
+        /** The requests waiting for session {@code id}'s turn to end, oldest first. */
+        List<String> queue(String id) {
+            return queued.getOrDefault(id, List.of());
+        }
+
+        /** Session {@code id}'s waiting requests set to {@code list}. */
+        Layout queue(String id, List<String> list) {
+            var map = new HashMap<>(queued);
+            map.put(id, list);
+            return new Layout(tabs, right, tab, base, roots, map);
         }
     }
 
@@ -318,6 +340,10 @@ final class Harness {
 
     /** Show the conversation or the editor. */
     record ShowView(View view) implements Msg {
+    }
+
+    /** Take back request {@code index} waiting for session {@code session}'s turn (it goes back to the composer). */
+    record Unqueue(String session, int index) implements Msg {
     }
 
     /** The request being written changed. */
@@ -503,9 +529,19 @@ final class Harness {
     record Rejected(String session, lotus.agent.FileChange change, Result<Boolean> outcome) implements Msg {
     }
 
-    /** Clear the conversation's context: start a new session in the same mode. */
+    /**
+     * Compact the shown conversation: the model sums it up, then remembers only the summary and what follows
+     * (also done by itself when a turn ends with the context {@link #COMPACT_AT} full).
+     */
     record Compact() implements Msg {
     }
+
+    /** The model's summary of session {@code session}, or why there is none. */
+    record Compacted(String session, Result<String> summary) implements Msg {
+    }
+
+    /** How full the context may get before a session is compacted by itself, when a turn ends. */
+    static final double COMPACT_AT = 0.8;
 
     /** The next editor state for harness message {@code msg}. */
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
@@ -517,26 +553,30 @@ final class Harness {
             case Send() -> {
                 var request = request(h.draft());
                 var s = h.session();
-                if (request.isEmpty() || s.busy()) {
+                if (request.isEmpty()) {
                     yield Next.of(m);
+                }
+                if (s.busy()) { // waits for the turn to end
+                    var list = new ArrayList<>(h.layout().queue(s.id()));
+                    list.add(request);
+                    yield Next.of(m.harness(h.draft("").layout(h.layout().queue(s.id(), list))));
                 }
                 if (!h.ready()) {
                     yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Set up a model first",
                             "Paste an API key in Settings to let the agent work.",
                             Optional.of(new Toasts.Action("Open Settings", new Settings.Show(Settings.Section.MODEL))));
                 }
-                var started = s.ask(request);
-                var id = s.id();
-                var root = h.layout().root(id, m.root()); // a session keeps working in the folder it started in
-                var mode = s.mode();
-                // a model that forgot the conversation (reopened, or rewound) is given it again with this request
-                var forgot = h.library().reopened().contains(id);
-                var message = forgot ? lotus.agent.Replay.message(s, request) : request;
-                var library = forgot ? h.library().remembered(id) : h.library();
-                yield keep(Next.of(m.harness(h.put(started).draft("").layout(h.layout().rooted(id, root)).library(library)),
-                        Cmd.<Pad.Msg>stream(
-                        emit -> port.run(root, id, message, mode, e -> emit.accept(new Event(id, e))),
-                        r -> new Ended(id, r))), id, env);
+                yield send(m.harness(h.draft("")), s.id(), request, env);
+            }
+            case Unqueue(var id, var index) -> {
+                var list = new ArrayList<>(h.layout().queue(id));
+                if (index < 0 || index >= list.size()) {
+                    yield Next.of(m);
+                }
+                var text = list.remove(index);
+                var next = h.layout(h.layout().queue(id, list));
+                // taken back to edit: into the composer, when it is empty
+                yield Next.of(m.harness(h.draft().isBlank() && h.session().id().equals(id) ? next.draft(text) : next));
             }
             case Stop() -> {
                 var id = h.session().id();
@@ -564,6 +604,15 @@ final class Harness {
             case ChooseMode(var mode) -> Next.of(m.harness(h.put(h.session().mode(mode))));
             case Event(var id, var event) -> {
                 Next<Pad.Model, Pad.Msg> next = Next.of(h.byId(id).map(s -> m.harness(h.put(Session.apply(s, event)))).orElse(m));
+                if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped
+                        && h.byId(id).map(s -> s.usage().context() >= COMPACT_AT * HarnessView.contextWindow(h.model()))
+                        .orElse(false)) {
+                    var compacting = compact(next.state(), id, env); // full: sum it up before the next request
+                    yield keep(Next.of(compacting.state(), Cmd.batch(next.cmd(), compacting.cmd())), id, env);
+                }
+                if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped) {
+                    next = drain(next, id, env);
+                }
                 // a turn that ended or paused is worth keeping; the text streaming in is not
                 yield event instanceof AgentEvent.Finished || event instanceof AgentEvent.Approval
                         ? keep(next, id, env) : next;
@@ -809,8 +858,78 @@ final class Harness {
                     return true;
                 }, r -> new Done())) : Next.of(next);
             }
-            case Compact() -> Next.of(h.session().busy() ? m : m.harness(h.fresh(h.session().mode())));
+            case Compact() -> compact(m, h.session().id(), env);
+            case Compacted(var id, var summary) -> {
+                var s = h.byId(id);
+                if (s.isEmpty()) {
+                    yield Next.of(m);
+                }
+                if (summary instanceof Result.Err<String>(var e)) {
+                    var back = Session.apply(s.get(), new AgentEvent.Finished("Could not compact the conversation: " + e,
+                            false));
+                    yield Next.of(m.harness(h.put(back)));
+                }
+                var text = summary.fold(x -> x, e -> "");
+                var done = s.get().compacted(text);
+                var forgot = h.put(done).library(h.library().reopened(id, file(h, id, env.sessions())));
+                yield drain(keep(Next.of(m.harness(forgot)), id, env), id, env);
+            }
         };
+    }
+
+    /** {@code m} sending {@code request} in session {@code id}, which is idle. */
+    static Next<Pad.Model, Pad.Msg> send(Pad.Model m, String id, String request, Pad.Env env) {
+        var h = m.harness();
+        var s = h.byId(id).orElseThrow();
+        var port = env.agent();
+        var started = s.ask(request);
+        var root = h.layout().root(id, m.root()); // a session keeps working in the folder it started in
+        var mode = s.mode();
+        // a model that forgot the conversation (reopened, rewound, compacted) is given it again with this request
+        var forgot = h.library().reopened().contains(id);
+        var message = forgot ? lotus.agent.Replay.message(s, request) : request;
+        var library = forgot ? h.library().remembered(id) : h.library();
+        return keep(Next.of(m.harness(h.put(started).layout(h.layout().rooted(id, root)).library(library)),
+                Cmd.<Pad.Msg>stream(emit -> port.run(root, id, message, mode, e -> emit.accept(new Event(id, e))),
+                        r -> new Ended(id, r))), id, env);
+    }
+
+    /**
+     * {@code next} and, when session {@code id} is idle with requests waiting, the first of them sent: a request
+     * typed while the agent worked goes out when its turn ends.
+     */
+    static Next<Pad.Model, Pad.Msg> drain(Next<Pad.Model, Pad.Msg> next, String id, Pad.Env env) {
+        var m = next.state();
+        var h = m.harness();
+        var waiting = h.layout().queue(id);
+        if (waiting.isEmpty() || h.byId(id).map(Session::busy).orElse(true) || !h.ready()) {
+            return next;
+        }
+        var rest = new ArrayList<>(waiting);
+        var request = rest.removeFirst();
+        var sent = send(m.harness(h.layout(h.layout().queue(id, rest))), id, request, env);
+        return Next.of(sent.state(), Cmd.batch(next.cmd(), sent.cmd()));
+    }
+
+    /**
+     * {@code m} asking the model to sum up session {@code id}, which is busy meanwhile; nothing when it is busy
+     * already or nothing was said.
+     */
+    static Next<Pad.Model, Pad.Msg> compact(Pad.Model m, String id, Pad.Env env) {
+        var h = m.harness();
+        var s = h.byId(id).filter(x -> !x.busy() && x.items().stream().anyMatch(i -> i instanceof Session.User));
+        if (s.isEmpty()) {
+            return Next.of(m);
+        }
+        var prompt = lotus.agent.Replay.summaryRequest(s.get());
+        var root = h.layout().root(id, m.root());
+        var port = env.agent();
+        return Next.of(m.harness(h.put(s.get().compacting())),
+                Cmd.perform(() -> {
+                    var summary = port.summarize(root, prompt);
+                    port.forget(id); // the next request carries the summary instead (Replay starts from it)
+                    return summary;
+                }, r -> new Compacted(id, r)));
     }
 
     /** What a rewind did, in a sentence. */

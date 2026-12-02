@@ -120,6 +120,29 @@ public final class Agents implements AutoCloseable {
         return new Agents(root, Models.of(settings, tokens), options);
     }
 
+    /**
+     * The model {@code settings} name, asked {@code prompt} once, with no tools and no memory: its answer's
+     * text. Blocks; for summing up a conversation.
+     *
+     * @param tokens the Console account's tokens, when {@code settings} use it
+     */
+    public static String ask(AgentSettings settings, java.util.function.Supplier<String> tokens, String prompt) {
+        var model = Models.of(settings, tokens);
+        var msg = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(prompt).build()).build();
+        var out = new StringBuilder();
+        model.stream(List.of(msg), List.of(), io.agentscope.core.model.GenerateOptions.builder().build())
+                .doOnNext(r -> {
+                    if (r.getContent() != null) {
+                        for (var block : r.getContent()) {
+                            if (block instanceof TextBlock t && t.getText() != null) {
+                                out.append(t.getText());
+                            }
+                        }
+                    }
+                }).blockLast();
+        return out.toString().strip();
+    }
+
     /** The options it works with. */
     public AgentOptions options() {
         return options;
