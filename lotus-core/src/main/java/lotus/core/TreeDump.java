@@ -1,0 +1,105 @@
+package lotus.core;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Objects;
+import lotus.api.Axis;
+import lotus.api.Color;
+import lotus.api.Handler;
+import lotus.api.Insets;
+import lotus.api.Node;
+import lotus.api.Style;
+
+/**
+ * A plain-text picture of a placed tree, one node per line, indented by depth. Agents and tests read it
+ * to check a UI without a screen.
+ *
+ * <pre>
+ * column [0,0 400x300] padding=16 gap=8
+ *   text "Count: 0" [16,16 192x30] size=24
+ *   row [16,54 ...] gap=8
+ *     row [...] onPress=Dec[]
+ *       text "-" [...]
+ * </pre>
+ *
+ * <p>Numbers print with at most two decimals. Only style properties that are set are printed. Pure.
+ */
+public final class TreeDump {
+
+    private TreeDump() {
+    }
+
+    /** The whole tree. */
+    public static String of(Measured<?> measured) {
+        Objects.requireNonNull(measured, "measured");
+        var out = new StringBuilder();
+        append(out, measured.root(), 0);
+        return out.toString();
+    }
+
+    private static void append(StringBuilder out, LayoutBox<?> box, int depth) {
+        out.repeat("  ", depth);
+        if (box.node() instanceof Node.Keyed<?> keyed) {
+            out.append("key=").append(keyed.key().value()).append(' ');
+        }
+        switch (box.content()) {
+            case Node.Box<?> b -> {
+                out.append(b.axis() == Axis.ROW ? "row" : "column");
+                bounds(out, box.bounds());
+                style(out, b.style());
+                for (Handler<?> h : b.handlers()) {
+                    switch (h) {
+                        case Handler.OnPress<?>(var message) -> out.append(" onPress=").append(message);
+                    }
+                }
+            }
+            case Node.Text<?> t -> {
+                out.append("text \"").append(t.content().replace("\\", "\\\\").replace("\"", "\\\"")).append('"');
+                bounds(out, box.bounds());
+                style(out, t.style());
+            }
+            case Node.Spacer<?>(var grow) -> {
+                out.append("spacer");
+                bounds(out, box.bounds());
+                out.append(" grow=").append(num(grow));
+            }
+            case Node.Keyed<?> _ -> throw new IllegalStateException("content() never returns a keyed node");
+        }
+        out.append('\n');
+        for (var child : box.children()) {
+            append(out, child, depth + 1);
+        }
+    }
+
+    private static void bounds(StringBuilder out, Rect r) {
+        out.append(" [").append(num(r.x())).append(',').append(num(r.y())).append(' ')
+                .append(num(r.width())).append('x').append(num(r.height())).append(']');
+    }
+
+    private static void style(StringBuilder out, Style s) {
+        s.padding().ifPresent(p -> out.append(" padding=").append(insets(p)));
+        s.gap().ifPresent(g -> out.append(" gap=").append(num((float) g)));
+        s.align().ifPresent(a -> out.append(" align=").append(a));
+        s.background().ifPresent(c -> out.append(" background=").append(hex(c)));
+        s.radius().ifPresent(r -> out.append(" radius=").append(num((float) r)));
+        s.fontSize().ifPresent(f -> out.append(" size=").append(num((float) f)));
+        s.fontWeight().ifPresent(w -> out.append(" weight=").append(w.value()));
+        s.color().ifPresent(c -> out.append(" color=").append(hex(c)));
+    }
+
+    private static String insets(Insets i) {
+        if (i.top() == i.right() && i.right() == i.bottom() && i.bottom() == i.left()) {
+            return num(i.top());
+        }
+        return num(i.top()) + "," + num(i.right()) + "," + num(i.bottom()) + "," + num(i.left());
+    }
+
+    private static String hex(Color c) {
+        return String.format("#%08X", c.argb());
+    }
+
+    static String num(float value) {
+        return new BigDecimal(Float.toString(value)).setScale(2, RoundingMode.HALF_EVEN)
+                .stripTrailingZeros().toPlainString();
+    }
+}

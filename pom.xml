@@ -13,6 +13,7 @@
 
     <modules>
         <module>lotus-api</module>
+        <module>lotus-core</module>
     </modules>
 
     <properties>

@@ -37,7 +37,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: kiểu công khai | FP | đã có |
 | `lotus.motion` | Spring, track, `Live<T>` | FP | dự kiến |
-| `lotus.core` | Runtime, diff theo key, layout flexbox, state machine, host headless | FP lõi + runtime OOP | dự kiến |
+| `lotus.core` | Layout flexbox, hit-test, xuất cây, host headless (đã có); diff theo key, state machine, runtime có cửa sổ (dự kiến) | FP lõi + runtime OOP | có một phần |
 | `lotus.render` | Vẽ bằng Skia (Skija) | OOP, mutation cục bộ | dự kiến |
 | `lotus.platform` | Service interface: cửa sổ, input, IME, accessibility | OOP | dự kiến |
 | `lotus.platform.{macos,windows,linux}` | Provider cho từng hệ điều hành | OOP | dự kiến |

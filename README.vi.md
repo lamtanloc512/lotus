@@ -27,9 +27,28 @@ static Node<Msg> view(Model m, Ui<Msg> ui) {
 static final Program<Model, Msg> COUNTER = Program.of(new Model(0), Counter::view, Counter::update);
 ```
 
+## Chạy thử không cần cửa sổ
+
+```java
+var app = Headless.start(COUNTER, Size.of(400, 300));
+app.press("+").frame();
+System.out.print(app.dump());
+```
+```
+column [0,0 400x300] padding=16 gap=8
+  text "Count: 1" [16,16 368x30] size=24
+  row [16,54 368x17.5] gap=8
+    row [16,54 7x17.5] onPress=Dec[]
+      text "-" [16,54 7x17.5]
+    row [31,54 7x17.5] onPress=Inc[]
+      text "+" [31,54 7x17.5]
+```
+
+Build: `JAVA_HOME=/opt/jdk-25 mvn -q verify` (JDK 25, Maven 3.9).
+
 ## Trạng thái
 
-Giai đoạn thiết kế. Hiện có bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
+Đã có và đã property test: `lotus.api` (các kiểu giá trị) và `lotus.core` (layout flexbox, hit-test, xuất cây, host headless). Tiếp theo là render, animation và cửa sổ. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
 
 | Skill | Nội dung |
 |---|---|

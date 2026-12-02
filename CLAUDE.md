@@ -35,7 +35,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: public types | FP | built |
 | `lotus.motion` | Springs, tracks, `Live<T>` | FP | planned |
-| `lotus.core` | Runtime, keyed diff, flexbox layout, state machines, headless host | FP core + OOP runtime | planned |
+| `lotus.core` | Flexbox layout, hit test, tree dump, headless host (built); keyed diff, state machines, windowed runtime (planned) | FP core + OOP runtime | partly built |
 | `lotus.render` | Drawing with Skia (Skija) | OOP, local mutation | planned |
 | `lotus.platform` | Service interface: windows, input, IME, accessibility | OOP | planned |
 | `lotus.platform.{macos,windows,linux}` | One provider per operating system | OOP | planned |

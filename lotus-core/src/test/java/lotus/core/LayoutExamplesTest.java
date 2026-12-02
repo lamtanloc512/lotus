@@ -1,0 +1,64 @@
+package lotus.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import lotus.api.Align;
+import lotus.api.Ui;
+import net.jqwik.api.Example;
+
+/** Small hand-computed layouts. Monospace text: 7 x 17.5 per character at the default 14 px. */
+class LayoutExamplesTest {
+
+    private final Ui<String> ui = Ui.of();
+
+    private LayoutBox<String> place(lotus.api.Node<String> node, float w, float h) {
+        return Layout.measure(node, Size.of(w, h), Trees.TEXT).root();
+    }
+
+    @Example
+    void aSpacerPushesTheLastItemToTheEnd() {
+        var root = place(ui.row(ui.text("a"), ui.spacer(), ui.text("b")), 100, 20);
+        assertThat(root.children().get(2).bounds()).isEqualTo(new Rect(93, 0, 7, 20));
+        assertThat(root.children().get(1).bounds()).isEqualTo(new Rect(7, 0, 86, 20));
+    }
+
+    @Example
+    void spacersShareByGrow() {
+        var root = place(ui.row(ui.spacer(1), ui.spacer(3)), 100, 10);
+        assertThat(root.children().get(0).bounds().width()).isEqualTo(25f);
+        assertThat(root.children().get(1).bounds().width()).isEqualTo(75f);
+    }
+
+    @Example
+    void crossAxisAlignment() {
+        assertThat(place(ui.column(ui.text("ab")).align(Align.START), 100, 50).children().getFirst().bounds())
+                .isEqualTo(new Rect(0, 0, 14, 17.5f));
+        assertThat(place(ui.column(ui.text("ab")).align(Align.CENTER), 100, 50).children().getFirst().bounds())
+                .isEqualTo(new Rect(43, 0, 14, 17.5f));
+        assertThat(place(ui.column(ui.text("ab")).align(Align.END), 100, 50).children().getFirst().bounds())
+                .isEqualTo(new Rect(86, 0, 14, 17.5f));
+        assertThat(place(ui.column(ui.text("ab")), 100, 50).children().getFirst().bounds())
+                .isEqualTo(new Rect(0, 0, 100, 17.5f));
+    }
+
+    @Example
+    void contentWiderThanTheBoxOverflowsInsteadOfShrinking() {
+        var root = place(ui.row(ui.text("abcdefghij"), ui.text("k")), 50, 20);
+        assertThat(root.children().get(0).bounds().width()).isEqualTo(70f);
+        assertThat(root.children().get(1).bounds().x()).isEqualTo(70f);
+    }
+
+    @Example
+    void paddingLargerThanTheBoxLeavesAnEmptyContentArea() {
+        var root = place(ui.column(ui.spacer()).padding(30), 40, 40);
+        assertThat(root.children().getFirst().bounds()).isEqualTo(new Rect(30, 30, 0, 0));
+    }
+
+    @Example
+    void anEmptyViewportIsAllowed() {
+        assertThat(place(ui.row(ui.text("x")), 0, 0).bounds()).isEqualTo(new Rect(0, 0, 0, 0));
+        assertThatThrownBy(() -> Size.of(-1, 0)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("width");
+    }
+}

@@ -27,9 +27,28 @@ static Node<Msg> view(Model m, Ui<Msg> ui) {
 static final Program<Model, Msg> COUNTER = Program.of(new Model(0), Counter::view, Counter::update);
 ```
 
+## Try it headless
+
+```java
+var app = Headless.start(COUNTER, Size.of(400, 300));
+app.press("+").frame();
+System.out.print(app.dump());
+```
+```
+column [0,0 400x300] padding=16 gap=8
+  text "Count: 1" [16,16 368x30] size=24
+  row [16,54 368x17.5] gap=8
+    row [16,54 7x17.5] onPress=Dec[]
+      text "-" [16,54 7x17.5]
+    row [31,54 7x17.5] onPress=Inc[]
+      text "+" [31,54 7x17.5]
+```
+
+Build: `JAVA_HOME=/opt/jdk-25 mvn -q verify` (JDK 25, Maven 3.9).
+
 ## Status
 
-Design phase. The repository holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
+`lotus.api` (values) and `lotus.core` (flexbox layout, hit test, tree dump, headless host) are built and property-tested. Rendering, animation and windows come next. The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
 
 | Skill | Covers |
 |---|---|
