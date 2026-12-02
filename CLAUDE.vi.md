@@ -46,7 +46,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: kiểu công khai | FP | đã có |
 | `lotus.motion` | `Spring(duration, bounce)`, `Track` (vị trí và vận tốc chính xác, đổi đích giữ cả hai) | FP | đã có |
-| `lotus.core` | Layout flexbox, hit-test, xuất cây, `Loop` dùng chung (Model-Update-View, command chạy ngay hoặc trên virtual thread), state machine `Interaction` (chuột, focus, phím tắt, soạn thảo kèm bộ gõ IME, cuộn), host headless (đã có); diff theo key (dự kiến) | FP lõi + runtime OOP | có một phần |
+| `lotus.core` | Layout flexbox, hit-test, xuất cây, `Loop` dùng chung (Model-Update-View, command chạy ngay hoặc trên virtual thread), state machine `Interaction` (chuột, focus, phím tắt, soạn thảo kèm bộ gõ IME, cuộn), host headless, và trong `lotus.core.vt` bộ phân tích VT thuần cùng màn hình cho terminal (`VtParser`, `Screen`, `Terminal`; byte vào, màn hình bất biến ra; tài liệu package liệt kê các chuỗi được hỗ trợ) (đã có); diff theo key (dự kiến) | FP lõi + runtime OOP | có một phần |
 | `lotus.kit` | Design system Auvyx: token `Theme`, thang chữ `Type`, component `Kit`, font đóng gói (OFL, xem `lotus-kit/NOTICE`), `SyntaxTheme` (theme của TextMate và VS Code) | FP | đã có |
 | `lotus.render` | Skia (Skija 0.143.18): đo chữ, vẽ, chụp PNG | OOP, mutation cục bộ | đã có |
 | `lotus.desktop` | Cửa sổ thật: JWM 0.4.25 lo cửa sổ và input, Skia vẽ trên GPU; `Desktop.run(program, options, text)` | Vỏ OOP | đã có (chuột, bàn phím, clipboard, IME) |
