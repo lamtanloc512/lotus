@@ -616,23 +616,21 @@ final class Menus {
         out.add(command("code.format-selection", "Format Selection", new Code.FormatSelection())
                 .enabled(served && selected));
         out.add(command("code.quick-fix", "Quick Fix…", new Code.QuickFix()).enabled(served));
-        out.add(command("agent.add-selection", "Add to Agent Thread", new Harness.MentionLines())
-                .icon(Icons.SPARKLES).enabled(m.doc().flatMap(Pad.Doc::path).isPresent()));
+        out.add(command("agent.add-selection", "Add to Agent Thread", new Harness.MentionLines()).enabled(m.doc().flatMap(Pad.Doc::path).isPresent()));
         out.add(MenuEntry.separator());
-        out.add(command("edit.cut", "Cut", new CloseMenu()).presses("mod-x").icon(Icons.SCISSORS)
+        out.add(command("edit.cut", "Cut", new CloseMenu()).presses("mod-x")
                 .enabled(selected));
-        out.add(command("edit.copy", "Copy", new CloseMenu()).presses("mod-c").icon(Icons.COPY)
+        out.add(command("edit.copy", "Copy", new CloseMenu()).presses("mod-c")
                 .enabled(selected));
         out.add(command("edit.copy-trimmed", "Copy and Trim", new CopyTrimmed()).enabled(selected));
-        out.add(command("edit.paste", "Paste", new CloseMenu()).presses("mod-v").icon(Icons.CLIPBOARD));
+        out.add(command("edit.paste", "Paste", new CloseMenu()).presses("mod-v"));
         out.add(command("edit.select-all", "Select All", new CloseMenu()).presses("mod-a"));
-        out.add(command("find.show", "Find and Replace…", new Pad.FindShow()).icon(Icons.SEARCH));
+        out.add(command("find.show", "Find and Replace…", new Pad.FindShow()));
         out.add(MenuEntry.separator());
         var file = m.doc().flatMap(Pad.Doc::path);
-        out.add(command("file.reveal", finder(), new Reveal(file.orElse(m.root()))).icon(Icons.FOLDER_OPEN)
+        out.add(command("file.reveal", finder(), new Reveal(file.orElse(m.root())))
                 .enabled(file.isPresent()));
-        out.add(command("file.open-terminal", "Open in Terminal", new OpenTerminal(file.map(Path::getParent).orElse(m.root())))
-                .icon(Icons.TERMINAL).enabled(file.isPresent()));
+        out.add(command("file.open-terminal", "Open in Terminal", new OpenTerminal(file.map(Path::getParent).orElse(m.root()))).enabled(file.isPresent()));
         out.add(command("git.permalink", "Copy Permalink to Line", new FileGit.CopyPermalink())
                 .enabled(FileGit.hasRemote(m)));
         out.add(command("git.file-history", "View File History", new FileGit.ShowHistory())
