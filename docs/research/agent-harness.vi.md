@@ -67,5 +67,26 @@ tool riêng làm việc thẳng trong thư mục thì gọn và dễ đoán hơn
   thẻ duyệt, ô soạn có chế độ và nút Stop) bên cạnh chế độ Editor; file và diff mở thành dialog trên cuộc
   hội thoại, có nút Open in Editor.
 
-Chưa có: phiên chỉ giữ trong bộ nhớ; lệnh làm đổi file (`sed -i`, `git checkout`) không vào danh sách thay
+## Phiên trên đĩa
+
+Mỗi phiên là một file, `~/.lotuspad/sessions/<launch>-<id>.session` (`<launch>` là giờ khởi động cộng một
+đuôi ngẫu nhiên của lần chạy Lotuspad đó, vì lần chạy nào cũng đánh số phiên từ `s1`). Văn bản do
+`lotus.agent.SessionCodec` tạo (thuần, không phụ thuộc thêm): các dòng gồm trường cách nhau bằng tab, escape
+bằng dấu gạch chéo ngược cho tab, xuống dòng, ký tự điều khiển khác và surrogate lẻ, và dòng đầu
+`lotus-session<TAB>1` ghi phiên bản định dạng. Phần đầu: `id`, `title`, `root`, `saved`, `phase`, `reply`,
+`mode`, `usage`, số mục và số thay đổi; rồi mỗi mục của bản ghi một dòng `item`, mỗi file đã đổi một dòng
+`change` (đường dẫn, nội dung trước, nội dung sau); rồi `end`. Giải mã trả về `Result`: file của bản Lotuspad
+mới hơn, file bị cắt và mọi hỏng hóc khác là một lỗi kèm số dòng, không bao giờ là exception. Menu History chỉ
+đọc phần đầu.
+
+Luật: `decode(encode(s))` bằng `s`, trừ việc phiên được lưu khi đang chạy hoặc đang chờ trả lời sẽ trở về ở
+trạng thái rảnh, các lệnh gọi còn mở đánh dấu thất bại, cuối cùng có một ghi chú nói lượt chạy chưa xong
+(`Session.interrupted`): sau khi khởi động lại không còn gì đang chạy. Phiên được ghi (file tạm, rồi đổi tên
+nguyên tử) khi một lượt xong hoặc dừng chờ duyệt, khi gửi yêu cầu, và khi thoát với các phiên còn đang chạy;
+không bao giờ ghi vì chữ đang chảy về. Phiên chưa có yêu cầu nào thì không ghi. Xóa phiên thì xóa file của nó.
+
+Model chưa nhớ phiên được mở lại (bộ nhớ AgentScope và thread của Codex nằm trong RAM): cuộc hội thoại hiện
+một dòng nói rõ điều đó, và vẫn tiếp tục được.
+
+Chưa có: lệnh làm đổi file (`sed -i`, `git checkout`) không vào danh sách thay
 đổi; mỗi thư mục chạy một agent một lúc; chưa có git worktree.

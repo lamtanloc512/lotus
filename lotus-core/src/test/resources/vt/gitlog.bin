@@ -1,0 +1,6 @@
+* [33mf0e509b[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mtask/vt-parser[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/claude/eager-meitner-1zp2uy[m[33m, [m[1;31morigin/HEAD[m[33m, [m[1;32mtask/syntax-adr[m[33m, [m[1;32mtask/find-options[m[33m, [m[1;32mmain[m[33m)[m Turn the agent's side panel into Projects, with git branches and worktrees
+* [33ma1c3d76[m Run the agent on OpenAI's Codex command line, signed in with ChatGPT
+* [33m0a8a970[m Sign in with an Anthropic Console account, and use adaptive thinking
+* [33m65e2189[m Add references, back and forward, a minimap, and panels that close when dragged narrow
+* [33md2ea837[m Give Lotuspad's tabs and files menus like Zed's
+* [33m47e688a[m Give buttons a pressed state

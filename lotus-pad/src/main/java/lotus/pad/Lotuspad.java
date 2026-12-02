@@ -66,7 +66,7 @@ public final class Lotuspad {
         }
         start = start.projects(projects);
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
-        begin = begin.combine(Projects.readAll(projects, env));
+        begin = begin.combine(Projects.readAll(projects, env)).combine(Harness.listStored(env));
         if (env.languages() != LanguagePort.NONE) {
             begin = begin.combine(Code.events(env));
         }
@@ -122,7 +122,7 @@ public final class Lotuspad {
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent(), ConsoleLogin.find(path).map(ConsoleLogin::new),
                 lotus.agent.codex.Codex.find(path).map(lotus.agent.codex.Codex::new)),
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
-                languages);
+                languages, SessionFiles.home());
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(theme.background(), theme.foreground(), theme.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);
@@ -133,24 +133,7 @@ public final class Lotuspad {
     }
 
     /** The menu bar: each item presses the shortcut the editor already binds. */
-    static final List<lotus.api.Menu> MENUS = List.of(
-            lotus.api.Menu.of("Agent", lotus.api.Menu.item("New Session", "mod-n"), lotus.api.Menu.item("Stop", "mod-period"),
-                    lotus.api.Menu.separator(), lotus.api.Menu.item("Show Agent", "mod-shift-a"),
-                    lotus.api.Menu.item("Show Editor", "mod-shift-e")),
-            lotus.api.Menu.of("File", lotus.api.Menu.item("New (Session or File)", "mod-n"),
-                    lotus.api.Menu.item("Open Folder…", "mod-o"), lotus.api.Menu.item("Go to File…", "mod-p"),
-                    lotus.api.Menu.separator(), lotus.api.Menu.item("Save", "mod-s"),
-                    lotus.api.Menu.item("Save As…", "mod-shift-s"), lotus.api.Menu.separator(),
-                    lotus.api.Menu.item("Close Tab", "mod-w")),
-            lotus.api.Menu.edit(),
-            lotus.api.Menu.of("Find", lotus.api.Menu.item("Find and Replace…", "mod-f"),
-                    lotus.api.Menu.item("Find Next", "mod-g"), lotus.api.Menu.item("Find Previous", "mod-shift-g"),
-                    lotus.api.Menu.separator(), lotus.api.Menu.item("Go to Line…", "ctrl-g"),
-                    lotus.api.Menu.item("Go to Symbol in File…", "mod-shift-o"),
-                    lotus.api.Menu.item("Go to Symbol in Project…", "mod-t")),
-            lotus.api.Menu.of("View", lotus.api.Menu.item("Folder Panel", "mod-b"), lotus.api.Menu.separator(),
-                    lotus.api.Menu.item("Next Tab", "ctrl-tab"), lotus.api.Menu.item("Previous Tab", "ctrl-shift-tab"),
-                    lotus.api.Menu.separator(), lotus.api.Menu.item("Use Tab's Theme for Syntax Colours", "mod-shift-t")));
+    static final List<lotus.api.Menu> MENUS = PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, PadCommands.KEYS);
 
     /** Where the settings are kept. */
     private static Path prefsFile() {

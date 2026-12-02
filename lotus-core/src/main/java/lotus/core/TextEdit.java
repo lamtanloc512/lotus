@@ -104,7 +104,22 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
     }
 
     private TextEdit with(String text, int anchor, int caret, Optional<Composition> composition) {
-        return new TextEdit(text, anchor, caret, composition, multiline);
+        if (composition.isPresent()) { // the input method owns the caret while it composes
+            return new TextEdit(text, anchor, caret, composition, multiline);
+        }
+        return new TextEdit(text, settled(text, anchor), settled(text, caret), composition, multiline);
+    }
+
+    /**
+     * {@code index}, or the next place between two characters when an edit left it inside one: deleting what
+     * stood before a combining mark joins the mark to the character before, and the caret may not rest between
+     * them.
+     */
+    private static int settled(String text, int index) {
+        if (index <= 0 || index >= text.length() || text.charAt(index) < 0x300) {
+            return index; // nothing below U+0300 continues a character (lines break at \n only)
+        }
+        return Graphemes.isBoundary(text, index) ? index : Graphemes.next(text, index);
     }
 
     /** Where the selection starts. */

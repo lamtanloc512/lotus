@@ -151,7 +151,7 @@ class LotuspadTest {
     @Example
     void goToLineMovesTheCaretAndTextThatIsNoPlaceKeepsThePanel() {
         var app = pad().press("notes.txt").settle();
-        app.key("ctrl-g").frame();
+        app.key("mod-l").frame();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.GO_TO_LINE);
         app.type("x").key("enter").frame();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.GO_TO_LINE); // not a place: the bar stays
@@ -164,7 +164,7 @@ class LotuspadTest {
     void goToLineUsesTheColumnTheStatusBarShows() throws IOException {
         Files.writeString(root.resolve("tabbed.txt"), "alpha\n\tbeta gamma\n");
         var app = pad().press("tabbed.txt").settle();
-        app.key("ctrl-g").frame().type("2:5").frame().key("enter").settle();
+        app.key("mod-l").frame().type("2:5").frame().key("enter").settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         assertThat(app.dump()).contains("editor 2:5"); // the tab is columns 1-4: column 5 is "b"
     }

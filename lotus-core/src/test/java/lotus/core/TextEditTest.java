@@ -153,6 +153,18 @@ class TextEditTest {
         assertThat(TextEdit.of("ab").commit("c", 9, 12).text()).isEqualTo("abc"); // bad range: at the caret
     }
 
+    /** Deleting what stood before a combining mark joins the mark to the character before: the caret steps past it. */
+    @Example
+    void anEditNeverLeavesTheCaretInsideACharacter() {
+        var joined = new TextEdit("aaa\n\u0301b", 4, 4, java.util.Optional.empty(), true).backspace(lotus.api.Indent.TABS);
+        assertThat(joined.text()).isEqualTo("aaa\u0301b");
+        assertThat(joined.caret()).isEqualTo(4);
+        assertThat(Graphemes.isBoundary(joined.text(), joined.caret())).isTrue();
+        var cut = new TextEdit("ab\u0301", 0, 1, java.util.Optional.empty(), true).insert("x"); // plain text is untouched
+        assertThat(cut.text()).isEqualTo("xb\u0301");
+        assertThat(cut.caret()).isEqualTo(1);
+    }
+
     /** The line commands have keys on every platform; joining lines only on macOS, where Control-J is free. */
     @Example
     void lineCommandsHaveKeysOnEveryPlatform() {

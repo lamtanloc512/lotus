@@ -153,6 +153,17 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                 .toList();
     }
 
+    /** What a session that was working when its app closed says, once it is read back. */
+    public static final String INTERRUPTED = "Lotuspad closed while the agent was working. The run did not finish.";
+
+    /**
+     * This session as it is once the app that ran it is gone: a session that was working or waiting for an answer
+     * ends with an error notice, its open calls marked failed, and is idle; an idle one is returned as it is.
+     */
+    public Session interrupted() {
+        return phase == Phase.IDLE ? this : apply(this, new AgentEvent.Finished(INTERRUPTED, false));
+    }
+
     /** Whether the agent is working or waiting for an answer. */
     public boolean busy() {
         return phase != Phase.IDLE;

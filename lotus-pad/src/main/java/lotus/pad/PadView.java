@@ -10,6 +10,7 @@ import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
+import lotus.api.TextRange;
 import lotus.api.Ui;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
@@ -69,37 +70,13 @@ final class PadView {
         Menus.layer(m, k).ifPresent(layers::add);
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
-        return keys(stacked(layers), agent, m);
+        return keys(stacked(layers), m);
     }
 
     /** The app's shortcuts, on the window's root so they work with nothing focused. */
-    private static Node.Box<Msg> keys(Node.Box<Msg> box, boolean agent, Model m) {
-        box = box.onKey("mod-n", agent ? new Harness.NewSession() : new Pad.NewDoc())
-                .onKey("mod-shift-a", new Harness.ShowView(Harness.View.AGENT))
-                .onKey("mod-shift-e", new Harness.ShowView(Harness.View.EDITOR))
-                .onKey("mod-period", new Harness.Stop())
-                .onKey("mod-comma", new Settings.Show(Settings.Section.MODEL))
-                .onKey("mod-o", new Pad.OpenFolder()).onKey("mod-p", new Pad.QuickShow())
-                .onKey("mod-s", new Pad.Save()).onKey("mod-shift-s", new Pad.SaveAsShow())
-                .onKey("mod-w", new Pad.CloseActive()).onKey("mod-f", new Pad.FindShow())
-                .onKey("mod-alt-f", new Pad.FindShow()).onKey("mod-g", new Pad.FindNext())
-                .onKey("mod-shift-g", new Pad.FindPrev()).onKey("mod-b", new Pad.ToggleSidebar())
-                .onKey("ctrl-g", new Pad.GoToLineShow())
-                .onKey("mod-shift-o", new Symbols.ShowInFile()).onKey("mod-t", new Symbols.ShowInProject())
-                .onKey("ctrl-tab", new Pad.Cycle(1)).onKey("ctrl-shift-tab", new Pad.Cycle(-1))
-                .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit())
-                .onKey("mod-shift-t", new Pad.UseSyntax())
-                .onKey("ctrl-space", new Code.Complete()).onKey("f12", new Code.Define())
-                .onKey("mod-f12", new Code.Implement()).onKey("alt-f12", new Code.TypeDefine())
-                .onKey("shift-mod-space", new Code.AskSignature())
-                .onKey("shift-f12", new Code.FindReferences()).onKey("ctrl-minus", new Code.Back())
-                .onKey("ctrl-shift-minus", new Code.Forward())
-                .onKey("shift-alt-f", new Code.Format()).onKey("mod-alt-b", new Harness.ToggleRight())
-                .onKey("shift-f6", new Code.RenameSymbol()).onKey("alt-enter", new Code.QuickFix())
-                .onKey("mod-alt-t", m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())
-                .onKey("f2", m.doc().flatMap(Pad.Doc::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose())).onKey("mod-shift-m", new Code.ShowProblems());
-        for (int i = 1; i <= 9; i++) {
-            box = box.onKey("mod-" + i, new Pad.Show(i - 1));
+    private static Node.Box<Msg> keys(Node.Box<Msg> box, Model m) {
+        for (var k : PadCommands.REGISTRY.keys(PadCommands.KEYS, Keymap.Context.APP, m)) {
+            box = box.onKey(k.keystroke(), k.message());
         }
         return box;
     }
@@ -278,23 +255,7 @@ final class PadView {
         var t = k.theme();
         var bar = switch (m.panel()) {
             case NONE -> null;
-            case FIND -> {
-                int count = m.doc().map(d -> Search.all(d.text(), m.find(), 10_000).size()).orElse(0);
-                var counted = m.find().isEmpty() ? "" : count == 0 ? "No matches"
-                        : count >= 10_000 ? "10000+ matches" : count + (count == 1 ? " match" : " matches");
-                yield ui.row(
-                                k.input(m.find(), "Find", Pad.FindText::new, true).width(260),
-                                k.input(m.replace(), "Replace with", Pad.ReplaceText::new).width(220),
-                                k.button("Previous", new Pad.FindPrev(), Kit.Variant.OUTLINE, Kit.Size.SM),
-                                k.button("Next", new Pad.FindNext(), Kit.Variant.SECONDARY, Kit.Size.SM),
-                                k.button("Replace", new Pad.ReplaceOne(), Kit.Variant.OUTLINE, Kit.Size.SM),
-                                k.button("All", new Pad.ReplaceAll(), Kit.Variant.OUTLINE, Kit.Size.SM),
-                                k.text(counted, Type.XS).color(t.mutedForeground()),
-                                ui.spacer(),
-                                k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
-                        .gap(t.space(2)).align(Align.CENTER)
-                        .onKey("enter", new Pad.FindNext()).onKey("shift-enter", new Pad.FindPrev());
-            }
+            case FIND -> FindBar.view(m, k);
             case GO_TO_LINE -> {
                 var typed = m.query();
                 var at = m.doc().flatMap(d -> GoToLine.target(typed, d.text()));
@@ -392,7 +353,8 @@ final class PadView {
                         syntax.background().isPresent() ? ink.withAlpha(0.22) : t.primary().withAlpha(0.28)));
         if (m.panel() == Panel.FIND) { // Find's marks win while its panel is open: no other uses then
             if (!m.find().isEmpty()) {
-                editor = editor.marks(Search.all(d.text(), m.find(), 2_000),
+                editor = editor.marks(
+                        Search.all(d.text(), m.find(), 2_000).fold(hits -> hits, err -> List.<TextRange>of()),
                         Style.empty().background(t.warning().withAlpha(0.25)));
             }
         } else if (!Code.highlightMarks(m, d).isEmpty()) { // the other uses of the symbol at the caret, quieter
