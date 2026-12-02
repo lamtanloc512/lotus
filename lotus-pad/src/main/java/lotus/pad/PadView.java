@@ -45,6 +45,12 @@ final class PadView {
         // the shell: the grey window holds the title bar and the sidebar; the content is a rounded panel in it
         var content = ui.column(main).grow(1).radius(t.radiusXl()).border(1, t.border()).background(t.background())
                 .shadow(k.shadowXs()).clip();
+        if (m.harness().layout().right()) { // the right-hand panel: the conversation beside code, or the session's facts
+            var panel = (agent ? HarnessView.right(m, k) : HarnessView.beside(m, k)).width(m.prefs().panel())
+                    .radius(t.radiusXl()).border(1, t.border()).background(t.background()).shadow(k.shadowXs()).clip();
+            var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Harness.ResizeRight::new);
+            content = ui.row(content, splitter, panel).grow(1);
+        }
         Node.Box<Msg> below;
         if (m.sidebar()) {
             var side = agent ? HarnessView.sidebar(m, k) : sidebar(m, k);
@@ -82,7 +88,7 @@ final class PadView {
                 .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit())
                 .onKey("mod-shift-t", new Pad.UseSyntax())
                 .onKey("ctrl-space", new Code.Complete()).onKey("f12", new Code.Define())
-                .onKey("shift-alt-f", new Code.Format()).onKey("mod-shift-m", new Code.ShowProblems());
+                .onKey("shift-alt-f", new Code.Format()).onKey("mod-alt-b", new Harness.ToggleRight()).onKey("mod-shift-m", new Code.ShowProblems());
         for (int i = 1; i <= 9; i++) {
             box = box.onKey("mod-" + i, new Pad.Show(i - 1));
         }
@@ -203,16 +209,53 @@ final class PadView {
         boolean agent = m.harness().view() == Harness.View.AGENT;
         var views = k.segmented(k.segment("Agent", agent, new Harness.ShowView(Harness.View.AGENT)),
                 k.segment("Editor", !agent, new Harness.ShowView(Harness.View.EDITOR)));
-        Node<Msg> middle = agent
-                ? ui.row(k.text(m.harness().session().title(), Type.SM).color(t.mutedForeground()).maxLines(1))
-                : tabs;
+        Node<Msg> middle = agent ? sessionTabs(m, k) : tabs;
+        var right = k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM);
         var row = ui.row(left.gap(t.space(0.5f)).align(Align.CENTER), ui.row().width(t.space(2)), views,
                         ui.row().width(t.space(2)), middle,
                         k.iconButton(Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
-                        ui.spacer())
+                        ui.spacer(), m.harness().layout().right() ? right.background(t.accent()) : right,
+                        ui.row().width(t.space(1)))
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
                 .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)));
         return row.dragWindow();
+    }
+
+    /** The sessions open as tabs: a pill each, the shown one raised, with a close button. */
+    private static Node<Msg> sessionTabs(Model m, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var h = m.harness();
+        var pills = new ArrayList<Node.Keyed<Msg>>();
+        for (var id : h.layout().tabs()) {
+            int index = -1;
+            for (int i = 0; i < h.sessions().size(); i++) {
+                if (h.sessions().get(i).id().equals(id)) {
+                    index = i;
+                }
+            }
+            if (index < 0) {
+                continue;
+            }
+            var s = h.sessions().get(index);
+            boolean shown = index == h.current();
+            var lead = switch (s.phase()) {
+                case RUNNING -> k.dot(7, t.info());
+                case ASKING -> k.dot(7, t.warning());
+                case IDLE -> k.icon(Icons.SPARKLES, 13).color(shown ? t.foreground() : t.mutedForeground());
+            };
+            var title = s.title().length() > 28 ? s.title().substring(0, 27) + "…" : s.title();
+            var pill = ui.row(lead, k.text(title, Type.SM).fontSize(t.size(Type.SM) * 13 / 14f)
+                                    .color(shown ? t.foreground() : t.mutedForeground()).maxLines(1),
+                            k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS).width(t.space(5)).height(t.space(5)))
+                    .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7))
+                    .padding(Insets.of(0, t.space(1), 0, t.space(2.5f))).radius(t.radiusMd())
+                    .hover(Style.empty().background(shown ? t.border() : t.accent())).transition(Kit.COLORS)
+                    .onPress(new Harness.PickSession(index))
+                    .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(h.sessions().indexOf(s)), a));
+            pills.add((shown ? pill.background(t.border()) : pill).key(id));
+        }
+        return ui.row(pills).gap(t.space(1)).align(Align.CENTER);
     }
 
     // ---- the bar above the editor ----------------------------------------------------------------

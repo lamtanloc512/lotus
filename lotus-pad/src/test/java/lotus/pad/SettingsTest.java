@@ -46,7 +46,8 @@ class SettingsTest {
         return Combinators.combine(appearance, size, indent, Arbitraries.of(true, false), Arbitraries.of(true, false), mode,
                 agent, Arbitraries.integers().between(Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX)).as(Prefs::new)
                 .flatMap(p -> Combinators.combine(Arbitraries.of(Prefs.UI_SIZES), Arbitraries.of(Prefs.UiFont.class))
-                        .as((ui, font) -> p.uiSize(ui).uiFont(font)));
+                        .as((ui, font) -> p.uiSize(ui).uiFont(font)))
+                .flatMap(p -> Arbitraries.integers().between(Prefs.PANEL_MIN, Prefs.PANEL_MAX).map(p::panel));
     }
 
     @Property(tries = 300)

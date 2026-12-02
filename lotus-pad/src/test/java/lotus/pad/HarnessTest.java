@@ -292,4 +292,36 @@ class HarnessTest {
         assertThat(app.state().menu()).isPresent();
     }
 
+
+    /** New sessions open as tabs; closing the shown tab shows the one beside it; the list keeps the session. */
+    @Example
+    void sessionsOpenAsTabs() {
+        var app = harness(new Scripted());
+        app.key("mod-n").settle().key("mod-n").settle();
+        var h = app.state().harness();
+        assertThat(h.layout().tabs()).containsExactly("s1", "s2", "s3");
+        assertThat(h.session().id()).isEqualTo("s3");
+        app.send(new Harness.CloseTab("s3")).settle();
+        assertThat(app.state().harness().layout().tabs()).containsExactly("s1", "s2");
+        assertThat(app.state().harness().session().id()).isEqualTo("s2");
+        assertThat(app.state().harness().sessions()).hasSize(3);
+        app.send(new Harness.PickSession(2)).settle(); // from the side panel: it opens as a tab again
+        assertThat(app.state().harness().layout().tabs()).containsExactly("s1", "s2", "s3");
+    }
+
+    /** The right-hand panel shows the session in numbers, or the conversation beside code, and resizes. */
+    @Example
+    void theRightPanelShowsContextAndTheConversation() {
+        var app = harness(new Scripted());
+        app.key("mod-alt-b").settle();
+        assertThat(app.dump()).contains("text \"Context limit\"").contains("text \"Files changed\"");
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        assertThat(app.dump()).contains("text \"Agent\"").contains("Ask the agent to do something");
+        int before = app.state().prefs().panel();
+        app.send(new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 900, 300)))
+                .send(new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, -60, 0, 840, 300))).settle();
+        assertThat(app.state().prefs().panel()).isEqualTo(before + 60);
+        app.key("mod-alt-b").settle();
+        assertThat(app.dump()).doesNotContain("Ask the agent to do something");
+    }
 }

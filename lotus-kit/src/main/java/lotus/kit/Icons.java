@@ -296,4 +296,9 @@ public final class Icons {
         double y = 12 - 9 * Math.cos(a);
         return Icon.lucide("ring", String.format(java.util.Locale.ROOT, "M12 3A9 9 0 %d 1 %.3f %.3f", f > 0.5 ? 1 : 0, x, y));
     }
+
+    /** Lucide {@code panel-right}: the right-hand panel. */
+    public static final Icon PANEL_RIGHT = Icon.lucide("panel-right",
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+            "M15 3v18");
 }

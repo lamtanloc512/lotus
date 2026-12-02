@@ -126,7 +126,123 @@ final class HarnessView {
         var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6))))
                 .align(Align.CENTER).grow(1).scrollY(lotus.api.ScrollAnchor.END);
         // what went wrong or finished shows as a notification in the corner, not as a line here
-        return ui.column(transcript.key("transcript-" + s.id()), composer(m, k).key("composer")).grow(1);
+        return ui.column(header(m, k).key("header"), transcript.key("transcript-" + s.id()), composer(m, k).key("composer"))
+                .grow(1);
+    }
+
+    /** The conversation's header: the folder and the session, how much context it uses. */
+    private static Node<Pad.Msg> header(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var h = m.harness();
+        var s = h.session();
+        var folder = m.root().getFileName() == null ? m.root().toString() : m.root().getFileName().toString();
+        double used = s.usage().context() / (double) contextWindow(h.model());
+        var usage = ui.row(ui.stack(k.icon(Icons.ring(1), 14).color(t.border()),
+                        k.icon(Icons.ring(used), 14).color(used > 0.8 ? t.warning() : t.mutedForeground())),
+                k.text(tokens(s.usage().context()), Type.XS).color(t.mutedForeground()))
+                .gap(t.space(1.5f)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(2))).height(t.space(7))
+                .radius(t.radiusMd()).hover(Style.empty().background(t.accent()))
+                .onPress(new Harness.ShowRight(Harness.RightTab.CONTEXT));
+        return ui.row(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1),
+                        k.text("/", Type.SM).color(t.border()),
+                        k.text(s.title(), Type.SM).color(t.foreground()).maxLines(1).grow(1), usage)
+                .gap(t.space(2)).align(Align.CENTER).height(t.space(11)).padding(Insets.symmetric(0, t.space(4)));
+    }
+
+    // ---- the right-hand panel ------------------------------------------------------------------
+
+    /** The Agent view's right-hand panel: the session's context in numbers, or its changes, as tabs. */
+    static Node.Box<Pad.Msg> right(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var h = m.harness();
+        var tab = h.layout().tab();
+        var tabs = ui.row(panelTab(k, "Context", Icons.ring(0.66), tab == Harness.RightTab.CONTEXT,
+                        new Harness.ShowRight(Harness.RightTab.CONTEXT)),
+                panelTab(k, "Changes", Icons.FILE_CODE, tab == Harness.RightTab.CHANGES,
+                        new Harness.ShowRight(Harness.RightTab.CHANGES)),
+                ui.spacer(), k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM))
+                .gap(t.space(1)).align(Align.CENTER).height(t.space(11)).padding(Insets.symmetric(0, t.space(2)));
+        Node<Pad.Msg> body = switch (tab) {
+            case CONTEXT -> context(m, k);
+            case CHANGES -> changes(m, k);
+        };
+        return ui.column(tabs, k.separator(), ui.column(body).grow(1).scrollY().key("right-" + tab));
+    }
+
+    private static Node<Pad.Msg> panelTab(Kit<Pad.Msg> k, String label, lotus.api.Icon icon, boolean shown, Pad.Msg msg) {
+        var ui = k.ui();
+        var t = k.theme();
+        var row = ui.row(k.icon(icon, 14).color(shown ? t.foreground() : t.mutedForeground()),
+                        k.text(label, Type.SM).fontSize(t.size(Type.SM) * 13 / 14f)
+                                .color(shown ? t.foreground() : t.mutedForeground()))
+                .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7)).padding(Insets.symmetric(0, t.space(2.5f)))
+                .radius(t.radiusMd()).hover(Style.empty().background(t.accent())).onPress(msg);
+        return shown ? row.background(t.border()) : row;
+    }
+
+    /** The session in numbers, as label over value. */
+    private static Node<Pad.Msg> context(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var h = m.harness();
+        var s = h.session();
+        int window = contextWindow(h.model());
+        int requests = 0;
+        int replies = 0;
+        int tools = 0;
+        for (var item : s.items()) {
+            switch (item) {
+                case Session.User _ -> requests++;
+                case Session.Reply _ -> replies++;
+                case Session.Tool _ -> tools++;
+                default -> {
+                }
+            }
+        }
+        var facts = new java.util.LinkedHashMap<String, String>();
+        facts.put("Session", s.title());
+        facts.put("Messages", String.valueOf(s.items().size()));
+        facts.put("Model", modelName(h.model()) + (h.model().isEmpty() ? "" : "  ·  " + h.effort().label() + " effort"));
+        facts.put("Mode", modeName(s.mode()));
+        facts.put("Context limit", String.format(Locale.ROOT, "%,d", window));
+        facts.put("Context used", String.format(Locale.ROOT, "%,d", s.usage().context()));
+        facts.put("Usage", Math.round(100.0 * s.usage().context() / window) + "%");
+        facts.put("Output tokens", String.format(Locale.ROOT, "%,d", s.usage().output()));
+        facts.put("Your messages", String.valueOf(requests));
+        facts.put("Agent messages", String.valueOf(replies));
+        facts.put("Tool calls", String.valueOf(tools));
+        facts.put("Files changed", String.valueOf(s.changes().size()));
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (var e : facts.entrySet()) {
+            rows.add(ui.column(k.text(e.getKey(), Type.XS).color(t.mutedForeground()),
+                    k.text(e.getValue(), Type.SM).color(t.foreground())).gap(t.space(0.5f)).key(e.getKey()));
+        }
+        return ui.column(rows).gap(t.space(4)).padding(Insets.all(t.space(5)));
+    }
+
+    /** The session's changed files, each a click from its diff. */
+    private static Node<Pad.Msg> changes(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var list = Harness.changes(m.harness());
+        if (list.isEmpty()) {
+            return ui.column(k.text("No changes yet", Type.SM).color(t.mutedForeground())).padding(Insets.all(t.space(5)));
+        }
+        return ui.column(ui.each(list, FileChange::path, c -> changeRow(k, c))).gap(t.space(0.25f))
+                .padding(Insets.all(t.space(2)));
+    }
+
+    /** The Editor view's right-hand panel: the conversation, beside the code. */
+    static Node.Box<Pad.Msg> beside(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var top = ui.row(k.icon(Icons.SPARKLES, 14), k.text("Agent", Type.SM).fontWeight(FontWeight.MEDIUM),
+                        ui.spacer(), k.iconButton(Icons.PLUS, new Harness.NewSession(), Kit.Size.SM),
+                        k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM))
+                .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(11)).padding(Insets.of(0, t.space(2), 0, t.space(4)));
+        return ui.column(top, k.separator(), ((Node.Box<Pad.Msg>) main(m, k)).key("beside")).grow(1);
     }
 
     private static Node<Pad.Msg> setup(Harness.State h, Kit<Pad.Msg> k) {

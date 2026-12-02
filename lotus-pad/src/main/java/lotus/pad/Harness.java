@@ -56,9 +56,10 @@ final class Harness {
      * @param model    the model's name
      * @param made     sessions made so far, for their ids
      * @param effort   how hard the model thinks
+     * @param layout   the sessions open as tabs, and the right-hand panel
      */
     record State(View view, List<Session> sessions, int current, String draft, Optional<Dialog> dialog, boolean ready,
-                 String keyDraft, String model, int made, lotus.agent.scope.AgentSettings.Effort effort) {
+                 String keyDraft, String model, int made, lotus.agent.scope.AgentSettings.Effort effort, Layout layout) {
 
         State {
             sessions = List.copyOf(sessions);
@@ -72,6 +73,7 @@ final class Harness {
             Objects.requireNonNull(keyDraft, "keyDraft");
             Objects.requireNonNull(model, "model");
             Objects.requireNonNull(effort, "effort");
+            Objects.requireNonNull(layout, "layout");
         }
 
         static State initial(boolean ready, String model) {
@@ -80,12 +82,16 @@ final class Harness {
 
         static State initial(boolean ready, String model, Session.Mode mode) {
             return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, "", Optional.empty(), ready, "", model, 1,
-                    lotus.agent.scope.AgentSettings.Effort.MEDIUM);
+                    lotus.agent.scope.AgentSettings.Effort.MEDIUM, new Layout(List.of("s1"), false, RightTab.CONTEXT, 0));
         }
 
         /** Thinking at {@code e}, on the model {@code m}. */
         State model(String m, lotus.agent.scope.AgentSettings.Effort e) {
-            return new State(view, sessions, current, draft, dialog, ready, keyDraft, m, made, e);
+            return new State(view, sessions, current, draft, dialog, ready, keyDraft, m, made, e, layout);
+        }
+
+        State layout(Layout l) {
+            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, l);
         }
 
         Session session() {
@@ -93,27 +99,29 @@ final class Harness {
         }
 
         State view(View v) {
-            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made, effort);
+            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout);
         }
 
         State draft(String d) {
-            return new State(view, sessions, current, d, dialog, ready, keyDraft, model, made, effort);
+            return new State(view, sessions, current, d, dialog, ready, keyDraft, model, made, effort, layout);
         }
 
         State dialog(Optional<Dialog> d) {
-            return new State(view, sessions, current, draft, d, ready, keyDraft, model, made, effort);
+            return new State(view, sessions, current, draft, d, ready, keyDraft, model, made, effort, layout);
         }
 
         State key(String k) {
-            return new State(view, sessions, current, draft, dialog, ready, k, model, made, effort);
+            return new State(view, sessions, current, draft, dialog, ready, k, model, made, effort, layout);
         }
 
         State setUp(String modelName) {
-            return new State(view, sessions, current, draft, dialog, true, "", modelName, made, effort);
+            return new State(view, sessions, current, draft, dialog, true, "", modelName, made, effort, layout);
         }
 
+        /** Session {@code i} shown, opened as a tab if it was not. */
         State current(int i) {
-            return new State(view, sessions, i, draft, dialog, ready, keyDraft, model, made, effort);
+            var id = sessions.get(Math.clamp(i, 0, sessions.size() - 1)).id();
+            return new State(view, sessions, i, draft, dialog, ready, keyDraft, model, made, effort, layout.opened(id));
         }
 
         /** {@code s} in place of the session with its id. */
@@ -124,7 +132,7 @@ final class Harness {
                     list.set(i, s);
                 }
             }
-            return new State(view, list, current, draft, dialog, ready, keyDraft, model, made, effort);
+            return new State(view, list, current, draft, dialog, ready, keyDraft, model, made, effort, layout);
         }
 
         Optional<Session> byId(String id) {
@@ -140,14 +148,64 @@ final class Harness {
                 list.add(Session.start("s" + (++n), mode));
             }
             int shown = i < current ? current - 1 : Math.min(current, list.size() - 1);
-            return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n, effort);
+            var tabs = layout.closed(sessions.get(i).id()).opened(list.get(shown).id());
+            return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n, effort, tabs);
         }
 
         /** A new, empty session in {@code mode}, shown. */
         State fresh(Session.Mode mode) {
             var list = new ArrayList<>(sessions);
             list.add(Session.start("s" + (made + 1), mode));
-            return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1, effort);
+            return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1, effort,
+                    layout.opened("s" + (made + 1)));
+        }
+    }
+
+    /** What the right-hand panel shows in the Agent view. */
+    enum RightTab {
+        CONTEXT, CHANGES
+    }
+
+    /**
+     * The sessions open as tabs in the title bar, and the right-hand panel.
+     *
+     * @param tabs  session ids open as tabs, in order
+     * @param right the right-hand panel shows (the conversation in the Editor view; the session's context and
+     *              changes in the Agent view)
+     * @param tab   what the panel shows in the Agent view
+     * @param base  the panel's width when a resize began
+     */
+    record Layout(List<String> tabs, boolean right, RightTab tab, int base) {
+        Layout {
+            tabs = List.copyOf(tabs);
+            Objects.requireNonNull(tab, "tab");
+        }
+
+        Layout opened(String id) {
+            if (tabs.contains(id)) {
+                return this;
+            }
+            var list = new ArrayList<>(tabs);
+            list.add(id);
+            return new Layout(list, right, tab, base);
+        }
+
+        Layout closed(String id) {
+            var list = new ArrayList<>(tabs);
+            list.remove(id);
+            return new Layout(list, right, tab, base);
+        }
+
+        Layout right(boolean on) {
+            return new Layout(tabs, on, tab, base);
+        }
+
+        Layout tab(RightTab t) {
+            return new Layout(tabs, true, t, base);
+        }
+
+        Layout base(int b) {
+            return new Layout(tabs, right, tab, b);
         }
     }
 
@@ -229,6 +287,22 @@ final class Harness {
 
     /** A command whose outcome needs nothing. */
     record Done() implements Msg {
+    }
+
+    /** Close the tab of session {@code id} (the session stays in the list). */
+    record CloseTab(String id) implements Msg {
+    }
+
+    /** Show or hide the right-hand panel (⌥⌘B). */
+    record ToggleRight() implements Msg {
+    }
+
+    /** Show {@code tab} in the right-hand panel. */
+    record ShowRight(RightTab tab) implements Msg {
+    }
+
+    /** The splitter left of the right-hand panel is dragged. */
+    record ResizeRight(lotus.api.Drag drag) implements Msg {
     }
 
     /** Talk to model {@code model} from the next request on. */
@@ -360,6 +434,34 @@ final class Harness {
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not add files", e));
             case MentionOpenFile() -> Next.of(m.doc().flatMap(Pad.Doc::path)
                     .map(p -> m.harness(h.draft(mention(h.draft(), relative(m.root(), p))))).orElse(m));
+            case CloseTab(var id) -> {
+                var tabs = h.layout().closed(id);
+                if (!h.session().id().equals(id) || tabs.tabs().isEmpty()) {
+                    yield Next.of(m.harness(h.layout(tabs.tabs().isEmpty() ? h.layout() : tabs)));
+                }
+                int at = h.layout().tabs().indexOf(id);
+                var next = tabs.tabs().get(Math.min(at, tabs.tabs().size() - 1)); // the tab beside it
+                int index = 0;
+                for (int i = 0; i < h.sessions().size(); i++) {
+                    if (h.sessions().get(i).id().equals(next)) {
+                        index = i;
+                    }
+                }
+                yield Next.of(m.harness(h.layout(tabs).current(index)));
+            }
+            case ToggleRight() -> Next.of(m.harness(h.layout(h.layout().right(!h.layout().right()))));
+            case ShowRight(var tab) -> Next.of(m.harness(h.layout(h.layout().tab(tab))));
+            case ResizeRight(var drag) -> {
+                if (drag.phase() == lotus.api.Drag.Phase.START) {
+                    yield Next.of(m.harness(h.layout(h.layout().base(m.prefs().panel()))));
+                }
+                var prefs = m.prefs().panel(Math.round(h.layout().base() - drag.dx()));
+                var next = m.prefs(prefs);
+                yield drag.phase() == lotus.api.Drag.Phase.END ? Next.of(next, Cmd.perform(() -> {
+                    env.savePrefs().accept(prefs);
+                    return true;
+                }, r -> new Done())) : Next.of(next);
+            }
             case Compact() -> Next.of(h.session().busy() ? m : m.harness(h.fresh(h.session().mode())));
         };
     }
