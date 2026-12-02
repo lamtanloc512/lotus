@@ -116,6 +116,13 @@ interface LanguagePort {
     default void execute(Path file, Lsp.Action action) throws Exception {
     }
 
+    /**
+     * {@code files} were written on disk by the editor (not through a document): tells every running server, as
+     * {@code workspace/didChangeWatchedFiles}, so none keeps its old copy of them.
+     */
+    default void changedOnDisk(List<Path> files) throws Exception {
+    }
+
     /** Blocks, sending what the servers report on their own (problems, their state) as it comes. */
     void events(Consumer<Lsp.Event> emit) throws Exception;
 

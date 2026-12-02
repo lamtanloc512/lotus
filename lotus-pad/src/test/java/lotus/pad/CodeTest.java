@@ -64,6 +64,15 @@ class CodeTest {
         @Override
         public void change(Path r, Path file, String text, long seq) {
             log.add("change " + text.length());
+            order.add("change " + text.length());
+        }
+
+        /** What the server was sent, in the order it was sent: texts, commands, files changed on disk. */
+        final List<String> order = java.util.Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public void changedOnDisk(List<Path> files) {
+            order.add("disk " + files.stream().map(f -> f.getFileName().toString()).sorted().toList());
         }
 
         @Override
@@ -137,8 +146,11 @@ class CodeTest {
 
         @Override
         public List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) {
-            return List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "# formatted\n"));
+            return List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), formatted));
         }
+
+        /** The text the formatter inserts at the start. */
+        String formatted = "# formatted\n";
 
         /** What rename's check, rename, the code actions, resolving and a command answer; every request is logged. */
         Lsp.Preparation preparation = new Lsp.Unprepared();
@@ -190,6 +202,7 @@ class CodeTest {
         @Override
         public void execute(Path file, Lsp.Action action) {
             asks.add("execute " + action.ref());
+            order.add("execute");
         }
 
         @Override
@@ -647,6 +660,154 @@ class CodeTest {
         var allGone = Lsp.WorkspaceEdit.of(root.resolve("gone.py"), List.of(edit(0, 0, 0, 0, "x")));
         app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(allGone), Optional.empty())).settle();
         assertThat(app.dump()).contains("Rename failed");
+    }
+
+    // ---- files that are not open: the bytes on disk -----------------------------------------------
+
+    private byte[] bytesOf(String file) throws IOException {
+        return Files.readAllBytes(root.resolve(file));
+    }
+
+    private static byte[] utf8(String s) {
+        return s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Applies {@code edit} to files that are not open, as a server's answer. */
+    private Headless<Pad.Model, Pad.Msg> change(Headless<Pad.Model, Pad.Msg> app, Lsp.WorkspaceEdit edit) {
+        return app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(edit), Optional.empty())).settle();
+    }
+
+    /** A server that read a CRLF file itself answers with CRLF in its new text; the file keeps one CR per line end. */
+    @Example
+    void aClosedFileWithCrlfGetsExactlyTheServersText() throws IOException {
+        Files.write(root.resolve("A.java"), utf8("package p;\r\n\r\nclass A {}\r\n"));
+        var app = pad(new Scripted());
+        change(app, Lsp.WorkspaceEdit.of(root.resolve("A.java"), List.of(edit(1, 0, 1, 0, "import java.util.List;\r\n"))));
+        assertThat(bytesOf("A.java")).isEqualTo(utf8("package p;\r\nimport java.util.List;\r\n\r\nclass A {}\r\n"));
+    }
+
+    /** Nothing outside the edited ranges changes: not the line ends of a file that mixes them. */
+    @Example
+    void aClosedFileWithMixedLineEndsKeepsEveryOneOfThemExceptInTheEditedRanges() throws IOException {
+        Files.write(root.resolve("M.txt"), utf8("a\r\nFoo\nFoo\rend\nlast"));
+        var app = pad(new Scripted());
+        change(app, Lsp.WorkspaceEdit.of(root.resolve("M.txt"), List.of(edit(1, 0, 1, 3, "Bar"), edit(2, 0, 2, 3, "Bar"))));
+        assertThat(bytesOf("M.txt")).isEqualTo(utf8("a\r\nBar\nBar\rend\nlast"));
+    }
+
+    /** Servers drop the mark when they read a file: their columns on the first line do not count it. */
+    @Example
+    void aClosedFileKeepsItsByteOrderMarkAndTheServersColumnsDoNotCountIt() throws IOException {
+        Files.write(root.resolve("a.ts"), utf8("\uFEFFimport { Foo } from \"./foo\";\nFoo;\n"));
+        var app = pad(new Scripted());
+        change(app, Lsp.WorkspaceEdit.of(root.resolve("a.ts"), List.of(edit(0, 9, 0, 12, "Bar"), edit(1, 0, 1, 3, "Bar"))));
+        assertThat(bytesOf("a.ts")).isEqualTo(utf8("\uFEFFimport { Bar } from \"./foo\";\nBar;\n"));
+        assertThat(bytesOf("a.ts")[0]).isEqualTo((byte) 0xEF);
+        change(app, Lsp.WorkspaceEdit.of(root.resolve("a.ts"), List.of(edit(0, 0, 0, 0, "// x\n"))));
+        assertThat(bytesOf("a.ts")).startsWith(utf8("\uFEFF// x\nimport"));
+    }
+
+    /** Text that is not UTF-8 is not guessed at: the file is named, and left exactly as it was. */
+    @Example
+    void aClosedFileThatIsNotUtf8IsNamedAndLeftAlone() throws IOException {
+        var bytes = new byte[] {'a', (byte) 0xC3, 0x28, '\n'};
+        Files.write(root.resolve("bad.txt"), bytes);
+        var app = pad(new Scripted());
+        change(app, Lsp.WorkspaceEdit.of(root.resolve("bad.txt"), List.of(edit(0, 0, 0, 0, "x"))));
+        assertThat(bytesOf("bad.txt")).isEqualTo(bytes);
+        assertThat(app.dump()).contains("Could not change bad.txt").contains("not valid UTF-8");
+    }
+
+    /** An open document is text with plain line ends: CRLF and a lone CR in an edit's new text become one LF. */
+    @Example
+    void anOpenDocumentGetsLfOnlyWhateverLineEndsTheServersTextHas() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        var main = root.resolve("main.py");
+        app.send(new Code.Edited("Quick fix", java.util.Map.of(main, "import os\nos.\n"), lotus.api.Result.ok(
+                Lsp.WorkspaceEdit.of(main, List.of(edit(0, 0, 0, 0, "import re\r\nimport io\rimport sys\r\n")))),
+                Optional.empty())).settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import re\nimport io\nimport sys\nimport os\nos.\n");
+    }
+
+    @Example
+    void formattingAnOpenDocumentGetsLfOnlyToo() {
+        var port = new Scripted();
+        port.formatted = "# a\r\n# b\r# c\n";
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("shift-alt-f").settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("# a\n# b\n# c\nimport os\nos.\n");
+    }
+
+    // ---- order and company of what is sent -------------------------------------------------------
+
+    /** The command of an action goes out after the server has the text the action's edit made. */
+    @Example
+    void anActionsCommandIsSentAfterTheServerHasTheEditedText() {
+        var port = new Scripted();
+        port.actions = List.of(action(1, "Fix and run", "quickfix", sysImport(), true));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("alt-enter").settle();
+        app.key("enter").settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import sys\nimport os\nos.\n");
+        assertThat(port.order).contains("execute");
+        assertThat(port.order.subList(0, port.order.indexOf("execute"))).contains("change 25");
+    }
+
+    /** A command with no edit goes out too, after the text of the file it was asked in. */
+    @Example
+    void aCommandAloneIsSentAfterTheTextsAreSent() {
+        var port = new Scripted();
+        port.actions = List.of(action(1, "Just run", "", null, true));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("alt-enter").settle();
+        app.key("enter").settle();
+        assertThat(port.order).containsExactly("change 14", "execute"); // the file's text as it is, then the command
+    }
+
+    /** The servers hear of every file the edit wrote on disk, and only of those. */
+    @Example
+    void serversAreToldOfTheFilesWrittenOnDisk() {
+        var port = new Scripted();
+        port.renaming = osAndGreet();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("shift-f6").settle();
+        app.send(new Code.RenameText("sys")).key("enter").settle();
+        assertThat(port.order).contains("disk [lib.py]");
+        assertThat(port.order.stream().filter(o -> o.startsWith("disk"))).hasSize(1);
+    }
+
+    /** Applies to files on disk run one at a time: while one holds the lock, another does not start. */
+    @Example
+    void changesToFilesOnDiskRunOneAtATime() throws Exception {
+        var file = root.resolve("lib.py");
+        var edits = java.util.Map.of(file, List.of(edit(0, 0, 0, 0, "x")));
+        Code.DISK.lock();
+        var second = Thread.ofVirtual().start(() -> Code.writeFiles(root, edits, new Scripted()));
+        try {
+            second.join(500);
+            assertThat(second.isAlive()).isTrue();
+            assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
+        } finally {
+            Code.DISK.unlock();
+        }
+        second.join(5000);
+        assertThat(disk("lib.py")).isEqualTo("xdef greet():\n    pass\n");
+    }
+
+    /** A server's own edit is for the text it last had: typing since, not yet sent, drops it with a word. */
+    @Example
+    void aServersOwnEditForTextTheUserTypedOverIsDropped() {
+        var app = pad(new Scripted()).doubleClick("main.py").settle();
+        var main = root.resolve("main.py");
+        app.send(new Pad.Edit("import os\nos.x\n")).settle();
+        app.send(new Code.Event(new Lsp.ApplyEdit("Organize imports", sysImport(), java.util.Map.of(main, "import os\nos.\n"))))
+                .settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.x\n");
+        assertThat(app.dump()).contains("Organize imports dropped").contains("main.py changed");
+        app.send(new Code.Event(new Lsp.ApplyEdit("Organize imports", sysImport(), java.util.Map.of(main, "import os\nos.x\n"))))
+                .settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import sys\nimport os\nos.x\n");
     }
 
     /** An empty edit changes nothing and says so. */
