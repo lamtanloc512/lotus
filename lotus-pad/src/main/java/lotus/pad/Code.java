@@ -40,10 +40,12 @@ final class Code {
      * @param back     places visited before, the last one last (Go Back)
      * @param forward  places gone back from, the next one last (Go Forward)
      * @param highlights the other uses of the symbol at the caret, when the servers said (document highlight)
+     * @param renaming   what the rename bar is renaming, while it is open
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, List<Ref> refs,
-                 List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights) {
+                 List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
+                 Optional<Renaming> renaming) {
 
         State {
             problems = Map.copyOf(problems);
@@ -54,41 +56,46 @@ final class Code {
             refs = List.copyOf(refs);
             back = List.copyOf(back);
             forward = List.copyOf(forward);
+            Objects.requireNonNull(renaming, "renaming");
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
-                Optional.empty(), 0, List.of(), List.of(), List.of(), Optional.empty());
+                Optional.empty(), 0, List.of(), List.of(), List.of(), Optional.empty(), Optional.empty());
 
         State refs(List<Ref> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming);
         }
 
         State highlights(Optional<Highlights> h) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming);
+        }
+
+        State renaming(Optional<Renaming> r) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -98,13 +105,13 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming);
         }
 
         /** The problems of {@code file}, worst first, then in order. */
@@ -178,7 +185,8 @@ final class Code {
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
             Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back,
-            Forward, HighlightDue, Highlighted {
+            Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, Edited,
+            EditWritten {
     }
 
     /** How long the caret rests before the servers are asked for the other uses of what it is on. */
@@ -311,6 +319,49 @@ final class Code {
 
     /** Go forward again (Control-Shift-minus). */
     record Forward() implements Msg {
+    }
+
+    // ---- rename: state and messages ---------------------------------------------
+
+    /**
+     * What the rename bar renames: the place it was opened at, in the document as it was then (the bar's answer
+     * is dropped when the text has changed since), and the name the place had.
+     */
+    record Renaming(int doc, String text, Lsp.Pos at, String name) {
+    }
+
+    /** What changing files on disk did. */
+    record Disked(int places, int files, List<String> failed) {
+        Disked {
+            failed = List.copyOf(failed);
+        }
+    }
+
+    /** Rename the symbol at the caret (Shift-F6): ask where its name is, then show the rename bar. */
+    record RenameSymbol() implements Msg {
+    }
+
+    /** The server's answer about renaming at the caret of document {@code doc}, asked for {@code text}. */
+    record RenamePrepared(int doc, String text, int caret, Result<Lsp.Preparation> answer) implements Msg {
+    }
+
+    /** The rename bar's text changed. */
+    record RenameText(String text) implements Msg {
+    }
+
+    /** Rename with the bar's name (Enter). */
+    record RenameConfirm() implements Msg {
+    }
+
+    /**
+     * An edit from a server arrived, for {@code what} (a rename). {@code asked} is every open
+     * file's text when the request was made: the edit applies only if the files it touches are still as they were.
+     */
+    record Edited(String what, Map<Path, String> asked, Result<Lsp.WorkspaceEdit> edit) implements Msg {
+    }
+
+    /** The files that are not open were changed on disk (or not); {@code places} and {@code files} so far. */
+    record EditWritten(String what, int places, int files, Result<Disked> disk) implements Msg {
     }
 
     // ---- update ------------------------------------------------------------------------------
@@ -483,6 +534,16 @@ final class Code {
                 }
                 yield show(m.code(c.history(back, List.of())), new Lsp.Location(file, span), env);
             }
+            case RenameSymbol() -> m.doc().filter(d -> served(d, env)).map(d -> askRename(m, d, env)).orElse(noServer(m));
+            case RenamePrepared(var doc, var text, var caret, var answer) -> prepared(m, doc, text, caret, answer);
+            case RenameText(var text) -> Next.of(m.texts(m.find(), m.replace(), text, m.saveAs()));
+            case RenameConfirm() -> confirmRename(m, env);
+            case Edited(var what, var asked, var edit) -> edit.fold(
+                    e -> applyEdit(m, what, asked, e, env),
+                    err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, what + " failed", err));
+            case EditWritten(var what, var places, var files, var disk) -> disk.fold(
+                    d -> finished(m, what, places + d.places(), files + d.files(), d.failed()),
+                    err -> finished(m, what, places, files, List.of("the files that are not open (" + err + ")")));
         };
     }
 
@@ -576,6 +637,189 @@ final class Code {
                     new Pad.Open(place.file(), true), env);
             return Next.of(reveal(opened.state()), opened.cmd());
         }
+    }
+
+    // ---- rename -------------------------------------------------------------
+
+    /** The text of every open file that has a path: what the servers were last told, as a request is made. */
+    private static Map<Path, String> snapshot(Pad.Model m) {
+        var out = new HashMap<Path, String>();
+        for (var d : m.docs()) {
+            d.path().ifPresent(p -> out.put(p, d.text()));
+        }
+        return out;
+    }
+
+    /** {@code file} as the user knows it: relative to the folder when it is in it. */
+    private static String label(Path root, Path file) {
+        return file.startsWith(root) ? root.relativize(file).toString() : file.toString();
+    }
+
+    /** Asks whether the thing at the caret can be renamed, and by what name it goes. */
+    private static Next<Pad.Model, Pad.Msg> askRename(Pad.Model m, Pad.Doc d, Pad.Env env) {
+        var file = d.path().get();
+        var text = d.text();
+        int caret = d.caret().index();
+        var pos = Lsp.pos(text, caret);
+        return Next.of(m.notice("Looking for the name to rename\u2026"),
+                Cmd.perform(() -> env.languages().prepareRename(file, pos), r -> new RenamePrepared(d.id(), text, caret, r)));
+    }
+
+    /** The server's answer about the caret's place: say it cannot be renamed, or open the rename bar on its name. */
+    private static Next<Pad.Model, Pad.Msg> prepared(Pad.Model m, int doc, String text, int caret,
+                                                     Result<Lsp.Preparation> answer) {
+        var quiet = m.notice("");
+        var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
+        if (d.isEmpty()) {
+            return Next.of(quiet); // the text or the caret moved on
+        }
+        return answer.fold(found -> switch (found) {
+            case Lsp.Unrenamable _ -> nothingToRename(quiet, "The language server says this cannot be renamed.");
+            case Lsp.Unprepared _ -> renameBar(quiet, d.get(), text.substring(Lsp.wordStart(text, caret), Lsp.wordEnd(text, caret)));
+            case Lsp.Renamable(var span, var name) -> {
+                int from = Lsp.index(text, span.start());
+                int to = Math.max(from, Lsp.index(text, span.end()));
+                yield renameBar(quiet, d.get(), name.isEmpty() ? text.substring(from, to) : name);
+            }
+        }, e -> Toasts.show(quiet, lotus.kit.Kit.Tone.ERROR, "Rename failed", e));
+    }
+
+    private static Next<Pad.Model, Pad.Msg> nothingToRename(Pad.Model m, String why) {
+        return Toasts.show(m, lotus.kit.Kit.Tone.INFO, "Nothing to rename here", why);
+    }
+
+    /** The rename bar, open on {@code name}, for the place of {@code d}'s caret. */
+    private static Next<Pad.Model, Pad.Msg> renameBar(Pad.Model m, Pad.Doc d, String name) {
+        if (name.isBlank() || name.indexOf('\n') >= 0 || name.indexOf('\r') >= 0) {
+            return nothingToRename(m, "Put the caret on a name.");
+        }
+        var renaming = new Renaming(d.id(), d.text(), Lsp.pos(d.text(), d.caret().index()), name);
+        return Next.of(m.panel(Pad.Panel.RENAME_SYMBOL).texts(m.find(), m.replace(), name, m.saveAs())
+                .harness(m.harness().view(Harness.View.EDITOR)).code(m.code().renaming(Optional.of(renaming))));
+    }
+
+    /** Renames with the bar's name: nothing when it is empty or the old one, else asks the server. */
+    private static Next<Pad.Model, Pad.Msg> confirmRename(Pad.Model m, Pad.Env env) {
+        var renaming = m.code().renaming();
+        if (m.panel() != Pad.Panel.RENAME_SYMBOL || renaming.isEmpty()) {
+            return Next.of(m);
+        }
+        var r = renaming.get();
+        var closed = m.panel(Pad.Panel.NONE).code(m.code().renaming(Optional.empty()));
+        var name = m.query().strip();
+        if (name.isEmpty() || name.equals(r.name())) {
+            return Next.of(closed);
+        }
+        var d = m.doc().filter(x -> x.id() == r.doc() && x.text().equals(r.text()) && x.path().isPresent());
+        if (d.isEmpty()) {
+            return Toasts.show(closed, lotus.kit.Kit.Tone.INFO, "Rename cancelled",
+                    "The text changed since the bar opened. Start again.");
+        }
+        var file = d.get().path().get();
+        var asked = snapshot(m);
+        return Next.of(closed.notice("Renaming " + r.name() + " to " + name + "\u2026"),
+                Cmd.perform(() -> env.languages().rename(file, r.at(), name),
+                        res -> new Edited("Rename", asked, res)));
+    }
+
+    /**
+     * Applies a server's edit: files open as documents change in memory, as Format changes one (they are edited,
+     * not saved); the others are read, changed and written in a command. Nothing is applied when the edit asks for
+     * file operations or overlaps itself, or when an open file it touches is not as it was in {@code asked}, the
+     * text of every open file when the request went out.
+     * When it is, one notification says how many places in how many files changed.
+     */
+    static Next<Pad.Model, Pad.Msg> applyEdit(Pad.Model m, String what, Map<Path, String> asked, Lsp.WorkspaceEdit edit,
+                                              Pad.Env env) {
+        var quiet = m.notice("");
+        var refusal = Lsp.refusal(edit);
+        if (refusal.isPresent()) {
+            return Toasts.show(quiet, lotus.kit.Kit.Tone.ERROR, what + " refused", refusal.get());
+        }
+        if (edit.isEmpty()) {
+            return Toasts.show(quiet, lotus.kit.Kit.Tone.INFO, what + ": nothing to change", "");
+        }
+        var now = snapshot(m);
+        var changed = new ArrayList<String>();
+        for (var file : edit.files().keySet()) {
+            if (!Optional.ofNullable(now.get(file)).equals(Optional.ofNullable(asked.get(file)))) {
+                changed.add(label(m.root(), file));
+            }
+        }
+        if (!changed.isEmpty()) {
+            return Toasts.show(quiet, lotus.kit.Kit.Tone.WARNING, what + " dropped",
+                    String.join(", ", changed) + " changed while the server was answering. Try again.");
+        }
+        var docs = new ArrayList<>(m.docs());
+        var onDisk = new java.util.TreeMap<Path, List<Lsp.Edit>>();
+        int places = 0;
+        int files = 0;
+        Optional<TextRange> caret = Optional.empty();
+        for (var entry : edit.files().entrySet()) {
+            int at = -1;
+            for (int i = 0; i < docs.size(); i++) {
+                if (docs.get(i).path().equals(Optional.of(entry.getKey()))) {
+                    at = i;
+                }
+            }
+            if (at < 0) {
+                onDisk.put(entry.getKey(), entry.getValue());
+                continue;
+            }
+            var d = docs.get(at);
+            docs.set(at, d.text(Lsp.apply(d.text(), entry.getValue())));
+            if (at == m.active()) { // the caret keeps its place in the text, not its index
+                int i = Lsp.mapIndex(d.text(), entry.getValue(), d.caret().index());
+                caret = Optional.of(new TextRange(i, i));
+            }
+            places += entry.getValue().size();
+            files++;
+        }
+        var after = m.docs(docs, m.active()).notice("");
+        if (caret.isPresent()) {
+            after = after.found(caret);
+        }
+        if (onDisk.isEmpty()) {
+            return finished(after, what, places, files, List.of());
+        }
+        int openPlaces = places;
+        int openFiles = files;
+        var root = m.root();
+        return Next.of(after.notice("Changing files\u2026"), Cmd.perform(() -> writeFiles(root, onDisk),
+                r -> new EditWritten(what, openPlaces, openFiles, r)));
+    }
+
+    /** Changes each file on disk; one that cannot be read or written is named, and the others still change. */
+    private static Disked writeFiles(Path root, Map<Path, List<Lsp.Edit>> edits) {
+        int places = 0;
+        int files = 0;
+        var failed = new ArrayList<String>();
+        for (var entry : edits.entrySet()) {
+            try {
+                var loaded = Disk.read(entry.getKey());
+                Disk.write(entry.getKey(), Lsp.apply(loaded.text(), entry.getValue()), loaded.eol());
+                places += entry.getValue().size();
+                files++;
+            } catch (java.io.IOException | RuntimeException e) {
+                failed.add(label(root, entry.getKey()) + " (" + (e instanceof java.nio.file.NoSuchFileException ? "no such file"
+                        : e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()) + ")");
+            }
+        }
+        return new Disked(places, files, failed);
+    }
+
+    /** The one notification of an applied edit, in numbers. */
+    private static Next<Pad.Model, Pad.Msg> finished(Pad.Model m, String what, int places, int files,
+                                                     List<String> failed) {
+        var done = m.notice("");
+        var counted = what + ": " + places + (places == 1 ? " place" : " places") + " in " + files
+                + (files == 1 ? " file" : " files");
+        if (!failed.isEmpty()) {
+            return places == 0 ? Toasts.show(done, lotus.kit.Kit.Tone.ERROR, what + " failed",
+                    "Could not change " + String.join(", ", failed))
+                    : Toasts.show(done, lotus.kit.Kit.Tone.WARNING, counted, "Could not change " + String.join(", ", failed));
+        }
+        return Toasts.show(done, lotus.kit.Kit.Tone.SUCCESS, counted, "");
     }
 
     private static Next<Pad.Model, Pad.Msg> noServer(Pad.Model m) {
@@ -956,6 +1200,18 @@ final class Code {
         var place = shown.at().place(width, Math.min(320, 40 + 22 * doc.lines().count()), t.space(2));
         // the pointer goes through it, as over a hover card
         return ui.column(ui.row(panel)).padding(lotus.api.Insets.of(place[1], 0, 0, place[0])).passThrough(true);
+    }
+
+    /** The rename bar: the name now, a field for the new one, Enter renames. */
+    static lotus.api.Node.Box<Pad.Msg> renameBar(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var was = m.code().renaming().map(Renaming::name).orElse("");
+        return ui.row(k.text("Rename " + was + " to", lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM).maxLines(1),
+                        k.input(m.query(), "New name", RenameText::new, true).grow(1),
+                        k.button("Rename", new RenameConfirm(), lotus.kit.Kit.Variant.PRIMARY, lotus.kit.Kit.Size.SM),
+                        k.button("Cancel", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
+                .gap(t.space(2)).align(lotus.api.Align.CENTER).onKey("enter", new RenameConfirm());
     }
 
     /** How tall a completion row is. */

@@ -63,6 +63,15 @@ import org.eclipse.lsp4j.TypeDefinitionParams;
 import org.eclipse.lsp4j.VersionedTextDocumentIdentifier;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
+import org.eclipse.lsp4j.PrepareRenameDefaultBehavior;
+import org.eclipse.lsp4j.PrepareRenameParams;
+import org.eclipse.lsp4j.PrepareRenameResult;
+import org.eclipse.lsp4j.RenameCapabilities;
+import org.eclipse.lsp4j.RenameParams;
+import org.eclipse.lsp4j.ServerCapabilities;
+import org.eclipse.lsp4j.TextDocumentEdit;
+import org.eclipse.lsp4j.WorkspaceEditCapabilities;
+import org.eclipse.lsp4j.jsonrpc.messages.Either3;
 import org.eclipse.lsp4j.launch.LSPLauncher;
 import org.eclipse.lsp4j.services.LanguageClient;
 import org.eclipse.lsp4j.services.LanguageServer;
@@ -125,7 +134,8 @@ final class LspClients implements LanguagePort, AutoCloseable {
     private final java.util.Set<String> missing = new java.util.HashSet<>(); // guarded by this
 
     /** A running server. */
-    private record Server(String language, Process process, LanguageServer remote, boolean incrementalOnly) {
+    private record Server(String language, Process process, LanguageServer remote, boolean incrementalOnly,
+                          ServerCapabilities capabilities) {
     }
 
     /** What a server knows of a document: the last update sent, and its version. */
@@ -486,6 +496,112 @@ final class LspClients implements LanguagePort, AutoCloseable {
         return out;
     }
 
+    // ---- rename -----------------------------------------------------------------
+
+    @Override
+    public Lsp.Preparation prepareRename(Path file, Lsp.Pos at) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty() || !prepares(server.get().capabilities())) {
+            return new Lsp.Unprepared();
+        }
+        return preparation(server.get().remote().getTextDocumentService()
+                .prepareRename(new PrepareRenameParams(new TextDocumentIdentifier(uri(file)), position(at)))
+                .get(TIMEOUT_S, TimeUnit.SECONDS));
+    }
+
+    @Override
+    public Lsp.WorkspaceEdit rename(Path file, Lsp.Pos at, String newName) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty() || !renames(server.get().capabilities())) {
+            throw new IllegalStateException("the language server for " + file.getFileName() + " does not rename symbols");
+        }
+        return workspaceEdit(server.get().remote().getTextDocumentService()
+                .rename(new RenameParams(new TextDocumentIdentifier(uri(file)), position(at), newName))
+                .get(TIMEOUT_S, TimeUnit.SECONDS));
+    }
+
+    /** Whether the server checks a place before renaming there. */
+    static boolean prepares(ServerCapabilities caps) {
+        var rename = caps.getRenameProvider();
+        return rename != null && rename.isRight() && Boolean.TRUE.equals(rename.getRight().getPrepareProvider());
+    }
+
+    /** Whether the server renames symbols at all. */
+    static boolean renames(ServerCapabilities caps) {
+        var rename = caps.getRenameProvider();
+        return rename != null && (rename.isRight() || Boolean.TRUE.equals(rename.getLeft()));
+    }
+
+    /** What a server answered to a rename check: nothing, a span, a span with its name, or "as the client likes". */
+    static Lsp.Preparation preparation(Either3<Range, PrepareRenameResult, PrepareRenameDefaultBehavior> found) {
+        if (found == null) {
+            return new Lsp.Unrenamable();
+        }
+        if (found.isFirst()) {
+            return new Lsp.Renamable(span(found.getFirst()), "");
+        }
+        if (found.isSecond()) {
+            return new Lsp.Renamable(span(found.getSecond().getRange()), found.getSecond().getPlaceholder() == null ? ""
+                    : found.getSecond().getPlaceholder());
+        }
+        return found.getThird().isDefaultBehavior() ? new Lsp.Unprepared() : new Lsp.Unrenamable();
+    }
+
+    /**
+     * A server's workspace edit as a value: {@code documentChanges} when it has any, else {@code changes}. File
+     * operations and documents that are not files go to {@code unsupported}, which makes the edit refused whole.
+     */
+    static Lsp.WorkspaceEdit workspaceEdit(org.eclipse.lsp4j.WorkspaceEdit edit) {
+        if (edit == null) {
+            return Lsp.WorkspaceEdit.EMPTY;
+        }
+        var files = new java.util.LinkedHashMap<Path, List<Lsp.Edit>>();
+        var unsupported = new ArrayList<String>();
+        if (edit.getDocumentChanges() != null && !edit.getDocumentChanges().isEmpty()) {
+            for (var change : edit.getDocumentChanges()) {
+                if (change.isLeft()) {
+                    TextDocumentEdit text = change.getLeft();
+                    collect(files, unsupported, text.getTextDocument().getUri(), text.getEdits());
+                } else {
+                    unsupported.add(describe(change.getRight()));
+                }
+            }
+        } else if (edit.getChanges() != null) {
+            edit.getChanges().forEach((uri, edits) -> collect(files, unsupported, uri, edits));
+        }
+        return new Lsp.WorkspaceEdit(files, unsupported);
+    }
+
+    private static void collect(Map<Path, List<Lsp.Edit>> files, List<String> unsupported, String uri,
+                                List<org.eclipse.lsp4j.TextEdit> edits) {
+        Path file;
+        try {
+            file = Path.of(URI.create(uri)).toAbsolutePath().normalize();
+        } catch (IllegalArgumentException | java.nio.file.FileSystemNotFoundException e) {
+            unsupported.add("change " + uri + ", which is not a file");
+            return;
+        }
+        var list = files.computeIfAbsent(file, f -> new ArrayList<>());
+        for (var e : edits) {
+            list.add(new Lsp.Edit(span(e.getRange()), e.getNewText()));
+        }
+    }
+
+    private static String describe(org.eclipse.lsp4j.ResourceOperation op) {
+        return switch (op) {
+            case org.eclipse.lsp4j.CreateFile c -> "create " + name(c.getUri());
+            case org.eclipse.lsp4j.RenameFile r -> "rename " + name(r.getOldUri()) + " to " + name(r.getNewUri());
+            case org.eclipse.lsp4j.DeleteFile d -> "delete " + name(d.getUri());
+            default -> "change files";
+        };
+    }
+
+    /** The last part of a URI, for a message. */
+    private static String name(String uri) {
+        int slash = uri.lastIndexOf('/');
+        return slash >= 0 && slash < uri.length() - 1 ? uri.substring(slash + 1) : uri;
+    }
+
     @Override
     public void events(Consumer<Lsp.Event> emit) throws InterruptedException {
         while (true) {
@@ -566,13 +682,14 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 : root.getFileName().toString())));
         init.setClientInfo(new org.eclipse.lsp4j.ClientInfo("Lotuspad"));
         init.setCapabilities(capabilities());
-        remote.initialize(init).get(TIMEOUT_S * 6, TimeUnit.SECONDS);
+        var offered = remote.initialize(init).get(TIMEOUT_S * 6, TimeUnit.SECONDS);
         remote.initialized(new InitializedParams());
         events.add(new Lsp.Status(spec.id(), name + " ready"));
-        return new Server(spec.id(), process, remote, false);
+        return new Server(spec.id(), process, remote, false,
+                offered == null || offered.getCapabilities() == null ? new ServerCapabilities() : offered.getCapabilities());
     }
 
-    private static ClientCapabilities capabilities() {
+    static ClientCapabilities capabilities() {
         var text = new TextDocumentClientCapabilities();
         text.setSynchronization(new SynchronizationCapabilities(false, false, true));
         var completion = new CompletionCapabilities(new CompletionItemCapabilities(true));
@@ -587,11 +704,17 @@ final class LspClients implements LanguagePort, AutoCloseable {
         text.setSignatureHelp(new SignatureHelpCapabilities(
                 new SignatureInformationCapabilities(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT)), false));
         text.setTypeDefinition(new TypeDefinitionCapabilities(false));
+        var rename = new RenameCapabilities();
+        rename.setPrepareSupport(true);
+        text.setRename(rename);
         var caps = new ClientCapabilities();
         caps.setTextDocument(text);
         var workspace = new org.eclipse.lsp4j.WorkspaceClientCapabilities();
         workspace.setWorkspaceFolders(true);
         workspace.setConfiguration(true);
+        var edits = new WorkspaceEditCapabilities();
+        edits.setDocumentChanges(true); // converted; resource operations are not declared: no file operations
+        workspace.setWorkspaceEdit(edits);
         caps.setWorkspace(workspace);
         return caps;
     }

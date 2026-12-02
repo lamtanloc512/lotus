@@ -140,14 +140,47 @@ class CodeTest {
             return List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "# formatted\n"));
         }
 
+        /** What rename's check and rename answer; every request is logged. */
+        Lsp.Preparation preparation = new Lsp.Unprepared();
+        Lsp.WorkspaceEdit renaming = Lsp.WorkspaceEdit.EMPTY;
+        final List<String> asks = new ArrayList<>();
+
+        private static String at(Lsp.Pos p) {
+            return p.line() + ":" + p.character();
+        }
+
+        @Override
+        public Lsp.Preparation prepareRename(Path file, Lsp.Pos at) throws IOException {
+            asks.add("prepare " + file.getFileName() + " " + at(at));
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return preparation;
+        }
+
+        @Override
+        public Lsp.WorkspaceEdit rename(Path file, Lsp.Pos at, String newName) throws IOException {
+            asks.add("rename " + file.getFileName() + " " + at(at) + " " + newName);
+            if (renamingFails) {
+                throw new IOException("cannot rename that");
+            }
+            return renaming;
+        }
+
+        boolean renamingFails;
+
         @Override
         public void events(Consumer<Lsp.Event> emit) {
         }
     }
 
-    private Headless<Pad.Model, Pad.Msg> pad(Scripted port) {
-        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, AgentPort.NONE, p -> { }, Pad.Watcher.NONE,
+    private Pad.Env env(Scripted port) {
+        return new Pad.Env(() -> { }, Optional::empty, p -> { }, AgentPort.NONE, p -> { }, Pad.Watcher.NONE,
                 Pad.Shell.NONE, List::of, port);
+    }
+
+    private Headless<Pad.Model, Pad.Msg> pad(Scripted port) {
+        var env = env(port);
         return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC)
                 .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
@@ -387,5 +420,210 @@ class CodeTest {
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
         app.key("ctrl-shift-minus").settle();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+    }
+
+    // ---- rename ---------------------------------------------------------------------------------
+
+    private static Lsp.Span span(int l1, int c1, int l2, int c2) {
+        return new Lsp.Span(new Lsp.Pos(l1, c1), new Lsp.Pos(l2, c2));
+    }
+
+    private static Lsp.Edit edit(int l1, int c1, int l2, int c2, String text) {
+        return new Lsp.Edit(span(l1, c1, l2, c2), text);
+    }
+
+    /** The edit that renames {@code os} in main.py and {@code greet} in lib.py, which is not open. */
+    private Lsp.WorkspaceEdit osAndGreet() {
+        return new Lsp.WorkspaceEdit(java.util.Map.of(
+                root.resolve("main.py"), List.of(edit(0, 7, 0, 9, "sys"), edit(1, 0, 1, 2, "sys")),
+                root.resolve("lib.py"), List.of(edit(0, 4, 0, 9, "hello"))), List.of());
+    }
+
+    private String disk(String file) throws IOException {
+        return Files.readString(root.resolve(file));
+    }
+
+    /** The key opens the bar on the word at the caret; Enter asks the server and applies its edits everywhere. */
+    @Example
+    void renameChangesOpenDocumentsInMemoryAndOtherFilesOnDisk() throws IOException {
+        var port = new Scripted();
+        port.renaming = osAndGreet();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("shift-f6").settle();
+        assertThat(port.asks).containsExactly("prepare main.py 1:0");
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.RENAME_SYMBOL);
+        assertThat(app.state().query()).isEqualTo("os");
+        assertThat(app.dump()).contains("Rename os to");
+        app.send(new Code.RenameText("sys")).key("enter").settle();
+        assertThat(port.asks).containsExactly("prepare main.py 1:0", "rename main.py 1:0 sys");
+        var d = app.state().doc().orElseThrow();
+        assertThat(d.text()).isEqualTo("import sys\nsys.\n");
+        assertThat(d.dirty()).isTrue(); // edited in memory, not saved
+        assertThat(disk("main.py")).isEqualTo("import os\nos.\n");
+        assertThat(disk("lib.py")).isEqualTo("def hello():\n    pass\n");
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.dump()).contains("Rename: 3 places in 2 files");
+        assertThat(app.state().notice()).isEmpty();
+    }
+
+    /** What the caret and the undo history do when a rename changes the shown document. */
+    @Example
+    void renameKeepsTheCaretInItsWordAndUndoRestoresTheTextInOneStep() {
+        var port = new Scripted();
+        port.renaming = osAndGreet();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("end").key("left").settle();
+        int before = app.state().doc().orElseThrow().caret().index();
+        assertThat(before).isEqualTo(12); // the end of "os", before the dot
+        app.key("shift-f6").settle();
+        app.send(new Code.RenameText("sys")).key("enter").settle();
+        var d = app.state().doc().orElseThrow();
+        assertThat(d.text()).isEqualTo("import sys\nsys.\n");
+        assertThat(d.caret().index()).isEqualTo(14); // still before the dot
+        app.key("mod-z").settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        app.key("mod-shift-z").settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import sys\nsys.\n");
+    }
+
+    /** The server's own check names the place and the word; it may also say the place cannot be renamed. */
+    @Example
+    void renameTakesTheNameFromTheServersCheckAndSaysWhenThereIsNone() {
+        var port = new Scripted();
+        port.preparation = new Lsp.Renamable(span(1, 0, 1, 2), "");
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("shift-f6").settle();
+        assertThat(app.state().query()).isEqualTo("os"); // the text of the span
+        app.key("escape").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(port.asks).containsExactly("prepare main.py 1:0");
+        port.preparation = new Lsp.Renamable(span(1, 0, 1, 2), "operating system");
+        app.key("shift-f6").settle();
+        assertThat(app.state().query()).isEqualTo("operating system");
+        app.key("escape").settle();
+        port.preparation = new Lsp.Unrenamable();
+        app.key("shift-f6").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.dump()).contains("Nothing to rename here");
+    }
+
+    /** An empty or unchanged name closes the bar and asks nothing; no word at the caret opens no bar. */
+    @Example
+    void renameWithNoNewNameJustCloses() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("shift-f6").settle();
+        app.key("enter").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        app.key("shift-f6").settle();
+        app.send(new Code.RenameText("  ")).key("enter").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(port.asks).containsExactly("prepare main.py 1:0", "prepare main.py 1:0");
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        app.key("down").key("shift-f6").settle(); // the caret is on an empty line
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.dump()).contains("Nothing to rename here");
+    }
+
+    /** While the request is out, the status bar says so. */
+    @Example
+    void renameSaysItIsWorkingAndAFailingServerSaysWhatFailed() {
+        var port = new Scripted();
+        port.renamingFails = true;
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("shift-f6").settle();
+        app.send(new Code.RenameText("sys")).settle();
+        var asking = Pad.update(app.state(), new Code.RenameConfirm(), env(port));
+        assertThat(asking.state().notice()).isEqualTo("Renaming os to sys\u2026");
+        app.key("enter").settle();
+        assertThat(app.state().notice()).isEmpty();
+        assertThat(app.dump()).contains("Rename failed").contains("cannot rename that");
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        port.failing = true;
+        app.key("shift-f6").settle();
+        assertThat(app.dump()).contains("server gone");
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+    }
+
+    /** A text that changed since the bar opened gets no rename; an edit made for older texts changes nothing. */
+    @Example
+    void aRenameForTextThatChangedChangesNothing() throws IOException {
+        var port = new Scripted();
+        port.renaming = osAndGreet();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("shift-f6").settle();
+        app.send(new Pad.Edit("import os\nos.x\n")).settle();
+        app.send(new Code.RenameText("sys")).key("enter").settle();
+        assertThat(port.asks).containsExactly("prepare main.py 1:0");
+        assertThat(app.dump()).contains("Rename cancelled");
+
+        var main = root.resolve("main.py");
+        var olderTexts = java.util.Map.of(main, "import os\nos.\n");
+        app.send(new Code.Edited("Rename", olderTexts, lotus.api.Result.ok(osAndGreet()))).settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.x\n");
+        assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
+        assertThat(app.dump()).contains("Rename dropped").contains("main.py changed").contains("Try again");
+        // a file that was not open when asked and is now (or the reverse) is stale too
+        app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(osAndGreet()))).settle();
+        assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
+    }
+
+    /** An edit that creates files, or touches the same text twice, is refused whole, and says why. */
+    @Example
+    void aRefusedEditChangesNothingAndSaysWhy() throws IOException {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        var main = root.resolve("main.py");
+        var asked = java.util.Map.of(main, "import os\nos.\n");
+        var withCreate = new Lsp.WorkspaceEdit(java.util.Map.of(root.resolve("lib.py"), List.of(edit(0, 4, 0, 9, "x"))),
+                List.of("create new.py"));
+        app.send(new Code.Edited("Rename", asked, lotus.api.Result.ok(withCreate))).settle();
+        assertThat(app.dump()).contains("Rename refused").contains("create new.py").contains("nothing was changed");
+        assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
+        var twice = Lsp.WorkspaceEdit.of(main, List.of(edit(0, 7, 0, 9, "a"), edit(0, 8, 1, 0, "b")));
+        app.send(new Code.Edited("Rename", asked, lotus.api.Result.ok(twice))).settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        assertThat(app.dump()).contains("Rename refused").contains("same text of main.py twice");
+    }
+
+    /** One file that cannot be changed does not stop the others, and the notification names it. */
+    @Example
+    void aFileThatCannotBeChangedIsNamedAndTheOthersStillChange() throws IOException {
+        var app = pad(new Scripted()).doubleClick("main.py").settle();
+        var main = root.resolve("main.py");
+        var edit = new Lsp.WorkspaceEdit(java.util.Map.of(main, List.of(edit(1, 0, 1, 2, "sys")),
+                root.resolve("lib.py"), List.of(edit(0, 4, 0, 9, "hello")),
+                root.resolve("gone.py"), List.of(edit(0, 0, 0, 0, "x"))), List.of());
+        app.send(new Code.Edited("Rename", java.util.Map.of(main, "import os\nos.\n"), lotus.api.Result.ok(edit))).settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nsys.\n");
+        assertThat(disk("lib.py")).isEqualTo("def hello():\n    pass\n");
+        assertThat(Files.exists(root.resolve("gone.py"))).isFalse();
+        assertThat(app.dump()).contains("Rename: 2 places in 2 files").contains("Could not change gone.py");
+        var allGone = Lsp.WorkspaceEdit.of(root.resolve("gone.py"), List.of(edit(0, 0, 0, 0, "x")));
+        app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(allGone))).settle();
+        assertThat(app.dump()).contains("Rename failed");
+    }
+
+    /** An empty edit changes nothing and says so. */
+    @Example
+    void anEmptyEditChangesNothing() throws IOException {
+        var app = pad(new Scripted()).doubleClick("main.py").settle();
+        var before = app.state().doc().orElseThrow().text();
+        app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(Lsp.WorkspaceEdit.EMPTY))).settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo(before);
+        assertThat(app.dump()).contains("Rename: nothing to change");
+    }
+
+    /** The right-click menu offers Rename Symbol. */
+    @Example
+    void theTextMenuOffersRenameSymbol() {
+        var port = new Scripted();
+        port.renaming = osAndGreet();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.send(new Menus.ShowMenu(new Menus.Text(), new lotus.api.Anchor(300, 300, 1200, 800))).settle();
+        assertThat(app.dump()).contains("Rename Symbol\u2026");
+        app.press("Rename Symbol\u2026").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.RENAME_SYMBOL);
+        assertThat(app.state().menu()).isEmpty();
     }
 }
