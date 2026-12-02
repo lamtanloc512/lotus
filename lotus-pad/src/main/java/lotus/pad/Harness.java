@@ -55,9 +55,10 @@ final class Harness {
      * @param keyDraft the API key being typed in the setup card
      * @param model    the model's name
      * @param made     sessions made so far, for their ids
+     * @param effort   how hard the model thinks
      */
     record State(View view, List<Session> sessions, int current, String draft, Optional<Dialog> dialog, boolean ready,
-                 String keyDraft, String model, int made) {
+                 String keyDraft, String model, int made, lotus.agent.scope.AgentSettings.Effort effort) {
 
         State {
             sessions = List.copyOf(sessions);
@@ -70,6 +71,7 @@ final class Harness {
             Objects.requireNonNull(dialog, "dialog");
             Objects.requireNonNull(keyDraft, "keyDraft");
             Objects.requireNonNull(model, "model");
+            Objects.requireNonNull(effort, "effort");
         }
 
         static State initial(boolean ready, String model) {
@@ -77,7 +79,13 @@ final class Harness {
         }
 
         static State initial(boolean ready, String model, Session.Mode mode) {
-            return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, "", Optional.empty(), ready, "", model, 1);
+            return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, "", Optional.empty(), ready, "", model, 1,
+                    lotus.agent.scope.AgentSettings.Effort.MEDIUM);
+        }
+
+        /** Thinking at {@code e}, on the model {@code m}. */
+        State model(String m, lotus.agent.scope.AgentSettings.Effort e) {
+            return new State(view, sessions, current, draft, dialog, ready, keyDraft, m, made, e);
         }
 
         Session session() {
@@ -85,27 +93,27 @@ final class Harness {
         }
 
         State view(View v) {
-            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made);
+            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made, effort);
         }
 
         State draft(String d) {
-            return new State(view, sessions, current, d, dialog, ready, keyDraft, model, made);
+            return new State(view, sessions, current, d, dialog, ready, keyDraft, model, made, effort);
         }
 
         State dialog(Optional<Dialog> d) {
-            return new State(view, sessions, current, draft, d, ready, keyDraft, model, made);
+            return new State(view, sessions, current, draft, d, ready, keyDraft, model, made, effort);
         }
 
         State key(String k) {
-            return new State(view, sessions, current, draft, dialog, ready, k, model, made);
+            return new State(view, sessions, current, draft, dialog, ready, k, model, made, effort);
         }
 
         State setUp(String modelName) {
-            return new State(view, sessions, current, draft, dialog, true, "", modelName, made);
+            return new State(view, sessions, current, draft, dialog, true, "", modelName, made, effort);
         }
 
         State current(int i) {
-            return new State(view, sessions, i, draft, dialog, ready, keyDraft, model, made);
+            return new State(view, sessions, i, draft, dialog, ready, keyDraft, model, made, effort);
         }
 
         /** {@code s} in place of the session with its id. */
@@ -116,7 +124,7 @@ final class Harness {
                     list.set(i, s);
                 }
             }
-            return new State(view, list, current, draft, dialog, ready, keyDraft, model, made);
+            return new State(view, list, current, draft, dialog, ready, keyDraft, model, made, effort);
         }
 
         Optional<Session> byId(String id) {
@@ -132,14 +140,14 @@ final class Harness {
                 list.add(Session.start("s" + (++n), mode));
             }
             int shown = i < current ? current - 1 : Math.min(current, list.size() - 1);
-            return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n);
+            return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n, effort);
         }
 
         /** A new, empty session in {@code mode}, shown. */
         State fresh(Session.Mode mode) {
             var list = new ArrayList<>(sessions);
             list.add(Session.start("s" + (made + 1), mode));
-            return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1);
+            return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1, effort);
         }
     }
 
@@ -223,6 +231,34 @@ final class Harness {
     record Done() implements Msg {
     }
 
+    /** Talk to model {@code model} from the next request on. */
+    record PickModel(String model) implements Msg {
+    }
+
+    /** Think at {@code effort} from the next request on. */
+    record PickEffort(lotus.agent.scope.AgentSettings.Effort effort) implements Msg {
+    }
+
+    /** The model or effort was saved, or not. */
+    record Configured(Result<lotus.agent.scope.AgentSettings> settings) implements Msg {
+    }
+
+    /** Ask for files (or, with {@code folder}, a folder) to mention to the agent. */
+    record Attach(boolean folder) implements Msg {
+    }
+
+    /** The files chosen to mention, if any. */
+    record Attached(Result<List<Path>> files) implements Msg {
+    }
+
+    /** Mention the file open in the editor. */
+    record MentionOpenFile() implements Msg {
+    }
+
+    /** Clear the conversation's context: start a new session in the same mode. */
+    record Compact() implements Msg {
+    }
+
     /** The next editor state for harness message {@code msg}. */
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
         var h = m.harness();
@@ -231,7 +267,7 @@ final class Harness {
             case ShowView(var v) -> Next.of(m.harness(h.view(v)));
             case Draft(var text) -> Next.of(m.harness(h.draft(text)));
             case Send() -> {
-                var request = h.draft().strip();
+                var request = request(h.draft());
                 var s = h.session();
                 if (request.isEmpty() || s.busy()) {
                     yield Next.of(m);
@@ -305,7 +341,47 @@ final class Harness {
                             .notice("Model ready: " + name)),
                     e -> Next.of(m.notice("Could not save the key: " + e)));
             case Done() -> Next.of(m);
+            case PickModel(var model) -> configure(m, port, port.settings().withModel(model).withEffort(h.effort()));
+            case PickEffort(var effort) -> configure(m, port, port.settings().withModel(h.model()).withEffort(effort));
+            case Configured(var settings) -> settings.fold(
+                    s -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.model(s.model(), s.effort()))),
+                    e -> Next.of(m.notice("Could not change the model: " + e)));
+            case Attach(var folder) -> Next.of(m, Cmd.perform(() -> folder
+                    ? env.chooseFolder().call().map(List::of).orElse(List.of()) : env.chooseFiles().call(), Attached::new));
+            case Attached(var files) -> files.fold(list -> {
+                var draft = h.draft();
+                for (var f : list) {
+                    var rel = f.toAbsolutePath().normalize().startsWith(m.root()) ? relative(m.root(), f) : f.toString();
+                    draft = mention(draft, rel);
+                }
+                return Next.<Pad.Model, Pad.Msg>of(m.harness(h.draft(draft)));
+            }, e -> Next.of(m.notice("Could not add files: " + e)));
+            case MentionOpenFile() -> Next.of(m.doc().flatMap(Pad.Doc::path)
+                    .map(p -> m.harness(h.draft(mention(h.draft(), relative(m.root(), p))))).orElse(m));
+            case Compact() -> Next.of(h.session().busy() ? m : m.harness(h.fresh(h.session().mode())));
         };
+    }
+
+    private static final java.util.regex.Pattern EMPTY_ITEM = java.util.regex.Pattern.compile(
+            "(?m)(\\n\\s*([-*\u2022]|\\d+[.)])\\s*)+\\z");
+
+    /** What a draft asks: without the empty list item a last line break left, and trimmed. */
+    static String request(String draft) {
+        return EMPTY_ITEM.matcher(draft.stripTrailing()).replaceAll("").strip();
+    }
+
+    /** {@code draft} with {@code @path} added, a space apart from what is there. */
+    static String mention(String draft, String path) {
+        var at = "@" + (path.contains(" ") ? "\"" + path + "\"" : path) + " ";
+        return draft.isEmpty() || draft.endsWith(" ") || draft.endsWith("\n") ? draft + at : draft + " " + at;
+    }
+
+    private static Next<Pad.Model, Pad.Msg> configure(Pad.Model m, AgentPort port, lotus.agent.scope.AgentSettings next) {
+        var options = m.prefs().agent();
+        return Next.of(m.harness(m.harness().model(next.model(), next.effort())), Cmd.perform(() -> {
+            port.configure(next, options);
+            return next;
+        }, Configured::new));
     }
 
     /** The changed files of the shown session, as the sidebar lists them. */

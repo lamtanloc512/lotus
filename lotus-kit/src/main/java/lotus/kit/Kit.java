@@ -334,12 +334,17 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /** A menu's panel: its entries on the card surface, rounded, bordered and raised. */
     public Node.Box<M> menu(List<MenuEntry<M>> entries) {
+        return menu(entries, MENU_WIDTH);
+    }
+
+    /** {@link #menu} {@code width} wide. */
+    public Node.Box<M> menu(List<MenuEntry<M>> entries, float width) {
         var rows = new ArrayList<Node.Keyed<M>>();
         int i = 0;
         for (var e : entries) {
             rows.add(menuRow(e).key(i++));
         }
-        return ui.column(rows).width(MENU_WIDTH).padding(Insets.all(MENU_PADDING)).radius(theme.radiusLg())
+        return ui.column(rows).width(width).padding(Insets.all(MENU_PADDING)).radius(theme.radiusLg())
                 .border(1, theme.border()).background(theme.card()).shadow(shadowLg()).clip();
     }
 
@@ -348,7 +353,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         float h = 2 * MENU_PADDING + 2;
         for (var e : entries) {
             h += switch (e) {
-                case MenuEntry.Item<M> _ -> theme.space(8);
+                case MenuEntry.Item<M> i -> i.detail().isEmpty() ? theme.space(8) : theme.space(13);
                 case MenuEntry.Header<M> _ -> theme.space(7);
                 case MenuEntry.Separator<M> _ -> 1 + 2 * MENU_PADDING;
             };
@@ -361,7 +366,12 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
      * the point, or the other way near the window's edges. A click anywhere outside it sends {@code close}.
      */
     public Node.Box<M> contextMenu(lotus.api.Anchor at, M close, List<MenuEntry<M>> entries) {
-        return popover(at, MENU_WIDTH, menuHeight(entries), menu(entries), close);
+        return contextMenu(at, close, entries, MENU_WIDTH);
+    }
+
+    /** {@link #contextMenu} {@code width} wide. */
+    public Node.Box<M> contextMenu(lotus.api.Anchor at, M close, List<MenuEntry<M>> entries, float width) {
+        return popover(at, width, menuHeight(entries), menu(entries, width), close);
     }
 
     /**
@@ -388,11 +398,17 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                 var parts = new ArrayList<Node<M>>();
                 item.icon().ifPresent(i -> parts.add(icon(i, 15).color(item.danger() && item.enabled() ? tone
                         : theme.mutedForeground())));
-                parts.add(text(item.label(), Type.SM).color(tone).maxLines(1).grow(1));
+                var label = text(item.label(), Type.SM).color(tone).maxLines(1);
+                parts.add(item.detail().isEmpty() ? label.grow(1) : ui.column(label, text(item.detail(), Type.XS)
+                        .color(theme.mutedForeground()).maxLines(1)).gap(theme.space(0.5f)).grow(1));
                 if (!item.shortcut().isEmpty()) {
                     parts.add(text(item.shortcut(), Type.XS).color(theme.mutedForeground()));
                 }
-                var row = box(Axis.ROW, parts).gap(theme.space(2)).align(Align.CENTER).height(theme.space(8))
+                if (item.checked()) {
+                    parts.add(icon(Icons.CHECK, 15).color(theme.foreground()));
+                }
+                var row = box(Axis.ROW, parts).gap(theme.space(2)).align(Align.CENTER)
+                        .height(item.detail().isEmpty() ? theme.space(8) : theme.space(13))
                         .padding(Insets.symmetric(0, theme.space(2))).radius(theme.radiusMd());
                 if (!item.enabled()) {
                     yield row;

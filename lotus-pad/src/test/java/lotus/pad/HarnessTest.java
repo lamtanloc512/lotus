@@ -41,7 +41,7 @@ class HarnessTest {
     }
 
     /** Asks to edit Greeting.java, then edits it once allowed. */
-    final class Scripted implements AgentPort {
+    class Scripted implements AgentPort {
         final List<String> requests = new ArrayList<>();
         String key = "";
         boolean ready = true;
@@ -173,5 +173,90 @@ class HarnessTest {
         app.send(new Harness.KeyDraft("sk-ant-test")).send(new Harness.SaveKey()).settle();
         assertThat(agent.key).isEqualTo("sk-ant-test");
         assertThat(app.dump()).doesNotContain("Connect a model").contains("Model ready: scripted");
+    }
+
+    /** The composer takes many lines: Shift+Enter breaks the line, lists go on, Enter sends without the empty item. */
+    @Example
+    void theComposerWritesListsAndSendsOnEnter() {
+        var agent = new Scripted();
+        var app = harness(agent);
+        app.type("Do:").key("shift-enter").type("- one").key("shift-enter").frame();
+        assertThat(app.state().harness().draft()).isEqualTo("Do:\n- one\n- ");
+        app.type("two").key("shift-enter").frame().key("enter").settle();
+        assertThat(agent.requests).containsExactly("Do:\n- one\n- two");
+        assertThat(app.dump()).contains("text \"\u2022\"").contains("text \"two\""); // drawn as a list
+    }
+
+    @Example
+    void requestsLoseADanglingListMarker() {
+        assertThat(Harness.request("Do:\n- a\n- ")).isEqualTo("Do:\n- a");
+        assertThat(Harness.request("Steps\n1. x\n2. ")).isEqualTo("Steps\n1. x");
+        assertThat(Harness.request("  plain  ")).isEqualTo("plain");
+    }
+
+    /** The mode picker opens above its button and sets the session's mode. */
+    @Example
+    void theModePickerSetsTheMode() {
+        var app = harness(new Scripted());
+        app.clickOn("Ask before edits").settle();
+        assertThat(app.state().menu()).isPresent();
+        app.clickOn("Plan mode").settle();
+        assertThat(app.state().harness().session().mode()).isEqualTo(Session.Mode.PLAN);
+        assertThat(app.state().menu()).isEmpty();
+    }
+
+    /** Choosing an effort saves it with the model settings. */
+    @Example
+    void theEffortIsSavedWithTheModel() {
+        var saved = new ArrayList<lotus.agent.scope.AgentSettings>();
+        var agent = new Scripted() {
+            @Override
+            public void configure(lotus.agent.scope.AgentSettings s, lotus.agent.scope.AgentOptions o) {
+                saved.add(s);
+            }
+        };
+        var app = harness(agent);
+        app.clickOn("Medium").settle().clickOn("Extra high").settle();
+        assertThat(app.state().harness().effort()).isEqualTo(lotus.agent.scope.AgentSettings.Effort.EXTRA);
+        assertThat(saved).extracting(lotus.agent.scope.AgentSettings::effort)
+                .containsExactly(lotus.agent.scope.AgentSettings.Effort.EXTRA);
+    }
+
+    /** Files added with "+" are mentioned in the request by their paths in the folder. */
+    @Example
+    void addedFilesAreMentioned() {
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted(), p -> { }, Pad.Watcher.NONE,
+                Pad.Shell.NONE, () -> List.of(root.resolve("Greeting.java"), Path.of("/elsewhere/notes.md")));
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
+        app.type("Compare").frame().send(new Harness.Attach(false)).settle();
+        assertThat(app.state().harness().draft()).isEqualTo("Compare @Greeting.java @/elsewhere/notes.md ");
+    }
+
+    /** The context ring follows the model's last call; the popover tells the numbers. */
+    @Example
+    void usageFillsTheContextRing() {
+        var app = harness(new Scripted());
+        var id = app.state().harness().session().id();
+        app.send(new Harness.Event(id, new AgentEvent.Usage(50_000, 300)))
+                .send(new Harness.Event(id, new AgentEvent.Usage(64_000, 200))).settle();
+        assertThat(app.state().harness().session().usage()).isEqualTo(new Session.Usage(64_000, 500));
+        app.send(new Menus.ShowMenu(new Menus.Usage(), new lotus.api.Anchor(1000, 700, 1300, 820, 32, 32))).settle();
+        assertThat(app.dump()).contains("64K of 128K tokens (50%)");
+    }
+
+    /** Dragging the splitter moves the sidebar's edge with the pointer, and the width is saved at the end. */
+    @Example
+    void theSidebarResizesByDragging() {
+        var saved = new ArrayList<Prefs>();
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted(), saved::add);
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
+        float edge = app.state().prefs().sidebar() + Pad.SPLITTER / 2;
+        app.feedDrag(edge, 400, 364, 420).settle();
+        assertThat(app.state().prefs().sidebar()).isEqualTo(360);
+        assertThat(saved).extracting(Prefs::sidebar).containsExactly(360);
+        app.feedDrag(364, 400, 20, 400).settle(); // never narrower than the least width
+        assertThat(app.state().prefs().sidebar()).isEqualTo(Prefs.SIDEBAR_MIN);
     }
 }

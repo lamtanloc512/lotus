@@ -50,7 +50,7 @@ public final class HitTest {
     public static <M> Optional<LayoutBox<M>> pressableAt(Measured<M> measured, Point p) {
         var path = path(measured, p);
         for (int i = path.size() - 1; i >= 0; i--) {
-            if (pressMessage(path.get(i)).isPresent()) {
+            if (pressable(path.get(i))) {
                 return Optional.of(path.get(i));
             }
         }
@@ -59,15 +59,46 @@ public final class HitTest {
 
     /** The message a press at {@code p} sends, if any node under it handles presses. */
     public static <M> Optional<M> pressAt(Measured<M> measured, Point p) {
-        return pressableAt(measured, p).flatMap(HitTest::pressMessage);
+        var window = measured.root().bounds();
+        return pressableAt(measured, p).flatMap(b -> pressMessage(b, window));
     }
 
-    /** The message {@code box} sends when pressed, if it handles presses. */
+    /** {@code true} if {@code box} handles presses ({@link Handler.OnPress} or {@link Handler.OnPressAt}). */
+    public static boolean pressable(LayoutBox<?> box) {
+        return box.content() instanceof Node.Box<?> b && b.handlers().stream()
+                .anyMatch(h -> h instanceof Handler.OnPress<?> || h instanceof Handler.OnPressAt<?>);
+    }
+
+    /** The message {@code box} sends when pressed, if it handles presses with {@link Handler.OnPress}. */
     public static <M> Optional<M> pressMessage(LayoutBox<M> box) {
         if (box.content() instanceof Node.Box<M> b) {
             for (var handler : b.handlers()) {
                 if (handler instanceof Handler.OnPress<M>(var message)) {
                     return Optional.of(message);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * The message {@code box} sends when pressed in a window with {@code window}'s size, if it handles presses:
+     * an {@link Handler.OnPressAt} is given the box's place.
+     */
+    public static <M> Optional<M> pressMessage(LayoutBox<M> box, Rect window) {
+        if (box.content() instanceof Node.Box<M> b) {
+            for (var handler : b.handlers()) {
+                switch (handler) {
+                    case Handler.OnPress<M>(var message) -> {
+                        return Optional.of(message);
+                    }
+                    case Handler.OnPressAt<M> at -> {
+                        var r = box.bounds();
+                        return Optional.of(at.message(new lotus.api.Anchor(r.x(), r.y(), window.width(), window.height(),
+                                r.width(), r.height())));
+                    }
+                    default -> {
+                    }
                 }
             }
         }

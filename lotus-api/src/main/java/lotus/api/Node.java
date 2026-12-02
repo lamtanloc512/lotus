@@ -176,6 +176,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return handler(new Handler.OnContextMenu<>(toMessage));
         }
 
+        /** This box, sending {@code toMessage} of its place when pressed; see {@link Handler.OnPressAt}. */
+        public Box<M> onPressAt(java.util.function.Function<Anchor, ? extends M> toMessage) {
+            return handler(new Handler.OnPressAt<>(toMessage));
+        }
+
         /** Pressing this box presses {@code keystroke} for the focused node; see {@link Handler.PressKeys}. */
         public Box<M> pressKeys(String keystroke) {
             return handler(new Handler.PressKeys<>(keystroke));

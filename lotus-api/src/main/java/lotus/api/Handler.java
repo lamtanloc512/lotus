@@ -117,6 +117,24 @@ public sealed interface Handler<M> {
     }
 
     /**
+     * Sends {@code toMessage} of where this node is when it is pressed, as {@link OnPress} sends a message: for
+     * a button that opens a menu or popover beside itself. The anchor is the node's top-left corner and size.
+     *
+     * @param toMessage the message for the node's place
+     * @param <M>       the message type
+     */
+    record OnPressAt<M>(java.util.function.Function<Anchor, ? extends M> toMessage) implements Handler<M> {
+        public OnPressAt {
+            Objects.requireNonNull(toMessage, "toMessage");
+        }
+
+        /** The message for {@code at}. */
+        public M message(Anchor at) {
+            return Objects.requireNonNull(toMessage.apply(at), "onPressAt returned null");
+        }
+    }
+
+    /**
      * Pressing this node presses {@code keystroke} for the focused node, as an item of the system's menu bar
      * does: for a menu's Cut, Copy, Paste and Select All. Pressable nodes leave focus where it is, so the
      * keystroke reaches the field that had it. Any {@link OnPress} message of the same node is sent too.

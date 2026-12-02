@@ -414,7 +414,7 @@ public final class Headless<S, M> {
     }
 
     private static <M> Optional<LayoutBox<M>> findPressable(LayoutBox<M> box, String label) {
-        if (HitTest.pressMessage(box).isPresent() && showsText(box, label)) {
+        if (HitTest.pressable(box) && showsText(box, label)) {
             return Optional.of(box);
         }
         for (var child : box.children()) {

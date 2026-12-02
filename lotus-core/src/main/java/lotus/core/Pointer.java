@@ -108,7 +108,7 @@ public final class Pointer {
                     }
                 }
             }
-            if (HitTest.pressMessage(box).isPresent()) {
+            if (HitTest.pressable(box)) {
                 return Optional.empty(); // a pressable node nearer the pointer takes it
             }
         }
@@ -248,7 +248,8 @@ public final class Pointer {
         return switch (event) {
             case Move(var at) -> {
                 if (state instanceof Dragging<M> d) { // the cursor keeps its resize shape for the whole drag
-                    var moved = new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, at.x() - d.origin().x(), at.y() - d.origin().y());
+                    var moved = new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, at.x() - d.origin().x(), at.y() - d.origin().y(),
+                            at.x(), at.y());
                     yield new Step<>(d, List.of(new Send<>(d.drag().message(moved))));
                 }
                 var cursor = cursorAt(measured, at);
@@ -263,7 +264,7 @@ public final class Pointer {
                 var drag = draggableAt(measured, at);
                 if (drag.isPresent()) {
                     var d = drag.get();
-                    var started = d.drag().message(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0));
+                    var started = d.drag().message(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, at.x(), at.y()));
                     var effects = new java.util.ArrayList<Effect<M>>();
                     effects.add(new Send<>(started));
                     if (d.cursor() != state.cursor()) {
@@ -275,7 +276,8 @@ public final class Pointer {
                 yield new Step<>(target.<State<M>>map(t -> new Pressing<>(t, state.cursor())).orElse(state), List.of());
             }
             case Up(var at) when state instanceof Dragging<M> d -> {
-                var ended = new lotus.api.Drag(lotus.api.Drag.Phase.END, at.x() - d.origin().x(), at.y() - d.origin().y());
+                var ended = new lotus.api.Drag(lotus.api.Drag.Phase.END, at.x() - d.origin().x(), at.y() - d.origin().y(),
+                        at.x(), at.y());
                 var cursor = cursorAt(measured, at);
                 var effects = new java.util.ArrayList<Effect<M>>();
                 effects.add(new Send<>(d.drag().message(ended)));
@@ -290,10 +292,11 @@ public final class Pointer {
                     yield new Step<>(idle, List.of());
                 }
                 var released = HitTest.pressableAt(measured, at);
-                var message = HitTest.pressMessage(target);
+                var window = measured.root().bounds();
+                var message = HitTest.pressMessage(target, window);
                 boolean same = released.isPresent() && message.isPresent()
                         && released.get().bounds().equals(target.bounds())
-                        && HitTest.pressMessage(released.get()).equals(message);
+                        && HitTest.pressMessage(released.get(), window).equals(message);
                 if (!same) {
                     yield new Step<>(idle, List.of());
                 }

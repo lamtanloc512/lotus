@@ -92,4 +92,19 @@ class SessionLawsTest {
         assertThat(s.title()).isEqualTo("Fix the failing test in Parser");
         assertThat(s.ask("another").title()).isEqualTo("Fix the failing test in Parser");
     }
+
+    /** The context in use is the last call's; what the model wrote adds up over the session. */
+    @Property(tries = 300)
+    void usageKeepsTheLastContextAndSumsTheOutput(
+            @ForAll @Size(min = 1, max = 20) List<@net.jqwik.api.constraints.IntRange(max = 200_000) Integer> contexts,
+            @ForAll @Size(min = 1, max = 20) List<@net.jqwik.api.constraints.IntRange(max = 30_000) Integer> outputs) {
+        var s = Session.start("s1", Session.Mode.ASK);
+        int n = Math.min(contexts.size(), outputs.size());
+        int written = 0;
+        for (int i = 0; i < n; i++) {
+            s = Session.apply(s, new AgentEvent.Usage(contexts.get(i), outputs.get(i)));
+            written += outputs.get(i);
+        }
+        assertThat(s.usage()).isEqualTo(new Session.Usage(contexts.get(n - 1), written));
+    }
 }

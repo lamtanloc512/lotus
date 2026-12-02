@@ -27,6 +27,9 @@ public final class Pad {
     private Pad() {
     }
 
+    /** How wide the splitter between the sidebar and the content is. */
+    static final float SPLITTER = 8;
+
     /** How many files quick open indexes. */
     static final int INDEX_LIMIT = 20_000;
 
@@ -253,7 +256,7 @@ public final class Pad {
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg {
+            Settings.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -313,6 +316,10 @@ public final class Pad {
 
     /** A file's text arrived. */
     public record Opened(Path file, Result<Loaded> loaded, boolean keep) implements Msg {
+    }
+
+    /** The splitter beside the sidebar is dragged: the sidebar's edge follows the pointer. */
+    public record ResizeSidebar(lotus.api.Drag drag) implements Msg {
     }
 
     /** Keep tab {@code index}: it stops being the preview tab (a double click on it). */
@@ -485,16 +492,22 @@ public final class Pad {
      * @param quit         ends the app
      * @param chooseFolder asks for a folder; empty when the user cancels or there is no dialog
      * @param remember     keeps the folder open now for the next launch
+     * @param agent        the coding agent
+     * @param savePrefs    writes the settings
+     * @param watcher      follows folders on disk
+     * @param shell        the desktop's file manager, Trash and clipboard
+     * @param chooseFiles  asks for files; empty when the user cancels
      */
     record Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
                java.util.function.Consumer<Path> remember, AgentPort agent,
-               java.util.function.Consumer<Prefs> savePrefs, Watcher watcher, Shell shell) {
+               java.util.function.Consumer<Prefs> savePrefs, Watcher watcher, Shell shell,
+               java.util.concurrent.Callable<List<Path>> chooseFiles) {
 
         /** Without a watcher or a shell: nothing on disk is followed, no file is revealed or trashed. */
         Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
             java.util.function.Consumer<Path> remember, AgentPort agent,
             java.util.function.Consumer<Prefs> savePrefs) {
-            this(quit, chooseFolder, remember, agent, savePrefs, Watcher.NONE, Shell.NONE);
+            this(quit, chooseFolder, remember, agent, savePrefs, Watcher.NONE, Shell.NONE, List::of);
         }
 
         /** With settings that are not saved anywhere. */
@@ -692,6 +705,14 @@ public final class Pad {
                             l.text(), l.text(), l.eol(), new Position(1, 1, 0, 0),
                             lotus.api.Indent.detect(l.text(), m.prefs().indent()), !keep))),
                     err -> Next.of(m.notice(err)));
+            case ResizeSidebar(var drag) -> {
+                var prefs = m.prefs().sidebar(Math.round(drag.x() - SPLITTER / 2));
+                yield drag.phase() != lotus.api.Drag.Phase.END ? Next.of(m.prefs(prefs))
+                        : Next.of(m.prefs(prefs), Cmd.perform(() -> {
+                            env.savePrefs().accept(prefs);
+                            return true;
+                        }, r -> new Remembered()));
+            }
             case Keep(var i) -> Next.of(i >= 0 && i < m.docs().size() ? keep(m.docs(m.docs(), i), i) : m);
             case Changed(var folders) -> {
                 var cmds = new ArrayList<Cmd<Msg>>();

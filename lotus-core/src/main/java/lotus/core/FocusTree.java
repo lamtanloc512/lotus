@@ -51,7 +51,7 @@ public final class FocusTree {
     /** {@code true} for nodes that take focus: text inputs, editors and boxes with a press handler. */
     public static boolean focusable(LayoutBox<?> box) {
         return box.content() instanceof Node.Input<?> || box.content() instanceof Node.Editor<?>
-                || HitTest.pressMessage(box).isPresent();
+                || HitTest.pressable(box);
     }
 
     /** Every focusable node, in Tab order. */

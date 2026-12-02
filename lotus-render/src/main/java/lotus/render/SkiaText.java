@@ -197,8 +197,13 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         if (text.isEmpty()) {
             return;
         }
-        paint(canvas, new Key(text, spec, argb, List.of()), width, x, y + halfLeading(spec));
+        // a box is exactly as wide as its text measured, in whole pixels; laid out a hair narrower (the float
+        // error of its place in the row) the last word would wrap or end in "…", so allow half a pixel
+        paint(canvas, new Key(text, spec, argb, List.of()), width + WIDTH_SLACK, x, y + halfLeading(spec));
     }
+
+    /** How much wider than its box a text may be laid out when it is drawn. */
+    private static final float WIDTH_SLACK = 0.5f;
 
     /**
      * How far to move lines down so the space around the text is split evenly above and below it, as CSS

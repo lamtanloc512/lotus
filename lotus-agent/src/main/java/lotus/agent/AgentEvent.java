@@ -88,6 +88,13 @@ public sealed interface AgentEvent {
         }
     }
 
+    /**
+     * A call to the model ended: {@code context} tokens read (the conversation, system prompt and tools, cached
+     * or not) and {@code output} written.
+     */
+    record Usage(int context, int output) implements AgentEvent {
+    }
+
     /** The run ended: normally ({@code error} empty), stopped by the user, or with an error. */
     record Finished(String error, boolean stopped) implements AgentEvent {
         public Finished {

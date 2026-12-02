@@ -60,7 +60,7 @@ final class HarnessView {
                 .align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
         return ui.column(header, ui.column(list).grow(1).scrollY(), k.separator(), changesHeader,
                         ui.column(changed).scrollY().height(220))
-                .width(260).background(t.muted().withAlpha(0.5));
+                .width(m.prefs().sidebar());
     }
 
     private static Node<Pad.Msg> section(Kit<Pad.Msg> k, String name) {
@@ -127,7 +127,7 @@ final class HarnessView {
                 .align(Align.CENTER).grow(1).scrollY(lotus.api.ScrollAnchor.END);
         var notice = m.notice().isEmpty() ? ui.row()
                 : ui.row(k.text(m.notice(), Type.XS).color(t.mutedForeground()).maxLines(1)).padding(Insets.symmetric(0, t.space(6)));
-        return ui.column(transcript.key("transcript-" + s.id()), notice.key("notice"), composer(h, k).key("composer")).grow(1);
+        return ui.column(transcript.key("transcript-" + s.id()), notice.key("notice"), composer(m, k).key("composer")).grow(1);
     }
 
     private static Node<Pad.Msg> setup(Harness.State h, Kit<Pad.Msg> k) {
@@ -145,7 +145,7 @@ final class HarnessView {
         var ui = k.ui();
         var t = k.theme();
         return switch (item) {
-            case Session.User(var text) -> ui.row(ui.spacer(), ui.column(k.body(text).color(t.foreground()))
+            case Session.User(var text) -> ui.row(ui.spacer(), ui.column(prose(text, k))
                     .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f))).radius(t.radiusLg())
                     .background(t.muted()).maxWidth(620));
             case Session.Reply(var _, var text) -> reply(text, k);
@@ -172,7 +172,7 @@ final class HarnessView {
                     blocks.add(codeBlock(code.toString().stripTrailing(), k));
                     code.setLength(0);
                 } else if (!prose.toString().isBlank()) {
-                    blocks.add(k.body(prose.toString().strip()).color(t.foreground()));
+                    blocks.add(prose(prose.toString().strip(), k));
                     prose.setLength(0);
                 }
                 inCode = !inCode;
@@ -184,13 +184,56 @@ final class HarnessView {
             blocks.add(codeBlock(code.toString().stripTrailing(), k));
         }
         if (!prose.toString().isBlank()) {
-            blocks.add(k.body(prose.toString().strip()).color(t.foreground()));
+            blocks.add(prose(prose.toString().strip(), k));
         }
         var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (int i = 0; i < blocks.size(); i++) {
             keyed.add(blocks.get(i).key(i));
         }
         return ui.column(keyed).gap(t.space(3));
+    }
+
+    private static final Pattern ITEM = Pattern.compile("^(\\s*)([-*\u2022]|\\d+[.)])\\s+(.*)$");
+
+    /**
+     * Text as paragraphs and lists: lines that start with {@code - }, {@code * } or {@code 1. } are list items,
+     * drawn with a bullet (or their number) and a hanging indent, nested by their leading spaces.
+     */
+    static Node<Pad.Msg> prose(String text, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var blocks = new ArrayList<Node<Pad.Msg>>();
+        var para = new StringBuilder();
+        Runnable flush = () -> {
+            if (!para.toString().isBlank()) {
+                blocks.add(k.body(para.toString().strip()).color(t.foreground()));
+            }
+            para.setLength(0);
+        };
+        for (var line : text.split("\n", -1)) {
+            var m = ITEM.matcher(line);
+            if (m.matches()) {
+                flush.run();
+                var marker = m.group(2).matches("[-*\u2022]") ? "\u2022" : m.group(2);
+                int depth = m.group(1).replace("\t", "    ").length() / 2;
+                blocks.add(ui.row(ui.row(k.body(marker).color(t.mutedForeground())).width(t.space(5)),
+                                k.body(m.group(3)).color(t.foreground()).grow(1))
+                        .padding(Insets.of(0, 0, 0, t.space(4) * depth)));
+            } else if (line.isBlank()) {
+                flush.run();
+            } else {
+                para.append(line).append('\n');
+            }
+        }
+        flush.run();
+        if (blocks.size() == 1) {
+            return blocks.getFirst();
+        }
+        var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (int i = 0; i < blocks.size(); i++) {
+            keyed.add(blocks.get(i).key(i));
+        }
+        return ui.column(keyed).gap(t.space(1.5f));
     }
 
     private static Node<Pad.Msg> codeBlock(String code, Kit<Pad.Msg> k) {
@@ -326,26 +369,117 @@ final class HarnessView {
 
     // ---- the composer ------------------------------------------------------------------------------
 
-    private static Node<Pad.Msg> composer(Harness.State h, Kit<Pad.Msg> k) {
+    /** The composer's text size and line height. */
+    private static final float TEXT = 14, LINE = 1.5f;
+
+    /** How many lines the composer grows to before it scrolls. */
+    private static final int MAX_LINES = 10;
+
+    /**
+     * The composer, as in Claude's apps: a rounded box with the request (many lines; Enter sends, Shift+Enter
+     * breaks the line, lists go on by themselves), and under it "+" (add files), the mode, the model and its
+     * effort, how full the context window is, and send or stop.
+     */
+    private static Node<Pad.Msg> composer(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
+        var h = m.harness();
         var s = h.session();
-        var modes = k.segmented(modeButton(k, s, Session.Mode.ASK, "Ask"), modeButton(k, s, Session.Mode.ACCEPT_EDITS, "Edits"),
-                modeButton(k, s, Session.Mode.PLAN, "Plan"), modeButton(k, s, Session.Mode.AUTO, "Auto"));
-        var action = s.busy()
-                ? k.button("Stop", new Harness.Stop(), Kit.Variant.OUTLINE, Kit.Size.SM)
-                : k.button("Send", new Harness.Send(), Kit.Variant.PRIMARY, Kit.Size.SM);
-        var field = k.input(h.draft(), s.busy() ? "The agent is working…" : "Ask the agent to change something…",
-                Harness.Draft::new, true).onKey("enter", new Harness.Send());
-        var box = ui.column(field, ui.row(modes, ui.spacer(), k.text(h.model(), Type.XS).color(t.mutedForeground()), action)
-                        .gap(t.space(2)).align(Align.CENTER))
-                .gap(t.space(2)).maxWidth(820).padding(Insets.all(t.space(3))).radius(t.radiusLg()).border(1, t.border())
-                .background(t.card()).shadow(k.shadowXs());
+        int lines = Math.clamp(h.draft().split("\n", -1).length, 1, MAX_LINES);
+        float height = lines * TEXT * LINE + 4;
+        var editor = ui.editor(h.draft(), Harness.Draft::new).lineNumbers(false).onSubmit(new Harness.Send()).lists(true)
+                .autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground()).height(height))
+                .key("composer-text");
+        // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,
+        // so the editor keeps its caret and undo when the first character comes
+        var hint = !h.draft().isEmpty() ? "" : s.busy() ? "The agent is working… write your next request"
+                : "Ask the agent to do something…";
+        Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground())
+                .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)), editor);
+        var plus = pill(k, ui.row(k.icon(Icons.PLUS, 16)), "Add files, folders and more")
+                .onPressAt(a -> new Menus.ShowMenu(new Menus.Plus(), a));
+        var mode = pill(k, ui.row(k.icon(modeIcon(s.mode()), 14), k.text(modeName(s.mode()), Type.XS)
+                        .color(t.foreground()).maxLines(1), k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground()))
+                .gap(t.space(1.5f)).align(Align.CENTER), "")
+                .onPressAt(a -> new Menus.ShowMenu(new Menus.ModePick(), a));
+        var model = pill(k, ui.row(k.text(modelName(h.model()), Type.XS).color(t.foreground()).maxLines(1),
+                        k.text(h.effort().label(), Type.XS).color(t.mutedForeground()).maxLines(1),
+                        k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())).gap(t.space(1.5f)).align(Align.CENTER), "")
+                .onPressAt(a -> new Menus.ShowMenu(new Menus.ModelPick(), a));
+        double used = s.usage().context() / (double) contextWindow(h.model());
+        var ring = pill(k, ui.stack(k.icon(Icons.ring(1), 16).color(t.border()),
+                        k.icon(Icons.ring(used), 16).color(used > 0.8 ? t.warning() : t.mutedForeground())), "")
+                .onPressAt(a -> new Menus.ShowMenu(new Menus.Usage(), a));
+        boolean empty = h.draft().isBlank();
+        var send = s.busy()
+                ? ui.row(k.icon(Icons.SQUARE, 12).color(t.primaryForeground())).align(Align.CENTER)
+                        .size(t.space(8), t.space(8)).radius(t.radiusPill()).background(t.primary())
+                        .hover(Style.empty().background(t.primary().withAlpha(0.85))).onPress(new Harness.Stop())
+                : ui.row(k.icon(Icons.ARROW_UP, 16).color(empty ? t.mutedForeground() : t.primaryForeground()))
+                        .align(Align.CENTER).size(t.space(8), t.space(8)).radius(t.radiusPill())
+                        .background(empty ? t.border() : t.primary()).onPress(new Harness.Send());
+        var tools = ui.row(plus, mode, ui.spacer(), model, ring, send).gap(t.space(1)).align(Align.CENTER);
+        var box = ui.column(ui.column(field).padding(Insets.symmetric(0, t.space(1))), tools)
+                .gap(t.space(2)).maxWidth(820).padding(Insets.of(t.space(3), t.space(2.5f), t.space(2.5f), t.space(2.5f)))
+                .radius(t.radius2xl()).border(1, t.border()).background(t.card()).shadow(k.shadowXs());
         return ui.column(box).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
     }
 
-    private static Node<Pad.Msg> modeButton(Kit<Pad.Msg> k, Session s, Session.Mode mode, String label) {
-        return k.segment(label, s.mode() == mode, new Harness.ChooseMode(mode));
+    /** A small borderless button of the composer's tool row. */
+    private static Node.Box<Pad.Msg> pill(Kit<Pad.Msg> k, Node.Box<Pad.Msg> content, String unused) {
+        var t = k.theme();
+        return content.align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(2)))
+                .radius(t.radiusPill()).hover(Style.empty().background(t.accent())).transition(Kit.COLORS);
+    }
+
+    /** The mode's name in the composer. */
+    static String modeName(Session.Mode mode) {
+        return switch (mode) {
+            case ASK -> "Ask before edits";
+            case ACCEPT_EDITS -> "Edit automatically";
+            case PLAN -> "Plan mode";
+            case AUTO -> "Auto";
+        };
+    }
+
+    /** What the mode lets the agent do, in a line. */
+    static String modeDetail(Session.Mode mode) {
+        return switch (mode) {
+            case ASK -> "Reads freely; asks before edits and commands";
+            case ACCEPT_EDITS -> "Edits files; asks before commands";
+            case PLAN -> "Reads and plans; changes nothing";
+            case AUTO -> "Edits and runs commands without asking";
+        };
+    }
+
+    static lotus.api.Icon modeIcon(Session.Mode mode) {
+        return switch (mode) {
+            case ASK -> Icons.HAND;
+            case ACCEPT_EDITS -> Icons.PENCIL;
+            case PLAN -> Icons.LIST;
+            case AUTO -> Icons.ZAP;
+        };
+    }
+
+    /** {@code claude-sonnet-5-5} as "Sonnet 5.5"; other names as they are. */
+    static String modelName(String model) {
+        var m = java.util.regex.Pattern.compile("claude-([a-z]+)-(\\d+)-(\\d+).*").matcher(model);
+        if (m.matches()) {
+            return Character.toUpperCase(m.group(1).charAt(0)) + m.group(1).substring(1) + " " + m.group(2) + "." + m.group(3);
+        }
+        return model.isEmpty() ? "No model" : model;
+    }
+
+    /** How many tokens {@code model} reads at once. */
+    static int contextWindow(String model) {
+        return model.startsWith("claude") ? 200_000 : 128_000;
+    }
+
+    /** {@code 42100} as "42.1K". */
+    static String tokens(int n) {
+        var shown = n >= 1_000_000 ? String.format(Locale.ROOT, "%.1fM", n / 1e6)
+                : n >= 1_000 ? String.format(Locale.ROOT, "%.1fK", n / 1e3) : String.valueOf(n);
+        return shown.replace(".0K", "K").replace(".0M", "M");
     }
 
     // ---- dialogs -----------------------------------------------------------------------------------

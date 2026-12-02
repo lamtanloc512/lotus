@@ -250,4 +250,49 @@ public final class Icons {
     public static final Icon CLIPBOARD = Icon.lucide("clipboard",
             "M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z",
             "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2");
+
+    /** Lucide {@code arrow-up}: send. */
+    public static final Icon ARROW_UP = Icon.lucide("arrow-up", "m5 12 7-7 7 7", "M12 19V5");
+
+    /** Lucide {@code square}: stop. */
+    public static final Icon SQUARE = Icon.lucide("square",
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z");
+
+    /** Lucide {@code paperclip}: attach. */
+    public static final Icon PAPERCLIP = Icon.lucide("paperclip",
+            "m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485"
+                    + " 8.485l8.379-8.551");
+
+    /** Lucide {@code hand}: ask first. */
+    public static final Icon HAND = Icon.lucide("hand",
+            "M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2",
+            "M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2",
+            "M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8",
+            "M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15");
+
+    /** Lucide {@code pencil}: edit. */
+    public static final Icon PENCIL = Icon.lucide("pencil",
+            "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622"
+                    + "l4.353-1.32a2 2 0 0 0 .83-.497z",
+            "m15 5 4 4");
+
+    /** Lucide {@code zap}: on its own. */
+    public static final Icon ZAP = Icon.lucide("zap",
+            "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63"
+                    + "l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z");
+
+    /**
+     * A ring {@code fraction} full, from the top, clockwise: the part of something used, as a context window.
+     * Draw it over {@link #ring(double) ring(1)} in a fainter colour for the track.
+     */
+    public static Icon ring(double fraction) {
+        double f = Math.clamp(fraction, 0, 1);
+        if (f >= 0.999) {
+            return Icon.lucide("ring", "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18");
+        }
+        double a = 2 * Math.PI * f;
+        double x = 12 + 9 * Math.sin(a);
+        double y = 12 - 9 * Math.cos(a);
+        return Icon.lucide("ring", String.format(java.util.Locale.ROOT, "M12 3A9 9 0 %d 1 %.3f %.3f", f > 0.5 ? 1 : 0, x, y));
+    }
 }

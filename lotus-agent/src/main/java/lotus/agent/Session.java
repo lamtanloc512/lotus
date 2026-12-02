@@ -23,9 +23,22 @@ import java.util.Objects;
  * @param reply   the paused reply to answer, when {@code phase} is {@link Phase#ASKING} ({@code ""} if not)
  * @param changes files changed in this session, by path, in the order first changed
  * @param mode    what the agent may do without asking
+ * @param usage   how much of the model's context the last call used, and the tokens written so far
  */
 public record Session(String id, String title, List<Item> items, Phase phase, String reply,
-                      Map<String, FileChange> changes, Mode mode) {
+                      Map<String, FileChange> changes, Mode mode, Usage usage) {
+
+    /**
+     * Token counts.
+     *
+     * @param context the tokens the model read in its last call: the conversation so far, with the system
+     *                prompt and the tools
+     * @param output  the tokens the model wrote in this session
+     */
+    public record Usage(int context, int output) {
+        /** Nothing used yet. */
+        public static final Usage NONE = new Usage(0, 0);
+    }
 
     public Session {
         Objects.requireNonNull(id, "id");
@@ -35,6 +48,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         Objects.requireNonNull(reply, "reply");
         changes = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(changes));
         Objects.requireNonNull(mode, "mode");
+        Objects.requireNonNull(usage, "usage");
     }
 
     /** Where the session is. */
@@ -108,7 +122,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
 
     /** A new, empty session. */
     public static Session start(String id, Mode mode) {
-        return new Session(id, "New session", List.of(), Phase.IDLE, "", Map.of(), mode);
+        return new Session(id, "New session", List.of(), Phase.IDLE, "", Map.of(), mode, Usage.NONE);
     }
 
     /** This session with the user's {@code request} added and the agent running. */
@@ -116,12 +130,12 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         var list = new ArrayList<>(items);
         list.add(new User(request));
         var name = items.stream().anyMatch(i -> i instanceof User) ? title : titleOf(request);
-        return new Session(id, name, list, Phase.RUNNING, "", changes, mode);
+        return new Session(id, name, list, Phase.RUNNING, "", changes, mode, usage);
     }
 
     /** This session in {@code m}. */
     public Session mode(Mode m) {
-        return new Session(id, title, items, phase, reply, changes, m);
+        return new Session(id, title, items, phase, reply, changes, m, usage);
     }
 
     /** The user answered the approval: the asked calls run again (or are marked denied by their results). */
@@ -130,7 +144,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         for (var item : items) {
             list.add(item instanceof Tool t && t.state() == ToolState.ASKING ? t.with(ToolState.RUNNING, t.output()) : item);
         }
-        return new Session(id, title, list, Phase.RUNNING, "", changes, mode);
+        return new Session(id, title, list, Phase.RUNNING, "", changes, mode, usage);
     }
 
     /** The calls waiting for the user's answer. */
@@ -157,6 +171,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         var phase = s.phase();
         var reply = s.reply();
         var changes = new LinkedHashMap<>(s.changes());
+        var usage = s.usage();
         switch (event) {
             case AgentEvent.Text(var block, var delta) -> {
                 int at = lastIndex(items, i -> i instanceof Reply r && r.block().equals(block));
@@ -205,6 +220,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                 phase = Phase.ASKING;
                 reply = id;
             }
+            case AgentEvent.Usage(var context, var output) -> usage = new Usage(context, usage.output() + output);
             case AgentEvent.FileChanged(var path, var before, var after) -> {
                 var first = changes.containsKey(path) ? changes.get(path).before() : before;
                 if (first.equals(after)) {
@@ -229,7 +245,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                 reply = "";
             }
         }
-        return new Session(s.id(), s.title(), items, phase, reply, changes, s.mode());
+        return new Session(s.id(), s.title(), items, phase, reply, changes, s.mode(), usage);
     }
 
     private static int lastIndex(List<Item> items, java.util.function.Predicate<Item> test) {

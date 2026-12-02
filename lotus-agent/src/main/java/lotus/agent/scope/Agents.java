@@ -241,6 +241,9 @@ public final class Agents implements AutoCloseable {
                 case ToolResultEndEvent t -> emit.accept(new AgentEvent.ToolResult(t.getToolCallId(),
                         unquote(outputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString()),
                         outcome(t.getState())));
+                case io.agentscope.core.event.ModelCallEndEvent m when m.getUsage() != null -> emit.accept(
+                        new AgentEvent.Usage(m.getUsage().getInputTokens() + m.getUsage().getCachedTokens()
+                                + m.getUsage().getCacheCreationTokens(), m.getUsage().getOutputTokens()));
                 case RequireUserConfirmEvent r -> asked[0] = r;
                 default -> {
                 }

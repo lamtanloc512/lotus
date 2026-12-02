@@ -24,9 +24,19 @@ import lotus.kit.Theme;
  * @param guides      editors show indent guides
  * @param defaultMode the mode new sessions start in
  * @param agent       the agent's steps, allowed commands and AGENTS.md
+ * @param sidebar     the sidebar's width, in logical pixels ({@link #SIDEBAR_MIN} to {@link #SIDEBAR_MAX})
  */
 record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
-             Session.Mode defaultMode, AgentOptions agent) {
+             Session.Mode defaultMode, AgentOptions agent, int sidebar) {
+
+    /** The narrowest and widest sidebar. */
+    static final int SIDEBAR_MIN = 180, SIDEBAR_MAX = 520;
+
+    /** With the sidebar's default width. */
+    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
+          Session.Mode defaultMode, AgentOptions agent) {
+        this(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, 260);
+    }
 
     /** Light, dark, or the system's. */
     enum Appearance {
@@ -45,34 +55,39 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         Objects.requireNonNull(defaultMode, "defaultMode");
         Objects.requireNonNull(agent, "agent");
         codeSize = Math.clamp(codeSize, 9, 32);
+        sidebar = Math.clamp(sidebar, SIDEBAR_MIN, SIDEBAR_MAX);
     }
 
     Prefs appearance(Appearance a) {
-        return new Prefs(a, codeSize, indent, lineNumbers, guides, defaultMode, agent);
+        return new Prefs(a, codeSize, indent, lineNumbers, guides, defaultMode, agent, sidebar);
     }
 
     Prefs codeSize(int size) {
-        return new Prefs(appearance, size, indent, lineNumbers, guides, defaultMode, agent);
+        return new Prefs(appearance, size, indent, lineNumbers, guides, defaultMode, agent, sidebar);
     }
 
     Prefs indent(Indent i) {
-        return new Prefs(appearance, codeSize, i, lineNumbers, guides, defaultMode, agent);
+        return new Prefs(appearance, codeSize, i, lineNumbers, guides, defaultMode, agent, sidebar);
     }
 
     Prefs lineNumbers(boolean on) {
-        return new Prefs(appearance, codeSize, indent, on, guides, defaultMode, agent);
+        return new Prefs(appearance, codeSize, indent, on, guides, defaultMode, agent, sidebar);
     }
 
     Prefs guides(boolean on) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, on, defaultMode, agent);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, on, defaultMode, agent, sidebar);
     }
 
     Prefs defaultMode(Session.Mode m) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, m, agent);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, m, agent, sidebar);
     }
 
     Prefs agent(AgentOptions a) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, a);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, a, sidebar);
+    }
+
+    Prefs sidebar(int width) {
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, agent, width);
     }
 
     /** The theme to draw with: {@code system} (the look the system has) unless the user chose one. */
@@ -96,6 +111,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         p.setProperty("agent.maxSteps", String.valueOf(agent.maxSteps()));
         p.setProperty("agent.allowedCommands", String.join("\n", agent.allowedCommands()));
         p.setProperty("agent.readAgentsMd", String.valueOf(agent.readAgentsMd()));
+        p.setProperty("sidebar", String.valueOf(sidebar));
         var out = new StringWriter();
         try {
             p.store(out, "Lotuspad settings");
@@ -126,7 +142,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         int steps = Math.max(1, integer(p.getProperty("agent.maxSteps"), d.agent().maxSteps()));
         var agent = new AgentOptions(steps, commands, bool(p.getProperty("agent.readAgentsMd"), d.agent().readAgentsMd()));
         return new Prefs(appearance, size, indent, bool(p.getProperty("lineNumbers"), d.lineNumbers()),
-                bool(p.getProperty("guides"), d.guides()), mode, agent);
+                bool(p.getProperty("guides"), d.guides()), mode, agent, integer(p.getProperty("sidebar"), d.sidebar()));
     }
 
     private static <E extends Enum<E>> E pick(Class<E> type, String value, E fallback) {

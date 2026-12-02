@@ -50,7 +50,8 @@ public final class Lotuspad {
                                                Pad.Env env, PadView.Chrome chrome, Prefs prefs) {
         var dir = root.toAbsolutePath().normalize();
         var start = Pad.initial(dir, syntax).prefs(prefs)
-                .harness(Harness.State.initial(env.agent().ready(), env.agent().model(), prefs.defaultMode()));
+                .harness(Harness.State.initial(env.agent().ready(), env.agent().model(), prefs.defaultMode())
+                        .model(env.agent().model(), env.agent().settings().effort()));
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
         return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
                 (m, msg) -> Pad.update(m, msg, env));
@@ -99,7 +100,7 @@ public final class Lotuspad {
             watcher = Pad.Watcher.NONE;
         }
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent()),
-                Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()));
+                Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles);
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(theme.background(), theme.foreground(), theme.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);
@@ -187,5 +188,26 @@ public final class Lotuspad {
         var process = new ProcessBuilder(command).redirectErrorStream(false).start();
         var out = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).strip();
         return process.waitFor() == 0 && !out.isEmpty() ? java.util.Optional.of(Path.of(out)) : java.util.Optional.empty();
+    }
+
+    /** The system's dialog for choosing files; empty when the user cancels or there is none. */
+    private static List<Path> chooseFiles() throws java.io.IOException, InterruptedException {
+        List<String> command = switch (lotus.api.Platform.current()) {
+            case MAC -> List.of("osascript", "-e", "set fs to choose file with prompt \"Add files for the agent\" with multiple"
+                    + " selections allowed", "-e", "set out to \"\"", "-e", "repeat with f in fs", "-e",
+                    "set out to out & POSIX path of f & linefeed", "-e", "end repeat", "-e", "return out");
+            case LINUX -> List.of("zenity", "--file-selection", "--multiple", "--separator=\n",
+                    "--title=Add files for the agent");
+            default -> List.of();
+        };
+        if (command.isEmpty()) {
+            return List.of();
+        }
+        var process = new ProcessBuilder(command).start();
+        var out = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        if (process.waitFor() != 0) {
+            return List.of();
+        }
+        return out.lines().map(String::strip).filter(l -> !l.isEmpty()).map(Path::of).toList();
     }
 }

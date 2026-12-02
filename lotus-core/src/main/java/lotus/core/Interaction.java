@@ -595,8 +595,8 @@ public final class Interaction {
             return traverse(state, laidOut, measured, !k.has(Modifier.SHIFT));
         }
         if ((k.key() == KeyCode.ENTER || k.key() == KeyCode.SPACE) && mods.isEmpty() && target.isPresent()
-                && HitTest.pressMessage(target.get().box()).isPresent()) {
-            out.add(new Send<>(HitTest.pressMessage(target.get().box()).orElseThrow()));
+                && HitTest.pressable(target.get().box())) {
+            out.add(new Send<>(HitTest.pressMessage(target.get().box(), measured.root().bounds()).orElseThrow()));
             return state;
         }
         if (mods.isEmpty()) {

@@ -42,17 +42,17 @@ class DragTest {
         var s = Interaction.<Drag>initial();
         var down = Interaction.step(s, new Interaction.PointerInput(new Pointer.Down(Point.of(x0, 50))), m, Trees.TEXT,
                 Platform.MAC);
-        assertThat(sent(down)).containsExactly(new Drag(Drag.Phase.START, 0, 0));
+        assertThat(sent(down)).containsExactly(new Drag(Drag.Phase.START, 0, 0, x0, 50));
         s = down.state();
         for (int x : xs) {
             var move = Interaction.step(s, new Interaction.PointerInput(new Pointer.Move(Point.of(x, 60))), m, Trees.TEXT,
                     Platform.MAC);
-            assertThat(sent(move)).containsExactly(new Drag(Drag.Phase.MOVE, x - x0, 10));
+            assertThat(sent(move)).containsExactly(new Drag(Drag.Phase.MOVE, x - x0, 10, x, 60));
             s = move.state();
         }
         var up = Interaction.step(s, new Interaction.PointerInput(new Pointer.Up(Point.of(x0 + 40, 50))), m, Trees.TEXT,
                 Platform.MAC);
-        assertThat(sent(up)).containsExactly(new Drag(Drag.Phase.END, 40, 0));
+        assertThat(sent(up)).containsExactly(new Drag(Drag.Phase.END, 40, 0, x0 + 40, 50));
         var after = Interaction.step(up.state(), new Interaction.PointerInput(new Pointer.Move(Point.of(400, 50))), m,
                 Trees.TEXT, Platform.MAC);
         assertThat(sent(after)).isEmpty();

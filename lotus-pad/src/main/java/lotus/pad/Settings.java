@@ -51,7 +51,8 @@ final class Settings {
 
         /** The settings this draft makes from {@code saved}: its key unless a new one was typed. */
         AgentSettings apply(AgentSettings saved) {
-            return new AgentSettings(provider, key.isBlank() ? saved.apiKey() : key.strip(), model.strip(), baseUrl.strip());
+            return new AgentSettings(provider, key.isBlank() ? saved.apiKey() : key.strip(), model.strip(), baseUrl.strip(),
+                    saved.effort());
         }
     }
 
@@ -262,7 +263,7 @@ final class Settings {
                 var options = p.agent();
                 var h = m.harness().setUp(settings.model());
                 var ready = settings.ready() ? h : new Harness.State(h.view(), h.sessions(), h.current(), h.draft(),
-                        h.dialog(), false, h.keyDraft(), settings.model(), h.made());
+                        h.dialog(), false, h.keyDraft(), settings.model(), h.made(), h.effort());
                 var next = m.harness(ready.dialog(Optional.of(o.draft(ModelDraft.of(settings))
                         .savedKey(masked(settings.apiKey())))));
                 yield Next.of(next, Cmd.perform(() -> {

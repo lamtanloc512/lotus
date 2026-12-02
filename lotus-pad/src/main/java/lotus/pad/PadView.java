@@ -42,10 +42,19 @@ final class PadView {
         var k = new Kit<>(ui, t);
         boolean agent = m.harness().view() == Harness.View.AGENT;
         var main = agent ? HarnessView.main(m, k) : ui.column(panel(m, k), body(m, k), status(m, k)).grow(1);
-        var side = agent ? HarnessView.sidebar(m, k) : sidebar(m, k);
-        var below = m.sidebar() ? ui.row(side, k.separatorVertical(), main) : ui.row(main);
-        var root = ui.column(toolbar(m, k, chrome), k.separator(), below.grow(1));
-        root = root.background(t.background())
+        // the shell: the grey window holds the title bar and the sidebar; the content is a rounded panel in it
+        var content = ui.column(main).grow(1).radius(t.radiusXl()).border(1, t.border()).background(t.background())
+                .shadow(k.shadowXs()).clip();
+        Node.Box<Msg> below;
+        if (m.sidebar()) {
+            var side = agent ? HarnessView.sidebar(m, k) : sidebar(m, k);
+            var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Pad.ResizeSidebar::new);
+            below = ui.row(side, splitter, content).padding(Insets.of(0, t.space(2), t.space(2), 0));
+        } else {
+            below = ui.row(content).padding(Insets.of(0, t.space(2), t.space(2), t.space(2)));
+        }
+        var root = ui.column(toolbar(m, k, chrome), below.grow(1));
+        root = root.background(shell(t))
                 .onKey("mod-n", agent ? new Harness.NewSession() : new Pad.NewDoc())
                 .onKey("mod-shift-a", new Harness.ShowView(Harness.View.AGENT))
                 .onKey("mod-shift-e", new Harness.ShowView(Harness.View.EDITOR))
@@ -70,6 +79,11 @@ final class PadView {
             return root;
         }
         return stacked(layers);
+    }
+
+    /** The window's own colour, around the content panel. */
+    static lotus.api.Color shell(Theme t) {
+        return t.muted();
     }
 
     /** {@code layers} stacked, the first at the bottom. */
@@ -111,7 +125,7 @@ final class PadView {
                     r.path().equals(current), press).onContextMenu(a -> new Menus.ShowMenu(target, a));
             return r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
         })).gap(t.space(0.25f)).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY();
-        return ui.column(header, tree).width(240).background(t.muted().withAlpha(0.5))
+        return ui.column(header, tree).width(m.prefs().sidebar())
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Folder(m.root()), a));
     }
 
@@ -182,8 +196,7 @@ final class PadView {
                         k.iconButton(Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
                         ui.spacer())
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
-                .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)))
-                .background(t.muted());
+                .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)));
         return row.dragWindow();
     }
 

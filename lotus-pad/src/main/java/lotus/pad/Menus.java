@@ -12,6 +12,8 @@ import lotus.api.Result;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.MenuEntry;
+import lotus.kit.Type;
+import lotus.api.Insets;
 
 /**
  * The menus a right click opens in Lotuspad (on a file, a folder, a tab, the editor's text or a session) and
@@ -36,7 +38,23 @@ final class Menus {
     }
 
     /** What a menu is about. */
-    sealed interface Target permits File, Folder, Tab, Text, Session {
+    sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage {
+    }
+
+    /** The composer's "+": add files and more. */
+    record Plus() implements Target {
+    }
+
+    /** The composer's mode picker. */
+    record ModePick() implements Target {
+    }
+
+    /** The composer's model and effort picker. */
+    record ModelPick() implements Target {
+    }
+
+    /** How full the context window is. */
+    record Usage() implements Target {
     }
 
     /** A file in the folder panel. */
@@ -252,6 +270,47 @@ final class Menus {
                     out.add(item("Ask the Agent About It", new Mention(p)).icon(Icons.SPARKLES));
                 });
             }
+            case Plus() -> {
+                out.add(item("Add files…", new Harness.Attach(false)).icon(Icons.PAPERCLIP));
+                out.add(item("Add a folder…", new Harness.Attach(true)).icon(Icons.FOLDER));
+                out.add(item("Mention the open file", new Harness.MentionOpenFile()).icon(Icons.FILE)
+                        .enabled(m.doc().flatMap(Pad.Doc::path).isPresent()));
+                out.add(MenuEntry.separator());
+                out.add(item("New session", new Harness.NewSession()).icon(Icons.PLUS).shortcut("\u2318N"));
+            }
+            case ModePick() -> {
+                out.add(MenuEntry.header("Mode"));
+                var now = m.harness().session().mode();
+                for (var mode : lotus.agent.Session.Mode.values()) {
+                    out.add(item(HarnessView.modeName(mode), new Harness.ChooseMode(mode)).icon(HarnessView.modeIcon(mode))
+                            .detail(HarnessView.modeDetail(mode)).checked(mode == now));
+                }
+            }
+            case ModelPick() -> {
+                var h = m.harness();
+                out.add(MenuEntry.header("Model"));
+                var models = h.model().startsWith("claude") ? lotus.agent.scope.AgentSettings.CLAUDE_MODELS : List.of(h.model());
+                for (var model : models) {
+                    out.add(item(HarnessView.modelName(model), new Harness.PickModel(model)).detail(switch (model) {
+                        case "claude-opus-5-5" -> "The most capable, for hard work";
+                        case "claude-sonnet-5-5" -> "Fast and capable, for most work";
+                        case "claude-haiku-5-5" -> "The fastest, for small changes";
+                        default -> model;
+                    }).checked(model.equals(h.model())));
+                }
+                out.add(MenuEntry.separator());
+                out.add(MenuEntry.header("Effort"));
+                for (var effort : lotus.agent.scope.AgentSettings.Effort.values()) {
+                    out.add(item(effort.label(), new Harness.PickEffort(effort)).detail(switch (effort) {
+                        case LOW -> "Answers at once";
+                        case MEDIUM -> "Thinks a little first";
+                        case HIGH -> "Thinks it through";
+                        case EXTRA -> "Thinks the longest, for the hardest problems";
+                    }).checked(effort == h.effort()));
+                }
+            }
+            case Usage() -> {
+            }
             case Session(var i) -> {
                 out.add(item("Open", new Harness.PickSession(i)));
                 out.add(item("New Session", new Harness.NewSession()).shortcut("⌘N").icon(Icons.PLUS));
@@ -269,6 +328,38 @@ final class Menus {
 
     /** The open menu as a layer over everything, if one is open. */
     static Optional<lotus.api.Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
-        return m.menu().map(menu -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu)));
+        return m.menu().map(menu -> switch (menu.target()) {
+            case Usage() -> usage(m, menu.at(), k);
+            case ModePick(), ModelPick() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);
+            default -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu));
+        });
+    }
+
+    /** How full the context window is: a bar, the numbers, and a way to start afresh. */
+    private static lotus.api.Node<Pad.Msg> usage(Pad.Model m, Anchor at, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var h = m.harness();
+        var used = h.session().usage();
+        int window = HarnessView.contextWindow(h.model());
+        double f = Math.clamp(used.context() / (double) window, 0, 1);
+        float width = 300;
+        float bar = width - 2 * t.space(4);
+        var track = ui.row(ui.row().width(Math.max(2, (float) (bar * f))).height(6).radius(3)
+                        .background(f > 0.8 ? t.warning() : t.foreground()))
+                .width(bar).height(6).radius(3).background(t.muted());
+        var panel = ui.column(
+                        k.text("Context window", Type.SM).fontWeight(lotus.api.FontWeight.SEMI_BOLD).color(t.foreground()),
+                        track,
+                        k.text(HarnessView.tokens(used.context()) + " of " + HarnessView.tokens(window) + " tokens ("
+                                + Math.round(f * 100) + "%)", Type.XS).color(t.mutedForeground()),
+                        k.separator(),
+                        k.text("The model reads the whole session each time: the conversation, files it read, the"
+                                + " system prompt and tools. It has written " + HarnessView.tokens(used.output())
+                                + " tokens so far.", Type.XS).color(t.mutedForeground()),
+                        k.button("New session", new Harness.NewSession(), Kit.Variant.OUTLINE, Kit.Size.SM))
+                .gap(t.space(2.5f)).width(width).padding(Insets.all(t.space(4))).radius(t.radiusLg())
+                .border(1, t.border()).background(t.card()).shadow(k.shadowLg());
+        return k.popover(at, width, 330, panel, new CloseMenu());
     }
 }
