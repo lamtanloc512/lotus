@@ -61,7 +61,7 @@ No clusters of booleans, nullable fields and timestamps whose combinations encod
 
 `view` → `Node` → `measure` → `Measured` → `apply` → `paint`. Each phase accepts only the previous phase's type, so the order is enforced by the compiler.
 - Layout is our own flexbox subset in pure Java inside `lotus.core` (no native layout engine). Width flows down; text wraps to the width it gets.
-- **Row trap:** a row never shrinks a child without `grow`, so `row(text(long))` overflows instead of wrapping. Put paragraphs in a `column` (it hands its text its width), or give the text or its box `grow(1)`.
+- Rows shrink overflowing children like CSS `flex-shrink: 1`: in proportion to their natural width, never below their min-content width (longest unbreakable run), so long text in a row wraps. Only fixed widths and unbreakable words overflow.
 - Hit-test **after** layout and **before** paint, so hover and cursor are right in the same frame.
 - Batch draws by spatial z-order (order = highest overlapping order + 1).
 
@@ -78,7 +78,7 @@ Every app runs without a window: virtual clock, element-tree dump, scripted inpu
 
 - Every view styles itself with `lotus.kit`: `Theme` tokens (`background`, `foreground`, `muted`, `primary`, `border`…, `space(n)`, `radiusMd()`…) and `Kit` components (`button`, `card`, `badge`, `status`, `input`, `sidebarItem`, `separator`…).
 - **No colour literals, pixel sizes or font names in views.** A new look is a new `Theme`, never edits across views. Sizes are spacing units: `theme.space(9)` is a 32 px control.
-- The default look is the Auvyx components' own (`auvyx-kits`: `components/bundle/tokens.css`, sizes from `base.min.css`), light and dark. Fonts: Recursive (text), Cascadia Code (code), Bricolage Grotesque (headlines), bundled by `AuvyxFonts`; render with `SkiaText.withFonts(Type.SANS, faces)`.
+- The default look is the Auvyx components' own (`auvyx-kits`: `components/bundle/tokens.css`, sizes from `base.min.css`), light and dark. Fonts live in the theme: `Fonts.auvyx()` (Recursive, Cascadia Code, Bricolage Grotesque, bundled by `AuvyxFonts`, render with `SkiaText.withFonts`) or `Fonts.platform()` (the OS UI fonts, nothing shipped, render with `SkiaText.of`). Views read `theme.fonts()`, never a family name.
 - Every text/surface pair keeps 4.5:1 contrast in both themes; a test enforces it. A component that needs a colour the theme lacks means the theme needs a token, not the component a literal.
 
 ## 10. Performance rules

@@ -22,10 +22,14 @@ import lotus.api.Style;
  *   <li>A {@link Node.Box} lays its children out along its {@link Axis}, inside its padding, with its gap
  *       between adjacent children.</li>
  *   <li>Each child starts at its natural main-axis size: in a row its unwrapped width, in a column its
- *       height at the width it gets. Children with a {@code grow} (every {@link Node.Spacer}, and any node
- *       whose style sets {@code grow}) are flexible: they share the free space in proportion to their grow,
- *       and when the children overflow they give space back in the same proportion, never below zero.
- *       Other children are never shrunk.</li>
+ *       height at the width it gets. When there is free space, children with a {@code grow} (every
+ *       {@link Node.Spacer}, and any node whose style sets {@code grow}) share it in proportion to their
+ *       grow.</li>
+ *   <li>When a row's children overflow it, every child without a fixed width shrinks in proportion to its
+ *       natural width, as CSS {@code flex-shrink: 1} does, but never below its min-content width (its longest
+ *       unbreakable run, see {@link #minWidth}). Text then wraps to the width it is left. A child that
+ *       reaches its min-content width stops there and the rest shrink further; if they all stop, the row
+ *       overflows. In a column, only growers give space back, never below zero.</li>
  *   <li>On the cross axis, {@link Align#STRETCH} (the default) gives every child without a fixed cross size
  *       the full content size, capped by its {@code maxWidth}; {@code START}, {@code CENTER} and
  *       {@code END} keep the child's natural size and position it.</li>
@@ -69,11 +73,20 @@ public final class Layout {
         return new Pass<M>(text).measure(node, maxWidth);
     }
 
+    /**
+     * The narrowest {@code node} can be without overflowing: the longest unbreakable run of its text, a row's
+     * children side by side, a column's widest child, plus padding. A fixed width is its own minimum.
+     */
+    public static <M> float minWidth(Node<M> node, TextMeasurer text) {
+        return new Pass<M>(Objects.requireNonNull(text, "text")).minContent(Objects.requireNonNull(node, "node"));
+    }
+
     /** One layout run. Its memo is local mutation that never escapes the run (Red Book ch.14). */
     private static final class Pass<M> {
 
         private final TextMeasurer text;
         private final IdentityHashMap<Node<M>, Map<Float, Size>> memo = new IdentityHashMap<>();
+        private final IdentityHashMap<Node<M>, Float> minMemo = new IdentityHashMap<>();
 
         Pass(TextMeasurer text) {
             this.text = text;
@@ -125,6 +138,37 @@ public final class Layout {
             return new Size(cross + pad.horizontal(), main + pad.vertical());
         }
 
+        /** The min-content width of {@code node}; see {@link Layout#minWidth}. */
+        float minContent(Node<M> node) {
+            var cached = minMemo.get(node);
+            if (cached != null) {
+                return cached;
+            }
+            var style = style(node);
+            float min;
+            if (style.width().isPresent()) {
+                min = (float) style.width().getAsDouble();
+            } else {
+                min = switch (node) {
+                    case Node.Box<M> box -> {
+                        var pad = box.style().padding().orElse(Insets.ZERO);
+                        float inner = 0;
+                        for (var child : box.children()) {
+                            float m = minContent(child);
+                            inner = box.axis() == Axis.ROW ? inner + m : Math.max(inner, m);
+                        }
+                        yield inner + (box.axis() == Axis.ROW ? gaps(box) : 0) + pad.horizontal();
+                    }
+                    case Node.Text<M> t -> text.minWidth(t.content(), TextSpec.of(t.style()));
+                    case Node.Spacer<M> _ -> 0;
+                    case Node.Keyed<M>(var _, var inner) -> minContent(inner);
+                };
+                min = Math.min(min, (float) style.maxWidth().orElse(UNBOUNDED));
+            }
+            minMemo.put(node, min);
+            return min;
+        }
+
         /** The widths of a row's children when its content may be {@code inner} wide. */
         private float[] rowWidths(Node.Box<M> box, float inner) {
             var children = box.children();
@@ -132,7 +176,54 @@ public final class Layout {
             for (int i = 0; i < basis.length; i++) {
                 basis[i] = measure(children.get(i), UNBOUNDED).width();
             }
-            return flex(children, basis, inner - sum(basis) - gaps(box));
+            float free = inner - sum(basis) - gaps(box);
+            return free < 0 && Float.isFinite(free) ? shrink(children, basis, inner - gaps(box)) : flex(children, basis, free);
+        }
+
+        /**
+         * CSS flex-shrink with every factor 1: children without a fixed width shrink in proportion to their
+         * basis toward {@code room} in total; one that would go below its min-content width is frozen there and
+         * the others share the rest. Repeats until no child is frozen anew.
+         */
+        private float[] shrink(List<Node<M>> children, float[] basis, float room) {
+            int n = basis.length;
+            float[] out = basis.clone();
+            boolean[] frozen = new boolean[n];
+            float[] min = new float[n];
+            for (int i = 0; i < n; i++) {
+                min[i] = Math.min(minContent(children.get(i)), basis[i]);
+                frozen[i] = style(children.get(i)).width().isPresent() || basis[i] <= 0;
+            }
+            for (int round = 0; round <= n; round++) {
+                float taken = 0;
+                float shrinkable = 0;
+                for (int i = 0; i < n; i++) {
+                    if (frozen[i]) {
+                        taken += out[i];
+                    } else {
+                        shrinkable += basis[i];
+                    }
+                }
+                if (shrinkable <= 0) {
+                    break;
+                }
+                float scale = Math.max(0, room - taken) / shrinkable;
+                boolean froze = false;
+                for (int i = 0; i < n; i++) {
+                    if (!frozen[i]) {
+                        out[i] = Math.min(basis[i], basis[i] * scale);
+                        if (out[i] < min[i]) {
+                            out[i] = min[i];
+                            frozen[i] = true;
+                            froze = true;
+                        }
+                    }
+                }
+                if (!froze) {
+                    break;
+                }
+            }
+            return out;
         }
 
         /** Distributes {@code free} (negative when overflowing) among the growers; others keep their basis. */

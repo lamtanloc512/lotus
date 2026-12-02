@@ -8,7 +8,7 @@ Framework UI khai báo, vẽ bằng GPU, chạy trên mọi hệ điều hành, 
 
 <p align="center"><img src="docs/images/agent-panel-dark.png" alt="Cùng panel đó theo theme tối của Auvyx" width="49%"> <img src="docs/images/counter.png" alt="Thẻ counter" width="49%"></p>
 
-[`Gallery`](lotus-examples/src/main/java/lotus/examples/Gallery.java) render không cần cửa sổ (Skia chạy trên CPU, tỉ lệ 2x) theo **design system Auvyx** (`lotus.kit`): token mặc định của bộ component Auvyx, cả sáng lẫn tối, cùng các font Recursive, Cascadia Code và Bricolage Grotesque. View không tự đặt màu hay kích thước nào; panel tối là cùng code đó với `Theme.dark()`.
+[`Gallery`](lotus-examples/src/main/java/lotus/examples/Gallery.java) render không cần cửa sổ (Skia chạy trên CPU, tỉ lệ 2x) theo **design system Auvyx** (`lotus.kit`): token mặc định của bộ component Auvyx, cả sáng lẫn tối, cùng các font Recursive, Cascadia Code và Bricolage Grotesque. View không tự đặt màu hay kích thước nào; panel tối là cùng code đó với `Theme.dark()`. Font là một phần của theme: `Theme.light().withFonts(Fonts.platform())` dùng font giao diện của hệ điều hành ([ví dụ](docs/images/agent-panel-platform-fonts.png)).
 
 ```java
 record Model(int count) {}
@@ -54,7 +54,7 @@ Build: `JAVA_HOME=/opt/jdk-25 mvn -q verify` (JDK 25, Maven 3.9).
 
 ## Trạng thái
 
-Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; font đóng gói; chụp PNG) và `lotus.kit` (design system Auvyx: token, thang chữ, font, component); `lotus.examples` chứa các app mẫu. Tiếp theo: con trong hàng mặc định co được (như `flex-shrink` của CSS), animation và cửa sổ thật. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
+Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; font đóng gói; chụp PNG) và `lotus.kit` (design system Auvyx: token, thang chữ, font, component); `lotus.examples` chứa các app mẫu. Hàng co các con như `flex-shrink` của CSS. Tiếp theo: animation và cửa sổ thật. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
 
 | Skill | Nội dung |
 |---|---|

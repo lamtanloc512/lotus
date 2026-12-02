@@ -30,7 +30,8 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 - Layout: tự viết tập con flexbox bằng Java thuần, nằm trong `lotus.core`.
 - Renderer: dùng Skia qua Skija trước, đặt sau interface `lotus.render`.
 - Animation: một module thuần riêng, `lotus.motion`.
-- Design system (2026-12-02): giao diện mặc định của bộ component Auvyx trong `auvyx-kits`, nằm ở `lotus.kit`. View chỉ dùng token và component của nó.
+- Design system (2026-12-02): giao diện mặc định của bộ component Auvyx trong `auvyx-kits`, nằm ở `lotus.kit`. View chỉ dùng token và component của nó. Font thuộc về theme: font Auvyx đóng gói hoặc font của nền tảng.
+- Hàng co các con bị tràn như `flex-shrink: 1` của CSS, không bao giờ dưới min-content.
 
 ## Module
 

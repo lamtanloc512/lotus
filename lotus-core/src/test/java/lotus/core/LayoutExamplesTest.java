@@ -43,10 +43,42 @@ class LayoutExamplesTest {
     }
 
     @Example
-    void contentWiderThanTheBoxOverflowsInsteadOfShrinking() {
+    void unbreakableContentOverflowsInsteadOfShrinkingBelowItsLongestWord() {
         var root = place(ui.row(ui.text("abcdefghij"), ui.text("k")), 50, 20);
         assertThat(root.children().get(0).bounds().width()).isEqualTo(70f);
         assertThat(root.children().get(1).bounds().x()).isEqualTo(70f);
+    }
+
+    @Example
+    void aRowShrinksItsTextSoItWraps() {
+        // "hello world again" is 119 px; the row is 80 px; its longest word is 35 px, so it shrinks and wraps
+        var root = place(ui.row(ui.text("hello world again")).align(Align.START), 80, 200);
+        assertThat(root.children().getFirst().bounds()).isEqualTo(new Rect(0, 0, 80, 35));
+    }
+
+    @Example
+    void siblingsShrinkInProportionToTheirNaturalWidths() {
+        // naturals 119 and 77: 196 in 91 px, both shrink by the same ratio and stay above their longest words
+        var root = place(ui.row(ui.text("hello world again"), ui.text("aaa bbb ccc")).align(Align.START), 91, 200);
+        float a = root.children().get(0).bounds().width();
+        float b = root.children().get(1).bounds().width();
+        assertThat(a + b).isEqualTo(91f);
+        assertThat(a / b).isCloseTo(119f / 77f, org.assertj.core.api.Assertions.within(0.01f));
+    }
+
+    @Example
+    void aChildStoppedAtItsMinimumLeavesTheRestToTheOthers() {
+        // "aaaaaaaaaa" cannot go below 70; the other text takes all the shrinking
+        var root = place(ui.row(ui.text("aaaaaaaaaa"), ui.text("hello world again")).align(Align.START), 120, 200);
+        assertThat(root.children().get(0).bounds().width()).isEqualTo(70f);
+        assertThat(root.children().get(1).bounds().width()).isEqualTo(50f);
+    }
+
+    @Example
+    void fixedWidthsNeverShrink() {
+        var root = place(ui.row(ui.row().width(60), ui.text("hello world again")).align(Align.START), 100, 200);
+        assertThat(root.children().get(0).bounds().width()).isEqualTo(60f);
+        assertThat(root.children().get(1).bounds().width()).isEqualTo(40f);
     }
 
     @Example

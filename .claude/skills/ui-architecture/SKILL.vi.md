@@ -57,7 +57,7 @@ Không dùng cụm boolean, field nullable và timestamp mà tổ hợp của ch
 
 `view` → `Node` → `measure` → `Measured` → `apply` → `paint`. Mỗi pha chỉ nhận kiểu của pha trước, nên compiler ép đúng thứ tự.
 - Layout là tập con flexbox tự viết bằng Java thuần trong `lotus.core` (không dùng engine layout native). Bề rộng đi từ trên xuống; chữ xuống dòng theo bề rộng được cấp.
-- **Bẫy của hàng:** hàng không bao giờ co một con không có `grow`, nên `row(text(dài))` sẽ tràn thay vì xuống dòng. Đặt đoạn văn trong `column` (cột cấp bề rộng cho chữ), hoặc cho chữ hay box chứa nó `grow(1)`.
+- Hàng co các con bị tràn như `flex-shrink: 1` của CSS: theo tỉ lệ bề rộng tự nhiên, không bao giờ dưới bề rộng min-content (đoạn dài nhất không ngắt được), nên chữ dài trong hàng sẽ xuống dòng. Chỉ bề rộng cố định và từ không ngắt được mới tràn.
 - Hit-test **sau** layout và **trước** paint, nên hover và con trỏ đúng ngay trong frame đó.
 - Gom lô vẽ theo thứ tự z không gian (thứ tự = thứ tự lớn nhất đang chồng lên + 1).
 
@@ -74,7 +74,7 @@ Mọi app chạy được không cần cửa sổ: đồng hồ ảo, xuất câ
 
 - Mọi view định kiểu bằng `lotus.kit`: token của `Theme` (`background`, `foreground`, `muted`, `primary`, `border`…, `space(n)`, `radiusMd()`…) và component của `Kit` (`button`, `card`, `badge`, `status`, `input`, `sidebarItem`, `separator`…).
 - **Không viết mã màu, số pixel hay tên font trong view.** Giao diện mới là một `Theme` mới, không sửa rải rác từng view. Kích thước tính bằng đơn vị khoảng cách: `theme.space(9)` là control cao 32 px.
-- Giao diện mặc định là giao diện gốc của bộ component Auvyx (`auvyx-kits`: `components/bundle/tokens.css`, kích thước theo `base.min.css`), cả light và dark. Font: Recursive (chữ), Cascadia Code (code), Bricolage Grotesque (tiêu đề), đóng gói trong `AuvyxFonts`; render bằng `SkiaText.withFonts(Type.SANS, faces)`.
+- Giao diện mặc định là giao diện gốc của bộ component Auvyx (`auvyx-kits`: `components/bundle/tokens.css`, kích thước theo `base.min.css`), cả light và dark. Font nằm trong theme: `Fonts.auvyx()` (Recursive, Cascadia Code, Bricolage Grotesque, đóng gói trong `AuvyxFonts`, render bằng `SkiaText.withFonts`) hoặc `Fonts.platform()` (font giao diện của hệ điều hành, không kèm file, render bằng `SkiaText.of`). View đọc `theme.fonts()`, không bao giờ viết tên font.
 - Mọi cặp chữ/nền giữ độ tương phản 4,5:1 ở cả hai theme; có test kiểm tra. Component cần một màu mà theme chưa có thì theme cần thêm token, chứ không viết mã màu vào component.
 
 ## 10. Quy tắc hiệu năng

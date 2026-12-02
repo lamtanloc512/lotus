@@ -164,7 +164,6 @@ public final class AgentPanel {
         var t = k.theme();
         return switch (line.role()) {
             case USER -> ui.row(ui.spacer(),
-                    // a column, not a row: a column hands its text the bubble's width, so it wraps
                     ui.column(k.body(line.text()))
                             .padding(Insets.symmetric(t.space(2.5), t.space(3.5))).radius(t.radiusLg())
                             .background(t.muted()).maxWidth(520));

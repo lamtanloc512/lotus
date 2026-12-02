@@ -82,26 +82,74 @@ class LayoutPropertiesTest {
         }
     }
 
+    /** With room to spare, growers take all of it; in a column they also give it back, never below zero. */
     @Property
-    void growersNeverLeaveAGapAndFillExactlyUnlessSqueezedToZero(@ForAll("trees") Node<String> tree,
-                                                                 @ForAll("viewports") Size viewport) {
+    void growersFillTheFreeSpace(@ForAll("trees") Node<String> tree, @ForAll("viewports") Size viewport) {
         for (var box : boxes(Layout.measure(tree, viewport, Trees.TEXT).root())) {
             var b = (Node.Box<String>) box.content();
             var kids = box.children();
-            var growers = new ArrayList<LayoutBox<String>>();
-            for (var kid : kids) {
-                if (grow(kid.node()) > 0) {
-                    growers.add(kid);
-                }
-            }
+            var growers = kids.stream().filter(k -> grow(k.node()) > 0).toList();
             if (growers.isEmpty()) {
                 continue;
             }
+            boolean row = b.axis() == Axis.ROW;
+            float needed = gaps(b);
+            for (var kid : kids) {
+                if (row) {
+                    needed += Layout.intrinsic(kid.node(), Trees.TEXT).width();
+                }
+            }
             float lastEnd = end(b, kids.getLast().bounds());
             float contentEnd = end(b, content(box));
-            assertThat(lastEnd).isGreaterThanOrEqualTo(contentEnd - EPS);
-            if (growers.stream().allMatch(g -> main(b, g.bounds()) > EPS)) {
-                assertThat(lastEnd).isCloseTo(contentEnd, within(EPS));
+            if (row && needed <= main(b, content(box)) + EPS) {
+                assertThat(lastEnd).as("row with room").isCloseTo(contentEnd, within(EPS));
+            }
+            if (!row) {
+                assertThat(lastEnd).isGreaterThanOrEqualTo(contentEnd - EPS);
+                if (growers.stream().allMatch(g -> main(b, g.bounds()) > EPS)) {
+                    assertThat(lastEnd).as("column").isCloseTo(contentEnd, within(EPS));
+                }
+            }
+        }
+    }
+
+    /** CSS flex-shrink: nothing in a row is squeezed below its longest unbreakable run. */
+    @Property
+    void rowsNeverShrinkAChildBelowItsMinContent(@ForAll("trees") Node<String> tree,
+                                                 @ForAll("viewports") Size viewport) {
+        for (var box : boxes(Layout.measure(tree, viewport, Trees.TEXT).root())) {
+            if (((Node.Box<String>) box.content()).axis() != Axis.ROW) {
+                continue;
+            }
+            for (var kid : box.children()) {
+                float basis = Layout.intrinsic(kid.node(), Trees.TEXT).width();
+                float floor = style(kid.node()).width().isPresent()
+                        ? basis : Math.min(Layout.minWidth(kid.node(), Trees.TEXT), basis);
+                assertThat(kid.bounds().width()).isGreaterThanOrEqualTo(floor - EPS);
+            }
+        }
+    }
+
+    /** An overflowing row shrinks to fit exactly whenever its children's minimums fit. */
+    @Property
+    void overflowingRowsFitExactlyWhenTheirMinimumsDo(@ForAll("trees") Node<String> tree,
+                                                      @ForAll("viewports") Size viewport) {
+        for (var box : boxes(Layout.measure(tree, viewport, Trees.TEXT).root())) {
+            var b = (Node.Box<String>) box.content();
+            if (b.axis() != Axis.ROW || box.children().isEmpty()) {
+                continue;
+            }
+            float inner = content(box).width();
+            float basisSum = gaps(b);
+            float floor = gaps(b);
+            for (var kid : box.children()) {
+                float basis = Layout.intrinsic(kid.node(), Trees.TEXT).width();
+                basisSum += basis;
+                floor += style(kid.node()).width().isPresent()
+                        ? basis : Math.min(Layout.minWidth(kid.node(), Trees.TEXT), basis);
+            }
+            if (basisSum > inner + EPS && floor <= inner - EPS) {
+                assertThat(end(b, box.children().getLast().bounds())).isCloseTo(end(b, content(box)), within(EPS));
             }
         }
     }

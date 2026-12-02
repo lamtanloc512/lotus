@@ -32,6 +32,18 @@ public interface TextMeasurer {
     Size measure(String text, TextSpec spec, float maxWidth);
 
     /**
+     * The narrowest {@code text} can be without overflowing: its longest unbreakable run (its min-content
+     * width). Text cut by {@code maxLines} ends in an ellipsis instead, so it can shrink to nothing.
+     * Rows never shrink a text below this.
+     *
+     * <p>By default the width of the text measured at zero width, which suits measurers that never split a
+     * word.
+     */
+    default float minWidth(String text, TextSpec spec) {
+        return spec.maxLines() > 0 ? 0 : measure(text, spec, 0).width();
+    }
+
+    /**
      * A deterministic measurer for tests and the headless host: every code point advances
      * {@code 0.5 × fontSize + letterSpacing}; a line is {@code lineHeight × fontSize} tall, or
      * {@code 1.25 × fontSize} by default. Wraps greedily at spaces. The weight is ignored.

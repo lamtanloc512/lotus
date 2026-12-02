@@ -119,6 +119,17 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         return new Size(width, Math.max(0, p.getHeight()));
     }
 
+    /** The paragraph's min intrinsic width (its longest unbreakable run), or 0 when {@code maxLines} cuts it. */
+    @Override
+    public float minWidth(String text, TextSpec spec) {
+        if (spec.maxLines() > 0 || text.isEmpty()) {
+            return 0;
+        }
+        var p = paragraph(text, spec, 0xFF000000);
+        p.layout(UNBOUNDED_LAYOUT);
+        return (float) Math.ceil(Math.max(0, p.getMinIntrinsicWidth()));
+    }
+
     /** Draws {@code text} wrapped to {@code width}, its top-left corner at ({@code x}, {@code y}). */
     void draw(Canvas canvas, String text, TextSpec spec, int argb, float x, float y, float width) {
         if (text.isEmpty()) {
