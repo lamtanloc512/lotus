@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
+import lotus.agent.Json;
 import lotus.agent.Session;
 
 /**
@@ -347,10 +348,9 @@ public final class Agents implements AutoCloseable {
         };
     }
 
-    /** The {@code "path"} argument of a tool's JSON input, if it has one. */
+    /** The top-level {@code "path"} argument of a tool's JSON input as the tool reads it ({@link Json}), or empty. */
     static String pathOf(String json) {
-        var m = java.util.regex.Pattern.compile("\"path\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(json);
-        return m.find() ? m.group(1).replace("\\\\", "\\").replace("\\\"", "\"") : "";
+        return Json.object(json).flatMap(o -> o.text("path")).orElse("");
     }
 
     /** Tool output arrives as a JSON string literal: its text. */
