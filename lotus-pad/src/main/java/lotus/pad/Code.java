@@ -39,10 +39,11 @@ final class Code {
      * @param refs     the places the last Find References found, with their lines
      * @param back     places visited before, the last one last (Go Back)
      * @param forward  places gone back from, the next one last (Go Forward)
+     * @param highlights the other uses of the symbol at the caret, when the servers said (document highlight)
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, List<Ref> refs,
-                 List<Lsp.Location> back, List<Lsp.Location> forward) {
+                 List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights) {
 
         State {
             problems = Map.copyOf(problems);
@@ -56,34 +57,38 @@ final class Code {
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
-                Optional.empty(), 0, List.of(), List.of(), List.of());
+                Optional.empty(), 0, List.of(), List.of(), List.of(), Optional.empty());
 
         State refs(List<Ref> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights);
+        }
+
+        State highlights(Optional<Highlights> h) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -93,13 +98,13 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights);
         }
 
         /** The problems of {@code file}, worst first, then in order. */
@@ -110,6 +115,18 @@ final class Code {
 
     /** A place found by Find References, and the text of its line. */
     record Ref(Lsp.Location at, String line) {
+    }
+
+    /**
+     * The other uses of the symbol at the caret, in the document they were asked in.
+     *
+     * @param doc    the document's id
+     * @param ranges where they are
+     */
+    record Highlights(int doc, List<TextRange> ranges) {
+        Highlights {
+            ranges = List.copyOf(ranges);
+        }
     }
 
     /** How many places Go Back remembers. */
@@ -161,7 +178,7 @@ final class Code {
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
             Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back,
-            Forward {
+            Forward, Highlighted {
     }
 
     /** A server reported something on its own. */
@@ -234,6 +251,12 @@ final class Code {
 
     /** Where its type is defined. */
     record TypeDefined(Result<List<Lsp.Location>> places) implements Msg {
+    }
+
+    /**
+     * The other uses of the symbol at the caret came back, for document {@code doc} as it was asked: text and caret.
+     */
+    record Highlighted(int doc, String text, int caret, Result<List<Lsp.Span>> spans) implements Msg {
     }
 
     /** Show the signature of the call the caret is in (Shift-Command-Space). */
@@ -358,6 +381,18 @@ final class Code {
             case Implemented(var places) -> jumpTo(m, "implementation", places, env);
             case TypeDefine() -> lookFor(m, "type definition", port::typeDefinition, TypeDefined::new, env);
             case TypeDefined(var places) -> jumpTo(m, "type definition", places, env);
+            case Highlighted(var doc, var text, var caret, var spans) -> {
+                var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
+                if (d.isEmpty()) {
+                    yield Next.of(m); // the text or the caret moved on: this answer is for something else
+                }
+                if (spans.fold(x -> false, e -> true)) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Document highlight failed", spans.fold(x -> "", e -> e));
+                }
+                var ranges = Lsp.ranges(text, spans.fold(x -> x, e -> List.<Lsp.Span>of()));
+                yield Next.of(m.code(c.highlights(ranges.isEmpty() ? Optional.empty()
+                        : Optional.of(new Highlights(doc, ranges)))));
+            }
             case AskSignature() -> m.doc().filter(d -> served(d, env)).map(d -> askSignature(m, d, env))
                     .orElse(noServer(m));
             case Signed(var doc, var text, var caret, var sig) -> {
@@ -472,6 +507,21 @@ final class Code {
                 r -> new Signed(d.id(), text, caret, r)));
     }
 
+    /** Asks the servers for the other uses of the symbol at the caret, in a command. */
+    private static Next<Pad.Model, Pad.Msg> askHighlights(Pad.Model m, Pad.Doc d, Pad.Env env) {
+        var file = d.path().get();
+        var text = d.text();
+        int caret = d.caret().index();
+        var pos = Lsp.pos(text, caret);
+        return Next.of(m, Cmd.perform(() -> env.languages().highlights(file, pos),
+                r -> new Highlighted(d.id(), text, caret, r)));
+    }
+
+    /** The marks of the other uses of the symbol at the caret, in {@code d}; none for another document. */
+    static List<TextRange> highlightMarks(Pad.Model m, Pad.Doc d) {
+        return m.code().highlights().filter(h -> h.doc() == d.id()).map(Highlights::ranges).orElse(List.of());
+    }
+
     private static Pad.Model closeSignature(Pad.Model m) {
         return m.code().popup().filter(p -> p instanceof Signature).isPresent()
                 ? m.code(m.code().popup(Optional.empty())) : m;
@@ -580,12 +630,16 @@ final class Code {
         switch (msg) {
             case Pad.Edit(var text) -> {
                 var was = before.doc().map(Pad.Doc::text).orElse("");
-                m = m.code(c.typed(text.length() == was.length() + 1));
+                m = m.code(c.typed(text.length() == was.length() + 1).highlights(Optional.empty())); // the old uses are stale
             }
             case Pad.Caret(var at) -> {
                 var d = m.doc();
                 boolean typed = c.typed();
                 m = m.code(c.typed(false));
+                if (d.isPresent() && served(d.get(), env)) { // the other uses of what the caret is on
+                    var marked = askHighlights(m, d.get(), env);
+                    cmd = cmd.combine(marked.cmd());
+                }
                 if (d.isPresent() && typed && at.index() > 0 && at.index() <= d.get().text().length()
                         && Lsp.triggers(d.get().text().charAt(at.index() - 1)) && served(d.get(), env)) {
                     var asked = complete(m, d.get(), env);
@@ -609,7 +663,7 @@ final class Code {
                 }
             }
             case Pad.Show _, Pad.Cycle _, Pad.Close _, Pad.CloseActive _, Pad.Save _, Harness.ShowView _ ->
-                    m = m.code(c.popup(Optional.empty()));
+                    m = m.code(c.popup(Optional.empty()).highlights(Optional.empty()));
             default -> {
             }
         }

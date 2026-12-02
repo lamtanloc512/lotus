@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.api.TextRange;
 
 /**
  * What language servers tell the editor, as values: problems, completions, hover text, places and edits,
@@ -204,6 +205,19 @@ final class Lsp {
             return Optional.empty();
         }
         return Optional.of(all.get(Math.clamp((long) index, 0, all.size() - 1)));
+    }
+
+    /** The non-empty ranges of {@code text} that {@code spans} cover, in their order, clamped into the text. */
+    static List<TextRange> ranges(String text, List<Span> spans) {
+        var out = new ArrayList<TextRange>();
+        for (var s : spans) {
+            int from = index(text, s.start());
+            int to = Math.max(from, index(text, s.end()));
+            if (to > from) {
+                out.add(new TextRange(from, to));
+            }
+        }
+        return List.copyOf(out);
     }
 
     // ---- completion ------------------------------------------------------------------------------

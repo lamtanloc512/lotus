@@ -371,9 +371,13 @@ final class PadView {
                 .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
                 .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
                 .indent(indent);
-        if (m.panel() == Panel.FIND && !m.find().isEmpty()) {
-            editor = editor.marks(Search.all(d.text(), m.find(), 2_000),
-                    Style.empty().background(t.warning().withAlpha(0.25)));
+        if (m.panel() == Panel.FIND) { // Find's marks win while its panel is open: no other uses then
+            if (!m.find().isEmpty()) {
+                editor = editor.marks(Search.all(d.text(), m.find(), 2_000),
+                        Style.empty().background(t.warning().withAlpha(0.25)));
+            }
+        } else if (!Code.highlightMarks(m, d).isEmpty()) { // the other uses of the symbol at the caret, quieter
+            editor = editor.marks(Code.highlightMarks(m, d), Style.empty().background(t.muted()));
         }
         if (m.found().isPresent()) {
             editor = editor.select(m.found().get(), m.token());

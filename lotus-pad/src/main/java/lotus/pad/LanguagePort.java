@@ -55,6 +55,11 @@ interface LanguagePort {
         return Optional.empty();
     }
 
+    /** The places in {@code file} where the symbol at {@code at} is used, as the server marks them. */
+    default List<Lsp.Span> highlights(Path file, Lsp.Pos at) throws Exception {
+        return List.of();
+    }
+
     /** Every place the thing at {@code at} is used, its definition included. */
     default List<Lsp.Location> references(Path file, Lsp.Pos at) throws Exception {
         return List.of();

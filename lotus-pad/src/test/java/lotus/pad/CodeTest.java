@@ -45,6 +45,8 @@ class CodeTest {
         List<Lsp.Location> types = List.of();
         /** What signature help answers. */
         Optional<Lsp.Signature> signature = Optional.empty();
+        /** Where the symbol at the caret is used in the file. */
+        List<Lsp.Span> highlights = List.of();
         boolean failing;
 
         @Override
@@ -114,6 +116,14 @@ class CodeTest {
                 throw new IOException("server gone");
             }
             return signature;
+        }
+
+        @Override
+        public List<Lsp.Span> highlights(Path file, Lsp.Pos at) throws IOException {
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return highlights;
         }
 
         @Override
@@ -278,6 +288,52 @@ class CodeTest {
         app.send(new Code.Signed(now.id(), now.text(), now.caret().index(),
                 lotus.api.Result.ok(Optional.of(new Lsp.Signature("other", ""))))).settle();
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
+    }
+
+    /** The other uses of the symbol at the caret are marked once the caret rests on it. */
+    @Example
+    void theOtherUsesOfTheSymbolAreMarked() {
+        var port = new Scripted();
+        port.highlights = List.of(new Lsp.Span(new Lsp.Pos(0, 7), new Lsp.Pos(0, 9)),
+                new Lsp.Span(new Lsp.Pos(1, 0), new Lsp.Pos(1, 2)));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").settle();
+        assertThat(app.state().code().highlights().orElseThrow().ranges())
+                .containsExactly(new lotus.api.TextRange(7, 9), new lotus.api.TextRange(10, 12));
+        assertThat(app.overlay().editors().values().iterator().next().marks()).hasSize(2);
+    }
+
+    /** An answer for text or a caret the user has moved past is dropped; a failing one says so. */
+    @Example
+    void aStaleHighlightIsDroppedAndAFailingOneSaysSo() {
+        var port = new Scripted();
+        port.highlights = List.of(new Lsp.Span(new Lsp.Pos(0, 7), new Lsp.Pos(0, 9)));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").settle();
+        var before = app.state().code().highlights();
+        var doc = app.state().doc().orElseThrow();
+        var late = List.of(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 1)));
+        app.send(new Code.Highlighted(doc.id(), "import os\nos.x\n", doc.caret().index(),
+                lotus.api.Result.ok(late))).settle();
+        app.send(new Code.Highlighted(doc.id(), doc.text(), doc.caret().index() + 1,
+                lotus.api.Result.ok(late))).settle();
+        assertThat(app.state().code().highlights()).isEqualTo(before);
+        port.failing = true;
+        app.key("up").key("down").settle();
+        assertThat(app.dump()).contains("Document highlight failed").contains("server gone");
+    }
+
+    /** While the Find panel is open its marks are the only ones drawn. */
+    @Example
+    void findsMarksWinOverTheOtherUses() {
+        var port = new Scripted();
+        port.highlights = List.of(new Lsp.Span(new Lsp.Pos(0, 7), new Lsp.Pos(0, 9)));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").settle();
+        assertThat(app.overlay().editors().values().iterator().next().marks()).hasSize(1);
+        app.key("mod-f").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.FIND);
+        assertThat(app.overlay().editors().values().iterator().next().marks()).isEmpty();
     }
 
     @Example

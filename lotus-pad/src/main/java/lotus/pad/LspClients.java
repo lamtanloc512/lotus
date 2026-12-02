@@ -26,6 +26,8 @@ import org.eclipse.lsp4j.CompletionItemKind;
 import org.eclipse.lsp4j.CompletionParams;
 import org.eclipse.lsp4j.DefinitionParams;
 import org.eclipse.lsp4j.DidChangeTextDocumentParams;
+import org.eclipse.lsp4j.DocumentHighlightCapabilities;
+import org.eclipse.lsp4j.DocumentHighlightParams;
 import org.eclipse.lsp4j.DidCloseTextDocumentParams;
 import org.eclipse.lsp4j.DidOpenTextDocumentParams;
 import org.eclipse.lsp4j.DidSaveTextDocumentParams;
@@ -391,6 +393,24 @@ final class LspClients implements LanguagePort, AutoCloseable {
     }
 
     @Override
+    public List<Lsp.Span> highlights(Path file, Lsp.Pos at) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty()) {
+            return List.of();
+        }
+        var found = server.get().remote().getTextDocumentService()
+                .documentHighlight(new DocumentHighlightParams(new TextDocumentIdentifier(uri(file)), position(at)))
+                .get(TIMEOUT_S, TimeUnit.SECONDS);
+        var out = new ArrayList<Lsp.Span>();
+        if (found != null) {
+            for (var h : found) {
+                out.add(span(h.getRange()));
+            }
+        }
+        return out;
+    }
+
+    @Override
     public List<Lsp.Location> implementation(Path file, Lsp.Pos at) throws Exception {
         var server = existing(file);
         if (server.isEmpty()) {
@@ -563,6 +583,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         text.setFormatting(new org.eclipse.lsp4j.FormattingCapabilities(false));
         text.setReferences(new org.eclipse.lsp4j.ReferencesCapabilities(false));
         text.setImplementation(new ImplementationCapabilities(false));
+        text.setDocumentHighlight(new DocumentHighlightCapabilities(false));
         text.setSignatureHelp(new SignatureHelpCapabilities(
                 new SignatureInformationCapabilities(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT)), false));
         text.setTypeDefinition(new TypeDefinitionCapabilities(false));
