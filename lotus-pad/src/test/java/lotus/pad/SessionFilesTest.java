@@ -52,9 +52,10 @@ class SessionFilesTest {
         assertThat(listed).hasSize(1);
         assertThat(listed.getFirst().file()).isEqualTo(name);
         assertThat(listed.getFirst().summary()).isInstanceOfSatisfying(Result.Ok.class, ok ->
-                assertThat(ok.value()).isEqualTo(new lotus.agent.SessionCodec.Summary("s1", "Add a file", "/work/app", 42, 1, 1)));
+                assertThat(ok.value()).isEqualTo(new lotus.agent.SessionCodec.Summary("s1", "Add a file", "/work/app", 42, 2, 1))); // the request and its checkpoint
         var back = ((Result.Ok<lotus.agent.SavedSession>) store.load(name)).value();
-        assertThat(back.session().items()).hasSize(1);
+        assertThat(back.session().items()).hasSize(2);
+        assertThat(back.session().items().get(1)).isInstanceOf(lotus.agent.Session.Checkpoint.class);
         assertThat(back.session().changes()).containsEntry("a.txt", new FileChange("a.txt", "", "new\n"));
         assertThat(back.root()).isEqualTo("/work/app");
     }
