@@ -36,7 +36,8 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: public types | FP | built |
 | `lotus.motion` | Springs, tracks, `Live<T>` | FP | planned |
 | `lotus.core` | Flexbox layout, hit test, tree dump, headless host (built); keyed diff, state machines, windowed runtime (planned) | FP core + OOP runtime | partly built |
-| `lotus.render` | Drawing with Skia (Skija) | OOP, local mutation | planned |
+| `lotus.render` | Skia (Skija 0.143.18): text measuring, painting, PNG snapshots | OOP, local mutation | built |
+| `lotus.examples` | Sample apps (counter, agent panel) and `Gallery`, which renders them to PNG | FP views | built |
 | `lotus.platform` | Service interface: windows, input, IME, accessibility | OOP | planned |
 | `lotus.platform.{macos,windows,linux}` | One provider per operating system | OOP | planned |
 
@@ -49,6 +50,18 @@ Maven 3.9 with a JDK 25 on `JAVA_HOME`. The `lotus-ui` cloud environment's setup
 ```bash
 JAVA_HOME=/opt/jdk-25 mvn -q verify
 ```
+
+On Linux, Skia needs `libEGL.so.1` (`apt-get install -y libegl1`). Render the examples to PNG after `mvn -q install -DskipTests`:
+
+```bash
+mvn -q -pl lotus-examples dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+```
+
+```bash
+/opt/jdk-25/bin/java --enable-native-access=ALL-UNNAMED -cp "lotus-examples/target/classes:$(cat lotus-examples/target/cp.txt)" lotus.examples.Gallery target/gallery
+```
+
+Look at the PNGs before calling a UI change done.
 
 Each Maven module is a JPMS module (`src/main/java/module-info.java`). Tests use JUnit 5, jqwik and AssertJ and run on the class path.
 

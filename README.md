@@ -4,6 +4,12 @@ A declarative, GPU-rendered, cross-platform UI framework written in Java 25.
 
 [Đọc bằng tiếng Việt](README.vi.md)
 
+![Agent panel, rendered headlessly by lotus.render](docs/images/agent-panel.png)
+
+<p align="center"><img src="docs/images/counter.png" alt="Counter card" width="49%"> <img src="docs/images/agent-panel-search.png" alt="Agent panel after selecting another worktree" width="49%"></p>
+
+Both rendered without a window by [`Gallery`](lotus-examples/src/main/java/lotus/examples/Gallery.java): Skia on the CPU, Inter, 2x scale. The second panel is the same app after a scripted press on "search-latency".
+
 ```java
 record Model(int count) {}
 sealed interface Msg permits Inc, Dec {}
@@ -48,7 +54,7 @@ Build: `JAVA_HOME=/opt/jdk-25 mvn -q verify` (JDK 25, Maven 3.9).
 
 ## Status
 
-`lotus.api` (values) and `lotus.core` (flexbox layout, hit test, tree dump, headless host) are built and property-tested. Rendering, animation and windows come next. The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
+`lotus.api` (values), `lotus.core` (flexbox layout with fixed sizes and grow, hit test, tree dump, headless host) and `lotus.render` (Skia text and painting, PNG snapshots) are built and tested; `lotus.examples` holds the sample apps. Animation, borders and shadows, text wrapping and real windows come next. The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
 
 | Skill | Covers |
 |---|---|

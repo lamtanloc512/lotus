@@ -4,6 +4,12 @@ Framework UI khai báo, vẽ bằng GPU, chạy trên mọi hệ điều hành, 
 
 [Read in English](README.md)
 
+![Agent panel, render không cần cửa sổ bằng lotus.render](docs/images/agent-panel.png)
+
+<p align="center"><img src="docs/images/counter.png" alt="Thẻ counter" width="49%"> <img src="docs/images/agent-panel-search.png" alt="Agent panel sau khi chọn worktree khác" width="49%"></p>
+
+Cả hai được [`Gallery`](lotus-examples/src/main/java/lotus/examples/Gallery.java) render không cần cửa sổ: Skia chạy trên CPU, font Inter, tỉ lệ 2x. Ảnh panel thứ hai là cùng app đó sau một cú nhấn viết sẵn vào "search-latency".
+
 ```java
 record Model(int count) {}
 sealed interface Msg permits Inc, Dec {}
@@ -48,7 +54,7 @@ Build: `JAVA_HOME=/opt/jdk-25 mvn -q verify` (JDK 25, Maven 3.9).
 
 ## Trạng thái
 
-Đã có và đã property test: `lotus.api` (các kiểu giá trị) và `lotus.core` (layout flexbox, hit-test, xuất cây, host headless). Tiếp theo là render, animation và cửa sổ. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
+Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (chữ và vẽ bằng Skia, chụp PNG); `lotus.examples` chứa các app mẫu. Tiếp theo là animation, viền và đổ bóng, xuống dòng chữ, và cửa sổ thật. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
 
 | Skill | Nội dung |
 |---|---|

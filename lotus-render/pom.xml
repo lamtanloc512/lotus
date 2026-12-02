@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.lamtanloc512.lotus</groupId>
+        <artifactId>lotus-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>lotus-render</artifactId>
+    <name>lotus.render</name>
+    <description>Draws placed lotus-ui trees with Skia (Skija): text measuring, painting, PNG snapshots</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.humbleui</groupId>
+            <artifactId>skija-shared</artifactId>
+            <version>${skija.version}</version>
+        </dependency>
+        <dependency>
+            <!-- Skija's classes carry these annotations; compile-time only, as Skija itself declares them -->
+            <groupId>org.jetbrains</groupId>
+            <artifactId>annotations</artifactId>
+            <version>20.1.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.humbleui</groupId>
+            <artifactId>${skija.native}</artifactId>
+            <version>${skija.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <!-- tests decode PNGs with ImageIO; only they read java.desktop, not lotus.render -->
+                            <compilerArgs combine.children="append">
+                                <arg>--add-modules</arg>
+                                <arg>java.desktop</arg>
+                                <arg>--add-reads</arg>
+                                <arg>lotus.render=java.desktop</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Skija loads its native library through JNI; JDK 24+ asks for explicit consent -->
+                    <argLine>--enable-native-access=ALL-UNNAMED</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <!-- The native Skia library differs per OS and CPU; the profile for the build machine picks it. -->
+    <profiles>
+        <profile>
+            <id>linux-x64</id>
+            <activation><os><name>Linux</name><arch>amd64</arch></os></activation>
+            <properties><skija.native>skija-linux-x64</skija.native></properties>
+        </profile>
+        <profile>
+            <id>linux-arm64</id>
+            <activation><os><name>Linux</name><arch>aarch64</arch></os></activation>
+            <properties><skija.native>skija-linux-arm64</skija.native></properties>
+        </profile>
+        <profile>
+            <id>macos-arm64</id>
+            <activation><os><family>mac</family><arch>aarch64</arch></os></activation>
+            <properties><skija.native>skija-macos-arm64</skija.native></properties>
+        </profile>
+        <profile>
+            <id>macos-x64</id>
+            <activation><os><family>mac</family><arch>x86_64</arch></os></activation>
+            <properties><skija.native>skija-macos-x64</skija.native></properties>
+        </profile>
+        <profile>
+            <id>windows-x64</id>
+            <activation><os><family>windows</family><arch>amd64</arch></os></activation>
+            <properties><skija.native>skija-windows-x64</skija.native></properties>
+        </profile>
+    </profiles>
+</project>

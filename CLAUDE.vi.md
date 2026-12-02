@@ -38,7 +38,8 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: kiểu công khai | FP | đã có |
 | `lotus.motion` | Spring, track, `Live<T>` | FP | dự kiến |
 | `lotus.core` | Layout flexbox, hit-test, xuất cây, host headless (đã có); diff theo key, state machine, runtime có cửa sổ (dự kiến) | FP lõi + runtime OOP | có một phần |
-| `lotus.render` | Vẽ bằng Skia (Skija) | OOP, mutation cục bộ | dự kiến |
+| `lotus.render` | Skia (Skija 0.143.18): đo chữ, vẽ, chụp PNG | OOP, mutation cục bộ | đã có |
+| `lotus.examples` | App mẫu (counter, agent panel) và `Gallery` render chúng ra PNG | View FP | đã có |
 | `lotus.platform` | Service interface: cửa sổ, input, IME, accessibility | OOP | dự kiến |
 | `lotus.platform.{macos,windows,linux}` | Provider cho từng hệ điều hành | OOP | dự kiến |
 
@@ -51,6 +52,18 @@ Maven 3.9 với JDK 25 trên `JAVA_HOME`. Setup script của môi trường clou
 ```bash
 JAVA_HOME=/opt/jdk-25 mvn -q verify
 ```
+
+Trên Linux, Skia cần `libEGL.so.1` (`apt-get install -y libegl1`). Render các ví dụ ra PNG sau khi chạy `mvn -q install -DskipTests`:
+
+```bash
+mvn -q -pl lotus-examples dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+```
+
+```bash
+/opt/jdk-25/bin/java --enable-native-access=ALL-UNNAMED -cp "lotus-examples/target/classes:$(cat lotus-examples/target/cp.txt)" lotus.examples.Gallery target/gallery
+```
+
+Xem các file PNG trước khi coi một thay đổi UI là xong.
 
 Mỗi module Maven là một module JPMS (`src/main/java/module-info.java`). Test dùng JUnit 5, jqwik và AssertJ, chạy trên class path.
 
