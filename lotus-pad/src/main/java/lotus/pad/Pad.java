@@ -687,7 +687,8 @@ public final class Pad {
             case Listed _, Indexed _, Opened _, Reloaded _, Changed _, Watched _, WatchEnded _, Saved _, Caret _,
                  Remembered _, Quitting _, Harness.Event _, Harness.Ended _, Harness.FileLoaded _, Harness.KeySaved _, Harness.SignedIn _, Harness.SignedOut _, Harness.CodexReady _,
                  Harness.Done _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
-                 Code.Completed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.Highlighted _, Toasts.Close _ -> true;
+                 Code.Completed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
+                 Code.Highlighted _, Toasts.Close _ -> true;
             default -> false;
         };
     }

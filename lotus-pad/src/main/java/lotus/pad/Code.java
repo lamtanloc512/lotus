@@ -178,8 +178,11 @@ final class Code {
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
             Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back,
-            Forward, Highlighted {
+            Forward, HighlightDue, Highlighted {
     }
+
+    /** How long the caret rests before the servers are asked for the other uses of what it is on. */
+    static final java.time.Duration HIGHLIGHT_REST = java.time.Duration.ofMillis(150);
 
     /** A server reported something on its own. */
     record Event(Lsp.Event event) implements Msg {
@@ -254,6 +257,13 @@ final class Code {
     }
 
     /**
+     * The caret came to index {@code caret} of document {@code doc} {@link #HIGHLIGHT_REST} ago: if it is still
+     * there, ask for the other uses of what it is on.
+     */
+    record HighlightDue(int doc, int caret) implements Msg {
+    }
+
+    /**
      * The other uses of the symbol at the caret came back, for document {@code doc} as it was asked: text and caret.
      */
     record Highlighted(int doc, String text, int caret, Result<List<Lsp.Span>> spans) implements Msg {
@@ -263,8 +273,12 @@ final class Code {
     record AskSignature() implements Msg {
     }
 
-    /** The signature for document {@code doc} as it was when asked: text and caret. */
-    record Signed(int doc, String text, int caret, Result<Optional<Lsp.Signature>> sig) implements Msg {
+    /**
+     * The signature for document {@code doc} as it was when asked: text and caret. {@code byHand} when the user
+     * asked with the key: only then is a failure said, not after every bracket typed.
+     */
+    record Signed(int doc, String text, int caret, boolean byHand, Result<Optional<Lsp.Signature>> sig)
+            implements Msg {
     }
 
     /** Format the file (Shift-Option-F). */
@@ -381,26 +395,27 @@ final class Code {
             case Implemented(var places) -> jumpTo(m, "implementation", places, env);
             case TypeDefine() -> lookFor(m, "type definition", port::typeDefinition, TypeDefined::new, env);
             case TypeDefined(var places) -> jumpTo(m, "type definition", places, env);
+            case HighlightDue(var doc, var caret) -> m.doc()
+                    .filter(d -> d.id() == doc && d.caret().index() == caret && served(d, env))
+                    .map(d -> askHighlights(m, d, env)).orElse(Next.of(m)); // the caret moved on: a later one asks
             case Highlighted(var doc, var text, var caret, var spans) -> {
                 var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
                 if (d.isEmpty()) {
                     yield Next.of(m); // the text or the caret moved on: this answer is for something else
                 }
-                if (spans.fold(x -> false, e -> true)) {
-                    yield Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Document highlight failed", spans.fold(x -> "", e -> e));
-                }
+                // nobody asked for this by hand, so a failure only clears the marks: no notification per caret move
                 var ranges = Lsp.ranges(text, spans.fold(x -> x, e -> List.<Lsp.Span>of()));
                 yield Next.of(m.code(c.highlights(ranges.isEmpty() ? Optional.empty()
                         : Optional.of(new Highlights(doc, ranges)))));
             }
-            case AskSignature() -> m.doc().filter(d -> served(d, env)).map(d -> askSignature(m, d, env))
+            case AskSignature() -> m.doc().filter(d -> served(d, env)).map(d -> askSignature(m, d, true, env))
                     .orElse(noServer(m));
-            case Signed(var doc, var text, var caret, var sig) -> {
+            case Signed(var doc, var text, var caret, var byHand, var sig) -> {
                 var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
                 if (d.isEmpty() || c.popup().filter(p -> p instanceof Completions).isPresent()) {
                     yield Next.of(m); // stale, or the completion list has the keys: it wins
                 }
-                if (sig.fold(x -> false, e -> true)) {
+                if (sig.fold(x -> false, e -> true) && byHand) {
                     yield Toasts.show(closeSignature(m), lotus.kit.Kit.Tone.ERROR, "Signature help failed",
                             sig.fold(x -> "", e -> e));
                 }
@@ -498,13 +513,13 @@ final class Code {
     }
 
     /** Asks the servers for the signature at the caret, in a command. */
-    private static Next<Pad.Model, Pad.Msg> askSignature(Pad.Model m, Pad.Doc d, Pad.Env env) {
+    private static Next<Pad.Model, Pad.Msg> askSignature(Pad.Model m, Pad.Doc d, boolean byHand, Pad.Env env) {
         var file = d.path().get();
         var text = d.text();
         int caret = d.caret().index();
         var pos = Lsp.pos(text, caret);
         return Next.of(m, Cmd.perform(() -> env.languages().signature(file, pos),
-                r -> new Signed(d.id(), text, caret, r)));
+                r -> new Signed(d.id(), text, caret, byHand, r)));
     }
 
     /** Asks the servers for the other uses of the symbol at the caret, in a command. */
@@ -636,9 +651,9 @@ final class Code {
                 var d = m.doc();
                 boolean typed = c.typed();
                 m = m.code(c.typed(false));
-                if (d.isPresent() && served(d.get(), env)) { // the other uses of what the caret is on
-                    var marked = askHighlights(m, d.get(), env);
-                    cmd = cmd.combine(marked.cmd());
+                if (d.isPresent() && served(d.get(), env)) { // the other uses of what the caret is on, once it rests
+                    cmd = cmd.combine(Cmd.after(HIGHLIGHT_REST,
+                            new HighlightDue(d.get().id(), d.get().caret().index())));
                 }
                 if (d.isPresent() && typed && at.index() > 0 && at.index() <= d.get().text().length()
                         && Lsp.triggers(d.get().text().charAt(at.index() - 1)) && served(d.get(), env)) {
@@ -658,7 +673,7 @@ final class Code {
                 }
                 if (d.isPresent() && typed && (prev == '(' || prev == ',') && served(d.get(), env)
                         && !(m.code().popup().orElse(null) instanceof Completions)) {
-                    var asked = askSignature(m, d.get(), env);
+                    var asked = askSignature(m, d.get(), false, env);
                     return Next.of(asked.state(), cmd.combine(asked.cmd()));
                 }
             }

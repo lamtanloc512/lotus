@@ -47,6 +47,8 @@ class CodeTest {
         Optional<Lsp.Signature> signature = Optional.empty();
         /** Where the symbol at the caret is used in the file. */
         List<Lsp.Span> highlights = List.of();
+        /** How many times the other uses were asked for. */
+        int highlightsAsked;
         boolean failing;
 
         @Override
@@ -120,6 +122,7 @@ class CodeTest {
 
         @Override
         public List<Lsp.Span> highlights(Path file, Lsp.Pos at) throws IOException {
+            highlightsAsked++;
             if (failing) {
                 throw new IOException("server gone");
             }
@@ -252,7 +255,10 @@ class CodeTest {
         assertThat(app.state().code().popup()).isEmpty();
     }
 
-    /** A server with no signature closes the card; a failing one says so, as Go to Definition does. */
+    /**
+     * A server with no signature closes the card; a failing one closes it quietly after a bracket, and says so when
+     * the user asked with the key, as Go to Definition does.
+     */
     @Example
     void signatureHelpClosesWhenTheServerHasNoneAndSaysWhenItFails() {
         var port = new Scripted();
@@ -265,6 +271,9 @@ class CodeTest {
         assertThat(app.state().code().popup()).isEmpty();
         port.signature = Optional.of(new Lsp.Signature("f(a)", ""));
         port.failing = true;
+        app.type(",").frame().settle();
+        assertThat(app.state().code().popup()).isEmpty();
+        assertThat(app.dump()).doesNotContain("Signature help failed");
         app.key("shift-mod-space").settle();
         assertThat(app.dump()).contains("Signature help failed").contains("server gone");
         assertThat(app.state().code().popup()).isEmpty();
@@ -279,13 +288,13 @@ class CodeTest {
         app.key("down").key("end").type("(").frame().settle();
         var before = app.state().code().popup();
         var doc = app.state().doc().orElseThrow();
-        app.send(new Code.Signed(doc.id(), "import os\nos.\n", doc.caret().index(),
+        app.send(new Code.Signed(doc.id(), "import os\nos.\n", doc.caret().index(), true,
                 lotus.api.Result.ok(Optional.of(new Lsp.Signature("other", ""))))).settle();
         assertThat(app.state().code().popup()).isEqualTo(before);
         app.type("p").frame().settle();
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
         var now = app.state().doc().orElseThrow();
-        app.send(new Code.Signed(now.id(), now.text(), now.caret().index(),
+        app.send(new Code.Signed(now.id(), now.text(), now.caret().index(), true,
                 lotus.api.Result.ok(Optional.of(new Lsp.Signature("other", ""))))).settle();
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
     }
@@ -298,18 +307,36 @@ class CodeTest {
                 new Lsp.Span(new Lsp.Pos(1, 0), new Lsp.Pos(1, 2)));
         var app = pad(port).doubleClick("main.py").settle();
         app.key("down").settle();
+        assertThat(app.state().code().highlights()).isEmpty(); // not before the caret has rested
+        app.advance(Code.HIGHLIGHT_REST).settle();
         assertThat(app.state().code().highlights().orElseThrow().ranges())
                 .containsExactly(new lotus.api.TextRange(7, 9), new lotus.api.TextRange(10, 12));
         assertThat(app.overlay().editors().values().iterator().next().marks()).hasSize(2);
     }
 
-    /** An answer for text or a caret the user has moved past is dropped; a failing one says so. */
+    /** A caret that keeps moving asks the servers once, when it rests. */
     @Example
-    void aStaleHighlightIsDroppedAndAFailingOneSaysSo() {
+    void aMovingCaretAsksForTheOtherUsesOnlyWhenItRests() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.advance(Code.HIGHLIGHT_REST).settle();
+        int asked = port.highlightsAsked;
+        app.key("down").settle();
+        app.key("right").settle();
+        app.key("right").settle();
+        assertThat(port.highlightsAsked).isEqualTo(asked);
+        app.advance(Code.HIGHLIGHT_REST).settle();
+        assertThat(port.highlightsAsked).isEqualTo(asked + 1);
+    }
+
+    /** An answer for text or a caret the user has moved past is dropped; a failing one clears the marks quietly. */
+    @Example
+    void aStaleHighlightIsDroppedAndAFailingOneClearsTheMarksQuietly() {
         var port = new Scripted();
         port.highlights = List.of(new Lsp.Span(new Lsp.Pos(0, 7), new Lsp.Pos(0, 9)));
         var app = pad(port).doubleClick("main.py").settle();
         app.key("down").settle();
+        app.advance(Code.HIGHLIGHT_REST).settle();
         var before = app.state().code().highlights();
         var doc = app.state().doc().orElseThrow();
         var late = List.of(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 1)));
@@ -317,10 +344,13 @@ class CodeTest {
                 lotus.api.Result.ok(late))).settle();
         app.send(new Code.Highlighted(doc.id(), doc.text(), doc.caret().index() + 1,
                 lotus.api.Result.ok(late))).settle();
+        assertThat(before).isPresent();
         assertThat(app.state().code().highlights()).isEqualTo(before);
         port.failing = true;
-        app.key("up").key("down").settle();
-        assertThat(app.dump()).contains("Document highlight failed").contains("server gone");
+        app.key("up").settle();
+        app.advance(Code.HIGHLIGHT_REST).settle();
+        assertThat(app.state().code().highlights()).isEmpty();
+        assertThat(app.dump()).doesNotContain("failed").doesNotContain("server gone");
     }
 
     /** While the Find panel is open its marks are the only ones drawn. */
@@ -330,6 +360,7 @@ class CodeTest {
         port.highlights = List.of(new Lsp.Span(new Lsp.Pos(0, 7), new Lsp.Pos(0, 9)));
         var app = pad(port).doubleClick("main.py").settle();
         app.key("down").settle();
+        app.advance(Code.HIGHLIGHT_REST).settle();
         assertThat(app.overlay().editors().values().iterator().next().marks()).hasSize(1);
         app.key("mod-f").settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.FIND);
