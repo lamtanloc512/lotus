@@ -273,7 +273,11 @@ public final class GitCli implements GitPort {
     public Patch diff(Path root, Git.Compare compare, String path, int context) throws IOException {
         var args = Git.Args.diff(compare, path, context);
         var run = run(root, args, null);
-        if (run.exit() != 0 && compare == Git.Compare.HEAD && !commitExists(root, "HEAD")) {
+        if (run.exit() != 0) {
+            // Outside a repository git diff compares two files and complains about that; say what is wrong instead.
+            ok(root, List.of("rev-parse", "--git-dir"));
+        }
+        if (run.exit() != 0 && compare == Git.Compare.HEAD && unborn(root)) {
             var tree = ok(root, List.of("hash-object", "-t", "tree", "--stdin"), new byte[0]).text().strip();
             var before = new ArrayList<>(args);
             before.set(before.indexOf("HEAD"), tree);
@@ -349,8 +353,9 @@ public final class GitCli implements GitPort {
         return isBlob(run.text());
     }
 
-    private boolean commitExists(Path root, String name) throws GitException {
-        return run(root, List.of("rev-parse", "--verify", "--quiet", name + "^{commit}"), null).exit() == 0;
+    /** Whether this is a repository whose HEAD names no commit yet (git exits 1 for that, 128 when it is no repository). */
+    private boolean unborn(Path root) throws GitException {
+        return run(root, List.of("rev-parse", "--verify", "--quiet", "HEAD^{commit}"), null).exit() == 1;
     }
 
     // ---------------------------------------------------------------- running git
