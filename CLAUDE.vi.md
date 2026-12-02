@@ -40,6 +40,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 - Cuộn (2026-12-02): `scrollY(START | END)` trên một cột; độ cuộn là state của runtime trong `Interaction` (theo `NodeId`), áp dụng sau layout và trước hit-test và paint, `view` không bao giờ thấy. `END` bám theo nội dung mới khi người dùng đang ở cuối.
 - Bàn phím (2026-12-02): phím tắt là dữ liệu gắn trên box (`onKey("mod-s", msg)`, đi lên từ node đang focus), focus là một `NodeId` do runtime giữ, ô nhập là controlled và runtime giữ con trỏ soạn thảo, vùng chọn và chuỗi đang gõ của bộ gõ. Ưu tiên quy ước macOS (`mod` = Command, phím soạn thảo ⌥/⌘).
 - Git (2026-12-02, xem `docs/research/git.vi.md`): Lotuspad chạy git dòng lệnh đã cài trên máy và đọc các định dạng dành cho máy của nó (porcelain v2 với `-z`); không dùng JGit. Giá trị và parser là thuần trong `lotus.git` (`Git`, `Patch`, `Gutter`), hiệu ứng đi qua `GitPort` từ command. Lệnh đọc truyền `--no-optional-locks`; cần git 2.36 trở lên.
+- Tiến trình (2026-12-02, xem `docs/research/pty.vi.md`): pseudo-terminal qua Foreign Function API (`posix_openpt` và `posix_spawn` với `POSIX_SPAWN_SETSID` trên macOS và Linux, ConPTY trên Windows), không dùng pty4j và không có thư viện native riêng. Không bao giờ `fork` trong JVM. Tiến trình được dùng qua `ProcessPort` trong `lotus.process`, theo một `ProcessId` do model chọn; sự kiện của chúng (`Started`, `Output` là byte thô, `Ended`) đến qua `Cmd.stream`.
 
 ## Module
 
@@ -47,6 +48,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: kiểu công khai | FP | đã có |
 | `lotus.motion` | `Spring(duration, bounce)`, `Track` (vị trí và vận tốc chính xác, đổi đích giữ cả hai) | FP | đã có |
+| `lotus.process` | Tiến trình trên pseudo-terminal hoặc pipe: `ProcessPort` (chạy, ghi, đổi kích thước, dừng, sổ các tiến trình đang chạy), `Launch`, `ProcessEvent`, `Exit`, `ProcessState`, `OutputTail` | Giá trị FP + port OOP | đã có port và luật; phần chạy thật còn trong kế hoạch |
 | `lotus.core` | Layout flexbox, hit-test, xuất cây, `Loop` dùng chung (Model-Update-View, command chạy ngay hoặc trên virtual thread), state machine `Interaction` (chuột, focus, phím tắt, soạn thảo kèm bộ gõ IME, cuộn), host headless, và trong `lotus.core.vt` bộ phân tích VT thuần cùng màn hình cho terminal (`VtParser`, `Screen`, `Terminal`; byte vào, màn hình bất biến ra; tài liệu package liệt kê các chuỗi được hỗ trợ) (đã có); diff theo key (dự kiến) | FP lõi + runtime OOP | có một phần |
 | `lotus.kit` | Design system Auvyx: token `Theme`, thang chữ `Type`, component `Kit`, font đóng gói (OFL, xem `lotus-kit/NOTICE`), `SyntaxTheme` (theme của TextMate và VS Code) | FP | đã có |
 | `lotus.render` | Skia (Skija 0.143.18): đo chữ, vẽ, chụp PNG | OOP, mutation cục bộ | đã có |
@@ -57,7 +59,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 | `lotus.pad` | Lotuspad, một harness cho agent (phiên, thẻ tool, duyệt, diff trong dialog) và trình soạn thảo kiểu Notepad++: thanh tiêu đề tự vẽ với tab dạng viên thuốc và menu bar trên macOS, mở lại thư mục lần trước (⌘O để mở thư mục khác), panel thư mục có icon và theo dõi ổ đĩa (`FolderWatcher`), tab xem trước (chữ nghiêng cho tới khi nhấp đúp hoặc sửa), menu chuột phải (`Menus`), sidebar và panel bên phải đổi được độ rộng, kéo quá nhỏ thì đóng lại, ô chat kiểu Claude (nhiều dòng, danh sách, menu +, chế độ, model và effort, vòng context), tab phiên với menu History, panel dự án (branch git và worktree, `Projects`), và panel bên phải (context, thay đổi, hoặc cuộc hội thoại bên cạnh code), thông báo (`Toasts`), cài đặt font workbench, language server qua LSP4J (`LspClients`, cùng `Lsp` và `Code` thuần: lỗi, gợi ý hoàn thành, hover, định nghĩa, tham chiếu, định dạng; quay lại và đi tới), minimap, ⌘P, tìm và thay thế, tô màu cú pháp với theme TextMate nhập vào (⇧⌘T), thụt lề thông minh và đường kẻ thụt lề, thanh trạng thái, ⌘Q an toàn (`lotus.pad.Lotuspad [thư mục] [--dark] [--syntax theme]`) | View FP, việc đọc ghi file là `Cmd` | đã có |
 | `lotus.platform` | Phần JWM còn thiếu: accessibility | OOP | dự kiến |
 
-`lotus.api`, `lotus.motion` và `lotus.core` chỉ được `requires java.base` (và lẫn nhau); `lotus.api` đọc `lotus.motion` để dùng `Spring`.
+`lotus.api`, `lotus.motion`, `lotus.process` và `lotus.core` chỉ được `requires java.base` (và lẫn nhau); `lotus.api` đọc `lotus.motion` để dùng `Spring`.
 
 ## Build
 
