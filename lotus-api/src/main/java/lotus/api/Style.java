@@ -42,6 +42,7 @@ public final class Style {
     private final Float letterSpacing;
     private final Integer maxLines;
     private final Float maxWidth;
+    private final Float maxHeight;
     private final String fontFamily;
     private final ScrollAnchor scrollY;
     private final Style hover;
@@ -71,6 +72,7 @@ public final class Style {
         letterSpacing = b.letterSpacing;
         maxLines = b.maxLines;
         maxWidth = b.maxWidth;
+        maxHeight = b.maxHeight;
         fontFamily = b.fontFamily;
         scrollY = b.scrollY;
         hover = b.hover;
@@ -112,6 +114,7 @@ public final class Style {
             if (other.letterSpacing != null) b.letterSpacing = other.letterSpacing;
             if (other.maxLines != null) b.maxLines = other.maxLines;
             if (other.maxWidth != null) b.maxWidth = other.maxWidth;
+            if (other.maxHeight != null) b.maxHeight = other.maxHeight;
             if (other.fontFamily != null) b.fontFamily = other.fontFamily;
             if (other.scrollY != null) b.scrollY = other.scrollY;
             if (other.hover != null) b.hover = b.hover == null ? other.hover : b.hover.combine(other.hover);
@@ -280,6 +283,17 @@ public final class Style {
     public Style maxWidth(float value) {
         var v = nonNegative("maxWidth", value);
         return with(b -> b.maxWidth = v);
+    }
+
+    /**
+     * The tallest the node may be, padding included: a column taller than this is cut to it, and scrolls if
+     * it is a {@link #scrollY} column. An explicit {@link #height} wins.
+     *
+     * @throws IllegalArgumentException if negative, NaN or infinite
+     */
+    public Style maxHeight(float value) {
+        var v = nonNegative("maxHeight", value);
+        return with(b -> b.maxHeight = v);
     }
 
     /**
@@ -484,6 +498,11 @@ public final class Style {
         return optional(maxWidth);
     }
 
+    /** The tallest the node may be, if set. */
+    public OptionalDouble maxHeight() {
+        return optional(maxHeight);
+    }
+
     /** The font family, if set. */
     public Optional<String> fontFamily() {
         return Optional.ofNullable(fontFamily);
@@ -525,6 +544,7 @@ public final class Style {
                 && Objects.equals(letterSpacing, s.letterSpacing)
                 && Objects.equals(maxLines, s.maxLines)
                 && Objects.equals(maxWidth, s.maxWidth)
+                && Objects.equals(maxHeight, s.maxHeight)
                 && Objects.equals(fontFamily, s.fontFamily)
                 && Objects.equals(scrollY, s.scrollY)
                 && Objects.equals(hover, s.hover)
@@ -539,7 +559,7 @@ public final class Style {
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
-                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY, hover, active,
+                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, hover, active,
                 transition, clip, passThrough, noWrap, wraps);
     }
 
@@ -564,6 +584,7 @@ public final class Style {
         append(b, "letterSpacing", letterSpacing);
         append(b, "maxLines", maxLines);
         append(b, "maxWidth", maxWidth);
+        append(b, "maxHeight", maxHeight);
         append(b, "fontFamily", fontFamily);
         append(b, "scrollY", scrollY);
         append(b, "hover", hover);
@@ -623,6 +644,7 @@ public final class Style {
         Float letterSpacing;
         Integer maxLines;
         Float maxWidth;
+        Float maxHeight;
         String fontFamily;
         ScrollAnchor scrollY;
         Style hover;
@@ -655,6 +677,7 @@ public final class Style {
             letterSpacing = s.letterSpacing;
             maxLines = s.maxLines;
             maxWidth = s.maxWidth;
+            maxHeight = s.maxHeight;
             fontFamily = s.fontFamily;
             scrollY = s.scrollY;
             hover = s.hover;

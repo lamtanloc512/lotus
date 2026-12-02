@@ -36,7 +36,7 @@ import lotus.api.Style;
  *   <li>A row whose style {@link Style#wraps wraps} flows its children onto further lines when they do not
  *       fit, each child at its natural width (at most the row's), see {@link Style#wraps}.</li>
  *   <li>A fixed {@code width} or {@code height} replaces the natural one (padding included); {@code maxWidth}
- *       caps the width.</li>
+ *       caps the width and {@code maxHeight} the height.</li>
  * </ul>
  *
  * <p>Pure: the same tree, viewport and measurer always give an equal {@link Measured}.
@@ -117,7 +117,8 @@ public final class Layout {
                 case Node.Keyed<M>(var _, var inner) -> measure(inner, available);
             };
             float width = fixedWidth >= 0 ? available : Math.min(natural.width(), limit);
-            var size = new Size(width, (float) style.height().orElse(natural.height()));
+            var size = new Size(width, (float) style.height().orElse(
+                    Math.min(natural.height(), style.maxHeight().orElse(UNBOUNDED))));
             byWidth.put(maxWidth, size);
             return size;
         }

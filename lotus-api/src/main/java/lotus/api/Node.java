@@ -122,6 +122,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().maxWidth(width));
         }
 
+        /** This box at most {@code height} tall, padding included; a {@link #scrollY} column scrolls past it. */
+        public Box<M> maxHeight(float height) {
+            return style(Style.empty().maxHeight(height));
+        }
+
         /**
          * Scrolls this column vertically when its content is taller than it, opening at the top; see
          * {@link Style#scrollY}. Give it {@code grow} or a height so it has a bound.

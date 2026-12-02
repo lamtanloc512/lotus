@@ -55,6 +55,17 @@ class LayoutWrapTest {
         assertThat(Layout.minWidth(ui.row(ui.text("aaa"), ui.text("bbbbb")).gap(5).wraps(), Trees.TEXT)).isEqualTo(35f);
     }
 
+    @Example
+    void aMaxHeightCutsATallColumnAndLeavesAShortOneAlone() {
+        var tall = ui.column(ui.text("a"), ui.text("b"), ui.text("c")).maxHeight(30).scrollY();
+        var short_ = ui.column(ui.text("a")).maxHeight(30).scrollY();
+        var root = place(ui.column(tall, short_).align(lotus.api.Align.START), 100, 200);
+        assertThat(root.children().get(0).bounds().height()).isEqualTo(30f);
+        assertThat(root.children().get(1).bounds().height()).isEqualTo(17.5f);
+        assertThat(Scrolling.maxOffset(root.children().get(0))).isEqualTo(22.5f);
+        assertThat(Scrolling.maxOffset(root.children().get(1))).isEqualTo(0f);
+    }
+
     @Property
     void noChildPassesTheRowsEdgeAndLinesNeverOverlap(@ForAll("words") List<String> words, @ForAll("widths") int width) {
         var texts = new ArrayList<Node.Keyed<String>>();
