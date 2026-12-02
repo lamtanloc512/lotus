@@ -206,6 +206,26 @@ class LspLawsTest {
     }
 
     @Example
+    void quickFixesComeFirstEachGroupInItsOrder() {
+        var a = new Lsp.Action("a", "refactor", Optional.empty(), false, 1);
+        var b = new Lsp.Action("b", "quickfix", Optional.empty(), false, 2);
+        var c = new Lsp.Action("c", "", Optional.empty(), false, 3);
+        var d = new Lsp.Action("d", "quickfix.import", Optional.empty(), false, 4);
+        assertThat(Lsp.quickFixesFirst(List.of(a, b, c, d))).containsExactly(b, d, a, c);
+    }
+
+    @Example
+    void onlyProblemsAtTheCaretOrUnderTheSelectionAreSentWithAnAction() {
+        var one = new Lsp.Diagnostic(new Lsp.Span(new Lsp.Pos(1, 2), new Lsp.Pos(1, 5)), Lsp.Severity.ERROR, "m", "");
+        var two = new Lsp.Diagnostic(new Lsp.Span(new Lsp.Pos(4, 0), new Lsp.Pos(4, 1)), Lsp.Severity.ERROR, "n", "");
+        var caret = new Lsp.Span(new Lsp.Pos(1, 5), new Lsp.Pos(1, 5)); // at the end of a problem still touches it
+        assertThat(Lsp.touching(List.of(one, two), caret)).containsExactly(one);
+        assertThat(Lsp.touching(List.of(one, two), new Lsp.Span(new Lsp.Pos(1, 6), new Lsp.Pos(1, 6)))).isEmpty();
+        assertThat(Lsp.touching(List.of(one, two), new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(9, 0))))
+                .containsExactly(one, two);
+    }
+
+    @Example
     void aWordEndsWhereTheNameEnds() {
         assertThat(Lsp.wordEnd("foo_bar.baz", 2)).isEqualTo(7);
         assertThat(Lsp.wordEnd("foo.", 3)).isEqualTo(3);

@@ -140,7 +140,7 @@ final class Code {
     static final int HISTORY = 50;
 
     /** What floats over the editor. */
-    sealed interface Popup permits Completions, Hover, Signature {
+    sealed interface Popup permits Completions, Hover, Signature, Actions {
     }
 
     /**
@@ -185,8 +185,8 @@ final class Code {
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
             Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back,
-            Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, Edited,
-            EditWritten {
+            Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
+            ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded {
     }
 
     /** How long the caret rests before the servers are asked for the other uses of what it is on. */
@@ -321,13 +321,34 @@ final class Code {
     record Forward() implements Msg {
     }
 
-    // ---- rename: state and messages ---------------------------------------------
+    // ---- rename and code actions: state and messages ---------------------------------------------
 
     /**
      * What the rename bar renames: the place it was opened at, in the document as it was then (the bar's answer
      * is dropped when the text has changed since), and the name the place had.
      */
     record Renaming(int doc, String text, Lsp.Pos at, String name) {
+    }
+
+    /**
+     * The code action list, a popup at the caret.
+     *
+     * @param doc      the document it was asked for
+     * @param asked    the text of every open file when it was asked: an edit that comes of it applies only to
+     *                 files still as they were
+     * @param all      what the server offered, quick fixes first
+     * @param selected the chosen row
+     * @param at       where the caret was drawn when it opened
+     */
+    record Actions(int doc, Map<Path, String> asked, List<Lsp.Action> all, int selected, Anchor at) implements Popup {
+        Actions {
+            asked = Map.copyOf(asked);
+            all = List.copyOf(all);
+        }
+    }
+
+    /** A command to send to the server of {@code file}, once the edit of the action has been applied. */
+    record Run(Path file, Lsp.Action action) {
     }
 
     /** What changing files on disk did. */
@@ -353,15 +374,45 @@ final class Code {
     record RenameConfirm() implements Msg {
     }
 
+    /** Ask for the code actions at the caret or over the selection (Option-Enter). */
+    record QuickFix() implements Msg {
+    }
+
+    /** The actions for document {@code doc} as it was asked: text and caret; {@code asked} is every open file's text. */
+    record ActionsFound(int doc, String text, int caret, Map<Path, String> asked, Result<List<Lsp.Action>> actions)
+            implements Msg {
+    }
+
+    /** Move the code action list's choice by {@code delta}. */
+    record ActionMove(int delta) implements Msg {
+    }
+
+    /** Run the chosen code action. */
+    record ActionPick() implements Msg {
+    }
+
+    /** Run code action {@code index} of the list (a click). */
+    record ActionPickAt(int index) implements Msg {
+    }
+
+    /** An action came back with what the listing left out. */
+    record ActionResolved(Path file, Map<Path, String> asked, Result<Lsp.Action> action) implements Msg {
+    }
+
     /**
-     * An edit from a server arrived, for {@code what} (a rename). {@code asked} is every open
+     * An edit from a server arrived, for {@code what} (a rename, an action's title). {@code asked} is every open
      * file's text when the request was made: the edit applies only if the files it touches are still as they were.
      */
-    record Edited(String what, Map<Path, String> asked, Result<Lsp.WorkspaceEdit> edit) implements Msg {
+    record Edited(String what, Map<Path, String> asked, Result<Lsp.WorkspaceEdit> edit, Optional<Run> then)
+            implements Msg {
     }
 
     /** The files that are not open were changed on disk (or not); {@code places} and {@code files} so far. */
-    record EditWritten(String what, int places, int files, Result<Disked> disk) implements Msg {
+    record EditWritten(String what, int places, int files, Result<Disked> disk, Optional<Run> then) implements Msg {
+    }
+
+    /** The server ran a command (or failed to). */
+    record Commanded(String title, Result<Boolean> result) implements Msg {
     }
 
     // ---- update ------------------------------------------------------------------------------
@@ -388,6 +439,7 @@ final class Code {
                 }
                 yield text.contains("failed") ? Toasts.show(next, lotus.kit.Kit.Tone.ERROR, "Language server failed", text) : Next.of(next);
             }
+            case Event(Lsp.ApplyEdit(var label, var edit)) -> applyEdit(m, label, snapshot(m), edit, Optional.empty(), env);
             case EventsEnded _, Synced _ -> Next.of(m);
             case CaretAt(var at) -> Next.of(m.code(c.caretAt(at)));
             case Complete() -> m.doc().filter(d -> served(d, env)).map(d -> complete(m, d, env))
@@ -418,7 +470,7 @@ final class Code {
                 if (index < 0) { // the pointer moved on
                     yield Next.of(c.popup().filter(p -> p instanceof Hover).isPresent() ? m.code(c.popup(Optional.empty())) : m);
                 }
-                if (m.doc().isEmpty() || c.popup().filter(p -> p instanceof Completions).isPresent()) {
+                if (m.doc().isEmpty() || c.popup().filter(p -> p instanceof Completions || p instanceof Actions).isPresent()) {
                     yield Next.of(m);
                 }
                 var d = m.doc().get();
@@ -432,7 +484,7 @@ final class Code {
             }
             case HoverShown(var doc, var index, var at, var text) -> {
                 var d = m.doc().filter(x -> x.id() == doc);
-                if (d.isEmpty()) {
+                if (d.isEmpty() || c.popup().filter(p -> p instanceof Actions).isPresent()) {
                     yield Next.of(m);
                 }
                 var said = text.fold(t -> t.map(String::strip).orElse(""), e -> "");
@@ -463,8 +515,8 @@ final class Code {
                     .orElse(noServer(m));
             case Signed(var doc, var text, var caret, var byHand, var sig) -> {
                 var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
-                if (d.isEmpty() || c.popup().filter(p -> p instanceof Completions).isPresent()) {
-                    yield Next.of(m); // stale, or the completion list has the keys: it wins
+                if (d.isEmpty() || c.popup().filter(p -> p instanceof Completions || p instanceof Actions).isPresent()) {
+                    yield Next.of(m); // stale, or a list has the keys: it wins
                 }
                 if (sig.fold(x -> false, e -> true) && byHand) {
                     yield Toasts.show(closeSignature(m), lotus.kit.Kit.Tone.ERROR, "Signature help failed",
@@ -538,12 +590,39 @@ final class Code {
             case RenamePrepared(var doc, var text, var caret, var answer) -> prepared(m, doc, text, caret, answer);
             case RenameText(var text) -> Next.of(m.texts(m.find(), m.replace(), text, m.saveAs()));
             case RenameConfirm() -> confirmRename(m, env);
-            case Edited(var what, var asked, var edit) -> edit.fold(
-                    e -> applyEdit(m, what, asked, e, env),
+            case QuickFix() -> m.doc().filter(d -> served(d, env)).map(d -> askActions(m, d, env)).orElse(noServer(m));
+            case ActionsFound(var doc, var text, var caret, var asked, var found) -> {
+                var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
+                if (d.isEmpty()) {
+                    yield Next.of(m.notice("")); // the text or the caret moved on: this answer is for something else
+                }
+                yield found.fold(list -> list.isEmpty()
+                                ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No quick fixes here", "")
+                                : Next.<Pad.Model, Pad.Msg>of(m.notice("").code(c.popup(Optional.of(new Actions(doc, asked, Lsp.quickFixesFirst(list), 0,
+                                        c.caretAt().orElse(new Anchor(0, 0, 0, 0))))))),
+                        e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Quick fix failed", e));
+            }
+            case ActionMove(var delta) -> Next.of(c.popup().filter(p -> p instanceof Actions).map(p -> {
+                var list = (Actions) p;
+                int next = Math.floorMod(list.selected() + delta, list.all().size());
+                return m.code(c.popup(Optional.of(new Actions(list.doc(), list.asked(), list.all(), next, list.at()))));
+            }).orElse(m));
+            case ActionPick() -> c.popup().filter(p -> p instanceof Actions)
+                    .map(p -> pick(m, (Actions) p, ((Actions) p).selected(), env)).orElse(Next.of(m));
+            case ActionPickAt(var i) -> c.popup().filter(p -> p instanceof Actions)
+                    .map(p -> pick(m, (Actions) p, i, env)).orElse(Next.of(m));
+            case ActionResolved(var file, var asked, var action) -> action.fold(
+                    a -> runAction(m.notice(""), file, asked, a, true, env),
+                    e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Quick fix failed", e));
+            case Edited(var what, var asked, var edit, var then) -> edit.fold(
+                    e -> applyEdit(m, what, asked, e, then, env),
                     err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, what + " failed", err));
-            case EditWritten(var what, var places, var files, var disk) -> disk.fold(
-                    d -> finished(m, what, places + d.places(), files + d.files(), d.failed()),
-                    err -> finished(m, what, places, files, List.of("the files that are not open (" + err + ")")));
+            case EditWritten(var what, var places, var files, var disk, var then) -> disk.fold(
+                    d -> finished(m, what, places + d.places(), files + d.files(), d.failed(), then, env),
+                    err -> finished(m, what, places, files, List.of("the files that are not open (" + err + ")"), then, env));
+            case Commanded(var title, var result) -> result.fold(
+                    ok -> Next.<Pad.Model, Pad.Msg>of(m.notice("")),
+                    e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, title + " failed", e));
         };
     }
 
@@ -639,7 +718,7 @@ final class Code {
         }
     }
 
-    // ---- rename -------------------------------------------------------------
+    // ---- rename and code actions -------------------------------------------------------------
 
     /** The text of every open file that has a path: what the servers were last told, as a request is made. */
     private static Map<Path, String> snapshot(Pad.Model m) {
@@ -719,25 +798,75 @@ final class Code {
         var asked = snapshot(m);
         return Next.of(closed.notice("Renaming " + r.name() + " to " + name + "\u2026"),
                 Cmd.perform(() -> env.languages().rename(file, r.at(), name),
-                        res -> new Edited("Rename", asked, res)));
+                        res -> new Edited("Rename", asked, res, Optional.empty())));
+    }
+
+    /** Asks for the code actions at the caret, or over the selection, with the problems that touch it. */
+    private static Next<Pad.Model, Pad.Msg> askActions(Pad.Model m, Pad.Doc d, Pad.Env env) {
+        var file = d.path().get();
+        var text = d.text();
+        int caret = d.caret().index();
+        int from = Math.max(0, caret - d.caret().selected()); // the caret is at the end of a selection, as Find assumes
+        var span = new Lsp.Span(Lsp.pos(text, from), Lsp.pos(text, caret));
+        var problems = Lsp.touching(m.code().of(d.path()), span);
+        var asked = snapshot(m);
+        return Next.of(m.notice("Looking for quick fixes\u2026"), Cmd.perform(
+                () -> env.languages().codeActions(file, span, problems), r -> new ActionsFound(d.id(), text, caret, asked, r)));
+    }
+
+    /** Runs row {@code i} of the list, which closes. */
+    private static Next<Pad.Model, Pad.Msg> pick(Pad.Model m, Actions list, int i, Pad.Env env) {
+        var closed = m.code(m.code().popup(Optional.empty()));
+        var d = m.doc().filter(x -> x.id() == list.doc() && x.path().isPresent());
+        if (d.isEmpty() || i < 0 || i >= list.all().size()) {
+            return Next.of(closed);
+        }
+        return runAction(closed, d.get().path().get(), list.asked(), list.all().get(i), false, env);
+    }
+
+    /**
+     * Does what {@code action} says: its edit, then its command; one with neither is asked for what the listing
+     * left out first ({@code resolved}: that was done, so nothing more to ask).
+     */
+    private static Next<Pad.Model, Pad.Msg> runAction(Pad.Model m, Path file, Map<Path, String> asked, Lsp.Action action,
+                                                      boolean resolved, Pad.Env env) {
+        if (action.edit().isEmpty() && !action.command()) {
+            if (resolved) {
+                return Toasts.show(m, lotus.kit.Kit.Tone.INFO, action.title(), "The server offered nothing to do for it.");
+            }
+            return Next.of(m.notice("Preparing " + action.title() + "\u2026"),
+                    Cmd.perform(() -> env.languages().resolve(file, action), r -> new ActionResolved(file, asked, r)));
+        }
+        var then = action.command() ? Optional.of(new Run(file, action)) : Optional.<Run>empty();
+        return action.edit().isPresent() ? applyEdit(m, action.title(), asked, action.edit().get(), then, env)
+                : sendCommand(m, then.orElseThrow(), env);
+    }
+
+    private static Next<Pad.Model, Pad.Msg> sendCommand(Pad.Model m, Run run, Pad.Env env) {
+        return Next.of(m, Cmd.perform(() -> {
+            env.languages().execute(run.file(), run.action());
+            return true;
+        }, r -> new Commanded(run.action().title(), r)));
     }
 
     /**
      * Applies a server's edit: files open as documents change in memory, as Format changes one (they are edited,
      * not saved); the others are read, changed and written in a command. Nothing is applied when the edit asks for
      * file operations or overlaps itself, or when an open file it touches is not as it was in {@code asked}, the
-     * text of every open file when the request went out.
-     * When it is, one notification says how many places in how many files changed.
+     * text of every open file when the request went out (a server's own applyEdit has no request: the texts now).
+     * When it is, one notification says how many places in how many files changed. {@code then}, a command, goes
+     * to the server once the edit has been applied, so the server has the new text first.
      */
     static Next<Pad.Model, Pad.Msg> applyEdit(Pad.Model m, String what, Map<Path, String> asked, Lsp.WorkspaceEdit edit,
-                                              Pad.Env env) {
+                                              Optional<Run> then, Pad.Env env) {
         var quiet = m.notice("");
         var refusal = Lsp.refusal(edit);
         if (refusal.isPresent()) {
             return Toasts.show(quiet, lotus.kit.Kit.Tone.ERROR, what + " refused", refusal.get());
         }
         if (edit.isEmpty()) {
-            return Toasts.show(quiet, lotus.kit.Kit.Tone.INFO, what + ": nothing to change", "");
+            return then.map(run -> sendCommand(quiet, run, env))
+                    .orElseGet(() -> Toasts.show(quiet, lotus.kit.Kit.Tone.INFO, what + ": nothing to change", ""));
         }
         var now = snapshot(m);
         var changed = new ArrayList<String>();
@@ -780,13 +909,13 @@ final class Code {
             after = after.found(caret);
         }
         if (onDisk.isEmpty()) {
-            return finished(after, what, places, files, List.of());
+            return finished(after, what, places, files, List.of(), then, env);
         }
         int openPlaces = places;
         int openFiles = files;
         var root = m.root();
         return Next.of(after.notice("Changing files\u2026"), Cmd.perform(() -> writeFiles(root, onDisk),
-                r -> new EditWritten(what, openPlaces, openFiles, r)));
+                r -> new EditWritten(what, openPlaces, openFiles, r, then)));
     }
 
     /** Changes each file on disk; one that cannot be read or written is named, and the others still change. */
@@ -808,9 +937,9 @@ final class Code {
         return new Disked(places, files, failed);
     }
 
-    /** The one notification of an applied edit, in numbers. */
-    private static Next<Pad.Model, Pad.Msg> finished(Pad.Model m, String what, int places, int files,
-                                                     List<String> failed) {
+    /** The one notification of an applied edit, in numbers, and the command that goes with it if all went well. */
+    private static Next<Pad.Model, Pad.Msg> finished(Pad.Model m, String what, int places, int files, List<String> failed,
+                                                     Optional<Run> then, Pad.Env env) {
         var done = m.notice("");
         var counted = what + ": " + places + (places == 1 ? " place" : " places") + " in " + files
                 + (files == 1 ? " file" : " files");
@@ -819,7 +948,12 @@ final class Code {
                     "Could not change " + String.join(", ", failed))
                     : Toasts.show(done, lotus.kit.Kit.Tone.WARNING, counted, "Could not change " + String.join(", ", failed));
         }
-        return Toasts.show(done, lotus.kit.Kit.Tone.SUCCESS, counted, "");
+        var shown = Toasts.show(done, lotus.kit.Kit.Tone.SUCCESS, counted, "");
+        if (then.isEmpty()) {
+            return shown;
+        }
+        var sent = sendCommand(shown.state(), then.get(), env);
+        return Next.of(sent.state(), shown.cmd().combine(sent.cmd()));
     }
 
     private static Next<Pad.Model, Pad.Msg> noServer(Pad.Model m) {
@@ -1010,6 +1144,9 @@ final class Code {
                     "escape", new Dismiss()));
         } else if (m.code().popup().filter(p -> p instanceof Signature).isPresent()) {
             keys.put("escape", new Dismiss());
+        } else if (m.code().popup().filter(p -> p instanceof Actions).isPresent()) { // the action list, likewise
+            keys.putAll(Map.of("up", new ActionMove(-1), "down", new ActionMove(1), "enter", new ActionPick(),
+                    "tab", new ActionPick(), "escape", new Dismiss()));
         }
         return editor.captures(keys);
     }
@@ -1152,6 +1289,7 @@ final class Code {
                         .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();
                 yield Optional.of(k.popover(list.at(), width, height, panel, new Dismiss()));
             }
+            case Actions list -> Optional.of(actionList(list, k));
             case Signature shown -> Optional.of(signatureCard(shown, k));
             case Hover hover -> {
                 var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
@@ -1212,6 +1350,30 @@ final class Code {
                         k.button("Rename", new RenameConfirm(), lotus.kit.Kit.Variant.PRIMARY, lotus.kit.Kit.Size.SM),
                         k.button("Cancel", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
                 .gap(t.space(2)).align(lotus.api.Align.CENTER).onKey("enter", new RenameConfirm());
+    }
+
+    /** The code action list, built as the completion list is: a row each, the chosen one raised, a click picks. */
+    private static lotus.api.Node<Pad.Msg> actionList(Actions list, lotus.kit.Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        int n = Math.min(SHOWN, list.all().size());
+        int first = Math.clamp(list.selected() - n + 1, 0, Math.max(0, list.all().size() - n));
+        var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        for (int i = first; i < first + n; i++) {
+            var a = list.all().get(i);
+            var row = ui.row(k.icon(a.quickFix() ? lotus.kit.Icons.ZAP : lotus.kit.Icons.SPARKLES, 14)
+                                    .color(a.quickFix() ? t.warning() : t.mutedForeground()),
+                            k.text(a.title(), lotus.kit.Type.SM).color(t.foreground()).maxLines(1).grow(1))
+                    .gap(t.space(2)).align(lotus.api.Align.CENTER).height(ROW).padding(lotus.api.Insets.symmetric(0, t.space(2)))
+                    .radius(t.radiusSm()).hover(lotus.api.Style.empty().background(t.accent()))
+                    .active(lotus.api.Style.empty().background(k.pressed())).onPress(new ActionPickAt(i));
+            rows.add((i == list.selected() ? row.background(t.accent()) : row).key(a.title() + "#" + i));
+        }
+        float width = 420;
+        float height = n * ROW + 10;
+        var panel = ui.column(rows).width(width).padding(lotus.api.Insets.all(4)).radius(t.radiusMd())
+                .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();
+        return k.popover(list.at(), width, height, panel, new Dismiss());
     }
 
     /** How tall a completion row is. */

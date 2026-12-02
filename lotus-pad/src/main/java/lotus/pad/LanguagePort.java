@@ -81,6 +81,23 @@ interface LanguagePort {
         return Lsp.WorkspaceEdit.EMPTY;
     }
 
+    /**
+     * What the server offers to do at {@code range} of {@code file}, told of {@code problems} there; the quick
+     * fixes first.
+     */
+    default List<Lsp.Action> codeActions(Path file, Lsp.Span range, List<Lsp.Diagnostic> problems) throws Exception {
+        return List.of();
+    }
+
+    /** {@code action} with the parts the server left out of a listing (its edit) filled in; as it was when it cannot. */
+    default Lsp.Action resolve(Path file, Lsp.Action action) throws Exception {
+        return action;
+    }
+
+    /** Asks the server of {@code file} to run the command of {@code action}. */
+    default void execute(Path file, Lsp.Action action) throws Exception {
+    }
+
     /** Blocks, sending what the servers report on their own (problems, their state) as it comes. */
     void events(Consumer<Lsp.Event> emit) throws Exception;
 

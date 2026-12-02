@@ -94,7 +94,7 @@ final class PadView {
                 .onKey("shift-f12", new Code.FindReferences()).onKey("ctrl-minus", new Code.Back())
                 .onKey("ctrl-shift-minus", new Code.Forward())
                 .onKey("shift-alt-f", new Code.Format()).onKey("mod-alt-b", new Harness.ToggleRight())
-                .onKey("shift-f6", new Code.RenameSymbol())
+                .onKey("shift-f6", new Code.RenameSymbol()).onKey("alt-enter", new Code.QuickFix())
                 .onKey("mod-alt-t", m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())
                 .onKey("f2", m.doc().flatMap(Pad.Doc::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose())).onKey("mod-shift-m", new Code.ShowProblems());
         for (int i = 1; i <= 9; i++) {

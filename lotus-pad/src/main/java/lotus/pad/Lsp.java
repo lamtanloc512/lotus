@@ -131,7 +131,7 @@ final class Lsp {
     }
 
     /** What a server reports on its own. */
-    sealed interface Event permits Diagnostics, Status {
+    sealed interface Event permits Diagnostics, Status, ApplyEdit {
     }
 
     /** The problems in {@code file} now (an empty list clears them). */
@@ -330,7 +330,7 @@ final class Lsp {
     record Accepted(String text, int caret) {
     }
 
-    // ---- edits across files: rename ------------------------------------------------
+    // ---- edits across files: rename, code actions ------------------------------------------------
 
     /**
      * A change to several files, as a server sends it: text edits by file. Edits of one file refer to that file's
@@ -474,6 +474,54 @@ final class Lsp {
         Renamable {
             Objects.requireNonNull(span, "span");
             Objects.requireNonNull(name, "name");
+        }
+    }
+
+    /**
+     * Something a server offers to do about a place: a quick fix, a refactoring.
+     *
+     * @param title   what the list shows
+     * @param kind    the protocol's kind ({@code "quickfix"}, {@code "refactor.extract"}), or {@code ""}
+     * @param edit    the change it makes, when the server gave it
+     * @param command whether it also asks the server to run a command
+     * @param ref     names the action to the port, which keeps what the protocol needs to run it again
+     */
+    record Action(String title, String kind, Optional<WorkspaceEdit> edit, boolean command, long ref) {
+        Action {
+            Objects.requireNonNull(title, "title");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(edit, "edit");
+        }
+
+        boolean quickFix() {
+            return kind.equals("quickfix") || kind.startsWith("quickfix.");
+        }
+    }
+
+    /** {@code actions} with the quick fixes first; each group in the server's order. */
+    static List<Action> quickFixesFirst(List<Action> actions) {
+        var out = new ArrayList<Action>();
+        actions.stream().filter(Action::quickFix).forEach(out::add);
+        actions.stream().filter(a -> !a.quickFix()).forEach(out::add);
+        return List.copyOf(out);
+    }
+
+    /** The problems of {@code all} that touch {@code span}: the caret inside, or the selection over them. */
+    static List<Diagnostic> touching(List<Diagnostic> all, Span span) {
+        var out = new ArrayList<Diagnostic>();
+        for (var d : all) {
+            if (d.span().start().compareTo(span.end()) <= 0 && span.start().compareTo(d.span().end()) <= 0) {
+                out.add(d);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** A server asks the editor to change files (while it runs a command, say). */
+    record ApplyEdit(String label, WorkspaceEdit edit) implements Event {
+        ApplyEdit {
+            Objects.requireNonNull(label, "label");
+            Objects.requireNonNull(edit, "edit");
         }
     }
 }

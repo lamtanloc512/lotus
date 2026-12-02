@@ -63,6 +63,17 @@ import org.eclipse.lsp4j.TypeDefinitionParams;
 import org.eclipse.lsp4j.VersionedTextDocumentIdentifier;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
+import org.eclipse.lsp4j.ApplyWorkspaceEditParams;
+import org.eclipse.lsp4j.ApplyWorkspaceEditResponse;
+import org.eclipse.lsp4j.CodeAction;
+import org.eclipse.lsp4j.CodeActionCapabilities;
+import org.eclipse.lsp4j.CodeActionContext;
+import org.eclipse.lsp4j.CodeActionKindCapabilities;
+import org.eclipse.lsp4j.CodeActionLiteralSupportCapabilities;
+import org.eclipse.lsp4j.CodeActionParams;
+import org.eclipse.lsp4j.CodeActionResolveSupportCapabilities;
+import org.eclipse.lsp4j.Command;
+import org.eclipse.lsp4j.ExecuteCommandParams;
 import org.eclipse.lsp4j.PrepareRenameDefaultBehavior;
 import org.eclipse.lsp4j.PrepareRenameParams;
 import org.eclipse.lsp4j.PrepareRenameResult;
@@ -132,6 +143,16 @@ final class LspClients implements LanguagePort, AutoCloseable {
     private final Map<String, CompletableFuture<Server>> servers = new HashMap<>(); // guarded by this
     private final Map<Path, Doc> docs = new HashMap<>(); // guarded by this
     private final java.util.Set<String> missing = new java.util.HashSet<>(); // guarded by this
+    /** How many code actions are kept for resolving and running: those of the last few listings. */
+    private static final int KEPT_ACTIONS = 200;
+    private final Map<Long, Either<Command, CodeAction>> actions = new java.util.LinkedHashMap<>() { // guarded by this
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, Either<Command, CodeAction>> eldest) {
+            return size() > KEPT_ACTIONS;
+        }
+    };
+    private long lastAction; // guarded by this
+    private final Map<Path, List<org.eclipse.lsp4j.Diagnostic>> published = new HashMap<>(); // guarded by this
 
     /** A running server. */
     private record Server(String language, Process process, LanguageServer remote, boolean incrementalOnly,
@@ -265,6 +286,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 return;
             }
             docs.remove(file);
+            published.remove(file);
             server.get().remote().getTextDocumentService().didClose(new DidCloseTextDocumentParams(
                     new TextDocumentIdentifier(uri(file))));
         }
@@ -496,7 +518,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         return out;
     }
 
-    // ---- rename -----------------------------------------------------------------
+    // ---- rename and code actions -----------------------------------------------------------------
 
     @Override
     public Lsp.Preparation prepareRename(Path file, Lsp.Pos at) throws Exception {
@@ -520,6 +542,78 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 .get(TIMEOUT_S, TimeUnit.SECONDS));
     }
 
+    @Override
+    public List<Lsp.Action> codeActions(Path file, Lsp.Span range, List<Lsp.Diagnostic> problems) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty()) {
+            return List.of();
+        }
+        List<org.eclipse.lsp4j.Diagnostic> context = new ArrayList<>();
+        synchronized (this) {
+            var sent = published.getOrDefault(file, List.of());
+            for (var p : problems) {
+                context.add(sent.stream().filter(d -> span(d.getRange()).equals(p.span())
+                        && p.message().equals(d.getMessage())).findFirst().orElseGet(() -> diagnostic(p)));
+            }
+        }
+        var found = server.get().remote().getTextDocumentService().codeAction(new CodeActionParams(
+                new TextDocumentIdentifier(uri(file)), range(range), new CodeActionContext(context)))
+                .get(TIMEOUT_S, TimeUnit.SECONDS);
+        var out = new ArrayList<Lsp.Action>();
+        if (found != null) {
+            synchronized (this) {
+                for (var item : found) {
+                    if (item.isRight() && item.getRight().getDisabled() != null) {
+                        continue; // not offered at this place, and the client did not ask to see these
+                    }
+                    long ref = ++lastAction;
+                    actions.put(ref, item);
+                    out.add(action(item, ref));
+                }
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public Lsp.Action resolve(Path file, Lsp.Action action) throws Exception {
+        var held = kept(action);
+        var server = existing(file);
+        if (held.isLeft() || server.isEmpty() || !resolves(server.get().capabilities())) {
+            return action;
+        }
+        var resolved = server.get().remote().getTextDocumentService().resolveCodeAction(held.getRight())
+                .get(TIMEOUT_S, TimeUnit.SECONDS);
+        if (resolved == null) {
+            return action;
+        }
+        synchronized (this) {
+            actions.put(action.ref(), Either.forRight(resolved));
+        }
+        return action(Either.forRight(resolved), action.ref());
+    }
+
+    @Override
+    public void execute(Path file, Lsp.Action action) throws Exception {
+        var held = kept(action);
+        var command = held.isLeft() ? held.getLeft() : held.getRight().getCommand();
+        var server = existing(file);
+        if (command == null || server.isEmpty()) {
+            return;
+        }
+        server.get().remote().getWorkspaceService().executeCommand(new ExecuteCommandParams(command.getCommand(),
+                command.getArguments() == null ? List.of() : command.getArguments())).get(TIMEOUT_S, TimeUnit.SECONDS);
+    }
+
+    /** What the server gave for {@code action}, as kept when it was listed. */
+    private synchronized Either<Command, CodeAction> kept(Lsp.Action action) {
+        var held = actions.get(action.ref());
+        if (held == null) {
+            throw new IllegalStateException("the server's list of actions is gone: ask for the actions again");
+        }
+        return held;
+    }
+
     /** Whether the server checks a place before renaming there. */
     static boolean prepares(ServerCapabilities caps) {
         var rename = caps.getRenameProvider();
@@ -530,6 +624,12 @@ final class LspClients implements LanguagePort, AutoCloseable {
     static boolean renames(ServerCapabilities caps) {
         var rename = caps.getRenameProvider();
         return rename != null && (rename.isRight() || Boolean.TRUE.equals(rename.getLeft()));
+    }
+
+    /** Whether the server fills in an action's edit when asked. */
+    static boolean resolves(ServerCapabilities caps) {
+        var provider = caps.getCodeActionProvider();
+        return provider != null && provider.isRight() && Boolean.TRUE.equals(provider.getRight().getResolveProvider());
     }
 
     /** What a server answered to a rename check: nothing, a span, a span with its name, or "as the client likes". */
@@ -600,6 +700,31 @@ final class LspClients implements LanguagePort, AutoCloseable {
     private static String name(String uri) {
         int slash = uri.lastIndexOf('/');
         return slash >= 0 && slash < uri.length() - 1 ? uri.substring(slash + 1) : uri;
+    }
+
+    /** A listed code action, or a bare command, as a value; {@code ref} names it for later. */
+    static Lsp.Action action(Either<Command, CodeAction> item, long ref) {
+        if (item.isLeft()) {
+            return new Lsp.Action(item.getLeft().getTitle() == null ? "" : item.getLeft().getTitle(), "", Optional.empty(),
+                    true, ref);
+        }
+        var a = item.getRight();
+        return new Lsp.Action(a.getTitle() == null ? "" : a.getTitle(), a.getKind() == null ? "" : a.getKind(),
+                a.getEdit() == null ? Optional.empty() : Optional.of(workspaceEdit(a.getEdit())), a.getCommand() != null,
+                ref);
+    }
+
+    private static org.eclipse.lsp4j.Diagnostic diagnostic(Lsp.Diagnostic d) {
+        return new org.eclipse.lsp4j.Diagnostic(range(d.span()), d.message(), switch (d.severity()) {
+            case ERROR -> org.eclipse.lsp4j.DiagnosticSeverity.Error;
+            case WARNING -> org.eclipse.lsp4j.DiagnosticSeverity.Warning;
+            case INFO -> org.eclipse.lsp4j.DiagnosticSeverity.Information;
+            case HINT -> org.eclipse.lsp4j.DiagnosticSeverity.Hint;
+        }, d.source().isEmpty() ? null : d.source());
+    }
+
+    private static Range range(Lsp.Span s) {
+        return new Range(position(s.start()), position(s.end()));
     }
 
     @Override
@@ -707,11 +832,19 @@ final class LspClients implements LanguagePort, AutoCloseable {
         var rename = new RenameCapabilities();
         rename.setPrepareSupport(true);
         text.setRename(rename);
+        var literal = new CodeActionLiteralSupportCapabilities(new CodeActionKindCapabilities(List.of("quickfix",
+                "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source",
+                "source.organizeImports", "source.fixAll")));
+        var codeAction = new CodeActionCapabilities(literal, false);
+        codeAction.setResolveSupport(new CodeActionResolveSupportCapabilities(List.of("edit")));
+        codeAction.setDataSupport(true); // the action goes back to the server whole, data included, to resolve it
+        text.setCodeAction(codeAction);
         var caps = new ClientCapabilities();
         caps.setTextDocument(text);
         var workspace = new org.eclipse.lsp4j.WorkspaceClientCapabilities();
         workspace.setWorkspaceFolders(true);
         workspace.setConfiguration(true);
+        workspace.setApplyEdit(true);
         var edits = new WorkspaceEditCapabilities();
         edits.setDocumentChanges(true); // converted; resource operations are not declared: no file operations
         workspace.setWorkspaceEdit(edits);
@@ -729,6 +862,9 @@ final class LspClients implements LanguagePort, AutoCloseable {
         @Override
         public void publishDiagnostics(PublishDiagnosticsParams params) {
             var out = new ArrayList<Lsp.Diagnostic>();
+            synchronized (LspClients.this) {
+                published.put(Path.of(URI.create(params.getUri())), List.copyOf(params.getDiagnostics()));
+            }
             for (var d : params.getDiagnostics()) {
                 var severity = d.getSeverity() == null ? Lsp.Severity.ERROR : switch (d.getSeverity()) {
                     case Error -> Lsp.Severity.ERROR;
@@ -792,9 +928,16 @@ final class LspClients implements LanguagePort, AutoCloseable {
         }
 
         @Override
-        public CompletableFuture<org.eclipse.lsp4j.ApplyWorkspaceEditResponse> applyEdit(
-                org.eclipse.lsp4j.ApplyWorkspaceEditParams params) {
-            return CompletableFuture.completedFuture(new org.eclipse.lsp4j.ApplyWorkspaceEditResponse(false));
+        public CompletableFuture<ApplyWorkspaceEditResponse> applyEdit(ApplyWorkspaceEditParams params) {
+            var edit = workspaceEdit(params.getEdit());
+            events.add(new Lsp.ApplyEdit(params.getLabel() == null ? "Edit from the server" : params.getLabel(), edit));
+            // The answer does not wait for the app: the edit is handed over, and the server hears "applied" unless
+            // it asks for what the app refuses at sight (file operations, overlapping edits). The app may still
+            // drop it later (text changed, a file unwritable) and says so to the user, not to the server.
+            var refusal = Lsp.refusal(edit);
+            var answer = new ApplyWorkspaceEditResponse(refusal.isEmpty());
+            refusal.ifPresent(answer::setFailureReason);
+            return CompletableFuture.completedFuture(answer);
         }
 
         @Override

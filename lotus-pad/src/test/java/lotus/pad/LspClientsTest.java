@@ -170,23 +170,57 @@ class LspClientsTest {
     }
 
     @Example
+    void codeActionsAreEditsCommandsOrNeither() {
+        var literal = new org.eclipse.lsp4j.CodeAction("Import os");
+        literal.setKind("quickfix");
+        literal.setEdit(new org.eclipse.lsp4j.WorkspaceEdit(Map.of(Path.of("/p/a.py").toUri().toString(),
+                List.of(textEdit(0, 0, 0, 0, "import os\n")))));
+        literal.setCommand(new org.eclipse.lsp4j.Command("Log", "log.it"));
+        var a = LspClients.action(org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(literal), 7);
+        assertThat(a.title()).isEqualTo("Import os");
+        assertThat(a.quickFix()).isTrue();
+        assertThat(a.command()).isTrue();
+        assertThat(a.edit()).isPresent();
+        assertThat(a.ref()).isEqualTo(7);
+        var bare = LspClients.action(org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(
+                new org.eclipse.lsp4j.Command("Organize imports", "organize")), 8);
+        assertThat(bare).isEqualTo(new Lsp.Action("Organize imports", "", Optional.empty(), true, 8));
+        var lazy = LspClients.action(org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(
+                new org.eclipse.lsp4j.CodeAction("Lazy")), 9);
+        assertThat(lazy.edit()).isEmpty();
+        assertThat(lazy.command()).isFalse();
+    }
+
+    @Example
     void serverCapabilitiesTellWhatTheServerOffers() {
         var caps = new org.eclipse.lsp4j.ServerCapabilities();
         assertThat(LspClients.renames(caps)).isFalse();
         assertThat(LspClients.prepares(caps)).isFalse();
+        assertThat(LspClients.resolves(caps)).isFalse();
         caps.setRenameProvider(true);
         assertThat(LspClients.renames(caps)).isTrue();
         assertThat(LspClients.prepares(caps)).isFalse();
         caps.setRenameProvider(new org.eclipse.lsp4j.RenameOptions(true));
         assertThat(LspClients.prepares(caps)).isTrue();
+        caps.setCodeActionProvider(true);
+        assertThat(LspClients.resolves(caps)).isFalse();
+        var options = new org.eclipse.lsp4j.CodeActionOptions();
+        options.setResolveProvider(true);
+        caps.setCodeActionProvider(options);
+        assertThat(LspClients.resolves(caps)).isTrue();
     }
 
-    /** The client says exactly what it handles: rename with prepare, and workspace edits as documentChanges. */
+    /** The client says exactly what it handles: rename with prepare, code action literals, resolving an edit, applyEdit. */
     @Example
     void theClientDeclaresWhatItHandles() {
         var caps = LspClients.capabilities();
         var text = caps.getTextDocument();
         assertThat(text.getRename().getPrepareSupport()).isTrue();
+        assertThat(text.getCodeAction().getCodeActionLiteralSupport().getCodeActionKind().getValueSet())
+                .contains("quickfix", "refactor");
+        assertThat(text.getCodeAction().getResolveSupport().getProperties()).containsExactly("edit");
+        assertThat(text.getCodeAction().getDisabledSupport()).isNotEqualTo(true);
+        assertThat(caps.getWorkspace().getApplyEdit()).isTrue();
         assertThat(caps.getWorkspace().getWorkspaceEdit().getDocumentChanges()).isTrue();
         assertThat(caps.getWorkspace().getWorkspaceEdit().getResourceOperations()).isNullOrEmpty();
     }

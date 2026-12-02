@@ -140,9 +140,11 @@ class CodeTest {
             return List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "# formatted\n"));
         }
 
-        /** What rename's check and rename answer; every request is logged. */
+        /** What rename's check, rename, the code actions, resolving and a command answer; every request is logged. */
         Lsp.Preparation preparation = new Lsp.Unprepared();
         Lsp.WorkspaceEdit renaming = Lsp.WorkspaceEdit.EMPTY;
+        List<Lsp.Action> actions = List.of();
+        Lsp.Action resolution;
         final List<String> asks = new ArrayList<>();
 
         private static String at(Lsp.Pos p) {
@@ -168,6 +170,27 @@ class CodeTest {
         }
 
         boolean renamingFails;
+
+        @Override
+        public List<Lsp.Action> codeActions(Path file, Lsp.Span range, List<Lsp.Diagnostic> problems) throws IOException {
+            asks.add("actions " + file.getFileName() + " " + at(range.start()) + "-" + at(range.end()) + " problems="
+                    + problems.size());
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return actions;
+        }
+
+        @Override
+        public Lsp.Action resolve(Path file, Lsp.Action action) {
+            asks.add("resolve " + action.ref());
+            return resolution == null ? action : resolution;
+        }
+
+        @Override
+        public void execute(Path file, Lsp.Action action) {
+            asks.add("execute " + action.ref());
+        }
 
         @Override
         public void events(Consumer<Lsp.Event> emit) {
@@ -559,12 +582,12 @@ class CodeTest {
 
         var main = root.resolve("main.py");
         var olderTexts = java.util.Map.of(main, "import os\nos.\n");
-        app.send(new Code.Edited("Rename", olderTexts, lotus.api.Result.ok(osAndGreet()))).settle();
+        app.send(new Code.Edited("Rename", olderTexts, lotus.api.Result.ok(osAndGreet()), Optional.empty())).settle();
         assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.x\n");
         assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
         assertThat(app.dump()).contains("Rename dropped").contains("main.py changed").contains("Try again");
         // a file that was not open when asked and is now (or the reverse) is stale too
-        app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(osAndGreet()))).settle();
+        app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(osAndGreet()), Optional.empty())).settle();
         assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
     }
 
@@ -577,13 +600,13 @@ class CodeTest {
         var asked = java.util.Map.of(main, "import os\nos.\n");
         var withCreate = new Lsp.WorkspaceEdit(java.util.Map.of(root.resolve("lib.py"), List.of(edit(0, 4, 0, 9, "x"))),
                 List.of("create new.py"));
-        app.send(new Code.Edited("Rename", asked, lotus.api.Result.ok(withCreate))).settle();
+        app.send(new Code.Edited("Rename", asked, lotus.api.Result.ok(withCreate), Optional.empty())).settle();
         assertThat(app.dump()).contains("Rename refused").contains("create new.py").contains("nothing was changed");
         assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
         var twice = Lsp.WorkspaceEdit.of(main, List.of(edit(0, 7, 0, 9, "a"), edit(0, 8, 1, 0, "b")));
-        app.send(new Code.Edited("Rename", asked, lotus.api.Result.ok(twice))).settle();
+        app.send(new Code.Edited("Quick fix", asked, lotus.api.Result.ok(twice), Optional.empty())).settle();
         assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
-        assertThat(app.dump()).contains("Rename refused").contains("same text of main.py twice");
+        assertThat(app.dump()).contains("Quick fix refused").contains("same text of main.py twice");
     }
 
     /** One file that cannot be changed does not stop the others, and the notification names it. */
@@ -594,13 +617,14 @@ class CodeTest {
         var edit = new Lsp.WorkspaceEdit(java.util.Map.of(main, List.of(edit(1, 0, 1, 2, "sys")),
                 root.resolve("lib.py"), List.of(edit(0, 4, 0, 9, "hello")),
                 root.resolve("gone.py"), List.of(edit(0, 0, 0, 0, "x"))), List.of());
-        app.send(new Code.Edited("Rename", java.util.Map.of(main, "import os\nos.\n"), lotus.api.Result.ok(edit))).settle();
+        app.send(new Code.Edited("Rename", java.util.Map.of(main, "import os\nos.\n"), lotus.api.Result.ok(edit),
+                Optional.empty())).settle();
         assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nsys.\n");
         assertThat(disk("lib.py")).isEqualTo("def hello():\n    pass\n");
         assertThat(Files.exists(root.resolve("gone.py"))).isFalse();
         assertThat(app.dump()).contains("Rename: 2 places in 2 files").contains("Could not change gone.py");
         var allGone = Lsp.WorkspaceEdit.of(root.resolve("gone.py"), List.of(edit(0, 0, 0, 0, "x")));
-        app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(allGone))).settle();
+        app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(allGone), Optional.empty())).settle();
         assertThat(app.dump()).contains("Rename failed");
     }
 
@@ -609,21 +633,166 @@ class CodeTest {
     void anEmptyEditChangesNothing() throws IOException {
         var app = pad(new Scripted()).doubleClick("main.py").settle();
         var before = app.state().doc().orElseThrow().text();
-        app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(Lsp.WorkspaceEdit.EMPTY))).settle();
+        app.send(new Code.Edited("Rename", java.util.Map.of(), lotus.api.Result.ok(Lsp.WorkspaceEdit.EMPTY),
+                Optional.empty())).settle();
         assertThat(app.state().doc().orElseThrow().text()).isEqualTo(before);
         assertThat(app.dump()).contains("Rename: nothing to change");
     }
 
-    /** The right-click menu offers Rename Symbol. */
+    /** The right-click menu offers both, with their keys. */
     @Example
-    void theTextMenuOffersRenameSymbol() {
+    void theTextMenuOffersRenameAndQuickFix() {
         var port = new Scripted();
         port.renaming = osAndGreet();
         var app = pad(port).doubleClick("main.py").settle();
         app.send(new Menus.ShowMenu(new Menus.Text(), new lotus.api.Anchor(300, 300, 1200, 800))).settle();
-        assertThat(app.dump()).contains("Rename Symbol\u2026");
+        assertThat(app.dump()).contains("Rename Symbol\u2026").contains("Quick Fix\u2026");
         app.press("Rename Symbol\u2026").settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.RENAME_SYMBOL);
         assertThat(app.state().menu()).isEmpty();
+    }
+
+    // ---- code actions ---------------------------------------------------------------------------
+
+    private static Lsp.Action action(long ref, String title, String kind, Lsp.WorkspaceEdit edit, boolean command) {
+        return new Lsp.Action(title, kind, Optional.ofNullable(edit), command, ref);
+    }
+
+    private Lsp.WorkspaceEdit sysImport() {
+        return Lsp.WorkspaceEdit.of(root.resolve("main.py"), List.of(edit(0, 0, 0, 0, "import sys\n")));
+    }
+
+    /** The key asks at the caret with the problems there; the list shows quick fixes first and takes the keys. */
+    @Example
+    void quickFixesAreAskedAtTheCaretWithItsProblemsAndListedQuickFixesFirst() {
+        var port = new Scripted();
+        port.actions = List.of(action(1, "Extract variable", "refactor.extract", sysImport(), false),
+                action(2, "Import sys", "quickfix", sysImport(), false),
+                action(3, "Remove os", "quickfix", sysImport(), false));
+        var app = pad(port).doubleClick("main.py").settle();
+        var problem = new Lsp.Diagnostic(span(1, 0, 1, 2), Lsp.Severity.ERROR, "\"os.\" is incomplete", "Pyright");
+        var far = new Lsp.Diagnostic(span(0, 0, 0, 6), Lsp.Severity.WARNING, "elsewhere", "Pyright");
+        app.send(new Code.Event(new Lsp.Diagnostics(root.resolve("main.py"), List.of(problem, far)))).settle();
+        app.key("down").key("alt-enter").settle();
+        assertThat(port.asks).containsExactly("actions main.py 1:0-1:0 problems=1");
+        var list = (Code.Actions) app.state().code().popup().orElseThrow();
+        assertThat(list.all()).extracting(Lsp.Action::title).containsExactly("Import sys", "Remove os", "Extract variable");
+        assertThat(app.dump()).contains("text \"Import sys\"").contains("text \"Extract variable\"");
+        app.key("down").settle();
+        assertThat(((Code.Actions) app.state().code().popup().orElseThrow()).selected()).isEqualTo(1);
+        app.key("up").key("up").settle(); // wraps to the last
+        assertThat(((Code.Actions) app.state().code().popup().orElseThrow()).selected()).isEqualTo(2);
+        app.key("escape").settle();
+        assertThat(app.state().code().popup()).isEmpty();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+    }
+
+    /** Enter and a click run an action: its edit applies as a rename's does, with one notification. */
+    @Example
+    void anActionsEditAppliesOnEnterOrClick() {
+        var port = new Scripted();
+        port.actions = List.of(action(1, "Import sys", "quickfix", sysImport(), false),
+                action(2, "Import re", "quickfix", Lsp.WorkspaceEdit.of(root.resolve("main.py"),
+                        List.of(edit(0, 0, 0, 0, "import re\n"))), false));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("alt-enter").settle();
+        app.key("enter").settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import sys\nimport os\nos.\n");
+        assertThat(app.state().code().popup()).isEmpty();
+        assertThat(app.dump()).contains("Import sys: 1 place in 1 file");
+        app.key("alt-enter").settle();
+        app.press("Import re").settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import re\nimport sys\nimport os\nos.\n");
+    }
+
+    /** The caret keeps its place in the text when an action inserts before it. */
+    @Example
+    void aSelectionIsSentAsTheRange() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("shift-right").key("shift-right").key("alt-enter").settle();
+        assertThat(port.asks).containsExactly("actions main.py 1:0-1:2 problems=0");
+        assertThat(app.dump()).contains("No quick fixes here");
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    /** Edit then command; command alone; neither: resolved first, and nothing to do is said. */
+    @Example
+    void anActionRunsItsEditThenItsCommandOrIsResolvedFirst() {
+        var port = new Scripted();
+        port.actions = List.of(action(1, "Fix and run", "quickfix", sysImport(), true),
+                action(2, "Just run", "", null, true), action(3, "Lazy", "refactor", null, false));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("alt-enter").settle();
+        app.key("enter").settle();
+        assertThat(app.state().doc().orElseThrow().text()).startsWith("import sys\n");
+        assertThat(port.asks).containsExactly("actions main.py 0:0-0:0 problems=0", "execute 1");
+        port.asks.clear();
+        app.key("alt-enter").settle();
+        app.key("down").key("enter").settle();
+        assertThat(port.asks).containsExactly("actions main.py 0:0-0:0 problems=0", "execute 2");
+        port.asks.clear();
+        port.resolution = action(3, "Lazy", "refactor", Lsp.WorkspaceEdit.of(root.resolve("main.py"),
+                List.of(edit(0, 0, 0, 0, "# lazy\n"))), false);
+        app.key("alt-enter").settle();
+        app.key("down").key("down").key("enter").settle();
+        assertThat(port.asks).containsExactly("actions main.py 0:0-0:0 problems=0", "resolve 3");
+        assertThat(app.state().doc().orElseThrow().text()).startsWith("# lazy\n");
+        port.resolution = null; // the server cannot resolve it: nothing to do, said
+        port.asks.clear();
+        app.key("alt-enter").settle();
+        app.key("down").key("down").key("enter").settle();
+        assertThat(app.dump()).contains("The server offered nothing to do for it.");
+    }
+
+    /** A refused edit sends no command; a server's own applyEdit goes through the same path. */
+    @Example
+    void aRefusedEditSendsNoCommandAndAServersApplyEditIsApplied() {
+        var port = new Scripted();
+        var refused = new Lsp.WorkspaceEdit(java.util.Map.of(), List.of("delete lib.py"));
+        port.actions = List.of(action(1, "Dangerous", "quickfix", refused, true));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("alt-enter").settle();
+        app.key("enter").settle();
+        assertThat(port.asks).containsExactly("actions main.py 0:0-0:0 problems=0");
+        assertThat(app.dump()).contains("Dangerous refused").contains("delete lib.py");
+        app.send(new Code.Event(new Lsp.ApplyEdit("Organize imports", sysImport()))).settle();
+        assertThat(app.state().doc().orElseThrow().text()).startsWith("import sys\n");
+        assertThat(app.dump()).contains("Organize imports: 1 place in 1 file");
+    }
+
+    /** A failing server says what failed; an answer for text that moved on is dropped; an old list's edit too. */
+    @Example
+    void aFailingOrStaleActionAnswerChangesNothing() {
+        var port = new Scripted();
+        port.failing = true;
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("alt-enter").settle();
+        assertThat(app.dump()).contains("Quick fix failed").contains("server gone");
+        assertThat(app.state().code().popup()).isEmpty();
+        var doc = app.state().doc().orElseThrow();
+        var list = List.of(action(1, "Import sys", "quickfix", sysImport(), false));
+        app.send(new Code.ActionsFound(doc.id(), "other text", doc.caret().index(), java.util.Map.of(),
+                lotus.api.Result.ok(list))).settle();
+        assertThat(app.state().code().popup()).isEmpty();
+        app.send(new Code.ActionsFound(doc.id(), doc.text(), doc.caret().index(),
+                java.util.Map.of(root.resolve("main.py"), "older"), lotus.api.Result.ok(list))).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Actions.class);
+        app.key("enter").settle(); // the text is not what the list was made for
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        assertThat(app.dump()).contains("Import sys dropped");
+    }
+
+    /** Moving the caret closes the list, and a hover card does not replace it. */
+    @Example
+    void theActionListClosesWhenTheCaretMovesAndIsNotReplacedByAHover() {
+        var port = new Scripted();
+        port.actions = List.of(action(1, "Import sys", "quickfix", sysImport(), false));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("alt-enter").settle();
+        app.send(new Code.Hovered(3, new lotus.api.Anchor(100, 100, 1200, 800, 0, 20))).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Actions.class);
+        app.key("right").settle();
+        assertThat(app.state().code().popup()).isEmpty();
     }
 }

@@ -462,6 +462,7 @@ final class Menus {
                 out.add(item("Go Forward", new Code.Forward()).shortcut("⌃⇧-").enabled(!m.code().forward().isEmpty()));
                 out.add(item("Format Document", new Code.Format()).shortcut("⇧⌥F"));
                 out.add(item("Rename Symbol…", new Code.RenameSymbol()).shortcut("⇧F6"));
+                out.add(item("Quick Fix…", new Code.QuickFix()).shortcut("⌥↩"));
                 out.add(item("Show Problems", new Code.ShowProblems()).shortcut("⇧⌘M"));
                 m.doc().flatMap(Pad.Doc::path).ifPresent(p -> {
                     out.add(MenuEntry.separator());
