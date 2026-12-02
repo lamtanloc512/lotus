@@ -90,7 +90,8 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 3.13 | `AGENTS.md` lồng nhau, rules toàn cục, `CLAUDE.md` | S | H | | merged, trừ file lồng nhau: todo, và không còn là H (nạp lúc nào là câu hỏi thiết kế) |
 | 3.14 | Đính kèm ảnh; mention vùng chọn và diagnostics | M | S | | todo |
 | 3.15 | Quyền theo tool và đường dẫn, "luôn cho phép" trên thẻ approval | M | S | | merged: `Permissions` (mẫu lệnh, `edit:<glob>`, `fetch:<glob>`), "Always allow" thêm luật; agent đang chạy nhận luật mới mà không quên hội thoại (`Agents.retune`) |
-| 3.16 | Spike: cho backend Codex hỏi quyền | S | O | | todo |
+| 3.16 | Spike: cho backend Codex hỏi quyền | S | O | | merged: được, qua `codex app-server` (JSON-RPC, yêu cầu duyệt); xem `codex-approvals.vi.md` |
+| 3.16b | Trình chạy Codex trên `codex app-server`: duyệt, `thread/resume`, `model/list` | L | O | 3.16 | todo |
 | 3.17 | Hiện chi phí | S | H | | bị chặn: cần bảng giá từ chủ dự án. Bỏ phần "thêm provider": màn hình settings đã có sẵn |
 | 3.18 | Hooks sau khi sửa | S | S | | todo |
 

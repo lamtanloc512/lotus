@@ -90,7 +90,8 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 3.13 | Nested `AGENTS.md`, global rules, `CLAUDE.md` | S | H | | merged, except nested files: todo, and not H (when to load them is a design question) |
 | 3.14 | Image attachments; mention the selection and diagnostics | M | S | | todo |
 | 3.15 | Permissions per tool and path, "always allow" on the approval card | M | S | | merged: `Permissions` (command patterns, `edit:<glob>`, `fetch:<glob>`), "Always allow" adds the rule; a running agent takes new rules without forgetting (`Agents.retune`) |
-| 3.16 | Spike: make the Codex backend ask for permission | S | O | | todo |
+| 3.16 | Spike: make the Codex backend ask for permission | S | O | | merged: yes, through `codex app-server` (JSON-RPC, approval requests); see `codex-approvals.md` |
+| 3.16b | Codex runner on `codex app-server`: approvals, `thread/resume`, `model/list` | L | O | 3.16 | todo |
 | 3.17 | Show cost | S | H | | blocked: needs a price table from the owner. "Add providers" is dropped: the settings screen already has them |
 | 3.18 | Hooks after an edit | S | S | | todo |
 
