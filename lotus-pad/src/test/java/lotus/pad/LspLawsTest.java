@@ -401,6 +401,37 @@ class LspLawsTest {
         assertThat(Lsp.wordEnd("", 0)).isZero();
     }
 
+    @Provide
+    Arbitrary<String> codeText() {
+        return Arbitraries.of("a", "Z", "_", "$", "9", " ", "(", ".", "\n", "ệ", "😀").list().ofMaxSize(40)
+                .map(parts -> String.join("", parts));
+    }
+
+    /** The word at a character is a whole name: it holds the character, is all word characters and cannot grow. */
+    @Property
+    void theWordAtACharacterIsTheWholeNameItIsPartOf(@ForAll("codeText") String text, @ForAll @IntRange(min = -3, max = 45) int index) {
+        var word = Lsp.wordAt(text, index);
+        if (index < 0 || index >= text.length() || !Lsp.isWord(text.charAt(index))) {
+            assertThat(word).isEmpty();
+            return;
+        }
+        var w = word.orElseThrow();
+        assertThat(w.start()).isLessThanOrEqualTo(index);
+        assertThat(w.end()).isGreaterThan(index);
+        assertThat(text.substring(w.start(), w.end()).chars().allMatch(c -> Lsp.isWord((char) c))).isTrue();
+        assertThat(w.start() == 0 || !Lsp.isWord(text.charAt(w.start() - 1))).isTrue();
+        assertThat(w.end() == text.length() || !Lsp.isWord(text.charAt(w.end()))).isTrue();
+    }
+
+    @Example
+    void aWordAtACharacterOfWhitespaceOrPunctuationIsNone() {
+        assertThat(Lsp.wordAt("foo_bar.baz", 3)).contains(new TextRange(0, 7));
+        assertThat(Lsp.wordAt("foo_bar.baz", 7)).isEmpty();
+        assertThat(Lsp.wordAt("foo_bar.baz", 8)).contains(new TextRange(8, 11));
+        assertThat(Lsp.wordAt("a b", 1)).isEmpty();
+        assertThat(Lsp.wordAt("", 0)).isEmpty();
+    }
+
     // ---- symbols ------------------------------------------------------------------------------
 
     private static final Path SYMBOLS_FILE = Path.of("/project/a.py");

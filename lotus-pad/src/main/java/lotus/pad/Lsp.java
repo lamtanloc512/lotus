@@ -612,6 +612,14 @@ final class Lsp {
         return Math.max(0, caret + shift);
     }
 
+    /** The word that character {@code index} is part of; none when it is not a word character or is outside the text. */
+    static java.util.Optional<lotus.api.TextRange> wordAt(String text, int index) {
+        if (index < 0 || index >= text.length() || !isWord(text.charAt(index))) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(new lotus.api.TextRange(wordStart(text, index + 1), wordEnd(text, index)));
+    }
+
     /** Where the word at {@code caret} ends: the end of the word the caret is in or at the end of. */
     static int wordEnd(String text, int caret) {
         int i = Math.clamp(caret, 0, text.length());

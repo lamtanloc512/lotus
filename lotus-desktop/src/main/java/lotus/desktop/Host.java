@@ -152,6 +152,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         if (closed) {
             return;
         }
+        JwmInput.held(event).filter(modifiers -> !modifiers.equals(input.reach().held()))
+                .ifPresent(modifiers -> feed(new Interaction.Held(modifiers)));
         switch (event) {
             case EventFrameSkija f -> paint(f);
             case EventWindowResize r -> resize(r.getContentWidth(), r.getContentHeight());

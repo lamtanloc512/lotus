@@ -6,6 +6,7 @@ import io.github.humbleui.jwm.Key;
 import io.github.humbleui.jwm.KeyModifier;
 import lotus.api.KeyCode;
 import lotus.api.Keystroke;
+import lotus.api.Modifier;
 import lotus.api.Platform;
 import net.jqwik.api.Example;
 
@@ -38,5 +39,28 @@ class JwmInputTest {
         assertThat(up).isEqualTo(new lotus.core.Interaction.Wheel(lotus.core.Point.of(100, 50), -0f, -15));
         var down = JwmInput.wheel(new io.github.humbleui.jwm.EventMouseScroll(0, -40, 0, 0, 0, 10, 10, 0), 1);
         assertThat(down.dy()).isEqualTo(40);
+    }
+
+    @Example
+    void mouseEventsCarryTheHeldModifiersAndLosingFocusLetsGoOfAll() {
+        int mask = KeyModifier.MAC_COMMAND._mask | KeyModifier.CAPS_LOCK._mask;
+        var move = new io.github.humbleui.jwm.EventMouseMove(10, 10, 0, 0, 0, mask);
+        assertThat(JwmInput.held(move)).contains(java.util.Set.of(Modifier.META));
+        var press = new io.github.humbleui.jwm.EventMouseButton(io.github.humbleui.jwm.MouseButton.PRIMARY._mask, true, 10, 10, KeyModifier.CONTROL._mask);
+        assertThat(JwmInput.held(press)).contains(java.util.Set.of(Modifier.CONTROL));
+        assertThat(JwmInput.held(io.github.humbleui.jwm.EventWindowFocusOut.INSTANCE)).contains(java.util.Set.of());
+        assertThat(JwmInput.held(new io.github.humbleui.jwm.EventMouseScroll(0, 0, 0, 0, 0, 1, 1, 0)))
+                .as("a wheel says nothing").isEmpty();
+    }
+
+    @Example
+    void aModifierKeyCountsForItselfBecauseSomeSystemsReportTheMaskFromBeforeTheEvent() {
+        assertThat(JwmInput.held(Key.MAC_COMMAND, true, KeyModifier.MAC_COMMAND._mask)).containsExactly(Modifier.META);
+        assertThat(JwmInput.held(Key.MAC_COMMAND, false, 0)).isEmpty();
+        assertThat(JwmInput.held(Key.CONTROL, true, 0)).containsExactly(Modifier.CONTROL);
+        assertThat(JwmInput.held(Key.CONTROL, false, KeyModifier.CONTROL._mask)).as("X11 still has it in the mask").isEmpty();
+        assertThat(JwmInput.held(Key.A, true, KeyModifier.CONTROL._mask)).containsExactly(Modifier.CONTROL);
+        assertThat(JwmInput.held(Key.A, false, KeyModifier.CONTROL._mask)).containsExactly(Modifier.CONTROL);
+        assertThat(JwmInput.held(Key.SHIFT, false, KeyModifier.CONTROL._mask)).containsExactly(Modifier.CONTROL);
     }
 }

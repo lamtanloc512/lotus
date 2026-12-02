@@ -42,13 +42,15 @@ final class Code {
      * @param highlights the other uses of the symbol at the caret, when the servers said (document highlight)
      * @param renaming   what the rename bar is renaming, while it is open
      * @param symbols    the symbol picker: what it lists and which row is chosen
+     * @param link       the name shown as a link while the command key is held over it, in the document it is in
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, List<Ref> refs,
                  List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
-                 Optional<Renaming> renaming, Symbols.Picker symbols) {
+                 Optional<Renaming> renaming, Symbols.Picker symbols, Optional<Link> link) {
 
         State {
+            Objects.requireNonNull(link, "link");
             problems = Map.copyOf(problems);
             Objects.requireNonNull(popup, "popup");
             Objects.requireNonNull(caretAt, "caretAt");
@@ -63,47 +65,47 @@ final class Code {
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
                 Optional.empty(), 0, List.of(), List.of(), List.of(), Optional.empty(), Optional.empty(),
-                Symbols.Picker.IDLE);
+                Symbols.Picker.IDLE, Optional.empty());
 
         State refs(List<Ref> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, link);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, link);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, link);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, link);
         }
 
         State highlights(Optional<Highlights> h) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, link);
         }
 
         State symbols(Symbols.Picker p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, p);
+                    renaming, p, link);
         }
 
         State renaming(Optional<Renaming> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, link);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, link);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -113,19 +115,33 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link);
+        }
+
+        State link(Optional<Link> l) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
+                    renaming, symbols, l);
         }
 
         /** The problems of {@code file}, worst first, then in order. */
         List<Lsp.Diagnostic> of(Optional<Path> file) {
             return file.map(f -> problems.getOrDefault(f, List.of())).orElse(List.of());
         }
+    }
+
+    /**
+     * A name shown as a link: the pointer is over it with the command key held, in a document a server serves.
+     *
+     * @param doc   the document's id
+     * @param range the name
+     */
+    record Link(int doc, TextRange range) {
     }
 
     /** A place found by Find References, and the text of its line. */
@@ -236,7 +252,8 @@ final class Code {
             Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
-            ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded {
+            ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, LinkOver,
+            CommandClicked {
     }
 
     /** How long the caret rests before the servers are asked for the other uses of what it is on. */
@@ -308,6 +325,17 @@ final class Code {
 
     /** The server's hover text arrived. */
     record HoverShown(int doc, int index, Anchor at, Result<Optional<String>> text) implements Msg {
+    }
+
+    /**
+     * With the command key held, the pointer is over character {@code index} of the text, or no longer over a character
+     * ({@link lotus.api.Node.Editor.Links#LINK_OFF}).
+     */
+    record LinkOver(int index, Anchor at) implements Msg {
+    }
+
+    /** A command-click on character {@code index}: the caret is already there, and Go to Definition follows if it is a name. */
+    record CommandClicked(int index, Anchor at) implements Msg {
     }
 
     /** Go to where the thing at the caret is defined (F12). */
@@ -572,6 +600,8 @@ final class Code {
                 yield Next.of(said.isEmpty() && h.get().problems().isEmpty() ? m.code(c.popup(Optional.empty()))
                         : m.code(c.popup(Optional.of(h.get().withAnswer(said)))));
             }
+            case LinkOver(var index, var _) -> Next.of(linked(m, index, env));
+            case CommandClicked(var index, var _) -> commandClicked(m, index, env);
             case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
             case Defined(var places) -> jumpTo(m, "definition", places, env);
             case Implement() -> lookFor(m, "implementation", port::implementation, Implemented::new, env);
@@ -809,6 +839,22 @@ final class Code {
     @FunctionalInterface
     interface Query {
         List<Lsp.Location> run(Path file, Lsp.Pos at) throws Exception;
+    }
+
+    /** The name at character {@code index} of the shown document as the link under the pointer; none off a name or without a server. */
+    private static Pad.Model linked(Pad.Model m, int index, Pad.Env env) {
+        var link = m.doc().filter(d -> served(d, env))
+                .flatMap(d -> Lsp.wordAt(d.text(), index).map(range -> new Link(d.id(), range)));
+        return link.equals(m.code().link()) ? m : m.code(m.code().link(link));
+    }
+
+    /** A command-click: on a name in a file a server serves it is Go to Definition at the caret; anywhere else nothing more. */
+    private static Next<Pad.Model, Pad.Msg> commandClicked(Pad.Model m, int index, Pad.Env env) {
+        var d = m.doc();
+        if (d.isEmpty() || !served(d.get(), env) || Lsp.wordAt(d.get().text(), index).isEmpty()) {
+            return Next.of(m);
+        }
+        return update(m, new Define(), env);
     }
 
     /** Asks {@code query} where the caret's thing is, in a command; no server for the file: say so. */
@@ -1403,7 +1449,9 @@ final class Code {
             squiggles.add(new lotus.api.Squiggle(new TextRange(from, to), color(p.severity(), t)));
         }
         editor = editor.squiggles(squiggles).onCaretAt(CaretAt::new).onHover(Hovered::new)
-                .onHoverMove(HoverMoved::new);
+                .onHoverMove(HoverMoved::new).onCommandClick(CommandClicked::new).onCommandOver(LinkOver::new)
+                .link(m.code().link().filter(l -> l.doc() == d.id()).map(Link::range),
+                        lotus.api.Style.empty().color(t.info()));
         // Option-letters type characters on macOS, so the editor hands Shift-Option-F over itself
         var keys = new HashMap<String, Pad.Msg>(Map.of("shift-alt-f", new Format()));
         if (m.code().popup().filter(p -> p instanceof Completions).isPresent()) { // the list takes these keys
