@@ -87,6 +87,11 @@ public interface AgentPort {
         throw new IOException("This agent cannot sum up a conversation");
     }
 
+    /** Whether Codex is signed in, in a few words; asks Codex, so call it in a command. */
+    default String codexStatus() throws IOException {
+        return "Codex is not installed";
+    }
+
     /** Signs out of the Console account and goes back to the saved key, if any. */
     default void signOut() throws IOException {
     }

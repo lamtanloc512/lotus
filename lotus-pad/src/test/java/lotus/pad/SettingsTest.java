@@ -237,6 +237,33 @@ class SettingsTest {
         assertThat(port.settings.keyFor("openrouter.ai")).isEqualTo("sk-or-router-key-2222");
     }
 
+    /** Codex's section says whether it is signed in and lists its models; picking one keeps Codex. */
+    @Example
+    void codexSaysItsSignInAndListsItsModels() {
+        var port = new Recording() {
+            @Override
+            public String codexStatus() {
+                return "Signed in with ChatGPT";
+            }
+
+            @Override
+            public List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s) {
+                assertThat(s.provider()).isEqualTo(AgentSettings.Provider.CODEX);
+                return List.of(new lotus.agent.scope.Catalog.Entry("gpt-6.2-sol", "GPT-6.2-Sol", 0,
+                        lotus.agent.scope.Catalog.Api.CHAT, ""));
+            }
+        };
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, port);
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
+        app.key("mod-comma").settle().press("Codex").settle();
+        assertThat(app.dump()).contains("Signed in with ChatGPT").contains("text \"Sign in again\"");
+        app.send(new Settings.LoadModels()).settle();
+        app.press("gpt-6.2-sol").settle().send(new Settings.SaveModel()).settle();
+        assertThat(port.settings.provider()).isEqualTo(AgentSettings.Provider.CODEX);
+        assertThat(port.settings.model()).isEqualTo("gpt-6.2-sol");
+    }
+
     @Example
     void contextSizesReadShort() {
         assertThat(SettingsView.context(1_048_576)).isEqualTo("1M");

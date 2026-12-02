@@ -108,6 +108,85 @@ public final class Codex {
         run(Duration.ofMinutes(10), "login");
     }
 
+    /**
+     * The models this Codex offers ({@code model/list} of {@code codex app-server}), the default first; asked of a
+     * short-lived app server, which answers without an account.
+     *
+     * @throws IOException if Codex cannot be asked
+     */
+    public List<lotus.agent.scope.Catalog.Entry> models() throws IOException {
+        var answer = appServer("model/list").get("model/list");
+        var out = new ArrayList<lotus.agent.scope.Catalog.Entry>();
+        for (var m : answer.path("data")) {
+            if (m.path("hidden").asBoolean(false)) {
+                continue;
+            }
+            var e = new lotus.agent.scope.Catalog.Entry(m.path("model").asText(m.path("id").asText()),
+                    m.path("displayName").asText(""), 0, lotus.agent.scope.Catalog.Api.CHAT, "");
+            if (m.path("isDefault").asBoolean(false)) {
+                out.addFirst(e);
+            } else {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /** Whether Codex is signed in, and how, in a few words ({@code account/read}). */
+    public String account() throws IOException {
+        var a = appServer("account/read").get("account/read").path("account");
+        if (a.isMissingNode() || a.isNull()) {
+            return "Not signed in";
+        }
+        var type = a.path("type").asText("");
+        var plan = a.path("planType").asText("");
+        return "Signed in" + (type.equalsIgnoreCase("chatgpt") ? " with ChatGPT" : type.isEmpty() ? "" : " (" + type + ")")
+                + (plan.isEmpty() ? "" : ", " + plan + " plan");
+    }
+
+    /** The answers of a short-lived {@code codex app-server} to {@code methods} (no parameters), by method. */
+    private Map<String, com.fasterxml.jackson.databind.JsonNode> appServer(String... methods) throws IOException {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var p = process(List.of(codex.toString(), "app-server")).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        var answers = new java.util.HashMap<String, com.fasterxml.jackson.databind.JsonNode>();
+        try (var in = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
+             var out = new java.io.PrintStream(p.getOutputStream(), true, StandardCharsets.UTF_8)) {
+            out.println("{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"clientInfo\":"
+                    + "{\"name\":\"lotuspad\",\"version\":\"0.1\"}}}");
+            out.println("{\"jsonrpc\":\"2.0\",\"method\":\"initialized\"}");
+            for (int i = 0; i < methods.length; i++) {
+                out.println("{\"jsonrpc\":\"2.0\",\"id\":" + (i + 1) + ",\"method\":\"" + methods[i] + "\",\"params\":{}}");
+            }
+            var watchdog = Thread.ofVirtual().start(() -> {
+                try {
+                    if (!p.waitFor(30, TimeUnit.SECONDS)) {
+                        p.destroy();
+                    }
+                } catch (InterruptedException e) {
+                    p.destroy();
+                }
+            });
+            String line;
+            while (answers.size() < methods.length && (line = in.readLine()) != null) {
+                var msg = json.readTree(line);
+                int id = msg.path("id").asInt(-1);
+                if (id >= 1 && id <= methods.length) {
+                    if (msg.has("error")) {
+                        throw new IOException(methods[id - 1] + ": " + msg.path("error").path("message").asText());
+                    }
+                    answers.put(methods[id - 1], msg.path("result"));
+                }
+            }
+            watchdog.interrupt();
+        } finally {
+            p.destroy();
+        }
+        if (answers.size() < methods.length) {
+            throw new IOException("Codex's app server did not answer");
+        }
+        return answers;
+    }
+
     /** Signs Codex out. */
     public void logout() throws IOException {
         run(Duration.ofSeconds(20), "logout");

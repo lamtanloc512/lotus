@@ -102,12 +102,14 @@ final class SettingsView {
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(row(k, "Provider", "Who serves the model.", providers));
         if (codex) {
-            out.add(row(k, "Account", "OpenAI's Codex command line runs the agent and signs in by itself, with your"
-                            + " ChatGPT plan (codex login). Codex does not stop to ask: Ask and Plan only read, Edits"
-                            + " may change the folder, Auto may also use the network.",
-                    k.button("Sign in to Codex", new Harness.SignInCodex(), Kit.Variant.OUTLINE, Kit.Size.SM)));
-            out.add(block(k, "Model", "Empty for Codex's own default, or the name of one of its models.",
-                    k.input(d.model(), "Codex's default", Settings.ModelName::new, Kit.Size.DEFAULT)));
+            boolean in = o.codex().startsWith("Signed in");
+            var status = o.codex().isEmpty() ? "Asking Codex…" : o.codex();
+            out.add(row(k, "Account", status + ". OpenAI's Codex command line runs the agent and signs in by itself,"
+                            + " with your ChatGPT plan (codex login). Codex does not stop to ask: Ask and Plan only read,"
+                            + " Edits may change the folder, Auto may also use the network.",
+                    k.button(in ? "Sign in again" : "Sign in to Codex", new Harness.SignInCodex(), Kit.Variant.OUTLINE,
+                            Kit.Size.SM)));
+            out.add(block(k, "Model", "Empty for Codex's own default, or one of its models.", models(o, k)));
             out.add(ui.row(ui.spacer(), k.button("Save model", new Settings.SaveModel()))
                     .padding(Insets.of(t.space(4), 0, 0, 0)));
             return out;
@@ -163,7 +165,7 @@ final class SettingsView {
         var t = k.theme();
         var d = o.draft();
         var list = o.models();
-        var field = ui.row(k.input(d.model(), "model name", Settings.ModelName::new, Kit.Size.DEFAULT).grow(1),
+        var field = ui.row(k.input(d.model(), d.provider() == AgentSettings.Provider.CODEX ? "Codex's default" : "model name", Settings.ModelName::new, Kit.Size.DEFAULT).grow(1),
                 k.button(list.loading() ? "Loading…" : list.entries().isEmpty() ? "Load models" : "Reload",
                         new Settings.LoadModels(), Kit.Variant.OUTLINE, Kit.Size.DEFAULT)).gap(t.space(2))
                 .align(Align.CENTER);

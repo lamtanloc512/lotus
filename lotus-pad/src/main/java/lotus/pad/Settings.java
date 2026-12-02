@@ -136,8 +136,8 @@ final class Settings {
      * @param saved   the model settings as saved, whose keys the dialog shows masked
      * @param models  the models of the draft's service, once asked for
      */
-    record Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models)
-            implements Harness.Dialog {
+    record Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models,
+                String codex) implements Harness.Dialog {
         Open {
             Objects.requireNonNull(section, "section");
             Objects.requireNonNull(draft, "draft");
@@ -145,6 +145,16 @@ final class Settings {
             Objects.requireNonNull(steps, "steps");
             Objects.requireNonNull(saved, "saved");
             Objects.requireNonNull(models, "models");
+            Objects.requireNonNull(codex, "codex");
+        }
+
+        Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models) {
+            this(section, draft, pattern, steps, saved, models, "");
+        }
+
+        /** With Codex's sign-in said to be {@code status}. */
+        Open codex(String status) {
+            return new Open(section, draft, pattern, steps, saved, models, status);
         }
 
         /** The saved key for the draft's service, masked ({@code sk-ant-…abcd}), or {@code ""} when there is none. */
@@ -153,28 +163,28 @@ final class Settings {
         }
 
         Open section(Section s) {
-            return new Open(s, draft, pattern, steps, saved, models);
+            return new Open(s, draft, pattern, steps, saved, models, codex);
         }
 
         /** With {@code d}; the list of models goes when {@code d} is another service. */
         Open draft(ModelDraft d) {
-            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE);
+            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, codex);
         }
 
         Open pattern(String p) {
-            return new Open(section, draft, p, steps, saved, models);
+            return new Open(section, draft, p, steps, saved, models, codex);
         }
 
         Open steps(String s) {
-            return new Open(section, draft, pattern, s, saved, models);
+            return new Open(section, draft, pattern, s, saved, models, codex);
         }
 
         Open saved(AgentSettings s) {
-            return new Open(section, draft, pattern, steps, s, models);
+            return new Open(section, draft, pattern, steps, s, models, codex);
         }
 
         Open models(Models m) {
-            return new Open(section, draft, pattern, steps, saved, m);
+            return new Open(section, draft, pattern, steps, saved, m, codex);
         }
     }
 
@@ -254,6 +264,10 @@ final class Settings {
     record LoadModels() implements Msg {
     }
 
+    /** What Codex says of its sign-in. */
+    record CodexStatus(Result<String> status) implements Msg {
+    }
+
     /** The models {@code host} listed, or why not. */
     record ModelsLoaded(String host, Result<java.util.List<Catalog.Entry>> models) implements Msg {
     }
@@ -314,7 +328,7 @@ final class Settings {
             var saved = env.agent().settings();
             var o = new Open(section, ModelDraft.of(saved), "", String.valueOf(m.prefs().agent().maxSteps()), saved,
                     Models.NONE);
-            return Next.of(with(m, o));
+            return Next.of(with(m, o), saved.provider() == AgentSettings.Provider.CODEX ? codexStatus(env) : Cmd.none());
         }
         if (msg instanceof Saved(var note)) {
             return Next.of(note.fold(n -> n.isEmpty() ? m : m.notice(n), e -> m.notice("Could not save settings: " + e)));
@@ -328,6 +342,7 @@ final class Settings {
         var agent = p.agent();
         return switch (msg) {
             case Show _, Saved _ -> Next.of(m);
+            case CodexStatus(var status) -> Next.of(with(m, o.codex(status.fold(x -> x, e -> "Could not ask Codex: " + e))));
             case SetService(var service) -> {
                 var d = o.draft();
                 // a model's name belongs to its service: another service starts with none, and its list
@@ -348,6 +363,9 @@ final class Settings {
                     yield Next.of(m);
                 }
                 var d = o.draft();
+                if (d.provider() == AgentSettings.Provider.CODEX) { // Codex's models stay Codex's
+                    yield Next.of(with(m, o.draft(d.model(entry.id()))));
+                }
                 var run = Catalog.use(d.apply(o.saved()), entry);
                 var models = o.models();
                 yield Next.of(with(m, o.draft(new ModelDraft(run.provider(), d.key(), run.model(), run.baseUrl(),
@@ -401,7 +419,8 @@ final class Settings {
                         ? (names.isEmpty() ? "" : names.getFirst()) : d.model();
                 // a named service's address belongs to it: Anthropic or OpenAI's own then, else keep the proxy
                 var address = Services.of(d.provider(), d.baseUrl()).isPresent() ? "" : d.baseUrl();
-                yield Next.of(with(m, o.draft(new ModelDraft(provider, d.key(), name, address, d.auth()))));
+                var next = with(m, o.draft(new ModelDraft(provider, d.key(), name, address, d.auth())));
+                yield provider == AgentSettings.Provider.CODEX ? Next.of(next, codexStatus(env)) : Next.of(next);
             }
             case KeyDraft(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), text, o.draft().model(),
                     o.draft().baseUrl(), o.draft().auth()))));
@@ -428,13 +447,16 @@ final class Settings {
         };
     }
 
+    /** Asks Codex whether it is signed in. */
+    private static Cmd<Pad.Msg> codexStatus(Pad.Env env) {
+        var port = env.agent();
+        return Cmd.perform(port::codexStatus, CodexStatus::new);
+    }
+
     /** {@code m} asking the draft's service for its models, with the key typed or kept for it. */
     private static Next<Pad.Model, Pad.Msg> load(Pad.Model m, Pad.Env env) {
         var o = open(m).orElseThrow();
         var d = o.draft();
-        if (d.provider() == AgentSettings.Provider.CODEX) {
-            return Next.of(m);
-        }
         var settings = d.apply(o.saved());
         var host = d.host();
         var port = env.agent();
