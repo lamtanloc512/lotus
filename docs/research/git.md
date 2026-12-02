@@ -248,7 +248,7 @@ The three ad hoc calls move in 4.2, not now:
 - **One status per repository**: `git status --ignored` (ignored paths dimmed, not tinting their folder). A pure machine, `Changes.Run` (`IDLE`, `RUNNING`, `AGAIN`), keeps one running and turns a burst of requests into one more run. Asked at launch, when the open folder changes, when the watcher reports a change, and after a save. A failed read keeps the last answer.
 - **`.git` is watched.** `FolderWatcher` is not recursive and `Pad.watched` listed only the root, the open folders and the folders of open files, so a commit was invisible. The status now carries `Changes.gitFolders`: `.git` (HEAD, the index and the message are written there) and `.git/refs/heads` (the branch's ref), or for a linked worktree the folder its `.git` file points at. `GitEndToEndTest` shows the watcher reporting staging and a commit.
 - **Not seen:** an edit inside a folder the panel shows closed (the watcher is not recursive) does not move the tints until something else asks for a status. Git's own folders are watched by polling on macOS (two seconds), as every folder is.
-- **Finding git.** `Lotuspad.git(path)` takes the first `git` in the login shell's `PATH` as `LspClients.searchPath` reads it, else `GitCli.onPath()`.
+- **Finding git.** `Lotuspad.git(path)` takes the first `git` in the login shell's `PATH` as `LspClients.searchPath` reads it, else `GitCli.onPath()`; if that git does not run (`available()`: missing, older than 2.36, or the macOS stub without the command line tools, which `rev-parse` would run and so open Apple's dialog) the port is `GitPort.NONE` and Lotuspad shows nothing of git, with no toast. Asked once, at launch.
 
 ## Open questions
 

@@ -248,7 +248,7 @@ Ba lời gọi tự phát sẽ chuyển sang ở 4.2, không phải bây giờ:
 - **Một status cho mỗi kho**: `git status --ignored` (đường dẫn bị ignore thì mờ, không tô thư mục chứa nó). Một máy trạng thái thuần, `Changes.Run` (`IDLE`, `RUNNING`, `AGAIN`), giữ đúng một lệnh chạy và biến một loạt yêu cầu thành một lần chạy nữa. Hỏi khi khởi động, khi thư mục đang mở đổi, khi watcher báo thay đổi, và sau khi lưu. Lần đọc lỗi giữ câu trả lời cuối.
 - **`.git` được theo dõi.** `FolderWatcher` không đệ quy và `Pad.watched` chỉ liệt kê thư mục gốc, các thư mục đang mở và thư mục của file đang mở, nên commit không ai thấy. Status giờ mang theo `Changes.gitFolders`: `.git` (HEAD, index và thông điệp được ghi ở đó) và `.git/refs/heads` (ref của nhánh), hoặc với worktree liên kết là thư mục mà file `.git` của nó trỏ tới. `GitEndToEndTest` cho thấy watcher báo việc stage và một commit.
 - **Không thấy:** sửa trong thư mục mà panel đang đóng (watcher không đệ quy) không làm đổi màu cho tới khi có gì khác hỏi status. Thư mục của git được theo dõi bằng cách thăm dò trên macOS (hai giây), như mọi thư mục.
-- **Tìm git.** `Lotuspad.git(path)` lấy `git` đầu tiên trong `PATH` của login shell như `LspClients.searchPath` đọc, nếu không thì `GitCli.onPath()`.
+- **Tìm git.** `Lotuspad.git(path)` lấy `git` đầu tiên trong `PATH` của login shell như `LspClients.searchPath` đọc, nếu không thì `GitCli.onPath()`; nếu git đó không chạy được (`available()`: thiếu, cũ hơn 2.36, hoặc bản stub của macOS khi chưa có command line tools, thứ mà `rev-parse` sẽ chạy và làm mở hộp thoại của Apple) thì port là `GitPort.NONE` và Lotuspad không hiện gì của git, không có toast. Chỉ hỏi một lần, khi khởi động.
 
 ## Câu hỏi còn mở
 

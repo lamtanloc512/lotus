@@ -136,18 +136,22 @@ public final class Lotuspad {
 
     /**
      * Git as found in {@code dirs}, the login shell's {@code PATH} and the usual places, since an app started from
-     * the Finder has a short one: the same search the language servers, {@code ant} and {@code codex} get.
+     * the Finder has a short one: the same search the language servers, {@code ant} and {@code codex} get. Without a
+     * git that runs (none installed, older than 2.36, or the macOS stub that opens the install dialog when run),
+     * {@link lotus.git.GitPort#NONE}: Lotuspad then shows nothing of git. Asked once, at launch.
      */
-    static lotus.git.GitCli git(List<Path> dirs) {
+    static lotus.git.GitPort git(List<Path> dirs) {
+        lotus.git.GitCli found = null;
         for (var d : dirs) {
             for (var name : List.of("git", "git.exe")) {
                 var p = d.resolve(name);
-                if (Files.isRegularFile(p) && Files.isExecutable(p)) {
-                    return lotus.git.GitCli.at(p);
+                if (found == null && Files.isRegularFile(p) && Files.isExecutable(p)) {
+                    found = lotus.git.GitCli.at(p);
                 }
             }
         }
-        return lotus.git.GitCli.onPath();
+        var cli = found != null ? found : lotus.git.GitCli.onPath();
+        return cli.available() ? cli : lotus.git.GitPort.NONE;
     }
 
     /** The menu bar: each item presses the shortcut the editor already binds. */

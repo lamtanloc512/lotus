@@ -209,4 +209,20 @@ class GitEndToEndTest {
             assertThat(committed).containsAnyElementsOf(folders);
         }
     }
+
+    @Example
+    void gitIsFoundInTheSearchPathGivenAndIsNoneWhenItDoesNotRun() throws IOException {
+        var bin = Files.createTempDirectory("e2e-bin");
+        try {
+            var fake = Files.writeString(bin.resolve("git"), "#!/bin/sh\nexit 1\n");
+            fake.toFile().setExecutable(true);
+            assertThat(Lotuspad.git(List.of(bin))).as("a git that does not run").isSameAs(lotus.git.GitPort.NONE);
+            var real = Lotuspad.git(List.of(engine.program().getParent()));
+            assertThat(real).isInstanceOf(GitCli.class);
+            assertThat(((GitCli) real).program()).isEqualTo(engine.program());
+        } finally {
+            Files.deleteIfExists(bin.resolve("git"));
+            Files.deleteIfExists(bin);
+        }
+    }
 }
