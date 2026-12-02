@@ -170,6 +170,27 @@ class EditorTest {
         return app;
     }
 
+    @Example
+    void lineKeysMoveDuplicateDeleteAndJoinAndOneUndoRestores() {
+        var original = "one\ntwo\nthree";
+        var app = notes(original).key("alt-down").frame();
+        assertThat(app.state().text()).isEqualTo("two\none\nthree");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo(original);
+        app = notes(original).key("shift-alt-down").frame();
+        assertThat(app.state().text()).isEqualTo("one\none\ntwo\nthree");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo(original);
+        app = notes(original).key("shift-mod-k").frame();
+        assertThat(app.state().text()).isEqualTo("two\nthree");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo(original);
+        app = notes(original).key("ctrl-j").frame();
+        assertThat(app.state().text()).isEqualTo("one two\nthree");
+        app.key("mod-z").frame();
+        assertThat(app.state().text()).isEqualTo(original);
+    }
+
     @Property(tries = 300)
     void theCaretAlwaysStandsInTheTextAndInView(@ForAll("scripts") List<String> script) {
         var app = run(lines(30), script);

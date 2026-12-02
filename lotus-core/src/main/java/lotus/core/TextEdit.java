@@ -442,12 +442,116 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         return line.substring(cut);
     }
 
-    /** Rewrites every line the selection touches; the selection then covers the rewritten lines. */
-    private TextEdit eachLine(java.util.function.BiConsumer<String, StringBuilder> rewrite) {
+    /**
+     * Moves the selected lines one line down (or up) past the neighbouring line; the caret and selection
+     * move with them. Nothing changes when there is no such line.
+     */
+    public TextEdit moveLines(boolean down) {
+        int[] span = span();
+        int from = span[0];
+        int to = span[1];
+        // a selection ending at the start of the next line takes in that line break: it moves with the block
+        int end = hasSelection() && selectionEnd() == to + 1 ? to + 1 : to;
+        if (down) {
+            if (to >= text.length()) {
+                return this;
+            }
+            int nend = lineEnd(to + 1);
+            int next = nend - to - 1;
+            var t = text.substring(0, from) + text.substring(to + 1, nend) + "\n" + text.substring(from, to)
+                    + text.substring(nend);
+            int through = nend < text.length() ? nend + 1 : text.length(); // after the block's own break
+            return moved(t, p -> p == to + 1 && end > to ? through
+                    : p >= from && p <= to ? p + next + 1
+                    : p > to && p <= nend ? from + (p - to - 1) : p);
+        }
+        if (from == 0) {
+            return this;
+        }
+        int ps = lineStart(from - 1);
+        int block = to - from;
+        var t = text.substring(0, ps) + text.substring(from, to) + "\n" + text.substring(ps, from - 1)
+                + text.substring(to);
+        return moved(t, p -> p >= from && p <= end ? p - (from - ps) : p >= ps && p < from ? p + block + 1 : p);
+    }
+
+    /**
+     * Copies the selected lines just above (or below) themselves. The caret stays on the upper copy, or moves
+     * to the lower copy when {@code down}.
+     */
+    public TextEdit duplicateLines(boolean down) {
+        int[] span = span();
+        int from = span[0];
+        int to = span[1];
+        int block = to - from;
+        if (down) {
+            var t = text.substring(0, to) + "\n" + text.substring(from, to) + text.substring(to);
+            return moved(t, p -> p >= from && p <= to ? p + block + 1 : p);
+        }
+        var t = text.substring(0, from) + text.substring(from, to) + "\n" + text.substring(from);
+        return with(t, anchor, caret, Optional.empty());
+    }
+
+    /**
+     * Deletes the selected lines with their line breaks; the caret lands on the line that takes their place
+     * (on the previous line's end when they were the last lines).
+     */
+    public TextEdit deleteLines() {
+        int[] span = span();
+        int from = span[0];
+        int to = span[1];
+        String t;
+        int at;
+        if (to < text.length()) {
+            t = text.substring(0, from) + text.substring(to + 1);
+            at = from;
+        } else if (from > 0) {
+            t = text.substring(0, from - 1);
+            at = from - 1;
+        } else {
+            t = "";
+            at = 0;
+        }
+        return with(t, at, at, Optional.empty());
+    }
+
+    /**
+     * Joins the caret's line with the next: the line break at its end and the next line's leading whitespace
+     * become one space, or nothing when the next line has no text. The caret stays where the join was. On
+     * the last line nothing changes.
+     */
+    public TextEdit joinLines() {
+        int end = lineEnd(caret);
+        if (end >= text.length()) {
+            return this;
+        }
+        int nend = lineEnd(end + 1);
+        int from = end + 1;
+        while (from < nend && (text.charAt(from) == ' ' || text.charAt(from) == '\t')) {
+            from++;
+        }
+        var t = text.substring(0, end) + (from < nend ? " " : "") + text.substring(from);
+        return with(t, end, end, Optional.empty());
+    }
+
+    /** The text with the same selection mapped through {@code f}: for line moves, where it went. */
+    private TextEdit moved(String t, java.util.function.IntUnaryOperator f) {
+        return with(t, f.applyAsInt(anchor), f.applyAsInt(caret), Optional.empty());
+    }
+
+    /** {@code [from, to)}: the lines the selection touches, from a line start to a line end (no break). */
+    private int[] span() {
         int from = lineStart(selectionStart());
         int last = selectionEnd() > selectionStart() && selectionEnd() == lineStart(selectionEnd())
                 ? selectionEnd() - 1 : selectionEnd(); // a selection ending at a line start leaves that line
-        int to = lineEnd(last);
+        return new int[] {from, lineEnd(last)};
+    }
+
+    /** Rewrites every line the selection touches; the selection then covers the rewritten lines. */
+    private TextEdit eachLine(java.util.function.BiConsumer<String, StringBuilder> rewrite) {
+        int[] span = span();
+        int from = span[0];
+        int to = span[1];
         var out = new StringBuilder();
         var lines = text.substring(from, to).split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
