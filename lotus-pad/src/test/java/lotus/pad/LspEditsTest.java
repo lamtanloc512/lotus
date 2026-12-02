@@ -208,7 +208,10 @@ class LspEditsTest {
         var other = root.resolve("b.py");
         assertThat(applied(edit(file.toUri().toString(), null, "i\n"))).isTrue();
         assertThat(applied(edit(other.toUri().toString(), 7, "i\n"))).isTrue();
-        assertThat(events).hasSize(2);
+        // the events reach the app on another thread: wait for each rather than counting at once
+        assertThat(event()).isInstanceOf(Lsp.ApplyEdit.class);
+        assertThat(event()).isInstanceOf(Lsp.ApplyEdit.class);
+        assertThat(events).isEmpty();
     }
 
     @Example
