@@ -413,6 +413,18 @@ final class HarnessView {
 
     private static final Pattern ARG = Pattern.compile("\"(\\w+)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
 
+    /** Every value of {@code name} in a flat or nested JSON text, in order. */
+    static List<String> args(String json, String name) {
+        var out = new ArrayList<String>();
+        var m = ARG.matcher(json);
+        while (m.find()) {
+            if (m.group(1).equals(name)) {
+                out.add(m.group(2).replace("\\n", "\n").replace("\\t", "\t").replace("\\\"", "\"").replace("\\\\", "\\"));
+            }
+        }
+        return out;
+    }
+
     /** A string argument of a tool's JSON input, unescaped, or {@code ""}. */
     static String arg(String json, String name) {
         var m = ARG.matcher(json);
@@ -433,7 +445,7 @@ final class HarnessView {
             case "glob_files" -> "Found files matching " + arg(input, "pattern");
             case "grep_files" -> "Searched for " + arg(input, "pattern");
             case "write_file" -> "Wrote " + tool.path();
-            case "edit_file" -> "Edited " + tool.path();
+            case "edit_file", "multi_edit" -> "Edited " + tool.path();
             case "execute" -> "Ran a command";
             default -> "Used " + tool.name();
         };
@@ -444,7 +456,7 @@ final class HarnessView {
             case "read_file" -> Icons.FILE_TEXT;
             case "list_files" -> Icons.FOLDER_OPEN;
             case "glob_files", "grep_files" -> Icons.SEARCH;
-            case "write_file", "edit_file" -> Icons.FILE_CODE;
+            case "write_file", "edit_file", "multi_edit" -> Icons.FILE_CODE;
             case "execute" -> Icons.TERMINAL;
             default -> Icons.SETTINGS;
         };
@@ -489,6 +501,9 @@ final class HarnessView {
         var t = k.theme();
         int[] n = switch (tool.name()) {
             case "edit_file" -> new FileChange("", arg(tool.input(), "old_string"), arg(tool.input(), "new_string")).counts();
+            case "multi_edit" -> editPairs(tool.input()).stream()
+                    .map(e -> new FileChange("", e[0], e[1]).counts())
+                    .reduce((a, b) -> new int[] {a[0] + b[0], a[1] + b[1]}).orElse(new int[] {0, 0});
             case "write_file" -> new FileChange("", "", arg(tool.input(), "content")).counts();
             default -> null;
         };
@@ -505,6 +520,17 @@ final class HarnessView {
                 .padding(Insets.of(t.space(2), t.space(3), t.space(2.5f), t.space(3))).background(t.muted().withAlpha(0.6));
     }
 
+    /** The {old_string, new_string} pairs of a multi_edit call's input, in order. */
+    static List<String[]> editPairs(String json) {
+        var olds = args(json, "old_string");
+        var news = args(json, "new_string");
+        var pairs = new ArrayList<String[]>();
+        for (int i = 0; i < Math.min(olds.size(), news.size()); i++) {
+            pairs.add(new String[] {olds.get(i), news.get(i)});
+        }
+        return pairs;
+    }
+
     private static String lastLines(String text, int n) {
         var lines = text.strip().lines().toList();
         return String.join("\n", lines.subList(Math.max(0, lines.size() - n), lines.size()));
@@ -518,6 +544,14 @@ final class HarnessView {
         for (var tool : s.asking()) {
             var preview = switch (tool.name()) {
                 case "edit_file" -> diffRows(Diff.lines(arg(tool.input(), "old_string"), arg(tool.input(), "new_string")), k, 14);
+                case "multi_edit" -> {
+                    var blocks = new ArrayList<Node.Keyed<Pad.Msg>>();
+                    var pairs = editPairs(tool.input());
+                    for (int i = 0; i < pairs.size(); i++) {
+                        blocks.add(diffRows(Diff.lines(pairs.get(i)[0], pairs.get(i)[1]), k, 14).key(i));
+                    }
+                    yield ui.column(blocks).gap(t.space(2));
+                }
                 case "write_file" -> diffRows(Diff.lines("", arg(tool.input(), "content")), k, 14);
                 case "execute" -> mono("$ " + arg(tool.input(), "command"), k);
                 default -> ui.row();

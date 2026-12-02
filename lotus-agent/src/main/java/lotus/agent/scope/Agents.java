@@ -49,7 +49,7 @@ public final class Agents implements AutoCloseable {
     /** Tools that only read: never asked about. */
     private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files");
     /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
-    private static final Set<String> EDITS = Set.of("write_file", "edit_file");
+    private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
 
     private final Path root;
     private final ProjectTools tools;
@@ -128,7 +128,8 @@ public final class Agents implements AutoCloseable {
         return """
                 You are a coding agent working in the project folder %s, inside Lotuspad, a desktop app.
                 Use the tools to look before you change anything: list_files, glob_files, grep_files and
-                read_file. Change files with edit_file (exact text replacement) or write_file (new files).
+                read_file. Change files with edit_file or multi_edit (exact text replacements, several at once
+                in one file) or write_file (new files).
                 Run builds, tests and git with execute; commands run in the project folder.
                 Paths are relative to the project folder. Keep changes small and focused on the request.
                 When you are done, say briefly what you changed and why. The user reviews every change as a

@@ -518,4 +518,14 @@ class HarnessTest {
         p.getInputStream().readAllBytes();
         assertThat(p.waitFor()).isZero();
     }
+
+    @Example
+    void multiEditCardReadsEveryPair() {
+        var input = "{\"path\":\"Greeting.java\",\"edits\":[{\"old_string\":\"old\",\"new_string\":\"new\"},"
+                + "{\"old_string\":\"a\\\"b\",\"new_string\":\"c\\nd\",\"replace_all\":true}]}";
+        assertThat(HarnessView.editPairs(input)).extracting(p -> p[0] + "->" + p[1])
+                .containsExactly("old->new", "a\"b->c\nd");
+        assertThat(HarnessView.summary(new Session.Tool("c1", "multi_edit", input, "Greeting.java",
+                Session.ToolState.DONE, ""))).isEqualTo("Edited Greeting.java");
+    }
 }
