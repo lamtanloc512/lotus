@@ -485,7 +485,7 @@ class HarnessTest {
         var app = Headless.start(Lotuspad.program(repo, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
         assertThat(app.dump()).contains("text \"repo\"").contains("text \"main\"");
-        app.send(new Projects.Toggle(repo.toRealPath())).settle();
+        app.send(new Projects.Toggle(app.state().root())).settle(); // the path the project was opened by
         assertThat(app.dump()).contains("text \"repo-x\"").contains("text \"feature/x\"");
         app.type("in main").key("enter").settle(); // this session works in repo
         app.press("repo-x").settle();

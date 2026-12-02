@@ -163,8 +163,27 @@ final class Projects {
 
     /** Asks git about {@code root}. */
     static Cmd<Pad.Msg> read(Path root, Pad.Env env) {
-        return Cmd.perform(() -> env.shell().git(root, "worktree", "list", "--porcelain").flatMap(Projects::parse),
-                r -> new Read(root, r));
+        return Cmd.perform(() -> env.shell().git(root, "worktree", "list", "--porcelain").flatMap(Projects::parse)
+                .map(git -> named(git, root)), r -> new Read(root, r));
+    }
+
+    /**
+     * {@code git} with the checkout that is {@code root} named by {@code root}'s own path. Git prints real paths,
+     * so a project opened through a link ({@code /tmp} on macOS) would otherwise not find itself among its
+     * checkouts. Reads the disk: call it in a command.
+     */
+    static Git named(Git git, Path root) {
+        var out = new ArrayList<Worktree>();
+        for (var w : git.worktrees()) {
+            boolean same = false;
+            try {
+                same = !w.path().equals(root) && java.nio.file.Files.isSameFile(w.path(), root);
+            } catch (java.io.IOException | RuntimeException e) {
+                same = false; // a checkout whose folder is gone stays as git named it
+            }
+            out.add(same ? new Worktree(root, w.branch(), w.head()) : w);
+        }
+        return new Git(out);
     }
 
     /** Asks git about every project. */
