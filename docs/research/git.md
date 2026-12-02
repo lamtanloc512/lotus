@@ -175,6 +175,51 @@ the output of `Patch.render` with `git apply --cached`. It skips when git does n
   is. A prompt that needs the user (a passphrase, a first login) needs `GIT_ASKPASS` pointing at a small
   helper that asks through Lotuspad. That is a later task.
 
+## The engine (task 4.2)
+
+`lotus.git.GitCli` implements `GitPort` on the command line. It is an OOP shell: a value of four fields (the
+program, the time limit, the output limit, extra environment), no parsed state. Each read is one run of git with
+the arguments of `Git.Args`, then one pure parser. `GitCli.onPath()` finds git on the `PATH`, then in
+`/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`; `GitCli.at(path)` takes a path (the login shell's `PATH` is
+`lotus-pad`'s to read, since this module has no dependency). `withTimeout`, `withMaxOutput` and `withEnvironment`
+return another engine.
+
+- **Running a command.** Working directory is the root. The environment is the caller's without `GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_INDEX_FILE`, the object directory variables, `GIT_EXTERNAL_DIFF`, `GIT_ASKPASS`,
+  `SSH_ASKPASS`, `LANGUAGE` and `GIT_TRACE*`, plus `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`,
+  `SSH_ASKPASS_REQUIRE=never`, `GIT_EDITOR=false`, `GIT_SEQUENCE_EDITOR=false`, `GIT_MERGE_AUTOEDIT=no`,
+  `GIT_PAGER=cat`, `PAGER=cat`, `GIT_OPTIONAL_LOCKS=0` and `GIT_LITERAL_PATHSPECS=1` (a file named `a*.txt` is not
+  a glob), then the caller's extras, which win. Every command starts with `-c color.ui=false -c
+  core.quotePath=false`. Standard input is closed at once (blame writes the buffer). Output and error are read by
+  one virtual thread each, so a full pipe cannot block git.
+- **Bytes.** UTF-8, an invalid byte becomes U+FFFD. Paths from `status` therefore survive only when they are
+  UTF-8, which git on macOS and Windows always has; a Latin-1 name on Linux comes out wrong. Output is limited to
+  64 MiB (the call fails, git is destroyed); error text keeps its first 64 KiB.
+- **Time and cancellation.** 10 s per command, counted until git exits. Then git and what it started are destroyed
+  (`ProcessHandle.descendants()`, since a filter or hook would hold the pipes open) and the call fails with
+  "git ... took longer than 10.0 s and was stopped". A thread interrupted while it waits destroys the process,
+  keeps its interrupt flag and fails with "was cancelled": that is how a latest-wins command cancels a read.
+- **Several at once.** Any thread, any number of calls: each is its own process, and the reads take no lock. There
+  is no limit on how many run together (a command that wants one gives it).
+- **Exits.** Zero is an answer. Any other exit is a `GitException` with git's own message (the error text, or
+  "git ... failed (exit n)" when it printed none), except where it is an answer, and then a second question to git
+  says so, not the message: `root` is nothing outside a repository (exit 128 with "not a git repository" or "must
+  be run in a work tree"; "dubious ownership" is a failure); `show` is nothing when `cat-file --batch-check`
+  answers "missing" or a type other than blob (a folder, a submodule), so a missing path, an unknown revision, no
+  commit yet and a conflicted index entry are all nothing, and a real failure still throws; `diff` against HEAD
+  before the first commit compares the empty tree (`hash-object -t tree`) with the working tree, and outside a
+  repository git diff would compare two files, so a failed diff first asks `rev-parse --git-dir` and fails with
+  that message; `blame` of a file not in HEAD is one uncommitted commit per line of the buffer ("Not Committed
+  Yet", all-zero id, as git names it). A parser that rejects what git printed is a failure naming the record. A
+  call outside a folder that exists is "Not a folder: ...". A git that cannot start is `GitException.notInstalled()`
+  with the message `GitPort.NONE` uses.
+- **Available.** `git --version` is 2.36 or later; for `/usr/bin/git` on macOS `xcode-select -p` must succeed
+  first, so the stub that opens Apple's dialog is never run. Not cached: it asks each time (about 10 ms).
+- **Writes.** The methods of `GitPort` that change the repository fail with "Changing the repository is not built
+  yet" until tasks 4.4 and 4.10.
+- **Changed after the spike.** `Args.diff` also passes `--no-textconv`: a textconv driver would print a diff of
+  something `show` does not return, and the patch would not apply to the text.
+
 ## How each task uses it
 
 | Task | Uses |
@@ -199,8 +244,11 @@ The three ad hoc calls move in 4.2, not now:
    `lotus-agent` depends on `lotus-git`, should `Diff` move into `lotus.git` so there is one line diff?
 2. Untracked files in a large repository. `Git.Args.STATUS` keeps git's default (`-unormal`: an untracked
    folder is one entry). The commit panel may want every file (`-uall`), which is 20,910 entries in the
-   repository measured above.
+   repository measured above. *Settled by 4.2:* the engine keeps `-unormal`; 4.4 decides whether to ask for more.
 3. Ignored files in the folder panel (dimmed, as in VS Code) need `--ignored`, a second status or a flag.
-4. The oldest git Lotuspad supports: 2.36 (for `worktree list -z`), or older with a fallback.
+   *Left open by 4.2:* `GitPort.status` never passes `--ignored`; the parser reads `!` records (tested on git's
+   real output), so a second method or a flag on the port is 4.3's to add.
+4. The oldest git Lotuspad supports: 2.36 (for `worktree list -z`), or older with a fallback. *Settled by 4.2:*
+   2.36, `available()` is false below it, no fallback.
 5. Branch names for agent worktrees (`lotus/<session>`?) and where they go on disk (beside the project, as
    this plan's own worktrees are, or under the app's data folder).
