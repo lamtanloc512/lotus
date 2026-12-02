@@ -53,7 +53,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 1.10 | Ngoặc: tự đóng, tô cặp khớp, nhảy tới | S | S | | merged |
 | 1.11 | Toggle comment theo ngôn ngữ | S | S | | merged |
 | 1.12 | Lệnh dòng: di chuyển, nhân đôi, xóa, nối | S | H | | merged |
-| 1.13 | Chọn encoding, xem ảnh và file nhị phân | M | S | | todo |
+| 1.13 | Chọn encoding, xem ảnh và file nhị phân | M | S | | phần xem file đã merged (`Node.Picture`, tab ảnh và tab "không hiển thị được"; xem `pictures.vi.md`). Chọn encoding còn todo |
 | 1.14 | Bỏ giới hạn 16 MB | S | S | 1.4 | todo |
 
 ## E2. Tìm kiếm, lệnh, bố cục

@@ -53,7 +53,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 1.10 | Brackets: auto-close, highlight the matching pair, jump to it | S | S | | merged |
 | 1.11 | Toggle comment per language | S | S | | merged |
 | 1.12 | Line commands: move, duplicate, delete, join | S | H | | merged |
-| 1.13 | Choice of encoding, viewer for images and binary files | M | S | | todo |
+| 1.13 | Choice of encoding, viewer for images and binary files | M | S | | the viewer is merged (`Node.Picture`, picture and "cannot show" tabs; see `pictures.md`). The choice of encoding is todo |
 | 1.14 | Remove the 16 MB limit | S | S | 1.4 | todo |
 
 ## E2. Search, commands, layout
