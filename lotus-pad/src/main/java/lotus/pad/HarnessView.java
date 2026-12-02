@@ -952,6 +952,11 @@ final class HarnessView {
         return out;
     }
 
+    /** A few lines of a diff, at most {@code max}, for a preview outside the conversation. */
+    static Node<Pad.Msg> diffPreview(List<Diff.Line> lines, Kit<Pad.Msg> k, int max) {
+        return diffRows(lines, k, max);
+    }
+
     /** A few lines of a diff, for a preview. */
     private static Node<Pad.Msg> diffRows(List<Diff.Line> lines, Kit<Pad.Msg> k, int max) {
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();

@@ -212,6 +212,7 @@ class PadCommandsTest {
         box.add(Map.entry("alt-shift-h", new Code.ShowCalls(true)));
         if (m.doc().flatMap(Pad.Doc::path).isPresent()) {
             box.add(Map.entry("mod-shift-period", new Harness.MentionLines())); // Add to Agent Thread, ⌘>
+            box.add(Map.entry("mod-k", new InlineEdit.Show())); // inline assist, as Zed and Cursor bind it
         }
         return box;
     }

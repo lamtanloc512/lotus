@@ -138,7 +138,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 6.2 | Skills, slash commands, custom commands | M | S | 2.3 | merged: `/compact`, `/new`, `/mode`, `/model`, `/help` and custom commands (Markdown with `$ARGUMENTS`, from `~/.lotuspad/commands`, `.lotuspad/commands`, `.claude/commands`), offered as `/` is typed; skills (`SKILL.md` folders in `~/.lotuspad/skills`, `.lotuspad/skills`, `.claude/skills`) listed in the prompt and read with the `skill` tool |
 | 6.3 | Split the agent into a server, headless mode, a command line | L | O | 3.1 | todo |
 | 6.4 | ACP | M | O | 6.3 | todo |
-| 6.5 | Inline assist, ⌘K | M | S | | todo |
+| 6.5 | Inline assist, ⌘K | M | S | | merged: ⌘K (Ctrl+K) on the selected lines or the caret's: the model rewrites them as asked (one call, no tools), the answer shows as a diff above the editor, Accept puts it in as one undoable edit (`InlineEdit`) |
 | 6.6 | Edit prediction (ghost text) | L | O | 5.9 | todo |
 
 ## E7. App platform

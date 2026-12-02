@@ -42,7 +42,9 @@ final class PadView {
         var t = m.prefs().theme(system); // the system's look unless the user chose light or dark
         var k = new Kit<>(ui, t);
         boolean agent = m.harness().view() == Harness.View.AGENT;
-        var main = agent ? HarnessView.main(m, k) : ui.column(panel(m, k), body(m, k), status(m, k)).grow(1);
+        // the inline assist's bar is always there, empty when unused, so the editor below keeps its place
+        var assist = InlineEdit.view(m, k).orElse(ui.row());
+        var main = agent ? HarnessView.main(m, k) : ui.column(panel(m, k), assist, body(m, k), status(m, k)).grow(1);
         // the shell: the grey window holds the title bar and the sidebar; the content is a rounded panel in it
         var content = ui.column(main).grow(1).radius(t.radiusXl()).border(1, t.border()).background(t.background())
                 .shadow(k.shadowXs()).clip();

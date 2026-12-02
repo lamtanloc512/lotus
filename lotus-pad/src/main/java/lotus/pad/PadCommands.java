@@ -67,6 +67,8 @@ final class PadCommands {
                         .map(p -> new Menus.OpenTerminal(p.getParent()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
                 Command.send("agent.compact", "Compact Conversation", "Agent", new Harness.Compact()),
+                Command.when("agent.inline-assist", "Inline Assist", "Agent", m -> m.doc()
+                        .filter(d -> d.path().isPresent()).map(_ -> new InlineEdit.Show())),
                 Command.send("agent.add-problems", "Add Problems to Agent Thread", "Agent", new Harness.MentionProblems()),
                 Command.send("agent.show", "Show Agent", "Agent", new Harness.ShowView(Harness.View.AGENT)),
                 Command.when("agent.add-selection", "Add to Agent Thread", "Agent", m -> m.doc()
@@ -175,6 +177,7 @@ final class PadCommands {
                 Keymap.bind(APP, "alt-enter", "code.quick-fix"),
                 // not ctrl-g: where Control is the command key that is Find Next's mod-g
                 Keymap.bind(APP, "mod-l", "go.line"),
+                Keymap.bind(APP, "mod-k", "agent.inline-assist"), // Zed's and Cursor's inline assist
                 Keymap.bind(APP, "mod-shift-o", "go.symbol-in-file"),
                 Keymap.bind(APP, "mod-t", "go.symbol-in-project")));
         for (int i = 1; i <= 9; i++) {

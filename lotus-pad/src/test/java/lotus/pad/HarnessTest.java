@@ -86,8 +86,10 @@ class HarnessTest {
         @Override
         public String summarize(Path folder, String prompt) {
             summarized.add(prompt);
-            return "We changed the greeting to new.";
+            return summary;
         }
+
+        String summary = "We changed the greeting to new.";
 
         @Override
         public void stop(String session) {
@@ -280,6 +282,26 @@ class HarnessTest {
         app.press("Allow").settle();
         assertThat(agent.requests).containsExactly("Say new", "Then add a test");
         assertThat(app.state().harness().layout().queue(id)).isEmpty();
+    }
+
+    /** ⌘K rewrites the caret's line as asked: the model's text shows as a diff, and Accept puts it in. */
+    @Example
+    void inlineAssistRewritesTheLines() {
+        var agent = new Scripted();
+        agent.summary = "```java\n    String text = \"NEW\";\n```";
+        var app = harness(agent);
+        var file = root.resolve("Greeting.java");
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Pad.Open(file)).settle();
+        app.send(new Pad.Caret(new lotus.api.Position(2, 5, 20, 0))).settle(); // the caret on line 2
+        app.key("mod-k").settle();
+        var pending = app.state().code().inline().orElseThrow();
+        assertThat(pending.original()).isEqualTo("    String text = \"old\";\n");
+        app.send(new InlineEdit.Text("shout it")).send(new InlineEdit.Ask()).settle();
+        assertThat(agent.summarized.getLast()).contains("The user asks: shout it").contains("<selection>\n    String text");
+        assertThat(app.dump()).contains("text \"Accept\"").contains("NEW");
+        app.send(new InlineEdit.Accept()).settle();
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("class Greeting {\n    String text = \"NEW\";\n}\n");
+        assertThat(app.state().code().inline()).isEmpty();
     }
 
     /** The open file's problems go into the composer, each with its place, for the agent to fix. */
