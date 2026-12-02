@@ -58,5 +58,25 @@ to keep memory. For an editor whose point is "the agent edits your files, you re
   cards and approval cards, a composer with the mode and Stop) beside the Editor view; files and diffs open
   in a dialog over the conversation, with Open in Editor.
 
-Not yet: sessions are kept in memory only; commands that change files (`sed -i`, `git checkout`) are not
+## Sessions on disk
+
+Each session is one file, `~/.lotuspad/sessions/<launch>-<id>.session` (`<launch>` is the start time and a
+random suffix of that run of Lotuspad, because every run numbers its sessions from `s1`). The text comes from
+`lotus.agent.SessionCodec` (pure, no dependency): lines of tab-separated fields, a backslash escape for tab,
+line breaks, other control characters and unpaired surrogates, and a first line `lotus-session<TAB>1` with the
+format version. Head: `id`, `title`, `root`, `saved`, `phase`, `reply`, `mode`, `usage`, the counts of items and
+changes; then one `item` line per transcript item and one `change` line per changed file (path, text before,
+text after); then `end`. Decoding gives a `Result`: a file from a newer Lotuspad, a cut file and any other
+damage are an error with the line, never an exception. The History menu reads only the head.
+
+Law: `decode(encode(s))` is `s`, except that a session saved while working or waiting for an answer comes back
+idle, its open calls failed and a notice at the end saying the run did not finish (`Session.interrupted`):
+nothing is running after a restart. A session is written (temporary file, then an atomic move) when a turn ends
+or pauses for approval, when a request is sent, and on quit for sessions still working; never for streamed
+text. A session with no request is not written. Deleting a session deletes its file.
+
+The model does not remember a reopened session yet (the AgentScope memory and the Codex thread are kept in
+memory): the conversation shows one line saying so, and can be continued.
+
+Not yet: commands that change files (`sed -i`, `git checkout`) are not
 in the change list; one agent runs at a time per folder; no git worktrees.
