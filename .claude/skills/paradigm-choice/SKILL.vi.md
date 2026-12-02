@@ -18,6 +18,8 @@ Nguyên tắc gốc: **lõi FP, vỏ OOP** (functional core, imperative shell).
 | Hiệu ứng: mạng, file, timer, clipboard | FP | hiệu ứng là dữ liệu (`Cmd`), runtime mới thực thi |
 | Tài nguyên native: cửa sổ, surface, font, texture | OOP | `final class` đóng gói, `implements AutoCloseable` |
 | Engine có trạng thái: event loop, scheduler | OOP | một object sở hữu state mutable, API công khai nhỏ |
+| Chế độ và pha: độ trễ hover, kéo, IME, thử lại | FP | state machine: state `sealed` + hàm thuần `step(state, event)` trả về hiệu ứng (xem `ui-architecture`) |
+| Giá trị được animate | FP | track lò xo giải tích trong `lotus.motion`, runtime lấy mẫu; `view` chỉ đặt đích |
 | Vòng lặp nóng (render mỗi frame) | Mutation cục bộ | mutable bên trong, thuần với bên ngoài (Red Book ch.14) |
 | Bề mặt API công khai | OOP hygiene | static factory, builder, `final`, export tối thiểu (xem `java-api-design`) |
 

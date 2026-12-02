@@ -12,6 +12,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
    | Việc | Skill |
    |---|---|
    | Tạo kiểu, module hoặc API mới | `paradigm-choice` (luôn luôn, trước tiên) |
+   | View, handler, key, runtime, frame, animation, input, host headless | `ui-architecture` |
    | Class, record, factory, builder, method công khai | `java-api-design` |
    | Generics, enum, sealed hierarchy, switch trên kiểu | `java-types-generics` |
    | Exception, Result, đa luồng, lưu dữ liệu | `java-errors-concurrency` |
@@ -21,19 +22,37 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 3. **Lõi FP, vỏ OOP.** `update`, `view`, `layout`, `diff` là hàm thuần. Tài nguyên native và event loop là object đóng gói.
 4. **Mỗi luật có một property test** (jqwik). Code lõi không merge nếu thiếu test.
 5. Khi review, chạy checklist ở cuối mỗi skill liên quan.
-6. **Tài liệu song ngữ.** `SKILL.md`, `CLAUDE.md` và `README.md` viết bằng tiếng Anh (agent đọc). Mỗi file có bản tiếng Việt để đọc nằm cạnh (`SKILL.vi.md`, `CLAUDE.vi.md`, `README.vi.md`). Sửa bản nào thì sửa cả bản kia trong cùng commit.
+6. **Tài liệu song ngữ.** `SKILL.md`, `CLAUDE.md`, `README.md` và `docs/**/*.md` viết bằng tiếng Anh (agent đọc). Mỗi file có bản tiếng Việt để đọc nằm cạnh (`*.vi.md`). Sửa bản nào thì sửa cả bản kia trong cùng commit.
 
-## Module dự kiến
+## Quyết định (2026-12-02, xem `docs/research/gpui-rune.vi.md`)
 
-| Module | Vai trò | Kiểu |
-|---|---|---|
-| `lotus.api` | `Node`, `Msg`, `Cmd`, style: kiểu công khai | FP |
-| `lotus.core` | Vòng Model-Update-View, layout, diff | FP lõi + runtime OOP |
-| `lotus.render` | Vẽ bằng Skia | OOP, mutation cục bộ |
-| `lotus.platform` | Service interface: cửa sổ, input, IME, accessibility | OOP |
-| `lotus.platform.{macos,windows,linux}` | Provider cho từng hệ điều hành | OOP |
+- Hỗ trợ cả hai kiểu handler: hàm `S -> S` (`Program.simple`) và `Msg` + `update` (`Program.of`).
+- Layout: tự viết tập con flexbox bằng Java thuần, nằm trong `lotus.core`.
+- Renderer: dùng Skia qua Skija trước, đặt sau interface `lotus.render`.
+- Animation: một module thuần riêng, `lotus.motion`.
 
-`lotus.api` và `lotus.core` chỉ được `requires java.base`.
+## Module
+
+| Module | Vai trò | Kiểu | Trạng thái |
+|---|---|---|---|
+| `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: kiểu công khai | FP | đã có |
+| `lotus.motion` | Spring, track, `Live<T>` | FP | dự kiến |
+| `lotus.core` | Runtime, diff theo key, layout flexbox, state machine, host headless | FP lõi + runtime OOP | dự kiến |
+| `lotus.render` | Vẽ bằng Skia (Skija) | OOP, mutation cục bộ | dự kiến |
+| `lotus.platform` | Service interface: cửa sổ, input, IME, accessibility | OOP | dự kiến |
+| `lotus.platform.{macos,windows,linux}` | Provider cho từng hệ điều hành | OOP | dự kiến |
+
+`lotus.api`, `lotus.motion` và `lotus.core` chỉ được `requires java.base` (và lẫn nhau).
+
+## Build
+
+Maven 3.9 với JDK 25 trên `JAVA_HOME`:
+
+```bash
+mvn -q verify
+```
+
+Mỗi module Maven là một module JPMS (`src/main/java/module-info.java`). Test dùng JUnit 5, jqwik và AssertJ, chạy trên class path.
 
 ## Làm việc với repo
 

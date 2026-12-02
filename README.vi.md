@@ -10,19 +10,21 @@ sealed interface Msg permits Inc, Dec {}
 record Inc() implements Msg {}
 record Dec() implements Msg {}
 
-static Model update(Model m, Msg msg) {
+static Next<Model, Msg> update(Model m, Msg msg) {
     return switch (msg) {
-        case Inc _ -> new Model(m.count() + 1);
-        case Dec _ -> new Model(m.count() - 1);
+        case Inc _ -> Next.of(new Model(m.count() + 1));
+        case Dec _ -> Next.of(new Model(m.count() - 1));
     };
 }
 
-static Node view(Model m) {
-    return column(
-        text("Count: " + m.count()).size(24),
-        row(button("-", new Dec()), button("+", new Inc()))
+static Node<Msg> view(Model m, Ui<Msg> ui) {
+    return ui.column(
+        ui.text("Count: " + m.count()).fontSize(24),
+        ui.row(ui.button("-", new Dec()), ui.button("+", new Inc())).gap(8)
     ).gap(8).padding(16);
 }
+
+static final Program<Model, Msg> COUNTER = Program.of(new Model(0), Counter::view, Counter::update);
 ```
 
 ## Trạng thái
@@ -32,6 +34,7 @@ Giai đoạn thiết kế. Hiện có bộ quy tắc thiết kế trong [`.claud
 | Skill | Nội dung |
 |---|---|
 | [`paradigm-choice`](.claude/skills/paradigm-choice/SKILL.vi.md) | Khi nào OOP, khi nào FP |
+| [`ui-architecture`](.claude/skills/ui-architecture/SKILL.vi.md) | View, key, hiệu ứng, state machine, animation, frame, headless (học từ GPUI và Rune) |
 | [`java-api-design`](.claude/skills/java-api-design/SKILL.vi.md) | Thiết kế class và API công khai |
 | [`java-types-generics`](.claude/skills/java-types-generics/SKILL.vi.md) | Generics, enum, sealed hierarchy |
 | [`java-errors-concurrency`](.claude/skills/java-errors-concurrency/SKILL.vi.md) | Lỗi, đa luồng, lưu dữ liệu |

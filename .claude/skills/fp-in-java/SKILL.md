@@ -66,20 +66,22 @@ Separate *description* from *execution*. Use `Supplier<T>` or `Stream` for possi
 
 ## 6. Pure state (ch.6)
 
-State is never mutated, only replaced:
+State is never mutated, only replaced. Two forms (see `ui-architecture` §1):
 ```java
-static Model update(Model model, Msg msg) { ... }   // (S, Msg) -> S
+s -> s.withCount(s.count() + 1)                       // small apps: Update<S>, an S -> S function
+static Next<Model, Msg> update(Model m, Msg msg)       // large apps: (S, M) -> Next<S, M>
 ```
+Modes and phases (hover delay, drag, retries) are state machines with a pure `step`: see `ui-architecture` §4.
 Randomness threads its seed through state: `record Rng(long seed) { Pair<Integer, Rng> next() }`.
 
 ## 7. Effects as data (ch.13)
 
 ```java
-public record Next<M>(M model, List<Cmd> commands) {}     // update returns both
-static Next<Model> update(Model m, Msg msg) {
+// Next<S, M>(S state, Cmd<M> cmd): update returns both
+static Next<Model, Msg> update(Model m, Msg msg) {
     return switch (msg) {
-        case Load l   -> new Next<>(m.loading(), List.of(Cmd.http(l.url(), Loaded::new)));
-        case Loaded r -> new Next<>(m.withData(r.body()), List.of());
+        case Load l   -> Next.of(m.loading(), Cmd.perform(() -> http.get(l.url()), Loaded::new));
+        case Loaded r -> Next.of(m.withData(r.body()));   // Loaded(Result<String> body)
     };
 }
 ```

@@ -2,7 +2,7 @@
 
 > Vietnamese reader copy: [gpui-rune.vi.md](gpui-rune.vi.md). Keep both in sync in the same commit.
 
-**Status:** proposal, not yet reflected in the skills or `CLAUDE.md`.
+**Status:** accepted on 2026-12-02. Reflected in the `ui-architecture` skill, `fp-in-java`, `paradigm-choice` and `CLAUDE.md`. Decisions: both handler styles; own flexbox subset in pure Java; Skia (Skija) renderer first; new `lotus.motion` module.
 
 **Sources.** Rune: [`anomalyco/rune`](https://github.com/anomalyco/rune) at `898ec9f` (Dec 2026), read directly: `README.md`, `ARCHITECTURE.md`, `PLAN.md`, `research/01-gpui-zed-warp.md`, `research/06-reactivity-animation.md`. GPUI: taken from Rune's `research/01-gpui-zed-warp.md`, which cites Zed's source at `5447804` (Oct 2026) line by line; Zed's source was not read for this note.
 

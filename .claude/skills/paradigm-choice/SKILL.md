@@ -23,6 +23,8 @@ Root rule: **functional core, imperative shell**.
 | Effects: network, files, timers, clipboard | FP | effects as data (`Cmd`), executed only by the runtime |
 | Native resources: window, surface, font, texture | OOP | encapsulating `final class implements AutoCloseable` |
 | Stateful engine: event loop, scheduler | OOP | one object owns the mutable state behind a small public API |
+| Modes and phases: hover delay, drag, IME, retries | FP | state machine: `sealed` state + pure `step(state, event)` returning effects (see `ui-architecture`) |
+| Animated values | FP | analytic spring track in `lotus.motion`, sampled by the runtime; `view` sets targets only |
 | Hot loops (per-frame rendering) | Local mutation | mutable inside, pure from the outside (Red Book ch.14) |
 | Public API surface | OOP hygiene | static factories, builders, `final`, minimal exports (see `java-api-design`) |
 

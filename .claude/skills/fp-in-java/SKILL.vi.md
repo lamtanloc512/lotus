@@ -61,20 +61,22 @@ Tách *mô tả* khỏi *thực thi*. Dùng `Supplier<T>` hoặc `Stream` cho ch
 
 ## 6. State thuần (ch.6)
 
-State không bị sửa mà được thay bằng state mới:
+State không bị sửa mà được thay bằng state mới. Có hai dạng (xem `ui-architecture` mục 1):
 ```java
-static Model update(Model model, Msg msg) { ... }   // (S, Msg) -> S
+s -> s.withCount(s.count() + 1)                       // app nhỏ: Update<S>, một hàm S -> S
+static Next<Model, Msg> update(Model m, Msg msg)       // app lớn: (S, M) -> Next<S, M>
 ```
+Chế độ và pha (độ trễ hover, kéo, thử lại) là state machine có `step` thuần: xem `ui-architecture` mục 4.
 Cần sinh số ngẫu nhiên thì luồng seed qua state: `record Rng(long seed) { Pair<Integer, Rng> next() }`.
 
 ## 7. Hiệu ứng là dữ liệu (ch.13)
 
 ```java
-public record Next<M>(M model, List<Cmd> commands) {}     // update trả về cả hai
-static Next<Model> update(Model m, Msg msg) {
+// Next<S, M>(S state, Cmd<M> cmd): update trả về cả hai
+static Next<Model, Msg> update(Model m, Msg msg) {
     return switch (msg) {
-        case Load l   -> new Next<>(m.loading(), List.of(Cmd.http(l.url(), Loaded::new)));
-        case Loaded r -> new Next<>(m.withData(r.body()), List.of());
+        case Load l   -> Next.of(m.loading(), Cmd.perform(() -> http.get(l.url()), Loaded::new));
+        case Loaded r -> Next.of(m.withData(r.body()));   // Loaded(Result<String> body)
     };
 }
 ```

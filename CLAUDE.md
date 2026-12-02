@@ -10,6 +10,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
    | Task | Skill |
    |---|---|
    | New type, module or API | `paradigm-choice` (always, first) |
+   | Views, handlers, keys, runtime, frame, animation, input, headless host | `ui-architecture` |
    | Class, record, factory, builder, public method | `java-api-design` |
    | Generics, enums, sealed hierarchies, switch over types | `java-types-generics` |
    | Exceptions, Result, concurrency, persistence | `java-errors-concurrency` |
@@ -19,19 +20,37 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 3. **Functional core, OOP shell.** `update`, `view`, `layout`, `diff` are pure functions. Native resources and the event loop are encapsulated objects.
 4. **Every law has a property test** (jqwik). Core code does not merge without tests.
 5. When reviewing, run the checklist at the end of each relevant skill.
-6. **Bilingual docs.** `SKILL.md`, `CLAUDE.md` and `README.md` are English (read by agents). Each has a Vietnamese reader copy beside it (`SKILL.vi.md`, `CLAUDE.vi.md`, `README.vi.md`). Change one, change the other in the same commit.
+6. **Bilingual docs.** `SKILL.md`, `CLAUDE.md`, `README.md` and `docs/**/*.md` are English (read by agents). Each has a Vietnamese reader copy beside it (`*.vi.md`). Change one, change the other in the same commit.
 
-## Planned modules
+## Decisions (2026-12-02, see `docs/research/gpui-rune.md`)
 
-| Module | Role | Paradigm |
-|---|---|---|
-| `lotus.api` | `Node`, `Msg`, `Cmd`, styles: public types | FP |
-| `lotus.core` | Model-Update-View loop, layout, diff | FP core + OOP runtime |
-| `lotus.render` | Drawing with Skia | OOP, local mutation |
-| `lotus.platform` | Service interface: windows, input, IME, accessibility | OOP |
-| `lotus.platform.{macos,windows,linux}` | One provider per operating system | OOP |
+- Both handler styles: `S -> S` functions (`Program.simple`) and `Msg` + `update` (`Program.of`).
+- Layout: our own flexbox subset in pure Java, in `lotus.core`.
+- Renderer: Skia through Skija first, behind the `lotus.render` interface.
+- Animation: a separate pure module, `lotus.motion`.
 
-`lotus.api` and `lotus.core` may only `requires java.base`.
+## Modules
+
+| Module | Role | Paradigm | Status |
+|---|---|---|---|
+| `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: public types | FP | built |
+| `lotus.motion` | Springs, tracks, `Live<T>` | FP | planned |
+| `lotus.core` | Runtime, keyed diff, flexbox layout, state machines, headless host | FP core + OOP runtime | planned |
+| `lotus.render` | Drawing with Skia (Skija) | OOP, local mutation | planned |
+| `lotus.platform` | Service interface: windows, input, IME, accessibility | OOP | planned |
+| `lotus.platform.{macos,windows,linux}` | One provider per operating system | OOP | planned |
+
+`lotus.api`, `lotus.motion` and `lotus.core` may only `requires java.base` (and each other).
+
+## Build
+
+Maven 3.9 with a JDK 25 on `JAVA_HOME`:
+
+```bash
+mvn -q verify
+```
+
+Each Maven module is a JPMS module (`src/main/java/module-info.java`). Tests use JUnit 5, jqwik and AssertJ and run on the class path.
 
 ## Working with the repo
 

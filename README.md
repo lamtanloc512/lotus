@@ -10,19 +10,21 @@ sealed interface Msg permits Inc, Dec {}
 record Inc() implements Msg {}
 record Dec() implements Msg {}
 
-static Model update(Model m, Msg msg) {
+static Next<Model, Msg> update(Model m, Msg msg) {
     return switch (msg) {
-        case Inc _ -> new Model(m.count() + 1);
-        case Dec _ -> new Model(m.count() - 1);
+        case Inc _ -> Next.of(new Model(m.count() + 1));
+        case Dec _ -> Next.of(new Model(m.count() - 1));
     };
 }
 
-static Node view(Model m) {
-    return column(
-        text("Count: " + m.count()).size(24),
-        row(button("-", new Dec()), button("+", new Inc()))
+static Node<Msg> view(Model m, Ui<Msg> ui) {
+    return ui.column(
+        ui.text("Count: " + m.count()).fontSize(24),
+        ui.row(ui.button("-", new Dec()), ui.button("+", new Inc())).gap(8)
     ).gap(8).padding(16);
 }
+
+static final Program<Model, Msg> COUNTER = Program.of(new Model(0), Counter::view, Counter::update);
 ```
 
 ## Status
@@ -32,6 +34,7 @@ Design phase. The repository holds design rules in [`.claude/skills/`](.claude/s
 | Skill | Covers |
 |---|---|
 | [`paradigm-choice`](.claude/skills/paradigm-choice/SKILL.md) | When to use OOP, when to use FP |
+| [`ui-architecture`](.claude/skills/ui-architecture/SKILL.md) | Views, keys, effects, state machines, animation, frame, headless (from GPUI and Rune) |
 | [`java-api-design`](.claude/skills/java-api-design/SKILL.md) | Class and public API design |
 | [`java-types-generics`](.claude/skills/java-types-generics/SKILL.md) | Generics, enums, sealed hierarchies |
 | [`java-errors-concurrency`](.claude/skills/java-errors-concurrency/SKILL.md) | Errors, concurrency, persistence |

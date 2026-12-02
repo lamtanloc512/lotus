@@ -2,7 +2,7 @@
 
 > Bản tiếng Việt để đọc. Agent dùng [gpui-rune.md](gpui-rune.md) (tiếng Anh). Sửa bản nào thì sửa cả bản kia trong cùng commit.
 
-**Trạng thái:** đề xuất, chưa đưa vào skills hay `CLAUDE.md`.
+**Trạng thái:** đã chấp nhận ngày 2026-12-02. Đã đưa vào skill `ui-architecture`, `fp-in-java`, `paradigm-choice` và `CLAUDE.md`. Quyết định: hỗ trợ cả hai kiểu handler; tự viết tập con flexbox bằng Java thuần; dùng renderer Skia (Skija) trước; thêm module `lotus.motion`.
 
 **Nguồn.** Rune: [`anomalyco/rune`](https://github.com/anomalyco/rune) ở commit `898ec9f` (12/2026), đọc trực tiếp: `README.md`, `ARCHITECTURE.md`, `PLAN.md`, `research/01-gpui-zed-warp.md`, `research/06-reactivity-animation.md`. GPUI: lấy từ `research/01-gpui-zed-warp.md` của Rune, bài này trích mã nguồn Zed ở commit `5447804` (10/2026) tới từng dòng; mã nguồn Zed chưa được đọc trực tiếp cho tài liệu này.
 
