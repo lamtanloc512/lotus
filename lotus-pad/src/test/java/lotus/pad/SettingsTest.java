@@ -180,4 +180,21 @@ class SettingsTest {
         app.send(new Harness.ShowView(Harness.View.EDITOR)).settle().key("mod-n").settle();
         assertThat(app.state().doc().orElseThrow().indent()).isEqualTo(Indent.TABS);
     }
+
+    /** A dragged panel is never narrower than its least width nor wider than its most; well below the least it closes. */
+    @Property
+    void aDraggedPanelFitsOrCloses(@ForAll @net.jqwik.api.constraints.FloatRange(min = -500, max = 1500) float wanted) {
+        var fit = Prefs.fit(wanted, Prefs.PANEL_MIN, Prefs.PANEL_MAX);
+        assertThat(fit.isEmpty()).isEqualTo(wanted < Prefs.PANEL_MIN * Prefs.CLOSE_BELOW);
+        fit.ifPresent(w -> assertThat(w).isBetween(Prefs.PANEL_MIN, Prefs.PANEL_MAX));
+    }
+
+    /** Asking for more never gives less: a wider drag gives a panel at least as wide. */
+    @Property
+    void aWiderDragNeverGivesANarrowerPanel(@ForAll @net.jqwik.api.constraints.FloatRange(min = 0, max = 1000) float a,
+                                             @ForAll @net.jqwik.api.constraints.FloatRange(min = 0, max = 500) float more) {
+        int first = Prefs.fit(a, Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX).orElse(0);
+        int second = Prefs.fit(a + more, Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX).orElse(0);
+        assertThat(second).isGreaterThanOrEqualTo(first);
+    }
 }

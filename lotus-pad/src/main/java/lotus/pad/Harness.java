@@ -455,8 +455,12 @@ final class Harness {
                 if (drag.phase() == lotus.api.Drag.Phase.START) {
                     yield Next.of(m.harness(h.layout(h.layout().base(m.prefs().panel()))));
                 }
-                var prefs = m.prefs().panel(Math.round(h.layout().base() - drag.dx()));
-                var next = m.prefs(prefs);
+                // narrower than the least width the panel closes; the same drag can open it again
+                var fit = Prefs.fit(h.layout().base() - drag.dx(), Prefs.PANEL_MIN, Prefs.PANEL_MAX);
+                var next = fit.isPresent()
+                        ? m.prefs(m.prefs().panel(fit.getAsInt())).harness(h.layout(h.layout().right(true)))
+                        : m.harness(h.layout(h.layout().right(false)));
+                var prefs = next.prefs();
                 yield drag.phase() == lotus.api.Drag.Phase.END ? Next.of(next, Cmd.perform(() -> {
                     env.savePrefs().accept(prefs);
                     return true;

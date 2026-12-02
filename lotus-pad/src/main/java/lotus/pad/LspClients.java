@@ -369,6 +369,24 @@ final class LspClients implements LanguagePort, AutoCloseable {
     }
 
     @Override
+    public List<Lsp.Location> references(Path file, Lsp.Pos at) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty()) {
+            return List.of();
+        }
+        var params = new org.eclipse.lsp4j.ReferenceParams(new TextDocumentIdentifier(uri(file)), position(at),
+                new org.eclipse.lsp4j.ReferenceContext(true));
+        var found = server.get().remote().getTextDocumentService().references(params).get(TIMEOUT_S, TimeUnit.SECONDS);
+        var out = new ArrayList<Lsp.Location>();
+        if (found != null) {
+            for (var l : found) {
+                out.add(new Lsp.Location(Path.of(URI.create(l.getUri())), span(l.getRange())));
+            }
+        }
+        return out;
+    }
+
+    @Override
     public List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) throws Exception {
         var server = existing(file);
         if (server.isEmpty()) {
@@ -481,6 +499,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         text.setPublishDiagnostics(new PublishDiagnosticsCapabilities(true));
         text.setDefinition(new org.eclipse.lsp4j.DefinitionCapabilities(false));
         text.setFormatting(new org.eclipse.lsp4j.FormattingCapabilities(false));
+        text.setReferences(new org.eclipse.lsp4j.ReferencesCapabilities(false));
         var caps = new ClientCapabilities();
         caps.setTextDocument(text);
         var workspace = new org.eclipse.lsp4j.WorkspaceClientCapabilities();

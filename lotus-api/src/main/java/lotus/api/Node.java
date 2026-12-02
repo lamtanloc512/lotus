@@ -419,11 +419,12 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * @param onHover    sends the text index and the place when the pointer rests over text half a second
          * @param captures   keystrokes sent as messages instead of editing, while present (Up, Down, Enter and
          *                   Escape for an open completion list)
+         * @param minimap    the file in miniature at the editor's right, the visible part marked; a click scrolls there
          * @param <M>        the message type
          */
         public record Assist<M>(List<Squiggle> squiggles, java.util.Optional<Function<Anchor, ? extends M>> onCaretAt,
                                 java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHover,
-                                java.util.Map<String, M> captures) {
+                                java.util.Map<String, M> captures, boolean minimap) {
             public Assist {
                 squiggles = List.copyOf(squiggles);
                 Objects.requireNonNull(onCaretAt, "onCaretAt");
@@ -436,7 +437,8 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
 
             /** Nothing added. */
             public static <M> Assist<M> none() {
-                return new Assist<>(List.of(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Map.of());
+                return new Assist<>(List.of(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Map.of(),
+                        false);
             }
         }
 
@@ -514,24 +516,29 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
 
         /** Wavy underlines, for problems a language server found; see {@link Squiggle}. */
         public Editor<M> squiggles(List<Squiggle> lines) {
-            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures()));
+            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap()));
         }
 
         /** Sends {@code onCaretAt} of where the caret is drawn whenever it moves; see {@link Assist}. */
         public Editor<M> onCaretAt(Function<Anchor, ? extends M> onCaretAt) {
             return withAssist(new Assist<>(assist.squiggles(), java.util.Optional.of(onCaretAt), assist.onHover(),
-                    assist.captures()));
+                    assist.captures(), assist.minimap()));
         }
 
         /** Sends {@code onHover} of the index and place the pointer rests on; see {@link Assist}. */
         public Editor<M> onHover(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHover) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), java.util.Optional.of(onHover),
-                    assist.captures()));
+                    assist.captures(), assist.minimap()));
         }
 
         /** Takes {@code keys} (keystroke to message) from the editor while set; see {@link Assist}. */
         public Editor<M> captures(java.util.Map<String, M> keys) {
-            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), keys));
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), keys, assist.minimap()));
+        }
+
+        /** Shows the file in miniature at the editor's right ({@code on}); see {@link Assist}. */
+        public Editor<M> minimap(boolean on) {
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(), on));
         }
 
         private Editor<M> withAssist(Assist<M> a) {

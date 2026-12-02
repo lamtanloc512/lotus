@@ -88,6 +88,8 @@ final class PadView {
                 .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit())
                 .onKey("mod-shift-t", new Pad.UseSyntax())
                 .onKey("ctrl-space", new Code.Complete()).onKey("f12", new Code.Define())
+                .onKey("shift-f12", new Code.FindReferences()).onKey("ctrl-minus", new Code.Back())
+                .onKey("ctrl-shift-minus", new Code.Forward())
                 .onKey("shift-alt-f", new Code.Format()).onKey("mod-alt-b", new Harness.ToggleRight())
                 .onKey("mod-alt-t", m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())
                 .onKey("f2", m.doc().flatMap(Pad.Doc::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose())).onKey("mod-shift-m", new Code.ShowProblems());
@@ -300,6 +302,7 @@ final class PadView {
                         .gap(t.space(2)).onKey("enter", new Pad.QuickFirst());
             }
             case PROBLEMS -> Code.problems(m, k);
+            case REFERENCES -> Code.references(m, k);
             case NEW_FILE, NEW_FOLDER, RENAME -> {
                 var target = m.nameFor().map(p -> m.root().relativize(p).toString()).orElse("");
                 var what = switch (m.panel()) {
@@ -371,7 +374,7 @@ final class PadView {
         if (m.found().isPresent()) {
             editor = editor.select(m.found().get(), m.token());
         }
-        editor = Code.decorate(editor, m, d, t);
+        editor = Code.decorate(editor, m, d, t).minimap(true);
         return ui.column(editor.key("doc-" + d.id())).grow(1)
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
     }

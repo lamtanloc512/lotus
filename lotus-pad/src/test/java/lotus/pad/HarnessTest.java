@@ -256,8 +256,44 @@ class HarnessTest {
         app.feedDrag(edge, 400, 364, 420).settle();
         assertThat(app.state().prefs().sidebar()).isEqualTo(360);
         assertThat(saved).extracting(Prefs::sidebar).containsExactly(360);
-        app.feedDrag(364, 400, 20, 400).settle(); // never narrower than the least width
+        app.feedDrag(364, 400, Prefs.SIDEBAR_MIN - 20, 400).settle(); // a little below the least width: it holds
+        assertThat(app.state().sidebar()).isTrue();
         assertThat(app.state().prefs().sidebar()).isEqualTo(Prefs.SIDEBAR_MIN);
+        app.feedDrag(Prefs.SIDEBAR_MIN + Pad.SPLITTER / 2, 400, 30, 400).settle(); // well below: it closes
+        assertThat(app.state().sidebar()).isFalse();
+        assertThat(app.state().prefs().sidebar()).isEqualTo(Prefs.SIDEBAR_MIN); // and opens at its last width
+        app.key("mod-b").settle();
+        assertThat(app.state().sidebar()).isTrue();
+    }
+
+    /** A drag that closed the sidebar opens it again when it comes back, before the button is let go. */
+    @Example
+    void aDragThatClosedTheSidebarCanOpenItAgain() {
+        var app = harness(new Scripted());
+        app.send(new Pad.ResizeSidebar(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 264, 300)))
+                .send(new Pad.ResizeSidebar(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, -244, 0, 20, 300))).settle();
+        assertThat(app.state().sidebar()).isFalse();
+        app.send(new Pad.ResizeSidebar(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 0, 304, 300)))
+                .send(new Pad.ResizeSidebar(new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, 0, 304, 300))).settle();
+        assertThat(app.state().sidebar()).isTrue();
+        assertThat(app.state().prefs().sidebar()).isEqualTo(300);
+    }
+
+    /** Dragging the right-hand panel well below its least width closes it; it opens at its last width. */
+    @Example
+    void theRightPanelClosesWhenDraggedTooNarrow() {
+        var app = harness(new Scripted());
+        app.key("mod-alt-b").settle();
+        int before = app.state().prefs().panel();
+        app.send(new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 900, 300)))
+                .send(new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, before - 50, 0, 900, 300)))
+                .send(new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.END, before - 50, 0, 900, 300)))
+                .settle();
+        assertThat(app.state().harness().layout().right()).isFalse();
+        assertThat(app.dump()).doesNotContain("text \"Context limit\"");
+        app.key("mod-alt-b").settle();
+        assertThat(app.state().prefs().panel()).isEqualTo(before);
+        assertThat(app.dump()).contains("text \"Context limit\"");
     }
 
     /** Without a model, sending shows a warning in the corner whose button opens the settings. */

@@ -87,6 +87,12 @@ class CodeTest {
         }
 
         @Override
+        public List<Lsp.Location> references(Path file, Lsp.Pos at) {
+            return List.of(new Lsp.Location(root.resolve("lib.py"), new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9))),
+                    new Lsp.Location(file, new Lsp.Span(new Lsp.Pos(1, 0), new Lsp.Pos(1, 2))));
+        }
+
+        @Override
         public List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) {
             return List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "# formatted\n"));
         }
@@ -161,5 +167,20 @@ class CodeTest {
         var app = pad(new Scripted()).doubleClick("main.py").settle();
         app.key("shift-alt-f").settle();
         assertThat(app.state().doc().orElseThrow().text()).startsWith("# formatted\nimport os");
+    }
+
+    /** References list each place with its line; picking one goes there, and Go Back comes back. */
+    @Example
+    void referencesListPlacesAndBackComesBack() {
+        var app = pad(new Scripted()).doubleClick("main.py").settle();
+        app.key("shift-f12").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
+        assertThat(app.dump()).contains("text \"def greet():\"").contains("text \"os.\"");
+        app.press("def greet():").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        app.key("ctrl-minus").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+        app.key("ctrl-shift-minus").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
     }
 }

@@ -40,6 +40,11 @@ interface LanguagePort {
     /** Where the thing at {@code at} is defined. */
     List<Lsp.Location> definition(Path file, Lsp.Pos at) throws Exception;
 
+    /** Every place the thing at {@code at} is used, its definition included. */
+    default List<Lsp.Location> references(Path file, Lsp.Pos at) throws Exception {
+        return List.of();
+    }
+
     /** The edits that format the whole file, indenting with {@code tabSize} spaces or tabs. */
     List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) throws Exception;
 

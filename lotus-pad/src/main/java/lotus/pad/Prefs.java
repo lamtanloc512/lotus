@@ -33,7 +33,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
              Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont, int panel) {
 
     /** The narrowest and widest right-hand panel. */
-    static final int PANEL_MIN = 300, PANEL_MAX = 720;
+    static final int PANEL_MIN = 240, PANEL_MAX = 720;
 
     /** With the right-hand panel's default width. */
     Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
@@ -56,7 +56,20 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     }
 
     /** The narrowest and widest sidebar. */
-    static final int SIDEBAR_MIN = 180, SIDEBAR_MAX = 520;
+    static final int SIDEBAR_MIN = 140, SIDEBAR_MAX = 520;
+
+    /** Dragged narrower than this share of its minimum, a panel closes. */
+    static final float CLOSE_BELOW = 0.6f;
+
+    /**
+     * The width a panel takes when a drag asks for {@code wanted}: between {@code min} and {@code max}, or none
+     * (the panel closes) when the drag goes well below {@code min}. In between it holds at {@code min}, so a
+     * panel snaps shut rather than shrinking to nothing, and opens again if the same drag comes back.
+     */
+    static java.util.OptionalInt fit(float wanted, int min, int max) {
+        return wanted < min * CLOSE_BELOW ? java.util.OptionalInt.empty()
+                : java.util.OptionalInt.of(Math.clamp(Math.round(wanted), min, max));
+    }
 
     /** With the sidebar's default width. */
     Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,

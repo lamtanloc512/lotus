@@ -204,7 +204,80 @@ final class Editors {
             }
         }
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
-                caret, composition, guides, waves);
+                caret, composition, guides, waves, minimap(id, ed, lines, area, m, b));
+    }
+
+    // ---- the minimap ------------------------------------------------------------------------------
+
+    /** How wide the minimap is, how tall one of its lines, and how wide one character. */
+    static final float MINI_WIDTH = 96, MINI_LINE = 2, MINI_CHAR = 1.25f;
+
+    /** The minimap's strip, inside the editor's box, when the editor has one. */
+    static Optional<Rect> miniArea(Node.Editor<?> ed, Rect b) {
+        if (!ed.assist().minimap() || b.width() < MINI_WIDTH * 4) {
+            return Optional.empty();
+        }
+        return Optional.of(new Rect(b.x() + b.width() - MINI_WIDTH, b.y(), MINI_WIDTH, b.height()));
+    }
+
+    /**
+     * The first line the minimap shows: it scrolls with the editor, so that both reach their ends together
+     * when the file is taller than the minimap.
+     */
+    static float miniScroll(Lines lines, Interaction.Area area, Metrics m, Rect b) {
+        float content = lines.count() * MINI_LINE;
+        float max = maxY(lines, m, b);
+        if (content <= b.height() || max <= 0) {
+            return 0;
+        }
+        return (area.scrollY() / max) * (content - b.height());
+    }
+
+    private static Optional<Interaction.Minimap> minimap(NodeId id, Node.Editor<?> ed, Lines lines, Interaction.Area area,
+                                                        Metrics m, Rect b) {
+        var strip = miniArea(ed, b);
+        if (strip.isEmpty()) {
+            return Optional.empty();
+        }
+        var a = strip.get();
+        float scroll = miniScroll(lines, area, m, b);
+        int first = (int) Math.floor(scroll / MINI_LINE);
+        int last = Math.min(lines.count() - 1, first + (int) Math.ceil(a.height() / MINI_LINE));
+        var colours = Highlights.rows(id, ed.highlighter(), lines, first, last);
+        var blocks = new ArrayList<Interaction.Block>();
+        int maxCols = (int) ((a.width() - 8) / MINI_CHAR);
+        for (int i = first; i <= last; i++) {
+            var raw = Lines.expand(lines.line(i));
+            float y = a.y() + i * MINI_LINE - scroll;
+            var tokens = colours.isEmpty() ? List.<lotus.api.Highlighter.Token>of() : colours.get(i - first).tokens();
+            int col = 0;
+            while (col < raw.length() && col < maxCols) { // one block per run of non-blank characters
+                while (col < raw.length() && Character.isWhitespace(raw.charAt(col))) {
+                    col++;
+                }
+                int start = col;
+                while (col < raw.length() && !Character.isWhitespace(raw.charAt(col))) {
+                    col++;
+                }
+                if (col > start) {
+                    int at = start;
+                    var colour = tokens.stream().filter(t -> t.start() <= at && at < t.end())
+                            .flatMap(t -> t.style().color().stream()).findFirst();
+                    blocks.add(new Interaction.Block(new Rect(a.x() + 4 + start * MINI_CHAR, y,
+                            (Math.min(col, maxCols) - start) * MINI_CHAR, MINI_LINE * 0.75f), colour));
+                }
+            }
+        }
+        float top = a.y() + area.scrollY() / m.lineHeight() * MINI_LINE - scroll;
+        float tall = Math.max(MINI_LINE * 4, b.height() / m.lineHeight() * MINI_LINE);
+        return Optional.of(new Interaction.Minimap(a, blocks, new Rect(a.x(), top, a.width(), tall)));
+    }
+
+    /** The scroll that puts the minimap's point {@code y} in the middle of the editor. */
+    static float scrollForMini(Lines lines, Interaction.Area area, Metrics m, Rect b, float y) {
+        float scroll = miniScroll(lines, area, m, b);
+        float line = (y - b.y() + scroll) / MINI_LINE;
+        return Math.clamp(line * m.lineHeight() - b.height() / 2, 0, maxY(lines, m, b));
     }
 
     /** Where the caret of {@code area} is drawn in {@code box}, whether or not it blinks on now. */

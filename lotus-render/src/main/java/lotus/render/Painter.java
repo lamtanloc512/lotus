@@ -163,9 +163,11 @@ public final class Painter {
                 text.draw(canvas, label, view.spec(), numbers, right - w, row.y(), UNBOUNDED);
             }
         }
-        // the text area, right of the gutter
+        // the minimap, at the right, then the text area between the gutter and it
+        float mini = view.minimap().map(mm -> mm.area().width()).orElse(0f);
+        view.minimap().ifPresent(mm -> minimap(canvas, mm, ink, fill));
         canvas.clipRect(io.github.humbleui.types.Rect.makeXYWH(r.x() + view.gutter(), r.y(),
-                Math.max(0, r.width() - view.gutter()), r.height()));
+                Math.max(0, r.width() - view.gutter() - mini), r.height()));
         fill.setColor(ed.markStyle().background().orElse(options.accent().withAlpha(0.25)).argb());
         for (var m : view.marks()) {
             canvas.drawRect(rect(m), fill);
@@ -187,6 +189,22 @@ public final class Painter {
         fill.setColor(ink);
         view.composition().ifPresent(u -> canvas.drawRect(rect(u), fill));
         view.caret().ifPresent(c -> canvas.drawRect(rect(c), fill));
+        canvas.restoreToCount(save);
+    }
+
+    /** The file in miniature: each run of characters a faint block in its colour, the visible part a band. */
+    private static void minimap(Canvas canvas, Interaction.Minimap mm, int ink, Paint fill) {
+        int save = canvas.save();
+        canvas.clipRect(rect(mm.area()));
+        var inkColor = new lotus.api.Color(ink);
+        fill.setColor(inkColor.withAlpha(0.07).argb()); // the band of what the editor shows
+        canvas.drawRect(rect(mm.viewport()), fill);
+        for (var b : mm.blocks()) {
+            fill.setColor(b.color().orElse(inkColor).withAlpha(0.55).argb());
+            canvas.drawRect(rect(b.rect()), fill);
+        }
+        fill.setColor(inkColor.withAlpha(0.08).argb()); // a hairline between the text and the minimap
+        canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(mm.area().x(), mm.area().y(), 1, mm.area().height()), fill);
         canvas.restoreToCount(save);
     }
 

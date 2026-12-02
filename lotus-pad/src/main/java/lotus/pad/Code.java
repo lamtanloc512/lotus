@@ -36,9 +36,13 @@ final class Code {
      * @param typed    the last edit typed one character: the next caret move may ask for completions
      * @param reveal   a place to select once its file is open (go to definition, a problem)
      * @param seq      counts the documents' updates sent to the servers, so a late one is dropped
+     * @param refs     the places the last Find References found, with their lines
+     * @param back     places visited before, the last one last (Go Back)
+     * @param forward  places gone back from, the next one last (Go Forward)
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
-                 Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq) {
+                 Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, List<Ref> refs,
+                 List<Lsp.Location> back, List<Lsp.Location> forward) {
 
         State {
             problems = Map.copyOf(problems);
@@ -46,29 +50,40 @@ final class Code {
             Objects.requireNonNull(caretAt, "caretAt");
             status = Map.copyOf(status);
             Objects.requireNonNull(reveal, "reveal");
+            refs = List.copyOf(refs);
+            back = List.copyOf(back);
+            forward = List.copyOf(forward);
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
-                Optional.empty(), 0);
+                Optional.empty(), 0, List.of(), List.of(), List.of());
+
+        State refs(List<Ref> r) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward);
+        }
+
+        State history(List<Lsp.Location> b, List<Lsp.Location> f) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f);
+        }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -78,13 +93,13 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward);
         }
 
         /** The problems of {@code file}, worst first, then in order. */
@@ -92,6 +107,13 @@ final class Code {
             return file.map(f -> problems.getOrDefault(f, List.of())).orElse(List.of());
         }
     }
+
+    /** A place found by Find References, and the text of its line. */
+    record Ref(Lsp.Location at, String line) {
+    }
+
+    /** How many places Go Back remembers. */
+    static final int HISTORY = 50;
 
     /** What floats over the editor. */
     sealed interface Popup permits Completions, Hover {
@@ -127,7 +149,8 @@ final class Code {
 
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
-            Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Format, Formatted, ShowProblems, GoTo {
+            Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Format, Formatted, ShowProblems, GoTo,
+            FindReferences, Referenced, Back, Forward {
     }
 
     /** A server reported something on its own. */
@@ -200,6 +223,22 @@ final class Code {
 
     /** Show {@code file} with {@code span} selected. */
     record GoTo(Path file, Lsp.Span span) implements Msg {
+    }
+
+    /** List every place the thing at the caret is used (Shift-F12). */
+    record FindReferences() implements Msg {
+    }
+
+    /** The places found, with their lines. */
+    record Referenced(Result<List<Ref>> refs) implements Msg {
+    }
+
+    /** Go back to the place before the last jump (Control-minus). */
+    record Back() implements Msg {
+    }
+
+    /** Go forward again (Control-Shift-minus). */
+    record Forward() implements Msg {
     }
 
     // ---- update ------------------------------------------------------------------------------
@@ -303,12 +342,85 @@ final class Code {
                 return Next.<Pad.Model, Pad.Msg>of(m.doc(d.get().text(Lsp.apply(before, list))).notice("Formatted"));
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not format the file", e));
             case ShowProblems() -> Next.of(m.panel(Pad.Panel.PROBLEMS));
-            case GoTo(var file, var span) -> {
-                var place = new Lsp.Location(file, span);
-                var opened = Pad.update(m.code(c.reveal(Optional.of(place)).popup(Optional.empty())), new Pad.Open(file, true), env);
-                yield Next.of(reveal(opened.state()), opened.cmd());
+            case FindReferences() -> m.doc().filter(d -> served(d, env)).map(d -> {
+                var file = d.path().get();
+                var pos = caret(d);
+                var open = new HashMap<Path, String>();
+                for (var x : m.docs()) {
+                    x.path().ifPresent(p -> open.put(p, x.text()));
+                }
+                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> lines(port.references(file, pos), open),
+                        Referenced::new));
+            }).orElse(noServer(m));
+            case Referenced(var refs) -> refs.fold(
+                    list -> list.isEmpty() ? Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No references found", "")
+                            : Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(list)).panel(Pad.Panel.REFERENCES)),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Find references failed", e));
+            case Back() -> {
+                if (c.back().isEmpty() || here(m).isEmpty()) {
+                    yield Next.of(m);
+                }
+                var back = new java.util.ArrayList<>(c.back());
+                var to = back.removeLast();
+                var forward = new java.util.ArrayList<>(c.forward());
+                forward.add(here(m).get());
+                yield show(m.code(c.history(back, forward)), to, env);
+            }
+            case Forward() -> {
+                if (c.forward().isEmpty() || here(m).isEmpty()) {
+                    yield Next.of(m);
+                }
+                var forward = new java.util.ArrayList<>(c.forward());
+                var to = forward.removeLast();
+                var back = new java.util.ArrayList<>(c.back());
+                back.add(here(m).get());
+                yield show(m.code(c.history(back, forward)), to, env);
+            }
+            case GoTo(var file, var span) -> { // a jump: remember where it came from
+                var back = new java.util.ArrayList<>(c.back());
+                here(m).ifPresent(back::add);
+                while (back.size() > HISTORY) {
+                    back.removeFirst();
+                }
+                yield show(m.code(c.history(back, List.of())), new Lsp.Location(file, span), env);
             }
         };
+    }
+
+    /** The shown document's caret as a place, if the document has a file. */
+    private static Optional<Lsp.Location> here(Pad.Model m) {
+        return m.doc().flatMap(d -> d.path().map(p -> {
+            var pos = caret(d);
+            return new Lsp.Location(p, new Lsp.Span(pos, pos));
+        }));
+    }
+
+    /** {@code places} with the text of their lines: from open tabs, else from disk. */
+    private static List<Ref> lines(List<Lsp.Location> places, Map<Path, String> open) throws java.io.IOException {
+        var texts = new HashMap<Path, List<String>>();
+        var out = new ArrayList<Ref>();
+        for (var p : places) {
+            var lines = texts.get(p.file());
+            if (lines == null) {
+                var text = open.containsKey(p.file()) ? open.get(p.file())
+                        : java.nio.file.Files.exists(p.file()) ? java.nio.file.Files.readString(p.file()) : "";
+                lines = text.lines().toList();
+                texts.put(p.file(), lines);
+            }
+            int n = p.span().start().line();
+            out.add(new Ref(p, n < lines.size() ? lines.get(n).strip() : ""));
+        }
+        return out;
+    }
+
+    /** Shows {@code place}: its file opened (if need be), its span selected. */
+    private static Next<Pad.Model, Pad.Msg> show(Pad.Model m, Lsp.Location place, Pad.Env env) {
+        {
+            var c = m.code();
+            var opened = Pad.update(m.code(c.reveal(Optional.of(place)).popup(Optional.empty())),
+                    new Pad.Open(place.file(), true), env);
+            return Next.of(reveal(opened.state()), opened.cmd());
+        }
     }
 
     private static Next<Pad.Model, Pad.Msg> noServer(Pad.Model m) {
@@ -555,6 +667,33 @@ final class Code {
                         k.button("\u00d7", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
                 .gap(t.space(2)).align(lotus.api.Align.CENTER);
         return ui.column(head, ui.column(rows).gap(t.space(0.25f)).scrollY().height(Math.min(220, 30 * Math.max(1, rows.size()))))
+                .gap(t.space(1));
+    }
+
+    /** The references bar: each place a click away, grouped by file, with its line. */
+    static lotus.api.Node.Box<Pad.Msg> references(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        var refs = m.code().refs();
+        for (int i = 0; i < refs.size(); i++) {
+            var r = refs.get(i);
+            var name = m.root().relativize(r.at().file().toAbsolutePath()).toString();
+            var at = (r.at().span().start().line() + 1) + ":" + (r.at().span().start().character() + 1);
+            rows.add(ui.row(k.text(r.line(), lotus.kit.Type.SM).fontFamily(t.fonts().mono()).color(t.foreground())
+                                    .maxLines(1).grow(1),
+                            k.text(name + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1))
+                    .gap(t.space(3)).align(lotus.api.Align.CENTER).height(t.space(7))
+                    .padding(lotus.api.Insets.symmetric(0, t.space(2))).radius(t.radiusMd())
+                    .hover(lotus.api.Style.empty().background(t.accent()))
+                    .active(lotus.api.Style.empty().background(k.pressed()))
+                    .onPress(new GoTo(r.at().file(), r.at().span())).key(i));
+        }
+        var head = ui.row(k.text("References", lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM),
+                        k.text(String.valueOf(refs.size()), lotus.kit.Type.XS).color(t.mutedForeground()), ui.spacer(),
+                        k.button("\u00d7", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
+                .gap(t.space(2)).align(lotus.api.Align.CENTER);
+        return ui.column(head, ui.column(rows).gap(t.space(0.25f)).scrollY().height(Math.min(240, 30 * Math.max(1, refs.size()))))
                 .gap(t.space(1));
     }
 

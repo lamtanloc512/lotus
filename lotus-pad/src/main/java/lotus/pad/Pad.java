@@ -122,7 +122,7 @@ public final class Pad {
 
     /** What the bar above the editor shows. */
     public enum Panel {
-        NONE, FIND, QUICK_OPEN, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME
+        NONE, FIND, QUICK_OPEN, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES
     }
 
     /**
@@ -759,10 +759,12 @@ public final class Pad {
                             l.text(), l.text(), l.eol(), new Position(1, 1, 0, 0),
                             lotus.api.Indent.detect(l.text(), m.prefs().indent()), !keep))),
                     err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Could not open " + file.getFileName(), err));
-            case ResizeSidebar(var drag) -> {
-                var prefs = m.prefs().sidebar(Math.round(drag.x() - SPLITTER / 2));
-                yield drag.phase() != lotus.api.Drag.Phase.END ? Next.of(m.prefs(prefs))
-                        : Next.of(m.prefs(prefs), Cmd.perform(() -> {
+            case ResizeSidebar(var drag) -> { // narrower than the least width it closes; the same drag can open it again
+                var fit = Prefs.fit(drag.x() - SPLITTER / 2f, Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX);
+                var next = fit.isPresent() ? m.prefs(m.prefs().sidebar(fit.getAsInt())).sidebar(true) : m.sidebar(false);
+                var prefs = next.prefs();
+                yield drag.phase() != lotus.api.Drag.Phase.END ? Next.of(next)
+                        : Next.of(next, Cmd.perform(() -> {
                             env.savePrefs().accept(prefs);
                             return true;
                         }, r -> new Remembered()));

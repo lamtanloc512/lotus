@@ -491,7 +491,21 @@ public final class Interaction {
                 var hit = FocusTree.at(measured, at);
                 var field = hit.flatMap(FocusTree.Target::input);
                 var editor = hit.flatMap(FocusTree.Target::editor);
-                if (hit.isPresent() && editor.isPresent()) {
+                var strip = hit.flatMap(FocusTree.Target::editor)
+                        .flatMap(ed -> Editors.miniArea(ed, hit.get().box().bounds())).filter(a -> a.contains(at));
+                if (hit.isPresent() && editor.isPresent() && strip.isPresent()) { // the minimap: scroll there
+                    var target = hit.get();
+                    var area = areaFor(s, target.id(), editor.get());
+                    var lines = Lines.of(area.edit().shown());
+                    var m = Editors.metrics(editor.get(), lines.count(), text);
+                    float to = Editors.scrollForMini(lines, area, m, target.box().bounds(), at.y());
+                    var areas = new HashMap<>(s.areas());
+                    areas.put(target.id(), area.scrolled(area.scrollX(), to));
+                    s = s.withAreas(areas);
+                    focus = Optional.of(new Focus(target.id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
+                    selecting = false;
+                    blurred = false;
+                } else if (hit.isPresent() && editor.isPresent()) {
                     var target = hit.get();
                     var area = areaFor(s, target.id(), editor.get());
                     var lines = Lines.of(area.edit().shown());
@@ -1219,17 +1233,38 @@ public final class Interaction {
      * @param guides      indent guides, one hairline per level per visible line, when the editor's
      *                    {@link lotus.api.Indent} has a guide colour
      * @param squiggles   wavy underlines, for problems
+     * @param minimap     the file in miniature at the right, when the editor shows one
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
                              List<Row> rows, List<Rect> selection, List<Rect> marks, Optional<Rect> caret,
-                             Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles) {
+                             Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
+                             Optional<Minimap> minimap) {
         public EditorView {
             squiggles = List.copyOf(squiggles);
+            Objects.requireNonNull(minimap, "minimap");
             rows = List.copyOf(rows);
             selection = List.copyOf(selection);
             marks = List.copyOf(marks);
             guides = List.copyOf(guides);
         }
+    }
+
+    /**
+     * An editor's minimap: its strip, a block per run of characters (in its syntax colour, if any), and the band
+     * of what the editor shows now.
+     *
+     * @param area     the strip
+     * @param blocks   the miniature text
+     * @param viewport the visible part
+     */
+    public record Minimap(Rect area, List<Block> blocks, Rect viewport) {
+        public Minimap {
+            blocks = List.copyOf(blocks);
+        }
+    }
+
+    /** One run of characters in a minimap, and its colour when its syntax has one. */
+    public record Block(Rect rect, Optional<lotus.api.Color> color) {
     }
 
     /**

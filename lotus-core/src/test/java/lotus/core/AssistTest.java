@@ -96,4 +96,25 @@ class AssistTest {
         plain.key("down").frame();
         assertThat(plain.state()).doesNotContain("next");
     }
+
+    /** The minimap draws each run of characters, marks what shows, and a click there scrolls the editor. */
+    @Example
+    void theMinimapShowsTheFileAndAClickScrolls() {
+        var text = new StringBuilder();
+        for (int i = 0; i < 400; i++) {
+            text.append("line ").append(i).append(" of text\n");
+        }
+        Program<List<Object>, Object> program = Program.of(List.of(), lotus.api.Cmd.none(), (log, ui) ->
+                UI.column(UI.editor(text.toString(), t -> t).minimap(true).grow(1)).grow(1), (log, msg) -> Next.of(log));
+        var app = Headless.start(program, Size.of(600, 300), Trees.TEXT, Platform.MAC).settle();
+        var view = app.overlay().editors().values().iterator().next();
+        var mini = view.minimap().orElseThrow();
+        assertThat(mini.area().x()).isEqualTo(600 - 96f);
+        assertThat(mini.blocks()).isNotEmpty();
+        assertThat(mini.viewport().y()).isEqualTo(0f);
+        app.click(mini.area().x() + 20, 290).frame();
+        var after = app.overlay().editors().values().iterator().next();
+        assertThat(after.rows().getFirst().number()).isGreaterThan(50); // scrolled far down
+        assertThat(after.minimap().orElseThrow().viewport().y()).isGreaterThan(0f);
+    }
 }
