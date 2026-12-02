@@ -63,4 +63,17 @@ class StreamAndStackTest {
         // the full-size layer is on top everywhere: the page under it takes no press
         assertThat(HitTest.pressAt(m, Point.of(1, 1))).isEmpty();
     }
+
+    @net.jqwik.api.Example
+    void aLayerOverAFocusedFieldHidesItsRing() {
+        Node<String> field = UI.input("", "", v -> v).width(200);
+        var tab = new Interaction.KeyDown(lotus.api.Keystroke.parse("tab", lotus.api.Platform.MAC));
+        var open = Layout.measure(UI.column(field), lotus.core.Size.of(300, 200), Trees.TEXT);
+        var s = Interaction.step(Interaction.<String>initial(), tab, open, Trees.TEXT, lotus.api.Platform.MAC).state();
+        assertThat(Interaction.overlay(s, open, Trees.TEXT, lotus.api.Platform.MAC).ring()).isPresent();
+        var covered = Layout.measure(UI.stack(UI.column(field), UI.row().onPress("close")), lotus.core.Size.of(300, 200),
+                Trees.TEXT);
+        var under = Interaction.step(Interaction.<String>initial(), tab, covered, Trees.TEXT, lotus.api.Platform.MAC).state();
+        assertThat(Interaction.overlay(under, covered, Trees.TEXT, lotus.api.Platform.MAC).ring()).isEmpty();
+    }
 }

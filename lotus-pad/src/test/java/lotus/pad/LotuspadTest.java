@@ -39,7 +39,7 @@ class LotuspadTest {
 
     private Headless<Pad.Model, Pad.Msg> pad() {
         return Headless.start(Lotuspad.program(root, Theme.light()), Size.of(1200, 800), TextMeasurer.monospace(),
-                Platform.MAC).settle();
+                Platform.MAC).send(new Harness.ShowView(Harness.View.EDITOR)).settle(); // the agent view is the default
     }
 
     @Example
@@ -141,7 +141,7 @@ class LotuspadTest {
     void quittingAsksOnlyWhenSomethingIsUnsaved() {
         var quits = new java.util.concurrent.atomic.AtomicInteger();
         var app = Headless.start(Lotuspad.program(root, Theme.light(), quits::incrementAndGet), Size.of(1200, 800),
-                TextMeasurer.monospace(), Platform.MAC).settle();
+                TextMeasurer.monospace(), Platform.MAC).send(new Harness.ShowView(Harness.View.EDITOR)).settle();
         app.press("notes.txt").settle().type("x").frame();
         app.key("mod-q").settle();
         assertThat(quits.get()).isZero();
@@ -197,9 +197,10 @@ class LotuspadTest {
     void openFolderSwitchesThePanelAndKeepsTheTabs() throws IOException {
         var other = Files.createDirectories(root.resolve("docs"));
         var remembered = new java.util.ArrayList<Path>();
-        var env = new Pad.Env(() -> { }, () -> java.util.Optional.of(other), remembered::add);
+        var env = new Pad.Env(() -> { }, () -> java.util.Optional.of(other), remembered::add, AgentPort.NONE);
         var app = Headless.start(Lotuspad.program(root, Theme.light(), java.util.Optional.empty(), env,
-                PadView.Chrome.MAC), Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC).settle();
+                PadView.Chrome.MAC), Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC)
+                .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
         app.press("notes.txt").settle();
         assertThat(app.dump()).contains("dragWindow"); // the title bar the app draws moves the window
         app.key("mod-o").settle();
@@ -207,7 +208,7 @@ class LotuspadTest {
         assertThat(app.dump()).contains("text \"DOCS\"").contains("text \"readme.md\"");
         assertThat(app.state().docs()).hasSize(1); // notes.txt stays open
         assertThat(remembered).containsExactly(other.toAbsolutePath().normalize());
-        var cancelled = new Pad.Env(() -> { }, java.util.Optional::empty, remembered::add);
+        var cancelled = new Pad.Env(() -> { }, java.util.Optional::empty, remembered::add, AgentPort.NONE);
         var same = Pad.update(app.state(), new Pad.FolderChosen(lotus.api.Result.ok(java.util.Optional.empty())), cancelled);
         assertThat(same.state().root()).isEqualTo(app.state().root());
     }

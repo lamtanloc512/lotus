@@ -1,0 +1,67 @@
+package lotus.pad;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.function.Consumer;
+import lotus.agent.AgentEvent;
+import lotus.agent.Session;
+
+/**
+ * The coding agent as the editor sees it: start a request, answer a pause, stop, and the model settings.
+ * The real one runs AgentScope ({@code lotus.agent.scope.Agents}); tests use a scripted one. Methods that
+ * run the agent block until the run ends or pauses, so they are called from commands, off the UI thread.
+ */
+public interface AgentPort {
+
+    /** Runs {@code request} in session {@code session} on {@code root}, reporting through {@code emit}. */
+    void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit);
+
+    /** Answers the paused calls ({@code true} allows a call), reporting the rest of the run. */
+    void answer(Path root, String session, Map<String, Boolean> allowed, Session.Mode mode, Consumer<AgentEvent> emit);
+
+    /** Stops the session's run. */
+    void stop(String session);
+
+    /** Whether a model is set up (a key, or a local address). */
+    boolean ready();
+
+    /** The model's name, for the composer. */
+    String model();
+
+    /** Saves {@code key} for the model and returns its name. */
+    String saveKey(String key) throws IOException;
+
+    /** No agent: never ready. */
+    AgentPort NONE = new AgentPort() {
+        @Override
+        public void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+            emit.accept(new AgentEvent.Finished("No model is set up", false));
+        }
+
+        @Override
+        public void answer(Path root, String session, Map<String, Boolean> allowed, Session.Mode mode,
+                           Consumer<AgentEvent> emit) {
+            emit.accept(new AgentEvent.Finished("No model is set up", false));
+        }
+
+        @Override
+        public void stop(String session) {
+        }
+
+        @Override
+        public boolean ready() {
+            return false;
+        }
+
+        @Override
+        public String model() {
+            return "";
+        }
+
+        @Override
+        public String saveKey(String key) {
+            return "";
+        }
+    };
+}

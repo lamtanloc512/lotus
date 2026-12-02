@@ -25,6 +25,12 @@
             <artifactId>lotus-desktop</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <!-- the coding agent; on the class path, so Lotuspad runs on the class path too -->
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-agent</artifactId>
+            <version>${project.version}</version>
+        </dependency>
     </dependencies>
 
     <build>

@@ -1,0 +1,62 @@
+# A desktop harness for a coding agent
+
+> Vietnamese reader copy: [agent-harness.vi.md](agent-harness.vi.md).
+
+Research for turning Lotuspad into a harness: a desktop app where a coding agent works in a folder while
+the user watches, approves and reviews. December 2026.
+
+## What existing harnesses do
+
+| App | How it is built | What it shows |
+|---|---|---|
+| [OpenCode desktop](https://opencode.ai/docs/server/) | A client of `opencode serve`, a local HTTP server (Hono on Bun) with an OpenAPI spec at `/doc` and server-sent events (`/event`, `/global/event`); the terminal UI, the desktop app and the web client all talk to the same server | sessions, the conversation with tool calls, permission prompts, file changes |
+| Claude Code desktop | The agent runs as a local process per session, in its own git worktree by default (redesign of April 2026) | parallel sessions in a sidebar, a review pane with line-level diffs |
+| Codex app, Conductor | One isolated workspace and branch per agent; terminals, diffs, checks and pull requests per workspace | many agents at once, each with its diff |
+| Threadlines, 1Code, Tessera, Tcode (open source) | Wrap existing agents (Claude Code, Codex, OpenCode, or any ACP agent) | diff previews, live tool execution, revert what an agent did |
+
+Common to all of them:
+
+1. **Sessions in a side list**, each with a title from its first request and a status (working, waiting
+   for you, done).
+2. **The conversation as a timeline**: the request, the agent's text, and a compact card per tool call
+   (read, search, edit with `+n −m`, command with its output).
+3. **Approval in the flow**: the agent stops before an edit or a command; the card shows what it will do
+   (a diff, a command line) with Allow and Deny, and a mode that allows some actions without asking.
+4. **Review as a diff**: every file the session changed, listed with its counts, opening to a diff.
+5. **The agent as a separate engine**: the UI consumes a stream of events (text deltas, tool call start
+   and end, results, approval requests) and sends back requests, answers and stop.
+
+## Choosing the agent engine
+
+The user asked for [AgentScope Java](https://github.com/agentscope-ai/agentscope-java) (Alibaba's agent
+framework; version 2.0.5 on Maven Central as `io.agentscope`). It fits: Lotuspad is Java, and AgentScope's
+`ReActAgent` already has what point 5 needs:
+
+- `streamEvents` returns a typed event stream close to AG-UI: `TextBlockDeltaEvent`, `ToolCallDeltaEvent`
+  and `ToolCallEndEvent`, `ToolResultTextDeltaEvent` and `ToolResultEndEvent`, `AgentEndEvent`;
+- a permission engine (`PermissionMode` DEFAULT, ACCEPT_EDITS, EXPLORE, BYPASS; allow, deny and ask rules)
+  that pauses with `RequireUserConfirmEvent` and resumes with `ConfirmResult`s in the next message's
+  metadata;
+- `interrupt(userId, sessionId)` to stop a run, and per-session state keyed by `(userId, sessionId)`;
+- models for Anthropic, OpenAI-compatible services, DashScope, Gemini and Ollama as extensions.
+
+We tried AgentScope's higher-level `HarnessAgent` (workspace, sandboxed file system, memory, skills,
+subagents) first and set it aside for now: its file system writes into an overlay workspace unless set
+up carefully, it wrote its own logs into the project folder, and it calls the model again after each run
+to keep memory. For an editor whose point is "the agent edits your files, you review them", a plain
+`ReActAgent` with our own tools that work directly in the folder is simpler and predictable.
+
+## What we built
+
+- `lotus.api`: `Cmd.stream` (a command that emits messages as it goes, for the agent's events) and
+  `Axis.STACK` (layers, for dialogs).
+- `lotus-agent`: a pure session model (`AgentEvent`, `Session` with `apply`, `FileChange`, a Myers line
+  `Diff`), all with laws, and `lotus.agent.scope.Agents`, the AgentScope bridge with `ProjectTools`
+  (`read_file`, `list_files`, `glob_files`, `grep_files`, `write_file`, `edit_file`, `execute`) that report
+  each file's text before and after a write.
+- Lotuspad: an Agent view (sessions and changes in a collapsible side panel, the conversation with tool
+  cards and approval cards, a composer with the mode and Stop) beside the Editor view; files and diffs open
+  in a dialog over the conversation, with Open in Editor.
+
+Not yet: sessions are kept in memory only; commands that change files (`sed -i`, `git checkout`) are not
+in the change list; one agent runs at a time per folder; no git worktrees.

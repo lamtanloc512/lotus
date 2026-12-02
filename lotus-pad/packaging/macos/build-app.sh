@@ -8,7 +8,7 @@ ARCH=${1:?arm64 or x64}
 OUT=${2:-target/dist}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-SKIJA=0.143.18 JWM=0.4.25 TYPES=0.2.0 VERSION=0.1.0
+SKIJA=0.143.18 VERSION=0.1.0
 case "$ARCH" in arm64) JARCH=aarch64 ;; x64) JARCH=x64 ;; *) echo "arm64 or x64" >&2; exit 2 ;; esac
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
@@ -33,11 +33,13 @@ mkdir -p "$APP/MacOS" "$APP/Resources/lib"
 # app's own: macOS names it Lotuspad in the menu bar and the Dock, with this app's icon
 cp -R "$JHOME/lib" "$JHOME/conf" "$JHOME/legal" "$JHOME/release" "$APP/"
 cp "$JHOME/bin/java" "$APP/MacOS/Lotuspad"
-for m in motion api core kit render desktop pad; do
-  cp "$REPO/lotus-$m/target/lotus-$m-$VERSION-SNAPSHOT.jar" "$APP/Resources/lib/"
-done
-cp "$M2/skija-shared/$SKIJA/skija-shared-$SKIJA.jar" "$M2/skija-macos-$ARCH/$SKIJA/skija-macos-$ARCH-$SKIJA.jar" \
-   "$M2/jwm/$JWM/jwm-$JWM.jar" "$M2/types/$TYPES/types-$TYPES.jar" "$APP/Resources/lib/"
+# Lotuspad and everything it needs at run time (lotus modules, Skia, JWM, AgentScope and its libraries),
+# with Skia's library for this Mac in place of the one for the machine that builds
+cp "$REPO/lotus-pad/target/lotus-pad-$VERSION-SNAPSHOT.jar" "$APP/Resources/lib/"
+(cd "$REPO" && mvn -q -pl lotus-pad dependency:copy-dependencies -DincludeScope=runtime \
+  -DoutputDirectory="$APP/Resources/lib")
+rm -f -- "$APP/Resources/lib/"skija-linux-*.jar "$APP/Resources/lib/"skija-windows-*.jar "$APP/Resources/lib/"skija-macos-*.jar
+cp "$M2/skija-macos-$ARCH/$SKIJA/skija-macos-$ARCH-$SKIJA.jar" "$APP/Resources/lib/"
 cp "$HERE/Lotuspad.icns" "$APP/Resources/"
 
 cat > "$APP/MacOS/lotuspad-launch" <<'EOF'

@@ -1199,7 +1199,8 @@ public final class Interaction {
             return new Overlay(measured, Optional.empty(), Optional.empty(), bars, styles, editors);
         }
         var focus = state.focus().get();
-        Optional<Ring> ring = focus.visible() && target.get().editor().isEmpty() // editors draw no ring
+        // editors draw no ring; nor does a node a layer covers (a dialog over the page)
+        Optional<Ring> ring = focus.visible() && target.get().editor().isEmpty() && !covered(measured, target.get().box())
                 ? Optional.of(ring(target.get())) : Optional.empty();
         boolean caretOn = Math.floorMod((long) Math.floor((now - state.motion().caretSince()) / BLINK), 2L) == 0;
         var field = target.get().input().flatMap(in -> focus.edit()
@@ -1378,6 +1379,13 @@ public final class Interaction {
             var child = box.children().get(i);
             walk(child, id.child(Scrolling.step(child, i)), f);
         }
+    }
+
+    /** Whether a later layer hides {@code box}: what is on top at its centre is not inside it. */
+    private static <M> boolean covered(Measured<M> measured, LayoutBox<M> box) {
+        var b = box.bounds();
+        var path = HitTest.path(measured, Point.of(b.x() + b.width() / 2, b.y() + b.height() / 2));
+        return !path.isEmpty() && !path.contains(box);
     }
 
     private static <M> Ring ring(FocusTree.Target<M> target) {

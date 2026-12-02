@@ -43,7 +43,9 @@ public final class Lotuspad {
     static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme, java.util.Optional<lotus.kit.SyntaxTheme> syntax,
                                                Pad.Env env, PadView.Chrome chrome) {
         var dir = root.toAbsolutePath().normalize();
-        return Program.of(Pad.initial(dir, syntax), Pad.start(dir), (m, ui) -> PadView.view(m, ui, theme, chrome),
+        var start = Pad.initial(dir, syntax)
+                .harness(Harness.State.initial(env.agent().ready(), env.agent().model()));
+        return Program.of(start, Pad.start(dir), (m, ui) -> PadView.view(m, ui, theme, chrome),
                 (m, msg) -> Pad.update(m, msg, env));
     }
 
@@ -81,7 +83,7 @@ public final class Lotuspad {
             theme = theme.withFonts(Fonts.auvyx());
         }
         boolean mac = lotus.api.Platform.current() == lotus.api.Platform.MAC;
-        var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember);
+        var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents());
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(theme.background(), theme.foreground(), theme.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);
@@ -93,7 +95,10 @@ public final class Lotuspad {
 
     /** The menu bar: each item presses the shortcut the editor already binds. */
     static final List<lotus.api.Menu> MENUS = List.of(
-            lotus.api.Menu.of("File", lotus.api.Menu.item("New File", "mod-n"),
+            lotus.api.Menu.of("Agent", lotus.api.Menu.item("New Session", "mod-n"), lotus.api.Menu.item("Stop", "mod-period"),
+                    lotus.api.Menu.separator(), lotus.api.Menu.item("Show Agent", "mod-shift-a"),
+                    lotus.api.Menu.item("Show Editor", "mod-shift-e")),
+            lotus.api.Menu.of("File", lotus.api.Menu.item("New (Session or File)", "mod-n"),
                     lotus.api.Menu.item("Open Folder…", "mod-o"), lotus.api.Menu.item("Go to File…", "mod-p"),
                     lotus.api.Menu.separator(), lotus.api.Menu.item("Save", "mod-s"),
                     lotus.api.Menu.item("Save As…", "mod-shift-s"), lotus.api.Menu.separator(),

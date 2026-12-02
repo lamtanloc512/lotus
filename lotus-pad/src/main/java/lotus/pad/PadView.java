@@ -39,11 +39,17 @@ final class PadView {
 
     static Node<Msg> view(Model m, Ui<Msg> ui, Theme t, Chrome chrome) {
         var k = new Kit<>(ui, t);
-        var main = ui.column(panel(m, k), body(m, k), status(m, k)).grow(1);
-        var below = m.sidebar() ? ui.row(sidebar(m, k), k.separatorVertical(), main) : ui.row(main);
+        boolean agent = m.harness().view() == Harness.View.AGENT;
+        var main = agent ? HarnessView.main(m, k) : ui.column(panel(m, k), body(m, k), status(m, k)).grow(1);
+        var side = agent ? HarnessView.sidebar(m, k) : sidebar(m, k);
+        var below = m.sidebar() ? ui.row(side, k.separatorVertical(), main) : ui.row(main);
         var root = ui.column(toolbar(m, k, chrome), k.separator(), below.grow(1));
         root = root.background(t.background())
-                .onKey("mod-n", new Pad.NewDoc()).onKey("mod-o", new Pad.OpenFolder()).onKey("mod-p", new Pad.QuickShow())
+                .onKey("mod-n", agent ? new Harness.NewSession() : new Pad.NewDoc())
+                .onKey("mod-shift-a", new Harness.ShowView(Harness.View.AGENT))
+                .onKey("mod-shift-e", new Harness.ShowView(Harness.View.EDITOR))
+                .onKey("mod-period", new Harness.Stop())
+                .onKey("mod-o", new Pad.OpenFolder()).onKey("mod-p", new Pad.QuickShow())
                 .onKey("mod-s", new Pad.Save()).onKey("mod-shift-s", new Pad.SaveAsShow())
                 .onKey("mod-w", new Pad.CloseActive()).onKey("mod-f", new Pad.FindShow())
                 .onKey("mod-alt-f", new Pad.FindShow()).onKey("mod-g", new Pad.FindNext())
@@ -53,6 +59,10 @@ final class PadView {
                 .onKey("mod-shift-t", new Pad.UseSyntax());
         for (int i = 1; i <= 9; i++) {
             root = root.onKey("mod-" + i, new Pad.Show(i - 1));
+        }
+        var dialog = m.harness().dialog();
+        if (dialog.isPresent()) {
+            return ui.stack(root, HarnessView.dialog(m, dialog.get(), k, t));
         }
         return root;
     }
@@ -138,12 +148,30 @@ final class PadView {
         var left = ui.row(buttons, k.iconButton(Icons.PANEL_LEFT, new Pad.ToggleSidebar(), Kit.Size.SM),
                 k.iconButton(Icons.SEARCH, new Pad.QuickShow(), Kit.Size.SM),
                 k.iconButton(Icons.FOLDER_OPEN, new Pad.OpenFolder(), Kit.Size.SM));
-        var row = ui.row(left.gap(t.space(0.5f)).align(Align.CENTER), ui.row().width(t.space(3)), tabs,
-                        k.iconButton(Icons.PLUS, new Pad.NewDoc(), Kit.Size.SM), ui.spacer())
+        boolean agent = m.harness().view() == Harness.View.AGENT;
+        var views = ui.row(viewButton(k, Harness.View.AGENT, "Agent", agent), viewButton(k, Harness.View.EDITOR, "Editor", !agent))
+                .gap(t.space(0.5f)).padding(Insets.all(t.space(0.5f))).radius(t.radiusMd()).background(t.border());
+        Node<Msg> middle = agent
+                ? ui.row(k.text(m.harness().session().title(), Type.SM).color(t.mutedForeground()).maxLines(1))
+                : tabs;
+        var row = ui.row(left.gap(t.space(0.5f)).align(Align.CENTER), ui.row().width(t.space(2)), views,
+                        ui.row().width(t.space(2)), middle,
+                        k.iconButton(Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
+                        ui.spacer())
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
                 .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)))
                 .background(t.muted());
         return row.dragWindow();
+    }
+
+    private static Node<Msg> viewButton(Kit<Msg> k, Harness.View view, String label, boolean on) {
+        var t = k.theme();
+        var b = k.ui().row(k.text(label, Type.XS).fontWeight(on ? FontWeight.MEDIUM : FontWeight.REGULAR)
+                        .color(on ? t.foreground() : t.mutedForeground()))
+                .align(Align.CENTER).height(t.space(6)).padding(Insets.symmetric(0, t.space(3))).radius(t.radiusMd() - 2)
+                .hover(Style.empty().background(on ? t.background() : t.accent())).transition(Kit.COLORS)
+                .onPress(new Harness.ShowView(view));
+        return on ? b.background(t.background()).shadow(k.shadowXs()) : b;
     }
 
     // ---- the bar above the editor ----------------------------------------------------------------
