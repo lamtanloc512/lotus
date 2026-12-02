@@ -138,7 +138,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 6.2 | Skills, slash command, custom command | M | S | 2.3 | merged: `/compact`, `/new`, `/mode`, `/model`, `/help` và lệnh tự định nghĩa (Markdown có `$ARGUMENTS`, từ `~/.lotuspad/commands`, `.lotuspad/commands`, `.claude/commands`), được gợi ý khi gõ `/`; skills (thư mục có `SKILL.md` trong `~/.lotuspad/skills`, `.lotuspad/skills`, `.claude/skills`) được liệt kê trong prompt và đọc bằng tool `skill` |
 | 6.3 | Tách agent thành server, headless, CLI | L | O | 3.1 | todo |
 | 6.4 | ACP | M | O | 6.3 | todo |
-| 6.5 | Inline assist ⌘K | M | S | | todo |
+| 6.5 | Inline assist ⌘K | M | S | | merged: ⌘K (Ctrl+K) trên các dòng đang chọn hoặc dòng có con trỏ: model viết lại chúng theo yêu cầu (một lần gọi, không có tool), câu trả lời hiện thành diff phía trên editor, Accept đưa nó vào thành một lần sửa Undo được (`InlineEdit`) |
 | 6.6 | Edit prediction (ghost text) | L | O | 5.9 | todo |
 
 ## E7. Nền tảng app
