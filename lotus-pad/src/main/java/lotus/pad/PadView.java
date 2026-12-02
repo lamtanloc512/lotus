@@ -84,6 +84,7 @@ final class PadView {
                 .onKey("mod-w", new Pad.CloseActive()).onKey("mod-f", new Pad.FindShow())
                 .onKey("mod-alt-f", new Pad.FindShow()).onKey("mod-g", new Pad.FindNext())
                 .onKey("mod-shift-g", new Pad.FindPrev()).onKey("mod-b", new Pad.ToggleSidebar())
+                .onKey("ctrl-g", new Pad.GoToLineShow())
                 .onKey("ctrl-tab", new Pad.Cycle(1)).onKey("ctrl-shift-tab", new Pad.Cycle(-1))
                 .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit())
                 .onKey("mod-shift-t", new Pad.UseSyntax())
@@ -289,6 +290,18 @@ final class PadView {
                                 k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
                         .gap(t.space(2)).align(Align.CENTER)
                         .onKey("enter", new Pad.FindNext()).onKey("shift-enter", new Pad.FindPrev());
+            }
+            case GO_TO_LINE -> {
+                var typed = m.query();
+                var at = m.doc().flatMap(d -> GoToLine.target(typed, d.text()));
+                var hint = typed.isBlank() ? "Line or line:column" : at.isEmpty() ? "Not a line"
+                        : "Line " + at.get().line() + ", column " + at.get().column();
+                yield ui.row(
+                                k.input(typed, "Line or line:column", Pad.GoToLineText::new, true).width(220),
+                                k.text(hint, Type.XS).color(t.mutedForeground()),
+                                ui.spacer(),
+                                k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
+                        .gap(t.space(2)).align(Align.CENTER).onKey("enter", new Pad.GoToLineConfirm());
             }
             case QUICK_OPEN -> {
                 var hits = Search.files(m.root(), m.index(), m.query(), 12);
