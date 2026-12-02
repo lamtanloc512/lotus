@@ -122,7 +122,7 @@ public final class Pad {
 
     /** What the bar above the editor shows. */
     public enum Panel {
-        NONE, FIND, QUICK_OPEN, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES
+        NONE, FIND, QUICK_OPEN, GO_TO_LINE, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES
     }
 
     /**
@@ -137,7 +137,7 @@ public final class Pad {
      * @param panel     the bar above the editor
      * @param find      the find text
      * @param replace   the replace text
-     * @param query     the quick-open text
+     * @param query     the quick-open or go-to-line text
      * @param saveAs    the save-as path, relative to the root
      * @param found     the match find selected last
      * @param token     counts find's selection requests
@@ -298,6 +298,7 @@ public final class Pad {
     public sealed interface Msg permits Toggle, Listed, Indexed, Open, Opened, Edit, Caret, Show, Close, CloseActive,
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
+            GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
             Settings.Msg, Code.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg {
     }
@@ -467,6 +468,18 @@ public final class Pad {
 
     /** Open quick open. */
     public record QuickShow() implements Msg {
+    }
+
+    /** Open Go to Line. */
+    public record GoToLineShow() implements Msg {
+    }
+
+    /** The go-to-line text changed. */
+    public record GoToLineText(String text) implements Msg {
+    }
+
+    /** Go to the place typed, and close the bar; a text that is no place keeps the bar open. */
+    public record GoToLineConfirm() implements Msg {
     }
 
     /** The quick-open text changed. */
@@ -927,6 +940,13 @@ public final class Pad {
                     ? Next.of(m.harness(m.harness().dialog(Optional.empty())))
                     : Next.of(m.panel(Panel.NONE).found(Optional.empty()).notice(""));
             case QuickShow() -> Next.of(m.panel(Panel.QUICK_OPEN).texts(m.find(), m.replace(), "", m.saveAs()));
+            case GoToLineShow() -> Next.of(m.panel(Panel.GO_TO_LINE).texts(m.find(), m.replace(), "", m.saveAs()).notice(""));
+            case GoToLineText(var t) -> Next.of(m.texts(m.find(), m.replace(), t, m.saveAs()));
+            case GoToLineConfirm() -> {
+                var at = m.doc().flatMap(d -> GoToLine.target(m.query(), d.text()));
+                yield at.isEmpty() ? Next.of(m)
+                        : Next.of(m.panel(Panel.NONE).found(Optional.of(new TextRange(at.get().index(), at.get().index()))));
+            }
             case Query(var q) -> Next.of(m.texts(m.find(), m.replace(), q, m.saveAs()));
             case QuickPick(var file) -> step(m, new Open(file, true), env);
             case QuickFirst() -> {

@@ -97,6 +97,18 @@ class LotuspadTest {
         assertThat(app.dump()).contains("editor 3:6 selected=5 \"[alpha] again\""); // focus is back in the text
     }
 
+    @Example
+    void goToLineMovesTheCaretAndTextThatIsNoPlaceKeepsThePanel() {
+        var app = pad().press("notes.txt").settle();
+        app.key("ctrl-g").frame();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.GO_TO_LINE);
+        app.type("x").key("enter").frame();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.GO_TO_LINE); // not a place: the bar stays
+        app.key("backspace").type("2:3").frame().key("enter").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.dump()).contains("editor 2:3"); // line 2 "beta", column 3
+    }
+
     static String focusLine(Headless<?, ?> app) {
         return app.dump().lines().filter(l -> l.startsWith("focus")).findFirst().orElse("-");
     }
