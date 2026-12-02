@@ -164,10 +164,4 @@ final class FindBar {
         return ui.column(inputs, actions).gap(t.space(2))
                 .onKey("enter", new Pad.FindNext()).onKey("shift-enter", new Pad.FindPrev());
     }
-
-    /** The keys of the options, as macOS editors have them: ⌥⌘C, ⌥⌘W, ⌥⌘R and ⌥⌘L. */
-    static Node.Box<Pad.Msg> keys(Node.Box<Pad.Msg> box) {
-        return box.onKey("mod-alt-c", new Switch(Option.MATCH_CASE)).onKey("mod-alt-w", new Switch(Option.WHOLE_WORD))
-                .onKey("mod-alt-r", new Switch(Option.REGEX)).onKey("mod-alt-l", new Switch(Option.IN_SELECTION));
-    }
 }

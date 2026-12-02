@@ -133,24 +133,7 @@ public final class Lotuspad {
     }
 
     /** The menu bar: each item presses the shortcut the editor already binds. */
-    static final List<lotus.api.Menu> MENUS = List.of(
-            lotus.api.Menu.of("Agent", lotus.api.Menu.item("New Session", "mod-n"), lotus.api.Menu.item("Stop", "mod-period"),
-                    lotus.api.Menu.separator(), lotus.api.Menu.item("Show Agent", "mod-shift-a"),
-                    lotus.api.Menu.item("Show Editor", "mod-shift-e")),
-            lotus.api.Menu.of("File", lotus.api.Menu.item("New (Session or File)", "mod-n"),
-                    lotus.api.Menu.item("Open Folder…", "mod-o"), lotus.api.Menu.item("Go to File…", "mod-p"),
-                    lotus.api.Menu.separator(), lotus.api.Menu.item("Save", "mod-s"),
-                    lotus.api.Menu.item("Save As…", "mod-shift-s"), lotus.api.Menu.separator(),
-                    lotus.api.Menu.item("Close Tab", "mod-w")),
-            lotus.api.Menu.edit(),
-            lotus.api.Menu.of("Find", lotus.api.Menu.item("Find and Replace…", "mod-f"),
-                    lotus.api.Menu.item("Find Next", "mod-g"), lotus.api.Menu.item("Find Previous", "mod-shift-g"),
-                    lotus.api.Menu.separator(), lotus.api.Menu.item("Match Case", "mod-alt-c"),
-                    lotus.api.Menu.item("Whole Word", "mod-alt-w"), lotus.api.Menu.item("Regular Expression", "mod-alt-r"),
-                    lotus.api.Menu.item("In Selection", "mod-alt-l")),
-            lotus.api.Menu.of("View", lotus.api.Menu.item("Folder Panel", "mod-b"), lotus.api.Menu.separator(),
-                    lotus.api.Menu.item("Next Tab", "ctrl-tab"), lotus.api.Menu.item("Previous Tab", "ctrl-shift-tab"),
-                    lotus.api.Menu.separator(), lotus.api.Menu.item("Use Tab's Theme for Syntax Colours", "mod-shift-t")));
+    static final List<lotus.api.Menu> MENUS = PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, PadCommands.KEYS);
 
     /** Where the settings are kept. */
     private static Path prefsFile() {
