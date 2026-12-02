@@ -99,7 +99,7 @@ final class Menus {
     /** Messages of the menus. */
     sealed interface Msg extends Pad.Msg permits ShowMenu, CloseMenu, Reveal, Trash, Copy, CloseOthers, CloseRight,
             CloseSaved, NewFileIn, Mention, DeleteSession, Done, CloseLeft, CloseAll, Pin, RevealInPanel, OpenDefault,
-            OpenTerminal, NewFolderIn, RenameStart, NameText, NameConfirm, Duplicate, DeleteAsk, Delete, Ignore, FileDone {
+            OpenTerminal, CopyTrimmed, NewFolderIn, RenameStart, NameText, NameConfirm, Duplicate, DeleteAsk, Delete, Ignore, FileDone {
     }
 
     /** Close the tabs left of {@code index} (pinned and unsaved ones stay). */
@@ -124,6 +124,10 @@ final class Menus {
 
     /** Open a terminal in {@code folder}. */
     record OpenTerminal(Path folder) implements Msg {
+    }
+
+    /** Copy the selected lines without their common indentation and without trailing white space. */
+    record CopyTrimmed() implements Msg {
     }
 
     /** Ask for the name of a new folder in {@code folder}. */
@@ -230,6 +234,18 @@ final class Menus {
                 var after = m.docs(docs, Math.min(m.active(), docs.size() - 1));
                 yield Toasts.also(Next.of(after, run(() -> shell.trash(path), "Move " + path.getFileName() + " to the Trash")),
                         lotus.kit.Kit.Tone.SUCCESS, "Moved to the Trash", path.getFileName().toString());
+            }
+            case CopyTrimmed() -> {
+                var d = m.doc().filter(x -> x.caret().selected() > 0);
+                if (d.isEmpty()) {
+                    yield Next.of(m.notice("Select some lines first to copy them"));
+                }
+                var text = d.get().text();
+                var picked = SelectedLines.of(text, d.get().caret().start(), d.get().caret().end()).in(text);
+                var trimmed = CopyTrim.of(picked);
+                long n = trimmed.lines().count();
+                yield Toasts.also(Next.of(m, run(() -> shell.copy(trimmed), "Copy")), lotus.kit.Kit.Tone.SUCCESS, "Copied",
+                        n + (n == 1 ? " line" : " lines") + " without their indentation");
             }
             case Copy(var text) -> Toasts.also(Next.of(m, run(() -> shell.copy(text), "Copy")), lotus.kit.Kit.Tone.SUCCESS, "Copied", text);
             case CloseOthers(var keep) -> Next.of(closeWhere(m, i -> i != keep && !m.docs().get(i).pinned()));
@@ -600,6 +616,7 @@ final class Menus {
         out.add(MenuEntry.separator());
         out.add(command("edit.cut", "Cut", new CloseMenu()).presses("mod-x").icon(Icons.SCISSORS));
         out.add(command("edit.copy", "Copy", new CloseMenu()).presses("mod-c").icon(Icons.COPY));
+        out.add(command("edit.copy-trimmed", "Copy and Trim", new CopyTrimmed()).enabled(selected));
         out.add(command("edit.paste", "Paste", new CloseMenu()).presses("mod-v").icon(Icons.CLIPBOARD));
         out.add(command("edit.select-all", "Select All", new CloseMenu()).presses("mod-a"));
         out.add(command("find.show", "Find and Replace…", new Pad.FindShow()).icon(Icons.SEARCH));

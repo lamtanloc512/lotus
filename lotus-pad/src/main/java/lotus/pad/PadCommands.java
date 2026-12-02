@@ -72,6 +72,8 @@ final class PadCommands {
                 Command.press("edit.redo", "Redo", "Edit", "mod-shift-z"),
                 Command.press("edit.cut", "Cut", "Edit", "mod-x"),
                 Command.press("edit.copy", "Copy", "Edit", "mod-c"),
+                Command.when("edit.copy-trimmed", "Copy and Trim", "Edit", m -> m.doc()
+                        .filter(d -> d.caret().selected() > 0).map(_ -> new Menus.CopyTrimmed())),
                 Command.press("edit.paste", "Paste", "Edit", "mod-v"),
                 Command.press("edit.select-all", "Select All", "Edit", "mod-a"),
                 Command.send("find.show", "Find and Replace…", "Find", new Pad.FindShow()),

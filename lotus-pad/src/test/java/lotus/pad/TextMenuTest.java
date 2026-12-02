@@ -142,8 +142,42 @@ class TextMenuTest {
                 Pad.Shell.NONE, List::of, port);
     }
 
+    /** A desktop that remembers what was copied and what it was asked to show. */
+    static final class Desk implements Pad.Shell {
+        final List<String> copied = java.util.Collections.synchronizedList(new ArrayList<>());
+        final List<String> shown = java.util.Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public void reveal(Path file) {
+            shown.add("reveal " + file.getFileName());
+        }
+
+        @Override
+        public void trash(Path file) {
+        }
+
+        @Override
+        public void copy(String text) {
+            copied.add(text);
+        }
+
+        @Override
+        public void terminal(Path folder) {
+            shown.add("terminal " + folder.getFileName());
+        }
+    }
+
+    private Pad.Env env(Scripted port, Pad.Shell shell, lotus.git.GitPort git) {
+        return new Pad.Env(() -> { }, Optional::empty, p -> { }, AgentPort.NONE, p -> { }, Pad.Watcher.NONE,
+                shell, List::of, port, SessionStore.NONE, git);
+    }
+
     private Headless<Pad.Model, Pad.Msg> pad(Scripted port) {
-        return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env(port), PadView.Chrome.PLAIN),
+        return pad(port, env(port));
+    }
+
+    private Headless<Pad.Model, Pad.Msg> pad(Scripted port, Pad.Env env) {
+        return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                         Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC)
                 .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
     }
@@ -427,5 +461,33 @@ class TextMenuTest {
         blank.send(new Harness.MentionLines()).settle();
         assertThat(blank.state().harness().draft()).isEmpty();
         assertThat(blank.dump()).contains("Save the file first");
+    }
+
+    // ---- 5. Copy and Trim -----------------------------------------------------------------------------
+
+    @Example
+    void copyAndTrimCopiesTheSelectedLinesOutOfTheirNesting() throws IOException {
+        Files.writeString(root.resolve("indented.py"), "class A:\n    def f(self):  \n        return 1\n\n    def g(self):\n        pass\n");
+        var desk = new Desk();
+        var port = new Scripted();
+        var app = pad(port, env(port, desk, lotus.git.GitPort.NONE)).doubleClick("indented.py").settle();
+        app.key("down").key("shift-down").key("shift-down").key("shift-down").key("shift-down").settle();
+        openMenu(app);
+        app.press("Copy and Trim").settle();
+        assertThat(desk.copied).containsExactly("def f(self):\n    return 1\n\ndef g(self):");
+        assertThat(app.dump()).contains("4 lines without their indentation");
+        assertThat(app.state().menu()).isEmpty();
+    }
+
+    @Example
+    void copyAndTrimIsDisabledWithNothingSelectedAndCopiesNothing() {
+        var desk = new Desk();
+        var port = new Scripted();
+        var app = pad(port, env(port, desk, lotus.git.GitPort.NONE)).doubleClick("main.py").settle().key("down").settle();
+        assertThat(items(app.state(), true)).filteredOn(i -> i.label().equals("Copy and Trim")).singleElement()
+                .satisfies(i -> assertThat(i.enabled()).isFalse());
+        app.send(new Menus.CopyTrimmed()).settle();
+        assertThat(desk.copied).isEmpty();
+        assertThat(app.state().notice()).contains("Select some lines");
     }
 }
