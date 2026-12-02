@@ -32,6 +32,14 @@ public interface GitPort {
     /** The working tree's branch and changed files ({@link Git.Args#STATUS}). Untracked folders are one entry. */
     Git.Status status(Path root) throws IOException;
 
+    /**
+     * {@link #status(Path)}, with the ignored files and folders as {@link Git.Ignored} entries when {@code ignored}
+     * (the folder panel dims them). A port that cannot tell leaves them out.
+     */
+    default Git.Status status(Path root, boolean ignored) throws IOException {
+        return status(root);
+    }
+
     /** The local and remote branches ({@link Git.Args#BRANCHES}), by name. */
     List<Git.Branch> branches(Path root) throws IOException;
 

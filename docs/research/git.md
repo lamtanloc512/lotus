@@ -238,6 +238,18 @@ The three ad hoc calls move in 4.2, not now:
 - `Codex.committed` (`git show HEAD:path`) calls `GitPort.show(root, Rev.HEAD, path)`.
 - `HarnessTest` runs git to build its fixture; it can keep doing that.
 
+## The gutter and the folder tint (task 4.3)
+
+`lotus-pad`'s `Changes` (state in `Projects.State`, port in `Pad.Env.git`). Where it differs from the table above:
+
+- **The base is HEAD**, not the index (the table said `Rev.INDEX`): a bar means "differs from the last commit", and staging a file leaves its bars as they are. The base is read when a file opens (`root` and `show`, two processes), and again for every open file when a status shows HEAD at another commit (a commit, a checkout, a reset).
+- **Typing never asks git.** The marks follow each edit through `Gutter.follow`, on the lines without the empty one after a final line break (a line diff has none, so typing on it is an added line, not a changed one). After 300 ms without an edit the exact marks come from `lotus.agent.Diff` into `Patch.of(script, 0)` into `Gutter.marks`, in a command. `lotus.agent.Diff` was not moved into `lotus.git` (open question 1): `lotus-pad` depends on both.
+- **A file HEAD lacks** shows every line as added when the status says it is untracked or added (a file in an untracked folder counts), and nothing when it is ignored or the repository has no commit. A file outside a repository, a binary file, a file over 2 million characters, and any failure show nothing and raise nothing.
+- **One status per repository**: `git status --ignored` (ignored paths dimmed, not tinting their folder). A pure machine, `Changes.Run` (`IDLE`, `RUNNING`, `AGAIN`), keeps one running and turns a burst of requests into one more run. Asked at launch, when the open folder changes, when the watcher reports a change, and after a save. A failed read keeps the last answer.
+- **`.git` is watched.** `FolderWatcher` is not recursive and `Pad.watched` listed only the root, the open folders and the folders of open files, so a commit was invisible. The status now carries `Changes.gitFolders`: `.git` (HEAD, the index and the message are written there) and `.git/refs/heads` (the branch's ref), or for a linked worktree the folder its `.git` file points at. `GitEndToEndTest` shows the watcher reporting staging and a commit.
+- **Not seen:** an edit inside a folder the panel shows closed (the watcher is not recursive) does not move the tints until something else asks for a status. Git's own folders are watched by polling on macOS (two seconds), as every folder is.
+- **Finding git.** `Lotuspad.git(path)` takes the first `git` in the login shell's `PATH` as `LspClients.searchPath` reads it, else `GitCli.onPath()`; if that git does not run (`available()`: missing, older than 2.36, or the macOS stub without the command line tools, which `rev-parse` would run and so open Apple's dialog) the port is `GitPort.NONE` and Lotuspad shows nothing of git, with no toast. Asked once, at launch.
+
 ## Open questions
 
 1. Where the line diff lives. `lotus.agent.Diff` (Myers) feeds `Patch.of` for the gutter. Once
@@ -247,7 +259,7 @@ The three ad hoc calls move in 4.2, not now:
    repository measured above. *Settled by 4.2:* the engine keeps `-unormal`; 4.4 decides whether to ask for more.
 3. Ignored files in the folder panel (dimmed, as in VS Code) need `--ignored`, a second status or a flag.
    *Left open by 4.2:* `GitPort.status` never passes `--ignored`; the parser reads `!` records (tested on git's
-   real output), so a second method or a flag on the port is 4.3's to add.
+   real output), so a second method or a flag on the port is 4.3's to add. *Settled by 4.3:* `GitPort.status(root, ignored)`, a default method that is `status(root)` for a port that cannot tell, `--ignored` in `GitCli`.
 4. The oldest git Lotuspad supports: 2.36 (for `worktree list -z`), or older with a fallback. *Settled by 4.2:*
    2.36, `available()` is false below it, no fallback.
 5. Branch names for agent worktrees (`lotus/<session>`?) and where they go on disk (beside the project, as

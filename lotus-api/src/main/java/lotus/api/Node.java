@@ -465,15 +465,18 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * @param onHoverMove while a hover is open, sends each new index the pointer moves to along the text,
          *                   also when it comes back to the text from a card
          * @param links      following a name with the pointer while the platform's command key is held; see {@link Links}
+         * @param gutterMarks thin bars in the line-number gutter and ticks in the minimap, for what differs from a
+         *                   saved version; see {@link GutterMark}
          * @param <M>        the message type
          */
         public record Assist<M>(List<Squiggle> squiggles, java.util.Optional<Function<Anchor, ? extends M>> onCaretAt,
                                 java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHover,
                                 java.util.Map<String, M> captures, boolean minimap,
                                 java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHoverMove,
-                                Links<M> links) {
+                                Links<M> links, List<GutterMark> gutterMarks) {
             public Assist {
                 squiggles = List.copyOf(squiggles);
+                gutterMarks = List.copyOf(gutterMarks);
                 Objects.requireNonNull(links, "links");
                 Objects.requireNonNull(onCaretAt, "onCaretAt");
                 Objects.requireNonNull(onHover, "onHover");
@@ -493,7 +496,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             /** Nothing added. */
             public static <M> Assist<M> none() {
                 return new Assist<>(List.of(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Map.of(),
-                        false, java.util.Optional.empty(), Links.none());
+                        false, java.util.Optional.empty(), Links.none(), List.of());
             }
         }
 
@@ -632,27 +635,37 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
                     highlighter, indent, submit, lists, assist, s);
         }
 
+        /**
+         * Bars beside the line numbers for runs of lines (what changed since the last commit), in each mark's own
+         * colour, and ticks for them in the minimap. They sit inside the gutter, so the text never moves when
+         * marks come and go; see {@link GutterMark}.
+         */
+        public Editor<M> gutterMarks(List<GutterMark> marks) {
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
+                    assist.minimap(), assist.onHoverMove(), assist.links(), marks));
+        }
+
         /** Wavy underlines, for problems a language server found; see {@link Squiggle}. */
         public Editor<M> squiggles(List<Squiggle> lines) {
-            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links()));
+            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks()));
         }
 
         /** Sends {@code onCaretAt} of where the caret is drawn whenever it moves; see {@link Assist}. */
         public Editor<M> onCaretAt(Function<Anchor, ? extends M> onCaretAt) {
             return withAssist(new Assist<>(assist.squiggles(), java.util.Optional.of(onCaretAt), assist.onHover(),
-                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links()));
+                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks()));
         }
 
         /** Sends {@code onHover} of the index and place the pointer rests on; see {@link Assist}. */
         public Editor<M> onHover(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHover) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), java.util.Optional.of(onHover),
-                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links()));
+                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks()));
         }
 
         /** Sends {@code onHoverMove} of each new index the pointer moves to while a hover is open; see {@link Assist}. */
         public Editor<M> onHoverMove(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHoverMove) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), java.util.Optional.of(onHoverMove), assist.links()));
+                    assist.minimap(), java.util.Optional.of(onHoverMove), assist.links(), assist.gutterMarks()));
         }
 
         /** Sends {@code onClick} of the index of a command-click; see {@link Links}. */
@@ -675,19 +688,19 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
 
         private Editor<M> withLinks(Links<M> links) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), assist.onHoverMove(), links));
+                    assist.minimap(), assist.onHoverMove(), links, assist.gutterMarks()));
         }
 
         /** Takes {@code keys} (keystroke to message) from the editor while set; see {@link Assist}. */
         public Editor<M> captures(java.util.Map<String, M> keys) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), keys, assist.minimap(),
-                    assist.onHoverMove(), assist.links()));
+                    assist.onHoverMove(), assist.links(), assist.gutterMarks()));
         }
 
         /** Shows the file in miniature at the editor's right ({@code on}); see {@link Assist}. */
         public Editor<M> minimap(boolean on) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(), on,
-                    assist.onHoverMove(), assist.links()));
+                    assist.onHoverMove(), assist.links(), assist.gutterMarks()));
         }
 
         private Editor<M> withAssist(Assist<M> a) {

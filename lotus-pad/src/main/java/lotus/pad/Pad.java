@@ -477,7 +477,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -732,11 +732,23 @@ public final class Pad {
      * @param chooseFiles  asks for files; empty when the user cancels
      * @param languages    the language servers
      * @param sessions     where the agent's sessions are kept between launches
+     * @param git          git: diff bars in the editor and tints in the folder panel; {@link lotus.git.GitPort#NONE}
+     *                     shows none
      */
     record Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
                java.util.function.Consumer<Path> remember, AgentPort agent,
                java.util.function.Consumer<Prefs> savePrefs, Watcher watcher, Shell shell,
-               java.util.concurrent.Callable<List<Path>> chooseFiles, LanguagePort languages, SessionStore sessions) {
+               java.util.concurrent.Callable<List<Path>> chooseFiles, LanguagePort languages, SessionStore sessions,
+               lotus.git.GitPort git) {
+
+        /** Without git. */
+        Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
+            java.util.function.Consumer<Path> remember, AgentPort agent, java.util.function.Consumer<Prefs> savePrefs,
+            Watcher watcher, Shell shell, java.util.concurrent.Callable<List<Path>> chooseFiles,
+            LanguagePort languages, SessionStore sessions) {
+            this(quit, chooseFolder, remember, agent, savePrefs, watcher, shell, chooseFiles, languages, sessions,
+                    lotus.git.GitPort.NONE);
+        }
 
         /** Keeping no sessions between launches. */
         Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
@@ -880,7 +892,7 @@ public final class Pad {
                  Harness.Done _, Harness.Kept _, Harness.StoredListed _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
                  Code.Highlighted _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
-                 Code.EditWritten _, Code.Commanded _, Toasts.Close _ -> true;
+                 Code.EditWritten _, Code.Commanded _, Toasts.Close _, Changes.Msg _ -> true;
             default -> false;
         };
     }
@@ -897,6 +909,7 @@ public final class Pad {
         for (var d : m.docs()) {
             d.path().map(Path::getParent).ifPresent(out::add);
         }
+        out.addAll(m.projects().changes().watch()); // git's own folders: a commit, a checkout or staging changes them
         return out;
     }
 
@@ -905,7 +918,7 @@ public final class Pad {
         if (m.menu().isPresent() && !(msg instanceof Menus.ShowMenu) && !background(msg)) {
             m = m.menu(Optional.empty()); // whatever the user does next, the menu closes
         }
-        var next = Code.follow(m, msg, react(m, msg, env), env);
+        var next = Changes.follow(m, msg, Code.follow(m, msg, react(m, msg, env), env), env);
         var folders = watched(next.state());
         if (env.watcher() == Watcher.NONE || folders.equals(watched(m)) && !(msg instanceof FolderChosen)) {
             return next;
@@ -1051,6 +1064,7 @@ public final class Pad {
             case Watched(), WatchEnded _ -> Next.of(m);
             case Menus.Msg f -> Menus.update(m, f, env);
             case Projects.Msg p -> Projects.update(m, p, env);
+            case Changes.Msg g -> Changes.update(m, g, env);
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Msg t -> Toasts.update(m, t);
             case Edit(var text) -> Next.of(m.doc().map(d -> m.doc(d.text(text)).armed(false)).orElse(m));

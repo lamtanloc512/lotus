@@ -130,6 +130,9 @@ class GitCliTest {
 
         var withIgnored = Git.status(git(repo, "status", "--porcelain=v2", "-z", "--branch", "--ignored"));
         assertThat(withIgnored.entries()).contains(new Ignored("noise.log"), new Ignored("build/"));
+        assertThat(engine.status(repo, true)).isEqualTo(withIgnored);
+        assertThat(engine.status(repo, false)).isEqualTo(engine.status(repo));
+        assertThat(engine.status(repo).entries()).noneMatch(e -> e instanceof Ignored);
         assertThat(engine.diff(repo, Compare.UNSTAGED, "mod.txt", 3).apply("m\n")).contains("m2\n");
         assertThat(engine.diff(repo, Compare.UNSTAGED, "del.txt", 3).apply("d\n")).contains("");
         assertThat(engine.show(repo, Rev.HEAD, "del.txt")).contains("d\n");

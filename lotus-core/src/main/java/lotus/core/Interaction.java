@@ -1559,13 +1559,16 @@ public final class Interaction {
      * @param squiggles   wavy underlines, for problems
      * @param links       the spans shown as a link ({@link Node.Editor.Links#shown}), one per visible line
      * @param minimap     the file in miniature at the right, when the editor shows one
+     * @param bars        the gutter's diff bars ({@link lotus.api.GutterMark}), inside the gutter at its right edge,
+     *                    for the visible lines; none without line numbers
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
                              List<Row> rows, List<Rect> selection, List<Rect> marks, List<Rect> brackets,
                              Optional<Rect> caret,
                              Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
-                             List<Rect> links, Optional<Minimap> minimap) {
+                             List<Rect> links, Optional<Minimap> minimap, List<Bar> bars) {
         public EditorView {
+            bars = List.copyOf(bars);
             links = List.copyOf(links);
             squiggles = List.copyOf(squiggles);
             Objects.requireNonNull(minimap, "minimap");
@@ -1584,11 +1587,24 @@ public final class Interaction {
      * @param area     the strip
      * @param blocks   the miniature text
      * @param viewport the visible part
+     * @param ticks    the gutter's diff bars in miniature, along the strip's left edge
      */
-    public record Minimap(Rect area, List<Block> blocks, Rect viewport) {
+    public record Minimap(Rect area, List<Block> blocks, Rect viewport, List<Bar> ticks) {
         public Minimap {
             blocks = List.copyOf(blocks);
+            ticks = List.copyOf(ticks);
         }
+    }
+
+    /**
+     * A diff bar as drawn: in the gutter, or in the minimap.
+     *
+     * @param rect  where it is, in window coordinates; for a {@code point}, the small zone around the boundary
+     *              between two lines
+     * @param color its colour
+     * @param point lines were removed here: drawn as a small triangle, not a bar
+     */
+    public record Bar(Rect rect, lotus.api.Color color, boolean point) {
     }
 
     /** One run of characters in a minimap, and its colour when its syntax has one. */

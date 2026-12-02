@@ -65,8 +65,10 @@ public final class Lotuspad {
             projects = projects.with(dir);
         }
         start = start.projects(projects);
+        var status = Changes.started(start, env);
+        start = status.state();
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
-        begin = begin.combine(Projects.readAll(projects, env)).combine(Harness.listStored(env));
+        begin = begin.combine(Projects.readAll(projects, env)).combine(Harness.listStored(env)).combine(status.cmd());
         if (env.languages() != LanguagePort.NONE) {
             begin = begin.combine(Code.events(env));
         }
@@ -122,7 +124,7 @@ public final class Lotuspad {
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent(), ConsoleLogin.find(path).map(ConsoleLogin::new),
                 lotus.agent.codex.Codex.find(path).map(lotus.agent.codex.Codex::new)),
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
-                languages, SessionFiles.home());
+                languages, SessionFiles.home(), git(path));
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(theme.background(), theme.foreground(), theme.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);
@@ -130,6 +132,26 @@ public final class Lotuspad {
             Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN, prefs), options,
                     text, new Pad.Quit());
         }
+    }
+
+    /**
+     * Git as found in {@code dirs}, the login shell's {@code PATH} and the usual places, since an app started from
+     * the Finder has a short one: the same search the language servers, {@code ant} and {@code codex} get. Without a
+     * git that runs (none installed, older than 2.36, or the macOS stub that opens the install dialog when run),
+     * {@link lotus.git.GitPort#NONE}: Lotuspad then shows nothing of git. Asked once, at launch.
+     */
+    static lotus.git.GitPort git(List<Path> dirs) {
+        lotus.git.GitCli found = null;
+        for (var d : dirs) {
+            for (var name : List.of("git", "git.exe")) {
+                var p = d.resolve(name);
+                if (found == null && Files.isRegularFile(p) && Files.isExecutable(p)) {
+                    found = lotus.git.GitCli.at(p);
+                }
+            }
+        }
+        var cli = found != null ? found : lotus.git.GitCli.onPath();
+        return cli.available() ? cli : lotus.git.GitPort.NONE;
     }
 
     /** The menu bar: each item presses the shortcut the editor already binds. */

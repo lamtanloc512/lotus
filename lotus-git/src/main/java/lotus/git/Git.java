@@ -37,6 +37,10 @@ public final class Git {
         public static final List<String> STATUS =
                 List.of("--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch");
 
+        /** {@link #STATUS} with the files and folders {@code .gitignore} leaves out, as {@link Ignored} entries. */
+        public static final List<String> STATUS_WITH_IGNORED =
+                List.of("--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--ignored");
+
         /** The {@code for-each-ref} format {@link Git#branches} reads: NUL between fields, a line per branch. */
         public static final String BRANCH_FORMAT =
                 "%(refname)%00%(objectname)%00%(HEAD)%00%(upstream)%00%(upstream:track,nobracket)";

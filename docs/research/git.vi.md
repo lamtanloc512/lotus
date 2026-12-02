@@ -238,6 +238,18 @@ Ba lời gọi tự phát sẽ chuyển sang ở 4.2, không phải bây giờ:
 - `Codex.committed` (`git show HEAD:path`) gọi `GitPort.show(root, Rev.HEAD, path)`.
 - `HarnessTest` chạy git để dựng fixture; nó có thể giữ nguyên.
 
+## Lề diff và màu cây thư mục (task 4.3)
+
+`Changes` của `lotus-pad` (state nằm trong `Projects.State`, port trong `Pad.Env.git`). Chỗ khác với bảng ở trên:
+
+- **Gốc so sánh là HEAD**, không phải index (bảng ghi `Rev.INDEX`): một thanh nghĩa là "khác với commit cuối", và stage một file không đổi thanh của nó. Gốc được đọc khi mở file (`root` và `show`, hai tiến trình), và đọc lại cho mọi file đang mở khi một lần status cho thấy HEAD ở commit khác (commit, checkout, reset).
+- **Gõ phím không bao giờ hỏi git.** Dấu đi theo từng lần sửa qua `Gutter.follow`, trên các dòng không tính dòng trống sau dấu xuống dòng cuối (diff theo dòng không có dòng đó, nên gõ lên nó là dòng thêm chứ không phải dòng sửa). Sau 300 ms không sửa, dấu chính xác đến từ `lotus.agent.Diff` sang `Patch.of(script, 0)` sang `Gutter.marks`, trong một command. `lotus.agent.Diff` chưa chuyển vào `lotus.git` (câu hỏi mở 1): `lotus-pad` phụ thuộc cả hai.
+- **File mà HEAD không có** hiện mọi dòng là thêm khi status nói nó chưa theo dõi hoặc đã add (file trong thư mục chưa theo dõi cũng tính), và không hiện gì khi nó bị ignore hoặc kho chưa có commit. File ngoài kho, file nhị phân, file trên 2 triệu ký tự và mọi lỗi đều không hiện gì và không báo gì.
+- **Một status cho mỗi kho**: `git status --ignored` (đường dẫn bị ignore thì mờ, không tô thư mục chứa nó). Một máy trạng thái thuần, `Changes.Run` (`IDLE`, `RUNNING`, `AGAIN`), giữ đúng một lệnh chạy và biến một loạt yêu cầu thành một lần chạy nữa. Hỏi khi khởi động, khi thư mục đang mở đổi, khi watcher báo thay đổi, và sau khi lưu. Lần đọc lỗi giữ câu trả lời cuối.
+- **`.git` được theo dõi.** `FolderWatcher` không đệ quy và `Pad.watched` chỉ liệt kê thư mục gốc, các thư mục đang mở và thư mục của file đang mở, nên commit không ai thấy. Status giờ mang theo `Changes.gitFolders`: `.git` (HEAD, index và thông điệp được ghi ở đó) và `.git/refs/heads` (ref của nhánh), hoặc với worktree liên kết là thư mục mà file `.git` của nó trỏ tới. `GitEndToEndTest` cho thấy watcher báo việc stage và một commit.
+- **Không thấy:** sửa trong thư mục mà panel đang đóng (watcher không đệ quy) không làm đổi màu cho tới khi có gì khác hỏi status. Thư mục của git được theo dõi bằng cách thăm dò trên macOS (hai giây), như mọi thư mục.
+- **Tìm git.** `Lotuspad.git(path)` lấy `git` đầu tiên trong `PATH` của login shell như `LspClients.searchPath` đọc, nếu không thì `GitCli.onPath()`; nếu git đó không chạy được (`available()`: thiếu, cũ hơn 2.36, hoặc bản stub của macOS khi chưa có command line tools, thứ mà `rev-parse` sẽ chạy và làm mở hộp thoại của Apple) thì port là `GitPort.NONE` và Lotuspad không hiện gì của git, không có toast. Chỉ hỏi một lần, khi khởi động.
+
 ## Câu hỏi còn mở
 
 1. Diff theo dòng đặt ở đâu. `lotus.agent.Diff` (Myers) cấp dữ liệu cho `Patch.of` để vẽ gutter. Khi
@@ -247,7 +259,7 @@ Ba lời gọi tự phát sẽ chuyển sang ở 4.2, không phải bây giờ:
    đã đo ở trên. *4.2 đã chốt:* engine giữ `-unormal`; 4.4 quyết định có đòi nhiều hơn không.
 3. File bị ignore trong panel thư mục (làm mờ, như VS Code) cần `--ignored`, một lần status thứ hai hoặc một
    cờ. *4.2 để ngỏ:* `GitPort.status` không bao giờ truyền `--ignored`; parser đọc các bản ghi `!` (đã thử trên
-   đầu ra thật của git), nên một phương thức thứ hai hay một cờ trên port là việc của 4.3.
+   đầu ra thật của git), nên một phương thức thứ hai hay một cờ trên port là việc của 4.3. *4.3 đã chốt:* `GitPort.status(root, ignored)`, một phương thức mặc định bằng `status(root)` cho port không phân biệt được, `--ignored` trong `GitCli`.
 4. Bản git cũ nhất Lotuspad hỗ trợ: 2.36 (vì `worktree list -z`), hay cũ hơn kèm đường lui. *4.2 đã chốt:*
    2.36, `available()` là false khi thấp hơn, không có đường lui.
 5. Tên nhánh cho worktree của agent (`lotus/<session>`?) và chỗ đặt chúng trên đĩa (bên cạnh project, như các
