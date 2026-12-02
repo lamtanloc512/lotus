@@ -205,11 +205,8 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
     }
 
     private static int rank(Command<?, ?> command, String query) {
-        var title = command.title().toLowerCase(Locale.ROOT);
-        if (title.startsWith(query)) {
-            return 0;
-        }
-        return title.contains(query) ? 1 : 2;
+        int tier = Search.tier(command.title().toLowerCase(Locale.ROOT), query);
+        return tier < 0 ? 2 : tier;
     }
 
     private static boolean subsequence(String query, String text) {

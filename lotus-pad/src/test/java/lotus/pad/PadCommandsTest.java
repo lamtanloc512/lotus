@@ -66,6 +66,20 @@ class PadCommandsTest {
     }
 
     @Example
+    void theCommandPaletteHasItsOwnKeyOnEveryPlatformAndIsInTheViewMenu() {
+        var id = Palette.ID;
+        assertThat(PadCommands.REGISTRY.find(id)).isPresent().get().extracting(Command::category).isEqualTo("View");
+        assertThat(PadCommands.KEYS.first(Keymap.Context.APP, id).map(Keymap.Keys::toString)).contains("mod-shift-p");
+        assertThat(PadCommands.KEYS.bindings().stream().filter(b -> b.keys().equals(Keymap.Keys.parse("mod-shift-p")))
+                .map(Keymap.Bind::command)).containsExactly(id);
+        for (var p : PLATFORMS) {
+            assertThat(PadCommands.KEYS.conflicts(p)).as("%s", p).isEmpty();
+        }
+        assertThat(PadCommands.MENU_BAR.menus().stream().filter(m -> m.title().equals("View")).findFirst().orElseThrow()
+                .items()).contains(MenuBar.item("view.command-palette"));
+    }
+
+    @Example
     void theMenuBarIsTheOneWrittenByHandBefore() {
         var old = List.of(
                 lotus.api.Menu.of("Agent", lotus.api.Menu.item("New Session", "mod-n"), lotus.api.Menu.item("Stop", "mod-period"),
@@ -85,7 +99,8 @@ class PadCommandsTest {
                         lotus.api.Menu.item("Go to Line…", "mod-l"),
                         lotus.api.Menu.item("Go to Symbol in File…", "mod-shift-o"),
                         lotus.api.Menu.item("Go to Symbol in Project…", "mod-t")),
-                lotus.api.Menu.of("View", lotus.api.Menu.item("Folder Panel", "mod-b"), lotus.api.Menu.separator(),
+                lotus.api.Menu.of("View", lotus.api.Menu.item("Command Palette…", "mod-shift-p"), lotus.api.Menu.separator(),
+                        lotus.api.Menu.item("Folder Panel", "mod-b"), lotus.api.Menu.separator(),
                         lotus.api.Menu.item("Next Tab", "ctrl-tab"), lotus.api.Menu.item("Previous Tab", "ctrl-shift-tab"),
                         lotus.api.Menu.separator(), lotus.api.Menu.item("Use Tab's Theme for Syntax Colours", "mod-shift-t")));
         assertThat(Lotuspad.MENUS).isEqualTo(old);
@@ -166,6 +181,7 @@ class PadCommandsTest {
         box.add(Map.entry("escape", new Pad.PanelClose()));
         box.add(Map.entry("mod-q", new Pad.Quit()));
         box.add(Map.entry("mod-shift-t", new Pad.UseSyntax()));
+        box.add(Map.entry("mod-shift-p", new Palette.Show()));
         box.add(Map.entry("ctrl-space", new Code.Complete()));
         box.add(Map.entry("f12", new Code.Define()));
         box.add(Map.entry("shift-f12", new Code.FindReferences()));
