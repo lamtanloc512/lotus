@@ -1,50 +1,55 @@
 package lotus.render;
 
 import io.github.humbleui.skija.Canvas;
-import io.github.humbleui.skija.Font;
-import io.github.humbleui.skija.FontEdging;
-import io.github.humbleui.skija.FontHinting;
 import io.github.humbleui.skija.FontMgr;
 import io.github.humbleui.skija.FontSlant;
 import io.github.humbleui.skija.FontStyle;
-import io.github.humbleui.skija.Paint;
-import io.github.humbleui.skija.TextLine;
-import io.github.humbleui.skija.Typeface;
-import java.util.EnumMap;
+import io.github.humbleui.skija.paragraph.FontCollection;
+import io.github.humbleui.skija.paragraph.Paragraph;
+import io.github.humbleui.skija.paragraph.ParagraphBuilder;
+import io.github.humbleui.skija.paragraph.ParagraphStyle;
+import io.github.humbleui.skija.paragraph.TextStyle;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import lotus.api.FontWeight;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.core.TextSpec;
 
 /**
- * Measures and draws text with Skia, shaped by HarfBuzz through {@link TextLine}. Layout and painting use
- * the same fonts, so text always fits the box layout gave it.
+ * Measures and draws text with Skia's paragraph engine: shaping (HarfBuzz), font fallback, word wrapping,
+ * line height, letter spacing, and an ellipsis when {@code maxLines} cuts the text. Layout and painting use
+ * the same paragraphs, so text always breaks the way it was measured.
  *
- * <p>A line is as tall as the font's ascent plus descent; text is drawn from the top of its box.
+ * <p>Narrower than its widest word, text breaks inside words. In that range Skia's line count is not
+ * monotone in the width ("fa" in Inter 14 is one line at 5-7 px, two at 8-12 px), but measuring is still
+ * consistent: laying out again at the returned width gives the same lines.
  *
- * <p>Resource (OOP): owns native typefaces and fonts. Close it when done. Measuring is pure (the same
- * arguments give the same size) but the object caches fonts, so use it from one thread.
+ * <p>Resource (OOP): owns native fonts and a bounded cache of shaped paragraphs. Close it when done.
+ * Measuring is pure (the same arguments give the same size), but the cache makes the object single-threaded.
  */
 public final class SkiaText implements TextMeasurer, AutoCloseable {
 
-    /** Families tried in order when the requested one is missing. */
+    /** Families tried in order after the requested one. */
     private static final List<String> FALLBACKS = List.of("Inter", "DejaVu Sans", "Liberation Sans", "Arial");
-    /** The most fonts (family, weight, size) kept open. */
-    private static final int MAX_FONTS = 64;
+    /** The most shaped paragraphs kept. */
+    private static final int MAX_PARAGRAPHS = 512;
+    /** Skia's paragraph engine wants a finite width; this is wider than any screen. */
+    private static final float UNBOUNDED_LAYOUT = 1_000_000f;
 
-    private final String family;
-    private final Map<FontWeight, Typeface> typefaces = new EnumMap<>(FontWeight.class);
-    private final LinkedHashMap<FontKey, Font> fonts = new LinkedHashMap<>(16, 0.75f, true);
+    private final String[] families;
+    private final FontCollection fonts;
+    private final LinkedHashMap<Key, Paragraph> cache = new LinkedHashMap<>(64, 0.75f, true);
     private boolean closed;
 
-    private record FontKey(FontWeight weight, float size) {
+    private record Key(String text, TextSpec spec, int argb) {
     }
 
     private SkiaText(String family) {
-        this.family = Objects.requireNonNull(family, "family");
+        Objects.requireNonNull(family, "family");
+        families = java.util.stream.Stream.concat(java.util.stream.Stream.of(family), FALLBACKS.stream())
+                .distinct().toArray(String[]::new);
+        fonts = new FontCollection().setDefaultFontManager(FontMgr.getDefault());
     }
 
     /** Text in {@code family}, falling back to Inter, DejaVu Sans, Liberation Sans or Arial. */
@@ -58,82 +63,84 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     }
 
     @Override
-    public Size measure(String text, float fontSize, FontWeight weight) {
-        var font = font(weight, fontSize);
-        var metrics = font.getMetrics();
-        float height = metrics.getDescent() - metrics.getAscent();
-        if (text.isEmpty()) {
-            return new Size(0, height);
-        }
-        try (var line = TextLine.make(text, font)) {
-            return new Size(line.getWidth(), height);
-        }
+    public Size measure(String text, TextSpec spec, float maxWidth) {
+        var p = paragraph(text, spec, 0xFF000000);
+        p.layout(Float.isFinite(maxWidth) ? maxWidth : UNBOUNDED_LAYOUT);
+        // an empty paragraph reports -Float.MAX_VALUE as its longest line
+        float longest = Math.max(0, p.getLongestLine());
+        // whole pixels, never past the limit: Skia breaks words that do not fit, so laying out again at the
+        // returned width always breaks the same lines
+        float width = Math.min((float) Math.ceil(longest), maxWidth);
+        return new Size(width, Math.max(0, p.getHeight()));
     }
 
-    /** Draws {@code text} with its top-left corner at ({@code x}, {@code top}). */
-    void draw(Canvas canvas, String text, float x, float top, float fontSize, FontWeight weight, int argb) {
+    /** Draws {@code text} wrapped to {@code width}, its top-left corner at ({@code x}, {@code y}). */
+    void draw(Canvas canvas, String text, TextSpec spec, int argb, float x, float y, float width) {
         if (text.isEmpty()) {
             return;
         }
-        var font = font(weight, fontSize);
-        try (var line = TextLine.make(text, font); var paint = new Paint().setColor(argb).setAntiAlias(true)) {
-            canvas.drawTextLine(line, x, top - font.getMetrics().getAscent(), paint);
+        var p = paragraph(text, spec, argb);
+        p.layout(width);
+        p.paint(canvas, x, y);
+    }
+
+    /** The family text with {@code spec} is drawn in, after fallbacks (for characters the family has). */
+    public String familyFor(TextSpec spec) {
+        var style = new FontStyle(spec.weight().value(), 5, FontSlant.UPRIGHT);
+        try (var face = FontMgr.getDefault().matchFamiliesStyle(families, style)) {
+            if (face == null) {
+                throw new IllegalStateException("no font found among " + List.of(families) + "; install one of them");
+            }
+            return face.getFamilyName();
         }
     }
 
-    /** The family actually used for {@code weight}, after fallbacks. */
-    public String familyFor(FontWeight weight) {
-        return typeface(weight).getFamilyName();
-    }
-
-    private Font font(FontWeight weight, float size) {
+    private Paragraph paragraph(String text, TextSpec spec, int argb) {
         if (closed) {
             throw new IllegalStateException("SkiaText is closed");
         }
-        var key = new FontKey(weight, size);
-        var font = fonts.get(key);
-        if (font == null) {
-            font = new Font(typeface(weight), size);
-            font.setEdging(FontEdging.SUBPIXEL_ANTI_ALIAS);
-            font.setHinting(FontHinting.SLIGHT);
-            font.setSubpixel(true);
-            fonts.put(key, font);
-            if (fonts.size() > MAX_FONTS) {
-                var eldest = fonts.entrySet().iterator().next();
-                eldest.getValue().close();
-                fonts.remove(eldest.getKey());
+        var key = new Key(text, spec, argb);
+        var cached = cache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        var style = new TextStyle()
+                .setFontFamilies(families)
+                .setFontSize(spec.fontSize())
+                .setFontStyle(new FontStyle(spec.weight().value(), 5, FontSlant.UPRIGHT))
+                .setColor(argb)
+                .setLetterSpacing(spec.letterSpacing());
+        if (spec.lineHeight() > 0) {
+            style.setHeight(spec.lineHeight());
+        }
+        try (style; var paragraphStyle = new ParagraphStyle()) {
+            paragraphStyle.setTextStyle(style);
+            if (spec.maxLines() > 0) {
+                paragraphStyle.setMaxLinesCount(spec.maxLines());
+                paragraphStyle.setEllipsis("…");
+            }
+            try (var builder = new ParagraphBuilder(paragraphStyle, fonts)) {
+                var p = builder.pushStyle(style).addText(text).build();
+                cache.put(key, p);
+                if (cache.size() > MAX_PARAGRAPHS) {
+                    var eldest = cache.entrySet().iterator().next();
+                    eldest.getValue().close();
+                    cache.remove(eldest.getKey());
+                }
+                return p;
             }
         }
-        return font;
     }
 
-    private Typeface typeface(FontWeight weight) {
-        return typefaces.computeIfAbsent(weight, w -> {
-            var style = new FontStyle(w.value(), 5, FontSlant.UPRIGHT);
-            var names = new String[FALLBACKS.size() + 1];
-            names[0] = family;
-            for (int i = 0; i < FALLBACKS.size(); i++) {
-                names[i + 1] = FALLBACKS.get(i);
-            }
-            var face = FontMgr.getDefault().matchFamiliesStyle(names, style);
-            if (face == null) {
-                throw new IllegalStateException("no font found for " + family + " or " + FALLBACKS + " at weight "
-                        + w.value() + "; install one of them");
-            }
-            return face;
-        });
-    }
-
-    /** Closes every font and typeface. Safe to call more than once. */
+    /** Closes every cached paragraph and the font collection. Safe to call more than once. */
     @Override
     public void close() {
         if (closed) {
             return;
         }
         closed = true;
-        fonts.values().forEach(Font::close);
-        fonts.clear();
-        typefaces.values().forEach(Typeface::close);
-        typefaces.clear();
+        cache.values().forEach(Paragraph::close);
+        cache.clear();
+        fonts.close();
     }
 }

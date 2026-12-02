@@ -73,6 +73,45 @@ class SnapshotTest {
     }
 
     @Example
+    void bordersDrawInsideTheEdgeAndShadowsFallOutside() throws IOException {
+        Ui<String> ui = Ui.of();
+        var line = Color.hex(0xFF0000);
+        var tree = ui.column(ui.spacer(),
+                ui.row(ui.spacer(), ui.row().size(100, 60).background(Color.WHITE).border(2, line)
+                        .shadow(lotus.api.Shadow.of(10, 0, Color.hex(0x000000))), ui.spacer()),
+                ui.spacer());
+        var measured = Layout.measure(tree, Size.of(200, 150), TEXT);
+        var image = decode(Snapshot.png(measured, TEXT, new RenderOptions(BG, Color.BLACK, 1)));
+        // the card sits at (50, 45) .. (150, 105)
+        assertThat(rgb(image, 50, 75)).as("left border pixel").isEqualTo(0xFF0000);
+        assertThat(rgb(image, 53, 75)).as("inside the border").isEqualTo(0xFFFFFF);
+        assertThat(rgb(image, 100, 110)).as("hard shadow 10 px below").isEqualTo(0x000000);
+        assertThat(rgb(image, 100, 120)).as("past the shadow").isEqualTo(BG.argb() & 0xFFFFFF);
+    }
+
+    @Example
+    void wrappedTextDrawsOnSeveralLines() throws IOException {
+        Ui<String> ui = Ui.of();
+        var tree = ui.column(ui.text("one two three four five six seven eight nine ten").color(Color.BLACK))
+                .padding(10).align(Align.START);
+        var measured = Layout.measure(tree, Size.of(120, 200), TEXT);
+        var textBox = measured.root().children().getFirst().bounds();
+        assertThat(textBox.width()).isLessThanOrEqualTo(100f);
+        var image = decode(Snapshot.png(measured, TEXT, new RenderOptions(Color.WHITE, Color.BLACK, 1)));
+        int inkyRows = 0;
+        for (int y = (int) textBox.y(); y < textBox.bottom(); y++) {
+            for (int x = (int) textBox.x(); x < textBox.right(); x++) {
+                if (rgb(image, x, y) != 0xFFFFFF) {
+                    inkyRows++;
+                    break;
+                }
+            }
+        }
+        assertThat(textBox.height()).as("three or more lines").isGreaterThan(40f);
+        assertThat(inkyRows).as("ink spread over the lines").isGreaterThan(25);
+    }
+
+    @Example
     void renderingIsDeterministic() {
         var options = new RenderOptions(BG, Color.BLACK, 2);
         assertThat(Snapshot.png(card(), TEXT, options)).isEqualTo(Snapshot.png(card(), TEXT, options));

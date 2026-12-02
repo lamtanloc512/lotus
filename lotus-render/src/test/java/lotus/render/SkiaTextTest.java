@@ -3,50 +3,111 @@ package lotus.render;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import lotus.api.FontWeight;
+import lotus.core.TextSpec;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.AlphaChars;
+import net.jqwik.api.constraints.CharRange;
+import net.jqwik.api.constraints.IntRange;
+import net.jqwik.api.constraints.Size;
 import net.jqwik.api.constraints.StringLength;
 import net.jqwik.api.lifecycle.AfterContainer;
 
 class SkiaTextTest {
 
     private static final SkiaText TEXT = SkiaText.inter();
+    private static final float NONE = Float.POSITIVE_INFINITY;
+    private static final TextSpec BODY = TextSpec.of(14);
 
     @AfterContainer
     static void closeFonts() {
         TEXT.close();
     }
 
-    @Property(tries = 300)
-    void measuringIsPure(@ForAll @AlphaChars @StringLength(max = 40) String s) {
-        assertThat(TEXT.measure(s, 14, FontWeight.REGULAR)).isEqualTo(TEXT.measure(s, 14, FontWeight.REGULAR));
+    private static String sentence(List<String> words) {
+        return String.join(" ", words);
     }
 
     @Property(tries = 300)
-    void lineHeightDependsOnTheFontNotTheText(@ForAll @AlphaChars @StringLength(max = 40) String a,
-                                              @ForAll @AlphaChars @StringLength(max = 40) String b) {
-        assertThat(TEXT.measure(a, 16, FontWeight.MEDIUM).height())
-                .isEqualTo(TEXT.measure(b, 16, FontWeight.MEDIUM).height());
+    void measuringIsPure(@ForAll @AlphaChars @StringLength(max = 40) String s,
+                         @ForAll @IntRange(max = 400) int maxWidth) {
+        assertThat(TEXT.measure(s, BODY, maxWidth)).isEqualTo(TEXT.measure(s, BODY, maxWidth));
+    }
+
+    @Property(tries = 300)
+    void oneLineIsAsTallForAnyText(@ForAll @AlphaChars @StringLength(min = 1, max = 40) String a,
+                                   @ForAll @AlphaChars @StringLength(min = 1, max = 40) String b) {
+        var spec = TextSpec.of(16);
+        assertThat(TEXT.measure(a, spec, NONE).height()).isEqualTo(TEXT.measure(b, spec, NONE).height());
     }
 
     @Property(tries = 300)
     void appendingTextNeverMakesItNarrower(@ForAll @AlphaChars @StringLength(max = 30) String a,
                                            @ForAll @AlphaChars @StringLength(min = 1, max = 10) String b) {
-        // kerning can pull a pair closer, but never by a whole glyph
-        assertThat(TEXT.measure(a + b, 14, FontWeight.REGULAR).width())
-                .isGreaterThan(TEXT.measure(a, 14, FontWeight.REGULAR).width());
+        assertThat(TEXT.measure(a + b, BODY, NONE).width()).isGreaterThan(TEXT.measure(a, BODY, NONE).width());
+    }
+
+    @Property(tries = 300)
+    void wrappedTextFitsTheWidthUnlessAWordCannot(
+            @ForAll @Size(max = 12) List<@StringLength(min = 1, max = 10) @CharRange(from = 'a', to = 'z') String> words,
+            @ForAll @IntRange(min = 1, max = 400) int maxWidth) {
+        var text = sentence(words);
+        var size = TEXT.measure(text, BODY, maxWidth);
+        float widestWord = 0;
+        for (var w : words) {
+            widestWord = Math.max(widestWord, TEXT.measure(w, BODY, NONE).width());
+        }
+        assertThat(size.width()).isLessThanOrEqualTo(Math.max(maxWidth, widestWord));
+        assertThat(TEXT.measure(text, BODY, size.width())).as("same breaks at the measured width").isEqualTo(size);
+    }
+
+    /**
+     * Holds once every word fits on a line. Narrower than the widest word, Skia breaks inside words and its
+     * line count is not monotone ("fa" is one line at 5-7 px but two at 8-12 px); see {@link SkiaText}.
+     */
+    @Property(tries = 200)
+    void moreRoomNeverMeansMoreLinesOnceEveryWordFits(
+            @ForAll @Size(max = 12) List<@StringLength(min = 1, max = 10) @CharRange(from = 'a', to = 'z') String> words,
+            @ForAll @IntRange(max = 300) int slack, @ForAll @IntRange(max = 300) int extra) {
+        var text = sentence(words);
+        float widestWord = 0;
+        for (var w : words) {
+            widestWord = Math.max(widestWord, TEXT.measure(w, BODY, NONE).width());
+        }
+        float narrow = widestWord + slack;
+        assertThat(TEXT.measure(text, BODY, narrow + extra).height())
+                .isLessThanOrEqualTo(TEXT.measure(text, BODY, narrow).height());
+    }
+
+    @Example
+    void wrapsAndCutsWithMaxLines() {
+        var text = "Found it: the session cookie is cleared before the redirect runs, so the user loops";
+        float oneLine = TEXT.measure("x", BODY, NONE).height();
+        assertThat(TEXT.measure(text, BODY, 200).height()).isGreaterThanOrEqualTo(3 * oneLine - 1);
+        var twoLines = new TextSpec(14, FontWeight.REGULAR, 0, 0, 2);
+        assertThat(TEXT.measure(text, twoLines, 200).height()).isCloseTo(2 * oneLine, org.assertj.core.api.Assertions.within(1f));
+    }
+
+    @Example
+    void lineHeightAndLetterSpacing() {
+        float plain = TEXT.measure("Hello", BODY, NONE).height();
+        float airy = TEXT.measure("Hello", new TextSpec(14, FontWeight.REGULAR, 2, 0, 0), NONE).height();
+        assertThat(airy).isCloseTo(28f, org.assertj.core.api.Assertions.within(1f)).isGreaterThan(plain);
+        float tracked = TEXT.measure("Hello", new TextSpec(14, FontWeight.REGULAR, 0, 2, 0), NONE).width();
+        assertThat(tracked).isGreaterThanOrEqualTo(TEXT.measure("Hello", BODY, NONE).width() + 9);
     }
 
     @Example
     void interIsInstalledAndBoldIsWider() {
-        assertThat(TEXT.familyFor(FontWeight.REGULAR)).startsWith("Inter");
-        assertThat(TEXT.measure("Hello lotus", 14, FontWeight.BOLD).width())
-                .isGreaterThan(TEXT.measure("Hello lotus", 14, FontWeight.REGULAR).width());
-        assertThat(TEXT.measure("", 14, FontWeight.REGULAR).width()).isZero();
-        assertThat(TEXT.measure("Tiếng Việt", 14, FontWeight.REGULAR).width()).isPositive();
+        assertThat(TEXT.familyFor(BODY)).startsWith("Inter");
+        var bold = new TextSpec(14, FontWeight.BOLD, 0, 0, 0);
+        assertThat(TEXT.measure("Hello lotus", bold, NONE).width())
+                .isGreaterThan(TEXT.measure("Hello lotus", BODY, NONE).width());
+        assertThat(TEXT.measure("", BODY, NONE).width()).isZero();
+        assertThat(TEXT.measure("Tiếng Việt có dấu", BODY, NONE).width()).isPositive();
     }
 
     @Example
@@ -54,6 +115,6 @@ class SkiaTextTest {
         var t = SkiaText.inter();
         t.close();
         t.close(); // twice is fine
-        assertThatThrownBy(() -> t.measure("x", 14, FontWeight.REGULAR)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> t.measure("x", BODY, NONE)).isInstanceOf(IllegalStateException.class);
     }
 }
