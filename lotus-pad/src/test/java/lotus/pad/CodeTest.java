@@ -102,8 +102,15 @@ class CodeTest {
             return Optional.of(hoverText);
         }
 
+        /** Where definition was asked, as {@code file line:character}. */
+        final List<String> definitions = new ArrayList<>();
+
         @Override
-        public List<Lsp.Location> definition(Path file, Lsp.Pos at) {
+        public List<Lsp.Location> definition(Path file, Lsp.Pos at) throws IOException {
+            definitions.add(file.getFileName() + " " + at.line() + ":" + at.character());
+            if (failing) {
+                throw new IOException("server gone");
+            }
             return List.of(new Lsp.Location(root.resolve("lib.py"),
                     new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9))));
         }
@@ -1296,5 +1303,101 @@ class CodeTest {
         clickLink(other);
         assertThat(browser.browsed).hasSize(1);
         assertThat(other.state().doc().orElseThrow().name()).isEqualTo("hover.py");
+    }
+
+    // ---- command-click ------------------------------------------------------------------------
+
+    /** The point in the left half of line {@code line}, column {@code col}, by the widths the editor measures. */
+    private static float[] spot(Headless<Pad.Model, Pad.Msg> app, int line, int col) {
+        var view = app.overlay().editors().values().iterator().next();
+        var row = view.rows().stream().filter(r -> r.number() == line + 1).findFirst().orElseThrow();
+        float x = TextMeasurer.monospace().caretX("x".repeat(Math.max(col, 0)), view.spec(), Math.max(col, 0));
+        return new float[] {view.left() + x + 1, row.y() + view.lineHeight() / 2};
+    }
+
+    @Example
+    void aCommandClickOnANameAsksTheServerThereOpensTheFileItAnswersAndGoBackReturns() throws IOException {
+        var port = new Scripted();
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        var at = spot(app, 1, 2); // inside "value"
+        app.holdCommand().click(at[0], at[1]).settle();
+        assertThat(port.definitions).containsExactly("hover.py 1:2");
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+        app.release().key("ctrl-minus").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
+        assertThat(app.state().doc().orElseThrow().caret().index()).as("back where the click put the caret").isEqualTo(12);
+    }
+
+    @Example
+    void aCommandClickWhereTheServerFailsSaysWhatF12Says() throws IOException {
+        var port = new Scripted();
+        port.failing = true;
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        var at = spot(app, 1, 2);
+        app.holdCommand().click(at[0], at[1]).settle();
+        assertThat(app.dump()).contains("Go to definition failed").contains("server gone");
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
+    }
+
+    @Example
+    void aCommandClickOnAFileWithoutAServerOnlyMovesTheCaret() throws IOException {
+        Files.writeString(root.resolve("notes.txt"), "alpha beta\n");
+        var port = new Scripted();
+        var app = pad(port).doubleClick("notes.txt").settle();
+        var at = spot(app, 0, 7);
+        app.holdCommand().click(at[0], at[1]).settle();
+        assertThat(port.definitions).isEmpty();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("notes.txt");
+        assertThat(app.state().doc().orElseThrow().caret().index()).isEqualTo(7);
+        assertThat(app.dump()).doesNotContain("No language server");
+    }
+
+    @Example
+    void aCommandClickOnWhitespaceOrPunctuationOrPastTheLineIsAPlainClick() throws IOException {
+        var port = new Scripted();
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        for (var col : new int[] {5, 6, 10, 20}) { // the space after "value", the "=", the "." and the "(" of the call
+            var at = spot(app, 1, col);
+            app.advance(SECOND).holdCommand().click(at[0], at[1]).settle();
+        }
+        var end = spot(app, 1, 60);
+        app.advance(SECOND).click(end[0], end[1]).settle();
+        assertThat(port.definitions).isEmpty();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
+    }
+
+    @Example
+    void theNameUnderThePointerIsTheLinkWhileTheKeyIsHeldAndOnlyWhereAServerAnswers() throws IOException {
+        var app = hoverPad(new Scripted(), Pad.Shell.NONE, 3);
+        var at = spot(app, 1, 2);
+        app.hover(at[0], at[1]).settle();
+        assertThat(app.state().code().link()).as("no key, no link").isEmpty();
+        app.holdCommand().settle();
+        var doc = app.state().doc().orElseThrow();
+        assertThat(app.state().code().link()).contains(new Code.Link(doc.id(), new lotus.api.TextRange(10, 15)));
+        assertThat(app.overlay().editors().values().iterator().next().links()).hasSize(1);
+        assertThat(app.cursor()).isEqualTo(lotus.core.Pointer.Cursor.HAND);
+        var next = spot(app, 1, 8); // "os"
+        app.hover(next[0], next[1]).settle();
+        assertThat(app.state().code().link()).contains(new Code.Link(doc.id(), new lotus.api.TextRange(18, 20)));
+        var space = spot(app, 1, 5);
+        app.hover(space[0], space[1]).settle();
+        assertThat(app.state().code().link()).as("a space is no name").isEmpty();
+        assertThat(app.cursor()).isEqualTo(lotus.core.Pointer.Cursor.TEXT);
+        app.hover(at[0], at[1]).settle();
+        app.release().settle();
+        assertThat(app.state().code().link()).isEmpty();
+        assertThat(app.overlay().editors().values().iterator().next().links()).isEmpty();
+    }
+
+    @Example
+    void noLinkAppearsInAFileWithoutAServer() throws IOException {
+        Files.writeString(root.resolve("notes.txt"), "alpha beta\n");
+        var app = pad(new Scripted()).doubleClick("notes.txt").settle();
+        var at = spot(app, 0, 2);
+        app.hover(at[0], at[1]).holdCommand().settle();
+        assertThat(app.state().code().link()).isEmpty();
+        assertThat(app.cursor()).isEqualTo(lotus.core.Pointer.Cursor.TEXT);
     }
 }
