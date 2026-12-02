@@ -1,0 +1,32 @@
+[?1049h[24;1H[?1h=# lotus-ui[m
+[m
+A declarative, GPU-rendered, cross-platform UI framework written in Java 25.[m
+[m
+[Đọc bằng tiếng Việt](README.vi.md)[m
+[m
+![Agent panel in the Auvyx light theme, rendered headlessly](docs/images/agent-p[m anel.png)[m
+[m
+<p align="center"><img src="docs/images/agent-panel-dark.png" alt="The same pane[m l in the Auvyx dark theme" width="49%"> <img src="docs/images/counter.png" alt="[m Counter card" width="49%"></p>[m
+[m
+Rendered without a window by [`Gallery`](lotus-examples/src/main/java/lotus/exam[m ples/Gallery.java) (Skia on the CPU, 2x) in the **Auvyx design system** (`lotus.[m kit`): the Auvyx components' default tokens, light and dark, set in the operatin[m g system's own fonts: San Francisco on macOS, Segoe UI on Windows, the desktop's[m  font on Linux (these images come from a Linux container, so Inter), and for cod[m e each platform's monospaced font (SF Mono, Cascadia Mono or Consolas, the deskt[m op's `monospace`; DejaVu Sans Mono here). Families are stacks like CSS `font-fam[m ily`, so code falls back only to other monospaced fonts. The views hold no colou[m r or size of their own; the dark panel is the same code with `Theme.dark()`. Fon[m ts are part of the theme: `Theme.light().withFonts(Fonts.auvyx())` uses the bund[m [7mREADME.md[27m[K[Kled Auvyx faces Recursive, Cascadia Code and Bricolage Grotesque instead ([examp[m le](docs/images/agent-panel-auvyx-fonts.png)). Text sits on CSS baselines (half-[m leading), so labels are centred in their buttons as in a browser.[m
+[m
+```java[m
+record Model(int count) {}[m
+sealed interface Msg permits Inc, Dec {}[m
+record Inc() implements Msg {}[m
+record Dec() implements Msg {}[m
+[m
+static Next<Model, Msg> update(Model m, Msg msg) {[m
+    return switch (msg) {[m
+        case Inc _ -> Next.of(new Model(m.count() + 1));[m
+        case Dec _ -> Next.of(new Model(m.count() - 1));[m
+    };[m
+}[m
+[m
+static Node<Msg> view(Model m, Ui<Msg> ui) {[m
+    return ui.column([m
+        ui.text("Count: " + m.count()).fontSize(24),[m
+        ui.row(ui.button("-", new Dec()), ui.button("+", new Inc())).gap(8)[m
+    ).gap(8).padding(16);[m
+}[m
+:[K[K[?1l>[?1049l
