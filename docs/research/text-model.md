@@ -4,7 +4,8 @@
 
 Task 1.1 of the Lotuspad plan (epic E1): choose the structure behind an editor's text, decide what
 `onChange` carries, and write the laws. December 2026. The types are in `lotus.api` (`Rope`, `Delta`,
-`Change`) and their laws are property tests (`RopeLawsTest`, `DeltaLawsTest`). This task moves no caller.
+`Change`) and their laws are property tests (`RopeLawsTest`, `DeltaLawsTest`). Task 1.1 moves no caller.
+Task 1.2 put the tree inside `Rope` (section 7).
 
 ## What the code does today
 
@@ -26,7 +27,7 @@ whole file:
 ## The decision in five lines
 
 1. The text is a `Rope`: an immutable balanced tree of chunks that shares unchanged subtrees between
-   versions. The class in this branch is a String-backed reference. Task 1.2 puts the tree inside it.
+   versions. Task 1.1 shipped a String-backed reference; task 1.2 put the tree inside the class.
 2. `onChange` carries a `Change`: the text before, a `Delta`, and the text after.
 3. A `Delta` is a sorted list of replacements `(from, to, text)` over the text before, in a normal form.
    It applies, composes (`then`), inverts and maps offsets.
@@ -54,12 +55,12 @@ because nothing in a rope ever changes.
 | Persistent array of lines | Line access is direct, but a minified 10 MB file is one line, and every edit to it copies 10 MB. Bounding that needs chunks inside lines, which is a rope again. |
 | A generic sum tree (Zed's `SumTree`) | The same idea, generalised over the summary type. One summary type is enough today. The display map (1.7) may want the generic tree; extracting it then changes no public type. |
 
-The tree is not built in this task. `Rope` here keeps one `String` and an `int[]` of line starts, so it
-is O(n) per edit. It is the **reference implementation**, not the final structure. Task 1.2 replaces the
-inside of the class and keeps its public methods, the target complexities written on each method, and
-`RopeLawsTest` and `DeltaLawsTest` unchanged. The chunk size is a 1.2 choice. It should never end a chunk
-between the two halves of a surrogate pair, so a per-chunk count of code points stays exact if one is
-added.
+Task 1.1 shipped a String-backed `Rope` (one `String` and an `int[]` of line starts, O(n) per edit) as
+the **reference implementation**. Task 1.2 replaced the inside of the class and kept its public methods, the
+target complexities written on each method, and `RopeLawsTest` and `DeltaLawsTest` unchanged. The old
+class lives on in the test sources as `StringRope`, which the benchmark measures the tree against. Section 7
+says what was built. No chunk ends between the two halves of a surrogate pair, so a per-chunk count of code
+points stays exact if one is added.
 
 ## 2. What `onChange` carries: a `Change`
 
@@ -240,10 +241,82 @@ squiggles and LSP positions computed today point at the same characters afterwar
 purpose: `Node.Editor`'s `text()`, `onChange()` and `change(...)` types (read only inside `lotus.core`), and
 the payload of `Pad.Edit` and `Harness.Draft`.
 
+## 7. The tree as built (task 1.2)
+
+`Rope` holds a `RopeTree.Node` (package-private) and the `RopeTree` shape that made it. Both are immutable,
+every field is final and computed at construction (there is no lazily cached hash), so any thread may read
+any version.
+
+**Shape.** A B-tree: leaves are `String` chunks of 512 to 2048 UTF-16 units, branches have 8 to 16 children,
+all leaves are at one depth, and the root alone may be smaller (a lone leaf, or two children). A node caches
+its length, its `'\n'` count and its `String.hashCode` plus 31^length (which lets a parent combine the hash of
+its children without reading text). A branch also keeps the running length and line totals of its children,
+so a lookup walks one child scan per level. The constants are `RopeTree.MIN_LEAF`, `MAX_LEAF`,
+`MIN_CHILDREN`, `MAX_CHILDREN`. The root of a 1 MB text has height 3 (four levels with the leaves), of 16 MB height 4, of 100 MB height 5.
+
+**Where a chunk may not end.** Between a high and a low surrogate. The builder cuts one unit early, a merge
+of two chunks moves its cut by one, and `concat` re-cuts the two edge chunks around a seam that would split a
+pair. `RopeTree.check` (called by the tests after every step) enforces it, with the size bounds, the
+depths, and every cached summary against its recomputation.
+
+**Operations.** `slice` cuts the two edge leaves and shares every subtree between them. `join` goes down the
+spine of the taller tree to the height of the shorter one and merges there. `replace` is two slices and two
+joins. An edit builds 9 to 14 nodes and copies about one chunk (1,537 units for one inserted character), at
+1 MB and at 100 MB alike. `equals` returns at once when lengths, line counts or hashes
+differ; otherwise it walks both trees in step and skips any subtree that is the same object on both sides, so
+a version and its undo compare in time proportional to what changed (0.5 microseconds at 100 MB), and two
+unrelated equal texts in O(n).
+
+**Building.** `Rope.builder()` (`append(CharSequence)`, `append(Reader)`, `build()`) cuts chunks of 1536 units
+as pieces arrive and builds the tree from the bottom, in O(n) with one copy of each unit. `Rope.read(Reader)`
+is the same for one reader. Nothing holds the whole text as a string. Offsets stay `int`: a tree whose length
+would pass 2^31 − 1 throws `ArithmeticException`.
+
+**Choosing the constants.** `RopeBench shapes` on a 16 MB text (best of five 0.3 s rounds, same machine as
+below):
+
+| Chunk, children | Insert | `lineOf` | Nodes | Nodes built per edit | Height |
+|---|---|---|---|---|---|
+| 128..512, 4..8 | 315 ns | 117 ns | 49,941 | 17 | 6 |
+| 256..1024, 8..16 | 511 ns | 140 ns | 23,308 | 11 | 4 |
+| 512..2048, 4..8 | 414 ns | 204 ns | 12,491 | 15 | 5 |
+| **512..2048, 8..16** | 416 ns | 244 ns | 11,657 | 12 | 4 |
+| 512..2048, 16..32 | 627 ns | 212 ns | 11,280 | 9 | 3 |
+| 1024..4096, 8..16 | 677 ns | 336 ns | 5,832 | 11 | 4 |
+| 2048..8192, 8..16 | 933 ns | 598 ns | 2,917 | 9 | 3 |
+
+Smaller chunks double the nodes without a faster edit, larger ones slow an edit and a line lookup (both
+scan a chunk), and 16 to 32 children copy more per level. The design's first guess was the knee.
+
+**Numbers.** Apple M4 Pro, 14 cores, 48 GB, macOS, OpenJDK 25.0.5.1 (default heap, 12 GB). Run
+`java -cp lotus-api/target/classes:lotus-api/target/test-classes:lotus-motion/target/classes lotus.api.RopeBench [1 16 100 shapes]`
+after `mvn -q -pl lotus-api test-compile`. It is a main method, not a test, so `mvn verify` never runs it. The
+tests assert on node and character counts only (`RopeBenchTest`, `RopeTreeTest`), never on time. Text is
+generated lines of 20 to 90 characters. The reference is `StringRope`, task 1.1's class. Its "build" only
+scans for line starts, because it is handed a `String` already.
+
+| | 1 MB tree | 1 MB ref | 16 MB tree | 16 MB ref | 100 MB tree | 100 MB ref |
+|---|---|---|---|---|---|---|
+| Build from a `String` | 275 µs | 326 µs | 4.8 ms | 6.0 ms | 31.6 ms | 38.4 ms |
+| Build from a `Reader` | 290 µs | | 5.5 ms | | 35.0 ms | |
+| Insert one character, middle | 450 ns | 872 µs | 403 ns | 16.2 ms | 365 ns | 101 ms |
+| Delete one character, middle | 1.07 µs | 735 µs | 1.10 µs | 13.0 ms | 1.18 µs | 82 ms |
+| `lineOf(offset)` | 163 ns | 41 ns | 224 ns | 52 ns | 381 ns | 68 ns |
+| `lineStart(line)` | 144 ns | 11 ns | 238 ns | 12 ns | 277 ns | 11 ns |
+| `charAt` | 31 ns | 11 ns | 44 ns | 11 ns | 55 ns | 11 ns |
+| Slice 50 lines (a screenful) | 1.29 µs | 1.12 µs | 1.74 µs | 1.34 µs | 1.60 µs | 1.35 µs |
+| `equals`, version vs its edit | 316 ns | 34 µs | 437 ns | 577 µs | 517 ns | 3.6 ms |
+| `equals`, equal, nothing shared | 57 µs | 35 µs | 1.2 ms | 573 µs | 5.1 ms | 3.5 ms |
+
+An edit costs the same at every size and the reference's grows with the text: that is the point. Reads cost
+more than the reference's flat array and `String` (3 to 25 times, still under 400 ns), which is the
+price of the tree, and a screenful slice is 15 to 30 percent slower. Comparing two equal texts that share
+nothing is up to 2 times slower than `String.equals`.
+
 ## Open questions
 
-1. **Loading huge files.** `Rope.of` takes a `CharSequence`, so loading a file still builds one `String`
-   first. 1.2 or 1.14 should add a builder that appends decoded chunks (for example `Rope.read(Reader)`).
+1. **Loading huge files.** Answered by 1.2: `Rope.read(Reader)` and `Rope.builder()` cut chunks as they
+   arrive. 1.14 still has to make `Disk.read` decode into them instead of one `String`.
 2. **`commonPrefix`.** `Delta.diff` and the `Highlights` memo both need the length of the common start of
    two ropes. On a tree it is O(log n) when the ropes share nodes. 1.2 could add `Rope.commonPrefix(Rope)`
    as one more law-tested method.
