@@ -475,6 +475,24 @@ class RopeTreeTest {
     }
 
     @Example
+    void mergingAShortChunkIntoAFullOneNeverCutsThroughAPairInTheMiddle() {
+        for (var shape : SHAPES) {
+            for (int small = 1; small < shape.minLeaf; small++) {
+                for (int p = 0; p + 2 <= shape.maxLeaf; p++) {
+                    var full = "y".repeat(p) + "\uD83D\uDE00" + "z".repeat(shape.maxLeaf - p - 2);
+                    for (var shortLast : new boolean[] {false, true}) {
+                        var a = Rope.of(shape, "x".repeat(small));
+                        var b = Rope.of(shape, full);
+                        var joined = shortLast ? b.concat(a) : a.concat(b);
+                        joined.check();
+                        assertThat(joined.toString()).isEqualTo(shortLast ? full + "x".repeat(small) : "x".repeat(small) + full);
+                    }
+                }
+            }
+        }
+    }
+
+    @Example
     void textsMadeOfOnlyHighSurrogatesOrOnlyLowOnesCanBeJoinedAndCut() {
         var highs = Rope.of(TINY, "\uD83D".repeat(50));
         var lows = Rope.of(TINY, "\uDE00".repeat(50));
