@@ -4,7 +4,8 @@
 
 Task 1.1 của kế hoạch Lotuspad (epic E1): chọn cấu trúc chứa văn bản của editor, quyết định `onChange`
 mang gì, và viết các luật. Tháng 12 năm 2026. Các kiểu nằm trong `lotus.api` (`Rope`, `Delta`, `Change`),
-luật của chúng là property test (`RopeLawsTest`, `DeltaLawsTest`). Task này không chuyển nơi gọi nào.
+luật của chúng là property test (`RopeLawsTest`, `DeltaLawsTest`). Task 1.1 không chuyển nơi gọi nào.
+Task 1.2 đặt cây vào trong `Rope` (mục 7).
 
 ## Code hiện nay làm gì
 
@@ -25,7 +26,7 @@ luật của chúng là property test (`RopeLawsTest`, `DeltaLawsTest`). Task n�
 ## Quyết định trong năm dòng
 
 1. Văn bản là một `Rope`: cây cân bằng bất biến gồm các khúc, chia sẻ các cây con không đổi giữa các phiên
-   bản. Lớp trong nhánh này là bản tham chiếu dựa trên `String`. Task 1.2 đặt cây vào bên trong nó.
+   bản. Task 1.1 giao một bản tham chiếu dựa trên `String`; task 1.2 đặt cây vào bên trong lớp.
 2. `onChange` mang một `Change`: văn bản trước, một `Delta`, và văn bản sau.
 3. Một `Delta` là danh sách thay thế `(from, to, text)` đã sắp xếp trên văn bản trước, ở dạng chuẩn. Nó
    áp dụng được, ghép được (`then`), đảo được và ánh xạ được vị trí.
@@ -52,11 +53,12 @@ một `Cmd` ở luồng khác đọc được một phiên bản trong lúc ngư
 | Mảng dòng bền vững | Truy cập dòng trực tiếp, nhưng một file minified 10 MB là một dòng, và mỗi lần sửa nó sao chép 10 MB. Muốn chặn điều đó phải chia khúc trong dòng, tức là lại thành rope. |
 | Sum tree tổng quát (`SumTree` của Zed) | Cùng ý tưởng, tổng quát hoá theo kiểu tóm tắt. Hiện một kiểu tóm tắt là đủ. Display map (1.7) có thể cần cây tổng quát; tách nó ra lúc đó không đổi kiểu public nào. |
 
-Task này chưa dựng cây. `Rope` ở đây giữ một `String` và một `int[]` các điểm bắt đầu dòng, nên mỗi lần
-sửa tốn O(n). Đây là **bản cài đặt tham chiếu**, không phải cấu trúc cuối cùng. Task 1.2 thay phần bên
-trong lớp, giữ nguyên các phương thức public, độ phức tạp mục tiêu ghi trên từng phương thức, cùng
-`RopeLawsTest` và `DeltaLawsTest`. Kích thước khúc do 1.2 chọn. Không bao giờ nên kết thúc một khúc giữa
-hai nửa của một cặp surrogate, để nếu sau này thêm số code point cho mỗi khúc thì con số vẫn chính xác.
+Task 1.1 giao một `Rope` dựa trên `String` (một `String` và một `int[]` các điểm bắt đầu dòng, mỗi lần
+sửa tốn O(n)) làm **bản cài đặt tham chiếu**. Task 1.2 thay phần bên trong lớp, giữ nguyên các phương
+thức public, độ phức tạp mục tiêu ghi trên từng phương thức, cùng `RopeLawsTest` và `DeltaLawsTest`. Lớp
+cũ còn lại trong thư mục test với tên `StringRope`, để benchmark đo cây so với nó. Mục 7 nói đã dựng gì.
+Không khúc nào kết thúc giữa hai nửa của một cặp surrogate, để nếu sau này thêm số code point cho mỗi khúc
+thì con số vẫn chính xác.
 
 ## 2. `onChange` mang gì: một `Change`
 
@@ -236,10 +238,83 @@ LSP tính hôm nay vẫn trỏ đúng các ký tự đó sau này. Những gì c
 `change(...)` trên `Node.Editor` (chỉ đọc bên trong `lotus.core`), và nội dung của `Pad.Edit` và
 `Harness.Draft`.
 
+## 7. Cây như đã dựng (task 1.2)
+
+`Rope` giữ một `RopeTree.Node` (package-private) và `RopeTree` mô tả hình dạng đã dựng ra nó. Cả hai đều
+bất biến, mọi trường đều final và được tính lúc dựng (không có hash lưu lười), nên luồng nào cũng đọc được
+mọi phiên bản.
+
+**Hình dạng.** Một B-tree: lá là các khúc `String` dài 512 đến 2048 đơn vị UTF-16, nút nhánh có 8 đến 16
+con, mọi lá ở cùng một độ sâu, và chỉ gốc được phép nhỏ hơn (một lá đơn, hoặc hai con). Mỗi nút lưu độ dài,
+số `'\n'`, `String.hashCode` và 31^độ dài (để nút cha ghép hash của các con mà không đọc văn bản). Nút
+nhánh còn giữ tổng dồn độ dài và số dòng của các con, nên mỗi tầng một lần quét các con là đủ để tra cứu.
+Các hằng là `RopeTree.MIN_LEAF`, `MAX_LEAF`, `MIN_CHILDREN`, `MAX_CHILDREN`. Gốc của văn bản 1 MB cao 3 (bốn
+tầng kể cả lá), 16 MB cao 4, 100 MB cao 5.
+
+**Khúc không được kết thúc ở đâu.** Giữa một high surrogate và một low surrogate. Builder cắt sớm một đơn
+vị, phép gộp hai khúc dời điểm cắt một đơn vị, và `concat` cắt lại hai khúc ở rìa quanh một mối nối sẽ xé
+đôi một cặp. `RopeTree.check` (test gọi sau mỗi bước) kiểm tra điều đó, cùng giới hạn kích thước, độ sâu,
+và mọi bản tóm tắt lưu sẵn so với giá trị tính lại.
+
+**Các phép toán.** `slice` cắt hai lá ở rìa và dùng chung mọi cây con nằm giữa. `join` đi xuống theo sống
+của cây cao hơn tới độ cao của cây thấp hơn rồi gộp ở đó. `replace` là hai `slice` và hai `join`. Một lần
+sửa dựng 9 đến 14 nút và sao chép khoảng một khúc (1.537 đơn vị cho một ký tự chèn vào), ở 1 MB cũng như ở
+100 MB. `equals` trả về ngay khi độ dài, số dòng hoặc hash khác nhau; nếu không, nó đi song song trên hai
+cây và bỏ qua mọi cây con là cùng một đối tượng ở hai bên, nên một phiên bản và bản undo của nó so sánh
+trong thời gian tỉ lệ với phần đã đổi (0,5 micro giây ở 100 MB), còn hai văn bản bằng nhau không liên quan
+thì O(n).
+
+**Dựng.** `Rope.builder()` (`append(CharSequence)`, `append(Reader)`, `build()`) cắt khúc 1536 đơn vị khi
+các mảnh tới và dựng cây từ dưới lên, trong O(n) với một lần sao chép mỗi đơn vị. `Rope.read(Reader)` là
+việc đó cho một reader. Không nơi nào giữ cả văn bản như một chuỗi. Offset vẫn là `int`: cây có độ dài vượt
+2^31 − 1 ném `ArithmeticException`.
+
+**Chọn các hằng.** `RopeBench shapes` trên văn bản 16 MB (tốt nhất trong năm vòng 0,3 giây, cùng máy như
+dưới):
+
+| Khúc, số con | Chèn | `lineOf` | Số nút | Nút dựng mỗi lần sửa | Độ cao |
+|---|---|---|---|---|---|
+| 128..512, 4..8 | 315 ns | 117 ns | 49.941 | 17 | 6 |
+| 256..1024, 8..16 | 511 ns | 140 ns | 23.308 | 11 | 4 |
+| 512..2048, 4..8 | 414 ns | 204 ns | 12.491 | 15 | 5 |
+| **512..2048, 8..16** | 416 ns | 244 ns | 11.657 | 12 | 4 |
+| 512..2048, 16..32 | 627 ns | 212 ns | 11.280 | 9 | 3 |
+| 1024..4096, 8..16 | 677 ns | 336 ns | 5.832 | 11 | 4 |
+| 2048..8192, 8..16 | 933 ns | 598 ns | 2.917 | 9 | 3 |
+
+Khúc nhỏ hơn làm số nút gấp đôi mà sửa không nhanh hơn, khúc lớn hơn làm một lần sửa và một lần tra dòng
+chậm đi (cả hai đều quét một khúc), còn 16 đến 32 con sao chép nhiều hơn mỗi tầng. Phỏng đoán đầu tiên của
+thiết kế chính là điểm gập.
+
+**Số đo.** Apple M4 Pro, 14 lõi, 48 GB, macOS, OpenJDK 25.0.5.1 (heap mặc định, 12 GB). Chạy
+`java -cp lotus-api/target/classes:lotus-api/target/test-classes:lotus-motion/target/classes lotus.api.RopeBench [1 16 100 shapes]`
+sau `mvn -q -pl lotus-api test-compile`. Đó là một hàm main, không phải test, nên `mvn verify` không bao giờ
+chạy nó. Các test chỉ khẳng định về số nút và số ký tự (`RopeBenchTest`, `RopeTreeTest`), không bao giờ về
+thời gian. Văn bản là các dòng sinh sẵn dài 20 đến 90 ký tự. Bản tham chiếu là `StringRope`, lớp của task
+1.1. "Dựng" của nó chỉ quét các điểm bắt đầu dòng, vì nó đã được đưa sẵn một `String`.
+
+| | Cây 1 MB | Tham chiếu 1 MB | Cây 16 MB | Tham chiếu 16 MB | Cây 100 MB | Tham chiếu 100 MB |
+|---|---|---|---|---|---|---|
+| Dựng từ `String` | 275 µs | 326 µs | 4,8 ms | 6,0 ms | 31,6 ms | 38,4 ms |
+| Dựng từ `Reader` | 290 µs | | 5,5 ms | | 35,0 ms | |
+| Chèn một ký tự ở giữa | 450 ns | 872 µs | 403 ns | 16,2 ms | 365 ns | 101 ms |
+| Xoá một ký tự ở giữa | 1,07 µs | 735 µs | 1,10 µs | 13,0 ms | 1,18 µs | 82 ms |
+| `lineOf(offset)` | 163 ns | 41 ns | 224 ns | 52 ns | 381 ns | 68 ns |
+| `lineStart(line)` | 144 ns | 11 ns | 238 ns | 12 ns | 277 ns | 11 ns |
+| `charAt` | 31 ns | 11 ns | 44 ns | 11 ns | 55 ns | 11 ns |
+| Cắt 50 dòng (một màn hình) | 1,29 µs | 1,12 µs | 1,74 µs | 1,34 µs | 1,60 µs | 1,35 µs |
+| `equals`, một phiên bản với bản sửa của nó | 316 ns | 34 µs | 437 ns | 577 µs | 517 ns | 3,6 ms |
+| `equals`, bằng nhau, không dùng chung gì | 57 µs | 35 µs | 1,2 ms | 573 µs | 5,1 ms | 3,5 ms |
+
+Một lần sửa tốn như nhau ở mọi kích thước, còn của bản tham chiếu tăng theo văn bản: đó là mục đích. Các
+phép đọc tốn hơn mảng phẳng và `String` của bản tham chiếu (3 đến 25 lần, vẫn dưới 400 ns), đó là giá của
+cây, và cắt một màn hình chậm hơn 15 đến 30 phần trăm. So hai văn bản bằng nhau mà không dùng chung gì chậm
+hơn `String.equals` tới khoảng 2 lần.
+
 ## Câu hỏi mở
 
-1. **Đọc file rất lớn.** `Rope.of` nhận `CharSequence`, nên đọc file vẫn dựng một `String` trước. 1.2
-   hoặc 1.14 nên thêm một builder nối các khúc đã giải mã (ví dụ `Rope.read(Reader)`).
+1. **Đọc file rất lớn.** 1.2 đã trả lời: `Rope.read(Reader)` và `Rope.builder()` cắt khúc ngay khi dữ liệu
+   tới. 1.14 vẫn phải cho `Disk.read` giải mã thẳng vào chúng thay vì vào một `String`.
 2. **`commonPrefix`.** `Delta.diff` và memo của `Highlights` đều cần độ dài phần đầu chung của hai rope.
    Trên cây, việc đó tốn O(log n) khi hai rope dùng chung nút. 1.2 có thể thêm `Rope.commonPrefix(Rope)`
    như một phương thức nữa có test luật.
