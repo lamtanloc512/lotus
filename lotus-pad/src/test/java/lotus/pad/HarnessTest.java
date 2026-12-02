@@ -199,6 +199,32 @@ class HarnessTest {
         assertThat(app.dump()).contains("Your own later changes to Greeting.java were kept.");
     }
 
+    /** A hunk accepted leaves the list of changes; a hunk rejected is taken out of the file on disk too. */
+    @Example
+    void hunksAreAcceptedOrRejectedOneByOne() throws IOException {
+        var app = harness(new Scripted());
+        app.type("Say new").key("enter").settle().press("Allow").settle();
+        var id = app.state().harness().session().id();
+        app.send(new Harness.OpenDiff("Greeting.java")).settle();
+        assertThat(app.dump()).contains("text \"Accept\"").contains("text \"Reject\"").contains("text \"Accept all\"");
+        app.press("Accept").settle();
+        assertThat(app.state().harness().session().changes().get("Greeting.java").reviewed()).isTrue();
+        assertThat(Harness.changes(app.state().harness())).isEmpty();
+        assertThat(app.dump()).contains("Everything the agent changed here is reviewed.");
+        assertThat(Files.readString(root.resolve("Greeting.java"))).contains("\"new\"");
+
+        app.key("escape").settle().send(new Harness.NewSession()).settle();
+        app.type("Say new").key("enter").settle().press("Allow").settle(); // "new" is there already: nothing changes
+        Files.writeString(root.resolve("Greeting.java"), "class Greeting {\n    String text = \"old\";\n}\n");
+        app.send(new Harness.NewSession()).settle();
+        app.type("Say new").key("enter").settle().press("Allow").settle();
+        var second = app.state().harness().session().id();
+        app.send(new Harness.RejectHunk(second, "Greeting.java", 0)).settle();
+        assertThat(Files.readString(root.resolve("Greeting.java"))).contains("\"old\"");
+        assertThat(app.state().harness().session().changes()).isEmpty();
+        assertThat(id).isNotEqualTo(second);
+    }
+
     @Example
     void aDeniedEditChangesNothing() throws IOException {
         var app = harness(new Scripted());

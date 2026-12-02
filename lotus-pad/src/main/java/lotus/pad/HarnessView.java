@@ -737,7 +737,8 @@ final class HarnessView {
                         .gap(t.space(2)).align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(4)));
                 body = ui.column(summary, k.separator(),
                         change.before().equals(change.after()) ? k.muted("This commit did not change the file's text.")
-                                : ui.column(diffView(change, k)).grow(1).scrollY().key("dialog-commit-" + commit.oid()))
+                                : ui.column(diffView(change, Optional.empty(), k)).grow(1).scrollY()
+                                        .key("dialog-commit-" + commit.oid()))
                         .grow(1);
             }
             case Harness.FileView(var p, var text) -> {
@@ -752,14 +753,22 @@ final class HarnessView {
             }
             case Harness.DiffView(var p) -> {
                 path = p;
-                var change = m.harness().session().changes().get(p);
+                var s = m.harness().session();
+                var change = s.changes().get(p);
                 if (change == null) {
                     body = ui.column(k.muted("No changes to this file in this session.")).padding(Insets.all(t.space(6)));
+                } else if (change.reviewed()) {
+                    body = ui.column(k.muted("Everything the agent changed here is reviewed.")).padding(Insets.all(t.space(6)));
                 } else {
                     var n = change.counts();
+                    var review = s.busy() ? ui.row() : ui.row(
+                            k.button("Reject all", new Harness.RejectHunk(s.id(), p, -1), Kit.Variant.GHOST, Kit.Size.SM),
+                            k.button("Accept all", new Harness.AcceptHunk(s.id(), p, -1), Kit.Variant.OUTLINE, Kit.Size.SM))
+                            .gap(t.space(1.5f));
                     badge = ui.row(k.text("+" + n[0], Type.SM).color(t.success()), k.text("−" + n[1], Type.SM)
-                            .color(t.destructive())).gap(t.space(1.5f));
-                    body = ui.column(diffView(change, k)).grow(1).scrollY().key("dialog-diff-" + p);
+                            .color(t.destructive()), review).gap(t.space(1.5f)).align(Align.CENTER);
+                    body = ui.column(diffView(change, s.busy() ? Optional.empty() : Optional.of(s.id()), k)).grow(1)
+                            .scrollY().key("dialog-diff-" + p);
                 }
             }
         }
@@ -833,16 +842,26 @@ final class HarnessView {
         return ui.stack(scrim, ui.stack(panel).align(Align.CENTER).padding(Insets.all(t.space(6))));
     }
 
-    /** A whole file's changes, hunk by hunk, as {@code git diff} shows them. */
-    private static List<Node.Keyed<Pad.Msg>> diffView(FileChange change, Kit<Pad.Msg> k) {
+    /**
+     * A whole file's changes, hunk by hunk, as {@code git diff} shows them; with the session's id, each hunk can
+     * be accepted or rejected.
+     */
+    private static List<Node.Keyed<Pad.Msg>> diffView(FileChange change, Optional<String> session, Kit<Pad.Msg> k) {
         var out = new ArrayList<Node.Keyed<Pad.Msg>>();
         int shown = 0;
         int i = 0;
-        for (var hunk : Diff.hunks(change.lines(), 3)) {
-            out.add(k.ui().row(k.text("@@ −" + hunk.oldStart() + " +" + hunk.newStart() + " @@", Type.XS)
-                            .fontFamily(k.theme().fonts().mono()).color(k.theme().info()))
-                    .padding(Insets.symmetric(k.theme().space(1.5f), k.theme().space(3))).background(k.theme().info().withAlpha(0.08))
-                    .key("h" + i++));
+        int index = 0;
+        for (var hunk : change.hunks()) {
+            var title = k.text("@@ −" + hunk.oldStart() + " +" + hunk.newStart() + " @@", Type.XS)
+                    .fontFamily(k.theme().fonts().mono()).color(k.theme().info());
+            int at = index++;
+            var head = session.<Node<Pad.Msg>>map(id -> k.ui().row(title, k.ui().spacer(),
+                            k.button("Reject", new Harness.RejectHunk(id, change.path(), at), Kit.Variant.GHOST, Kit.Size.XS),
+                            k.button("Accept", new Harness.AcceptHunk(id, change.path(), at), Kit.Variant.OUTLINE,
+                                    Kit.Size.XS)).gap(k.theme().space(1)).align(Align.CENTER).grow(1))
+                    .orElse(title);
+            out.add(k.ui().row(head).padding(Insets.symmetric(k.theme().space(1), k.theme().space(3)))
+                    .background(k.theme().info().withAlpha(0.08)).key("h" + i++));
             for (var line : hunk.lines()) {
                 if (shown++ > 4000) {
                     out.add(k.muted("… more lines").key("more"));

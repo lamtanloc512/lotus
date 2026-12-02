@@ -43,7 +43,7 @@ class SessionCodecLawsTest {
 
     @Provide
     Arbitrary<FileChange> change() {
-        return Combinators.combine(text(), text(), text()).as(FileChange::new);
+        return Combinators.combine(text(), text(), text(), text()).as(FileChange::new);
     }
 
     @Provide
@@ -195,7 +195,7 @@ class SessionCodecLawsTest {
                 item\ttool\tc1\tedit_file\t{"path":"a.txt"}\ta.txt\tDONE\tEdited
                 item\tcheckpoint\ta.txt\told\\n
                 item\tnotice\tStopped\tfalse
-                change\ta.txt\ta.txt\told\\n\tnew\\n
+                change\ta.txt\ta.txt\told\\n\tnew\\n\told\\n
                 end
                 """);
     }
@@ -217,7 +217,8 @@ class SessionCodecLawsTest {
     @Example
     void versionOneStillReads() {
         var one = SessionCodec.encode(SAMPLE).replace("lotus-session\t2", "lotus-session\t1")
-                .replace("item\tcheckpoint\ta.txt\told\\n\n", "").replace("items\t5", "items\t4");
+                .replace("item\tcheckpoint\ta.txt\told\\n\n", "").replace("items\t5", "items\t4")
+                .replace("\tnew\\n\told\\n\n", "\tnew\\n\n");
         var back = SessionCodec.decode(one);
         assertThat(back).isInstanceOf(Result.Ok.class);
         assertThat(back.fold(SavedSession::session, e -> null).items()).hasSize(4);

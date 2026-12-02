@@ -483,6 +483,18 @@ final class Harness {
     record Rewound(String session, int index, Result<Checkpoints.Report> report) implements Msg {
     }
 
+    /** Accept hunk {@code hunk} of the session's change to {@code path} (a missing index: all of it). */
+    record AcceptHunk(String session, String path, int hunk) implements Msg {
+    }
+
+    /** Take hunk {@code hunk} of the session's change to {@code path} out of the file (a missing index: all). */
+    record RejectHunk(String session, String path, int hunk) implements Msg {
+    }
+
+    /** A rejected hunk was taken out of the file on disk, giving {@code change}, or could not be. */
+    record Rejected(String session, lotus.agent.FileChange change, Result<Boolean> outcome) implements Msg {
+    }
+
     /** Clear the conversation's context: start a new session in the same mode. */
     record Compact() implements Msg {
     }
@@ -575,6 +587,46 @@ final class Harness {
                     text.fold(t -> t, e -> "Could not read " + path + ": " + e))))));
             case OpenDiff(var path) -> Next.of(m.harness(h.dialog(Optional.of(new DiffView(path)))));
             case CloseDialog() -> Next.of(m.harness(h.dialog(Optional.empty())));
+            case AcceptHunk(var id, var path, var hunk) -> {
+                var s = h.byId(id).filter(x -> !x.busy() && x.changes().containsKey(path));
+                if (s.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var next = s.get().review(s.get().changes().get(path).accept(hunk));
+                yield keep(Next.of(m.harness(h.put(next))), id, env);
+            }
+            case RejectHunk(var id, var path, var hunk) -> {
+                var s = h.byId(id).filter(x -> !x.busy() && x.changes().containsKey(path));
+                if (s.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var change = s.get().changes().get(path);
+                var next = change.reject(hunk);
+                var file = h.layout().root(id, m.root()).resolve(path).normalize();
+                yield Next.of(m, Cmd.perform(() -> {
+                    var now = Files.isRegularFile(file) ? Files.readString(file) : "";
+                    var text = lotus.agent.Merge.three(change.after(), now, next.after())
+                            .orElseThrow(() -> new java.io.IOException(path + " changed there since the agent's edit;"
+                                    + " it was left as it is"));
+                    if (text.isEmpty() && next.after().isEmpty()) {
+                        Files.deleteIfExists(file); // rejected back to no file
+                    } else {
+                        Files.createDirectories(file.getParent());
+                        Files.writeString(file, text);
+                    }
+                    return true;
+                }, r -> new Rejected(id, next, r)));
+            }
+            case Rejected(var id, var change, var outcome) -> {
+                if (outcome instanceof Result.Err<Boolean>(var e)) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not reject the change", e);
+                }
+                var s = h.byId(id);
+                if (s.isEmpty()) {
+                    yield Next.of(m);
+                }
+                yield keep(Next.of(m.harness(h.put(s.get().review(change)))), id, env);
+            }
             case AskRewind(var id, var index) -> {
                 var ok = h.byId(id).filter(s -> !s.busy() && index >= 0 && index < s.items().size()
                         && s.items().get(index) instanceof Session.User);
@@ -862,7 +914,7 @@ final class Harness {
 
     /** The changed files of the shown session, as the sidebar lists them. */
     static List<lotus.agent.FileChange> changes(State h) {
-        return List.copyOf(h.session().changes().values());
+        return h.session().changes().values().stream().filter(c -> !c.reviewed()).toList();
     }
 
     /** {@code path} relative to {@code root}, as the agent names files. */

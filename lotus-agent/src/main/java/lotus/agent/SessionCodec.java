@@ -17,7 +17,7 @@ import lotus.api.Result;
  * lotus-session  1
  * id  title  root  saved  phase  reply  mode  usage(context, output)  items(n)  changes(n)   one line each, key first
  * item  user|reply|thought|tool|notice|checkpoint  fields...  (checkpoint: version 2)           n lines
- * change  key  path  before  after                                                             n lines
+ * change  key  path  before  after  accepted   (accepted: version 2; before it, the same as before) n lines
  * end
  * </pre>
  *
@@ -86,7 +86,7 @@ public final class SessionCodec {
                 case Session.Checkpoint(var path, var before) -> row(out, "item", "checkpoint", path, before);
             }
         }
-        s.changes().forEach((key, c) -> row(out, "change", key, c.path(), c.before(), c.after()));
+        s.changes().forEach((key, c) -> row(out, "change", key, c.path(), c.before(), c.after(), c.accepted()));
         row(out, END);
         return out.toString();
     }
@@ -106,8 +106,13 @@ public final class SessionCodec {
         }
         var changes = new LinkedHashMap<String, FileChange>();
         for (int i = 0; i < head.changes() && in.ok(); i++) {
-            var f = in.fields("change", 4);
-            changes.put(f[0], new FileChange(f[1], f[2], f[3]));
+            if (in.version() >= 2) {
+                var f = in.fields("change", 5);
+                changes.put(f[0], new FileChange(f[1], f[2], f[3], f[4]));
+            } else {
+                var f = in.fields("change", 4);
+                changes.put(f[0], new FileChange(f[1], f[2], f[3]));
+            }
         }
         in.fields(END, 0);
         in.finish();
@@ -139,6 +144,11 @@ public final class SessionCodec {
         private final String[] lines;
         private int at;
         private String error;
+        private int version;
+
+        int version() {
+            return version;
+        }
 
         Reader(String text) {
             lines = text.split("\n", -1);
@@ -205,7 +215,7 @@ public final class SessionCodec {
 
         Header header() {
             var magic = fields(MAGIC, 1);
-            int version = integer(magic[0]);
+            version = integer(magic[0]);
             if (ok() && version > VERSION) {
                 error = "saved by a newer Lotuspad (format " + version + "; this one reads up to " + VERSION + ")";
             } else if (ok() && version < 1) {

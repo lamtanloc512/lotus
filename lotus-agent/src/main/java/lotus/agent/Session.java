@@ -256,7 +256,8 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                 if (first.equals(after)) {
                     changes.remove(path); // back where it started: nothing to review
                 } else {
-                    changes.put(path, new FileChange(path, first, after));
+                    var seen = changes.containsKey(path) ? changes.get(path).accepted() : first;
+                    changes.put(path, new FileChange(path, first, after, seen));
                 }
             }
             case AgentEvent.Finished(var error, var stopped) -> {
@@ -344,12 +345,27 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                 kept.remove(path);
             } else {
                 kept.put(path, new FileChange(path, firstEver.get(path), e.getValue()));
+                // what was reviewed of later edits is gone with them: review again from the file's first text
             }
         }
         var earlier = items.subList(0, index);
         var name = earlier.stream().anyMatch(i -> i instanceof User) ? title : "New session";
         var back = new Session(id, name, earlier, Phase.IDLE, "", kept, mode, usage);
         return new Rewind(back, request.text(), files);
+    }
+
+    /**
+     * This session with the user's review of {@code change}'s file ({@link FileChange#accept},
+     * {@link FileChange#reject}); a file rejected back to its first text is no longer changed.
+     */
+    public Session review(FileChange change) {
+        var map = new LinkedHashMap<>(changes);
+        if (change.before().equals(change.after())) {
+            map.remove(change.path());
+        } else {
+            map.put(change.path(), change);
+        }
+        return new Session(id, title, items, phase, reply, map, mode, usage);
     }
 
     private static int lastIndex(List<Item> items, java.util.function.Predicate<Item> test) {
