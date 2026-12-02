@@ -10,7 +10,8 @@ import java.util.regex.Pattern;
  * What the agent may do without asking, by tool and by path: the user's rules, kept in one list with the allowed
  * commands ({@link Commands}). A rule is one of
  * <ul>
- *   <li>a command pattern ({@code mvn test}, {@code git *}): {@code execute} runs it unasked</li>
+ *   <li>a command pattern ({@code mvn test}, {@code git *}): {@code execute} and {@code start_background} run it
+ *       unasked</li>
  *   <li>{@code edit:<glob>}: {@code write_file}, {@code edit_file} and {@code multi_edit} change files whose path
  *       (relative to the folder) matches, such as {@code edit:src/**} or {@code edit:README.md}</li>
  *   <li>{@code fetch:<glob>}: {@code web_fetch} reads pages of hosts that match, such as
@@ -58,7 +59,7 @@ public final class Permissions {
     public static boolean allowed(List<String> rules, Call call) {
         Objects.requireNonNull(rules, "rules");
         Objects.requireNonNull(call, "call");
-        if (call.tool().equals("execute")) {
+        if (call.tool().equals("execute") || call.tool().equals("start_background")) {
             return Commands.allowed(rules.stream().filter(r -> !r.startsWith("edit:") && !r.startsWith("fetch:")).toList(),
                     call.command());
         }
@@ -81,7 +82,7 @@ public final class Permissions {
      * no rule covers (or that names nothing to allow).
      */
     public static Optional<String> ruleFor(Call call) {
-        if (call.tool().equals("execute")) {
+        if (call.tool().equals("execute") || call.tool().equals("start_background")) {
             var c = call.command().strip().replaceAll("\\s+", " ");
             return c.isEmpty() || c.contains("`") || c.contains("$(") ? Optional.empty() : Optional.of(c);
         }

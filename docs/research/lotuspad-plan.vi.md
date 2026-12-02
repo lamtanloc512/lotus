@@ -85,7 +85,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 3.8 | Đưa diagnostics của LSP cho agent (tool mới, và kèm sau mỗi lần sửa) | M | O | | merged: tool `diagnostics` và lỗi kèm trong kết quả mỗi lần sửa (`Checks`, `LanguagePort.check`). File editor đang mở thì không gửi lại: chờ câu trả lời cho lần editor nạp lại (3 giây sau một lần sửa, 20 giây cho tool, tool có thể khởi động server); file khác thì mở cho câu hỏi rồi đóng |
 | 3.9 | Tool `multi_edit` | S | H | | merged |
 | 3.10 | Tool `web_fetch`, todo list (có `AgentEvent` và thẻ UI) | M | S | | merged: `web_fetch`; kế hoạch là `todo_write` (và `todo_list` của Codex) thành `AgentEvent.Todos`, một mục `Session.Plan` được cập nhật tại chỗ cho mỗi yêu cầu, và một thẻ |
-| 3.11 | Lệnh chạy nền: sổ tiến trình, stream output, dừng | M | O | | todo |
+| 3.11 | Lệnh chạy nền: sổ tiến trình, stream output, dừng | M | O | | merged: `start_background`, `read_background`, `stop_background` trên `PipeProcesses` (cổng tiến trình bằng pipe; cổng pty vẫn là 4.8), dừng cùng agent |
 | 3.12 | MCP client (kiểm tra trước xem AgentScope đã có sẵn chưa) | M | S | | todo |
 | 3.13 | `AGENTS.md` lồng nhau, rules toàn cục, `CLAUDE.md` | S | H | | merged, trừ file lồng nhau: todo, và không còn là H (nạp lúc nào là câu hỏi thiết kế) |
 | 3.14 | Đính kèm ảnh; mention vùng chọn và diagnostics | M | S | | todo |

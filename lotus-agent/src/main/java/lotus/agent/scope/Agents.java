@@ -62,12 +62,13 @@ public final class Agents implements AutoCloseable {
     static final int MAX_RULES = 40_000;
     /** Tools that only read: never asked about. */
     private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files",
-            "todo_write", "diagnostics");
+            "todo_write", "diagnostics", "read_background", "stop_background");
     /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
     private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
 
     private final Path root;
     private final ProjectTools tools;
+    private final BackgroundTools background;
     private final ReActAgent agent;
     private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
     private final Set<String> stopping = ConcurrentHashMap.newKeySet();
@@ -92,6 +93,8 @@ public final class Agents implements AutoCloseable {
         this.tools = new ProjectTools(this.root);
         var toolkit = new Toolkit();
         toolkit.registerTool(tools);
+        this.background = new BackgroundTools(this.root, new lotus.process.PipeProcesses());
+        toolkit.registerTool(background);
         toolkit.registerTool(new WebTools());
         var permissions = PermissionContextState.builder().mode(PermissionMode.DEFAULT);
         for (var name : READS) {
@@ -240,7 +243,8 @@ public final class Agents implements AutoCloseable {
                 Use the tools to look before you change anything: list_files, glob_files, grep_files and
                 read_file. Change files with edit_file or multi_edit (exact text replacements, several at once
                 in one file) or write_file (new files).
-                Run builds, tests and git with execute; commands run in the project folder.
+                Run builds, tests and git with execute; commands run in the project folder. Start commands that
+                keep running (a dev server, a watcher) with start_background and check them with read_background.
                 For a task of three steps or more, keep a plan with todo_write and update it as you go.
                 After editing code, read the problems the language server reports in the edit's result (or ask
                 with diagnostics) and fix the ones you caused.
@@ -463,6 +467,7 @@ public final class Agents implements AutoCloseable {
 
     @Override
     public void close() {
+        background.close(); // the commands it left running stop with it
         paused.clear();
     }
 }

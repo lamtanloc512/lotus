@@ -85,7 +85,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 3.8 | Give the agent LSP diagnostics (a new tool, and attached after each edit) | M | O | | merged: `diagnostics` tool and problems in every edit's result (`Checks`, `LanguagePort.check`). A file the editor has open is not sent again: the answer to the editor's reload is awaited (3 s after an edit, 20 s for the tool, which may start the server); any other file is opened for the question and closed |
 | 3.9 | `multi_edit` tool | S | H | | merged |
 | 3.10 | `web_fetch` tool, todo list (with an `AgentEvent` and a card) | M | S | | merged: `web_fetch`; the plan is `todo_write` (and Codex's `todo_list`) as `AgentEvent.Todos`, a `Session.Plan` item updated in place per request, and a card |
-| 3.11 | Background commands: process registry, streamed output, stop | M | O | | todo |
+| 3.11 | Background commands: process registry, streamed output, stop | M | O | | merged: `start_background`, `read_background`, `stop_background` on `PipeProcesses` (the process port on pipes; the pty port stays 4.8), stopped with the agent |
 | 3.12 | MCP client (check first whether AgentScope already has one) | M | S | | todo |
 | 3.13 | Nested `AGENTS.md`, global rules, `CLAUDE.md` | S | H | | merged, except nested files: todo, and not H (when to load them is a design question) |
 | 3.14 | Image attachments; mention the selection and diagnostics | M | S | | todo |
