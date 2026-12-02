@@ -40,6 +40,14 @@ class CodeTest {
     /** Answers like a Python server; records what it was sent. */
     final class Scripted implements LanguagePort {
         final List<String> log = new ArrayList<>();
+        /** What implementation and type definition answer; {@code failing} makes every answer fail. */
+        List<Lsp.Location> implementations = List.of();
+        List<Lsp.Location> types = List.of();
+        /** What signature help answers. */
+        Optional<Lsp.Signature> signature = Optional.empty();
+        /** Where the symbol at the caret is used in the file. */
+        List<Lsp.Span> highlights = List.of();
+        boolean failing;
 
         @Override
         public Optional<String> language(Path file) {
@@ -84,6 +92,38 @@ class CodeTest {
         public List<Lsp.Location> definition(Path file, Lsp.Pos at) {
             return List.of(new Lsp.Location(root.resolve("lib.py"),
                     new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9))));
+        }
+
+        @Override
+        public List<Lsp.Location> implementation(Path file, Lsp.Pos at) throws IOException {
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return implementations;
+        }
+
+        @Override
+        public List<Lsp.Location> typeDefinition(Path file, Lsp.Pos at) throws IOException {
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return types;
+        }
+
+        @Override
+        public Optional<Lsp.Signature> signature(Path file, Lsp.Pos at) throws IOException {
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return signature;
+        }
+
+        @Override
+        public List<Lsp.Span> highlights(Path file, Lsp.Pos at) throws IOException {
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return highlights;
         }
 
         @Override
@@ -160,6 +200,140 @@ class CodeTest {
         var d = app.state().doc().orElseThrow();
         assertThat(d.name()).isEqualTo("lib.py");
         assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+    }
+
+    /** Implementation and type definition go where the server says, and Go Back comes back from them. */
+    @Example
+    void implementationAndTypeDefinitionGoToTheirPlace() {
+        var port = new Scripted();
+        port.implementations = List.of(new Lsp.Location(root.resolve("lib.py"),
+                new Lsp.Span(new Lsp.Pos(1, 4), new Lsp.Pos(1, 8))));
+        port.types = List.of(new Lsp.Location(root.resolve("lib.py"),
+                new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9))));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-f12").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        assertThat(app.state().found()).contains(new lotus.api.TextRange(17, 21));
+        app.key("ctrl-minus").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+        app.key("alt-f12").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+    }
+
+    /** No answer says so, as Go to Definition does; a failing server says what failed, and nothing moves. */
+    @Example
+    void aMissingOrFailingAnswerIsSaidNotFollowed() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("mod-f12").settle();
+        assertThat(app.dump()).contains("No implementation found");
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+        port.failing = true;
+        app.key("alt-f12").settle();
+        assertThat(app.dump()).contains("Go to type definition failed").contains("server gone");
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+    }
+
+    /** A call's signature opens when its bracket or comma is typed, closes on Escape and when the caret leaves the line. */
+    @Example
+    void signatureHelpOpensInACallAndCloses() {
+        var port = new Scripted();
+        port.signature = Optional.of(new Lsp.Signature("pathsep(sep: str) -> str", "Joins the paths."));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("end").type("(").frame().settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Signature.class);
+        assertThat(app.dump()).contains("text \"pathsep(sep: str) -> str\"").contains("Joins the paths.");
+        app.key("escape").settle();
+        assertThat(app.state().code().popup()).isEmpty();
+        app.key("shift-mod-space").settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Signature.class);
+        app.key("up").settle();
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    /** A server with no signature closes the card; a failing one says so, as Go to Definition does. */
+    @Example
+    void signatureHelpClosesWhenTheServerHasNoneAndSaysWhenItFails() {
+        var port = new Scripted();
+        port.signature = Optional.of(new Lsp.Signature("f(a)", ""));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("end").type("(").frame().settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Signature.class);
+        port.signature = Optional.empty();
+        app.type(",").frame().settle();
+        assertThat(app.state().code().popup()).isEmpty();
+        port.signature = Optional.of(new Lsp.Signature("f(a)", ""));
+        port.failing = true;
+        app.key("shift-mod-space").settle();
+        assertThat(app.dump()).contains("Signature help failed").contains("server gone");
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    /** A signature answer for a text or caret the user has moved past changes nothing; a list of completions wins. */
+    @Example
+    void aStaleSignatureIsDroppedAndCompletionsWin() {
+        var port = new Scripted();
+        port.signature = Optional.of(new Lsp.Signature("f(a)", ""));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("end").type("(").frame().settle();
+        var before = app.state().code().popup();
+        var doc = app.state().doc().orElseThrow();
+        app.send(new Code.Signed(doc.id(), "import os\nos.\n", doc.caret().index(),
+                lotus.api.Result.ok(Optional.of(new Lsp.Signature("other", ""))))).settle();
+        assertThat(app.state().code().popup()).isEqualTo(before);
+        app.type("p").frame().settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
+        var now = app.state().doc().orElseThrow();
+        app.send(new Code.Signed(now.id(), now.text(), now.caret().index(),
+                lotus.api.Result.ok(Optional.of(new Lsp.Signature("other", ""))))).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
+    }
+
+    /** The other uses of the symbol at the caret are marked once the caret rests on it. */
+    @Example
+    void theOtherUsesOfTheSymbolAreMarked() {
+        var port = new Scripted();
+        port.highlights = List.of(new Lsp.Span(new Lsp.Pos(0, 7), new Lsp.Pos(0, 9)),
+                new Lsp.Span(new Lsp.Pos(1, 0), new Lsp.Pos(1, 2)));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").settle();
+        assertThat(app.state().code().highlights().orElseThrow().ranges())
+                .containsExactly(new lotus.api.TextRange(7, 9), new lotus.api.TextRange(10, 12));
+        assertThat(app.overlay().editors().values().iterator().next().marks()).hasSize(2);
+    }
+
+    /** An answer for text or a caret the user has moved past is dropped; a failing one says so. */
+    @Example
+    void aStaleHighlightIsDroppedAndAFailingOneSaysSo() {
+        var port = new Scripted();
+        port.highlights = List.of(new Lsp.Span(new Lsp.Pos(0, 7), new Lsp.Pos(0, 9)));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").settle();
+        var before = app.state().code().highlights();
+        var doc = app.state().doc().orElseThrow();
+        var late = List.of(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 1)));
+        app.send(new Code.Highlighted(doc.id(), "import os\nos.x\n", doc.caret().index(),
+                lotus.api.Result.ok(late))).settle();
+        app.send(new Code.Highlighted(doc.id(), doc.text(), doc.caret().index() + 1,
+                lotus.api.Result.ok(late))).settle();
+        assertThat(app.state().code().highlights()).isEqualTo(before);
+        port.failing = true;
+        app.key("up").key("down").settle();
+        assertThat(app.dump()).contains("Document highlight failed").contains("server gone");
+    }
+
+    /** While the Find panel is open its marks are the only ones drawn. */
+    @Example
+    void findsMarksWinOverTheOtherUses() {
+        var port = new Scripted();
+        port.highlights = List.of(new Lsp.Span(new Lsp.Pos(0, 7), new Lsp.Pos(0, 9)));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").settle();
+        assertThat(app.overlay().editors().values().iterator().next().marks()).hasSize(1);
+        app.key("mod-f").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.FIND);
+        assertThat(app.overlay().editors().values().iterator().next().marks()).isEmpty();
     }
 
     @Example

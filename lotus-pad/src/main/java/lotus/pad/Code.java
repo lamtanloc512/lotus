@@ -39,10 +39,11 @@ final class Code {
      * @param refs     the places the last Find References found, with their lines
      * @param back     places visited before, the last one last (Go Back)
      * @param forward  places gone back from, the next one last (Go Forward)
+     * @param highlights the other uses of the symbol at the caret, when the servers said (document highlight)
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, List<Ref> refs,
-                 List<Lsp.Location> back, List<Lsp.Location> forward) {
+                 List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights) {
 
         State {
             problems = Map.copyOf(problems);
@@ -56,34 +57,38 @@ final class Code {
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
-                Optional.empty(), 0, List.of(), List.of(), List.of());
+                Optional.empty(), 0, List.of(), List.of(), List.of(), Optional.empty());
 
         State refs(List<Ref> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights);
+        }
+
+        State highlights(Optional<Highlights> h) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -93,13 +98,13 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights);
         }
 
         /** The problems of {@code file}, worst first, then in order. */
@@ -112,11 +117,23 @@ final class Code {
     record Ref(Lsp.Location at, String line) {
     }
 
+    /**
+     * The other uses of the symbol at the caret, in the document they were asked in.
+     *
+     * @param doc    the document's id
+     * @param ranges where they are
+     */
+    record Highlights(int doc, List<TextRange> ranges) {
+        Highlights {
+            ranges = List.copyOf(ranges);
+        }
+    }
+
     /** How many places Go Back remembers. */
     static final int HISTORY = 50;
 
     /** What floats over the editor. */
-    sealed interface Popup permits Completions, Hover {
+    sealed interface Popup permits Completions, Hover, Signature {
     }
 
     /**
@@ -147,10 +164,21 @@ final class Code {
         }
     }
 
+    /**
+     * The signature of the call the caret is in, a card above the caret.
+     *
+     * @param sig  the active signature the server gave
+     * @param line the caret's line when it was asked: the card closes when the caret leaves it
+     * @param at   where the caret was drawn
+     */
+    record Signature(Lsp.Signature sig, int line, Anchor at) implements Popup {
+    }
+
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
-            Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Format, Formatted, ShowProblems, GoTo,
-            FindReferences, Referenced, Back, Forward {
+            Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
+            TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back,
+            Forward, Highlighted {
     }
 
     /** A server reported something on its own. */
@@ -207,6 +235,36 @@ final class Code {
 
     /** Where it is defined. */
     record Defined(Result<List<Lsp.Location>> places) implements Msg {
+    }
+
+    /** Go to where the thing at the caret is implemented (Command-F12). */
+    record Implement() implements Msg {
+    }
+
+    /** Where it is implemented. */
+    record Implemented(Result<List<Lsp.Location>> places) implements Msg {
+    }
+
+    /** Go to the definition of the thing at the caret's type (Option-F12). */
+    record TypeDefine() implements Msg {
+    }
+
+    /** Where its type is defined. */
+    record TypeDefined(Result<List<Lsp.Location>> places) implements Msg {
+    }
+
+    /**
+     * The other uses of the symbol at the caret came back, for document {@code doc} as it was asked: text and caret.
+     */
+    record Highlighted(int doc, String text, int caret, Result<List<Lsp.Span>> spans) implements Msg {
+    }
+
+    /** Show the signature of the call the caret is in (Shift-Command-Space). */
+    record AskSignature() implements Msg {
+    }
+
+    /** The signature for document {@code doc} as it was when asked: text and caret. */
+    record Signed(int doc, String text, int caret, Result<Optional<Lsp.Signature>> sig) implements Msg {
     }
 
     /** Format the file (Shift-Option-F). */
@@ -317,16 +375,42 @@ final class Code {
                 yield Next.of(said.isEmpty() && here.isEmpty() ? m
                         : m.code(c.popup(Optional.of(new Hover(said, here, at)))));
             }
-            case Define() -> m.doc().filter(d -> served(d, env)).map(d -> {
-                var file = d.path().get();
-                var pos = caret(d);
-                return Next.<Pad.Model, Pad.Msg>of(m.notice("Looking for the definition…"),
-                        Cmd.perform(() -> port.definition(file, pos), Defined::new));
-            }).orElse(noServer(m));
-            case Defined(var places) -> places.fold(
-                    list -> list.isEmpty() ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No definition found", "")
-                            : update(m.notice(""), new GoTo(list.getFirst().file(), list.getFirst().span()), env),
-                    e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to definition failed", e));
+            case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
+            case Defined(var places) -> jumpTo(m, "definition", places, env);
+            case Implement() -> lookFor(m, "implementation", port::implementation, Implemented::new, env);
+            case Implemented(var places) -> jumpTo(m, "implementation", places, env);
+            case TypeDefine() -> lookFor(m, "type definition", port::typeDefinition, TypeDefined::new, env);
+            case TypeDefined(var places) -> jumpTo(m, "type definition", places, env);
+            case Highlighted(var doc, var text, var caret, var spans) -> {
+                var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
+                if (d.isEmpty()) {
+                    yield Next.of(m); // the text or the caret moved on: this answer is for something else
+                }
+                if (spans.fold(x -> false, e -> true)) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Document highlight failed", spans.fold(x -> "", e -> e));
+                }
+                var ranges = Lsp.ranges(text, spans.fold(x -> x, e -> List.<Lsp.Span>of()));
+                yield Next.of(m.code(c.highlights(ranges.isEmpty() ? Optional.empty()
+                        : Optional.of(new Highlights(doc, ranges)))));
+            }
+            case AskSignature() -> m.doc().filter(d -> served(d, env)).map(d -> askSignature(m, d, env))
+                    .orElse(noServer(m));
+            case Signed(var doc, var text, var caret, var sig) -> {
+                var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
+                if (d.isEmpty() || c.popup().filter(p -> p instanceof Completions).isPresent()) {
+                    yield Next.of(m); // stale, or the completion list has the keys: it wins
+                }
+                if (sig.fold(x -> false, e -> true)) {
+                    yield Toasts.show(closeSignature(m), lotus.kit.Kit.Tone.ERROR, "Signature help failed",
+                            sig.fold(x -> "", e -> e));
+                }
+                var found = sig.fold(x -> x, e -> Optional.<Lsp.Signature>empty());
+                if (found.isEmpty()) {
+                    yield Next.of(closeSignature(m));
+                }
+                var at = c.caretAt().orElse(new Anchor(0, 0, 0, 0));
+                yield Next.of(m.code(c.popup(Optional.of(new Signature(found.get(), Lsp.pos(text, caret).line(), at)))));
+            }
             case Format() -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var file = d.path().get();
                 var text = d.text();
@@ -385,6 +469,62 @@ final class Code {
                 yield show(m.code(c.history(back, List.of())), new Lsp.Location(file, span), env);
             }
         };
+    }
+
+    /** A question the servers answer with places, asked at a position of a file. */
+    @FunctionalInterface
+    interface Query {
+        List<Lsp.Location> run(Path file, Lsp.Pos at) throws Exception;
+    }
+
+    /** Asks {@code query} where the caret's thing is, in a command; no server for the file: say so. */
+    private static Next<Pad.Model, Pad.Msg> lookFor(Pad.Model m, String what, Query query,
+                                                    java.util.function.Function<Result<List<Lsp.Location>>, Pad.Msg> reply,
+                                                    Pad.Env env) {
+        return m.doc().filter(d -> served(d, env)).map(d -> {
+            var file = d.path().get();
+            var pos = caret(d);
+            return Next.<Pad.Model, Pad.Msg>of(m.notice("Looking for the " + what + "…"),
+                    Cmd.perform(() -> query.run(file, pos), reply));
+        }).orElse(noServer(m));
+    }
+
+    /** Goes to the first of {@code places}; none: say so; a failure: say what failed. */
+    private static Next<Pad.Model, Pad.Msg> jumpTo(Pad.Model m, String what, Result<List<Lsp.Location>> places, Pad.Env env) {
+        return places.fold(
+                list -> list.isEmpty() ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No " + what + " found", "")
+                        : update(m.notice(""), new GoTo(list.getFirst().file(), list.getFirst().span()), env),
+                e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to " + what + " failed", e));
+    }
+
+    /** Asks the servers for the signature at the caret, in a command. */
+    private static Next<Pad.Model, Pad.Msg> askSignature(Pad.Model m, Pad.Doc d, Pad.Env env) {
+        var file = d.path().get();
+        var text = d.text();
+        int caret = d.caret().index();
+        var pos = Lsp.pos(text, caret);
+        return Next.of(m, Cmd.perform(() -> env.languages().signature(file, pos),
+                r -> new Signed(d.id(), text, caret, r)));
+    }
+
+    /** Asks the servers for the other uses of the symbol at the caret, in a command. */
+    private static Next<Pad.Model, Pad.Msg> askHighlights(Pad.Model m, Pad.Doc d, Pad.Env env) {
+        var file = d.path().get();
+        var text = d.text();
+        int caret = d.caret().index();
+        var pos = Lsp.pos(text, caret);
+        return Next.of(m, Cmd.perform(() -> env.languages().highlights(file, pos),
+                r -> new Highlighted(d.id(), text, caret, r)));
+    }
+
+    /** The marks of the other uses of the symbol at the caret, in {@code d}; none for another document. */
+    static List<TextRange> highlightMarks(Pad.Model m, Pad.Doc d) {
+        return m.code().highlights().filter(h -> h.doc() == d.id()).map(Highlights::ranges).orElse(List.of());
+    }
+
+    private static Pad.Model closeSignature(Pad.Model m) {
+        return m.code().popup().filter(p -> p instanceof Signature).isPresent()
+                ? m.code(m.code().popup(Optional.empty())) : m;
     }
 
     /** The shown document's caret as a place, if the document has a file. */
@@ -490,23 +630,40 @@ final class Code {
         switch (msg) {
             case Pad.Edit(var text) -> {
                 var was = before.doc().map(Pad.Doc::text).orElse("");
-                m = m.code(c.typed(text.length() == was.length() + 1));
+                m = m.code(c.typed(text.length() == was.length() + 1).highlights(Optional.empty())); // the old uses are stale
             }
             case Pad.Caret(var at) -> {
                 var d = m.doc();
                 boolean typed = c.typed();
                 m = m.code(c.typed(false));
+                if (d.isPresent() && served(d.get(), env)) { // the other uses of what the caret is on
+                    var marked = askHighlights(m, d.get(), env);
+                    cmd = cmd.combine(marked.cmd());
+                }
                 if (d.isPresent() && typed && at.index() > 0 && at.index() <= d.get().text().length()
                         && Lsp.triggers(d.get().text().charAt(at.index() - 1)) && served(d.get(), env)) {
                     var asked = complete(m, d.get(), env);
                     return Next.of(asked.state(), cmd.combine(asked.cmd()));
                 }
-                if (c.popup().isPresent() && !(typed && c.popup().get() instanceof Completions)) {
+                var text = d.map(Pad.Doc::text).orElse("");
+                int index = Math.clamp(at.index(), 0, text.length());
+                char prev = index > 0 ? text.charAt(index - 1) : '\0';
+                if (c.popup().filter(p -> p instanceof Signature).isPresent()) {
+                    var shown = (Signature) c.popup().get();
+                    if (Lsp.pos(text, index).line() != shown.line() || typed && prev == ')') {
+                        m = closeSignature(m); // the caret left the call's line, or the call closed
+                    }
+                } else if (c.popup().isPresent() && !(typed && c.popup().get() instanceof Completions)) {
                     m = m.code(m.code().popup(Optional.empty())); // the caret moved on its own: close
+                }
+                if (d.isPresent() && typed && (prev == '(' || prev == ',') && served(d.get(), env)
+                        && !(m.code().popup().orElse(null) instanceof Completions)) {
+                    var asked = askSignature(m, d.get(), env);
+                    return Next.of(asked.state(), cmd.combine(asked.cmd()));
                 }
             }
             case Pad.Show _, Pad.Cycle _, Pad.Close _, Pad.CloseActive _, Pad.Save _, Harness.ShowView _ ->
-                    m = m.code(c.popup(Optional.empty()));
+                    m = m.code(c.popup(Optional.empty()).highlights(Optional.empty()));
             default -> {
             }
         }
@@ -592,6 +749,8 @@ final class Code {
         if (m.code().popup().filter(p -> p instanceof Completions).isPresent()) { // the list takes these keys
             keys.putAll(Map.of("up", new Move(-1), "down", new Move(1), "enter", new Accept(), "tab", new Accept(),
                     "escape", new Dismiss()));
+        } else if (m.code().popup().filter(p -> p instanceof Signature).isPresent()) {
+            keys.put("escape", new Dismiss());
         }
         return editor.captures(keys);
     }
@@ -734,6 +893,7 @@ final class Code {
                         .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();
                 yield Optional.of(k.popover(list.at(), width, height, panel, new Dismiss()));
             }
+            case Signature shown -> Optional.of(signatureCard(shown, k));
             case Hover hover -> {
                 var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
                 for (var p : hover.problems()) {
@@ -760,6 +920,27 @@ final class Code {
                         .passThrough(true));
             }
         };
+    }
+
+    /** The signature card: its label in the code font, then its documentation. */
+    private static lotus.api.Node<Pad.Msg> signatureCard(Signature shown, lotus.kit.Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var doc = shown.sig().doc();
+        var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        parts.add(k.text(shown.sig().label(), lotus.kit.Type.SM).fontFamily(t.fonts().mono()).color(t.foreground()).key("label"));
+        if (!doc.isEmpty()) {
+            var lines = doc.lines().toList();
+            var cut = lines.size() > 12 ? String.join("\n", lines.subList(0, 12)) + "\n…" : doc;
+            parts.add(k.separator().key("sep"));
+            parts.add(markdown(cut, k).key("doc"));
+        }
+        float width = 480;
+        var panel = ui.column(parts).gap(t.space(2)).width(width).padding(lotus.api.Insets.all(t.space(3)))
+                .radius(t.radiusMd()).border(1, t.border()).background(t.card()).shadow(k.shadowLg());
+        var place = shown.at().place(width, Math.min(320, 40 + 22 * doc.lines().count()), t.space(2));
+        // the pointer goes through it, as over a hover card
+        return ui.column(ui.row(panel)).padding(lotus.api.Insets.of(place[1], 0, 0, place[0])).passThrough(true);
     }
 
     /** How tall a completion row is. */

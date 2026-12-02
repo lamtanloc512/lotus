@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.api.TextRange;
 
 /**
  * What language servers tell the editor, as values: problems, completions, hover text, places and edits,
@@ -105,6 +106,19 @@ final class Lsp {
         }
     }
 
+    /**
+     * A way to call what is called at a place, as a server writes it.
+     *
+     * @param label the signature, as typed: {@code join(a: str, b: str) -> str}
+     * @param doc   what it does (Markdown or plain), or {@code ""}
+     */
+    record Signature(String label, String doc) {
+        Signature {
+            Objects.requireNonNull(label, "label");
+            Objects.requireNonNull(doc, "doc");
+        }
+    }
+
     /** A place in a file. */
     record Location(Path file, Span span) {
         Location {
@@ -180,6 +194,30 @@ final class Lsp {
             limit = from;
         }
         return out.toString();
+    }
+
+    /**
+     * The signature a server marked active: the one at {@code index}, or the nearest one that exists. None when
+     * the server offered none.
+     */
+    static Optional<Signature> active(List<Signature> all, int index) {
+        if (all.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(all.get(Math.clamp((long) index, 0, all.size() - 1)));
+    }
+
+    /** The non-empty ranges of {@code text} that {@code spans} cover, in their order, clamped into the text. */
+    static List<TextRange> ranges(String text, List<Span> spans) {
+        var out = new ArrayList<TextRange>();
+        for (var s : spans) {
+            int from = index(text, s.start());
+            int to = Math.max(from, index(text, s.end()));
+            if (to > from) {
+                out.add(new TextRange(from, to));
+            }
+        }
+        return List.copyOf(out);
     }
 
     // ---- completion ------------------------------------------------------------------------------

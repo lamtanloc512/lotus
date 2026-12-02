@@ -26,6 +26,8 @@ import org.eclipse.lsp4j.CompletionItemKind;
 import org.eclipse.lsp4j.CompletionParams;
 import org.eclipse.lsp4j.DefinitionParams;
 import org.eclipse.lsp4j.DidChangeTextDocumentParams;
+import org.eclipse.lsp4j.DocumentHighlightCapabilities;
+import org.eclipse.lsp4j.DocumentHighlightParams;
 import org.eclipse.lsp4j.DidCloseTextDocumentParams;
 import org.eclipse.lsp4j.DidOpenTextDocumentParams;
 import org.eclipse.lsp4j.DidSaveTextDocumentParams;
@@ -33,8 +35,12 @@ import org.eclipse.lsp4j.DocumentFormattingParams;
 import org.eclipse.lsp4j.FormattingOptions;
 import org.eclipse.lsp4j.HoverCapabilities;
 import org.eclipse.lsp4j.HoverParams;
+import org.eclipse.lsp4j.ImplementationCapabilities;
+import org.eclipse.lsp4j.ImplementationParams;
 import org.eclipse.lsp4j.InitializeParams;
 import org.eclipse.lsp4j.InitializedParams;
+import org.eclipse.lsp4j.Location;
+import org.eclipse.lsp4j.LocationLink;
 import org.eclipse.lsp4j.MarkupKind;
 import org.eclipse.lsp4j.MessageActionItem;
 import org.eclipse.lsp4j.MessageParams;
@@ -43,13 +49,20 @@ import org.eclipse.lsp4j.PublishDiagnosticsCapabilities;
 import org.eclipse.lsp4j.PublishDiagnosticsParams;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.ShowMessageRequestParams;
+import org.eclipse.lsp4j.SignatureHelpCapabilities;
+import org.eclipse.lsp4j.SignatureHelpParams;
+import org.eclipse.lsp4j.SignatureInformation;
+import org.eclipse.lsp4j.SignatureInformationCapabilities;
 import org.eclipse.lsp4j.SynchronizationCapabilities;
 import org.eclipse.lsp4j.TextDocumentClientCapabilities;
 import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.eclipse.lsp4j.TextDocumentItem;
+import org.eclipse.lsp4j.TypeDefinitionCapabilities;
+import org.eclipse.lsp4j.TypeDefinitionParams;
 import org.eclipse.lsp4j.VersionedTextDocumentIdentifier;
 import org.eclipse.lsp4j.WorkspaceFolder;
+import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.launch.LSPLauncher;
 import org.eclipse.lsp4j.services.LanguageClient;
 import org.eclipse.lsp4j.services.LanguageServer;
@@ -349,9 +362,78 @@ final class LspClients implements LanguagePort, AutoCloseable {
         if (server.isEmpty()) {
             return List.of();
         }
-        var result = server.get().remote().getTextDocumentService()
+        return locations(server.get().remote().getTextDocumentService()
                 .definition(new DefinitionParams(new TextDocumentIdentifier(uri(file)), position(at)))
+                .get(TIMEOUT_S, TimeUnit.SECONDS));
+    }
+
+    @Override
+    public Optional<Lsp.Signature> signature(Path file, Lsp.Pos at) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty()) {
+            return Optional.empty();
+        }
+        var help = server.get().remote().getTextDocumentService()
+                .signatureHelp(new SignatureHelpParams(new TextDocumentIdentifier(uri(file)), position(at)))
                 .get(TIMEOUT_S, TimeUnit.SECONDS);
+        if (help == null || help.getSignatures() == null) {
+            return Optional.empty();
+        }
+        var all = new ArrayList<Lsp.Signature>();
+        for (var s : help.getSignatures()) {
+            all.add(signature(s));
+        }
+        return Lsp.active(all, help.getActiveSignature() == null ? 0 : help.getActiveSignature());
+    }
+
+    static Lsp.Signature signature(SignatureInformation s) {
+        var doc = s.getDocumentation();
+        var text = doc == null ? null : doc.isLeft() ? doc.getLeft() : doc.getRight().getValue();
+        return new Lsp.Signature(s.getLabel() == null ? "" : s.getLabel(), text == null ? "" : text.strip());
+    }
+
+    @Override
+    public List<Lsp.Span> highlights(Path file, Lsp.Pos at) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty()) {
+            return List.of();
+        }
+        var found = server.get().remote().getTextDocumentService()
+                .documentHighlight(new DocumentHighlightParams(new TextDocumentIdentifier(uri(file)), position(at)))
+                .get(TIMEOUT_S, TimeUnit.SECONDS);
+        var out = new ArrayList<Lsp.Span>();
+        if (found != null) {
+            for (var h : found) {
+                out.add(span(h.getRange()));
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public List<Lsp.Location> implementation(Path file, Lsp.Pos at) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty()) {
+            return List.of();
+        }
+        return locations(server.get().remote().getTextDocumentService()
+                .implementation(new ImplementationParams(new TextDocumentIdentifier(uri(file)), position(at)))
+                .get(TIMEOUT_S, TimeUnit.SECONDS));
+    }
+
+    @Override
+    public List<Lsp.Location> typeDefinition(Path file, Lsp.Pos at) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty()) {
+            return List.of();
+        }
+        return locations(server.get().remote().getTextDocumentService()
+                .typeDefinition(new TypeDefinitionParams(new TextDocumentIdentifier(uri(file)), position(at)))
+                .get(TIMEOUT_S, TimeUnit.SECONDS));
+    }
+
+    /** The places a server answered with, as locations or as links (their selection). */
+    private static List<Lsp.Location> locations(Either<List<? extends Location>, List<? extends LocationLink>> result) {
         var out = new ArrayList<Lsp.Location>();
         if (result == null) {
             return out;
@@ -500,6 +582,11 @@ final class LspClients implements LanguagePort, AutoCloseable {
         text.setDefinition(new org.eclipse.lsp4j.DefinitionCapabilities(false));
         text.setFormatting(new org.eclipse.lsp4j.FormattingCapabilities(false));
         text.setReferences(new org.eclipse.lsp4j.ReferencesCapabilities(false));
+        text.setImplementation(new ImplementationCapabilities(false));
+        text.setDocumentHighlight(new DocumentHighlightCapabilities(false));
+        text.setSignatureHelp(new SignatureHelpCapabilities(
+                new SignatureInformationCapabilities(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT)), false));
+        text.setTypeDefinition(new TypeDefinitionCapabilities(false));
         var caps = new ClientCapabilities();
         caps.setTextDocument(text);
         var workspace = new org.eclipse.lsp4j.WorkspaceClientCapabilities();

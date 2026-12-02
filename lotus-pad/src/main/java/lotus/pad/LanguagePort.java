@@ -40,6 +40,26 @@ interface LanguagePort {
     /** Where the thing at {@code at} is defined. */
     List<Lsp.Location> definition(Path file, Lsp.Pos at) throws Exception;
 
+    /** Where the thing at {@code at} is implemented: the code of an interface's method, a subclass. */
+    default List<Lsp.Location> implementation(Path file, Lsp.Pos at) throws Exception {
+        return List.of();
+    }
+
+    /** Where the type of the thing at {@code at} is defined. */
+    default List<Lsp.Location> typeDefinition(Path file, Lsp.Pos at) throws Exception {
+        return List.of();
+    }
+
+    /** The signature of the call {@code at} is inside, the active one; empty when there is none. */
+    default Optional<Lsp.Signature> signature(Path file, Lsp.Pos at) throws Exception {
+        return Optional.empty();
+    }
+
+    /** The places in {@code file} where the symbol at {@code at} is used, as the server marks them. */
+    default List<Lsp.Span> highlights(Path file, Lsp.Pos at) throws Exception {
+        return List.of();
+    }
+
     /** Every place the thing at {@code at} is used, its definition included. */
     default List<Lsp.Location> references(Path file, Lsp.Pos at) throws Exception {
         return List.of();

@@ -89,6 +89,8 @@ final class PadView {
                 .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit())
                 .onKey("mod-shift-t", new Pad.UseSyntax())
                 .onKey("ctrl-space", new Code.Complete()).onKey("f12", new Code.Define())
+                .onKey("mod-f12", new Code.Implement()).onKey("alt-f12", new Code.TypeDefine())
+                .onKey("shift-mod-space", new Code.AskSignature())
                 .onKey("shift-f12", new Code.FindReferences()).onKey("ctrl-minus", new Code.Back())
                 .onKey("ctrl-shift-minus", new Code.Forward())
                 .onKey("shift-alt-f", new Code.Format()).onKey("mod-alt-b", new Harness.ToggleRight())
@@ -382,9 +384,13 @@ final class PadView {
                 .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
                 .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
                 .indent(indent);
-        if (m.panel() == Panel.FIND && !m.find().isEmpty()) {
-            editor = editor.marks(Search.all(d.text(), m.find(), 2_000),
-                    Style.empty().background(t.warning().withAlpha(0.25)));
+        if (m.panel() == Panel.FIND) { // Find's marks win while its panel is open: no other uses then
+            if (!m.find().isEmpty()) {
+                editor = editor.marks(Search.all(d.text(), m.find(), 2_000),
+                        Style.empty().background(t.warning().withAlpha(0.25)));
+            }
+        } else if (!Code.highlightMarks(m, d).isEmpty()) { // the other uses of the symbol at the caret, quieter
+            editor = editor.marks(Code.highlightMarks(m, d), Style.empty().background(t.muted()));
         }
         if (m.found().isPresent()) {
             editor = editor.select(m.found().get(), m.token());
