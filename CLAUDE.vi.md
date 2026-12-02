@@ -39,6 +39,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 - Cửa sổ (2026-12-02): JWM (JetBrains Window Management) lo cửa sổ và input, backend GPU của Skia lo vẽ, nằm trong `lotus.desktop`. Host headless và host có cửa sổ chạy cùng một `Loop` và state machine `Interaction`.
 - Cuộn (2026-12-02): `scrollY(START | END)` trên một cột; độ cuộn là state của runtime trong `Interaction` (theo `NodeId`), áp dụng sau layout và trước hit-test và paint, `view` không bao giờ thấy. `END` bám theo nội dung mới khi người dùng đang ở cuối.
 - Bàn phím (2026-12-02): phím tắt là dữ liệu gắn trên box (`onKey("mod-s", msg)`, đi lên từ node đang focus), focus là một `NodeId` do runtime giữ, ô nhập là controlled và runtime giữ con trỏ soạn thảo, vùng chọn và chuỗi đang gõ của bộ gõ. Ưu tiên quy ước macOS (`mod` = Command, phím soạn thảo ⌥/⌘).
+- Lệnh (2026-12-02, xem `docs/research/command-registry.md`): một lệnh là dữ liệu (`Command`: id, tiêu đề, nhóm, và hoặc một hàm từ state ra `Optional<Msg>`, hoặc một phím tắt mà ô text đang focus tự xử lý); phím là một `Keymap` riêng gồm các luật theo context, key map của người dùng chồng lên (`defaults.then(user)`); một `CommandRegistry` cho ra binding `onKey`, thanh menu và palette, còn `problems` kiểm tra tham chiếu và xung đột phím trên mọi nền tảng. Nằm trong `lotus.pad` cho tới khi có chương trình thứ hai cần đến.
 
 ## Module
 

@@ -37,6 +37,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 - Windows (2026-12-02): JWM (JetBrains Window Management) for windows and input, Skia's GPU backends for drawing, in `lotus.desktop`. Headless and windowed hosts run the same `Loop` and `Interaction` machine.
 - Scrolling (2026-12-02): `scrollY(START | END)` on a column; offsets are runtime state in `Interaction` (by `NodeId`), applied after layout and before hit-test and paint, never seen by `view`. `END` follows new content while the user is at the end.
 - Keyboard (2026-12-02): bindings as data on boxes (`onKey("mod-s", msg)`, bubbling from the focused node), focus as a `NodeId` in the runtime, controlled text inputs whose caret, selection and IME composition the runtime owns. macOS conventions first (`mod` = Command, ⌥/⌘ editing keys).
+- Commands (2026-12-02, see `docs/research/command-registry.md`): a command is data (`Command`: id, title, category, and either a state-to-`Optional<Msg>` function or a keystroke the focused text field handles); keys are a separate `Keymap` of rules by context that the user's key map overlays (`defaults.then(user)`); one `CommandRegistry` gives the `onKey` bindings, the menu bar and the palette, and `problems` checks references and conflicts on every platform. In `lotus.pad` until a second program needs it.
 
 ## Modules
 
