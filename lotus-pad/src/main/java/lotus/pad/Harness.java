@@ -342,6 +342,13 @@ final class Harness {
     record ShowView(View view) implements Msg {
     }
 
+    /**
+     * Allow the waiting calls, and from now on calls like them without asking: each command, each file, each
+     * site ({@link lotus.agent.Permissions#ruleFor}), added to the settings.
+     */
+    record AnswerAlways() implements Msg {
+    }
+
     /** Take back request {@code index} waiting for session {@code session}'s turn (it goes back to the composer). */
     record Unqueue(String session, int index) implements Msg {
     }
@@ -600,6 +607,25 @@ final class Harness {
                 yield Next.of(m.harness(h.put(s.answered())), Cmd.<Pad.Msg>stream(
                         emit -> port.answer(root, id, answers, mode, e -> emit.accept(new Event(id, e))),
                         r -> new Ended(id, r)));
+            }
+            case AnswerAlways() -> {
+                var s = h.session();
+                if (s.phase() != Session.Phase.ASKING) {
+                    yield Next.of(m);
+                }
+                var rules = new ArrayList<String>();
+                for (var t : s.asking()) {
+                    lotus.agent.Permissions.ruleFor(lotus.agent.Permissions.Call.of(t.name(), t.input()))
+                            .ifPresent(rules::add);
+                }
+                var options = m.prefs().agent().allow(rules);
+                var prefs = m.prefs().agent(options);
+                var allowed = update(m.prefs(prefs), new Answer(true), env);
+                yield Next.of(allowed.state(), Cmd.batch(Cmd.perform(() -> {
+                    env.savePrefs().accept(prefs);
+                    port.configure(port.settings(), options);
+                    return true;
+                }, r -> new Done()), allowed.cmd()));
             }
             case ChooseMode(var mode) -> Next.of(m.harness(h.put(h.session().mode(mode))));
             case Event(var id, var event) -> {

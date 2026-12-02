@@ -73,7 +73,7 @@ public final class Agents implements AutoCloseable {
     private final Set<String> stopping = ConcurrentHashMap.newKeySet();
     /** How many times each session was forgotten: the model's memory of it is kept under a new name each time. */
     private final Map<String, Integer> generations = new ConcurrentHashMap<>();
-    private final AgentOptions options;
+    private volatile AgentOptions options;
 
     /** An agent on {@code root} answering with {@code model}, with the default options. */
     public Agents(Path root, Model model) {
@@ -147,6 +147,20 @@ public final class Agents implements AutoCloseable {
     /** The options it works with. */
     public AgentOptions options() {
         return options;
+    }
+
+    /**
+     * Works with {@code next} from the next pause on, keeping the conversations: only what may run without asking
+     * can change on a running agent; the steps and the instructions are fixed when it is made.
+     *
+     * @return whether {@code next} could be taken; when not, make a new agent
+     */
+    public boolean retune(AgentOptions next) {
+        if (next.maxSteps() != options.maxSteps() || next.readAgentsMd() != options.readAgentsMd()) {
+            return false;
+        }
+        options = next;
+        return true;
     }
 
     /** The folder the agent works in. */
@@ -311,10 +325,11 @@ public final class Agents implements AutoCloseable {
                 var asked = turn(next, ctx, emit);
                 next = null;
                 if (asked != null && !stopping.contains(sessionId)) {
-                    boolean onlyEdits = asked.getToolCalls().stream().allMatch(t -> EDITS.contains(t.getName()));
-                    boolean allowedRuns = asked.getToolCalls().stream().allMatch(t -> t.getName().equals("execute")
-                            && lotus.agent.Commands.allowed(options.allowedCommands(), command(t)));
-                    if ((mode == Session.Mode.ACCEPT_EDITS && onlyEdits) || (mode != Session.Mode.PLAN && allowedRuns)) {
+                    boolean all = asked.getToolCalls().stream().allMatch(t ->
+                            (mode == Session.Mode.ACCEPT_EDITS && EDITS.contains(t.getName()))
+                                    || (mode != Session.Mode.PLAN && lotus.agent.Permissions.allowed(
+                                            options.allowedCommands(), call(t))));
+                    if (all) {
                         // allowed by the mode or by the user's command list: go on
                         var yes = new HashMap<String, Boolean>();
                         asked.getToolCalls().forEach(t -> yes.put(t.getId(), true));
@@ -373,10 +388,15 @@ public final class Agents implements AutoCloseable {
         return asked[0];
     }
 
-    /** The command line of an {@code execute} call. */
-    private static String command(ToolUseBlock call) {
+    /** A paused call as the user's rules see it. */
+    private static lotus.agent.Permissions.Call call(ToolUseBlock call) {
         var input = call.getInput();
-        var value = input == null ? null : input.get("command");
+        return new lotus.agent.Permissions.Call(call.getName(), text(input, "command"), text(input, "path"),
+                text(input, "url"));
+    }
+
+    private static String text(Map<String, Object> input, String name) {
+        var value = input == null ? null : input.get(name);
         return value instanceof String s ? s : "";
     }
 

@@ -282,6 +282,17 @@ class HarnessTest {
         assertThat(app.state().harness().layout().queue(id)).isEmpty();
     }
 
+    /** "Always allow" allows the waiting edit and keeps a rule for that file in the settings. */
+    @Example
+    void alwaysAllowKeepsARule() throws IOException {
+        var app = harness(new Scripted());
+        app.type("Say new").key("enter").settle();
+        assertThat(app.dump()).contains("text \"Always allow\"").contains("Always: edit:Greeting.java");
+        app.press("Always allow").settle();
+        assertThat(Files.readString(root.resolve("Greeting.java"))).contains("\"new\"");
+        assertThat(app.state().prefs().agent().allowedCommands()).containsExactly("edit:Greeting.java");
+    }
+
     /** The agent's plan shows as one card for the request, updated in place. */
     @Example
     void thePlanShowsAsACard() {

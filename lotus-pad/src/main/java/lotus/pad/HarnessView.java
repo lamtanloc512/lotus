@@ -620,9 +620,14 @@ final class HarnessView {
                                     .color(t.foreground()).maxLines(1).grow(1)).gap(t.space(2)).align(Align.CENTER),
                             preview).gap(t.space(2)).key(tool.call()));
         }
-        var buttons = ui.row(k.button("Allow", new Harness.Answer(true)), k.button("Deny", new Harness.Answer(false),
-                        Kit.Variant.OUTLINE), ui.spacer(),
-                k.text("“Edits” mode allows file edits without asking", Type.XS).color(t.mutedForeground()))
+        var rules = s.asking().stream().map(x -> lotus.agent.Permissions.ruleFor(
+                lotus.agent.Permissions.Call.of(x.name(), x.input()))).flatMap(java.util.Optional::stream).toList();
+        var always = rules.isEmpty() ? ui.row() : k.button("Always allow", new Harness.AnswerAlways(),
+                Kit.Variant.OUTLINE);
+        var buttons = ui.row(k.button("Allow", new Harness.Answer(true)), always,
+                k.button("Deny", new Harness.Answer(false), Kit.Variant.GHOST), ui.spacer(),
+                k.text(rules.isEmpty() ? "“Edits” mode allows file edits without asking"
+                        : "Always: " + String.join(", ", rules), Type.XS).color(t.mutedForeground()).maxLines(1))
                 .gap(t.space(2)).align(Align.CENTER);
         return ui.column(k.text("The agent wants to:", Type.SM).fontWeight(FontWeight.SEMI_BOLD).color(t.foreground()),
                         ui.column(previews).gap(t.space(3)), buttons)

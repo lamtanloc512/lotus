@@ -128,6 +128,19 @@ class AgentsTest {
         }
     }
 
+    /** An edit rule lets the agent edit that file without asking, set on the running agent. */
+    @Example
+    void anEditRuleLetsTheEditRunWithoutAsking() throws IOException {
+        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"), AgentOptions.DEFAULT, userFolder)) {
+            assertThat(agents.retune(AgentOptions.DEFAULT.allow(List.of("edit:Greeting.java")))).isTrue();
+            assertThat(agents.retune(new AgentOptions(5, List.of(), true))).isFalse(); // steps are fixed
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "Say new", Session.Mode.ASK, events::add);
+            assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
+            assertThat(Files.readString(root.resolve("Greeting.java"))).contains("\"new\"");
+        }
+    }
+
     /** After the model forgets a session (a rewind), its edits are still reported. */
     @Example
     void aForgottenSessionStillReportsItsEdits() throws IOException {

@@ -237,13 +237,15 @@ final class SettingsView {
                             k.iconButton(Icons.X, new Settings.RemovePattern(pattern), Kit.Size.XS)).gap(t.space(2))
                     .align(Align.CENTER), Kit.Size.DEFAULT).key(pattern));
         }
-        var add = ui.row(k.input(o.pattern(), "mvn test  ·  git *  ·  npm run *", Settings.PatternDraft::new, Kit.Size.DEFAULT).grow(1)
+        var add = ui.row(k.input(o.pattern(), "mvn test  ·  git *  ·  edit:src/**  ·  fetch:*.python.org", Settings.PatternDraft::new, Kit.Size.DEFAULT).grow(1)
                         .onKey("enter", new Settings.AddPattern()),
                 k.button("Add", new Settings.AddPattern(), Kit.Variant.OUTLINE, Kit.Size.DEFAULT)).gap(t.space(2)).align(Align.CENTER);
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(row(k, "New sessions start in", "What the agent may do without asking.", modes));
-        out.add(block(k, "Commands that run without asking",
-                "Exact commands, or a beginning followed by *. Chained commands (&&, ;, |) run only if every part is listed.",
+        out.add(block(k, "Allowed without asking",
+                "Commands: exact, or a beginning followed by *; chained commands (&&, ;, |) run only if every part is"
+                        + " listed. Files: edit:src/** or edit:README.md. Sites: fetch:docs.python.org or fetch:*.mozilla.org."
+                        + " \"Always allow\" on a request adds these.",
                 ui.column(ui.column(patterns).gap(t.space(1.5f)), add).gap(t.space(2))));
         out.add(row(k, "Read instructions", "Give the agent your ~/.lotuspad/AGENTS.md, then the folder's AGENTS.md (or its CLAUDE.md when there is none).",
                 k.toggle(a.readAgentsMd(), new Settings.ToggleAgentsMd())));

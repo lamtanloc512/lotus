@@ -181,9 +181,10 @@ final class ScopeAgents implements AgentPort {
         if (!next.equals(settings)) {
             next.save();
         }
+        boolean same = next.equals(settings);
         settings = next;
         options = nextOptions;
-        if (agents != null) {
+        if (agents != null && !(same && agents.retune(nextOptions))) {
             agents.close();
             agents = null; // the next run builds the agent with these
         }
