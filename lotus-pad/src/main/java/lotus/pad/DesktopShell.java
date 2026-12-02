@@ -41,6 +41,24 @@ final class DesktopShell implements Pad.Shell {
     }
 
     @Override
+    public void open(Path file) throws IOException, InterruptedException {
+        run(switch (platform) {
+            case MAC -> List.of("open", file.toString());
+            case WINDOWS -> List.of("cmd", "/c", "start", "", file.toString());
+            default -> List.of("xdg-open", file.toString());
+        }, null);
+    }
+
+    @Override
+    public void terminal(Path folder) throws IOException, InterruptedException {
+        run(switch (platform) {
+            case MAC -> List.of("open", "-a", "Terminal", folder.toString());
+            case WINDOWS -> List.of("cmd", "/c", "start", "cmd", "/k", "cd /d " + folder);
+            default -> List.of("x-terminal-emulator", "--working-directory=" + folder);
+        }, null);
+    }
+
+    @Override
     public void copy(String text) throws IOException, InterruptedException {
         switch (platform) {
             case MAC -> run(List.of("pbcopy"), text);

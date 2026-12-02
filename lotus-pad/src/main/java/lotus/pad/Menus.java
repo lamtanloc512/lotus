@@ -79,7 +79,70 @@ final class Menus {
 
     /** Messages of the menus. */
     sealed interface Msg extends Pad.Msg permits ShowMenu, CloseMenu, Reveal, Trash, Copy, CloseOthers, CloseRight,
-            CloseSaved, NewFileIn, Mention, DeleteSession, Done {
+            CloseSaved, NewFileIn, Mention, DeleteSession, Done, CloseLeft, CloseAll, Pin, RevealInPanel, OpenDefault,
+            OpenTerminal, NewFolderIn, RenameStart, NameText, NameConfirm, Duplicate, DeleteAsk, Delete, Ignore, FileDone {
+    }
+
+    /** Close the tabs left of {@code index} (pinned and unsaved ones stay). */
+    record CloseLeft(int index) implements Msg {
+    }
+
+    /** Close every tab but the pinned and unsaved ones. */
+    record CloseAll() implements Msg {
+    }
+
+    /** Pin tab {@code index} to the left ({@code on}), or unpin it. */
+    record Pin(int index, boolean on) implements Msg {
+    }
+
+    /** Show {@code path} in the folder panel: its folders opened. */
+    record RevealInPanel(Path path) implements Msg {
+    }
+
+    /** Open {@code path} in the app the system opens it with. */
+    record OpenDefault(Path path) implements Msg {
+    }
+
+    /** Open a terminal in {@code folder}. */
+    record OpenTerminal(Path folder) implements Msg {
+    }
+
+    /** Ask for the name of a new folder in {@code folder}. */
+    record NewFolderIn(Path folder) implements Msg {
+    }
+
+    /** Ask for a new name for {@code path} (F2). */
+    record RenameStart(Path path) implements Msg {
+    }
+
+    /** The name typed in the name bar. */
+    record NameText(String text) implements Msg {
+    }
+
+    /** Make the file or folder, or rename, with the name typed. */
+    record NameConfirm() implements Msg {
+    }
+
+    /** Copy {@code path} beside itself. */
+    record Duplicate(Path path) implements Msg {
+    }
+
+    /** Ask before deleting {@code path} for good. */
+    record DeleteAsk(Path path) implements Msg {
+    }
+
+    /** Delete {@code path} for good (not to the Trash). */
+    record Delete(Path path) implements Msg {
+    }
+
+    /** Add {@code path} to the folder's .gitignore. */
+    record Ignore(Path path) implements Msg {
+    }
+
+    /**
+     * A file operation ended: {@code what} it was, the path it acted on, and its outcome (the path it made).
+     */
+    record FileDone(String what, Path from, Result<Path> result) implements Msg {
     }
 
     /** Open the menu for {@code target} at {@code at}. */
@@ -150,15 +213,83 @@ final class Menus {
                         lotus.kit.Kit.Tone.SUCCESS, "Moved to the Trash", path.getFileName().toString());
             }
             case Copy(var text) -> Toasts.also(Next.of(m, run(() -> shell.copy(text), "Copy")), lotus.kit.Kit.Tone.SUCCESS, "Copied", text);
-            case CloseOthers(var keep) -> Next.of(closeWhere(m, i -> i != keep));
-            case CloseRight(var from) -> Next.of(closeWhere(m, i -> i > from));
-            case CloseSaved() -> Next.of(closeWhere(m, i -> true));
-            case NewFileIn(var folder) -> {
-                var made = Pad.update(m, new Pad.NewDoc(), env).state();
-                var rel = m.root().relativize(folder).toString();
-                var name = (rel.isEmpty() ? "" : rel + "/") + "untitled.txt";
-                yield Next.of(made.panel(Pad.Panel.SAVE_AS).texts(made.find(), made.replace(), made.query(), name));
+            case CloseOthers(var keep) -> Next.of(closeWhere(m, i -> i != keep && !m.docs().get(i).pinned()));
+            case CloseRight(var from) -> Next.of(closeWhere(m, i -> i > from && !m.docs().get(i).pinned()));
+            case CloseSaved() -> Next.of(closeWhere(m, i -> !m.docs().get(i).pinned()));
+            case NewFileIn(var folder) -> Next.of(name(m, Pad.Panel.NEW_FILE, folder, ""));
+            case NewFolderIn(var folder) -> Next.of(name(m, Pad.Panel.NEW_FOLDER, folder, ""));
+            case RenameStart(var path) -> Next.of(name(m, Pad.Panel.RENAME, path, path.getFileName().toString()));
+            case NameText(var text) -> Next.of(m.texts(m.find(), m.replace(), m.query(), text));
+            case NameConfirm() -> {
+                var name = m.saveAs().strip();
+                var target = m.nameFor();
+                if (name.isEmpty() || target.isEmpty() || name.contains("..")) {
+                    yield Next.of(m);
+                }
+                var at = target.get();
+                var done = m.panel(Pad.Panel.NONE).nameFor(Optional.empty());
+                yield switch (m.panel()) {
+                    case NEW_FILE -> Next.of(done, file("Create " + name, at, () -> Disk.create(at.resolve(name))));
+                    case NEW_FOLDER -> Next.of(done, file("Create " + name, at, () -> Disk.folder(at.resolve(name))));
+                    case RENAME -> Next.of(done, file("Rename to " + name, at, () -> Disk.rename(at, at.resolveSibling(name))));
+                    default -> Next.of(m);
+                };
             }
+            case Duplicate(var path) -> Next.of(m, file("Duplicate " + path.getFileName(), path, () -> Disk.duplicate(path)));
+            case DeleteAsk(var path) -> Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Delete " + path.getFileName() + "?",
+                    "It is deleted for good, not moved to the Trash.",
+                    Optional.of(new Toasts.Action("Delete", new Delete(path))));
+            case Delete(var path) -> {
+                var after = closeWhere(m, i -> m.docs().get(i).path().filter(p -> p.startsWith(path)).isPresent());
+                yield Next.of(after, file("Delete " + path.getFileName(), path, () -> Disk.delete(path)));
+            }
+            case Ignore(var path) -> Next.of(m, file("Add " + path.getFileName() + " to .gitignore", path,
+                    () -> Disk.ignore(m.root(), path)));
+            case FileDone(var what, var from, var result) -> result.fold(made -> {
+                if (what.startsWith("Rename")) { // tabs of the renamed file (or of files in the renamed folder) follow
+                    var docs = new java.util.ArrayList<Pad.Doc>();
+                    for (var d : m.docs()) {
+                        docs.add(d.path().filter(p -> p.startsWith(from))
+                                .map(p -> d.moved(made.resolve(from.relativize(p).toString()).normalize())).orElse(d));
+                    }
+                    return Next.<Pad.Model, Pad.Msg>of(m.docs(docs, m.active()));
+                }
+                if (what.startsWith("Create") && java.nio.file.Files.isRegularFile(made)) {
+                    return Pad.update(m, new Pad.Open(made, true), env);
+                }
+                if (what.startsWith("Add ")) {
+                    return Toasts.show(m, lotus.kit.Kit.Tone.SUCCESS, "Added to .gitignore", from.getFileName().toString());
+                }
+                return Next.<Pad.Model, Pad.Msg>of(m);
+            }, err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, what + " failed", err));
+            case CloseLeft(var from) -> Next.of(closeWhere(m, i -> i < from && !m.docs().get(i).pinned()));
+            case CloseAll() -> Next.of(closeWhere(m, i -> !m.docs().get(i).pinned()));
+            case Pin(var i, var on) -> {
+                if (i < 0 || i >= m.docs().size()) {
+                    yield Next.of(m);
+                }
+                var docs = new java.util.ArrayList<>(m.docs());
+                var d = docs.remove(i).pinned(on);
+                int at = 0;
+                while (at < docs.size() && docs.get(at).pinned()) {
+                    at++; // pinned tabs stand together at the left
+                }
+                docs.add(on ? at : Math.max(at, 0), d);
+                yield Next.of(m.docs(docs, docs.indexOf(d)));
+            }
+            case RevealInPanel(var path) -> {
+                var expanded = new java.util.HashSet<>(m.expanded());
+                Cmd<Pad.Msg> lists = Cmd.none();
+                for (var p = path.getParent(); p != null && p.startsWith(m.root()); p = p.getParent()) {
+                    expanded.add(p);
+                    if (!m.listings().containsKey(p)) {
+                        lists = lists.combine(Pad.list(p));
+                    }
+                }
+                yield Next.of(m.tree(m.listings(), expanded).sidebar(true), lists);
+            }
+            case OpenDefault(var path) -> Next.of(m, run(() -> shell.open(path), "Open " + path.getFileName()));
+            case OpenTerminal(var folder) -> Next.of(m, run(() -> shell.terminal(folder), "Open a terminal"));
             case Mention(var path) -> {
                 var h = m.harness();
                 var rel = m.root().relativize(path).toString();
@@ -200,6 +331,22 @@ final class Menus {
         return m.docs(docs, active);
     }
 
+    /** {@code m} asking for a name in the name bar, for {@code target}, starting from {@code start}. */
+    private static Pad.Model name(Pad.Model m, Pad.Panel panel, Path target, String start) {
+        return m.panel(panel).nameFor(Optional.of(target)).texts(m.find(), m.replace(), m.query(), start)
+                .harness(m.harness().view(Harness.View.EDITOR));
+    }
+
+    /** A file operation that reports its outcome. */
+    @FunctionalInterface
+    interface FileWork {
+        Path run() throws Exception;
+    }
+
+    private static Cmd<Pad.Msg> file(String what, Path from, FileWork work) {
+        return Cmd.perform(work::run, r -> new FileDone(what, from, r));
+    }
+
     /** Work for the desktop that may fail. */
     @FunctionalInterface
     interface Work {
@@ -222,41 +369,72 @@ final class Menus {
         switch (menu.target()) {
             case File(var path) -> {
                 var rel = m.root().relativize(path).toString();
-                out.add(item("Open", new Pad.Open(path, true)).icon(Icons.FILE));
-                out.add(item("Ask the Agent About It", new Mention(path)).icon(Icons.SPARKLES));
+                var folder = path.getParent();
+                out.add(item("New File…", new NewFileIn(folder)).icon(Icons.FILE_PLUS).shortcut("⌘N"));
+                out.add(item("New Folder…", new NewFolderIn(folder)).icon(Icons.FOLDER).shortcut("⌥⌘N"));
                 out.add(MenuEntry.separator());
                 out.add(item(finder, new Reveal(path)).icon(Icons.FOLDER_OPEN));
-                out.add(item("Copy Path", new Copy(path.toString())).icon(Icons.COPY));
-                out.add(item("Copy Relative Path", new Copy(rel)));
+                out.add(item("Open in Default App", new OpenDefault(path)));
+                out.add(item("Open in Terminal", new OpenTerminal(folder)).icon(Icons.TERMINAL));
+                out.add(item("Ask the Agent About It", new Mention(path)).icon(Icons.SPARKLES));
                 out.add(MenuEntry.separator());
+                out.add(item("Duplicate", new Duplicate(path)).icon(Icons.COPY));
+                out.add(item("Copy Path", new Copy(path.toString())).shortcut("⌥⌘C"));
+                out.add(item("Copy Relative Path", new Copy(rel)).shortcut("⌥⇧⌘C"));
+                out.add(MenuEntry.separator());
+                out.add(item("Add to .gitignore", new Ignore(path)));
+                out.add(MenuEntry.separator());
+                out.add(item("Rename…", new RenameStart(path)).shortcut("F2"));
                 out.add(item("Move to Trash", new Trash(path)).icon(Icons.TRASH).destructive());
+                out.add(item("Delete…", new DeleteAsk(path)).destructive());
             }
             case Folder(var path) -> {
                 var rel = m.root().relativize(path).toString();
-                out.add(item("New File…", new NewFileIn(path)).icon(Icons.FILE_PLUS));
-                out.add(item(m.expanded().contains(path) ? "Collapse" : "Expand", new Pad.Toggle(path))
-                        .enabled(!path.equals(m.root())));
-                out.add(item("Ask the Agent About It", new Mention(path)).icon(Icons.SPARKLES));
+                boolean top = path.equals(m.root());
+                out.add(item("New File…", new NewFileIn(path)).icon(Icons.FILE_PLUS).shortcut("⌘N"));
+                out.add(item("New Folder…", new NewFolderIn(path)).icon(Icons.FOLDER).shortcut("⌥⌘N"));
+                out.add(item(m.expanded().contains(path) ? "Collapse" : "Expand", new Pad.Toggle(path)).enabled(!top));
                 out.add(MenuEntry.separator());
                 out.add(item(finder, new Reveal(path)).icon(Icons.FOLDER_OPEN));
-                out.add(item("Copy Path", new Copy(path.toString())).icon(Icons.COPY));
-                out.add(item("Copy Relative Path", new Copy(rel.isEmpty() ? "." : rel)));
-                if (!path.equals(m.root())) {
+                out.add(item("Open in Terminal", new OpenTerminal(path)).icon(Icons.TERMINAL));
+                out.add(item("Ask the Agent About It", new Mention(path)).icon(Icons.SPARKLES));
+                out.add(MenuEntry.separator());
+                out.add(item("Copy Path", new Copy(path.toString())).shortcut("⌥⌘C"));
+                out.add(item("Copy Relative Path", new Copy(rel.isEmpty() ? "." : rel)).shortcut("⌥⇧⌘C"));
+                if (!top) {
+                    out.add(item("Duplicate", new Duplicate(path)).icon(Icons.COPY));
+                    out.add(item("Add to .gitignore", new Ignore(path)));
                     out.add(MenuEntry.separator());
+                    out.add(item("Rename…", new RenameStart(path)).shortcut("F2"));
                     out.add(item("Move to Trash", new Trash(path)).icon(Icons.TRASH).destructive());
+                    out.add(item("Delete…", new DeleteAsk(path)).destructive());
                 }
             }
             case Tab(var i) -> {
                 var d = m.docs().get(Math.clamp(i, 0, m.docs().size() - 1));
+                int n = m.docs().size();
                 out.add(item("Close", new Pad.Close(i)).shortcut("⌘W"));
-                out.add(item("Close Others", new CloseOthers(i)).enabled(m.docs().size() > 1));
-                out.add(item("Close to the Right", new CloseRight(i)).enabled(i < m.docs().size() - 1));
-                out.add(item("Close Saved", new CloseSaved()));
+                out.add(item("Close Others", new CloseOthers(i)).enabled(n > 1).shortcut("⌥⌘T"));
                 out.add(MenuEntry.separator());
-                out.add(item("Keep Open", new Pad.Keep(i)).icon(Icons.PIN).enabled(d.preview()));
+                out.add(item("Close Left", new CloseLeft(i)).enabled(i > 0));
+                out.add(item("Close Right", new CloseRight(i)).enabled(i < n - 1));
+                out.add(MenuEntry.separator());
+                out.add(item("Close Clean", new CloseSaved()));
+                out.add(item("Close All", new CloseAll()));
+                out.add(MenuEntry.separator());
                 d.path().ifPresent(p -> {
-                    out.add(item(finder, new Reveal(p)).icon(Icons.FOLDER_OPEN));
                     out.add(item("Copy Path", new Copy(p.toString())).icon(Icons.COPY));
+                    out.add(item("Copy Relative Path", new Copy(m.root().relativize(p).toString())));
+                    out.add(MenuEntry.separator());
+                    out.add(item(finder, new Reveal(p)).icon(Icons.FOLDER_OPEN));
+                });
+                out.add(item(d.pinned() ? "Unpin Tab" : "Pin Tab", new Pin(i, !d.pinned())).icon(Icons.PIN));
+                if (d.preview()) {
+                    out.add(item("Keep Open", new Pad.Keep(i)));
+                }
+                d.path().ifPresent(p -> {
+                    out.add(item("Reveal in Project Panel", new RevealInPanel(p)));
+                    out.add(item("Open in Terminal", new OpenTerminal(p.getParent())).icon(Icons.TERMINAL));
                 });
             }
             case Text() -> {

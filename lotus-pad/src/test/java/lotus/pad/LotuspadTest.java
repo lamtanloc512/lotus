@@ -260,9 +260,9 @@ class LotuspadTest {
     void aRightClickOpensTheFileMenu() {
         var app = pad().rightClick("notes.txt").settle();
         assertThat(app.dump()).contains("text \"Copy Relative Path\"").contains("text \"Move to Trash\"");
-        app.clickOn("Open").settle();
+        app.clickOn("Duplicate").settle();
         assertThat(app.state().menu()).isEmpty();
-        assertThat(app.state().doc().orElseThrow().preview()).isFalse();
+        assertThat(Files.exists(root.resolve("notes copy.txt"))).isTrue();
         app.rightClick("notes.txt").settle();
         app.key("escape").settle();
         assertThat(app.state().menu()).isEmpty();
@@ -276,5 +276,58 @@ class LotuspadTest {
         app.press("docs").settle().doubleClick("readme.md").settle();
         app.send(new Menus.CloseOthers(2)).settle();
         assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("notes.txt", "readme.md");
+    }
+
+    /** New File, New Folder and Rename ask for a name in a bar; renaming moves the open tab along. */
+    @Example
+    void theNameBarMakesAndRenames() throws IOException {
+        var app = pad();
+        app.send(new Menus.NewFolderIn(root)).settle().type("lib").key("enter").settle();
+        assertThat(Files.isDirectory(root.resolve("lib"))).isTrue();
+        app.send(new Menus.NewFileIn(root.resolve("lib"))).settle().type("a.txt").key("enter").settle();
+        assertThat(Files.exists(root.resolve("lib/a.txt"))).isTrue();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("a.txt");
+        app.key("f2").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.RENAME);
+        app.key("mod-a").type("b.txt").key("enter").settle();
+        assertThat(Files.exists(root.resolve("lib/b.txt"))).isTrue();
+        assertThat(app.state().doc().orElseThrow().path()).contains(root.resolve("lib/b.txt"));
+    }
+
+    /** Delete asks first, in a notification; .gitignore gets a line once. */
+    @Example
+    void deleteAsksAndIgnoreAddsALine() throws IOException {
+        var app = pad();
+        app.send(new Menus.DeleteAsk(root.resolve("notes.txt"))).settle();
+        assertThat(Files.exists(root.resolve("notes.txt"))).isTrue();
+        app.press("Delete").settle();
+        assertThat(Files.exists(root.resolve("notes.txt"))).isFalse();
+        app.send(new Menus.Ignore(root.resolve("docs"))).settle().send(new Menus.Ignore(root.resolve("docs"))).settle();
+        assertThat(Files.readString(root.resolve(".gitignore"))).isEqualTo("/docs/\n");
+    }
+
+    /** Pinned tabs stand at the left and stay when the others close. */
+    @Example
+    void pinnedTabsStay() {
+        var app = pad().doubleClick("notes.txt").settle();
+        app.press("src").settle().doubleClick("Main.java").settle();
+        app.press("docs").settle().doubleClick("readme.md").settle();
+        app.send(new Menus.Pin(2, true)).settle();
+        assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("readme.md", "notes.txt", "Main.java");
+        app.send(new Menus.CloseAll()).settle();
+        assertThat(app.state().docs()).extracting(Pad.Doc::name).containsExactly("readme.md");
+    }
+
+    /** A right click on a tab opens the tab's menu. */
+    @Example
+    void aRightClickOnATabOpensItsMenu() {
+        var app = pad().doubleClick("notes.txt").settle();
+        var tab = app.dump().lines().filter(l -> l.contains("onPress=Show[index=0]")).findFirst().orElseThrow();
+        var nums = tab.substring(tab.indexOf('[') + 1, tab.indexOf(']')).split("[ ,x]+");
+        float x = Float.parseFloat(nums[0]) + 20;
+        float y = Float.parseFloat(nums[1]) + 10;
+        app.rightClick(x, y).settle();
+        assertThat(app.state().menu()).map(Menus.Menu::target).contains(new Menus.Tab(0));
+        assertThat(app.dump()).contains("text \"Close Left\"").contains("text \"Pin Tab\"");
     }
 }

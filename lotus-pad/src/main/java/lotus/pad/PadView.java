@@ -69,11 +69,11 @@ final class PadView {
         Menus.layer(m, k).ifPresent(layers::add);
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
-        return keys(stacked(layers), agent);
+        return keys(stacked(layers), agent, m);
     }
 
     /** The app's shortcuts, on the window's root so they work with nothing focused. */
-    private static Node.Box<Msg> keys(Node.Box<Msg> box, boolean agent) {
+    private static Node.Box<Msg> keys(Node.Box<Msg> box, boolean agent, Model m) {
         box = box.onKey("mod-n", agent ? new Harness.NewSession() : new Pad.NewDoc())
                 .onKey("mod-shift-a", new Harness.ShowView(Harness.View.AGENT))
                 .onKey("mod-shift-e", new Harness.ShowView(Harness.View.EDITOR))
@@ -88,7 +88,9 @@ final class PadView {
                 .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit())
                 .onKey("mod-shift-t", new Pad.UseSyntax())
                 .onKey("ctrl-space", new Code.Complete()).onKey("f12", new Code.Define())
-                .onKey("shift-alt-f", new Code.Format()).onKey("mod-alt-b", new Harness.ToggleRight()).onKey("mod-shift-m", new Code.ShowProblems());
+                .onKey("shift-alt-f", new Code.Format()).onKey("mod-alt-b", new Harness.ToggleRight())
+                .onKey("mod-alt-t", m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())
+                .onKey("f2", m.doc().flatMap(Pad.Doc::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose())).onKey("mod-shift-m", new Code.ShowProblems());
         for (int i = 1; i <= 9; i++) {
             box = box.onKey("mod-" + i, new Pad.Show(i - 1));
         }
@@ -182,7 +184,9 @@ final class PadView {
         var tabs = ui.row(ui.each(indices, i -> m.docs().get(i).id(), i -> {
             var d = m.docs().get(i);
             boolean shown = i == m.active();
-            var close = d.dirty()
+            var close = d.pinned() ? ui.row(k.icon(Icons.PIN, 12).color(t.mutedForeground())).align(Align.CENTER)
+                    .width(t.space(5)).height(t.space(5))
+                    : d.dirty()
                     ? ui.row(ui.spacer(), k.dot(t.space(2), t.foreground().withAlpha(0.6)), ui.spacer())
                             .align(Align.CENTER).size(t.space(5), t.space(5)).onPress(new Pad.Close(i))
                     : k.iconButton(Icons.X, new Pad.Close(i), Kit.Size.XS).width(t.space(5)).height(t.space(5));
@@ -296,6 +300,20 @@ final class PadView {
                         .gap(t.space(2)).onKey("enter", new Pad.QuickFirst());
             }
             case PROBLEMS -> Code.problems(m, k);
+            case NEW_FILE, NEW_FOLDER, RENAME -> {
+                var target = m.nameFor().map(p -> m.root().relativize(p).toString()).orElse("");
+                var what = switch (m.panel()) {
+                    case NEW_FILE -> "New file in " + (target.isEmpty() ? "the folder" : target);
+                    case NEW_FOLDER -> "New folder in " + (target.isEmpty() ? "the folder" : target);
+                    default -> "Rename " + target + " to";
+                };
+                var go = m.panel() == Panel.RENAME ? "Rename" : "Create";
+                yield ui.row(k.text(what, Type.SM).fontWeight(FontWeight.MEDIUM).maxLines(1),
+                                k.input(m.saveAs(), "name", Menus.NameText::new, true).grow(1),
+                                k.button(go, new Menus.NameConfirm(), Kit.Variant.PRIMARY, Kit.Size.SM),
+                                k.button("Cancel", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
+                        .gap(t.space(2)).align(Align.CENTER).onKey("enter", new Menus.NameConfirm());
+            }
             case SAVE_AS -> ui.row(k.text("Save as", Type.SM).fontWeight(FontWeight.MEDIUM),
                             k.input(m.saveAs(), "path/to/file.txt", Pad.SaveAsPath::new, true).grow(1),
                             k.button("Save", new Pad.SaveAsConfirm(), Kit.Variant.PRIMARY, Kit.Size.SM),

@@ -131,4 +131,73 @@ public final class Disk {
         out.sort(Comparator.comparing(p -> root.relativize(p).toString()));
         return out;
     }
+
+    // ---- what the folder panel's menus do --------------------------------------------------------
+
+    /** Makes an empty file {@code file}, and its folders; fails if it exists. */
+    static Path create(Path file) throws IOException {
+        if (file.getParent() != null) {
+            Files.createDirectories(file.getParent());
+        }
+        return Files.createFile(file);
+    }
+
+    /** Makes folder {@code folder} and those above it; fails if a file is in the way. */
+    static Path folder(Path folder) throws IOException {
+        return Files.createDirectories(folder);
+    }
+
+    /** Renames {@code from} to {@code to} (a file or a whole folder); fails if {@code to} exists. */
+    static Path rename(Path from, Path to) throws IOException {
+        if (to.getParent() != null) {
+            Files.createDirectories(to.getParent());
+        }
+        return Files.move(from, to);
+    }
+
+    /** A copy of {@code path} beside it, named {@code name copy.ext} (then {@code name copy 2.ext}, ...). */
+    static Path duplicate(Path path) throws IOException {
+        var name = path.getFileName().toString();
+        int dot = Files.isDirectory(path) ? -1 : name.lastIndexOf('.');
+        var base = dot > 0 ? name.substring(0, dot) : name;
+        var ext = dot > 0 ? name.substring(dot) : "";
+        var target = path.resolveSibling(base + " copy" + ext);
+        for (int n = 2; Files.exists(target); n++) {
+            target = path.resolveSibling(base + " copy " + n + ext);
+        }
+        var to = target;
+        if (Files.isDirectory(path)) {
+            try (var walk = Files.walk(path)) {
+                for (var p : (Iterable<Path>) walk::iterator) {
+                    Files.copy(p, to.resolve(path.relativize(p).toString()));
+                }
+            }
+        } else {
+            Files.copy(path, to);
+        }
+        return to;
+    }
+
+    /** Deletes {@code path}, and everything in it if it is a folder. Not to the Trash: gone. */
+    static Path delete(Path path) throws IOException {
+        try (var walk = Files.walk(path)) {
+            for (var p : walk.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(p);
+            }
+        }
+        return path;
+    }
+
+    /** Adds {@code path} (relative to {@code root}) to {@code root/.gitignore}, unless a line already names it. */
+    static Path ignore(Path root, Path path) throws IOException {
+        var file = root.resolve(".gitignore");
+        var line = "/" + root.relativize(path).toString().replace('\\', '/') + (Files.isDirectory(path) ? "/" : "");
+        var text = Files.exists(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
+        if (text.lines().anyMatch(l -> l.strip().equals(line))) {
+            return file;
+        }
+        var out = text.isEmpty() || text.endsWith("\n") ? text + line + "\n" : text + "\n" + line + "\n";
+        Files.writeString(file, out, StandardCharsets.UTF_8);
+        return file;
+    }
 }
