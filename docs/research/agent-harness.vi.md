@@ -94,5 +94,7 @@ Nút "Revert" dưới một yêu cầu đưa mọi file bị sửa từ đó tr�
 dùng đã tự sửa file sau đó thì chỉ phần agent sửa bị gỡ (`Merge.three`). Hộp diff cho chấp nhận hoặc từ chối từng
 hunk (`FileChange.accept`, `reject`).
 
-Chưa có: lệnh làm đổi file (`sed -i`, `git checkout`) không vào danh sách thay
-đổi; mỗi thư mục chạy một agent một lúc; chưa có git worktree.
+Lệnh làm đổi file (`sed -i`, `git checkout`, trình sinh code) vào danh sách thay đổi: thư mục được liệt kê trước
+và sau mỗi lệnh (`FolderSnapshot`), và nội dung file trước đó lấy từ `git stash create` (cây làm việc thành một
+commit, không đụng gì vào nó); file bị đổi mà git không theo dõi thì được nêu tên trong kết quả của tool nhưng không
+có diff. Chưa có: mỗi thư mục chạy một agent một lúc; chưa có git worktree.

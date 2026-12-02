@@ -80,7 +80,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 3.3 | Checkpoints and revert by turn, handling files edited afterwards | M | O | | merged: a `Session.Checkpoint` per file per request (codec format 2), `Session.rewind`, `Merge.three` keeps the user's later edits, "Revert" under each request |
 | 3.4 | Accept or reject each hunk | M | S | 3.3 | merged: `FileChange.accepted` (what is reviewed), `accept` and `reject` by hunk with laws; a rejected hunk leaves the file through `Merge.three` |
 | 3.5 | Real compaction: a summary, run automatically near the limit | M | S | | merged: `Session.Summary`, the model sums up (`AgentPort.summarize`), by hand (palette) or when a turn ends 80% full; the replay starts at the summary |
-| 3.6 | Record changes made by shell commands | M | O | | todo |
+| 3.6 | Record changes made by shell commands | M | O | | merged: `FolderSnapshot` before and after each command (AgentScope and Codex), text before from `git stash create` |
 | 3.7 | Queue messages, edit and resend an earlier one | M | S | | merged: requests written while busy wait above the composer and go out as turns end; "Revert" brings an earlier request back to edit and resend |
 | 3.8 | Give the agent LSP diagnostics (a new tool, and attached after each edit) | M | O | | todo. Not S: when the agent writes a file the editor also has open, who tells the server, and how long to wait for its answer, needs a design first |
 | 3.9 | `multi_edit` tool | S | H | | merged |

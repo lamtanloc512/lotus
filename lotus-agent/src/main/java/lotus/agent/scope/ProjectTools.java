@@ -266,7 +266,8 @@ public final class ProjectTools {
                           @ToolParam(name = "command", description = "The command line") String command,
                           @ToolParam(name = "timeout", description = "Seconds before it is stopped (default 120)",
                                   required = false) Integer timeout) throws IOException, InterruptedException {
-        // snapshot nothing: commands can touch any file; the app compares the folder's files it knows
+        var listener = ctx == null || ctx.getSessionId() == null ? null : listeners.get(ctx.getSessionId());
+        var snapshot = listener == null ? null : FolderSnapshot.take(root); // what the command changes is shown too
         boolean windows = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows");
         var pb = new ProcessBuilder(windows ? List.of("cmd", "/c", command) : List.of("/bin/bash", "-lc", command))
                 .directory(root.toFile()).redirectErrorStream(true);
@@ -290,7 +291,13 @@ public final class ProjectTools {
             text = text.substring(0, MAX_OUTPUT / 2) + "\n... (" + (text.length() - MAX_OUTPUT) + " characters cut) ...\n"
                     + text.substring(text.length() - MAX_OUTPUT / 2);
         }
-        return (finished ? "Exit code " + process.exitValue() : "Stopped after the timeout") + "\n" + text;
+        var note = "";
+        if (snapshot != null) {
+            var changes = snapshot.since();
+            changes.files().forEach(listener);
+            note = changes.note().isEmpty() ? "" : "\n" + changes.note();
+        }
+        return (finished ? "Exit code " + process.exitValue() : "Stopped after the timeout") + "\n" + text + note;
     }
 
     /** Visits the folder's files, skipping build output and hidden folders, while {@code visit} says go on. */

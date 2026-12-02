@@ -169,6 +169,7 @@ public final class Codex {
         }
         running.put(session, p);
         var ended = false;
+        var commands = new java.util.HashMap<String, lotus.agent.scope.FolderSnapshot>(); // the folder before each
         try {
             try (var in = p.getOutputStream()) {
                 in.write(request.getBytes(StandardCharsets.UTF_8));
@@ -179,7 +180,18 @@ public final class Codex {
                     for (var e : CodexEvents.parse(line)) {
                         switch (e) {
                             case CodexEvents.Started(var thread) -> threads.put(session, thread);
-                            case CodexEvents.Agent(var event) -> emit.accept(event);
+                            case CodexEvents.Agent(var event) -> {
+                                if (event instanceof AgentEvent.ToolCall call && call.name().equals("execute")) {
+                                    commands.put(call.call(), lotus.agent.scope.FolderSnapshot.take(dir));
+                                }
+                                emit.accept(event);
+                                if (event instanceof AgentEvent.ToolResult result && commands.containsKey(result.call())) {
+                                    for (var f : commands.remove(result.call()).since().files()) { // what it changed
+                                        known.put(dir.resolve(f.path()).normalize(), f.after());
+                                        emit.accept(f);
+                                    }
+                                }
+                            }
                             case CodexEvents.Changed changed -> changed(dir, changed, emit);
                             case CodexEvents.Done(var context, var output) -> {
                                 emit.accept(new AgentEvent.Usage(context, output));

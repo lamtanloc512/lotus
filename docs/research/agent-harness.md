@@ -94,5 +94,7 @@ Checkpoints: the first change a request makes to a file keeps the file's text be
 transcript from there; where the user edited a file since, only the agent's changes are undone (`Merge.three`).
 The diff dialog accepts or rejects each hunk (`FileChange.accept`, `reject`).
 
-Not yet: commands that change files (`sed -i`, `git checkout`) are not
-in the change list; one agent runs at a time per folder; no git worktrees.
+Commands that change files (`sed -i`, `git checkout`, a code generator) reach the change list: the folder is
+listed before and after each command (`FolderSnapshot`), and a file's text before comes from `git stash create`
+(the working tree as a commit, untouched); a changed file git does not track is named in the tool's output but has
+no diff. Not yet: one agent runs at a time per folder; no git worktrees.
