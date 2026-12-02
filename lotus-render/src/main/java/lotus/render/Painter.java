@@ -270,17 +270,20 @@ public final class Painter {
     private static final java.util.Map<lotus.api.Icon, java.util.List<io.github.humbleui.skija.Path>> ICONS =
             new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** Strokes {@code g}'s paths, scaled to its size and centred in {@code r}, with round caps and joins. */
+    /** Strokes (or, for a filled icon, fills) {@code g}'s paths, scaled to its size and centred in {@code r}, with round caps and joins. */
     private static void icon(Node.Graphic<?> g, Rect r, Canvas canvas, RenderOptions options) {
         var icon = g.icon();
+        // a filled icon's shapes cut holes in each other (even-odd), as its SVG draws them
         var paths = ICONS.computeIfAbsent(icon, i -> i.paths().stream()
-                .map(io.github.humbleui.skija.Path::makeFromSVGString).toList());
+                .map(io.github.humbleui.skija.Path::makeFromSVGString)
+                .map(p -> i.filled() ? p.setFillMode(io.github.humbleui.skija.PathFillMode.EVEN_ODD) : p).toList());
         float side = Math.min(g.size(), Math.min(r.width(), r.height()));
         float scale = side / icon.viewBox();
         int save = canvas.save();
         canvas.translate(r.x() + (r.width() - side) / 2, r.y() + (r.height() - side) / 2);
         canvas.scale(scale, scale);
-        try (var stroke = new Paint().setAntiAlias(true).setMode(io.github.humbleui.skija.PaintMode.STROKE)
+        try (var stroke = new Paint().setAntiAlias(true).setMode(icon.filled()
+                        ? io.github.humbleui.skija.PaintMode.FILL : io.github.humbleui.skija.PaintMode.STROKE)
                 .setStrokeWidth(icon.strokeWidth()).setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
                 .setStrokeJoin(io.github.humbleui.skija.PaintStrokeJoin.ROUND)
                 .setColor(g.style().color().orElse(options.text()).argb())) {

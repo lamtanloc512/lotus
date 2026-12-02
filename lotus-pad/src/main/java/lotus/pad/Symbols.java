@@ -436,19 +436,18 @@ final class Symbols {
         return chosen ? row.background(t.accent()) : row;
     }
 
-    /** The icon of a kind, from the kit's set. */
+    /** The icon of a kind: the symbol icons editors use (Codicons). */
     static lotus.api.Icon icon(Lsp.SymbolKind kind) {
         return switch (kind) {
-            case MODULE -> Icons.FOLDER;
-            case CLASS -> Icons.FILE_CODE;
-            case INTERFACE -> Icons.FILE_BRACES;
-            case ENUM -> Icons.LIST;
-            case FUNCTION -> Icons.BRACES;
-            case CONSTRUCTOR -> Icons.ZAP;
-            case FIELD -> Icons.HASH;
-            case VARIABLE -> Icons.CIRCLE;
-            case CONSTANT -> Icons.SQUARE;
-            case OTHER -> Icons.DOT;
+            case MODULE -> lotus.kit.SymbolIcons.NAMESPACE;
+            case CLASS -> lotus.kit.SymbolIcons.CLASS;
+            case INTERFACE -> lotus.kit.SymbolIcons.INTERFACE;
+            case ENUM -> lotus.kit.SymbolIcons.ENUM;
+            case FUNCTION, CONSTRUCTOR -> lotus.kit.SymbolIcons.METHOD;
+            case FIELD -> lotus.kit.SymbolIcons.FIELD;
+            case VARIABLE -> lotus.kit.SymbolIcons.VARIABLE;
+            case CONSTANT -> lotus.kit.SymbolIcons.CONSTANT;
+            case OTHER -> lotus.kit.SymbolIcons.MISC;
         };
     }
 

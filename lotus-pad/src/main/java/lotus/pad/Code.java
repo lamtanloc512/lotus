@@ -1851,13 +1851,17 @@ final class Code {
 
     private static lotus.api.Icon kindIcon(Lsp.Kind kind) {
         return switch (kind) {
-            case METHOD, FUNCTION -> lotus.kit.Icons.BRACES;
-            case FIELD, PROPERTY, VARIABLE, CONSTANT -> lotus.kit.Icons.HASH;
-            case CLASS, INTERFACE -> lotus.kit.Icons.FILE_CODE;
-            case MODULE -> lotus.kit.Icons.FOLDER;
-            case KEYWORD -> lotus.kit.Icons.TYPE;
-            case SNIPPET -> lotus.kit.Icons.SPARKLES;
-            case OTHER -> lotus.kit.Icons.DOT;
+            case METHOD, FUNCTION -> lotus.kit.SymbolIcons.METHOD;
+            case FIELD -> lotus.kit.SymbolIcons.FIELD;
+            case PROPERTY -> lotus.kit.SymbolIcons.PROPERTY;
+            case VARIABLE -> lotus.kit.SymbolIcons.VARIABLE;
+            case CONSTANT -> lotus.kit.SymbolIcons.CONSTANT;
+            case CLASS -> lotus.kit.SymbolIcons.CLASS;
+            case INTERFACE -> lotus.kit.SymbolIcons.INTERFACE;
+            case MODULE -> lotus.kit.SymbolIcons.NAMESPACE;
+            case KEYWORD -> lotus.kit.SymbolIcons.KEYWORD;
+            case SNIPPET -> lotus.kit.SymbolIcons.SNIPPET;
+            case OTHER -> lotus.kit.SymbolIcons.MISC;
         };
     }
 
