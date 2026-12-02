@@ -90,8 +90,9 @@ public interface GitPort {
     void apply(Path root, String path, Patch patch, Apply how) throws IOException;
 
     /**
-     * Commits what is staged with {@code message}, or rewrites the last commit with {@code amend}, running the
-     * repository's hooks, and returns the new commit's object id.
+     * Commits what is staged with {@code message}, or rewrites the last commit with {@code amend} (keeping its message
+     * when {@code message} is blank), running the repository's hooks, and returns the new commit's object id. Lines
+     * starting with {@code #} are left out of the message, as git's editor would.
      */
     String commit(Path root, String message, boolean amend) throws IOException;
 

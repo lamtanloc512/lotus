@@ -480,7 +480,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1071,6 +1071,7 @@ public final class Pad {
             case Menus.Msg f -> Menus.update(m, f, env);
             case Projects.Msg p -> Projects.update(m, p, env);
             case Changes.Msg g -> Changes.update(m, g, env);
+            case GitPanel.Msg g -> GitPanel.update(m, g, env);
             case FileGit.Msg f -> FileGit.update(m, f, env);
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Msg t -> Toasts.update(m, t);

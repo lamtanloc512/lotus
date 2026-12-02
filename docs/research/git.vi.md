@@ -245,10 +245,46 @@ login shell do `lotus-pad` đọc, vì module này không có phụ thuộc). `w
 - **Available.** `git --version` từ 2.36; với `/usr/bin/git` trên macOS thì `xcode-select -p` phải thành công
   trước, nên cái stub mở hộp thoại của Apple không bao giờ bị chạy. Không nhớ đệm: mỗi lần hỏi lại (khoảng
   10 ms).
-- **Ghi.** Các phương thức của `GitPort` làm thay đổi repository hỏng với "Changing the repository is not built
-  yet" cho tới task 4.4 và 4.10.
+- **Ghi** (task 4.4). Mỗi lệnh chạy tham số của `Git.Args` (`stage`: `add -A`; `unstage`: `restore --staged`,
+  hoặc `rm --cached` trước commit đầu tiên; `apply`: `apply --cached [-R]` hoặc `apply -R` với patch ở đầu vào
+  chuẩn; `commit --cleanup=strip -F -` với message ở đầu vào chuẩn, hoặc `commit --amend --no-edit` khi amend với
+  message trống; `switch [-c]`; `worktree add --lock -b` và `worktree remove`), giữ một khoá cho mỗi repository:
+  theo thư mục git chung (`rev-parse --git-common-dir`), nên một worktree liên kết và checkout chính không bao giờ
+  tranh nhau `index.lock`. Hook chạy như người dùng cấu hình; không bao giờ mở editor. Tên nhánh mà git sẽ đọc như
+  một option hay một khoảng thì bị từ chối trước khi chạy git.
 - **Đổi sau spike.** `Args.diff` truyền thêm `--no-textconv`: driver textconv sẽ in diff của thứ `show` không
   trả về, và patch không áp được lên văn bản.
+
+## Panel git (task 4.4)
+
+Sidebar của editor có hai trang, Files và Git, đổi ở phần đầu của nó (nút Git đếm số thay đổi; palette có Show Git
+Panel). `lotus.pad.GitPanel` là trang đó: model và update thuần (`GitPanel.State` trong `Projects.State`: đang hiện,
+message, amend, đang bận, tên nhánh mới khi ô của nó đang mở), git chạy trong command. Nó không tự đọc status: nó
+liệt kê `Changes.State.repo`, status mà màu cây thư mục đã dùng, và hỏi lại sau mỗi thay đổi (`Changes.refresh`),
+nên panel, màu cây và lề luôn khớp nhau.
+
+- **Nhóm.** `GitPanel.lists(status)`: xung đột merge, thay đổi đã stage (các entry có `staged()`), thay đổi
+  (`unstaged()`, kể cả file chưa theo dõi). File đổi ở cả hai phía có trong cả hai; file bị bỏ qua không có trong
+  nhóm nào. Mỗi dòng hiện icon, tên, thư mục (cắt ở đầu), chữ cái của git cho phía đó, và một nút chuyển nó sang
+  phía kia; tiêu đề mỗi nhóm có số đếm và một nút cho cả nhóm.
+- **Diff của một file.** Bấm một dòng mở `GitPanel.Diff`, dialog các hunk của file ở phía đó
+  (`diff(root, STAGED | UNSTAGED, path, 3)`). Mỗi hunk được stage hoặc bỏ stage (`GitPanel.hunk` là riêng nó, cho
+  `apply`), hoặc huỷ, việc cần bấm lần hai vào "Discard for good". Dialog đọc lại file sau mỗi thay đổi và đóng khi
+  phía đó không còn gì. File chưa theo dõi hoặc file xung đột thì mở trong editor.
+- **Commit.** Message nhiều dòng (nhận focus khi panel mở), ⌘↩ hoặc nút. `GitPanel.canCommit`: có thứ đã stage và
+  có message, hoặc Amend trên kho đã có commit (message trống giữ message cũ), không xung đột, không có commit đang
+  chạy. Thành công thì xoá message và báo "Committed <id>"; thất bại (một hook từ chối) giữ message và hiện lời của
+  git.
+- **Nhánh.** Dòng nhánh mở một menu đọc lúc mở (`Menus.Branches`): nhánh local, nhánh hiện tại có dấu tích và
+  mỗi nhánh đi trước hay sau bao nhiêu, nhánh remote chưa có bản local (`git switch` tạo nhánh local theo dõi nó),
+  và New Branch…, một ô dưới dòng nhánh (`GitPanel.validBranch` từ chối những tên mà kiểm tra của chính git hay từ
+  chối nhất).
+
+Luật (`GitPanelLawsTest`): các nhóm liệt kê mọi entry trừ entry bị bỏ qua, nhóm staged đúng là các entry đã stage
+và nhóm thay đổi đúng là các entry chưa stage; tên mà panel nhận thì `Git.Args` cũng nhận; Commit không bao giờ chạy
+khi không có gì để commit, message trống (trừ khi amend), có xung đột hoặc đang bận; một hunk của patch chính là hunk
+đó. `GitEndToEndTest` chạy trên kho thật: stage, commit bằng bàn phím, stage một trong hai hunk, huỷ ở lần bấm thứ
+hai, tạo nhánh mới từ ô nhập và quay lại qua menu, và một hook pre-commit từ chối.
 
 ## Mỗi task dùng nó thế nào
 

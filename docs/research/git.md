@@ -245,10 +245,46 @@ return another engine.
   with the message `GitPort.NONE` uses.
 - **Available.** `git --version` is 2.36 or later; for `/usr/bin/git` on macOS `xcode-select -p` must succeed
   first, so the stub that opens Apple's dialog is never run. Not cached: it asks each time (about 10 ms).
-- **Writes.** The methods of `GitPort` that change the repository fail with "Changing the repository is not built
-  yet" until tasks 4.4 and 4.10.
+- **Writes** (task 4.4). Each runs the arguments of `Git.Args` (`stage`: `add -A`; `unstage`: `restore --staged`,
+  or `rm --cached` before the first commit; `apply`: `apply --cached [-R]` or `apply -R` with the patch on standard
+  input; `commit --cleanup=strip -F -` with the message on standard input, or `commit --amend --no-edit` for an
+  amend with a blank message; `switch [-c]`; `worktree add --lock -b` and `worktree remove`), holding a lock per
+  repository: per common git folder (`rev-parse --git-common-dir`), so a linked worktree and its main checkout
+  never race for `index.lock`. Hooks run as the user configured them; no editor ever opens. A branch name that git
+  would read as an option or a range is refused before git runs.
 - **Changed after the spike.** `Args.diff` also passes `--no-textconv`: a textconv driver would print a diff of
   something `show` does not return, and the patch would not apply to the text.
+
+## The git panel (task 4.4)
+
+The sidebar of the editor has two pages, Files and Git, switched in its header (the Git switch counts the changes;
+the palette has Show Git Panel). `lotus.pad.GitPanel` is the page: a pure model (`GitPanel.State` in
+`Projects.State`: shown, the message, amend, busy, the new branch's name while its field is open) and update, git
+in commands. It reads no status of its own: it lists `Changes.State.repo`, the status the folder tints already
+use, and asks it again after each change (`Changes.refresh`), so the panel, the tints and the gutter agree.
+
+- **Groups.** `GitPanel.lists(status)`: merge conflicts, staged changes (the entries whose `staged()`), changes
+  (`unstaged()`, untracked files included). A file changed on both sides is in both; ignored files are in none.
+  Each row shows the file's icon, name, folder (cut at its start), git's letter for that side, and a button that
+  moves it across; each group's title has a count and a button for all of it.
+- **A file's diff.** Pressing a row opens `GitPanel.Diff`, a dialog of the file's hunks on that side
+  (`diff(root, STAGED | UNSTAGED, path, 3)`). Each hunk is staged or unstaged (`GitPanel.hunk` is it alone, for
+  `apply`), or discarded, which takes a second press on "Discard for good". The dialog reads the file again after
+  each change and closes when nothing is left on its side. An untracked file or a conflict opens in the editor.
+- **Commit.** A multi-line message (it takes focus when the panel opens), ⌘↩ or the button. `GitPanel.canCommit`:
+  something staged and a message, or Amend on a repository with a commit (a blank message keeps the last one), no
+  conflict, no commit running. Success clears the message and says "Committed <id>"; a failure (a hook that says
+  no) keeps the message and shows git's words.
+- **Branches.** The branch row opens a menu read when it opens (`Menus.Branches`): local branches with the current
+  one checked and how far each is ahead or behind, remote branches without a local one (`git switch` makes the
+  local branch that tracks it), and New Branch…, a field under the row (`GitPanel.validBranch` refuses the names
+  git's own check refuses most often).
+
+Laws (`GitPanelLawsTest`): the groups list every entry but ignored ones, staged exactly the staged and changes
+exactly the unstaged; a name the panel takes is an argument `Git.Args` takes; Commit never runs with nothing to
+commit, a blank message (but when amending), a conflict or while busy; one hunk of a patch is that hunk alone.
+`GitEndToEndTest` runs it on a real repository: stage, commit from the keyboard, stage one hunk of two, a discard
+on the second press, a new branch from the field and back through the menu, and a pre-commit hook that refuses.
 
 ## How each task uses it
 

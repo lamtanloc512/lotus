@@ -160,6 +160,99 @@ class GitEndToEndTest {
         assertThat(app.state().projects().changes().repo().orElseThrow().tints()).as("nothing changed, and ignored files tint no folder").isEmpty();
     }
 
+    /** Git's output in the scratch repository, as one string. */
+    private String gitOut(String... args) throws IOException {
+        var command = new java.util.ArrayList<String>();
+        command.add(engine.program().toString());
+        command.addAll(List.of(args));
+        var builder = new ProcessBuilder(command).directory(root.toFile());
+        builder.environment().putAll(env);
+        var p = builder.start();
+        var out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            p.waitFor(30, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return out;
+    }
+
+    private static GitPanel.Lists lists(Headless<Pad.Model, Pad.Msg> app) {
+        return GitPanel.lists(app.state().projects().changes().repo().orElseThrow().status());
+    }
+
+    @Example
+    void theGitPanelStagesCommitsAndSwitchesBranches() throws IOException {
+        var app = pad().press("Git\u00a02").settle(); // the sidebar's switch counts the changes: a.txt and fresh.txt
+        assertThat(app.state().projects().panel().shown()).isTrue();
+        assertThat(app.dump()).contains("text \"CHANGES\"").contains("text \"main\"").doesNotContain("text \"STAGED CHANGES\"");
+        assertThat(lists(app).unstaged()).extracting(GitPanel::pathOf).containsExactlyInAnyOrder("a.txt", "fresh.txt");
+
+        app.send(new GitPanel.Stage(List.of("fresh.txt"))).settle();
+        assertThat(lists(app).staged()).extracting(GitPanel::pathOf).containsExactly("fresh.txt");
+        assertThat(app.dump()).contains("text \"STAGED CHANGES\"");
+        assertThat(GitPanel.canCommit(app.state().projects().panel(), app.state().projects().changes().repo()))
+                .as("no message yet").isFalse();
+
+        app.clickOn("Message (⌘↩ to commit)").type("Add fresh").frame().key("mod-enter").settle();
+        assertThat(gitOut("log", "-1", "--format=%s").strip()).isEqualTo("Add fresh");
+        assertThat(app.state().projects().panel().message()).isEmpty();
+        assertThat(lists(app).staged()).isEmpty();
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().startsWith("Committed "));
+
+        // a file's diff: stage one of its two hunks
+        var many = new StringBuilder();
+        for (int i = 1; i <= 20; i++) {
+            many.append("line ").append(i).append('\n');
+        }
+        write("long.txt", many.toString());
+        git("add", "long.txt");
+        git("commit", "-q", "-m", "long");
+        write("long.txt", many.toString().replace("line 2\n", "line two\n").replace("line 19\n", "line nineteen\n"));
+        app.send(new Pad.Changed(Set.of(root))).settle();
+        app.send(new GitPanel.OpenDiff("long.txt", false)).settle();
+        var dialog = (GitPanel.Diff) app.state().harness().dialog().orElseThrow();
+        assertThat(dialog.patch().hunks()).hasSize(2);
+        assertThat(app.dump()).contains("text \"Stage File\"").contains("text \"line two\"");
+        app.send(new GitPanel.Hunk(1, lotus.git.GitPort.Apply.STAGE)).settle();
+        assertThat(gitOut("diff", "--cached").contains("+line nineteen")).isTrue();
+        assertThat(gitOut("diff", "--cached").contains("+line two")).isFalse();
+        dialog = (GitPanel.Diff) app.state().harness().dialog().orElseThrow();
+        assertThat(dialog.patch().hunks()).as("the dialog reads the file again").hasSize(1);
+
+        // a discard takes two presses
+        app.send(new GitPanel.Hunk(0, lotus.git.GitPort.Apply.DISCARD)).settle();
+        assertThat(Files.readString(root.resolve("long.txt"))).contains("line two");
+        app.send(new GitPanel.ArmDiscard(0)).send(new GitPanel.Hunk(0, lotus.git.GitPort.Apply.DISCARD)).settle();
+        assertThat(Files.readString(root.resolve("long.txt"))).doesNotContain("line two").contains("line nineteen");
+        assertThat(app.state().harness().dialog()).as("nothing left unstaged: the dialog closes").isEmpty();
+
+        // branches: a new one from the field, then back through the menu's message
+        app.send(new GitPanel.NewBranch()).settle().type("feature/x").frame().key("enter").settle();
+        assertThat(app.state().projects().changes().repo().orElseThrow().status().head().branch()).isEqualTo("feature/x");
+        assertThat(app.state().projects().panel().branch()).isEmpty();
+        app.send(new GitPanel.ShowBranches(new lotus.api.Anchor(10, 10, 1200, 800))).settle();
+        var menu = app.state().menu().orElseThrow();
+        assertThat(menu.target()).isInstanceOf(Menus.Branches.class);
+        assertThat(app.dump()).contains("text \"main\"").contains("text \"New Branch…\"");
+        app.press("main").settle();
+        assertThat(app.state().projects().changes().repo().orElseThrow().status().head().branch()).isEqualTo("main");
+    }
+
+    @Example
+    void aFailedCommitSaysWhyAndKeepsTheMessage() throws IOException {
+        Files.createDirectories(root.resolve(".git/hooks"));
+        var hook = root.resolve(".git/hooks/pre-commit");
+        Files.writeString(hook, "#!/bin/sh\necho 'tests are red' >&2\nexit 1\n");
+        hook.toFile().setExecutable(true);
+        var app = pad().send(new GitPanel.Show(true)).send(new GitPanel.Stage(List.of("a.txt"))).settle()
+                .send(new GitPanel.Message("Will not pass")).send(new GitPanel.Commit()).settle();
+        assertThat(app.state().projects().panel().message()).isEqualTo("Will not pass");
+        assertThat(app.state().projects().panel().busy()).isFalse();
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Could not commit")
+                && t.message().contains("tests are red"));
+    }
+
     @Example
     void aFolderWithoutARepositoryShowsNothingAndSaysNothing() throws IOException {
         Files.delete(root.resolve(".gitignore"));

@@ -35,7 +35,7 @@ final class Harness {
     }
 
     /** A window over the conversation. */
-    sealed interface Dialog permits FileView, DiffView, CommitView, RewindView, Settings.Open {
+    sealed interface Dialog permits FileView, DiffView, CommitView, RewindView, Settings.Open, GitPanel.Diff {
     }
 
     /**

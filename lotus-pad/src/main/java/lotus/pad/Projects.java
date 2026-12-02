@@ -72,16 +72,26 @@ final class Projects {
      * @param changes  what git says of the open folder and the open files ({@link Changes}), kept here with the rest
      *                 of what Lotuspad knows of git
      */
-    record State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes) {
+    record State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes,
+                 GitPanel.State panel) {
         State {
             roots = List.copyOf(roots);
             git = Map.copyOf(git);
             expanded = Set.copyOf(expanded);
             Objects.requireNonNull(changes, "changes");
+            Objects.requireNonNull(panel, "panel");
+        }
+
+        State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes) {
+            this(roots, git, expanded, changes, GitPanel.State.EMPTY);
         }
 
         State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded) {
             this(roots, git, expanded, Changes.State.EMPTY);
+        }
+
+        State panel(GitPanel.State p) {
+            return new State(roots, git, expanded, changes, p);
         }
 
         static State of(List<Path> roots) {
@@ -89,7 +99,7 @@ final class Projects {
         }
 
         State changes(Changes.State c) {
-            return new State(roots, git, expanded, c);
+            return new State(roots, git, expanded, c, panel);
         }
 
         /** These projects with {@code root} among them (at the end, if new). */
@@ -99,7 +109,7 @@ final class Projects {
             }
             var list = new ArrayList<>(roots);
             list.add(root);
-            return new State(list, git, expanded, changes);
+            return new State(list, git, expanded, changes, panel);
         }
 
         /** The project {@code folder} belongs to: itself, or the repository it is a worktree of. */
@@ -241,7 +251,7 @@ final class Projects {
                     map.remove(root);
                     return false;
                 });
-                yield Next.of(m.projects(new State(s.roots(), map, s.expanded(), s.changes())));
+                yield Next.of(m.projects(new State(s.roots(), map, s.expanded(), s.changes(), s.panel())));
             }
             case Open(var folder) -> Pad.update(m, new Pad.FolderChosen(Result.ok(Optional.of(folder))), env);
             case Add() -> Next.of(m, Cmd.perform(() -> env.chooseFolder().call(),
@@ -252,14 +262,14 @@ final class Projects {
                 list.remove(root);
                 var expanded = new HashSet<>(s.expanded());
                 expanded.remove(root);
-                yield kept(m, new State(list, s.git(), expanded, s.changes()), env, Cmd.none());
+                yield kept(m, new State(list, s.git(), expanded, s.changes(), s.panel()), env, Cmd.none());
             }
             case Toggle(var root) -> {
                 var expanded = new HashSet<>(s.expanded());
                 if (!expanded.remove(root)) {
                     expanded.add(root);
                 }
-                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes())));
+                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel())));
             }
         };
     }

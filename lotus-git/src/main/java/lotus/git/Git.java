@@ -102,6 +102,76 @@ public final class Git {
             return List.of("--no-optional-locks", "blame", "--porcelain", "--contents", "-", "--",
                     requirePath(path, "path"));
         }
+
+        // ------------------------------------------------------------ writes (task 4.4)
+
+        /** Stages {@code paths} as they are on disk, deletions included. */
+        public static List<String> stage(List<String> paths) {
+            return withPaths(List.of("add", "-A"), paths);
+        }
+
+        /** Takes {@code paths} out of the index, back to HEAD. */
+        public static List<String> unstage(List<String> paths) {
+            return withPaths(List.of("restore", "--staged"), paths);
+        }
+
+        /** {@link #unstage} before the first commit, when there is no HEAD to go back to: the files leave the index. */
+        public static List<String> unstageUnborn(List<String> paths) {
+            return withPaths(List.of("rm", "--cached", "-r", "-q", "--ignore-unmatch"), paths);
+        }
+
+        /** Applies the patch on standard input as {@code how} says. */
+        public static List<String> apply(GitPort.Apply how) {
+            return switch (how) {
+                case STAGE -> List.of("apply", "--cached", "--whitespace=nowarn", "-");
+                case UNSTAGE -> List.of("apply", "--cached", "-R", "--whitespace=nowarn", "-");
+                case DISCARD -> List.of("apply", "-R", "--whitespace=nowarn", "-");
+            };
+        }
+
+        /** Commits what is staged with the message on standard input, verbatim but for comment lines. */
+        public static List<String> commit(boolean amend) {
+            return amend ? List.of("commit", "--amend", "--cleanup=strip", "-F", "-")
+                    : List.of("commit", "--cleanup=strip", "-F", "-");
+        }
+
+        /** Checks out {@code branch}, first creating it at HEAD with {@code create}. */
+        public static List<String> switchTo(String branch, boolean create) {
+            var name = requireBranch(branch);
+            return create ? List.of("switch", "-c", name) : List.of("switch", name);
+        }
+
+        /** Adds a locked worktree at {@code at} on a new branch {@code branch} from {@code base}. */
+        public static List<String> addWorktree(java.nio.file.Path at, String branch, String base) {
+            return List.of("worktree", "add", "--lock", "-b", requireBranch(branch), "--", at.toString(),
+                    requireBranch(base));
+        }
+
+        /** Removes the worktree at {@code at}; with {@code force}, even locked or with changes. */
+        public static List<String> removeWorktree(java.nio.file.Path at, boolean force) {
+            return force ? List.of("worktree", "remove", "--force", "--force", "--", at.toString())
+                    : List.of("worktree", "remove", "--", at.toString());
+        }
+
+        private static List<String> withPaths(List<String> command, List<String> paths) {
+            if (paths.isEmpty()) {
+                throw new IllegalArgumentException("no paths");
+            }
+            var args = new ArrayList<>(command);
+            args.add("--");
+            paths.forEach(p -> args.add(requirePath(p, "path")));
+            return List.copyOf(args);
+        }
+
+        /** A branch or revision name git would not read as an option, a range or a blank. */
+        static String requireBranch(String name) {
+            Objects.requireNonNull(name, "branch");
+            if (name.isBlank() || name.startsWith("-") || name.chars().anyMatch(c -> c < 0x20 || c == ' ' || c == 0x7f)
+                    || name.contains("..")) {
+                throw new IllegalArgumentException("not a branch name: \"" + name + "\"");
+            }
+            return name;
+        }
     }
 
     // ---------------------------------------------------------------- status

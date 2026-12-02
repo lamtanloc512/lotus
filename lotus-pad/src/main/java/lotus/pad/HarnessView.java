@@ -795,6 +795,9 @@ final class HarnessView {
         if (d instanceof Harness.RewindView r) {
             return rewindDialog(m, r, k, theme);
         }
+        if (d instanceof GitPanel.Diff g) {
+            return GitPanel.dialog(m, g, k, theme);
+        }
         var ui = k.ui();
         var t = k.theme();
         String path;
@@ -803,6 +806,7 @@ final class HarnessView {
         switch (d) {
             case Settings.Open _ -> throw new IllegalStateException("drawn by SettingsView");
             case Harness.RewindView _ -> throw new IllegalStateException("drawn by rewindDialog");
+            case GitPanel.Diff _ -> throw new IllegalStateException("drawn by GitPanel");
             case Harness.CommitView(var commit, var change) -> {
                 path = change.path();
                 var n = change.counts();
@@ -972,7 +976,7 @@ final class HarnessView {
         return k.ui().column(rows).radius(k.theme().radiusMd()).border(1, k.theme().border());
     }
 
-    private static Node<Pad.Msg> diffLine(Diff.Line line, Kit<Pad.Msg> k) {
+    static Node<Pad.Msg> diffLine(Diff.Line line, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var mono = t.fonts().mono();

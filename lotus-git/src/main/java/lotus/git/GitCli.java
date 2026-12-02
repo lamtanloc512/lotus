@@ -42,7 +42,10 @@ import java.util.regex.Pattern;
  * before the first commit is empty. Those are told
  * apart by asking git a second question, never by reading a message, except {@code root}'s.
  *
- * <p>Writing methods of {@link GitPort} are tasks 4.4 and later and fail for now.
+ * <p><b>Writes</b> ({@link #stage}, {@link #commit}, {@link #switchTo} and the rest) run the arguments of
+ * {@link Git.Args} too, one at a time per repository (per common git folder, so a linked worktree and its main checkout
+ * share a lock), and fail with git's own message. A commit runs the repository's hooks; its message goes in on
+ * standard input ({@code -F -}), so no editor is ever opened.
  */
 public final class GitCli implements GitPort {
 
@@ -324,46 +327,75 @@ public final class GitCli implements GitPort {
         return java.util.Collections.nCopies(lines, commit);
     }
 
-    // ---------------------------------------------------------------- writes (tasks 4.4 and later)
+    // ---------------------------------------------------------------- writes
 
     @Override
     public void stage(Path root, List<String> paths) throws IOException {
-        throw unwritable("add");
+        if (paths.isEmpty()) {
+            return;
+        }
+        write(root, Git.Args.stage(paths), null);
     }
 
     @Override
     public void unstage(Path root, List<String> paths) throws IOException {
-        throw unwritable("restore --staged");
+        if (paths.isEmpty()) {
+            return;
+        }
+        write(root, unborn(root) ? Git.Args.unstageUnborn(paths) : Git.Args.unstage(paths), null);
     }
 
     @Override
     public void apply(Path root, String path, Patch patch, Apply how) throws IOException {
-        throw unwritable("apply");
+        if (patch.hunks().isEmpty()) {
+            return;
+        }
+        write(root, Git.Args.apply(how), patch.render(path).getBytes(UTF_8));
     }
 
     @Override
     public String commit(Path root, String message, boolean amend) throws IOException {
-        throw unwritable("commit");
+        if (message.isBlank() && amend) { // rewrite the last commit's contents, keeping its message
+            write(root, List.of("commit", "--amend", "--no-edit"), null);
+        } else if (message.isBlank()) {
+            throw new GitException(List.of("commit"), -1, "A commit needs a message", null);
+        } else {
+            write(root, Git.Args.commit(amend), message.getBytes(UTF_8));
+        }
+        return ok(root, List.of("rev-parse", "HEAD")).text().strip();
     }
 
     @Override
     public void switchTo(Path root, String branch, boolean create) throws IOException {
-        throw unwritable("switch");
+        write(root, Git.Args.switchTo(branch, create), null);
     }
 
     @Override
     public void addWorktree(Path root, Path at, String branch, String base) throws IOException {
-        throw unwritable("worktree add");
+        write(root, Git.Args.addWorktree(at, branch, base), null);
     }
 
     @Override
     public void removeWorktree(Path root, Path at, boolean force) throws IOException {
-        throw unwritable("worktree remove");
+        if (!force) { // the lock only says it is in use, and the caller says it is not
+            run(root, List.of("worktree", "unlock", "--", at.toString()), null);
+        }
+        write(root, Git.Args.removeWorktree(at, force), null);
     }
 
-    private static GitException unwritable(String command) {
-        return new GitException(List.of(command), -1, "Changing the repository is not built yet (git " + command + ")",
-                null);
+    /** One lock per repository (its common git folder), so two writes never race for {@code index.lock}. */
+    private static final Map<Path, Object> LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Runs a command that changes the repository, holding the repository's lock, with optional locks allowed (it
+     * writes anyway) and hooks run as the user configured them. Fails with git's message on any exit but zero.
+     */
+    private void write(Path root, List<String> args, byte[] stdin) throws GitException {
+        var common = ok(root, List.of("rev-parse", "--path-format=absolute", "--git-common-dir")).text().strip();
+        var lock = LOCKS.computeIfAbsent(Path.of(common).normalize(), k -> new Object());
+        synchronized (lock) {
+            ok(root, args, stdin);
+        }
     }
 
     // ---------------------------------------------------------------- questions to git

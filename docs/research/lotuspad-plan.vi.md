@@ -102,7 +102,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 4.1 | Quyết định git CLI hay JGit; thiết kế `Git` thuần và `GitPort` | S | O | | merged |
 | 4.2 | Cài `GitPort`: status, diff, nhánh | M | S | 4.1 | merged (`GitCli`, chỉ đọc: bảy hàm ghi ném lỗi cho tới 4.4) |
 | 4.3 | Dấu diff ở gutter, trạng thái git trên cây thư mục | M | S | 4.2 | merged (so với HEAD; sửa trong thư mục đang thu gọn chưa được thấy cho tới khi có thứ khác làm mới) |
-| 4.4 | Panel stage, commit, đổi nhánh | M | S | 4.2 | todo |
+| 4.4 | Panel stage, commit, đổi nhánh | M | S | 4.2 | merged: trang "Git" của sidebar (`GitPanel`) liệt kê xung đột, thay đổi đã stage và chưa stage, stage và bỏ stage từng file, mở diff của một file để stage, bỏ stage hoặc huỷ từng hunk (huỷ cần bấm hai lần), commit kèm message hoặc amend, đổi hoặc tạo nhánh từ một menu; `GitCli` ghi, mỗi repository một lệnh một lúc |
 | 4.5 | Blame, diff với HEAD | S | S | 4.2 | todo |
 | 4.6 | Quyết định PTY (pty4j hay FFM) và cổng tiến trình | S | O | | merged |
 | 4.7 | Bộ phân tích VT thuần, có property test | M | S | | merged |

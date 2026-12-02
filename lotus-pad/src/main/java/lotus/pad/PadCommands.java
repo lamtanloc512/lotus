@@ -114,6 +114,19 @@ final class PadCommands {
                         .filter(FileGit::hasRemote).map(_ -> new FileGit.CopyPermalink())),
                 Command.when("git.file-history", "View File History", "Git", m -> Optional.of(m)
                         .filter(FileGit::inRepository).map(_ -> new FileGit.ShowHistory())),
+                Command.send("git.panel", "Show Git Panel", "Git", new GitPanel.Show(true)),
+                Command.send("git.files", "Show Folder Panel", "Git", new GitPanel.Show(false)),
+                Command.when("git.commit", "Commit", "Git", m -> Optional.of(m)
+                        .filter(x -> GitPanel.canCommit(x.projects().panel(), x.projects().changes().repo()))
+                        .map(_ -> new GitPanel.Commit())),
+                Command.when("git.stage-all", "Stage All Changes", "Git", m -> m.projects().changes().repo()
+                        .map(r -> GitPanel.lists(r.status()).unstaged()).filter(l -> !l.isEmpty())
+                        .map(l -> new GitPanel.Stage(l.stream().map(GitPanel::pathOf).toList()))),
+                Command.when("git.unstage-all", "Unstage All Changes", "Git", m -> m.projects().changes().repo()
+                        .map(r -> GitPanel.lists(r.status()).staged()).filter(l -> !l.isEmpty())
+                        .map(l -> new GitPanel.Unstage(l.stream().map(GitPanel::pathOf).toList()))),
+                Command.when("git.new-branch", "New Branch…", "Git", m -> m.projects().changes().repo()
+                        .map(_ -> new GitPanel.NewBranch())),
                 Command.send("code.problems", "Show Problems", "Code", new Code.ShowProblems()),
                 Command.send("code.declaration", "Go to Declaration", "Code", new Code.Declare()),
                 Command.send("code.incoming-calls", "Show Incoming Calls", "Code", new Code.ShowCalls(true)),

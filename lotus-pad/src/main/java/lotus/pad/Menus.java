@@ -39,7 +39,14 @@ final class Menus {
 
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
-            Project {
+            Project, Branches {
+    }
+
+    /** The git panel's branch menu: the branches to switch to, read when it opened. */
+    record Branches(List<lotus.git.Git.Branch> branches) implements Target {
+        public Branches {
+            branches = List.copyOf(branches);
+        }
     }
 
     /** The composer's "+": add files and more. */
@@ -572,6 +579,29 @@ final class Menus {
                     out.add(item("Remove from Projects", new Projects.Remove(folder)).icon(Icons.X)
                             .enabled(m.projects().owner(m.root()).map(o -> !o.equals(folder)).orElse(true)));
                 }
+            }
+            case Branches(var branches) -> {
+                var local = branches.stream().filter(b -> !b.remote()).toList();
+                var names = local.stream().map(lotus.git.Git.Branch::name).collect(java.util.stream.Collectors.toSet());
+                out.add(MenuEntry.header("Switch to"));
+                for (var b : local) {
+                    var sync = (b.ahead() > 0 ? "↑" + b.ahead() + " " : "") + (b.behind() > 0 ? "↓" + b.behind() : "")
+                            + (b.gone() ? "upstream gone" : "");
+                    out.add(item(b.name(), new GitPanel.SwitchTo(b.name(), false)).detail(sync.strip())
+                            .checked(b.current()).enabled(!b.current()));
+                }
+                var remote = branches.stream().filter(b -> b.remote() && !b.name().endsWith("/HEAD")
+                        && !names.contains(b.name().substring(b.name().indexOf('/') + 1))).toList();
+                if (!remote.isEmpty()) {
+                    out.add(MenuEntry.separator());
+                    out.add(MenuEntry.header("Remote"));
+                    for (var b : remote) { // git switch makes a local branch that tracks it
+                        out.add(item(b.name(), new GitPanel.SwitchTo(b.name().substring(b.name().indexOf('/') + 1),
+                                false)));
+                    }
+                }
+                out.add(MenuEntry.separator());
+                out.add(item("New Branch…", new GitPanel.NewBranch()).icon(Icons.PLUS));
             }
             case Session(var i) -> {
                 out.add(item("Open", new Harness.PickSession(i)));

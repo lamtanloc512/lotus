@@ -111,8 +111,11 @@ final class PadView {
         var current = m.tab().flatMap(Pad.Tab::path).orElse(null);
         var name = m.root().getFileName() == null ? m.root().toString() : m.root().getFileName().toString();
         var header = ui.row(k.text(name.toUpperCase(Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
-                        .color(t.mutedForeground()).maxLines(1).grow(1))
-                .align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
+                        .color(t.mutedForeground()).maxLines(1).grow(1), GitPanel.switcher(m, k))
+                .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
+        if (m.projects().panel().shown()) {
+            return ui.column(header, GitPanel.view(m, k)).width(m.prefs().sidebar());
+        }
         var tree = ui.column(ui.each(rows, r -> r.path().toString(), r -> {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
             var guides = new ArrayList<Node.Keyed<Msg>>();

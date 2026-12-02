@@ -482,11 +482,127 @@ class GitCliTest {
     }
 
     @Test
-    void writingIsNotBuiltYet(@TempDir Path tmp) {
-        assertThatThrownBy(() -> engine.stage(tmp, List.of("a"))).isInstanceOf(GitException.class)
-                .hasMessageContaining("not built yet");
-        assertThatThrownBy(() -> engine.commit(tmp, "m", false)).isInstanceOf(GitException.class);
-        assertThatThrownBy(() -> engine.switchTo(tmp, "b", true)).isInstanceOf(GitException.class);
+    void stageUnstageAndCommit(@TempDir Path tmp) throws IOException {
+        var repo = Repos.init(tmp.resolve("repo"));
+        write(repo.resolve("a b.txt"), "one\n");
+        write(repo.resolve("c*.txt"), "glob\n");
+        write(repo.resolve("other.txt"), "x\n");
+        engine.stage(repo, List.of("a b.txt", "c*.txt"));
+        assertThat(engine.status(repo).entries()).containsExactlyInAnyOrder(
+                new Changed("a b.txt", Change.ADDED, Change.UNMODIFIED),
+                new Changed("c*.txt", Change.ADDED, Change.UNMODIFIED), new Untracked("other.txt"));
+        engine.unstage(repo, List.of("c*.txt")); // before the first commit there is no HEAD to go back to
+        assertThat(engine.status(repo).entries()).contains(new Untracked("c*.txt"));
+
+        var oid = engine.commit(repo, "First\n\n# a comment line\nBody", false);
+        assertThat(oid).isEqualTo(Repos.head(repo)).hasSize(40);
+        assertThat(git(repo, "log", "-1", "--format=%B").strip()).isEqualTo("First\n\nBody");
+        assertThat(engine.status(repo).entries()).containsExactlyInAnyOrder(new Untracked("c*.txt"),
+                new Untracked("other.txt"));
+
+        write(repo.resolve("a b.txt"), "two\n");
+        Files.delete(repo.resolve("other.txt"));
+        engine.stage(repo, List.of("a b.txt"));
+        engine.unstage(repo, List.of("a b.txt"));
+        assertThat(engine.status(repo).entries()).contains(new Changed("a b.txt", Change.UNMODIFIED, Change.MODIFIED));
+        engine.stage(repo, List.of("a b.txt"));
+        var amended = engine.commit(repo, "First, amended", true);
+        assertThat(amended).isNotEqualTo(oid);
+        assertThat(git(repo, "rev-list", "--count", "HEAD").strip()).isEqualTo("1");
+        assertThat(engine.show(repo, Rev.HEAD, "a b.txt")).contains("two\n");
+        engine.commit(repo, " ", true); // amending with no message keeps the last one
+        assertThat(git(repo, "log", "-1", "--format=%s").strip()).isEqualTo("First, amended");
+
+        assertThatThrownBy(() -> engine.commit(repo, "  ", false)).isInstanceOf(GitException.class)
+                .hasMessageContaining("message");
+        assertThatThrownBy(() -> engine.commit(repo, "nothing staged", false)).isInstanceOf(GitException.class);
+    }
+
+    @Test
+    void hunksAreStagedUnstagedAndDiscardedOneByOne(@TempDir Path tmp) throws IOException {
+        var repo = Repos.init(tmp.resolve("repo"));
+        var lines = new StringBuilder();
+        for (int i = 1; i <= 20; i++) {
+            lines.append("line ").append(i).append('\n');
+        }
+        commit(repo, "f.txt", lines.toString());
+        var changed = lines.toString().replace("line 2\n", "line two\n").replace("line 19\n", "line nineteen\n");
+        write(repo.resolve("f.txt"), changed);
+
+        var unstaged = engine.diff(repo, Compare.UNSTAGED, "f.txt", 3);
+        assertThat(unstaged.hunks()).hasSize(2);
+        engine.apply(repo, "f.txt", new Patch(List.of(unstaged.hunks().get(1)), false), GitPort.Apply.STAGE);
+        assertThat(engine.show(repo, Rev.INDEX, "f.txt").orElseThrow()).contains("line nineteen").doesNotContain("line two");
+
+        var staged = engine.diff(repo, Compare.STAGED, "f.txt", 3);
+        engine.apply(repo, "f.txt", staged, GitPort.Apply.UNSTAGE);
+        assertThat(engine.show(repo, Rev.INDEX, "f.txt")).contains(lines.toString());
+
+        var first = engine.diff(repo, Compare.UNSTAGED, "f.txt", 3).hunks().get(0);
+        engine.apply(repo, "f.txt", new Patch(List.of(first), false), GitPort.Apply.DISCARD);
+        assertThat(Files.readString(repo.resolve("f.txt"))).contains("line 2\n").contains("line nineteen");
+        engine.apply(repo, "f.txt", Patch.NONE, GitPort.Apply.DISCARD); // nothing to do
+    }
+
+    @Test
+    void switchingBranches(@TempDir Path tmp) throws IOException {
+        var repo = Repos.init(tmp.resolve("repo"));
+        commit(repo, "a.txt", "1\n");
+        engine.switchTo(repo, "feature", true);
+        assertThat(engine.status(repo).head().branch()).isEqualTo("feature");
+        engine.switchTo(repo, "main", false);
+        assertThat(engine.status(repo).head().branch()).isEqualTo("main");
+        assertThatThrownBy(() -> engine.switchTo(repo, "nope", false)).isInstanceOf(GitException.class);
+        assertThatThrownBy(() -> engine.switchTo(repo, "-f", false)).isInstanceOf(IllegalArgumentException.class);
+
+        engine.switchTo(repo, "feature", false);
+        commit(repo, "a.txt", "2\n");
+        engine.switchTo(repo, "main", false);
+        write(repo.resolve("a.txt"), "mine\n");
+        assertThatThrownBy(() -> engine.switchTo(repo, "feature", false)).isInstanceOf(GitException.class);
+        assertThat(Files.readString(repo.resolve("a.txt"))).isEqualTo("mine\n");
+    }
+
+    @Test
+    void worktreesAreAddedLockedAndRemoved(@TempDir Path tmp) throws IOException {
+        var repo = Repos.init(tmp.resolve("repo"));
+        commit(repo, "a.txt", "1\n");
+        var at = tmp.resolve("repo wt");
+        engine.addWorktree(repo, at, "lotus/one", "main");
+        assertThat(engine.worktrees(repo)).hasSize(2).last().satisfies(w -> {
+            assertThat(w.branch()).isEqualTo("lotus/one");
+            assertThat(w.locked()).isTrue();
+        });
+        write(at.resolve("a.txt"), "changed\n");
+        assertThatThrownBy(() -> engine.removeWorktree(repo, at, false)).isInstanceOf(GitException.class);
+        engine.removeWorktree(repo, at, true);
+        assertThat(engine.worktrees(repo)).hasSize(1);
+        assertThat(at).doesNotExist();
+    }
+
+    @Test
+    void writesFromManyThreadsNeverRaceForTheIndexLock(@TempDir Path tmp) throws Exception {
+        var repo = Repos.init(tmp.resolve("repo"));
+        commit(repo, "a.txt", "1\n");
+        var names = new ArrayList<String>();
+        for (int i = 0; i < 16; i++) {
+            names.add("f" + i + ".txt");
+            write(repo.resolve("f" + i + ".txt"), i + "\n");
+        }
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var futures = new ArrayList<Future<?>>();
+            for (var name : names) {
+                futures.add(pool.submit(() -> {
+                    engine.stage(repo, List.of(name));
+                    return null;
+                }));
+            }
+            for (var f : futures) {
+                f.get();
+            }
+        }
+        assertThat(engine.status(repo).entries()).hasSize(16).allMatch(e -> e instanceof Changed c
+                && c.index() == Change.ADDED);
     }
 
     @Test

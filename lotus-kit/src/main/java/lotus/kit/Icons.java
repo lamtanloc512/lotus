@@ -171,6 +171,23 @@ public final class Icons {
             "M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
             "M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0");
 
+    /** Lucide {@code git-commit-horizontal}. */
+    public static final Icon GIT_COMMIT = Icon.lucide("git-commit-horizontal",
+            "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+            "M3 12h6",
+            "M15 12h6");
+
+    /** Lucide {@code git-pull-request}. */
+    public static final Icon GIT_PULL_REQUEST = Icon.lucide("git-pull-request",
+            "M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+            "M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+            "M13 6h3a2 2 0 0 1 2 2v7",
+            "M6 9v12");
+
+    /** Lucide {@code minus}. */
+    public static final Icon MINUS = Icon.lucide("minus",
+            "M5 12h14");
+
     /** Lucide {@code history}. */
     public static final Icon HISTORY = Icon.lucide("history",
             "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
