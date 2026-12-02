@@ -59,7 +59,8 @@ final class Changes {
      * @param top    the repository's top folder in the spelling of the folder that is open (git prints real paths)
      * @param status git's answer, ignored files included
      * @param tints  the colour of each changed path and of each folder with something changed inside, keyed by the
-     *               path relative to {@code top} with {@code /}
+     *               path relative to {@code top} with {@code /}; ignored files are left out, so an ignored file
+     *               does not tint the folder it is in
      * @param direct the tint of each path git itself named (a file, or an untracked or ignored folder as one entry)
      * @param watch  the repository's git folders to follow: where HEAD, the index and the branch's ref are written
      */
@@ -79,7 +80,8 @@ final class Changes {
                 var path = e.path().endsWith("/") ? e.path().substring(0, e.path().length() - 1) : e.path();
                 direct.merge(path, Git.Tint.of(e), Git.Tint::combine);
             }
-            return new Repo(top, status, Git.tints(status), direct, watch);
+            var changed = status.entries().stream().filter(e -> !(e instanceof Git.Ignored)).toList();
+            return new Repo(top, status, Git.tints(new Git.Status(status.head(), changed)), direct, watch);
         }
 
         /** {@code file} as git names it, relative to the top folder; nothing when it is outside the repository. */
@@ -348,7 +350,7 @@ final class Changes {
                 } else if (d.text().equals(b.base())) {
                     files.put(path, new Based(b.base(), List.of()));
                 } else {
-                    files.put(path, new Based(b.base(), Gutter.follow(b.marks(), Gutter.Edit.between(old.text(), d.text()))));
+                    files.put(path, new Based(b.base(), Gutter.follow(b.marks(), edit(old.text(), d.text()))));
                     cmd = cmd.combine(Cmd.after(SETTLE, new Settled(path, d.text())));
                 }
             } else {
@@ -356,6 +358,18 @@ final class Changes {
             }
         }
         return Next.of(m.projects(m.projects().changes(s.files(files))), cmd);
+    }
+
+    /**
+     * The edit of lines from {@code before} to {@code after}. The marks count real lines, and the empty line after a
+     * final break is not one (a line diff has none), so typing on it is a new line, not a changed one.
+     */
+    static Gutter.Edit edit(String before, String after) {
+        return Gutter.Edit.between(withoutFinalBreak(before), withoutFinalBreak(after));
+    }
+
+    private static String withoutFinalBreak(String text) {
+        return text.endsWith("\n") ? text.substring(0, text.length() - 1) : text;
     }
 
     private static Cmd<Pad.Msg> ask(Pad.Doc d, GitPort git) {
@@ -435,7 +449,7 @@ final class Changes {
                     case Found(var base, var marks) -> {
                         boolean same = d.text().equals(text);
                         yield new Based(base, same ? marks : d.text().length() > MAX_CHARS ? List.of()
-                                : Gutter.follow(marks, Gutter.Edit.between(text, d.text())));
+                                : Gutter.follow(marks, edit(text, d.text())));
                     }
                     case Absent _ -> new New();
                     case Unfit _ -> new Skipped();

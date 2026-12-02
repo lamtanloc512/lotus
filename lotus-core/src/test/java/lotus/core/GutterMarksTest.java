@@ -114,6 +114,15 @@ class GutterMarksTest {
     }
 
     @Example
+    void aRemovalBelowTheLastLineIsStillDrawn() {
+        var app = editor("a\nb", true, false, List.of(new GutterMark(2, 2, RED), new GutterMark(3, 3, RED)));
+        var v = view(app);
+        assertThat(v.bars()).hasSize(1);
+        assertThat(v.bars().getFirst().rect().y() + v.bars().getFirst().rect().height() / 2)
+                .isEqualTo(v.box().bounds().y() + 2 * v.lineHeight());
+    }
+
+    @Example
     void barsScrollWithTheirLines() {
         var app = editor(lines(100), true, false, List.of(new GutterMark(40, 42, GREEN), new GutterMark(1, 2, BLUE)));
         assertThat(view(app).bars()).hasSize(1); // only the lines on screen

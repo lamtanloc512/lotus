@@ -108,10 +108,10 @@ class GutterBarsTest {
         var app = open("a.txt");
         int reads = git.showReads + git.statusReads + git.rootReads;
         app.key("cmd-down").key("enter").type("six").frame(); // a line added at the end, before the timer runs out
-        assertThat(marks(app)).startsWith(mark(1, 2, THEME.info())).endsWith(mark(6, 7, THEME.success()));
+        assertThat(marks(app)).isEqualTo(mark(1, 2, THEME.info()) + "," + mark(4, 7, THEME.success())); // already exact
         app.key("cmd-up").type("zero\n").frame(); // a line added on top: everything below moves down at once
-        assertThat(marks(app)).startsWith(mark(0, 1, THEME.success()) + "," + mark(2, 3, THEME.info()))
-                .endsWith(mark(7, 8, THEME.success()));
+        assertThat(marks(app)).isEqualTo(mark(0, 1, THEME.success()) + "," + mark(2, 3, THEME.info()) + ","
+                + mark(5, 8, THEME.success()));
         app.advance(Changes.SETTLE.plusMillis(1)).settle(); // the pause: an exact diff, in this process
         assertThat(marks(app)).isEqualTo(mark(0, 1, THEME.success()) + "," + mark(2, 3, THEME.info()) + ","
                 + mark(5, 8, THEME.success()));
