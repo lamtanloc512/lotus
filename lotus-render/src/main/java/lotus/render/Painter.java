@@ -41,22 +41,24 @@ public final class Painter {
 
     /** Draws {@code measured} onto {@code canvas} in logical pixels. */
     public static void paint(Measured<?> measured, Canvas canvas, SkiaText text, RenderOptions options) {
-        paint(measured, canvas, text, options, Interaction.Overlay.NONE);
+        paint(Interaction.Overlay.of(measured), canvas, text, options);
     }
 
-    /** Draws {@code measured} with focus, caret and selection from {@code overlay}, in logical pixels. */
-    public static void paint(Measured<?> measured, Canvas canvas, SkiaText text, RenderOptions options,
-                             Interaction.Overlay overlay) {
-        Objects.requireNonNull(measured, "measured");
+    /**
+     * Draws a frame: its placed tree, with the runtime's styles (hover, transitions), the focused field's
+     * caret and selection, scrollbars and the focus ring, in logical pixels.
+     */
+    public static void paint(Interaction.Overlay overlay, Canvas canvas, SkiaText text, RenderOptions options) {
         Objects.requireNonNull(canvas, "canvas");
+        var measured = Objects.requireNonNull(overlay, "overlay").placed();
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(options, "options");
-        Objects.requireNonNull(overlay, "overlay");
         try (var fill = new Paint().setAntiAlias(true)) {
             paint(measured.root(), canvas, text, options, overlay, fill);
-            fill.setColor(options.text().withAlpha(0.22).argb());
             for (var bar : overlay.scrollbars()) {
-                canvas.drawRRect(RRect.makeXYWH(bar.x(), bar.y(), bar.width(), bar.height(), bar.width() / 2), fill);
+                var r = bar.bounds();
+                fill.setColor(options.text().withAlpha(0.22 * bar.alpha()).argb());
+                canvas.drawRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), r.width() / 2), fill);
             }
             overlay.ring().ifPresent(ring -> ring(ring, canvas, options));
         }
@@ -66,7 +68,7 @@ public final class Painter {
                               Interaction.Overlay overlay, Paint fill) {
         var r = box.bounds();
         switch (box.content()) {
-            case Node.Box<?> b -> paintBox(b.style(), r, canvas, fill);
+            case Node.Box<?> b -> paintBox(overlay.styleOf(box, b.style()), r, canvas, fill);
             case Node.Text<?> t -> text.draw(canvas, t.content(), TextSpec.of(t.style()),
                     t.style().color().orElse(options.text()).argb(), r.x(), r.y(), r.width());
             case Node.Input<?> in -> input(box, in, canvas, text, options, overlay, fill);
@@ -109,7 +111,7 @@ public final class Painter {
             if (f.shown().isEmpty() && !in.placeholder().isEmpty()) {
                 placeholder(in, canvas, text, options, r);
             }
-            if (f.selection().isEmpty()) { // a selection replaces the caret, as on macOS
+            if (f.selection().isEmpty() && f.caretOn()) { // a selection replaces the caret, as on macOS
                 var c = f.caret();
                 canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(c.x(), c.y(), c.width(), c.height()), fill);
             }

@@ -38,7 +38,8 @@ import lotus.core.TextSpec;
 public final class SkiaText implements TextMeasurer, AutoCloseable {
 
     /** Families tried in order after the requested one. */
-    private static final List<String> FALLBACKS = List.of("Inter", "DejaVu Sans", "Liberation Sans", "Arial");
+    private static final List<String> FALLBACKS = List.of("Inter", "Helvetica Neue", "Segoe UI", "DejaVu Sans",
+            "Liberation Sans", "Arial");
     /** The most shaped paragraphs kept. */
     private static final int MAX_PARAGRAPHS = 512;
     /** Skia's paragraph engine wants a finite width; this is wider than any screen. */
@@ -49,6 +50,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     private final TypefaceFontProvider provider = new TypefaceFontProvider();
     private final List<Typeface> owned = new ArrayList<>();
     private final LinkedHashMap<Key, Paragraph> cache = new LinkedHashMap<>(64, 0.75f, true);
+    private final java.util.HashMap<TextSpec, Float> leading = new java.util.HashMap<>();
     private boolean closed;
 
     private record Key(String text, TextSpec spec, int argb) {
@@ -155,7 +157,36 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         }
         var p = paragraph(text, spec, argb);
         p.layout(width);
-        p.paint(canvas, x, y);
+        p.paint(canvas, x, y + halfLeading(spec));
+    }
+
+    /**
+     * How far to move lines down so the space around the text is split evenly above and below it, as CSS
+     * does ("half-leading"). Skia, like Flutter, stretches the font's ascent and descent in proportion
+     * instead, and rounds the line box to whole pixels, which sets labels up to a pixel low in their
+     * buttons. With half-leading inside the box Skia really uses, the middle of the capitals of common UI
+     * fonts sits on the middle of the line. The same for every line, so heights do not change.
+     */
+    float halfLeading(TextSpec spec) {
+        return leading.computeIfAbsent(spec, s -> {
+            // the font's own ascent and descent, unstretched
+            var natural = paragraph("Hx", new TextSpec(s.fontSize(), s.weight(), 0, s.letterSpacing(), 1, s.family()),
+                    0xFF000000);
+            natural.layout(UNBOUNDED_LAYOUT);
+            var metrics = natural.getLineMetrics()[0];
+            double a = metrics.getAscent();
+            double d = metrics.getDescent();
+            // the line box and baseline Skia actually uses (it rounds line heights to whole pixels)
+            var actual = paragraph("Hx", new TextSpec(s.fontSize(), s.weight(), s.lineHeight(), s.letterSpacing(), 1,
+                    s.family()), 0xFF000000);
+            actual.layout(UNBOUNDED_LAYOUT);
+            double box = actual.getLineMetrics()[0].getHeight();
+            double baseline = actual.getAlphabeticBaseline();
+            if (a + d <= 0 || box <= 0) {
+                return 0f;
+            }
+            return (float) ((box - (a + d)) / 2 + a - baseline);
+        });
     }
 
     /** The family text with {@code spec} is drawn in, after fallbacks (for characters the family has). */

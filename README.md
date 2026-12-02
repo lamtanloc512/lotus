@@ -8,7 +8,7 @@ A declarative, GPU-rendered, cross-platform UI framework written in Java 25.
 
 <p align="center"><img src="docs/images/agent-panel-dark.png" alt="The same panel in the Auvyx dark theme" width="49%"> <img src="docs/images/counter.png" alt="Counter card" width="49%"></p>
 
-Rendered without a window by [`Gallery`](lotus-examples/src/main/java/lotus/examples/Gallery.java) (Skia on the CPU, 2x) in the **Auvyx design system** (`lotus.kit`): the Auvyx components' default tokens, light and dark, and their fonts Recursive, Cascadia Code and Bricolage Grotesque. The views hold no colour or size of their own; the dark panel is the same code with `Theme.dark()`. Fonts are part of the theme: `Theme.light().withFonts(Fonts.platform())` uses the operating system's UI fonts instead ([example](docs/images/agent-panel-platform-fonts.png)).
+Rendered without a window by [`Gallery`](lotus-examples/src/main/java/lotus/examples/Gallery.java) (Skia on the CPU, 2x) in the **Auvyx design system** (`lotus.kit`): the Auvyx components' default tokens, light and dark, set in the operating system's own UI font (San Francisco on macOS, Segoe UI on Windows, the desktop's font on Linux; these images come from a Linux container, so Inter). The views hold no colour or size of their own; the dark panel is the same code with `Theme.dark()`. Fonts are part of the theme: `Theme.light().withFonts(Fonts.auvyx())` uses the bundled Auvyx faces Recursive, Cascadia Code and Bricolage Grotesque instead ([example](docs/images/agent-panel-auvyx-fonts.png)). Text sits on CSS baselines (half-leading), so labels are centred in their buttons as in a browser.
 
 ```java
 record Model(int count) {}
@@ -94,9 +94,19 @@ ui.column(ui.each(lines, Line::id, this::line)).grow(1).scrollY(ScrollAnchor.END
 
 A column with `scrollY` scrolls when its content is taller than it (give it `grow` or a height). The offset belongs to the runtime, so scrolling never re-runs `view`. The wheel or trackpad scrolls the innermost box under the pointer; ↑ ↓ Page Up, Page Down, Home and End scroll too when no field or binding takes them; Tab scrolls whatever it focuses into view. `ScrollAnchor.END` makes a chat open at its newest line and follow new ones while you are at the bottom; once you scroll up to read, new lines leave the view alone. Headless: `app.scroll(x, y, dy)`, and the dump shows `scroll /2/2 118.89/118.89`.
 
+## Motion
+
+```java
+k.button("Send", new Send())                      // the kit's buttons fade on hover:
+// .hover(Style.empty().background(primary.withAlpha(0.9))).transition(Kit.COLORS)
+new Track(0, 100, 0, now, Spring.smooth()).value(now + 0.1)   // lotus.motion: exact at any moment
+```
+
+`lotus.motion` holds analytic springs: `Spring(duration, bounce)` (SwiftUI's terms) and `Track`, which gives the exact position and velocity at any moment and keeps both when retargeted, so a change of mind mid-animation never jumps. Views only state targets. The runtime animates hover styles and colour changes on boxes with `transition(spring)` (in OKLab, so fades look even), scrolls smoothly for keys, Tab and chats following new lines (the wheel and trackpad stay direct), blinks the caret, and on macOS fades scrollbars out after scrolling. Nothing animates when it first appears; `-Dlotus.reduceMotion=true` turns motion off. The window draws only while something moves, then sleeps until the next blink. Headless time is virtual: `app.hover(x, y).advance(Duration.ofMillis(100))`, `app.idle()`.
+
 ## Status
 
-`lotus.api` (values), `lotus.core` (flexbox layout with fixed sizes and grow, hit test, tree dump, headless host) and `lotus.render` (Skia paragraphs with wrapping, ellipsis, line height and letter spacing; rounded backgrounds, borders and soft shadows; bundled fonts; PNG snapshots) and `lotus.kit` (the Auvyx design system: tokens, type scale, fonts, components) are built and tested; `lotus.desktop` opens real windows with mouse, keyboard, focus, text input, IME, clipboard and scrolling; `lotus.examples` holds the sample apps. Rows shrink like CSS `flex-shrink`. Next: animation (`lotus.motion`). The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
+`lotus.api` (values), `lotus.core` (flexbox layout with fixed sizes and grow, hit test, tree dump, headless host) and `lotus.render` (Skia paragraphs with wrapping, ellipsis, line height and letter spacing; rounded backgrounds, borders and soft shadows; bundled fonts; PNG snapshots) and `lotus.kit` (the Auvyx design system: tokens, type scale, fonts, components) are built and tested; `lotus.desktop` opens real windows with mouse, keyboard, focus, text input, IME, clipboard and scrolling; `lotus.examples` holds the sample apps. Rows shrink like CSS `flex-shrink`. `lotus.motion` (springs) drives hover, transitions, smooth scrolling and the caret. Next: keyed diff, and layout animation (moving and resizing boxes). The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
 
 | Skill | Covers |
 |---|---|

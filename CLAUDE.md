@@ -27,8 +27,8 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 - Both handler styles: `S -> S` functions (`Program.simple`) and `Msg` + `update` (`Program.of`).
 - Layout: our own flexbox subset in pure Java, in `lotus.core`.
 - Renderer: Skia through Skija first, behind the `lotus.render` interface.
-- Animation: a separate pure module, `lotus.motion`.
-- Design system (2026-12-02): the Auvyx components' default look from `auvyx-kits`, in `lotus.kit`. Views use its tokens and components only. Fonts belong to the theme: the bundled Auvyx faces or the platform's own.
+- Animation: a separate pure module, `lotus.motion` (analytic `Spring` and `Track`). The runtime animates; views state targets (`hover`, `transition`). Time is a clock in the `Interaction` state (`Tick`), virtual in headless.
+- Design system (2026-12-02): the Auvyx components' default look from `auvyx-kits`, in `lotus.kit`. Views use its tokens and components only. Fonts belong to the theme: the platform's own by default (`Fonts.platform()`), the bundled Auvyx faces on request (`Fonts.auvyx()`). Text sits on CSS half-leading baselines, so it centres like in a browser.
 - Rows shrink overflowing children like CSS `flex-shrink: 1`, never below min-content.
 - Windows (2026-12-02): JWM (JetBrains Window Management) for windows and input, Skia's GPU backends for drawing, in `lotus.desktop`. Headless and windowed hosts run the same `Loop` and `Interaction` machine.
 - Scrolling (2026-12-02): `scrollY(START | END)` on a column; offsets are runtime state in `Interaction` (by `NodeId`), applied after layout and before hit-test and paint, never seen by `view`. `END` follows new content while the user is at the end.
@@ -39,7 +39,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 | Module | Role | Paradigm | Status |
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: public types | FP | built |
-| `lotus.motion` | Springs, tracks, `Live<T>` | FP | planned |
+| `lotus.motion` | `Spring(duration, bounce)`, `Track` (exact position and velocity, retarget keeps both) | FP | built |
 | `lotus.core` | Flexbox layout, hit test, tree dump, the shared `Loop` (Model-Update-View, commands inline or on virtual threads), the `Interaction` machine (pointer, focus, key bindings, text editing with IME composition, scrolling), headless host (built); keyed diff (planned) | FP core + OOP runtime | partly built |
 | `lotus.kit` | Auvyx design system: `Theme` tokens, `Type` scale, `Kit` components, bundled fonts (OFL, see `lotus-kit/NOTICE`) | FP | built |
 | `lotus.render` | Skia (Skija 0.143.18): text measuring, painting, PNG snapshots | OOP, local mutation | built |
@@ -47,7 +47,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 | `lotus.examples` | Sample apps (counter, agent panel), `Gallery`, which renders them to PNG, and `DesktopDemo`, which opens them in a window | FP views | built |
 | `lotus.platform` | What JWM lacks: accessibility | OOP | planned |
 
-`lotus.api`, `lotus.motion` and `lotus.core` may only `requires java.base` (and each other).
+`lotus.api`, `lotus.motion` and `lotus.core` may only `requires java.base` (and each other); `lotus.api` reads `lotus.motion` for `Spring`.
 
 ## Build
 
@@ -67,7 +67,7 @@ mvn -q -pl lotus-examples dependency:build-classpath -Dmdep.outputFile=target/cp
 /opt/jdk-25/bin/java --enable-native-access=ALL-UNNAMED -cp "lotus-examples/target/classes:$(cat lotus-examples/target/cp.txt)" lotus.examples.Gallery target/gallery
 ```
 
-Open an example in a real window (JWM; Metal on macOS, Direct3D 12 on Windows, OpenGL on Linux; `-Dlotus.backend=metal|direct3d|opengl|raster` overrides it, though raster crashed under Xvfb). Arguments: `counter` or nothing for the agent panel, plus `--dark` and `--platform-fonts`:
+Open an example in a real window (JWM; Metal on macOS, Direct3D 12 on Windows, OpenGL on Linux; `-Dlotus.backend=metal|direct3d|opengl|raster` overrides it, though raster crashed under Xvfb). Arguments: `counter` or nothing for the agent panel, plus `--dark` and `--auvyx-fonts`; `-Dlotus.reduceMotion=true` turns animation off:
 
 ```bash
 /opt/jdk-25/bin/java --enable-native-access=ALL-UNNAMED -cp "lotus-examples/target/classes:$(cat lotus-examples/target/cp.txt)" lotus.examples.DesktopDemo counter

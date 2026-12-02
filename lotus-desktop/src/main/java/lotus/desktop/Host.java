@@ -55,7 +55,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     private final WindowOptions options;
     private final Loop<S, M> loop;
     private final Platform platform = Platform.current();
-    private Interaction.State<M> input = Interaction.initial();
+    private Interaction.State<M> input = Interaction.initial(Boolean.getBoolean("lotus.reduceMotion"));
+    private final long origin = System.nanoTime();
+    private long wakeGeneration;
     private float scale;
     private boolean shown;
     private volatile boolean closed;
@@ -120,10 +122,11 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         canvas.clear(options.background().argb());
         int save = canvas.save();
         canvas.scale(scale, scale);
-        Painter.paint(Interaction.placed(input, loop.measured()), canvas, text,
-                new RenderOptions(options.background(), options.text(), options.accent(), scale),
-                Interaction.overlay(input, loop.measured(), text));
+        feed(new Interaction.Tick(now()));
+        Painter.paint(Interaction.overlay(input, loop.measured(), text, platform), canvas, text,
+                new RenderOptions(options.background(), options.text(), options.accent(), scale));
         canvas.restoreToCount(save);
+        scheduleNextFrame();
         if (!shown) {
             // the first swap can land before the window system has mapped the window (seen with Mesa on X11,
             // where it shows shifted); one more frame puts the right pixels up
@@ -142,7 +145,45 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         feed(new Interaction.PointerInput(event));
     }
 
+    /** The clock, in seconds since the window opened. */
+    private double now() {
+        return (System.nanoTime() - origin) / 1e9;
+    }
+
+    /**
+     * Draws again when the picture next changes by itself: at the next vsync while something moves, at the
+     * next caret blink or scrollbar fade otherwise, never while idle.
+     */
+    private void scheduleNextFrame() {
+        var next = Interaction.nextFrameAt(input, loop.measured(), platform);
+        long generation = ++wakeGeneration;
+        if (next.isEmpty()) {
+            return;
+        }
+        double wait = next.getAsDouble() - now();
+        if (wait <= 1.0 / 120) {
+            window.requestFrame();
+            return;
+        }
+        Thread.ofVirtual().start(() -> {
+            try {
+                Thread.sleep(java.time.Duration.ofNanos((long) (wait * 1e9)));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            App.runOnUIThread(() -> {
+                if (!closed && generation == wakeGeneration) {
+                    window.requestFrame();
+                }
+            });
+        });
+    }
+
     private void feed(Interaction.Event event) {
+        if (!(event instanceof Interaction.Tick)) {
+            input = Interaction.step(input, new Interaction.Tick(now()), loop.measured(), text, platform).state();
+        }
         var step = Interaction.step(input, event, loop.measured(), text, platform);
         boolean changed = !step.state().equals(input);
         input = step.state();
@@ -167,7 +208,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 case Interaction.TextInputEnabled<M>(var on) -> window.setTextInputEnabled(on);
             }
         }
-        if (changed && !(event instanceof Interaction.Refresh)) {
+        if (changed && !(event instanceof Interaction.Refresh) && !(event instanceof Interaction.Tick)) {
             window.requestFrame();
         }
     }
@@ -197,7 +238,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     @Override
     public IRect getRectForMarkedRange(int selectionStart, int selectionEnd) {
         var origin = window.getContentRectAbsolute();
-        return Interaction.overlay(input, loop.measured(), text).field()
+        return Interaction.overlay(input, loop.measured(), text, platform).field()
                 .map(f -> IRect.makeXYWH(origin.getLeft() + Math.round(f.caret().x() * scale),
                         origin.getTop() + Math.round(f.caret().y() * scale), Math.max(1, Math.round(f.caret().width() * scale)),
                         Math.round(f.caret().height() * scale)))

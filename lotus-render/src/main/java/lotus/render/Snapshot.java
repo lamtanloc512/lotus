@@ -20,13 +20,12 @@ public final class Snapshot {
 
     /** The PNG bytes of {@code measured}. */
     public static byte[] png(Measured<?> measured, SkiaText text, RenderOptions options) {
-        return png(measured, text, options, Interaction.Overlay.NONE);
+        return png(Interaction.Overlay.of(measured), text, options);
     }
 
-    /** The PNG bytes of {@code measured} with focus, caret and selection from {@code overlay}. */
-    public static byte[] png(Measured<?> measured, SkiaText text, RenderOptions options,
-                             Interaction.Overlay overlay) {
-        Objects.requireNonNull(measured, "measured");
+    /** The PNG bytes of a frame: its placed tree with focus, caret, selection, transitions and scrollbars. */
+    public static byte[] png(Interaction.Overlay overlay, SkiaText text, RenderOptions options) {
+        var measured = Objects.requireNonNull(overlay, "overlay").placed();
         Objects.requireNonNull(options, "options");
         float scale = options.scale();
         int width = Math.max(1, (int) Math.ceil(measured.viewport().width() * scale));
@@ -36,7 +35,7 @@ public final class Snapshot {
             canvas.clear(options.background().argb());
             canvas.save();
             canvas.scale(scale, scale);
-            Painter.paint(measured, canvas, text, options, overlay);
+            Painter.paint(overlay, canvas, text, options);
             canvas.restore();
             try (var image = surface.makeImageSnapshot(); var data = EncoderPNG.encode(image)) {
                 if (data == null) {

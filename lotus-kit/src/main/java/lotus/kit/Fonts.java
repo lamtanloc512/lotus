@@ -6,9 +6,10 @@ import java.util.Objects;
 /**
  * The three font families a theme sets text in, by name: text, code and headlines.
  *
- * <p>{@link #auvyx()} names the faces {@link AuvyxFonts} bundles, so an app looks the same everywhere.
- * {@link #platform()} names the operating system's own UI fonts, so an app looks native and ships no font
- * files.
+ * <p>{@link #platform()}, the default of {@link Theme#light()} and {@link Theme#dark()}, names the operating
+ * system's own UI fonts, so an app looks native (San Francisco on macOS, Segoe UI on Windows) and ships no
+ * font files. {@link #auvyx()} names the faces {@link AuvyxFonts} bundles, so an app looks the same
+ * everywhere; render it with {@code SkiaText.withFonts}.
  *
  * <p>Value type: immutable and thread-safe.
  *

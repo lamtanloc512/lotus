@@ -24,7 +24,8 @@ import lotus.api.Result;
  * next frame, exactly as handlers run between frames in a windowed host. Clicks, keys and typing go
  * through the same {@link Interaction} machine as a real window, with the platform's editing shortcuts
  * ({@code mod} is Command on macOS): {@code app.press("Search").key("tab").type("hello").key("enter")}.
- * The clipboard is a string held by the host.
+ * The clipboard is a string held by the host. Time is virtual: it stands still until {@link #advance}
+ * or {@link #idle}, so animation is deterministic; the dump shows the tree where it is now.
  *
  * <p>Commands run synchronously on the calling thread ({@link Loop#inline}), so scripts are deterministic.
  * A command that throws produces a {@link Result.Err} carrying the exception's message.
@@ -42,10 +43,12 @@ public final class Headless<S, M> {
     private final Loop<S, M> loop;
     private final TextMeasurer text;
     private final Platform platform;
-    private Interaction.State<M> input = Interaction.initial();
+    private Interaction.State<M> input;
     private String clipboard = "";
 
-    private Headless(Program<S, M> program, Size viewport, TextMeasurer text, Platform platform) {
+    private Headless(Program<S, M> program, Size viewport, TextMeasurer text, Platform platform,
+                     boolean reduceMotion) {
+        this.input = Interaction.initial(reduceMotion);
         this.loop = Loop.inline(program, viewport, text);
         this.text = text;
         this.platform = Objects.requireNonNull(platform, "platform");
@@ -54,18 +57,24 @@ public final class Headless<S, M> {
 
     /** Starts {@code program} in {@code viewport} with the {@link TextMeasurer#monospace()} measurer. */
     public static <S, M> Headless<S, M> start(Program<S, M> program, Size viewport) {
-        return new Headless<>(program, viewport, TextMeasurer.monospace(), Platform.current());
+        return new Headless<>(program, viewport, TextMeasurer.monospace(), Platform.current(), false);
     }
 
     /** Starts {@code program} in {@code viewport}, measuring text with {@code text}. */
     public static <S, M> Headless<S, M> start(Program<S, M> program, Size viewport, TextMeasurer text) {
-        return new Headless<>(program, viewport, text, Platform.current());
+        return new Headless<>(program, viewport, text, Platform.current(), false);
     }
 
     /** Starts {@code program} with {@code platform}'s keyboard conventions, so a test means the same everywhere. */
     public static <S, M> Headless<S, M> start(Program<S, M> program, Size viewport, TextMeasurer text,
                                               Platform platform) {
-        return new Headless<>(program, viewport, text, platform);
+        return new Headless<>(program, viewport, text, platform, false);
+    }
+
+    /** Like {@link #start(Program, Size, TextMeasurer, Platform)}; with {@code reduceMotion} nothing animates. */
+    public static <S, M> Headless<S, M> start(Program<S, M> program, Size viewport, TextMeasurer text,
+                                              Platform platform, boolean reduceMotion) {
+        return new Headless<>(program, viewport, text, platform, reduceMotion);
     }
 
     /** The current state. */
@@ -149,9 +158,62 @@ public final class Headless<S, M> {
         return this;
     }
 
-    /** What the painter draws over the tree now: focus ring, caret, selection. */
+    /** The frame as a window would draw it now: the placed tree, focus ring, caret, selection, transitions. */
     public Interaction.Overlay overlay() {
-        return Interaction.overlay(input, loop.measured(), text);
+        return Interaction.overlay(input, loop.measured(), text, platform);
+    }
+
+    /** Moves the pointer to ({@code x}, {@code y}) without pressing: hover styles follow it. */
+    public Headless<S, M> hover(float x, float y) {
+        feed(new Interaction.PointerInput(new Pointer.Move(Point.of(x, y))));
+        return this;
+    }
+
+    /** The interaction machine's state: focus, scrolling, motion. */
+    public Interaction.State<M> interaction() {
+        return input;
+    }
+
+    /** The tree as laid out, before scrolling: what the program's view produced. */
+    public Measured<M> laidOut() {
+        return loop.measured();
+    }
+
+    /** The virtual clock, in seconds: it starts at 0 and moves only with {@link #advance}. */
+    public double clock() {
+        return input.now();
+    }
+
+    /**
+     * Moves the virtual clock on by {@code time}: transitions, smooth scrolls, blinking and fading move to
+     * where they would be. Messages still wait for {@link #frame()}.
+     */
+    public Headless<S, M> advance(java.time.Duration time) {
+        if (time.isNegative()) {
+            throw new IllegalArgumentException("time goes forward, got " + time);
+        }
+        feed(new Interaction.Tick(input.now() + time.toNanos() / 1e9));
+        return this;
+    }
+
+    /** {@code true} while something moves by itself: a transition, a smooth scroll, a fading scrollbar. */
+    public boolean moving() {
+        return Interaction.moving(input, loop.measured(), platform);
+    }
+
+    /**
+     * Advances the clock in 60 Hz steps until nothing moves.
+     *
+     * @throws IllegalStateException if something still moves after 10 seconds
+     */
+    public Headless<S, M> idle() {
+        for (int i = 0; i < 600 && moving(); i++) {
+            advance(java.time.Duration.ofNanos(1_000_000_000L / 60));
+        }
+        if (moving()) {
+            throw new IllegalStateException("still moving after 10 s of virtual time");
+        }
+        return this;
     }
 
     /** Messages waiting for the next frame. */

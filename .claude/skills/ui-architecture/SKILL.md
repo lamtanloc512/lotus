@@ -54,8 +54,10 @@ No clusters of booleans, nullable fields and timestamps whose combinations encod
 
 - `view` states **targets** (a colour, a size, a position). The runtime animates from the presented value to the target with an analytic spring track in `lotus.motion`.
 - `Spring(duration, bounce)`: sample position **and** velocity at any time; retargeting keeps velocity.
-- Per-frame values (scroll offset, drag offset) belong to the runtime, never to `view` or the model. Scroll offsets live in the `Interaction` state, keyed by `NodeId`: scrolling re-places and repaints, it never re-runs `view`. Animated ones become `Live<T>` bindings when `lotus.motion` lands.
-- Nothing animates on first mount. Reduced motion is applied by the runtime.
+- Per-frame values (scroll offset, drag offset, colours in transition) belong to the runtime, never to `view` or the model. They live in the `Interaction` state, keyed by `NodeId`: motion re-places and repaints, it never re-runs `view`.
+- Views declare what may animate: `box.hover(style)` (like CSS `:hover`) and `box.transition(spring)` (background and border colours, interpolated in premultiplied OKLab). The kit uses `Kit.COLORS` for every hover.
+- Time is data: hosts feed `Tick(now)`; headless time is virtual (`advance`, `idle`), so animation tests are exact. `Interaction.nextFrameAt` says when the picture next changes by itself; hosts draw then and sleep otherwise. Never animate with a timer that mutates state.
+- Nothing animates on first mount. Reduced motion (`Interaction.initial(true)`, `-Dlotus.reduceMotion=true`) makes every track jump to its end.
 
 ## 6. The frame, as types
 
@@ -83,7 +85,7 @@ The headless host and the window host (`lotus.desktop`) run the same `Loop` and 
 
 - Every view styles itself with `lotus.kit`: `Theme` tokens (`background`, `foreground`, `muted`, `primary`, `border`…, `space(n)`, `radiusMd()`…) and `Kit` components (`button`, `card`, `badge`, `status`, `input`, `sidebarItem`, `separator`…).
 - **No colour literals, pixel sizes or font names in views.** A new look is a new `Theme`, never edits across views. Sizes are spacing units: `theme.space(9)` is a 32 px control.
-- The default look is the Auvyx components' own (`auvyx-kits`: `components/bundle/tokens.css`, sizes from `base.min.css`), light and dark. Fonts live in the theme: `Fonts.auvyx()` (Recursive, Cascadia Code, Bricolage Grotesque, bundled by `AuvyxFonts`, render with `SkiaText.withFonts`) or `Fonts.platform()` (the OS UI fonts, nothing shipped, render with `SkiaText.of`). Views read `theme.fonts()`, never a family name.
+- The default look is the Auvyx components' own (`auvyx-kits`: `components/bundle/tokens.css`, sizes from `base.min.css`), light and dark. Fonts live in the theme: `Fonts.platform()` by default (the OS UI fonts, nothing shipped, render with `SkiaText.of`), or `Fonts.auvyx()` (Recursive, Cascadia Code, Bricolage Grotesque, bundled by `AuvyxFonts`, render with `SkiaText.withFonts`). Text is placed on CSS half-leading baselines; never nudge a label by hand to centre it. Views read `theme.fonts()`, never a family name.
 - Every text/surface pair keeps 4.5:1 contrast in both themes; a test enforces it. A component that needs a colour the theme lacks means the theme needs a token, not the component a literal.
 
 ## 10. Performance rules
@@ -98,7 +100,7 @@ The headless host and the window host (`lotus.desktop`) run the same `Loop` and 
 | Module | Holds | Depends on |
 |---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result` | `java.base` |
-| `lotus.motion` | springs, tracks, `Live<T>` | `java.base` |
+| `lotus.motion` | `Spring`, `Track` (analytic, exact at any moment) | `java.base` |
 | `lotus.core` | runtime, keyed diff, flexbox layout, state machines, headless host | `lotus.api`, `lotus.motion` |
 | `lotus.kit` | Auvyx design system: `Theme`, `Type`, `Kit`, `AuvyxFonts` | `lotus.api` |
 | `lotus.render` | Skia (Skija) renderer behind an interface | `lotus.core` |

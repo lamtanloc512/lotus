@@ -69,7 +69,7 @@ public record Theme(
         Objects.requireNonNull(fonts, "fonts");
     }
 
-    /** The Auvyx components' default light look. */
+    /** The Auvyx components' default light look, set in the platform's UI fonts. */
     public static Theme light() {
         var foreground = Color.hex(0x09090B);
         var muted = Color.hex(0xF4F4F5);
@@ -83,10 +83,10 @@ public record Theme(
                 Color.rgba(0, 0, 0, 26), Color.hex(0xD4D4D8), Color.hex(0x71717A),
                 Color.oklch(0.527, 0.154, 150.069), Color.oklch(0.555, 0.163, 48.998),
                 Color.oklch(0.577, 0.245, 27.325), Color.oklch(0.488, 0.243, 264.376),
-                10f, DEFAULT_SPACING, Fonts.auvyx());
+                10f, DEFAULT_SPACING, Fonts.platform());
     }
 
-    /** The Auvyx components' default dark look. */
+    /** The Auvyx components' default dark look, set in the platform's UI fonts. */
     public static Theme dark() {
         var foreground = Color.hex(0xFAFAFA);
         var muted = Color.hex(0x171717);
@@ -100,10 +100,10 @@ public record Theme(
                 Color.rgba(255, 255, 255, 26), Color.hex(0x3F3F46), Color.hex(0xA1A1AA),
                 Color.oklch(0.792, 0.209, 151.711), Color.oklch(0.828, 0.189, 84.429),
                 Color.oklch(0.704, 0.191, 22.216), Color.oklch(0.707, 0.165, 254.624),
-                10f, DEFAULT_SPACING, Fonts.auvyx());
+                10f, DEFAULT_SPACING, Fonts.platform());
     }
 
-    /** This theme set in {@code fonts}, for example {@link Fonts#platform()} for a native look. */
+    /** This theme set in {@code fonts}, for example {@link Fonts#auvyx()} for the bundled Auvyx faces. */
     public Theme withFonts(Fonts fonts) {
         return new Theme(darkMode, background, foreground, card, cardForeground, muted, mutedForeground, accent,
                 accentForeground, primary, primaryForeground, secondary, secondaryForeground, border, input, ring,

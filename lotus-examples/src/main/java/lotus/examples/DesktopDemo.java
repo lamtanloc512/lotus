@@ -6,12 +6,11 @@ import lotus.desktop.Desktop;
 import lotus.desktop.WindowOptions;
 import lotus.kit.Fonts;
 import lotus.kit.Theme;
-import lotus.render.SkiaText;
 
 /**
  * Opens an example in a real window:
  * {@code java --enable-native-access=ALL-UNNAMED -cp ... lotus.examples.DesktopDemo [counter|agents] [--dark]
- * [--platform-fonts]}. Default: the agent panel, light, in the Auvyx fonts.
+ * [--auvyx-fonts]}. Default: the agent panel, light, in the system's UI fonts.
  */
 public final class DesktopDemo {
 
@@ -21,11 +20,10 @@ public final class DesktopDemo {
     public static void main(String[] args) {
         var flags = List.of(args);
         var theme = flags.contains("--dark") ? Theme.dark() : Theme.light();
-        boolean platform = flags.contains("--platform-fonts");
-        if (platform) {
-            theme = theme.withFonts(Fonts.platform());
+        if (flags.contains("--auvyx-fonts")) {
+            theme = theme.withFonts(Fonts.auvyx());
         }
-        try (var text = platform ? SkiaText.of(theme.fonts().sans()) : Gallery.auvyxText()) {
+        try (var text = Gallery.textFor(theme)) {
             if (flags.contains("counter")) {
                 Desktop.run(CounterApp.program(0, theme), window("lotus · counter", Size.of(560, 440), theme), text);
             } else {

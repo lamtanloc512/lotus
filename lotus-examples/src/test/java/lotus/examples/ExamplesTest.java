@@ -12,7 +12,7 @@ import net.jqwik.api.lifecycle.AfterContainer;
 
 class ExamplesTest {
 
-    private static final SkiaText TEXT = Gallery.auvyxText();
+    private static final SkiaText TEXT = Gallery.textFor(Theme.light());
 
     @AfterContainer
     static void closeFonts() {

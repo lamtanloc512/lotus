@@ -77,6 +77,8 @@ class ThemeTest {
         assertThat(Fonts.platform("Linux")).isEqualTo(new Fonts("sans-serif", "monospace", "sans-serif"));
         assertThat(Theme.light().withFonts(Fonts.platform("Linux")).fonts().mono()).isEqualTo("monospace");
         assertThat(Theme.light().withFonts(Fonts.platform("Linux")).background()).isEqualTo(Theme.light().background());
+        assertThat(Theme.light().fonts()).isEqualTo(Fonts.platform()); // native by default
+        assertThat(Theme.dark().withFonts(Fonts.auvyx()).fonts().sans()).isEqualTo("Recursive");
     }
 
     /** WCAG 2 contrast ratio, the text composited over its opaque ground. */

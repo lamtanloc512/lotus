@@ -61,7 +61,7 @@ class ScrollingTest {
             float at = Interaction.offset(s, id, box);
             assertThat(at).isBetween(0f, Scrolling.maxOffset(box));
         });
-        s.scroll().forEach((id, at) -> assertThat(at.offset()).isGreaterThanOrEqualTo(0));
+        s.scroll().forEach((id, at) -> assertThat(at.track().to()).isGreaterThanOrEqualTo(0));
     }
 
     @Property
@@ -128,6 +128,7 @@ class ScrollingTest {
         var m = Layout.measure(tree, viewport, Trees.TEXT);
         var s = Interaction.step(run(m, before), new Interaction.KeyDown(Keystroke.parse("tab", Platform.MAC)), m,
                 Trees.TEXT, Platform.MAC).state();
+        s = Interaction.step(s, new Interaction.Tick(s.now() + 10), m, Trees.TEXT, Platform.MAC).state(); // scrolled
         if (s.focus().isEmpty()) {
             return;
         }
@@ -188,11 +189,13 @@ class ScrollingTest {
         var app = list(30, ScrollAnchor.END);
         assertThat(app.dump()).contains("scroll /1 360/360"); // opens at the end
         app.press("add").frame();
-        assertThat(app.dump()).contains("scroll /1 377.5/377.5"); // followed the new line
+        assertThat(app.dump()).contains("scroll /1 360/377.5"); // the new line is below: it is on its way
+        app.idle();
+        assertThat(app.dump()).contains("scroll /1 377.5/377.5"); // followed the new line, smoothly
         app.scroll(50, 100, -100); // the user reads back
         app.press("add").frame();
         assertThat(app.dump()).contains("scroll /1 277.5/395"); // the new line does not move the view
-        app.scroll(50, 100, 1_000).press("add").frame(); // back at the end: following again
+        app.scroll(50, 100, 1_000).press("add").frame().idle(); // back at the end: following again
         assertThat(app.dump()).contains("scroll /1 412.5/412.5");
     }
 
@@ -200,15 +203,20 @@ class ScrollingTest {
     void keysScrollTheListAndTabRevealsWhatItFocuses() {
         var app = list(30, ScrollAnchor.START);
         app.key("pagedown");
+        assertThat(app.dump()).contains("scroll /1 0/360"); // a smooth scroll starts where it is
+        app.advance(java.time.Duration.ofMillis(100));
+        assertThat(app.moving()).isTrue();
+        app.idle();
         assertThat(app.dump()).contains("scroll /1 125/360"); // a page: the list's height less a line
-        app.key("end");
+        app.key("end").idle();
         assertThat(app.dump()).contains("scroll /1 360/360");
-        app.key("home").key("down").key("down");
+        app.key("home").key("down").key("down").idle(); // keys pressed mid-scroll add up
         assertThat(app.dump()).contains("scroll /1 80/360");
-        app.key("home");
+        app.key("home").idle();
         for (int i = 0; i < 12; i++) {
             app.key("tab"); // item 11, below the fold
         }
+        app.idle();
         assertThat(app.dump()).contains("scroll /1 45/360"); // 12 × 17.5 − 165: its bottom at the list's bottom
         app.key("enter").frame();
         assertThat(app.state().picked()).isEqualTo("item 11");

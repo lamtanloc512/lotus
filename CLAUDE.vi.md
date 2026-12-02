@@ -29,8 +29,8 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 - Hỗ trợ cả hai kiểu handler: hàm `S -> S` (`Program.simple`) và `Msg` + `update` (`Program.of`).
 - Layout: tự viết tập con flexbox bằng Java thuần, nằm trong `lotus.core`.
 - Renderer: dùng Skia qua Skija trước, đặt sau interface `lotus.render`.
-- Animation: một module thuần riêng, `lotus.motion`.
-- Design system (2026-12-02): giao diện mặc định của bộ component Auvyx trong `auvyx-kits`, nằm ở `lotus.kit`. View chỉ dùng token và component của nó. Font thuộc về theme: font Auvyx đóng gói hoặc font của nền tảng.
+- Animation: một module thuần riêng, `lotus.motion` (`Spring` và `Track` giải tích). Runtime lo animate; view chỉ khai báo đích (`hover`, `transition`). Thời gian là một đồng hồ trong state của `Interaction` (`Tick`), là đồng hồ ảo ở headless.
+- Design system (2026-12-02): giao diện mặc định của bộ component Auvyx trong `auvyx-kits`, nằm ở `lotus.kit`. View chỉ dùng token và component của nó. Font thuộc về theme: mặc định là font của nền tảng (`Fonts.platform()`), font Auvyx đóng gói khi được chọn (`Fonts.auvyx()`). Chữ đặt trên baseline half-leading kiểu CSS, nên căn giữa như trong trình duyệt.
 - Hàng co các con bị tràn như `flex-shrink: 1` của CSS, không bao giờ dưới min-content.
 - Cửa sổ (2026-12-02): JWM (JetBrains Window Management) lo cửa sổ và input, backend GPU của Skia lo vẽ, nằm trong `lotus.desktop`. Host headless và host có cửa sổ chạy cùng một `Loop` và state machine `Interaction`.
 - Cuộn (2026-12-02): `scrollY(START | END)` trên một cột; độ cuộn là state của runtime trong `Interaction` (theo `NodeId`), áp dụng sau layout và trước hit-test và paint, `view` không bao giờ thấy. `END` bám theo nội dung mới khi người dùng đang ở cuối.
@@ -41,7 +41,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 | Module | Vai trò | Kiểu | Trạng thái |
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: kiểu công khai | FP | đã có |
-| `lotus.motion` | Spring, track, `Live<T>` | FP | dự kiến |
+| `lotus.motion` | `Spring(duration, bounce)`, `Track` (vị trí và vận tốc chính xác, đổi đích giữ cả hai) | FP | đã có |
 | `lotus.core` | Layout flexbox, hit-test, xuất cây, `Loop` dùng chung (Model-Update-View, command chạy ngay hoặc trên virtual thread), state machine `Interaction` (chuột, focus, phím tắt, soạn thảo kèm bộ gõ IME, cuộn), host headless (đã có); diff theo key (dự kiến) | FP lõi + runtime OOP | có một phần |
 | `lotus.kit` | Design system Auvyx: token `Theme`, thang chữ `Type`, component `Kit`, font đóng gói (OFL, xem `lotus-kit/NOTICE`) | FP | đã có |
 | `lotus.render` | Skia (Skija 0.143.18): đo chữ, vẽ, chụp PNG | OOP, mutation cục bộ | đã có |
@@ -49,7 +49,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 | `lotus.examples` | App mẫu (counter, agent panel), `Gallery` render chúng ra PNG, và `DesktopDemo` mở chúng trong cửa sổ | View FP | đã có |
 | `lotus.platform` | Phần JWM còn thiếu: accessibility | OOP | dự kiến |
 
-`lotus.api`, `lotus.motion` và `lotus.core` chỉ được `requires java.base` (và lẫn nhau).
+`lotus.api`, `lotus.motion` và `lotus.core` chỉ được `requires java.base` (và lẫn nhau); `lotus.api` đọc `lotus.motion` để dùng `Spring`.
 
 ## Build
 
@@ -69,7 +69,7 @@ mvn -q -pl lotus-examples dependency:build-classpath -Dmdep.outputFile=target/cp
 /opt/jdk-25/bin/java --enable-native-access=ALL-UNNAMED -cp "lotus-examples/target/classes:$(cat lotus-examples/target/cp.txt)" lotus.examples.Gallery target/gallery
 ```
 
-Mở một ví dụ trong cửa sổ thật (JWM; Metal trên macOS, Direct3D 12 trên Windows, OpenGL trên Linux; `-Dlotus.backend=metal|direct3d|opengl|raster` để chọn khác, dù raster từng bị crash dưới Xvfb). Tham số: `counter`, hoặc bỏ trống để mở agent panel, kèm `--dark` và `--platform-fonts`:
+Mở một ví dụ trong cửa sổ thật (JWM; Metal trên macOS, Direct3D 12 trên Windows, OpenGL trên Linux; `-Dlotus.backend=metal|direct3d|opengl|raster` để chọn khác, dù raster từng bị crash dưới Xvfb). Tham số: `counter`, hoặc bỏ trống để mở agent panel, kèm `--dark` và `--auvyx-fonts`; `-Dlotus.reduceMotion=true` tắt animation:
 
 ```bash
 /opt/jdk-25/bin/java --enable-native-access=ALL-UNNAMED -cp "lotus-examples/target/classes:$(cat lotus-examples/target/cp.txt)" lotus.examples.DesktopDemo counter

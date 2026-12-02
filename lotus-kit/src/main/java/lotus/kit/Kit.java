@@ -13,6 +13,7 @@ import lotus.api.Node;
 import lotus.api.Shadow;
 import lotus.api.Style;
 import lotus.api.Ui;
+import lotus.motion.Spring;
 
 /**
  * The Auvyx components, as pure functions from a {@link Theme} to lotus.api nodes. Sizes follow Auvyx UI's
@@ -65,6 +66,12 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         Objects.requireNonNull(ui, "ui");
         Objects.requireNonNull(theme, "theme");
     }
+
+    /**
+     * How the kit's colours change on hover and state: quick and smooth, like Tailwind's
+     * {@code transition-colors} (150 ms ease), as a spring so a change of mind mid-way stays smooth.
+     */
+    public static final Spring COLORS = new Spring(0.2, 0);
 
     /** A kit for message type {@code M} with {@code theme}. */
     public static <M> Kit<M> of(Theme theme) {
@@ -129,10 +136,18 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
             case OUTLINE, GHOST -> theme.foreground();
             case DESTRUCTIVE -> theme.destructive();
         };
+        // shadcn's hover:bg-primary/90, hover:bg-secondary/80, hover:bg-accent, hover:bg-destructive/90
+        var hover = switch (variant) {
+            case PRIMARY -> theme.primary().withAlpha(0.9);
+            case SECONDARY -> theme.secondary().withAlpha(0.8);
+            case OUTLINE, GHOST -> theme.accent();
+            case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.3 : 0.18);
+        };
         float radius = size == Size.XS ? Math.min(theme.radiusMd(), 8) : theme.radiusMd();
         var box = ui.row(ui.spacer(), text(label, size.type).fontWeight(FontWeight.MEDIUM).color(ink), ui.spacer())
                 .align(Align.CENTER).height(theme.space(size.height))
                 .padding(Insets.symmetric(0, theme.space(size.padding))).radius(radius).background(fill)
+                .hover(Style.empty().background(hover)).transition(COLORS)
                 .onPress(onPress);
         return variant == Variant.OUTLINE ? box.border(1, theme.border()).shadow(shadowXs()) : box;
     }
@@ -245,7 +260,8 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
             parts.add(text(meta, Type.XS).color(theme.mutedForeground()));
         }
         var row = box(Axis.ROW, parts).gap(theme.space(2)).align(Align.CENTER).height(theme.space(8))
-                .padding(Insets.symmetric(0, theme.space(2))).radius(theme.radiusMd()).onPress(onPress);
+                .padding(Insets.symmetric(0, theme.space(2))).radius(theme.radiusMd())
+                .hover(Style.empty().background(theme.accent())).transition(COLORS).onPress(onPress);
         return current ? row.background(theme.accent()) : row;
     }
 

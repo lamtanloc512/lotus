@@ -50,8 +50,10 @@ Không dùng cụm boolean, field nullable và timestamp mà tổ hợp của ch
 
 - `view` khai báo **đích** (màu, kích thước, vị trí). Runtime animate từ giá trị đang hiển thị tới đích bằng track lò xo giải tích trong `lotus.motion`.
 - `Spring(duration, bounce)`: lấy được vị trí **và** vận tốc ở mọi thời điểm; đổi đích vẫn giữ vận tốc.
-- Giá trị đổi mỗi frame (độ cuộn, độ kéo) thuộc về runtime, không bao giờ thuộc `view` hay model. Độ cuộn nằm trong state của `Interaction`, theo `NodeId`: cuộn chỉ đặt lại vị trí và vẽ lại, không bao giờ chạy lại `view`. Những giá trị có animation sẽ thành binding `Live<T>` khi có `lotus.motion`.
-- Không có gì animate ở lần gắn đầu tiên. Chế độ giảm chuyển động do runtime áp dụng.
+- Giá trị đổi mỗi frame (độ cuộn, độ kéo, màu đang chuyển) thuộc về runtime, không bao giờ thuộc `view` hay model. Chúng nằm trong state của `Interaction`, theo `NodeId`: chuyển động chỉ đặt lại vị trí và vẽ lại, không bao giờ chạy lại `view`.
+- View khai báo cái gì được animate: `box.hover(style)` (như `:hover` của CSS) và `box.transition(spring)` (màu nền và màu viền, nội suy trong OKLab đã nhân alpha). Kit dùng `Kit.COLORS` cho mọi hiệu ứng hover.
+- Thời gian là dữ liệu: host đưa vào `Tick(now)`; ở headless thời gian là ảo (`advance`, `idle`), nên test animation chính xác tuyệt đối. `Interaction.nextFrameAt` cho biết khi nào hình tự thay đổi lần tới; host vẽ đúng lúc đó, còn lại thì ngủ. Không bao giờ animate bằng timer sửa state.
+- Không có gì animate ở lần gắn đầu tiên. Giảm chuyển động (`Interaction.initial(true)`, `-Dlotus.reduceMotion=true`) làm mọi track nhảy thẳng tới đích.
 
 ## 6. Frame, dưới dạng kiểu
 
@@ -79,7 +81,7 @@ Host headless và host cửa sổ (`lotus.desktop`) chạy cùng một `Loop` v�
 
 - Mọi view định kiểu bằng `lotus.kit`: token của `Theme` (`background`, `foreground`, `muted`, `primary`, `border`…, `space(n)`, `radiusMd()`…) và component của `Kit` (`button`, `card`, `badge`, `status`, `input`, `sidebarItem`, `separator`…).
 - **Không viết mã màu, số pixel hay tên font trong view.** Giao diện mới là một `Theme` mới, không sửa rải rác từng view. Kích thước tính bằng đơn vị khoảng cách: `theme.space(9)` là control cao 32 px.
-- Giao diện mặc định là giao diện gốc của bộ component Auvyx (`auvyx-kits`: `components/bundle/tokens.css`, kích thước theo `base.min.css`), cả light và dark. Font nằm trong theme: `Fonts.auvyx()` (Recursive, Cascadia Code, Bricolage Grotesque, đóng gói trong `AuvyxFonts`, render bằng `SkiaText.withFonts`) hoặc `Fonts.platform()` (font giao diện của hệ điều hành, không kèm file, render bằng `SkiaText.of`). View đọc `theme.fonts()`, không bao giờ viết tên font.
+- Giao diện mặc định là giao diện gốc của bộ component Auvyx (`auvyx-kits`: `components/bundle/tokens.css`, kích thước theo `base.min.css`), cả light và dark. Font nằm trong theme: mặc định là `Fonts.platform()` (font giao diện của hệ điều hành, không kèm file, render bằng `SkiaText.of`), hoặc `Fonts.auvyx()` (Recursive, Cascadia Code, Bricolage Grotesque, đóng gói trong `AuvyxFonts`, render bằng `SkiaText.withFonts`). Chữ được đặt trên baseline half-leading kiểu CSS; không bao giờ tự xê dịch nhãn để căn giữa. View đọc `theme.fonts()`, không bao giờ viết tên font.
 - Mọi cặp chữ/nền giữ độ tương phản 4,5:1 ở cả hai theme; có test kiểm tra. Component cần một màu mà theme chưa có thì theme cần thêm token, chứ không viết mã màu vào component.
 
 ## 10. Quy tắc hiệu năng
@@ -94,7 +96,7 @@ Host headless và host cửa sổ (`lotus.desktop`) chạy cùng một `Loop` v�
 | Module | Chứa | Phụ thuộc |
 |---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result` | `java.base` |
-| `lotus.motion` | spring, track, `Live<T>` | `java.base` |
+| `lotus.motion` | `Spring`, `Track` (giải tích, chính xác ở mọi thời điểm) | `java.base` |
 | `lotus.core` | runtime, diff theo key, layout flexbox, state machine, host headless | `lotus.api`, `lotus.motion` |
 | `lotus.kit` | design system Auvyx: `Theme`, `Type`, `Kit`, `AuvyxFonts` | `lotus.api` |
 | `lotus.render` | renderer Skia (Skija) sau một interface | `lotus.core` |

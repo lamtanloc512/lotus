@@ -91,7 +91,16 @@ final class Gen {
                     return s;
                 })
                 .flatMap(s -> Arbitraries.of(ScrollAnchor.class).injectNull(0.5)
-                        .map(anchor -> anchor == null ? s : s.scrollY(anchor)));
+                        .map(anchor -> anchor == null ? s : s.scrollY(anchor)))
+                .flatMap(s -> Arbitraries.of(lotus.motion.Spring.smooth(), lotus.motion.Spring.snappy()).injectNull(0.5)
+                        .map(spring -> spring == null ? s : s.transition(spring)))
+                .flatMap(s -> hovers().injectNull(0.6).map(h -> h == null ? s : s.hover(h)));
+    }
+
+    /** Small hover styles: a background, a colour or a border. */
+    static Arbitrary<Style> hovers() {
+        return Arbitraries.oneOf(colors().map(c -> Style.empty().background(c)), colors().map(c -> Style.empty().color(c)),
+                colors().map(c -> Style.empty().border(Border.of(1, c))));
     }
 
     /** A fixed pool of leaf commands, so equality by identity of their functions is meaningful. */

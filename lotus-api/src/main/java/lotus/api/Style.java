@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.function.Consumer;
+import lotus.motion.Spring;
 
 /**
  * Visual and sizing properties of a node. Each property is either set or unset.
@@ -42,6 +43,8 @@ public final class Style {
     private final Float maxWidth;
     private final String fontFamily;
     private final ScrollAnchor scrollY;
+    private final Style hover;
+    private final Spring transition;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -63,6 +66,8 @@ public final class Style {
         maxWidth = b.maxWidth;
         fontFamily = b.fontFamily;
         scrollY = b.scrollY;
+        hover = b.hover;
+        transition = b.transition;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -96,6 +101,8 @@ public final class Style {
             if (other.maxWidth != null) b.maxWidth = other.maxWidth;
             if (other.fontFamily != null) b.fontFamily = other.fontFamily;
             if (other.scrollY != null) b.scrollY = other.scrollY;
+            if (other.hover != null) b.hover = b.hover == null ? other.hover : b.hover.combine(other.hover);
+            if (other.transition != null) b.transition = other.transition;
         });
     }
 
@@ -276,6 +283,26 @@ public final class Style {
         return with(b -> b.scrollY = anchor);
     }
 
+    /**
+     * Combined over this style while the pointer is over the box, like CSS {@code :hover}. Hover styles
+     * combine with each other as styles do, so the monoid laws hold. The runtime applies them; the view never
+     * knows where the pointer is.
+     */
+    public Style hover(Style extra) {
+        Objects.requireNonNull(extra, "extra");
+        return with(b -> b.hover = b.hover == null ? extra : b.hover.combine(extra));
+    }
+
+    /**
+     * Animates changes of this box's background and border colour (from hover, or from a new view) on
+     * {@code spring}, like a CSS {@code transition}. Colours move in OKLab, so a fade looks even. Nothing
+     * animates when the box first appears.
+     */
+    public Style transition(Spring spring) {
+        Objects.requireNonNull(spring, "spring");
+        return with(b -> b.transition = spring);
+    }
+
     /** The padding, if set. */
     public Optional<Insets> padding() {
         return Optional.ofNullable(padding);
@@ -371,6 +398,16 @@ public final class Style {
         return Optional.ofNullable(scrollY);
     }
 
+    /** The style combined over this one while the pointer is over the box, if set. */
+    public Optional<Style> hover() {
+        return Optional.ofNullable(hover);
+    }
+
+    /** How colour changes animate, if they do. */
+    public Optional<Spring> transition() {
+        return Optional.ofNullable(transition);
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof Style s
@@ -392,13 +429,16 @@ public final class Style {
                 && Objects.equals(maxLines, s.maxLines)
                 && Objects.equals(maxWidth, s.maxWidth)
                 && Objects.equals(fontFamily, s.fontFamily)
-                && Objects.equals(scrollY, s.scrollY);
+                && Objects.equals(scrollY, s.scrollY)
+                && Objects.equals(hover, s.hover)
+                && Objects.equals(transition, s.transition);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, width, height, grow,
-                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY);
+                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY, hover,
+                transition);
     }
 
     @Override
@@ -423,6 +463,8 @@ public final class Style {
         append(b, "maxWidth", maxWidth);
         append(b, "fontFamily", fontFamily);
         append(b, "scrollY", scrollY);
+        append(b, "hover", hover);
+        append(b, "transition", transition);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -474,6 +516,8 @@ public final class Style {
         Float maxWidth;
         String fontFamily;
         ScrollAnchor scrollY;
+        Style hover;
+        Spring transition;
 
         Builder() {
         }
@@ -498,6 +542,8 @@ public final class Style {
             maxWidth = s.maxWidth;
             fontFamily = s.fontFamily;
             scrollY = s.scrollY;
+            hover = s.hover;
+            transition = s.transition;
         }
 
         Style build() {

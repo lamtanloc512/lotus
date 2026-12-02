@@ -108,7 +108,7 @@ class InteractionTest {
             s = run(s, m, TAB);
         }
         s = run(s, m, Interaction.TextInput.of(typed));
-        var field = Interaction.overlay(s, m, Trees.TEXT).field().orElseThrow();
+        var field = Interaction.overlay(s, m, Trees.TEXT, MAC).field().orElseThrow();
         var box = field.box().bounds();
         if (box.width() >= Interaction.CARET_WIDTH) {
             assertThat(field.caret().x()).isBetween(box.x() - 0.01f, box.right() - Interaction.CARET_WIDTH + 0.01f);

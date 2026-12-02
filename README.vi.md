@@ -8,7 +8,7 @@ Framework UI khai báo, vẽ bằng GPU, chạy trên mọi hệ điều hành, 
 
 <p align="center"><img src="docs/images/agent-panel-dark.png" alt="Cùng panel đó theo theme tối của Auvyx" width="49%"> <img src="docs/images/counter.png" alt="Thẻ counter" width="49%"></p>
 
-[`Gallery`](lotus-examples/src/main/java/lotus/examples/Gallery.java) render không cần cửa sổ (Skia chạy trên CPU, tỉ lệ 2x) theo **design system Auvyx** (`lotus.kit`): token mặc định của bộ component Auvyx, cả sáng lẫn tối, cùng các font Recursive, Cascadia Code và Bricolage Grotesque. View không tự đặt màu hay kích thước nào; panel tối là cùng code đó với `Theme.dark()`. Font là một phần của theme: `Theme.light().withFonts(Fonts.platform())` dùng font giao diện của hệ điều hành ([ví dụ](docs/images/agent-panel-platform-fonts.png)).
+[`Gallery`](lotus-examples/src/main/java/lotus/examples/Gallery.java) render không cần cửa sổ (Skia chạy trên CPU, tỉ lệ 2x) theo **design system Auvyx** (`lotus.kit`): token mặc định của bộ component Auvyx, cả sáng lẫn tối, dùng font giao diện của chính hệ điều hành (San Francisco trên macOS, Segoe UI trên Windows, font của desktop trên Linux; ảnh này chụp trong container Linux nên là Inter). View không tự đặt màu hay kích thước nào; panel tối là cùng code đó với `Theme.dark()`. Font là một phần của theme: `Theme.light().withFonts(Fonts.auvyx())` dùng các font Auvyx đóng gói sẵn Recursive, Cascadia Code và Bricolage Grotesque ([ví dụ](docs/images/agent-panel-auvyx-fonts.png)). Chữ đặt trên baseline kiểu CSS (half-leading), nên nhãn nằm giữa nút như trong trình duyệt.
 
 ```java
 record Model(int count) {}
@@ -94,9 +94,19 @@ ui.column(ui.each(lines, Line::id, this::line)).grow(1).scrollY(ScrollAnchor.END
 
 Cột có `scrollY` sẽ cuộn khi nội dung cao hơn nó (cho nó `grow` hoặc chiều cao cố định). Độ cuộn thuộc về runtime, nên cuộn không bao giờ chạy lại `view`. Bánh xe chuột hay trackpad cuộn box trong cùng nằm dưới con trỏ; ↑ ↓ Page Up, Page Down, Home và End cũng cuộn khi không có ô nhập hay phím tắt nào nhận chúng; Tab cuộn để thứ nó focus hiện ra. `ScrollAnchor.END` làm khung chat mở ở dòng mới nhất và bám theo dòng mới khi bạn đang ở cuối; khi bạn cuộn lên để đọc lại, dòng mới không kéo màn hình đi. Ở headless: `app.scroll(x, y, dy)`, và tree dump in ra `scroll /2/2 118.89/118.89`.
 
+## Chuyển động
+
+```java
+k.button("Send", new Send())                      // nút của kit đổi màu mượt khi rê chuột:
+// .hover(Style.empty().background(primary.withAlpha(0.9))).transition(Kit.COLORS)
+new Track(0, 100, 0, now, Spring.smooth()).value(now + 0.1)   // lotus.motion: chính xác ở mọi thời điểm
+```
+
+`lotus.motion` chứa lò xo giải tích: `Spring(duration, bounce)` (theo cách gọi của SwiftUI) và `Track`, cho vị trí và vận tốc chính xác ở mọi thời điểm và giữ nguyên cả hai khi đổi đích, nên đổi ý giữa chừng không bao giờ bị giật. View chỉ khai báo đích. Runtime animate style hover và đổi màu của box có `transition(spring)` (trong OKLab, nên chuyển màu trông đều), cuộn mượt khi dùng phím, Tab và khi chat bám theo dòng mới (bánh xe và trackpad vẫn cuộn trực tiếp), cho con trỏ soạn thảo nhấp nháy, và trên macOS làm thanh cuộn mờ dần sau khi cuộn. Không có gì animate ở lần xuất hiện đầu; `-Dlotus.reduceMotion=true` tắt chuyển động. Cửa sổ chỉ vẽ khi có gì đang chuyển động, rồi ngủ tới lần nhấp nháy kế tiếp. Ở headless, thời gian là ảo: `app.hover(x, y).advance(Duration.ofMillis(100))`, `app.idle()`.
+
 ## Trạng thái
 
-Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; font đóng gói; chụp PNG) và `lotus.kit` (design system Auvyx: token, thang chữ, font, component); `lotus.desktop` mở cửa sổ thật có chuột, bàn phím, focus, ô nhập, bộ gõ IME, clipboard và cuộn; `lotus.examples` chứa các app mẫu. Hàng co các con như `flex-shrink` của CSS. Tiếp theo: animation (`lotus.motion`). Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
+Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; font đóng gói; chụp PNG) và `lotus.kit` (design system Auvyx: token, thang chữ, font, component); `lotus.desktop` mở cửa sổ thật có chuột, bàn phím, focus, ô nhập, bộ gõ IME, clipboard và cuộn; `lotus.examples` chứa các app mẫu. Hàng co các con như `flex-shrink` của CSS. `lotus.motion` (lò xo) điều khiển hover, transition, cuộn mượt và con trỏ soạn thảo. Tiếp theo: diff theo key, và animation cho layout (box di chuyển và đổi kích thước). Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
 
 | Skill | Nội dung |
 |---|---|

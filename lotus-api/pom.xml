@@ -13,4 +13,12 @@
     <artifactId>lotus-api</artifactId>
     <name>lotus.api</name>
     <description>Public value types of lotus-ui: nodes, styles, commands, programs</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-motion</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+    </dependencies>
 </project>

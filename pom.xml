@@ -12,6 +12,7 @@
     <description>Declarative, GPU-rendered, cross-platform UI framework for Java 25</description>
 
     <modules>
+        <module>lotus-motion</module>
         <module>lotus-api</module>
         <module>lotus-core</module>
         <module>lotus-kit</module>

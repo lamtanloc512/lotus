@@ -13,6 +13,8 @@ import lotus.core.Layout;
 import lotus.core.Measured;
 import lotus.core.Size;
 import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
 import net.jqwik.api.lifecycle.AfterContainer;
 
 class SnapshotTest {
@@ -119,5 +121,42 @@ class SnapshotTest {
 
     private static int rgb(BufferedImage image, int x, int y) {
         return image.getRGB(x, y) & 0xFFFFFF;
+    }
+
+    @Property(tries = 24)
+    void capitalsSitOnTheMiddleOfACentredRow(@ForAll("sizes") float size, @ForAll("leadings") float leading)
+            throws IOException {
+        // a button: a fixed-height row centring one label of capitals (no descenders)
+        Ui<String> ui = Ui.of();
+        var row = ui.row(ui.text("HEIGHT").fontSize(size).lineHeight(leading)).align(lotus.api.Align.CENTER)
+                .height(48).padding(lotus.api.Insets.symmetric(0, 8));
+        var measured = Layout.measure(ui.column(row), Size.of(240, 48), TEXT);
+        var image = decode(Snapshot.png(measured, TEXT, new RenderOptions(Color.WHITE, Color.BLACK, 4)));
+        int top = -1;
+        int bottom = -1;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if ((image.getRGB(x, y) & 0xFF) < 128) { // dark ink
+                    if (top < 0) {
+                        top = y;
+                    }
+                    bottom = y;
+                    break;
+                }
+            }
+        }
+        float inkCentre = (top + bottom + 1) / 2f / 4;
+        assertThat(inkCentre).as("ink centre for %s px at %s", size, leading)
+                .isCloseTo(24f, org.assertj.core.api.Assertions.within(0.5f)); // hinting snaps cap edges to the pixel grid
+    }
+
+    @net.jqwik.api.Provide
+    net.jqwik.api.Arbitrary<Float> sizes() {
+        return net.jqwik.api.Arbitraries.of(12f, 13f, 14f, 16f, 20f, 24f);
+    }
+
+    @net.jqwik.api.Provide
+    net.jqwik.api.Arbitrary<Float> leadings() {
+        return net.jqwik.api.Arbitraries.of(1.2f, 1.43f, 1.5f, 1.75f);
     }
 }

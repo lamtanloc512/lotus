@@ -17,12 +17,18 @@ import lotus.render.SkiaText;
 import lotus.render.Snapshot;
 
 /**
- * Renders every example to PNG (and its tree dump) without a window, in the Auvyx fonts and themes:
+ * Renders every example to PNG (and its tree dump) without a window, in the Auvyx themes and this
+ * system's UI fonts (one panel in the bundled Auvyx faces):
  * {@code java -cp ... lotus.examples.Gallery [out-dir]}. Default out dir: {@code target/gallery}.
  */
 public final class Gallery {
 
     private Gallery() {
+    }
+
+    /** Text measured and drawn in {@code theme}'s fonts: the bundled Auvyx faces, or the system's by name. */
+    public static SkiaText textFor(Theme theme) {
+        return theme.fonts().equals(Fonts.auvyx()) ? auvyxText() : SkiaText.of(theme.fonts().sans());
     }
 
     /** Text measured and drawn in the bundled Auvyx faces. */
@@ -40,7 +46,7 @@ public final class Gallery {
     public static void main(String[] args) throws IOException {
         var out = Path.of(args.length > 0 ? args[0] : "target/gallery");
         Files.createDirectories(out);
-        try (var text = auvyxText()) {
+        try (var text = textFor(Theme.light())) { // the platform's UI fonts, as an app gets by default
             for (var theme : new Theme[] {Theme.light(), Theme.dark()}) {
                 var suffix = theme.darkMode() ? "-dark" : "";
                 var counter = Headless.start(CounterApp.program(0, theme), Size.of(560, 440), text);
@@ -67,17 +73,17 @@ public final class Gallery {
                 }
             }
         }
-        // the same panel in this machine's own UI fonts: no font files shipped
-        var platform = Theme.light().withFonts(Fonts.platform());
-        try (var text = SkiaText.of(platform.fonts().sans())) {
-            var agents = Headless.start(AgentPanel.program(platform), Size.of(1200, 780), text);
-            write(out, "agent-panel-platform-fonts", agents, text, options(platform));
+        // the same panel in the bundled Auvyx faces: the same look on every system
+        var auvyx = Theme.light().withFonts(Fonts.auvyx());
+        try (var text = textFor(auvyx)) {
+            var agents = Headless.start(AgentPanel.program(auvyx), Size.of(1200, 780), text);
+            write(out, "agent-panel-auvyx-fonts", agents, text, options(auvyx));
         }
     }
 
     private static void write(Path dir, String name, Headless<?, ?> app, SkiaText text, RenderOptions options) {
         try {
-            Files.write(dir.resolve(name + ".png"), Snapshot.png(app.measured(), text, options, app.overlay()));
+            Files.write(dir.resolve(name + ".png"), Snapshot.png(app.overlay(), text, options));
             Files.writeString(dir.resolve(name + ".txt"), app.dump());
             System.out.println("wrote " + dir.resolve(name + ".png"));
         } catch (IOException e) {

@@ -135,6 +135,16 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Sp
             return style(Style.empty().scrollY(anchor));
         }
 
+        /** Combines {@code extra} over this box's style while the pointer is over it; see {@link Style#hover}. */
+        public Box<M> hover(Style extra) {
+            return style(Style.empty().hover(extra));
+        }
+
+        /** Animates this box's colour changes on {@code spring}; see {@link Style#transition}. */
+        public Box<M> transition(lotus.motion.Spring spring) {
+            return style(Style.empty().transition(spring));
+        }
+
         /** This box, sending {@code message} when pressed. */
         public Box<M> onPress(M message) {
             var more = new ArrayList<Handler<M>>(handlers.size() + 1);
