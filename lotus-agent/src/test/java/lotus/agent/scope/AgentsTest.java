@@ -21,6 +21,8 @@ import lotus.agent.AgentEvent;
 import lotus.agent.FileChange;
 import lotus.agent.Session;
 import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 import reactor.core.publisher.Flux;
@@ -29,17 +31,22 @@ import reactor.core.publisher.Flux;
 class AgentsTest {
 
     private Path root;
+    /** Stands in for ~/.lotuspad, so no test reads the real settings folder. */
+    private Path userFolder;
 
     @BeforeTry
     void folder() throws IOException {
         root = Files.createTempDirectory("lotus-agent");
+        userFolder = Files.createTempDirectory("lotus-settings");
         Files.writeString(root.resolve("Greeting.java"), "class Greeting {\n    String text = \"old\";\n}\n");
     }
 
     @AfterTry
     void clean() throws IOException {
-        try (var walk = Files.walk(root)) {
-            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        for (var folder : List.of(root, userFolder)) {
+            try (var walk = Files.walk(folder)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
         }
     }
 
@@ -78,7 +85,7 @@ class AgentsTest {
 
     @Example
     void askModePausesForTheEditThenAppliesItWhenAllowed() throws IOException {
-        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"))) {
+        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"), AgentOptions.DEFAULT, userFolder)) {
             var events = new ArrayList<AgentEvent>();
             agents.run("s1", "Say new", Session.Mode.ASK, events::add);
             var s = fold(events, Session.start("s1", Session.Mode.ASK).ask("Say new"));
@@ -101,7 +108,7 @@ class AgentsTest {
 
     @Example
     void aDeniedEditLeavesTheFileAlone() throws IOException {
-        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"))) {
+        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"), AgentOptions.DEFAULT, userFolder)) {
             var events = new ArrayList<AgentEvent>();
             agents.run("s1", "Say new", Session.Mode.ASK, events::add);
             agents.answer("s1", Map.of("call_1", false), Session.Mode.ASK, events::add);
@@ -115,7 +122,7 @@ class AgentsTest {
 
     @Example
     void acceptEditsModeEditsWithoutAsking() throws IOException {
-        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"))) {
+        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"), AgentOptions.DEFAULT, userFolder)) {
             var events = new ArrayList<AgentEvent>();
             agents.run("s1", "Say new", Session.Mode.ACCEPT_EDITS, events::add);
             assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
@@ -126,7 +133,7 @@ class AgentsTest {
 
     @Example
     void planModeChangesNothing() throws IOException {
-        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"))) {
+        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"), AgentOptions.DEFAULT, userFolder)) {
             var events = new ArrayList<AgentEvent>();
             agents.run("s1", "Say new", Session.Mode.PLAN, events::add);
             if (events.stream().anyMatch(e -> e instanceof AgentEvent.Approval)) {
@@ -170,14 +177,14 @@ class AgentsTest {
     @Example
     void anAllowedCommandRunsWithoutAskingAndOthersAsk() {
         var options = new AgentOptions(20, List.of("echo *"), true);
-        try (var agents = new Agents(root, runs("echo hello"), options)) {
+        try (var agents = new Agents(root, runs("echo hello"), options, userFolder)) {
             var events = new ArrayList<AgentEvent>();
             agents.run("s1", "Say hello", Session.Mode.ASK, events::add);
             assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
             assertThat(events).anySatisfy(e -> assertThat(e).isInstanceOfSatisfying(AgentEvent.ToolResult.class,
                     r -> assertThat(r.output()).contains("hello")));
         }
-        try (var agents = new Agents(root, runs("echo hello && touch x"), options)) {
+        try (var agents = new Agents(root, runs("echo hello && touch x"), options, userFolder)) {
             var events = new ArrayList<AgentEvent>();
             agents.run("s1", "Say hello", Session.Mode.ASK, events::add);
             assertThat(events).anyMatch(e -> e instanceof AgentEvent.Approval);
@@ -187,7 +194,73 @@ class AgentsTest {
     @Example
     void theFoldersAgentsMdJoinsTheInstructionsWhenAsked() throws IOException {
         Files.writeString(root.resolve("AGENTS.md"), "Always run mvn verify.");
-        assertThat(Agents.prompt(root, AgentOptions.DEFAULT)).contains("Always run mvn verify.");
-        assertThat(Agents.prompt(root, new AgentOptions(60, List.of(), false))).doesNotContain("Always run mvn verify.");
+        assertThat(Agents.prompt(root, userFolder, AgentOptions.DEFAULT)).contains("Always run mvn verify.");
+        assertThat(Agents.prompt(root, userFolder, new AgentOptions(60, List.of(), false)))
+                .doesNotContain("Always run mvn verify.");
+    }
+
+    @Example
+    void onlyClaudeMdIsReadWhenThereIsNoAgentsMd() throws IOException {
+        Files.writeString(root.resolve("CLAUDE.md"), "Write tests first.");
+        var prompt = Agents.prompt(root, userFolder, AgentOptions.DEFAULT);
+        assertThat(prompt).contains("from CLAUDE.md:").contains("Write tests first.");
+    }
+
+    @Example
+    void agentsMdWinsOverClaudeMd() throws IOException {
+        Files.writeString(root.resolve("AGENTS.md"), "Use AGENTS rules.");
+        Files.writeString(root.resolve("CLAUDE.md"), "Use CLAUDE rules.");
+        var prompt = Agents.prompt(root, userFolder, AgentOptions.DEFAULT);
+        assertThat(prompt).contains("from AGENTS.md:").contains("Use AGENTS rules.")
+                .doesNotContain("Use CLAUDE rules.").doesNotContain("CLAUDE.md");
+    }
+
+    @Example
+    void theUsersRulesComeBeforeTheProjectsRules() throws IOException {
+        Files.writeString(userFolder.resolve("AGENTS.md"), "USER RULE");
+        Files.writeString(root.resolve("CLAUDE.md"), "PROJECT RULE");
+        var prompt = Agents.prompt(root, userFolder, AgentOptions.DEFAULT);
+        assertThat(prompt).contains("USER RULE").contains("PROJECT RULE");
+        assertThat(prompt.indexOf("USER RULE")).isLessThan(prompt.indexOf("PROJECT RULE"));
+    }
+
+    @Example
+    void aLongFileIsCutAt40000Characters() throws IOException {
+        Files.writeString(root.resolve("AGENTS.md"), "x".repeat(50_000));
+        var prompt = Agents.prompt(root, userFolder, AgentOptions.DEFAULT);
+        assertThat(prompt).endsWith("x".repeat(40_000));
+        assertThat(prompt.length()).isEqualTo(Agents.basePrompt(root).length()
+                + "\nThe project's own instructions, from AGENTS.md:\n\n".length() + 40_000);
+    }
+
+    @Example
+    void withTheOptionOffNothingIsRead() throws IOException {
+        Files.writeString(userFolder.resolve("AGENTS.md"), "USER RULE");
+        Files.writeString(root.resolve("AGENTS.md"), "PROJECT RULE");
+        var off = new AgentOptions(60, List.of(), false);
+        assertThat(Agents.prompt(root, userFolder, off)).isEqualTo(Agents.basePrompt(root));
+    }
+
+    @Example
+    void noFilesGivesExactlyTheBasePrompt() {
+        assertThat(Agents.prompt(root, userFolder, AgentOptions.DEFAULT)).isEqualTo(Agents.basePrompt(root));
+    }
+
+    @Example
+    void anEmptyFileAddsNothing() throws IOException {
+        Files.writeString(root.resolve("AGENTS.md"), "  \n");
+        assertThat(Agents.prompt(root, userFolder, AgentOptions.DEFAULT)).isEqualTo(Agents.basePrompt(root));
+    }
+
+    @Property
+    void theBasePromptIsAlwaysAPrefixOfTheAssembledPrompt(@ForAll String base,
+            @ForAll List<String> texts) {
+        var sections = texts.stream().map(t -> new Agents.Section("Heading:", t)).toList();
+        assertThat(Agents.assemble(base, sections)).startsWith(base);
+    }
+
+    @Property
+    void withNoSectionsTheAssembledPromptIsTheBase(@ForAll String base) {
+        assertThat(Agents.assemble(base, List.of())).isEqualTo(base);
     }
 }

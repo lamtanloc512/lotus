@@ -21,12 +21,15 @@ import io.agentscope.core.permission.PermissionContextState;
 import io.agentscope.core.permission.PermissionMode;
 import io.agentscope.core.permission.PermissionRule;
 import io.agentscope.core.tool.Toolkit;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -46,6 +49,12 @@ import lotus.agent.Session;
 public final class Agents implements AutoCloseable {
 
     private static final String USER = "lotus";
+    private static final String AGENTS_MD = "AGENTS.md";
+    private static final String CLAUDE_MD = "CLAUDE.md";
+    private static final String USER_HEADING =
+            "The user's own instructions, for every project, from the Lotuspad settings folder's AGENTS.md:";
+    /** The most characters of one instructions file the prompt takes. */
+    static final int MAX_RULES = 40_000;
     /** Tools that only read: never asked about. */
     private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files");
     /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
@@ -65,6 +74,11 @@ public final class Agents implements AutoCloseable {
 
     /** An agent on {@code root} answering with {@code model}, working as {@code options} say. */
     public Agents(Path root, Model model, AgentOptions options) {
+        this(root, model, options, settingsFolder());
+    }
+
+    /** An agent on {@code root} whose user's own instructions are read from {@code settingsFolder}. */
+    Agents(Path root, Model model, AgentOptions options, Path settingsFolder) {
         this.options = Objects.requireNonNull(options, "options");
         this.root = root.toAbsolutePath().normalize();
         this.tools = new ProjectTools(this.root);
@@ -74,7 +88,7 @@ public final class Agents implements AutoCloseable {
         for (var name : READS) {
             permissions.addAllowRule(name, new PermissionRule(name, null, PermissionBehavior.ALLOW, "lotus"));
         }
-        this.agent = ReActAgent.builder().name("lotus").sysPrompt(prompt(this.root, options))
+        this.agent = ReActAgent.builder().name("lotus").sysPrompt(prompt(this.root, settingsFolder, options))
                 .model(Objects.requireNonNull(model)).toolkit(toolkit).permissionContext(permissions.build())
                 .maxIters(options.maxSteps()).build();
     }
@@ -108,23 +122,68 @@ public final class Agents implements AutoCloseable {
         return root;
     }
 
-    /** The instructions: the harness's own, then the folder's AGENTS.md when asked to read it. */
-    static String prompt(Path root, AgentOptions options) {
-        var base = basePrompt(root);
-        var rules = root.resolve("AGENTS.md");
-        if (options.readAgentsMd() && java.nio.file.Files.isRegularFile(rules)) {
-            try {
-                var text = java.nio.file.Files.readString(rules);
-                return base + "\nThe project's own instructions, from AGENTS.md:\n\n"
-                        + (text.length() > 40_000 ? text.substring(0, 40_000) : text);
-            } catch (java.io.IOException e) {
-                return base;
-            }
-        }
-        return base;
+    /** The folder the app keeps its settings in, {@code ~/.lotuspad}, where the user's own AGENTS.md lives. */
+    static Path settingsFolder() {
+        return AgentSettings.file().getParent();
     }
 
-    private static String basePrompt(Path root) {
+    /**
+     * The instructions the agent starts with: the harness's own, then, when {@code options} asks to read them,
+     * the user's own AGENTS.md from {@code settingsFolder} and the project's rules ({@link #projectRules}).
+     */
+    static String prompt(Path root, Path settingsFolder, AgentOptions options) {
+        var base = basePrompt(root);
+        if (!options.readAgentsMd()) {
+            return base;
+        }
+        var sections = new ArrayList<Section>();
+        readSection(settingsFolder.resolve(AGENTS_MD), USER_HEADING).ifPresent(sections::add);
+        projectRules(root).flatMap(file -> readSection(file,
+                "The project's own instructions, from " + file.getFileName() + ":")).ifPresent(sections::add);
+        return assemble(base, sections);
+    }
+
+    /** The project's rules: the root AGENTS.md if it is a regular file, otherwise the root CLAUDE.md, never both. */
+    static Optional<Path> projectRules(Path root) {
+        for (var name : List.of(AGENTS_MD, CLAUDE_MD)) {
+            var file = root.resolve(name);
+            if (Files.isRegularFile(file)) {
+                return Optional.of(file);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** A block of instructions for the prompt: its heading line and its text, cut and never blank. */
+    record Section(String heading, String text) {
+    }
+
+    /** The file's text as a section, or nothing when it is missing, unreadable or blank. */
+    static Optional<Section> readSection(Path file, String heading) {
+        if (!Files.isRegularFile(file)) {
+            return Optional.empty();
+        }
+        try {
+            var text = Files.readString(file);
+            if (text.isBlank()) {
+                return Optional.empty();
+            }
+            return Optional.of(new Section(heading, text.length() > MAX_RULES ? text.substring(0, MAX_RULES) : text));
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** The base prompt with each section appended after it, in order. Pure: the base is always a prefix. */
+    static String assemble(String base, List<Section> sections) {
+        var out = new StringBuilder(base);
+        for (var section : sections) {
+            out.append('\n').append(section.heading()).append("\n\n").append(section.text());
+        }
+        return out.toString();
+    }
+
+    static String basePrompt(Path root) {
         return """
                 You are a coding agent working in the project folder %s, inside Lotuspad, a desktop app.
                 Use the tools to look before you change anything: list_files, glob_files, grep_files and
