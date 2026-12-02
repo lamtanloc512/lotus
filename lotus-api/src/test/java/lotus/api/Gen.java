@@ -77,8 +77,9 @@ final class Gen {
         var spacing = Arbitraries.integers().between(-2, 4).map(i -> i * 0.5f).injectNull(0.5);
         var maxLines = Arbitraries.integers().between(1, 5).injectNull(0.5);
         var maxWidth = Arbitraries.integers().between(0, 800).map(i -> (float) i).injectNull(0.5);
-        return Combinators.combine(border, shadow, lineHeight, spacing, maxLines, maxWidth)
-                .as((b, sh, lh, ls, ml, mw) -> {
+        var family = Arbitraries.of("Recursive", "Cascadia Code", "Inter").injectNull(0.5);
+        return Combinators.combine(border, shadow, lineHeight, spacing, maxLines, maxWidth, family)
+                .as((b, sh, lh, ls, ml, mw, ff) -> {
                     var s = Style.empty();
                     if (b != null) s = s.border(b);
                     if (sh != null) s = s.shadow(sh);
@@ -86,6 +87,7 @@ final class Gen {
                     if (ls != null) s = s.letterSpacing(ls);
                     if (ml != null) s = s.maxLines(ml);
                     if (mw != null) s = s.maxWidth(mw);
+                    if (ff != null) s = s.fontFamily(ff);
                     return s;
                 });
     }

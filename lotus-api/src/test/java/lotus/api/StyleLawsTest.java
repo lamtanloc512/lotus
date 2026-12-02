@@ -47,6 +47,7 @@ class StyleLawsTest {
         assertThat(c.letterSpacing()).isEqualTo(b.letterSpacing().isPresent() ? b.letterSpacing() : a.letterSpacing());
         assertThat(c.maxLines()).isEqualTo(b.maxLines().isPresent() ? b.maxLines() : a.maxLines());
         assertThat(c.maxWidth()).isEqualTo(b.maxWidth().isPresent() ? b.maxWidth() : a.maxWidth());
+        assertThat(c.fontFamily()).isEqualTo(b.fontFamily().or(a::fontFamily));
     }
 
     @Property

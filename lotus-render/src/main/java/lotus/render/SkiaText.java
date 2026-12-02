@@ -1,6 +1,8 @@
 package lotus.render;
 
 import io.github.humbleui.skija.Canvas;
+import io.github.humbleui.skija.Data;
+import io.github.humbleui.skija.FontVariation;
 import io.github.humbleui.skija.FontMgr;
 import io.github.humbleui.skija.FontSlant;
 import io.github.humbleui.skija.FontStyle;
@@ -9,6 +11,9 @@ import io.github.humbleui.skija.paragraph.Paragraph;
 import io.github.humbleui.skija.paragraph.ParagraphBuilder;
 import io.github.humbleui.skija.paragraph.ParagraphStyle;
 import io.github.humbleui.skija.paragraph.TextStyle;
+import io.github.humbleui.skija.paragraph.TypefaceFontProvider;
+import io.github.humbleui.skija.Typeface;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
@@ -39,27 +44,67 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
 
     private final String[] families;
     private final FontCollection fonts;
+    private final TypefaceFontProvider provider = new TypefaceFontProvider();
+    private final List<Typeface> owned = new ArrayList<>();
     private final LinkedHashMap<Key, Paragraph> cache = new LinkedHashMap<>(64, 0.75f, true);
     private boolean closed;
 
     private record Key(String text, TextSpec spec, int argb) {
     }
 
-    private SkiaText(String family) {
+    private SkiaText(String family, List<FontFace> faces) {
         Objects.requireNonNull(family, "family");
         families = java.util.stream.Stream.concat(java.util.stream.Stream.of(family), FALLBACKS.stream())
                 .distinct().toArray(String[]::new);
-        fonts = new FontCollection().setDefaultFontManager(FontMgr.getDefault());
+        for (var face : faces) {
+            register(face);
+        }
+        fonts = new FontCollection().setAssetFontManager(provider).setDefaultFontManager(FontMgr.getDefault());
+    }
+
+    /**
+     * Text in {@code family} with {@code faces} available besides the system's fonts; a text whose style names
+     * another family is drawn in that one.
+     *
+     * @throws IllegalArgumentException if a face's data is not a font Skia can read
+     */
+    public static SkiaText withFonts(String family, List<FontFace> faces) {
+        return new SkiaText(family, List.copyOf(faces));
+    }
+
+    /** Registers a face; a variable font as one instance per hundred of weight its {@code wght} axis covers. */
+    private void register(FontFace face) {
+        var base = FontMgr.getDefault().makeFromData(Data.makeFromBytes(face.data()));
+        if (base == null) {
+            throw new IllegalArgumentException("not a font Skia can read: a face of " + face.family());
+        }
+        owned.add(base);
+        var axes = base.getVariationAxes();
+        var wght = axes == null ? null : java.util.Arrays.stream(axes)
+                .filter(a -> a.getTag().equals("wght")).findFirst().orElse(null);
+        if (wght == null) {
+            provider.registerTypeface(base, face.family());
+            return;
+        }
+        for (int w = 100; w <= 900; w += 100) {
+            float value = Math.max(wght.getMinValue(), Math.min(wght.getMaxValue(), w));
+            if (value != w) {
+                continue; // outside the axis: leave that weight to the nearest instance
+            }
+            var instance = base.makeClone(new FontVariation("wght", value));
+            owned.add(instance);
+            provider.registerTypeface(instance, face.family());
+        }
     }
 
     /** Text in {@code family}, falling back to Inter, DejaVu Sans, Liberation Sans or Arial. */
     public static SkiaText of(String family) {
-        return new SkiaText(family);
+        return new SkiaText(family, List.of());
     }
 
     /** Text in Inter, with the usual fallbacks. */
     public static SkiaText inter() {
-        return new SkiaText("Inter");
+        return new SkiaText("Inter", List.of());
     }
 
     @Override
@@ -87,12 +132,26 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     /** The family text with {@code spec} is drawn in, after fallbacks (for characters the family has). */
     public String familyFor(TextSpec spec) {
         var style = new FontStyle(spec.weight().value(), 5, FontSlant.UPRIGHT);
-        try (var face = FontMgr.getDefault().matchFamiliesStyle(families, style)) {
+        for (var family : familiesFor(spec)) {
+            var bundled = provider.matchFamilyStyle(family, style);
+            if (bundled != null) {
+                return family;
+            }
+        }
+        try (var face = FontMgr.getDefault().matchFamiliesStyle(familiesFor(spec), style)) {
             if (face == null) {
-                throw new IllegalStateException("no font found among " + List.of(families) + "; install one of them");
+                throw new IllegalStateException("no font found among " + List.of(familiesFor(spec)));
             }
             return face.getFamilyName();
         }
+    }
+
+    private String[] familiesFor(TextSpec spec) {
+        if (spec.family().isEmpty()) {
+            return families;
+        }
+        return java.util.stream.Stream.concat(java.util.stream.Stream.of(spec.family()), java.util.Arrays.stream(families))
+                .distinct().toArray(String[]::new);
     }
 
     private Paragraph paragraph(String text, TextSpec spec, int argb) {
@@ -105,7 +164,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             return cached;
         }
         var style = new TextStyle()
-                .setFontFamilies(families)
+                .setFontFamilies(familiesFor(spec))
                 .setFontSize(spec.fontSize())
                 .setFontStyle(new FontStyle(spec.weight().value(), 5, FontSlant.UPRIGHT))
                 .setColor(argb)
@@ -142,5 +201,8 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         cache.values().forEach(Paragraph::close);
         cache.clear();
         fonts.close();
+        provider.close();
+        owned.forEach(Typeface::close);
+        owned.clear();
     }
 }

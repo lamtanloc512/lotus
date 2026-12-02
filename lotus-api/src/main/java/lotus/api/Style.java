@@ -40,6 +40,7 @@ public final class Style {
     private final Float letterSpacing;
     private final Integer maxLines;
     private final Float maxWidth;
+    private final String fontFamily;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -59,6 +60,7 @@ public final class Style {
         letterSpacing = b.letterSpacing;
         maxLines = b.maxLines;
         maxWidth = b.maxWidth;
+        fontFamily = b.fontFamily;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -90,6 +92,7 @@ public final class Style {
             if (other.letterSpacing != null) b.letterSpacing = other.letterSpacing;
             if (other.maxLines != null) b.maxLines = other.maxLines;
             if (other.maxWidth != null) b.maxWidth = other.maxWidth;
+            if (other.fontFamily != null) b.fontFamily = other.fontFamily;
         });
     }
 
@@ -246,6 +249,19 @@ public final class Style {
         return with(b -> b.maxWidth = v);
     }
 
+    /**
+     * The font family text is set in, by name ({@code "Recursive"}); unset means the renderer's default.
+     *
+     * @throws IllegalArgumentException if blank
+     */
+    public Style fontFamily(String family) {
+        Objects.requireNonNull(family, "fontFamily");
+        if (family.isBlank()) {
+            throw new IllegalArgumentException("fontFamily must not be blank");
+        }
+        return with(b -> b.fontFamily = family);
+    }
+
     /** The padding, if set. */
     public Optional<Insets> padding() {
         return Optional.ofNullable(padding);
@@ -331,6 +347,11 @@ public final class Style {
         return optional(maxWidth);
     }
 
+    /** The font family, if set. */
+    public Optional<String> fontFamily() {
+        return Optional.ofNullable(fontFamily);
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof Style s
@@ -350,13 +371,14 @@ public final class Style {
                 && Objects.equals(lineHeight, s.lineHeight)
                 && Objects.equals(letterSpacing, s.letterSpacing)
                 && Objects.equals(maxLines, s.maxLines)
-                && Objects.equals(maxWidth, s.maxWidth);
+                && Objects.equals(maxWidth, s.maxWidth)
+                && Objects.equals(fontFamily, s.fontFamily);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, width, height, grow,
-                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth);
+                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily);
     }
 
     @Override
@@ -379,6 +401,7 @@ public final class Style {
         append(b, "letterSpacing", letterSpacing);
         append(b, "maxLines", maxLines);
         append(b, "maxWidth", maxWidth);
+        append(b, "fontFamily", fontFamily);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -428,6 +451,7 @@ public final class Style {
         Float letterSpacing;
         Integer maxLines;
         Float maxWidth;
+        String fontFamily;
 
         Builder() {
         }
@@ -450,6 +474,7 @@ public final class Style {
             letterSpacing = s.letterSpacing;
             maxLines = s.maxLines;
             maxWidth = s.maxWidth;
+            fontFamily = s.fontFamily;
         }
 
         Style build() {

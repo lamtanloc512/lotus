@@ -14,8 +14,10 @@ import lotus.api.Style;
  * @param lineHeight    line height as a multiple of the font size; {@code 0} means the font's own
  * @param letterSpacing extra space after every character, in logical pixels
  * @param maxLines      the most lines; {@code 0} means no limit
+ * @param family        the font family; empty means the measurer's default
  */
-public record TextSpec(float fontSize, FontWeight weight, float lineHeight, float letterSpacing, int maxLines) {
+public record TextSpec(float fontSize, FontWeight weight, float lineHeight, float letterSpacing, int maxLines,
+                       String family) {
 
     /**
      * @throws IllegalArgumentException if a value is out of range
@@ -34,6 +36,12 @@ public record TextSpec(float fontSize, FontWeight weight, float lineHeight, floa
         if (maxLines < 0) {
             throw new IllegalArgumentException("maxLines must be >= 0, got " + maxLines);
         }
+        Objects.requireNonNull(family, "family");
+    }
+
+    /** A spec in the measurer's default family. */
+    public TextSpec(float fontSize, FontWeight weight, float lineHeight, float letterSpacing, int maxLines) {
+        this(fontSize, weight, lineHeight, letterSpacing, maxLines, "");
     }
 
     /** The spec a text with {@code style} is measured with; unset properties take their defaults. */
@@ -43,7 +51,8 @@ public record TextSpec(float fontSize, FontWeight weight, float lineHeight, floa
                 style.fontWeight().orElse(FontWeight.REGULAR),
                 (float) style.lineHeight().orElse(0),
                 (float) style.letterSpacing().orElse(0),
-                style.maxLines().orElse(0));
+                style.maxLines().orElse(0),
+                style.fontFamily().orElse(""));
     }
 
     /** A plain spec: {@code fontSize}, regular weight, default line height, no spacing, no line limit. */

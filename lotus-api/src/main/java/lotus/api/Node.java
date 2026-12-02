@@ -173,6 +173,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Spacer, Node.K
             return style(Style.empty().grow(grow));
         }
 
+        /** This text in the font family {@code family}. */
+        public Text<M> fontFamily(String family) {
+            return style(Style.empty().fontFamily(family));
+        }
+
         /** This text with lines {@code multiple} times the font size apart. */
         public Text<M> lineHeight(float multiple) {
             return style(Style.empty().lineHeight(multiple));
