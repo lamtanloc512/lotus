@@ -98,6 +98,8 @@ public final class TreeDump {
                         sep = ",";
                     }
                 }
+                ed.assist().ghost().ifPresent(g -> out.append(" ghost=").append(g.at()).append(':')
+                        .append(quote(g.text())));
                 if (ed.autofocus()) {
                     out.append(" autofocus");
                 }

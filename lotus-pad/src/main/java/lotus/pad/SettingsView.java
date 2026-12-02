@@ -307,6 +307,8 @@ final class SettingsView {
                 new Settings.ToggleGuides())));
         out.add(row(k, "Close brackets and quotes", "Typing ( [ { or a quote adds the closing one.",
                 k.toggle(p.autoClose(), new Settings.ToggleAutoClose())));
+        out.add(row(k, "Predict the rest of the line", "As you type, the model suggests how the line goes on; Tab "
+                + "takes it. Each suggestion is a request to the model.", k.toggle(p.predict(), new Settings.TogglePredict())));
         return out;
     }
 }

@@ -139,7 +139,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 6.3 | Tách agent thành server, headless, CLI | L | O | 3.1 | merged: `lotus.agent.cli` (`Engine` theo cài đặt của người dùng, AgentScope hoặc Codex); `lotus-agent yêu-cầu…` in quá trình chạy hoặc JSON lines (`--json`), từ chối những gì lẽ ra phải hỏi trừ khi có `--yes`, tiếp tục một file phiên (`--session`); `Lotuspad.app/Contents/MacOS/lotus-agent` |
 | 6.4 | ACP | M | O | 6.3 | merged: `lotus-agent acp` phục vụ ACP v1 qua stdio (`AcpServer`): initialize, session/new với bốn chế độ, session/prompt với các cập nhật tin nhắn, suy nghĩ, lệnh gọi tool (có diff) và kế hoạch, session/request_permission cho những gì chế độ cần hỏi, session/set_mode, session/cancel |
 | 6.5 | Inline assist ⌘K | M | S | | merged: ⌘K (Ctrl+K) trên các dòng đang chọn hoặc dòng có con trỏ: model viết lại chúng theo yêu cầu (một lần gọi, không có tool), câu trả lời hiện thành diff phía trên editor, Accept đưa nó vào thành một lần sửa Undo được (`InlineEdit`) |
-| 6.6 | Edit prediction (ghost text) | L | O | 5.9 | todo |
+| 6.6 | Edit prediction (ghost text) | L | O | 5.9 | đã merge, mỗi lần một dòng: `lotus.api.Ghost` (`editor.ghost(...)`), chữ editor hiện sau con trỏ mà không giữ trong văn bản, vẽ sau cuối dòng khi sau con trỏ còn chữ (luật: ghost không làm xê dịch gì khác được vẽ); `Predict` của Lotuspad hỏi model (`AgentPort.summarize`) khi việc gõ dừng 600 ms ở cuối một dòng, hiện gợi ý chừng nào văn bản và con trỏ còn đúng như lúc hỏi, Tab nhận, Escape bỏ; tắt cho tới khi bật "Predict the rest of the line" trong Settings. Gợi ý nhiều dòng chờ display map (1.7) và 5.9 |
 
 ## E7. Nền tảng app
 

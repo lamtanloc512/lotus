@@ -232,6 +232,10 @@ final class Settings {
     record ToggleGuides() implements Msg {
     }
 
+    record TogglePredict() implements Msg {
+    }
+
+    /** Turn closing brackets and quotes on or off. */
     record ToggleAutoClose() implements Msg {
     }
 
@@ -380,6 +384,7 @@ final class Settings {
             case ToggleLineNumbers() -> keep(m, p.lineNumbers(!p.lineNumbers()), env, false);
             case ToggleGuides() -> keep(m, p.guides(!p.guides()), env, false);
             case ToggleAutoClose() -> keep(m, p.autoClose(!p.autoClose()), env, false);
+            case TogglePredict() -> keep(m, p.predict(!p.predict()), env, false);
             case SetDefaultMode(var mode) -> keep(m, p.defaultMode(mode), env, false);
             case StepsDraft(var text) -> {
                 var next = with(m, o.steps(text));

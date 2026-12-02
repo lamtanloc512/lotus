@@ -48,12 +48,21 @@ class SettingsTest {
                 .flatMap(p -> Arbitraries.integers().between(Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX).map(p::sidebar))
                 .flatMap(p -> Combinators.combine(Arbitraries.of(Prefs.UI_SIZES), Arbitraries.of(Prefs.UiFont.class))
                         .as((ui, font) -> p.uiSize(ui).uiFont(font)))
-                .flatMap(p -> Arbitraries.integers().between(Prefs.PANEL_MIN, Prefs.PANEL_MAX).map(p::panel));
+                .flatMap(p -> Arbitraries.integers().between(Prefs.PANEL_MIN, Prefs.PANEL_MAX).map(p::panel))
+                .flatMap(p -> Arbitraries.of(true, false).map(p::predict));
     }
 
     @Property(tries = 300)
     void theSettingsFileReadsBackAsWritten(@ForAll("prefs") Prefs p) {
         assertThat(Prefs.parse(p.print())).isEqualTo(p);
+    }
+
+    @Example
+    void editPredictionsAreOffUntilTurnedOn() {
+        assertThat(Prefs.DEFAULT.predict()).isFalse();
+        assertThat(Prefs.parse(Prefs.DEFAULT.print().lines().filter(l -> !l.startsWith("predict"))
+                .collect(java.util.stream.Collectors.joining("\n"))).predict()).isFalse();
+        assertThat(Prefs.parse(Prefs.DEFAULT.predict(true).print()).predict()).isTrue();
     }
 
     @Example

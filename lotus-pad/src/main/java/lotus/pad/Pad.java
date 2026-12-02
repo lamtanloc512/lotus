@@ -480,7 +480,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -963,6 +963,7 @@ public final class Pad {
             case Harness.Msg h -> Harness.update(m, h, env);
             case Settings.Msg x -> Settings.update(m, x, env);
             case InlineEdit.Msg x -> InlineEdit.update(m, x, env);
+            case Predict.Msg x -> Predict.update(m, x, env);
             case Symbols.Msg x -> Symbols.update(m, x, env);
             case Palette.Msg x -> Palette.update(m, x, env);
             case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));
@@ -1073,7 +1074,10 @@ public final class Pad {
             case FileGit.Msg f -> FileGit.update(m, f, env);
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Msg t -> Toasts.update(m, t);
-            case Edit(var text) -> Next.of(m.doc().map(d -> m.doc(d.text(text)).armed(false)).orElse(m));
+            case Edit(var text) -> {
+                var edited = m.doc().map(d -> m.doc(d.text(text)).armed(false)).orElse(m);
+                yield Next.of(edited, Predict.typed(edited));
+            }
             case Caret(var at) -> Next.of(m.doc().map(d -> m.doc(d.caret(at))).orElse(m));
             case Show(var i) -> Next.of(i >= 0 && i < m.docs().size() ? m.docs(m.docs(), i) : m);
             case Cycle(var delta) -> Next.of(m.docs().isEmpty() ? m

@@ -1,0 +1,200 @@
+package lotus.pad;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import lotus.api.Cmd;
+import lotus.api.Ghost;
+import lotus.api.Next;
+import lotus.api.Node;
+import lotus.api.Result;
+import lotus.api.TextRange;
+import lotus.kit.Theme;
+
+/**
+ * Edit prediction (task 6.6): when the user stops typing at the end of a line, the model is asked how the line goes
+ * on, and its answer shows faintly after the caret ({@link Ghost}); Tab puts it in the text, Escape or any other
+ * key leaves it. It is one line at a time: a ghost of several lines waits for an editor that can push lines down
+ * (the display map, task 1.7). It is off until the user turns it on (Settings: "Predict the rest of the line"),
+ * as each prediction is a request to the model ({@link AgentPort#summarize}, one call without tools).
+ *
+ * <p>The update and the prompt are pure; the asking is a command. A prediction holds the text and caret it was
+ * asked for and shows only while the document still has them, so it never lands in a text it was not made for.
+ */
+final class Predict {
+
+    private Predict() {
+    }
+
+    /** How long typing must rest before the model is asked. */
+    static final Duration REST = Duration.ofMillis(600);
+
+    /** How much of the file before and after the caret the model sees. */
+    static final int BEFORE = 4000, AFTER = 1500;
+
+    /**
+     * A prediction to show.
+     *
+     * @param file  the document's file
+     * @param text  the document's text it was made for
+     * @param at    the caret it was made for
+     * @param ghost what goes after the caret: one line
+     */
+    record Shown(Path file, String text, int at, String ghost) {
+        Shown {
+            Objects.requireNonNull(file, "file");
+            Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(ghost, "ghost");
+        }
+
+        /** Whether {@code d} still has the text and the caret this was made for, with nothing selected. */
+        boolean fits(Pad.Doc d) {
+            return d.path().equals(Optional.of(file)) && d.caret().index() == at && d.caret().selected() == 0
+                    && d.text().equals(text);
+        }
+    }
+
+    /** Messages of edit prediction. */
+    sealed interface Msg extends Pad.Msg permits Due, Answered, Accept, Dismiss {
+    }
+
+    /** Typing rested in {@code file} with {@code text}: ask, if nothing changed since. */
+    record Due(Path file, String text) implements Msg {
+    }
+
+    /** The model's answer for {@code text} with the caret at {@code at}, or why there is none. */
+    record Answered(Path file, String text, int at, Result<String> answer) implements Msg {
+    }
+
+    /** Put the prediction in the text (Tab). */
+    record Accept() implements Msg {
+    }
+
+    /** Drop the prediction (Escape). */
+    record Dismiss() implements Msg {
+    }
+
+    /**
+     * Whether the caret at {@code at} in {@code text} is a place to predict: at the end of its line (only blanks
+     * after it), with something written before it on the line. Pure.
+     */
+    static boolean wanted(String text, int at) {
+        if (at < 0 || at > text.length()) {
+            return false;
+        }
+        int start = text.lastIndexOf('\n', at - 1) + 1;
+        int nl = text.indexOf('\n', at);
+        int end = nl < 0 ? text.length() : nl;
+        return text.substring(at, end).isBlank() && !text.substring(start, at).isBlank();
+    }
+
+    /** What the model is asked: the file around the caret, and to answer with the rest of the line only. Pure. */
+    static String prompt(String path, String text, int at) {
+        var before = text.substring(Math.max(0, at - BEFORE), at);
+        var after = text.substring(at, Math.min(text.length(), at + AFTER));
+        return """
+                You complete code in %s as the user types. The caret is at <caret/>. Answer with the text that \
+                should follow the caret on the same line, and nothing else: no explanation, no code fences, no line \
+                break, and not the text already before the caret. If nothing fits, answer with nothing.
+
+                %s<caret/>%s""".formatted(path, before, after);
+    }
+
+    /**
+     * The model's answer as what goes after the caret: its first line, without a code fence, without the line's
+     * text before the caret when the model repeated it, and without blanks at its end; empty when nothing is left.
+     * Pure; the result never holds a line break.
+     */
+    static String clean(String answer, String text, int at) {
+        var t = answer.replace("\r", "");
+        var fenced = t.strip();
+        if (fenced.startsWith("```")) {
+            int nl = fenced.indexOf('\n');
+            t = nl < 0 ? "" : fenced.substring(nl + 1);
+        }
+        t = t.replaceFirst("^\\n+", "");
+        int nl = t.indexOf('\n');
+        if (nl >= 0) {
+            t = t.substring(0, nl);
+        }
+        if (t.startsWith("```")) {
+            t = "";
+        }
+        int start = text.lastIndexOf('\n', Math.min(at, text.length()) - 1) + 1;
+        var line = text.substring(start, Math.min(at, text.length()));
+        var typed = line.stripLeading();
+        if (!typed.isEmpty() && t.stripLeading().startsWith(typed)) { // the model began the line again
+            t = t.stripLeading().substring(typed.length());
+        }
+        return t.stripTrailing();
+    }
+
+    /** What typing schedules: the check after {@link #REST}, when predictions are on and the file has a name. */
+    static Cmd<Pad.Msg> typed(Pad.Model m) {
+        if (!m.prefs().predict()) {
+            return Cmd.none();
+        }
+        return m.doc().flatMap(d -> d.path().map(p -> Cmd.<Pad.Msg>after(REST, new Due(p, d.text()))))
+                .orElse(Cmd.none());
+    }
+
+    static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
+        var code = m.code();
+        return switch (msg) {
+            case Due(var file, var text) -> {
+                var d = m.doc().filter(x -> x.path().equals(Optional.of(file)) && x.text().equals(text)
+                        && x.caret().selected() == 0);
+                if (!m.prefs().predict() || d.isEmpty() || !wanted(text, d.get().caret().index())) {
+                    yield Next.of(m);
+                }
+                int at = d.get().caret().index();
+                var rel = file.startsWith(m.root()) ? m.root().relativize(file).toString() : file.toString();
+                var prompt = prompt(rel, text, at);
+                var port = env.agent();
+                var root = m.root();
+                yield Next.of(m.code(code.predict(Optional.empty())),
+                        Cmd.perform(() -> port.summarize(root, prompt), r -> new Answered(file, text, at, r)));
+            }
+            case Answered(var file, var text, var at, var answer) -> {
+                var ghost = answer.fold(a -> clean(a, text, at), e -> ""); // a failed guess says nothing
+                var shown = new Shown(file, text, at, ghost);
+                if (ghost.isEmpty() || m.doc().filter(shown::fits).isEmpty()) {
+                    yield Next.of(m);
+                }
+                yield Next.of(m.code(code.predict(Optional.of(shown))));
+            }
+            case Accept() -> {
+                var shown = code.predict().filter(s -> m.doc().filter(s::fits).isPresent());
+                var cleared = m.code(code.predict(Optional.empty()));
+                if (shown.isEmpty()) {
+                    yield Next.of(cleared);
+                }
+                var s = shown.get();
+                var d = cleared.doc().orElseThrow();
+                var text = s.text().substring(0, s.at()) + s.ghost() + s.text().substring(s.at());
+                int end = s.at() + s.ghost().length();
+                var next = cleared.doc(d.text(text)).armed(false).found(Optional.of(new TextRange(end, end)));
+                yield Next.of(next, typed(next));
+            }
+            case Dismiss() -> Next.of(m.code(code.predict(Optional.empty())));
+        };
+    }
+
+    /**
+     * {@code editor} showing the prediction for {@code d}, if one fits it: the ghost after the caret, Tab to take it
+     * and Escape to drop it, unless a completion list is open (it has those keys).
+     */
+    static Node.Editor<Pad.Msg> decorate(Node.Editor<Pad.Msg> editor, Pad.Model m, Pad.Doc d, Theme t) {
+        var shown = m.code().predict().filter(s -> s.fits(d));
+        if (shown.isEmpty() || m.code().popup().isPresent()) {
+            return editor;
+        }
+        var keys = new java.util.HashMap<String, Pad.Msg>(editor.assist().captures());
+        keys.putIfAbsent("tab", new Accept());
+        keys.putIfAbsent("escape", new Dismiss());
+        return editor.ghost(Optional.of(new Ghost(shown.get().at(), shown.get().ghost(), t.mutedForeground())))
+                .captures(Map.copyOf(keys));
+    }
+}

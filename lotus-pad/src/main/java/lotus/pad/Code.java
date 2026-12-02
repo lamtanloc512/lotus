@@ -49,7 +49,7 @@ final class Code {
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, Listing refs,
                  List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
                  Optional<Renaming> renaming, Symbols.Picker symbols, Optional<Link> link, Palette.State palette,
-                 Optional<InlineEdit.Pending> inline) {
+                 Optional<InlineEdit.Pending> inline, Optional<Predict.Shown> predict) {
 
         State {
             Objects.requireNonNull(link, "link");
@@ -65,61 +65,68 @@ final class Code {
             Objects.requireNonNull(symbols, "symbols");
             Objects.requireNonNull(palette, "palette");
             Objects.requireNonNull(inline, "inline");
+            Objects.requireNonNull(predict, "predict");
+        }
+
+        /** With the predicted rest of the line {@code p}, or none. */
+        State predict(Optional<Predict.Shown> p) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
+                    renaming, symbols, link, palette, inline, p);
         }
 
         /** With the inline assist {@code i} under way, or none. */
         State inline(Optional<InlineEdit.Pending> i) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, link, palette, i);
+                    renaming, symbols, link, palette, i, predict);
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
                 Optional.empty(), 0, Places.NONE, List.of(), List.of(), Optional.empty(), Optional.empty(),
-                Symbols.Picker.IDLE, Optional.empty(), Palette.State.CLOSED, Optional.empty());
+                Symbols.Picker.IDLE, Optional.empty(), Palette.State.CLOSED, Optional.empty(), Optional.empty());
 
         State refs(Listing r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, link, palette, inline);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, link, palette, inline);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, link, palette, inline, predict);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, link, palette, inline);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
         }
 
         State highlights(Optional<Highlights> h) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, link, palette, inline);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, link, palette, inline, predict);
         }
 
         State symbols(Symbols.Picker p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, p, link, palette, inline);
+                    renaming, p, link, palette, inline, predict);
         }
 
         State palette(Palette.State p) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, p, inline);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, p, inline, predict);
         }
 
         State renaming(Optional<Renaming> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, link, palette, inline);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, link, palette, inline, predict);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -129,18 +136,18 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
         }
 
         State link(Optional<Link> l) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, l, palette, inline);
+                    renaming, symbols, l, palette, inline, predict);
         }
 
         /** The problems of {@code file}, worst first, then in order. */

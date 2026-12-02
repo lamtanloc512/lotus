@@ -1561,13 +1561,15 @@ public final class Interaction {
      * @param minimap     the file in miniature at the right, when the editor shows one
      * @param bars        the gutter's diff bars ({@link lotus.api.GutterMark}), inside the gutter at its right edge,
      *                    for the visible lines; none without line numbers
+     * @param ghost       the text shown but not held ({@link lotus.api.Ghost}), where it is drawn, when its line is visible
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
                              List<Row> rows, List<Rect> selection, List<Rect> marks, List<Rect> brackets,
                              Optional<Rect> caret,
                              Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
-                             List<Rect> links, Optional<Minimap> minimap, List<Bar> bars) {
+                             List<Rect> links, Optional<Minimap> minimap, List<Bar> bars, Optional<GhostText> ghost) {
         public EditorView {
+            Objects.requireNonNull(ghost, "ghost");
             bars = List.copyOf(bars);
             links = List.copyOf(links);
             squiggles = List.copyOf(squiggles);
@@ -1605,6 +1607,21 @@ public final class Interaction {
      * @param point lines were removed here: drawn as a small triangle, not a bar
      */
     public record Bar(Rect rect, lotus.api.Color color, boolean point) {
+    }
+
+    /**
+     * A {@link lotus.api.Ghost} as drawn: its text from {@code x} on the line whose top is {@code y}.
+     *
+     * @param x     where it starts, in window coordinates
+     * @param y     its line's top, as a {@link Row}'s
+     * @param text  what is shown
+     * @param color its colour
+     */
+    public record GhostText(float x, float y, String text, lotus.api.Color color) {
+        public GhostText {
+            Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(color, "color");
+        }
     }
 
     /** One run of characters in a minimap, and its colour when its syntax has one. */

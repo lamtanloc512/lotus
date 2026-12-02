@@ -139,7 +139,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 6.3 | Split the agent into a server, headless mode, a command line | L | O | 3.1 | merged: `lotus.agent.cli` (`Engine` over the user's settings, AgentScope or Codex); `lotus-agent request…` prints the run or JSON lines (`--json`), refuses what it would ask unless `--yes`, continues a session file (`--session`); `Lotuspad.app/Contents/MacOS/lotus-agent` |
 | 6.4 | ACP | M | O | 6.3 | merged: `lotus-agent acp` serves ACP v1 on stdio (`AcpServer`): initialize, session/new with the four modes, session/prompt with message, thought, tool call (diffs) and plan updates, session/request_permission for what the mode asks, session/set_mode, session/cancel |
 | 6.5 | Inline assist, ⌘K | M | S | | merged: ⌘K (Ctrl+K) on the selected lines or the caret's: the model rewrites them as asked (one call, no tools), the answer shows as a diff above the editor, Accept puts it in as one undoable edit (`InlineEdit`) |
-| 6.6 | Edit prediction (ghost text) | L | O | 5.9 | todo |
+| 6.6 | Edit prediction (ghost text) | L | O | 5.9 | merged, one line at a time: `lotus.api.Ghost` (`editor.ghost(...)`), text the editor shows after the caret without holding it, drawn after the line's text when text follows the caret (law: a ghost moves nothing else drawn); Lotuspad's `Predict` asks the model (`AgentPort.summarize`) when typing rests 600 ms at the end of a line, shows the guess while the text and caret are the ones it was made for, Tab takes it, Escape drops it; off until Settings turns on "Predict the rest of the line". A guess of several lines waits for the display map (1.7) and 5.9 |
 
 ## E7. App platform
 

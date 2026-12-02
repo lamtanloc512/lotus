@@ -246,7 +246,29 @@ final class Editors {
                 .ifPresent(r -> spans(lines, r.start(), r.end(), first, last, m, b, area, text, links, false));
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
                 brackets, caret, composition, guides, waves, links, minimap(id, ed, lines, area, m, b),
-                bars(ed, lines, first, last, m, b, area));
+                bars(ed, lines, first, last, m, b, area), ghost(ed, edit, lines, first, last, m, b, left, area, text));
+    }
+
+    /**
+     * Where the editor's {@link lotus.api.Ghost} is drawn: at its index, or after its line's text when text that is
+     * not blank follows the index there; nothing while an input method composes, past the text, or off screen.
+     */
+    private static Optional<Interaction.GhostText> ghost(Node.Editor<?> ed, TextEdit edit, Lines lines, int first,
+                                                         int last, Metrics m, Rect b, float left, Interaction.Area area,
+                                                         TextMeasurer text) {
+        var g = ed.assist().ghost();
+        if (g.isEmpty() || g.get().text().isEmpty() || edit.composing() || g.get().at() > edit.shown().length()) {
+            return Optional.empty();
+        }
+        int at = g.get().at();
+        int line = lines.lineOf(at);
+        if (line < first || line > last) {
+            return Optional.empty();
+        }
+        int end = lines.end(line);
+        int from = edit.shown().substring(at, end).isBlank() ? at : end;
+        return Optional.of(new Interaction.GhostText(left + x(lines, from, m, text),
+                b.y() + line * m.lineHeight() - area.scrollY(), g.get().text(), g.get().color()));
     }
 
     // ---- diff bars --------------------------------------------------------------------------------

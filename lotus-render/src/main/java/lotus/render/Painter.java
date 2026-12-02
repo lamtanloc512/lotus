@@ -194,6 +194,8 @@ public final class Painter {
         for (var row : view.rows()) {
             text.drawRuns(canvas, row.text(), view.spec(), ink, row.runs(), view.left(), row.y());
         }
+        view.ghost().ifPresent(g -> text.draw(canvas, lotus.core.Lines.expand(g.text()), view.spec(), g.color().argb(),
+                g.x(), g.y(), UNBOUNDED));
         for (var w : view.squiggles()) {
             squiggle(canvas, w);
         }
