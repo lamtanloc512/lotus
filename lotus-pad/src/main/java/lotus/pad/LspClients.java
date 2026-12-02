@@ -165,6 +165,8 @@ final class LspClients implements LanguagePort, AutoCloseable {
         int version;
         boolean open;
         String language;
+        /** The text as the editor gave it, which is what the server has (less a byte order mark). */
+        String text = "";
     }
 
     /** Servers found on {@code path}: the directories searched, in order. */
@@ -175,6 +177,42 @@ final class LspClients implements LanguagePort, AutoCloseable {
     /** Servers found where the user's login shell looks, and where package managers put them. */
     static LspClients ofLoginShell() {
         return new LspClients(searchPath());
+    }
+
+    /**
+     * Registers a server that is already running for {@code language} in {@code root}, as {@link #launch} would have
+     * made it: for tests, which speak to a scripted one.
+     */
+    void attach(Path root, String language, LanguageServer remote, ServerCapabilities capabilities) {
+        synchronized (this) {
+            servers.put(language + "@" + root, CompletableFuture.completedFuture(
+                    new Server(language, null, remote, false, capabilities)));
+        }
+    }
+
+    /** What the servers say to the editor, for tests to say it. */
+    LanguageClient client() {
+        return new Client();
+    }
+
+    @Override
+    public void changedOnDisk(List<Path> files) {
+        if (files.isEmpty()) {
+            return;
+        }
+        var changes = files.stream().map(f -> new org.eclipse.lsp4j.FileEvent(uri(f),
+                org.eclipse.lsp4j.FileChangeType.Changed)).toList();
+        List<CompletableFuture<Server>> all;
+        synchronized (this) {
+            all = new ArrayList<>(servers.values());
+        }
+        for (var f : all) {
+            var server = f.getNow(null);
+            if (server != null) {
+                server.remote().getWorkspaceService().didChangeWatchedFiles(
+                        new org.eclipse.lsp4j.DidChangeWatchedFilesParams(changes));
+            }
+        }
     }
 
     // ---- the language of a file ------------------------------------------------------------------
@@ -248,19 +286,29 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 return; // a late update: a newer one was sent already
             }
             d.seq = seq;
+            d.text = text;
             var uri = uri(file);
             var remote = server.get().remote().getTextDocumentService();
             if (!d.open) {
                 d.open = true;
                 d.version = 1;
                 d.language = spec.get().id();
-                remote.didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(uri, languageId(file, spec.get()), 1, text)));
+                remote.didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(uri, languageId(file, spec.get()), 1, withoutMark(text))));
             } else {
                 d.version++;
                 remote.didChange(new DidChangeTextDocumentParams(new VersionedTextDocumentIdentifier(uri, d.version),
-                        List.of(new TextDocumentContentChangeEvent(text))));
+                        List.of(new TextDocumentContentChangeEvent(withoutMark(text)))));
             }
         }
+    }
+
+    /**
+     * What a server is sent of {@code text}: servers drop a leading byte order mark when they read a file, so an
+     * open document is sent without it, and a closed file's columns agree with an open one's ({@link Lsp#index}
+     * does not count the mark either).
+     */
+    static String withoutMark(String text) {
+        return text.startsWith("\uFEFF") ? text.substring(1) : text;
     }
 
     @Override
@@ -696,7 +744,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         }
         return workspaceEdit(server.get().remote().getTextDocumentService()
                 .rename(new RenameParams(new TextDocumentIdentifier(uri(file)), position(at), newName))
-                .get(TIMEOUT_S, TimeUnit.SECONDS));
+                .get(TIMEOUT_S, TimeUnit.SECONDS), this::fileOf);
     }
 
     @Override
@@ -725,7 +773,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
                     }
                     long ref = ++lastAction;
                     actions.put(ref, item);
-                    out.add(action(item, ref));
+                    out.add(action(item, ref, this::fileOf));
                 }
             }
         }
@@ -747,7 +795,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         synchronized (this) {
             actions.put(action.ref(), Either.forRight(resolved));
         }
-        return action(Either.forRight(resolved), action.ref());
+        return action(Either.forRight(resolved), action.ref(), this::fileOf);
     }
 
     @Override
@@ -755,8 +803,8 @@ final class LspClients implements LanguagePort, AutoCloseable {
         var held = kept(action);
         var command = held.isLeft() ? held.getLeft() : held.getRight().getCommand();
         var server = existing(file);
-        if (command == null || server.isEmpty()) {
-            return;
+        if (command == null || server.isEmpty() || !lists(server.get().capabilities(), command.getCommand())) {
+            return; // a command the server never listed is for the editor itself
         }
         server.get().remote().getWorkspaceService().executeCommand(new ExecuteCommandParams(command.getCommand(),
                 command.getArguments() == null ? List.of() : command.getArguments())).get(TIMEOUT_S, TimeUnit.SECONDS);
@@ -769,6 +817,12 @@ final class LspClients implements LanguagePort, AutoCloseable {
             throw new IllegalStateException("the server's list of actions is gone: ask for the actions again");
         }
         return held;
+    }
+
+    /** Whether the server lists {@code command} among those it runs. */
+    static boolean lists(ServerCapabilities caps, String command) {
+        var provider = caps.getExecuteCommandProvider();
+        return provider != null && provider.getCommands() != null && provider.getCommands().contains(command);
     }
 
     /** Whether the server checks a place before renaming there. */
@@ -809,31 +863,73 @@ final class LspClients implements LanguagePort, AutoCloseable {
      * operations and documents that are not files go to {@code unsupported}, which makes the edit refused whole.
      */
     static Lsp.WorkspaceEdit workspaceEdit(org.eclipse.lsp4j.WorkspaceEdit edit) {
+        return workspaceEdit(edit, LspClients::pathOf);
+    }
+
+    /** {@link #workspaceEdit(org.eclipse.lsp4j.WorkspaceEdit)} with {@code fileOf} turning each URI into a path. */
+    static Lsp.WorkspaceEdit workspaceEdit(org.eclipse.lsp4j.WorkspaceEdit edit, java.util.function.Function<String, Path> fileOf) {
         if (edit == null) {
             return Lsp.WorkspaceEdit.EMPTY;
         }
         var files = new java.util.LinkedHashMap<Path, List<Lsp.Edit>>();
+        var versions = new java.util.LinkedHashMap<Path, Integer>();
         var unsupported = new ArrayList<String>();
         if (edit.getDocumentChanges() != null && !edit.getDocumentChanges().isEmpty()) {
             for (var change : edit.getDocumentChanges()) {
                 if (change.isLeft()) {
                     TextDocumentEdit text = change.getLeft();
-                    collect(files, unsupported, text.getTextDocument().getUri(), text.getEdits());
+                    collect(files, versions, unsupported, fileOf, text.getTextDocument().getUri(),
+                            text.getTextDocument().getVersion(), text.getEdits());
                 } else {
                     unsupported.add(describe(change.getRight()));
                 }
             }
         } else if (edit.getChanges() != null) {
-            edit.getChanges().forEach((uri, edits) -> collect(files, unsupported, uri, edits));
+            edit.getChanges().forEach((uri, edits) -> collect(files, versions, unsupported, fileOf, uri, null, edits));
         }
-        return new Lsp.WorkspaceEdit(files, unsupported);
+        return new Lsp.WorkspaceEdit(files, unsupported, versions);
     }
 
-    private static void collect(Map<Path, List<Lsp.Edit>> files, List<String> unsupported, String uri,
+    /** The file a {@code file:} URI names, as an absolute normalised path. */
+    private static Path pathOf(String uri) {
+        return Path.of(URI.create(uri)).toAbsolutePath().normalize();
+    }
+
+    /**
+     * {@code file} as the client knows it: the path of the open document that is the same file (another spelling:
+     * a link, another case, another Unicode form), else {@code file}.
+     */
+    private Path fileOf(String uri) {
+        var path = pathOf(uri);
+        List<Path> open = new ArrayList<>();
+        synchronized (this) {
+            if (docs.containsKey(path)) {
+                return path;
+            }
+            docs.forEach((p, d) -> {
+                if (d.open) {
+                    open.add(p);
+                }
+            });
+        }
+        for (var p : open) {
+            try {
+                if (Files.isSameFile(p, path)) {
+                    return p;
+                }
+            } catch (IOException e) {
+                // one of them is not on disk: not the same file
+            }
+        }
+        return path;
+    }
+
+    private static void collect(Map<Path, List<Lsp.Edit>> files, Map<Path, Integer> versions, List<String> unsupported,
+                                java.util.function.Function<String, Path> fileOf, String uri, Integer version,
                                 List<org.eclipse.lsp4j.TextEdit> edits) {
         Path file;
         try {
-            file = Path.of(URI.create(uri)).toAbsolutePath().normalize();
+            file = fileOf.apply(uri);
         } catch (IllegalArgumentException | java.nio.file.FileSystemNotFoundException e) {
             unsupported.add("change " + uri + ", which is not a file");
             return;
@@ -841,6 +937,12 @@ final class LspClients implements LanguagePort, AutoCloseable {
         var list = files.computeIfAbsent(file, f -> new ArrayList<>());
         for (var e : edits) {
             list.add(new Lsp.Edit(span(e.getRange()), e.getNewText()));
+        }
+        if (version != null && !edits.isEmpty()) {
+            var before = versions.putIfAbsent(file, version);
+            if (before != null && !before.equals(version)) {
+                unsupported.add("change " + file.getFileName() + " as it was at two different versions");
+            }
         }
     }
 
@@ -861,13 +963,17 @@ final class LspClients implements LanguagePort, AutoCloseable {
 
     /** A listed code action, or a bare command, as a value; {@code ref} names it for later. */
     static Lsp.Action action(Either<Command, CodeAction> item, long ref) {
+        return action(item, ref, LspClients::pathOf);
+    }
+
+    private static Lsp.Action action(Either<Command, CodeAction> item, long ref, java.util.function.Function<String, Path> fileOf) {
         if (item.isLeft()) {
             return new Lsp.Action(item.getLeft().getTitle() == null ? "" : item.getLeft().getTitle(), "", Optional.empty(),
                     true, ref);
         }
         var a = item.getRight();
         return new Lsp.Action(a.getTitle() == null ? "" : a.getTitle(), a.getKind() == null ? "" : a.getKind(),
-                a.getEdit() == null ? Optional.empty() : Optional.of(workspaceEdit(a.getEdit())), a.getCommand() != null,
+                a.getEdit() == null ? Optional.empty() : Optional.of(workspaceEdit(a.getEdit(), fileOf)), a.getCommand() != null,
                 ref);
     }
 
@@ -1006,12 +1112,36 @@ final class LspClients implements LanguagePort, AutoCloseable {
         workspace.setWorkspaceFolders(true);
         workspace.setConfiguration(true);
         workspace.setApplyEdit(true);
+        workspace.setDidChangeWatchedFiles(new org.eclipse.lsp4j.DidChangeWatchedFilesCapabilities(false)); // sent for what the editor writes, nothing is registered
         var edits = new WorkspaceEditCapabilities();
         edits.setDocumentChanges(true); // converted; resource operations are not declared: no file operations
         workspace.setWorkspaceEdit(edits);
         workspace.setSymbol(new org.eclipse.lsp4j.SymbolCapabilities(kinds)); // no resolve support: ranges only
         caps.setWorkspace(workspace);
         return caps;
+    }
+
+    /** Why {@code edit} is for text the server no longer has: a version it names is not the one last sent. */
+    private synchronized Optional<String> stale(Lsp.WorkspaceEdit edit) {
+        for (var entry : edit.versions().entrySet()) {
+            var d = docs.get(entry.getKey());
+            if (d != null && d.open && d.version != entry.getValue()) {
+                return Optional.of(entry.getKey().getFileName() + " is at version " + d.version
+                        + " but the edit is for version " + entry.getValue());
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The text of each open document as the servers last had it. */
+    private synchronized Map<Path, String> sentTexts() {
+        var out = new HashMap<Path, String>();
+        docs.forEach((p, d) -> {
+            if (d.open) {
+                out.put(p, d.text);
+            }
+        });
+        return out;
     }
 
     /** What the servers say to the editor. */
@@ -1091,11 +1221,19 @@ final class LspClients implements LanguagePort, AutoCloseable {
 
         @Override
         public CompletableFuture<ApplyWorkspaceEditResponse> applyEdit(ApplyWorkspaceEditParams params) {
-            var edit = workspaceEdit(params.getEdit());
-            events.add(new Lsp.ApplyEdit(params.getLabel() == null ? "Edit from the server" : params.getLabel(), edit));
+            var edit = workspaceEdit(params.getEdit(), LspClients.this::fileOf);
+            var stale = stale(edit);
+            if (stale.isPresent()) {
+                var refused = new ApplyWorkspaceEditResponse(false);
+                refused.setFailureReason(stale.get());
+                return CompletableFuture.completedFuture(refused);
+            }
+            events.add(new Lsp.ApplyEdit(params.getLabel() == null ? "Edit from the server" : params.getLabel(), edit,
+                    sentTexts()));
             // The answer does not wait for the app: the edit is handed over, and the server hears "applied" unless
-            // it asks for what the app refuses at sight (file operations, overlapping edits). The app may still
-            // drop it later (text changed, a file unwritable) and says so to the user, not to the server.
+            // it asks for what is refused at sight (file operations, overlapping edits, a version that is not the
+            // one last sent). The app may still drop it later (text changed, a file unwritable) and says so to the
+            // user, not to the server.
             var refusal = Lsp.refusal(edit);
             var answer = new ApplyWorkspaceEditResponse(refusal.isEmpty());
             refusal.ifPresent(answer::setFailureReason);
@@ -1146,7 +1284,9 @@ final class LspClients implements LanguagePort, AutoCloseable {
             } catch (Exception e) {
                 // it is going anyway
             }
-            s.process().destroy();
+            if (s.process() != null) {
+                s.process().destroy();
+            }
         }
     }
 

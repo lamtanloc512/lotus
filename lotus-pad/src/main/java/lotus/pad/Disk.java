@@ -104,6 +104,25 @@ public final class Disk {
         return file;
     }
 
+    /**
+     * Applies {@code edits} to a file as it is on disk and writes exactly the result: no line end is converted
+     * and nothing outside the edited ranges changes, whatever the file's line ends (the positions are counted
+     * as the protocol counts them, see {@link Lsp#index}; a byte order mark stays where it is and is not
+     * counted). For a file that is not open in the editor, where {@link #read} and {@link #write} would
+     * normalise it.
+     *
+     * @throws IOException if it is not valid UTF-8 (it is left untouched) or cannot be read or written
+     */
+    static void edit(Path file, List<Lsp.Edit> edits) throws IOException {
+        String raw;
+        try {
+            raw = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(Files.readAllBytes(file))).toString();
+        } catch (CharacterCodingException e) {
+            throw new IOException("not valid UTF-8 text");
+        }
+        Files.write(file, Lsp.apply(raw, edits).getBytes(StandardCharsets.UTF_8));
+    }
+
     /** Every file under {@code root} (up to {@code limit}), skipping {@link #SKIPPED} and hidden folders. */
     static List<Path> index(Path root, int limit) throws IOException {
         var out = new ArrayList<Path>();

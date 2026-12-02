@@ -152,33 +152,80 @@ final class Lsp {
 
     // ---- positions and indices -------------------------------------------------------------------
 
-    /** The index in {@code text} of {@code p}, clamped into the text (past a line's end: its end). */
+    /**
+     * The index in {@code text} of {@code p}, clamped into the text (past a line's end: its end). Lines are
+     * counted as the protocol counts them: a line ends at LF, CRLF or a lone CR, and its columns never include
+     * its end. A leading U+FEFF (a byte order mark) is not counted: servers drop it when they read a file, and
+     * Lotuspad does not send it, so column 0 of the first line is the index after it.
+     */
     static int index(String text, Pos p) {
-        int at = 0;
+        int at = bomLength(text);
         for (int line = 0; line < p.line(); line++) {
-            int nl = text.indexOf('\n', at);
-            if (nl < 0) {
+            int end = lineEnd(text, at);
+            if (end >= text.length()) {
                 return text.length();
             }
-            at = nl + 1;
+            at = end + terminatorLength(text, end);
         }
-        int end = text.indexOf('\n', at);
-        if (end < 0) {
-            end = text.length();
-        }
-        return Math.min(at + p.character(), end);
+        return Math.min(at + p.character(), lineEnd(text, at));
     }
 
-    /** The position of index {@code i} in {@code text}. */
+    /**
+     * The position of index {@code i} in {@code text}, counted as {@link #index} counts. An index inside a CRLF has
+     * no position of its own: it is the end of its line. An index inside the byte order mark is the line's start.
+     */
     static Pos pos(String text, int i) {
         int at = Math.clamp(i, 0, text.length());
         int line = 0;
-        int start = 0;
-        for (int k = text.indexOf('\n'); k >= 0 && k < at; k = text.indexOf('\n', k + 1)) {
-            line++;
-            start = k + 1;
+        int start = bomLength(text);
+        if (at < start) {
+            return new Pos(0, 0);
         }
-        return new Pos(line, at - start);
+        while (true) {
+            int end = lineEnd(text, start);
+            if (end >= text.length()) {
+                return new Pos(line, at - start);
+            }
+            int next = end + terminatorLength(text, end);
+            if (at < next) {
+                return new Pos(line, Math.min(at, end) - start);
+            }
+            line++;
+            start = next;
+        }
+    }
+
+    /** 1 when {@code text} starts with a byte order mark, which the protocol does not count; else 0. */
+    private static int bomLength(String text) {
+        return !text.isEmpty() && text.charAt(0) == '\uFEFF' ? 1 : 0;
+    }
+
+    /** The index of the first line end at or after {@code from}, or the text's length when there is none. */
+    private static int lineEnd(String text, int from) {
+        for (int i = from; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\n' || c == '\r') {
+                return i;
+            }
+        }
+        return text.length();
+    }
+
+    /** How long the line end at {@code end} is: 2 for CRLF, else 1. */
+    private static int terminatorLength(String text, int end) {
+        return text.charAt(end) == '\r' && end + 1 < text.length() && text.charAt(end + 1) == '\n' ? 2 : 1;
+    }
+
+    /**
+     * {@code edits} for a document open in the editor, whose text has LF line ends only (and whose servers were
+     * sent that text): the CRLF and the lone CR in each new text are one LF, so the document stays plain.
+     */
+    static List<Edit> forDocument(List<Edit> edits) {
+        var out = new ArrayList<Edit>();
+        for (var e : edits) {
+            out.add(new Edit(e.span(), e.text().replace("\r\n", "\n").replace('\r', '\n')));
+        }
+        return List.copyOf(out);
     }
 
     /**
@@ -408,10 +455,12 @@ final class Lsp {
      * text as it is before any of them.
      *
      * @param files       the edits of each file that has any, files in path order
-     * @param unsupported what the server also asks for that Lotuspad does not do (create, rename or delete a file):
-     *                    an edit with any is refused whole
+     * @param unsupported what the server also asks for that Lotuspad does not do (create, rename or delete a file),
+     *                    or what makes no sense (one file at two versions): an edit with any is refused whole
+     * @param versions    the version of a file's text the server made its edits for, when it said (only for files
+     *                    that have edits); a file the server did not number is not here
      */
-    record WorkspaceEdit(Map<Path, List<Edit>> files, List<String> unsupported) {
+    record WorkspaceEdit(Map<Path, List<Edit>> files, List<String> unsupported, Map<Path, Integer> versions) {
         WorkspaceEdit {
             var sorted = new TreeMap<Path, List<Edit>>();
             files.forEach((file, edits) -> {
@@ -421,6 +470,18 @@ final class Lsp {
             });
             files = Collections.unmodifiableMap(sorted);
             unsupported = List.copyOf(unsupported);
+            var numbered = new TreeMap<Path, Integer>();
+            versions.forEach((file, version) -> {
+                if (sorted.containsKey(file)) {
+                    numbered.put(file, Objects.requireNonNull(version, "version"));
+                }
+            });
+            versions = Collections.unmodifiableMap(numbered);
+        }
+
+        /** An edit whose files the server did not number. */
+        WorkspaceEdit(Map<Path, List<Edit>> files, List<String> unsupported) {
+            this(files, unsupported, Map.of());
         }
 
         /** Changes nothing and asks for nothing. */
@@ -588,11 +649,20 @@ final class Lsp {
         return List.copyOf(out);
     }
 
-    /** A server asks the editor to change files (while it runs a command, say). */
-    record ApplyEdit(String label, WorkspaceEdit edit) implements Event {
+    /**
+     * A server asks the editor to change files (while it runs a command, say). {@code sent} is the text of each
+     * open document as the server last had it: the edit is for those texts.
+     */
+    record ApplyEdit(String label, WorkspaceEdit edit, Map<Path, String> sent) implements Event {
         ApplyEdit {
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(edit, "edit");
+            sent = Map.copyOf(sent);
+        }
+
+        /** An edit of which texts the server had is not known: the texts now are what it is for. */
+        ApplyEdit(String label, WorkspaceEdit edit) {
+            this(label, edit, Map.of());
         }
     }
 }

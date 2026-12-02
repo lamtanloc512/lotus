@@ -70,6 +70,76 @@ class LspLawsTest {
         }
     }
 
+    // ---- how the protocol counts lines in a raw text ---------------------------------------------
+
+    /** The protocol ends a line at LF, CRLF or a lone CR; a line's columns never include its end. */
+    @Example
+    void aLineEndsAtLfCrlfOrALoneCrAndItsColumnsDoNotIncludeTheEnd() {
+        var text = "ab\r\ncd\ref\ngh";
+        assertThat(Lsp.index(text, new Lsp.Pos(0, 2))).isEqualTo(2);
+        assertThat(Lsp.index(text, new Lsp.Pos(0, 99))).isEqualTo(2); // not between the CR and the LF
+        assertThat(Lsp.index(text, new Lsp.Pos(1, 0))).isEqualTo(4);
+        assertThat(Lsp.index(text, new Lsp.Pos(1, 99))).isEqualTo(6); // before the lone CR
+        assertThat(Lsp.index(text, new Lsp.Pos(2, 0))).isEqualTo(7);
+        assertThat(Lsp.index(text, new Lsp.Pos(3, 1))).isEqualTo(11);
+        assertThat(Lsp.index(text, new Lsp.Pos(4, 0))).isEqualTo(text.length());
+        assertThat(Lsp.pos(text, 2)).isEqualTo(new Lsp.Pos(0, 2));
+        assertThat(Lsp.pos(text, 3)).isEqualTo(new Lsp.Pos(0, 2)); // inside a CRLF: the end of its line
+        assertThat(Lsp.pos(text, 4)).isEqualTo(new Lsp.Pos(1, 0));
+        assertThat(Lsp.pos(text, 7)).isEqualTo(new Lsp.Pos(2, 0));
+        assertThat(Lsp.pos(text, text.length())).isEqualTo(new Lsp.Pos(3, 2));
+    }
+
+    @Provide
+    Arbitrary<String> rawTexts() {
+        return Arbitraries.strings().withChars("ab \n\r\tλ😀").ofMaxLength(40);
+    }
+
+    /** Index and position are inverse on a raw text too, except inside a CRLF, which has no position of its own. */
+    @Property(tries = 500)
+    void indexAndPositionAreInverseOnARawText(@ForAll("rawTexts") String text) {
+        for (int i = 0; i <= text.length(); i++) {
+            boolean insideCrlf = i > 0 && i < text.length() && text.charAt(i - 1) == '\r' && text.charAt(i) == '\n';
+            var back = Lsp.index(text, Lsp.pos(text, i));
+            assertThat(back).isEqualTo(insideCrlf ? i - 1 : i);
+        }
+    }
+
+    /** A position past a line's end stops before that line's end, of any kind. */
+    @Property(tries = 300)
+    void positionsPastALinesEndStopBeforeItsEndOfAnyKind(@ForAll("rawTexts") String text) {
+        for (int line = 0; line < 8; line++) {
+            int at = Lsp.index(text, new Lsp.Pos(line, 1_000));
+            assertThat(at == text.length() || text.charAt(at) == '\n' || text.charAt(at) == '\r').isTrue();
+        }
+    }
+
+    /** The mark is not in the protocol's count: the first line's columns start after it. */
+    @Example
+    void aLeadingByteOrderMarkIsNotCounted() {
+        var text = "\uFEFFab\ncd";
+        assertThat(Lsp.index(text, new Lsp.Pos(0, 0))).isEqualTo(1);
+        assertThat(Lsp.index(text, new Lsp.Pos(0, 2))).isEqualTo(3);
+        assertThat(Lsp.index(text, new Lsp.Pos(1, 1))).isEqualTo(5);
+        assertThat(Lsp.pos(text, 1)).isEqualTo(new Lsp.Pos(0, 0));
+        assertThat(Lsp.pos(text, 0)).isEqualTo(new Lsp.Pos(0, 0));
+        assertThat(Lsp.pos(text, 3)).isEqualTo(new Lsp.Pos(0, 2));
+        assertThat(Lsp.apply(text, List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 1)), "X"))))
+                .isEqualTo("\uFEFFXb\ncd");
+        assertThat(Lsp.apply("\uFEFF", List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "i"))))
+                .isEqualTo("\uFEFFi");
+        var middle = "a\uFEFFb"; // only a leading mark is set aside
+        assertThat(Lsp.index(middle, new Lsp.Pos(0, 2))).isEqualTo(2);
+    }
+
+    /** Edits for a document take plain line ends: CRLF and a lone CR in the new text are one LF. */
+    @Example
+    void editsForADocumentHaveLfOnlyInTheirNewText() {
+        var at = new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0));
+        var edits = Lsp.forDocument(List.of(new Lsp.Edit(at, "a\r\nb\rc\nd\r\r\ne")));
+        assertThat(edits).containsExactly(new Lsp.Edit(at, "a\nb\nc\nd\n\ne"));
+    }
+
     @Property(tries = 300)
     void positionsPastALinesEndStopAtIt(@ForAll("texts") String text) {
         var lines = text.split("\n", -1);
@@ -137,6 +207,104 @@ class LspLawsTest {
         assertThat(Lsp.refusal(listed)).isEmpty();
         assertThat(Lsp.refusal(other)).isEmpty();
         assertThat(other.applyTo(Map.of(FILE, text))).isEqualTo(listed.applyTo(Map.of(FILE, text)));
+    }
+
+    // ---- an independent model of applying edits -----------------------------------------------------
+
+    /** The start of each line of {@code text}, counted as the protocol counts (LF, CRLF, a lone CR); no mark. */
+    static List<Integer> lineStarts(String text) {
+        var starts = new ArrayList<Integer>(List.of(0));
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') {
+                i++;
+                starts.add(i + 1);
+            } else if (c == '\n' || c == '\r') {
+                starts.add(i + 1);
+            }
+        }
+        return starts;
+    }
+
+    static Lsp.Pos posOf(String text, int index) {
+        var starts = lineStarts(text);
+        int line = 0;
+        while (line + 1 < starts.size() && starts.get(line + 1) <= index) {
+            line++;
+        }
+        return new Lsp.Pos(line, index - starts.get(line));
+    }
+
+    static int offsetOf(String text, Lsp.Pos p) {
+        return lineStarts(text).get(p.line()) + p.character();
+    }
+
+    /**
+     * The text with {@code edits} applied one at a time from the end of the text, so earlier offsets never move.
+     * Edits are taken last to first in the order the protocol gives them: by start, then end, then as listed, so
+     * inserts at one place end up in listed order.
+     */
+    static String oneAtATimeFromTheEnd(String text, List<Lsp.Edit> edits) {
+        var order = new ArrayList<Integer>();
+        for (int i = 0; i < edits.size(); i++) {
+            order.add(i);
+        }
+        order.sort(java.util.Comparator.<Integer>comparingInt(i -> offsetOf(text, edits.get(i).span().start()))
+                .thenComparingInt(i -> offsetOf(text, edits.get(i).span().end())).thenComparingInt(i -> i));
+        var out = new StringBuilder(text);
+        for (int k = order.size() - 1; k >= 0; k--) {
+            var e = edits.get(order.get(k));
+            out.replace(offsetOf(text, e.span().start()), offsetOf(text, e.span().end()), e.text());
+        }
+        return out.toString();
+    }
+
+    @Provide
+    Arbitrary<List<Integer>> manyCuts() {
+        return Arbitraries.integers().between(0, 40).list().ofMaxSize(14);
+    }
+
+    /** Edits over sorted points that may repeat: replacements, inserts, adjacent edits, several inserts at one place. */
+    static List<Lsp.Edit> touching(String text, List<Integer> cuts) {
+        var points = new ArrayList<Integer>();
+        for (int c : cuts) {
+            int p = Math.min(c, text.length());
+            if (p > 0 && p < text.length() && text.charAt(p - 1) == '\r' && text.charAt(p) == '\n') {
+                p--; // not inside a CRLF
+            }
+            points.add(p);
+        }
+        java.util.Collections.sort(points);
+        var edits = new ArrayList<Lsp.Edit>();
+        for (int i = 0; i + 1 < points.size(); i += 2) {
+            edits.add(new Lsp.Edit(new Lsp.Span(posOf(text, points.get(i)), posOf(text, points.get(i + 1))), "<" + i + ">"));
+        }
+        return edits;
+    }
+
+    /**
+     * Whatever order a server lists edits that do not overlap in (inserts, edits that touch, several inserts at
+     * one place), applying them gives what applying them one at a time from the end gives, with inserts at one
+     * place in the order they were listed; and they are not refused.
+     */
+    @Property(tries = 1000)
+    void applyingEditsThatTouchMatchesTheOneAtATimeModel(@ForAll("rawTexts") String text,
+                                                         @ForAll("manyCuts") List<Integer> cuts, @ForAll long seed) {
+        var edits = new ArrayList<>(touching(text, cuts));
+        java.util.Collections.shuffle(edits, new Random(seed));
+        assertThat(Lsp.overlap(edits)).isFalse();
+        assertThat(Lsp.refusal(new Lsp.WorkspaceEdit(Map.of(FILE, edits), List.of()))).isEmpty();
+        assertThat(Lsp.apply(text, edits)).isEqualTo(oneAtATimeFromTheEnd(text, edits));
+    }
+
+    @Example
+    void theModelAgreesOnTheCasesTheOldPropertyNeverMade() {
+        var text = "abcdef";
+        var at2 = new Lsp.Span(new Lsp.Pos(0, 2), new Lsp.Pos(0, 2));
+        var edits = List.of(new Lsp.Edit(at2, "1"), new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 2), new Lsp.Pos(0, 4)), "R"),
+                new Lsp.Edit(at2, "2"), new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 5)), "S"));
+        assertThat(oneAtATimeFromTheEnd(text, edits)).isEqualTo("ab12RSf");
+        assertThat(Lsp.apply(text, edits)).isEqualTo("ab12RSf");
     }
 
     /** An edit that overlaps another is always refused, whatever the order, and whatever else is in the list. */

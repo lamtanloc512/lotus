@@ -355,8 +355,15 @@ final class Code {
         }
     }
 
-    /** A command to send to the server of {@code file}, once the edit of the action has been applied. */
-    record Run(Path file, Lsp.Action action) {
+    /**
+     * A command to send to the server of {@code file}, once the edit of the action has been applied.
+     *
+     * @param touched the open files the server must have the text of before it gets the command
+     */
+    record Run(Path file, Lsp.Action action, List<Path> touched) {
+        Run {
+            touched = List.copyOf(touched);
+        }
     }
 
     /** What changing files on disk did. */
@@ -447,7 +454,11 @@ final class Code {
                 }
                 yield text.contains("failed") ? Toasts.show(next, lotus.kit.Kit.Tone.ERROR, "Language server failed", text) : Next.of(next);
             }
-            case Event(Lsp.ApplyEdit(var label, var edit)) -> applyEdit(m, label, snapshot(m), edit, Optional.empty(), env);
+            case Event(Lsp.ApplyEdit(var label, var edit, var sent)) -> {
+                var asked = snapshot(m); // the texts the server had win: it made its edit for those
+                asked.putAll(sent);
+                yield applyEdit(m, label, asked, edit, Optional.empty(), env);
+            }
             case EventsEnded _, Synced _ -> Next.of(m);
             case CaretAt(var at) -> Next.of(m.code(c.caretAt(at)));
             case Complete() -> m.doc().filter(d -> served(d, env)).map(d -> complete(m, d, env))
@@ -549,7 +560,7 @@ final class Code {
                 if (d.isEmpty() || list.isEmpty()) {
                     return Next.<Pad.Model, Pad.Msg>of(m.notice(list.isEmpty() ? "Already formatted" : ""));
                 }
-                return Next.<Pad.Model, Pad.Msg>of(m.doc(d.get().text(Lsp.apply(before, list))).notice("Formatted"));
+                return Next.<Pad.Model, Pad.Msg>of(m.doc(d.get().text(Lsp.apply(before, Lsp.forDocument(list)))).notice("Formatted"));
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not format the file", e));
             case ShowProblems() -> Next.of(m.panel(Pad.Panel.PROBLEMS));
             case FindReferences() -> m.doc().filter(d -> served(d, env)).map(d -> {
@@ -845,14 +856,37 @@ final class Code {
             return Next.of(m.notice("Preparing " + action.title() + "\u2026"),
                     Cmd.perform(() -> env.languages().resolve(file, action), r -> new ActionResolved(file, asked, r)));
         }
-        var then = action.command() ? Optional.of(new Run(file, action)) : Optional.<Run>empty();
+        var touched = new ArrayList<Path>(List.of(file));
+        action.edit().ifPresent(e -> touched.addAll(e.files().keySet()));
+        var then = action.command() ? Optional.of(new Run(file, action, touched)) : Optional.<Run>empty();
         return action.edit().isPresent() ? applyEdit(m, action.title(), asked, action.edit().get(), then, env)
                 : sendCommand(m, then.orElseThrow(), env);
     }
 
+    /**
+     * Sends the command to the server in one command of its own that first sends the texts of the open files the
+     * edit touched (with sequence numbers taken here, so the follow-up sync of the same texts is dropped or
+     * repeated harmlessly): the server has the new text before the command, whatever order the other commands run in.
+     */
     private static Next<Pad.Model, Pad.Msg> sendCommand(Pad.Model m, Run run, Pad.Env env) {
-        return Next.of(m, Cmd.perform(() -> {
-            env.languages().execute(run.file(), run.action());
+        var port = env.languages();
+        var root = m.root();
+        var open = byPath(m);
+        var told = new ArrayList<Menus.Work>();
+        long seq = m.code().seq();
+        for (var file : run.touched()) {
+            var d = open.get(file);
+            if (d != null && port.language(file).isPresent()) {
+                long n = ++seq;
+                var text = d.text();
+                told.add(() -> port.change(root, file, text, n));
+            }
+        }
+        return Next.of(m.code(m.code().seq(seq)), Cmd.perform(() -> {
+            for (var w : told) {
+                w.run();
+            }
+            port.execute(run.file(), run.action());
             return true;
         }, r -> new Commanded(run.action().title(), r)));
     }
@@ -904,9 +938,10 @@ final class Code {
                 continue;
             }
             var d = docs.get(at);
-            docs.set(at, d.text(Lsp.apply(d.text(), entry.getValue())));
+            var plain = Lsp.forDocument(entry.getValue());
+            docs.set(at, d.text(Lsp.apply(d.text(), plain)));
             if (at == m.active()) { // the caret keeps its place in the text, not its index
-                int i = Lsp.mapIndex(d.text(), entry.getValue(), d.caret().index());
+                int i = Lsp.mapIndex(d.text(), plain, d.caret().index());
                 caret = Optional.of(new TextRange(i, i));
             }
             places += entry.getValue().size();
@@ -922,27 +957,40 @@ final class Code {
         int openPlaces = places;
         int openFiles = files;
         var root = m.root();
-        return Next.of(after.notice("Changing files\u2026"), Cmd.perform(() -> writeFiles(root, onDisk),
+        return Next.of(after.notice("Changing files\u2026"), Cmd.perform(() -> writeFiles(root, onDisk, env.languages()),
                 r -> new EditWritten(what, openPlaces, openFiles, r, then)));
     }
 
     /** Changes each file on disk; one that cannot be read or written is named, and the others still change. */
-    private static Disked writeFiles(Path root, Map<Path, List<Lsp.Edit>> edits) {
-        int places = 0;
-        int files = 0;
-        var failed = new ArrayList<String>();
-        for (var entry : edits.entrySet()) {
-            try {
-                var loaded = Disk.read(entry.getKey());
-                Disk.write(entry.getKey(), Lsp.apply(loaded.text(), entry.getValue()), loaded.eol());
-                places += entry.getValue().size();
-                files++;
-            } catch (java.io.IOException | RuntimeException e) {
-                failed.add(label(root, entry.getKey()) + " (" + (e instanceof java.nio.file.NoSuchFileException ? "no such file"
-                        : e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()) + ")");
+    static final java.util.concurrent.locks.ReentrantLock DISK = new java.util.concurrent.locks.ReentrantLock();
+
+    static Disked writeFiles(Path root, Map<Path, List<Lsp.Edit>> edits, LanguagePort port) {
+        DISK.lock(); // one apply at a time: each reads, changes and writes a file whole
+        try {
+            int places = 0;
+            int files = 0;
+            var failed = new ArrayList<String>();
+            var written = new ArrayList<Path>();
+            for (var entry : edits.entrySet()) {
+                try {
+                    Disk.edit(entry.getKey(), entry.getValue());
+                    places += entry.getValue().size();
+                    files++;
+                    written.add(entry.getKey());
+                } catch (java.io.IOException | RuntimeException e) {
+                    failed.add(label(root, entry.getKey()) + " (" + (e instanceof java.nio.file.NoSuchFileException ? "no such file"
+                            : e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()) + ")");
+                }
             }
+            try {
+                port.changedOnDisk(written); // before the next apply: a server must know of this one first
+            } catch (Exception e) {
+                // the files are changed; a server that cannot be told learns of them when it next reads them
+            }
+            return new Disked(places, files, failed);
+        } finally {
+            DISK.unlock();
         }
-        return new Disked(places, files, failed);
     }
 
     /** The one notification of an applied edit, in numbers, and the command that goes with it if all went well. */
