@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -230,6 +231,112 @@ class LspLawsTest {
         assertThat(Lsp.wordEnd("foo_bar.baz", 2)).isEqualTo(7);
         assertThat(Lsp.wordEnd("foo.", 3)).isEqualTo(3);
         assertThat(Lsp.wordEnd("", 0)).isZero();
+    }
+
+    // ---- symbols ------------------------------------------------------------------------------
+
+    private static final Path SYMBOLS_FILE = Path.of("/project/a.py");
+
+    /** The depths of a tree's symbols in document order: it starts at the top, and goes at most one level deeper. */
+    @Provide
+    Arbitrary<List<Integer>> depths() {
+        return Arbitraries.integers().between(0, 3).list().ofMaxSize(25).map(raw -> {
+            var out = new ArrayList<Integer>();
+            int last = -1;
+            for (int d : raw) {
+                last = Math.min(d, last + 1);
+                out.add(last);
+            }
+            return out;
+        });
+    }
+
+    /** A tree whose symbols, in document order, are named {@code 0}, {@code 1}, ... at the given depths. */
+    private static List<Lsp.Outline> tree(List<Integer> depths) {
+        var roots = new ArrayList<Object[]>(); // each: name, children (a list of the same)
+        var path = new ArrayList<List<Object[]>>(); // the child lists from the top down to the last symbol's parent
+        path.add(roots);
+        for (int i = 0; i < depths.size(); i++) {
+            while (path.size() > depths.get(i) + 1) {
+                path.removeLast();
+            }
+            var children = new ArrayList<Object[]>();
+            path.getLast().add(new Object[] {String.valueOf(i), children});
+            path.add(children);
+        }
+        return outlines(roots);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Lsp.Outline> outlines(List<Object[]> nodes) {
+        var out = new ArrayList<Lsp.Outline>();
+        for (var n : nodes) {
+            out.add(new Lsp.Outline((String) n[0], Lsp.SymbolKind.FUNCTION, new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 1)),
+                    outlines((List<Object[]>) n[1])));
+        }
+        return out;
+    }
+
+    /** Flattening a tree of document symbols keeps each symbol once, in document order, at its depth. */
+    @Property(tries = 400)
+    void flatteningKeepsEverySymbolOnceInDocumentOrder(@ForAll("depths") List<Integer> depths) {
+        var flat = Lsp.flattenOutline(SYMBOLS_FILE, tree(depths));
+        assertThat(flat).extracting(Lsp.Symbol::name)
+                .containsExactlyElementsOf(java.util.stream.IntStream.range(0, depths.size()).mapToObj(String::valueOf).toList());
+        assertThat(flat).extracting(Lsp.Symbol::depth).containsExactlyElementsOf(depths);
+    }
+
+    /** A child's depth is its parent's plus one, and its container is the parent's name; a top-level one has none. */
+    @Property(tries = 400)
+    void aChildIsOneDeeperThanItsParentAndNamesIt(@ForAll("depths") List<Integer> depths) {
+        var flat = Lsp.flattenOutline(SYMBOLS_FILE, tree(depths));
+        var byName = new HashMap<String, Lsp.Symbol>();
+        flat.forEach(s -> byName.put(s.name(), s));
+        for (var s : flat) {
+            if (s.depth() == 0) {
+                assertThat(s.container()).isEmpty();
+            } else {
+                assertThat(byName.get(s.container()).depth()).isEqualTo(s.depth() - 1);
+                assertThat(Integer.parseInt(s.container())).isLessThan(Integer.parseInt(s.name()));
+            }
+            assertThat(s.at().file()).isEqualTo(SYMBOLS_FILE);
+        }
+    }
+
+    @Provide
+    Arbitrary<List<String>> symbolNames() {
+        return Arbitraries.strings().withChars('a', 'b', 'c', 'D').ofMaxLength(5).list().ofMaxSize(12);
+    }
+
+    /** A symbol search keeps only matches, each once and from the given ones; an empty query keeps the order. */
+    @Property(tries = 300)
+    void aSymbolSearchOnlyKeepsMatchesOnceAndAnEmptyQueryKeepsTheOrder(@ForAll("symbolNames") List<String> names,
+                                                                      @ForAll @net.jqwik.api.constraints.StringLength(max = 3)
+                                                                      @net.jqwik.api.constraints.CharRange(from = 'a', to = 'd') String query,
+                                                                      @ForAll @IntRange(min = 1, max = 15) int limit) {
+        var all = new ArrayList<Lsp.Symbol>();
+        for (int i = 0; i < names.size(); i++) {
+            all.add(new Lsp.Symbol(names.get(i), Lsp.SymbolKind.OTHER, "", new Lsp.Location(SYMBOLS_FILE,
+                    new Lsp.Span(new Lsp.Pos(i, 0), new Lsp.Pos(i, 0))), 0)); // the line makes each one different
+        }
+        var got = Search.symbols(all, query, limit);
+        assertThat(got).hasSizeLessThanOrEqualTo(limit);
+        assertThat(all).containsAll(got);
+        assertThat(got).doesNotHaveDuplicates();
+        for (var s : got) {
+            assertThat(Search.tier(s.name().toLowerCase(), query)).isGreaterThanOrEqualTo(0);
+        }
+        if (query.isEmpty()) {
+            assertThat(got).containsExactlyElementsOf(all.subList(0, Math.min(limit, all.size())));
+        }
+    }
+
+    @Example
+    void aNameSpanKeepsAOneLineRangeAndOtherwiseGoesToItsStart() {
+        var name = new Lsp.Span(new Lsp.Pos(3, 4), new Lsp.Pos(3, 9));
+        assertThat(Lsp.nameSpan(name)).isEqualTo(name);
+        var body = new Lsp.Span(new Lsp.Pos(3, 4), new Lsp.Pos(8, 1));
+        assertThat(Lsp.nameSpan(body)).isEqualTo(new Lsp.Span(new Lsp.Pos(3, 4), new Lsp.Pos(3, 4)));
     }
 
     @Example

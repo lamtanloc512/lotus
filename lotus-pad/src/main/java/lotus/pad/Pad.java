@@ -122,7 +122,7 @@ public final class Pad {
 
     /** What the bar above the editor shows. */
     public enum Panel {
-        NONE, FIND, QUICK_OPEN, GO_TO_LINE, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES,
+        NONE, FIND, QUICK_OPEN, GO_TO_LINE, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES, SYMBOLS,
         /** The bar that renames the symbol at the caret in code (not the file: that is {@link #RENAME}). */
         RENAME_SYMBOL
     }
@@ -302,7 +302,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Code.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -756,6 +756,7 @@ public final class Pad {
             case Quit _, Quitting _ -> throw new IllegalStateException("handled in update");
             case Harness.Msg h -> Harness.update(m, h, env);
             case Settings.Msg x -> Settings.update(m, x, env);
+            case Symbols.Msg x -> Symbols.update(m, x, env);
             case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));
             case OpenFolder() -> Next.of(m, Cmd.perform(env.chooseFolder(), FolderChosen::new));
             case FolderChosen(var chosen) -> chosen.fold(

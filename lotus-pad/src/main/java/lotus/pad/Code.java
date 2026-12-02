@@ -41,11 +41,12 @@ final class Code {
      * @param forward  places gone back from, the next one last (Go Forward)
      * @param highlights the other uses of the symbol at the caret, when the servers said (document highlight)
      * @param renaming   what the rename bar is renaming, while it is open
+     * @param symbols    the symbol picker: what it lists and which row is chosen
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, List<Ref> refs,
                  List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
-                 Optional<Renaming> renaming) {
+                 Optional<Renaming> renaming, Symbols.Picker symbols) {
 
         State {
             problems = Map.copyOf(problems);
@@ -57,45 +58,52 @@ final class Code {
             back = List.copyOf(back);
             forward = List.copyOf(forward);
             Objects.requireNonNull(renaming, "renaming");
+            Objects.requireNonNull(symbols, "symbols");
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
-                Optional.empty(), 0, List.of(), List.of(), List.of(), Optional.empty(), Optional.empty());
+                Optional.empty(), 0, List.of(), List.of(), List.of(), Optional.empty(), Optional.empty(),
+                Symbols.Picker.IDLE);
 
         State refs(List<Ref> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols);
         }
 
         State highlights(Optional<Highlights> h) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols);
+        }
+
+        State symbols(Symbols.Picker p) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
+                    renaming, p);
         }
 
         State renaming(Optional<Renaming> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -105,13 +113,13 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols);
         }
 
         /** The problems of {@code file}, worst first, then in order. */
@@ -422,7 +430,7 @@ final class Code {
         return Lsp.pos(d.text(), d.caret().index());
     }
 
-    private static boolean served(Pad.Doc d, Pad.Env env) {
+    static boolean served(Pad.Doc d, Pad.Env env) {
         return d.path().flatMap(env.languages()::language).isPresent();
     }
 
@@ -956,7 +964,7 @@ final class Code {
         return Next.of(sent.state(), shown.cmd().combine(sent.cmd()));
     }
 
-    private static Next<Pad.Model, Pad.Msg> noServer(Pad.Model m) {
+    static Next<Pad.Model, Pad.Msg> noServer(Pad.Model m) {
         var name = m.doc().map(d -> Languages.of(d.name()).name()).orElse("this file");
         return Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No language server for " + name,
                 "Install one and open the file again; see the README for the servers Lotuspad uses.");
@@ -1016,7 +1024,7 @@ final class Code {
      * popups the user moved away from, and select a place waiting for its file.
      */
     static Next<Pad.Model, Pad.Msg> follow(Pad.Model before, Pad.Msg msg, Next<Pad.Model, Pad.Msg> next, Pad.Env env) {
-        var synced = sync(before, reveal(next.state()), env);
+        var synced = sync(before, Symbols.settle(reveal(next.state())), env);
         var m = synced.state();
         Cmd<Pad.Msg> cmd = next.cmd().combine(synced.cmd());
         var c = m.code();

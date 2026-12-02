@@ -224,4 +224,77 @@ class LspClientsTest {
         assertThat(caps.getWorkspace().getWorkspaceEdit().getDocumentChanges()).isTrue();
         assertThat(caps.getWorkspace().getWorkspaceEdit().getResourceOperations()).isNullOrEmpty();
     }
+
+    @Example
+    void aTreeOfDocumentSymbolsFlattensWithDepthsAndTheNameSpan() {
+        var file = Path.of("/project/a.py");
+        var method = new org.eclipse.lsp4j.DocumentSymbol("run", org.eclipse.lsp4j.SymbolKind.Method, range(3, 4, 5, 0),
+                range(3, 8, 3, 11));
+        var field = new org.eclipse.lsp4j.DocumentSymbol("size", org.eclipse.lsp4j.SymbolKind.Field, range(1, 4, 1, 12),
+                range(1, 4, 1, 8));
+        var type = new org.eclipse.lsp4j.DocumentSymbol("Box", org.eclipse.lsp4j.SymbolKind.Class, range(0, 0, 6, 0),
+                range(0, 6, 0, 9));
+        type.setChildren(List.of(field, method));
+        var top = new org.eclipse.lsp4j.DocumentSymbol("main", org.eclipse.lsp4j.SymbolKind.Function, range(7, 0, 8, 0),
+                range(7, 4, 7, 8));
+        var got = LspClients.documentAnswer(file, List.of(org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(type),
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(top)));
+        assertThat(got).extracting(Lsp.Symbol::name).containsExactly("Box", "size", "run", "main");
+        assertThat(got).extracting(Lsp.Symbol::depth).containsExactly(0, 1, 1, 0);
+        assertThat(got).extracting(Lsp.Symbol::container).containsExactly("", "Box", "Box", "");
+        assertThat(got).extracting(Lsp.Symbol::kind).containsExactly(Lsp.SymbolKind.CLASS, Lsp.SymbolKind.FIELD,
+                Lsp.SymbolKind.FUNCTION, Lsp.SymbolKind.FUNCTION);
+        assertThat(got.get(2).at()).isEqualTo(new Lsp.Location(file, new Lsp.Span(new Lsp.Pos(3, 8), new Lsp.Pos(3, 11))));
+    }
+
+    @SuppressWarnings("deprecation")
+    @Example
+    void aFlatListOfSymbolInformationKeepsItsContainerAndSelectsAName() {
+        var file = Path.of("/project/a.py");
+        var info = new org.eclipse.lsp4j.SymbolInformation("run", org.eclipse.lsp4j.SymbolKind.Method,
+                new org.eclipse.lsp4j.Location(file.toUri().toString(), range(3, 8, 3, 11)), "Box");
+        var body = new org.eclipse.lsp4j.SymbolInformation("Box", org.eclipse.lsp4j.SymbolKind.Interface,
+                new org.eclipse.lsp4j.Location(file.toUri().toString(), range(0, 0, 6, 0)));
+        var got = LspClients.documentAnswer(file, List.of(org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(info),
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(body)));
+        assertThat(got).extracting(Lsp.Symbol::name).containsExactly("run", "Box");
+        assertThat(got).extracting(Lsp.Symbol::container).containsExactly("Box", "");
+        assertThat(got).extracting(Lsp.Symbol::depth).containsExactly(0, 0);
+        assertThat(got.get(0).at().span()).isEqualTo(new Lsp.Span(new Lsp.Pos(3, 8), new Lsp.Pos(3, 11)));
+        assertThat(got.get(1).at().span()).isEqualTo(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0))); // a body: its start
+        assertThat(got.get(1).kind()).isEqualTo(Lsp.SymbolKind.INTERFACE);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Example
+    void workspaceSymbolsComeInBothShapesAndThoseOutsideTheDiskAreLeftOut() {
+        var file = Path.of("/project/a.py");
+        var at = new org.eclipse.lsp4j.Location(file.toUri().toString(), range(2, 4, 2, 9));
+        var info = new org.eclipse.lsp4j.SymbolInformation("greet", org.eclipse.lsp4j.SymbolKind.Function, at);
+        var inJar = new org.eclipse.lsp4j.SymbolInformation("Map", org.eclipse.lsp4j.SymbolKind.Class,
+                new org.eclipse.lsp4j.Location("jdt://contents/rt.jar/java.util/Map.class", range(0, 0, 0, 3)));
+        var flat = LspClients.workspaceAnswer(org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(List.of(info, inJar)));
+        assertThat(flat).extracting(Lsp.Symbol::name).containsExactly("greet");
+        var located = new org.eclipse.lsp4j.WorkspaceSymbol("Box", org.eclipse.lsp4j.SymbolKind.Struct,
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(at), "pkg");
+        var unlocated = new org.eclipse.lsp4j.WorkspaceSymbol("Lazy", org.eclipse.lsp4j.SymbolKind.Constant,
+                org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(
+                        new org.eclipse.lsp4j.WorkspaceSymbolLocation(file.toUri().toString())));
+        var rich = LspClients.workspaceAnswer(org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(List.of(located, unlocated)));
+        assertThat(rich).extracting(Lsp.Symbol::name).containsExactly("Box", "Lazy");
+        assertThat(rich).extracting(Lsp.Symbol::container).containsExactly("pkg", "");
+        assertThat(rich).extracting(Lsp.Symbol::kind).containsExactly(Lsp.SymbolKind.CLASS, Lsp.SymbolKind.CONSTANT);
+        assertThat(rich.get(1).at().span()).isEqualTo(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)));
+        assertThat(LspClients.workspaceAnswer(null)).isEmpty();
+        assertThat(LspClients.documentAnswer(file, null)).isEmpty();
+    }
+
+    @Example
+    void everyProtocolKindHasAKind() {
+        for (var k : org.eclipse.lsp4j.SymbolKind.values()) {
+            assertThat(LspClients.symbolKind(k)).isNotNull();
+        }
+        assertThat(LspClients.symbolKind(null)).isEqualTo(Lsp.SymbolKind.OTHER);
+        assertThat(LspClients.symbolKind(org.eclipse.lsp4j.SymbolKind.Constructor)).isEqualTo(Lsp.SymbolKind.CONSTRUCTOR);
+    }
 }

@@ -65,6 +65,24 @@ interface LanguagePort {
         return List.of();
     }
 
+    /** The symbols {@code file} declares, in document order, the tree flattened with depths. */
+    default List<Lsp.Symbol> documentSymbols(Path file) throws Exception {
+        return List.of();
+    }
+
+    /**
+     * The symbols whose names match {@code query} in every running server's project, the servers' answers one after
+     * the other. The servers do the matching.
+     */
+    default List<Lsp.Symbol> workspaceSymbols(String query) throws Exception {
+        return List.of();
+    }
+
+    /** Whether any server is running or starting. Does not block. */
+    default boolean running() {
+        return false;
+    }
+
     /** The edits that format the whole file, indenting with {@code tabSize} spaces or tabs. */
     List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) throws Exception;
 
