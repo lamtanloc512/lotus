@@ -8,6 +8,7 @@ import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Agents;
+import lotus.agent.codex.Codex;
 import lotus.agent.scope.ConsoleLogin;
 import java.util.function.Supplier;
 
@@ -21,16 +22,27 @@ final class ScopeAgents implements AgentPort {
     private lotus.agent.scope.AgentOptions options;
     private Agents agents;
     private final java.util.Optional<ConsoleLogin> login;
+    private final java.util.Optional<Codex> codex;
 
-    /** Without Console sign-in. */
+    /** Without Console sign-in or Codex. */
     ScopeAgents(lotus.agent.scope.AgentOptions options) {
-        this(options, java.util.Optional.empty());
+        this(options, java.util.Optional.empty(), java.util.Optional.empty());
     }
 
-    /** Signing in to a Console account with {@code login}, when the {@code ant} command line is installed. */
-    ScopeAgents(lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login) {
+    /**
+     * Signing in to a Console account with {@code login}, when the {@code ant} command line is installed, and
+     * running on {@code codex}, when OpenAI's Codex command line is.
+     */
+    ScopeAgents(lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
+                java.util.Optional<Codex> codex) {
         this.options = options;
         this.login = login;
+        this.codex = codex;
+    }
+
+    /** The Codex runner, when the settings choose Codex and it is installed. */
+    private synchronized java.util.Optional<Codex> onCodex() {
+        return settings.provider() == AgentSettings.Provider.CODEX ? codex : java.util.Optional.empty();
     }
 
     private synchronized Agents on(Path root) {
@@ -49,17 +61,35 @@ final class ScopeAgents implements AgentPort {
 
     @Override
     public void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+        AgentSettings now;
+        synchronized (this) {
+            now = settings;
+        }
+        if (now.provider() == AgentSettings.Provider.CODEX) {
+            var c = onCodex();
+            if (c.isEmpty()) {
+                emit.accept(new AgentEvent.Finished("Install Codex first: " + Codex.INSTALL, false));
+                return;
+            }
+            c.get().run(root, session, request, mode, now.model(), now.effort().claude, emit);
+            return;
+        }
         on(root).run(session, request, mode, emit);
     }
 
     @Override
     public void answer(Path root, String session, Map<String, Boolean> allowed, Session.Mode mode,
                        Consumer<AgentEvent> emit) {
+        if (onCodex().isPresent()) { // Codex never stops to ask
+            emit.accept(new AgentEvent.Finished("", false));
+            return;
+        }
         on(root).answer(session, allowed, mode, emit);
     }
 
     @Override
     public synchronized void stop(String session) {
+        codex.ifPresent(c -> c.stop(session));
         if (agents != null) {
             agents.stop(session);
         }
@@ -72,7 +102,8 @@ final class ScopeAgents implements AgentPort {
 
     @Override
     public synchronized String model() {
-        return settings.model();
+        return settings.provider() == AgentSettings.Provider.CODEX && settings.model().isBlank() ? Codex.DEFAULT
+                : settings.model();
     }
 
     @Override
@@ -109,6 +140,26 @@ final class ScopeAgents implements AgentPort {
             settings.save();
             reset();
             return settings.model();
+        }
+    }
+
+    @Override
+    public boolean canUseCodex() {
+        return codex.isPresent();
+    }
+
+    @Override
+    public String signInCodex() throws IOException {
+        var c = codex.orElseThrow(() -> new IOException("Install Codex first: " + Codex.INSTALL));
+        if (!c.signedIn()) {
+            c.login(); // not holding the lock: this waits for the browser
+        }
+        synchronized (this) {
+            settings = new AgentSettings(AgentSettings.Provider.CODEX, settings.apiKey(), "", "", settings.effort(),
+                    AgentSettings.Auth.KEY);
+            settings.save();
+            reset();
+            return Codex.DEFAULT;
         }
     }
 

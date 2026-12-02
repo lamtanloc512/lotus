@@ -77,7 +77,11 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
 
     /** How many tokens the model can read at once. */
     public int contextWindow() {
-        return provider == Provider.ANTHROPIC ? 1_000_000 : 128_000;
+        return switch (provider) {
+            case ANTHROPIC -> 1_000_000;
+            case CODEX -> 272_000;
+            case OPENAI -> 128_000;
+        };
     }
 
     /** These settings with {@code m} as the model. */
@@ -105,7 +109,12 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         /** Anthropic's Claude. */
         ANTHROPIC,
         /** OpenAI, or any service that speaks its chat API. */
-        OPENAI
+        OPENAI,
+        /**
+         * OpenAI's Codex command line, signed in by itself ({@code codex login}, with a ChatGPT account): it runs
+         * the agent, so the model is Codex's and the key is not used.
+         */
+        CODEX
     }
 
     /** The model used when none is chosen. */
@@ -127,7 +136,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
      * account (whether {@code ant} is still signed in shows when a call is made).
      */
     public boolean ready() {
-        return console() || !apiKey.isBlank() || !baseUrl.isBlank();
+        return console() || provider == Provider.CODEX || !apiKey.isBlank() || !baseUrl.isBlank();
     }
 
     /** These settings with {@code key}, which they then use. */
@@ -148,11 +157,17 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         } catch (IOException e) {
             // no file yet
         }
-        var provider = "openai".equalsIgnoreCase(p.getProperty("provider", "")) ? Provider.OPENAI : Provider.ANTHROPIC;
+        var named = p.getProperty("provider", "").strip();
+        var provider = "openai".equalsIgnoreCase(named) ? Provider.OPENAI
+                : "codex".equalsIgnoreCase(named) ? Provider.CODEX : Provider.ANTHROPIC;
         var envKey = Optional.ofNullable(System.getenv(provider == Provider.OPENAI ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY"))
                 .orElse("");
         var key = p.getProperty("apiKey", envKey);
-        var model = p.getProperty("model", provider == Provider.OPENAI ? DEFAULT_OPENAI : DEFAULT_CLAUDE);
+        var model = p.getProperty("model", switch (provider) {
+            case OPENAI -> DEFAULT_OPENAI;
+            case CODEX -> "";
+            case ANTHROPIC -> DEFAULT_CLAUDE;
+        });
         var effort = Effort.MEDIUM;
         for (var e : Effort.values()) {
             if (e.name().equalsIgnoreCase(p.getProperty("effort", "").strip())) {

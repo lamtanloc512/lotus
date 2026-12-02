@@ -26,6 +26,7 @@ final class Models {
     static Model of(AgentSettings s, Supplier<String> tokens) {
         return switch (s.provider()) {
             case ANTHROPIC -> s.console() ? new Signed(s, tokens) : claude(s, b -> b.apiKey(s.apiKey()));
+            case CODEX -> throw new IllegalArgumentException("Codex runs the agent itself; see lotus.agent.codex.Codex");
             case OPENAI -> {
                 var b = OpenAIChatModel.builder().apiKey(s.apiKey().isBlank() ? "none" : s.apiKey()).modelName(s.model())
                         .stream(true);

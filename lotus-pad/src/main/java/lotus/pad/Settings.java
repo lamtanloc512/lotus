@@ -193,6 +193,7 @@ final class Settings {
         return switch (p) {
             case ANTHROPIC -> java.util.List.of("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5");
             case OPENAI -> java.util.List.of("gpt-5", "gpt-5-mini");
+            case CODEX -> java.util.List.of(); // Codex's own default unless one is typed
         };
     }
 
@@ -204,6 +205,13 @@ final class Settings {
     static Pad.Model console(Pad.Model m, AgentSettings.Auth auth) {
         return m.harness().dialog().filter(d -> d instanceof Open).map(d -> (Open) d)
                 .map(o -> with(m, o.draft(o.draft().auth(auth)))).orElse(m);
+    }
+
+    /** {@code m} with an open Settings dialog showing {@code provider} as the one in use. */
+    static Pad.Model provider(Pad.Model m, AgentSettings.Provider provider) {
+        return m.harness().dialog().filter(d -> d instanceof Open).map(d -> (Open) d)
+                .map(o -> with(m, o.draft(new ModelDraft(provider, "", provider == AgentSettings.Provider.CODEX ? ""
+                        : o.draft().model(), o.draft().baseUrl(), o.draft().auth())))).orElse(m);
     }
 
     private static Pad.Model with(Pad.Model m, Open o) {
@@ -273,7 +281,8 @@ final class Settings {
             case SetProvider(var provider) -> {
                 var d = o.draft();
                 var names = suggestions(provider);
-                var name = suggestions(d.provider()).contains(d.model()) || d.model().isBlank() ? names.getFirst() : d.model();
+                var name = suggestions(d.provider()).contains(d.model()) || d.model().isBlank()
+                        ? (names.isEmpty() ? "" : names.getFirst()) : d.model();
                 yield Next.of(with(m, o.draft(new ModelDraft(provider, d.key(), name, d.baseUrl(), d.auth()))));
             }
             case KeyDraft(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), text, o.draft().model(),
@@ -285,7 +294,7 @@ final class Settings {
             case SaveModel() -> {
                 var port = env.agent();
                 var settings = o.draft().apply(port.settings());
-                if (settings.model().isBlank()) {
+                if (settings.model().isBlank() && settings.provider() != AgentSettings.Provider.CODEX) {
                     yield Next.of(m.notice("Choose a model"));
                 }
                 var options = p.agent();

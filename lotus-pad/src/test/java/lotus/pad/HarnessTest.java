@@ -115,6 +115,19 @@ class HarnessTest {
         public void signOut() {
             ready = false;
         }
+
+        boolean codex = true;
+
+        @Override
+        public boolean canUseCodex() {
+            return codex;
+        }
+
+        @Override
+        public String signInCodex() {
+            ready = true;
+            return lotus.agent.codex.Codex.DEFAULT;
+        }
     }
 
     private Headless<Pad.Model, Pad.Msg> harness(AgentPort agent) {
@@ -408,5 +421,22 @@ class HarnessTest {
                 .containsExactly("Install the Anthropic command line");
         app.press("Copy command").settle();
         assertThat(app.dump()).contains("text \"Copied\"");
+    }
+
+    /** Codex: the card's button signs it in through its own command line; the composer then names Codex. */
+    @Example
+    void codexRunsTheAgentWithItsOwnSignIn() {
+        var agent = new Scripted();
+        agent.ready = false;
+        var app = harness(agent);
+        app.press("Use Codex with ChatGPT").settle();
+        assertThat(app.dump()).doesNotContain("Connect a model").contains("text \"Codex is ready\"")
+                .contains("text \"Codex\"");
+        var none = new Scripted();
+        none.ready = false;
+        none.codex = false;
+        var other = harness(none);
+        other.press("Use Codex with ChatGPT").settle();
+        assertThat(other.state().toasts().shown()).extracting(Toasts.Toast::title).containsExactly("Install Codex");
     }
 }

@@ -285,6 +285,14 @@ final class Harness {
     record SignedIn(Result<String> model) implements Msg {
     }
 
+    /** Run the agent on OpenAI's Codex command line, signing it in with a ChatGPT account if need be. */
+    record SignInCodex() implements Msg {
+    }
+
+    /** Codex is signed in and chosen: the model's name, or why it failed. */
+    record CodexReady(Result<String> model) implements Msg {
+    }
+
     /** Sign out of the Console account. */
     record SignOut() implements Msg {
     }
@@ -445,6 +453,22 @@ final class Harness {
                                     lotus.agent.scope.AgentSettings.Auth.CONSOLE), lotus.kit.Kit.Tone.SUCCESS,
                             "Signed in", "The agent uses your Anthropic Console account."),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign in", e));
+            case SignInCodex() -> {
+                if (!port.canUseCodex()) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Install Codex",
+                            "Lotuspad runs OpenAI's Codex command line, which signs in with your ChatGPT account. Install"
+                                    + " it with: " + lotus.agent.codex.Codex.INSTALL + ", then try again.",
+                            Optional.of(new Toasts.Action("Copy command",
+                                    new Menus.Copy(lotus.agent.codex.Codex.INSTALL))));
+                }
+                var waiting = Toasts.show(m, lotus.kit.Kit.Tone.INFO, "Signing in to Codex",
+                        "If your browser opens, sign in with your ChatGPT account there.");
+                yield Next.of(waiting.state(), waiting.cmd().combine(Cmd.perform(port::signInCodex, CodexReady::new)));
+            }
+            case CodexReady(var model) -> model.fold(name -> Toasts.show(Settings.provider(m.harness(h.setUp(name)),
+                                    lotus.agent.scope.AgentSettings.Provider.CODEX), lotus.kit.Kit.Tone.SUCCESS,
+                            "Codex is ready", "The agent runs on Codex with your ChatGPT account."),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not use Codex", e));
             case SignOut() -> Next.of(m, Cmd.perform(() -> {
                 port.signOut();
                 return true;

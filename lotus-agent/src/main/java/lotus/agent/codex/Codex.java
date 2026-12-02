@@ -1,0 +1,269 @@
+package lotus.agent.codex;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import lotus.agent.AgentEvent;
+import lotus.agent.Session;
+
+/**
+ * The coding agent as OpenAI's Codex command line runs it: each request is {@code codex exec --json} in the
+ * folder (resuming the session's thread after the first), and its events become the transcript. Codex signs in
+ * by itself ({@code codex login}, with a ChatGPT account or an API key), so Lotuspad never holds the account's
+ * credentials. Codex does not stop to ask in this mode: Plan and Ask run read-only, Edits may write the folder,
+ * Auto may also reach the network. Engine (OOP): runs processes; thread-safe; {@link #stop} ends a run.
+ */
+public final class Codex {
+
+    /** The model name that stands for Codex's own default. */
+    public static final String DEFAULT = "codex";
+
+    /** How the command line is installed, for messages. */
+    public static final String INSTALL = "npm install -g @openai/codex";
+
+    private final Path codex;
+    private final Map<String, String> threads = new ConcurrentHashMap<>();
+    private final Map<String, Process> running = new ConcurrentHashMap<>();
+    private final Map<Path, String> known = new ConcurrentHashMap<>();
+
+    /** Running the {@code codex} program at {@code codex}. */
+    public Codex(Path codex) {
+        this.codex = Objects.requireNonNull(codex, "codex");
+    }
+
+    /** The {@code codex} program in one of {@code dirs}, if it is installed. */
+    public static Optional<Path> find(List<Path> dirs) {
+        for (var d : dirs) {
+            var p = d.resolve("codex");
+            if (Files.isRegularFile(p) && Files.isExecutable(p)) {
+                return Optional.of(p);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Whether Codex is signed in ({@code codex login status}). */
+    public boolean signedIn() {
+        try {
+            run(Duration.ofSeconds(20), "login", "status");
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Signs Codex in: {@code codex login} opens the browser on ChatGPT's sign-in page and waits, up to ten
+     * minutes, for the user to finish there.
+     */
+    public void login() throws IOException {
+        run(Duration.ofMinutes(10), "login");
+    }
+
+    /** Signs Codex out. */
+    public void logout() throws IOException {
+        run(Duration.ofSeconds(20), "logout");
+    }
+
+    /**
+     * The command line for a request in {@code session}: a new thread, or the session's thread resumed.
+     *
+     * @param model  the model, or {@code ""} for Codex's own default
+     * @param effort Codex's {@code model_reasoning_effort}
+     */
+    List<String> command(String session, Session.Mode mode, String model, String effort) {
+        var c = new ArrayList<String>();
+        c.add(codex.toString());
+        c.add("exec");
+        var thread = threads.get(session);
+        if (thread != null) {
+            c.add("resume");
+        }
+        c.addAll(List.of("--json", "--skip-git-repo-check", "-c", "approval_policy=\"never\"", "-c",
+                "sandbox_mode=\"" + sandbox(mode) + "\""));
+        if (mode == Session.Mode.AUTO) {
+            c.addAll(List.of("-c", "sandbox_workspace_write.network_access=true"));
+        }
+        if (!model.isBlank() && !model.equals(DEFAULT)) {
+            c.addAll(List.of("-m", model));
+        }
+        c.addAll(List.of("-c", "model_reasoning_effort=\"" + effort + "\""));
+        if (thread != null) {
+            c.add(thread);
+        }
+        c.add("-"); // the request comes on standard input
+        return c;
+    }
+
+    /** What Codex may do in {@code mode}, as it never stops to ask here. */
+    static String sandbox(Session.Mode mode) {
+        return switch (mode) {
+            case PLAN, ASK -> "read-only";
+            case ACCEPT_EDITS, AUTO -> "workspace-write";
+        };
+    }
+
+    /**
+     * Runs {@code request} in {@code session} on {@code root}, reporting through {@code emit} until the turn
+     * ends; blocks meanwhile.
+     */
+    public void run(Path root, String session, String request, Session.Mode mode, String model, String effort,
+                    Consumer<AgentEvent> emit) {
+        var dir = root.toAbsolutePath().normalize();
+        Process p;
+        try {
+            var pb = new ProcessBuilder(command(session, mode, model, effort)).directory(dir.toFile());
+            pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+            p = pb.start();
+        } catch (IOException e) {
+            emit.accept(new AgentEvent.Finished("Could not start Codex: " + e.getMessage(), false));
+            return;
+        }
+        running.put(session, p);
+        var ended = false;
+        try {
+            try (var in = p.getOutputStream()) {
+                in.write(request.getBytes(StandardCharsets.UTF_8));
+            }
+            try (var lines = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = lines.readLine()) != null) {
+                    for (var e : CodexEvents.parse(line)) {
+                        switch (e) {
+                            case CodexEvents.Started(var thread) -> threads.put(session, thread);
+                            case CodexEvents.Agent(var event) -> emit.accept(event);
+                            case CodexEvents.Changed changed -> changed(dir, changed, emit);
+                            case CodexEvents.Done(var context, var output) -> {
+                                emit.accept(new AgentEvent.Usage(context, output));
+                                emit.accept(new AgentEvent.Finished("", false));
+                                ended = true;
+                            }
+                            case CodexEvents.Failed(var message) -> {
+                                emit.accept(new AgentEvent.Finished(message.contains("401 Unauthorized")
+                                        ? "Codex is not signed in: use Sign in to Codex in Settings, or run codex login"
+                                        : message, false));
+                                ended = true;
+                            }
+                        }
+                    }
+                }
+            }
+            p.waitFor();
+        } catch (IOException e) {
+            // the process went away: stopped, or it failed
+        } catch (InterruptedException e) {
+            p.destroy();
+            Thread.currentThread().interrupt();
+        } finally {
+            boolean stopped = running.remove(session) == null;
+            if (!ended) {
+                emit.accept(stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(
+                        p.isAlive() || p.exitValue() == 0 ? "Codex ended without an answer"
+                                : "Codex failed (is it signed in? Run codex login)", false));
+            }
+        }
+    }
+
+    /** Ends {@code session}'s run, if one is going. */
+    public void stop(String session) {
+        var p = running.remove(session);
+        if (p != null) {
+            p.destroy();
+        }
+    }
+
+    /** Forgets {@code session}'s thread: its next request starts a new one. */
+    public void forget(String session) {
+        threads.remove(session);
+    }
+
+    /** A patch Codex applied, as cards and diffs: each file before (as last seen, or as committed) and after. */
+    private void changed(Path root, CodexEvents.Changed changed, Consumer<AgentEvent> emit) {
+        int i = 0;
+        for (var c : changed.changes()) {
+            var file = root.resolve(c.path()).normalize();
+            var rel = file.startsWith(root) ? root.relativize(file).toString().replace('\\', '/') : c.path();
+            var call = changed.call() + "-" + i++;
+            emit.accept(new AgentEvent.ToolCall(call, c.kind() == CodexEvents.Kind.ADD ? "write_file" : "edit_file",
+                    CodexEvents.object("path", rel), rel));
+            emit.accept(new AgentEvent.ToolResult(call, changed.ok() ? "Done" : "The patch did not apply",
+                    changed.ok() ? AgentEvent.Outcome.DONE : AgentEvent.Outcome.FAILED));
+            if (!changed.ok()) {
+                continue;
+            }
+            var before = c.kind() == CodexEvents.Kind.ADD ? "" : known.computeIfAbsent(file, f -> committed(root, rel));
+            var after = c.kind() == CodexEvents.Kind.DELETE ? "" : read(file);
+            known.put(file, after);
+            emit.accept(new AgentEvent.FileChanged(rel, before, after));
+        }
+    }
+
+    /** {@code rel} as the last commit has it, or {@code ""} outside git. */
+    private static String committed(Path root, String rel) {
+        try {
+            var p = new ProcessBuilder("git", "show", "HEAD:" + rel).directory(root.toFile())
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0 ? out : "";
+        } catch (IOException e) {
+            return "";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "";
+        }
+    }
+
+    private static String read(Path file) {
+        try {
+            return Files.readString(file);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /** Runs {@code codex args} and returns its output, or fails with its reason. */
+    private String run(Duration limit, String... args) throws IOException {
+        var command = new ArrayList<String>();
+        command.add(codex.toString());
+        command.addAll(List.of(args));
+        var p = new ProcessBuilder(command).redirectErrorStream(true).start();
+        try {
+            p.getOutputStream().close();
+            var out = new java.io.ByteArrayOutputStream();
+            var reader = Thread.ofVirtual().start(() -> {
+                try (var in = p.getInputStream()) {
+                    in.transferTo(out);
+                } catch (IOException e) {
+                    // the process went away
+                }
+            });
+            if (!p.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
+                p.destroy();
+                throw new IOException("codex " + String.join(" ", args) + " did not finish");
+            }
+            reader.join();
+            var text = out.toString(StandardCharsets.UTF_8).strip();
+            if (p.exitValue() != 0) {
+                var lines = text.lines().filter(l -> !l.isBlank() && !l.startsWith("WARNING")).toList();
+                throw new IOException(lines.isEmpty() ? "codex " + String.join(" ", args) + " failed" : lines.getLast());
+            }
+            return text;
+        } catch (InterruptedException e) {
+            p.destroy();
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted", e);
+        }
+    }
+}

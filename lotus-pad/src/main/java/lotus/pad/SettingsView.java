@@ -93,7 +93,9 @@ final class SettingsView {
                 k.segment("Anthropic", d.provider() == AgentSettings.Provider.ANTHROPIC,
                         new Settings.SetProvider(AgentSettings.Provider.ANTHROPIC)),
                 k.segment("OpenAI-compatible", d.provider() == AgentSettings.Provider.OPENAI,
-                        new Settings.SetProvider(AgentSettings.Provider.OPENAI)));
+                        new Settings.SetProvider(AgentSettings.Provider.OPENAI)),
+                k.segment("Codex", d.provider() == AgentSettings.Provider.CODEX,
+                        new Settings.SetProvider(AgentSettings.Provider.CODEX)));
         var keyNote = o.savedKey().isBlank() ? "No key saved yet."
                 : "Saved: " + o.savedKey() + ". Paste a new key to replace it.";
         var chips = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -102,6 +104,17 @@ final class SettingsView {
         }
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(row(k, "Provider", "Who serves the model.", providers));
+        if (d.provider() == AgentSettings.Provider.CODEX) {
+            out.add(row(k, "Account", "OpenAI's Codex command line runs the agent and signs in by itself, with your"
+                            + " ChatGPT plan (codex login). Codex does not stop to ask: Ask and Plan only read, Edits"
+                            + " may change the folder, Auto may also use the network.",
+                    k.button("Sign in to Codex", new Harness.SignInCodex(), Kit.Variant.OUTLINE, Kit.Size.SM)));
+            out.add(block(k, "Model", "Empty for Codex's own default, or the name of one of its models.",
+                    k.input(d.model(), "Codex's default", Settings.ModelName::new)));
+            out.add(ui.row(ui.spacer(), k.button("Save model", new Settings.SaveModel()))
+                    .padding(Insets.of(t.space(4), 0, 0, 0)));
+            return out;
+        }
         if (d.provider() == AgentSettings.Provider.ANTHROPIC) {
             boolean in = d.auth() == AgentSettings.Auth.CONSOLE;
             var account = in

@@ -106,7 +106,9 @@ public final class Lotuspad {
             System.err.println("lotuspad: cannot follow changes on disk: " + e.getMessage());
             watcher = Pad.Watcher.NONE;
         }
-        var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent(), ConsoleLogin.find(LspClients.searchPath()).map(ConsoleLogin::new)),
+        var path = LspClients.searchPath(); // where ant and codex are, as the login shell sees it
+        var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent(), ConsoleLogin.find(path).map(ConsoleLogin::new),
+                lotus.agent.codex.Codex.find(path).map(lotus.agent.codex.Codex::new)),
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
                 languages);
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))

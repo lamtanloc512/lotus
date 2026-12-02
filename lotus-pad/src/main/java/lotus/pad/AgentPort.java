@@ -59,6 +59,19 @@ public interface AgentPort {
         throw new IOException("Install the Anthropic command line first: " + lotus.agent.scope.ConsoleLogin.INSTALL);
     }
 
+    /** Whether OpenAI's Codex command line is installed, so the agent can run on it. */
+    default boolean canUseCodex() {
+        return false;
+    }
+
+    /**
+     * Runs the agent on Codex from now on, signing Codex in first if it is not ({@code codex login}: the browser
+     * opens on ChatGPT's sign-in, and this waits), and returns the model's name.
+     */
+    default String signInCodex() throws IOException {
+        throw new IOException("Install Codex first: " + lotus.agent.codex.Codex.INSTALL);
+    }
+
     /** Signs out of the Console account and goes back to the saved key, if any. */
     default void signOut() throws IOException {
     }
