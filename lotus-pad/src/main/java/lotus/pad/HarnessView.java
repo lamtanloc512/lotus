@@ -154,8 +154,8 @@ final class HarnessView {
         }
         for (int i = 0; i < s.items().size(); i++) {
             var item = s.items().get(i);
-            if (item instanceof Session.Checkpoint) {
-                continue; // kept for rewinding, not shown
+            if (item instanceof Session.Checkpoint || item instanceof Session.Tool tool && tool.name().equals("todo_write")) {
+                continue; // kept for rewinding; the plan shows as its own card
             }
             parts.add(item instanceof Session.User(var text) ? request(text, s, i, k) : item(item, s, k));
         }
@@ -338,6 +338,7 @@ final class HarnessView {
             case Session.Notice(var text, var error) -> k.text(text, Type.SM)
                     .color(error ? t.destructive() : t.mutedForeground());
             case Session.Checkpoint _ -> ui.row();
+            case Session.Plan(var todos) -> plan(todos, k);
             case Session.Summary(var text) -> ui.column(
                             ui.row(k.icon(Icons.HISTORY, 14).color(t.mutedForeground()),
                                     k.text("Conversation compacted. The agent goes on from this summary:", Type.XS)
@@ -346,6 +347,32 @@ final class HarnessView {
                             k.text(text.strip(), Type.SM).color(t.mutedForeground()))
                     .gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border());
         };
+    }
+
+    /** The agent's plan: each step with a mark for done, in progress or to do. */
+    static Node<Pad.Msg> plan(List<lotus.agent.Todo> todos, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        long done = todos.stream().filter(x -> x.state() == lotus.agent.Todo.State.DONE).count();
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        int i = 0;
+        for (var todo : todos) {
+            Node<Pad.Msg> mark = switch (todo.state()) {
+                case DONE -> k.icon(Icons.CHECK, 14).color(t.success());
+                case ACTIVE -> ui.stack(k.icon(Icons.CIRCLE, 14).color(t.info()), k.icon(Icons.DOT, 14).color(t.info()));
+                case PENDING -> k.icon(Icons.CIRCLE, 14).color(t.border());
+            };
+            var text = k.text(todo.text(), Type.SM).color(todo.state() == lotus.agent.Todo.State.DONE
+                    ? t.mutedForeground() : t.foreground()).grow(1);
+            rows.add(ui.row(mark, todo.state() == lotus.agent.Todo.State.ACTIVE ? text.fontWeight(FontWeight.MEDIUM) : text)
+                    .gap(t.space(2)).align(Align.CENTER).key(i++));
+        }
+        return ui.column(ui.row(k.icon(Icons.LIST, 14).color(t.mutedForeground()),
+                                k.text("Plan", Type.XS).fontWeight(FontWeight.MEDIUM).color(t.mutedForeground()).grow(1),
+                                k.text(done + " of " + todos.size() + " done", Type.XS).color(t.mutedForeground()))
+                        .gap(t.space(1.5f)).align(Align.CENTER),
+                ui.column(rows).gap(t.space(1.5f)))
+                .gap(t.space(2.5f)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border());
     }
 
     /** The reply's text: paragraphs, and fenced code blocks in the code font. */

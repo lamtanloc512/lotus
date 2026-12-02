@@ -128,6 +128,47 @@ class AgentsTest {
         }
     }
 
+    /** After the model forgets a session (a rewind), its edits are still reported. */
+    @Example
+    void aForgottenSessionStillReportsItsEdits() throws IOException {
+        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"), AgentOptions.DEFAULT, userFolder)) {
+            agents.forget("s1");
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "Say new", Session.Mode.ACCEPT_EDITS, events::add);
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.FileChanged f && f.path().equals("Greeting.java"));
+        }
+    }
+
+    /** The agent's plan reaches the session as it sets it, in every mode, without asking. */
+    @Example
+    void thePlanReachesTheSession() {
+        var calls = new AtomicInteger();
+        Model model = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                if (calls.incrementAndGet() == 1) {
+                    var todos = "[~] Read the code\n[ ] Fix it";
+                    var call = ToolUseBlock.builder().id("call_1").name("todo_write").input(Map.of("todos", todos))
+                            .content("{\"todos\":\"[~] Read the code\\n[ ] Fix it\"}").build();
+                    return Flux.just(response(call));
+                }
+                return Flux.just(response(TextBlock.builder().text("Planned.").build()));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+        };
+        try (var agents = new Agents(root, model, AgentOptions.DEFAULT, userFolder)) {
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "Fix it", Session.Mode.PLAN, events::add);
+            assertThat(events).contains(new AgentEvent.Todos(List.of(new lotus.agent.Todo("Read the code",
+                    lotus.agent.Todo.State.ACTIVE), new lotus.agent.Todo("Fix it", lotus.agent.Todo.State.PENDING))));
+            assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
+        }
+    }
+
     @Example
     void aDeniedEditLeavesTheFileAlone() throws IOException {
         try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"), AgentOptions.DEFAULT, userFolder)) {

@@ -89,7 +89,11 @@ public final class CodexEvents {
         if (e == null || !e.isObject()) {
             return List.of();
         }
-        return switch (e.path("type").asText()) {
+        var type = e.path("type").asText();
+        if (type.startsWith("item.") && e.path("item").path("type").asText().equals("todo_list")) {
+            return List.of(new Agent(new AgentEvent.Todos(todos(e.path("item")))));
+        }
+        return switch (type) {
             case "thread.started" -> List.of(new Started(e.path("thread_id").asText()));
             case "turn.completed" -> {
                 var u = e.path("usage");
@@ -152,6 +156,23 @@ public final class CodexEvents {
             }
             default -> List.of(); // todo lists and Codex's own notices
         };
+    }
+
+    /** Codex's plan: each item's text, done or not; the first not done is the one in progress. */
+    private static List<lotus.agent.Todo> todos(JsonNode item) {
+        var out = new ArrayList<lotus.agent.Todo>();
+        boolean active = false;
+        for (var t : item.path("items")) {
+            boolean done = t.path("completed").asBoolean(false);
+            var state = done ? lotus.agent.Todo.State.DONE : active ? lotus.agent.Todo.State.PENDING
+                    : lotus.agent.Todo.State.ACTIVE;
+            active |= !done;
+            var todo = new lotus.agent.Todo(t.path("text").asText(""), state);
+            if (!todo.text().isEmpty()) {
+                out.add(todo);
+            }
+        }
+        return out;
     }
 
     /** {@code {"name": value}} as JSON. */

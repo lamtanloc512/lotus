@@ -167,6 +167,22 @@ public final class ProjectTools {
         return out.isEmpty() ? "No matches for " + pattern : String.join("\n", out);
     }
 
+    @Tool(name = "todo_write", readOnly = true, description = "Set your plan for the user's request: the whole list"
+            + " of steps, one per line, each starting with [ ] to do, [~] in progress (one at a time) or [x] done."
+            + " Call it at the start of a task of three steps or more, and again whenever a step starts or ends."
+            + " The user sees the list.")
+    public String todoWrite(RuntimeContext ctx,
+                            @ToolParam(name = "todos", description = "The steps, one per line, such as"
+                                    + " \"[x] Read the parser\\n[~] Fix the off-by-one\\n[ ] Add a test\"") String todos) {
+        var plan = lotus.agent.Todo.parse(todos == null ? "" : todos);
+        var listener = ctx == null || ctx.getSessionId() == null ? null : listeners.get(ctx.getSessionId());
+        if (listener != null) {
+            listener.accept(new AgentEvent.Todos(plan));
+        }
+        long done = plan.stream().filter(t -> t.state() == lotus.agent.Todo.State.DONE).count();
+        return plan.isEmpty() ? "The plan is empty." : "Plan set: " + done + " of " + plan.size() + " steps done.";
+    }
+
     @Tool(name = "write_file", description = "Create or overwrite a file in the project with the given content,"
             + " creating folders as needed. Prefer edit_file or multi_edit for changes to an existing file.")
     public String writeFile(RuntimeContext ctx,

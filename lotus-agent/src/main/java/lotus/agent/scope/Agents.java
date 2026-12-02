@@ -61,7 +61,8 @@ public final class Agents implements AutoCloseable {
     /** The most characters of one instructions file the prompt takes. */
     static final int MAX_RULES = 40_000;
     /** Tools that only read: never asked about. */
-    private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files");
+    private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files",
+            "todo_write");
     /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
     private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
 
@@ -221,6 +222,7 @@ public final class Agents implements AutoCloseable {
                 read_file. Change files with edit_file or multi_edit (exact text replacements, several at once
                 in one file) or write_file (new files).
                 Run builds, tests and git with execute; commands run in the project folder.
+                For a task of three steps or more, keep a plan with todo_write and update it as you go.
                 Read a web page with web_fetch, only for a page the user points to or one the task clearly
                 needs (documentation, an API reference, an issue); it returns text, and the user
                 may be asked to allow each fetch.
@@ -299,9 +301,10 @@ public final class Agents implements AutoCloseable {
     /** Runs one turn, then keeps going on its own while the mode allows the calls it pauses on. */
     private void drive(String sessionId, Msg msg, Session.Mode mode, Consumer<AgentEvent> emit) {
         var ctx = context(sessionId);
-        agent.setPermissionMode(USER, memory(sessionId), permission(mode));
+        var key = ctx.getSessionId(); // the tools see the model's name for the session
+        agent.setPermissionMode(USER, key, permission(mode));
         stopping.remove(sessionId);
-        tools.listen(sessionId, emit);
+        tools.listen(key, emit);
         var next = msg;
         try {
             while (next != null) {
@@ -329,7 +332,7 @@ public final class Agents implements AutoCloseable {
             boolean stopped = stopping.remove(sessionId);
             emit.accept(new AgentEvent.Finished(stopped ? "" : message(e), stopped));
         } finally {
-            tools.unlisten(sessionId);
+            tools.unlisten(key);
         }
     }
 

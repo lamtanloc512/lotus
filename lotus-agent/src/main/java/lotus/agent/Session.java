@@ -120,6 +120,13 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     public record Notice(String text, boolean error) implements Item {
     }
 
+    /** The agent's plan for the request it follows, as last set: shown as a card, updated in place. */
+    public record Plan(List<Todo> todos) implements Item {
+        public Plan {
+            todos = List.copyOf(todos);
+        }
+    }
+
     /**
      * The conversation before this point, summed up by the model when the session was compacted: the model
      * remembers only this and what follows ({@link Replay} starts here).
@@ -269,6 +276,20 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                 reply = id;
             }
             case AgentEvent.Usage(var context, var output) -> usage = new Usage(context, usage.output() + output);
+            case AgentEvent.Todos(var todos) -> {
+                int at = -1; // this request's plan, if it has one already
+                for (int i = items.size() - 1; i >= 0 && !(items.get(i) instanceof User); i--) {
+                    if (items.get(i) instanceof Plan) {
+                        at = i;
+                        break;
+                    }
+                }
+                if (at >= 0) {
+                    items.set(at, new Plan(todos));
+                } else {
+                    items.add(new Plan(todos));
+                }
+            }
             case AgentEvent.FileChanged(var path, var before, var after) -> {
                 boolean kept = false;
                 for (int i = items.size() - 1; i >= 0 && !(items.get(i) instanceof User); i--) {

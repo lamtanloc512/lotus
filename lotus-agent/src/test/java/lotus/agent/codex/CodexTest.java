@@ -47,6 +47,12 @@ class CodexTest {
         assertThat(CodexEvents.parse("{\"type\":\"turn.failed\",\"error\":{\"message\":\"401\"}}"))
                 .containsExactly(new CodexEvents.Failed("401"));
         assertThat(CodexEvents.parse("{\"type\":\"error\",\"message\":\"Reconnecting... 1/5\"}")).isEmpty();
+        assertThat(CodexEvents.parse("{\"type\":\"item.updated\",\"item\":{\"id\":\"t\",\"type\":\"todo_list\","
+                + "\"items\":[{\"text\":\"Read\",\"completed\":true},{\"text\":\"Fix\",\"completed\":false},"
+                + "{\"text\":\"Test\",\"completed\":false}]}}")).containsExactly(new CodexEvents.Agent(new AgentEvent.Todos(
+                java.util.List.of(new lotus.agent.Todo("Read", lotus.agent.Todo.State.DONE),
+                        new lotus.agent.Todo("Fix", lotus.agent.Todo.State.ACTIVE),
+                        new lotus.agent.Todo("Test", lotus.agent.Todo.State.PENDING)))));
     }
 
     /** Ask and Plan only read, Edits and Auto may write; a second request resumes the session's thread. */

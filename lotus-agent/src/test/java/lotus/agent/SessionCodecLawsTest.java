@@ -39,7 +39,9 @@ class SessionCodecLawsTest {
                 Combinators.combine(t, t, t, t, Arbitraries.of(Session.ToolState.class), t).as(Session.Tool::new),
                 Combinators.combine(t, Arbitraries.of(true, false)).as(Session.Notice::new),
                 Combinators.combine(t, t).as(Session.Checkpoint::new),
-                t.map(Session.Summary::new));
+                t.map(Session.Summary::new),
+                Combinators.combine(t, Arbitraries.of(Todo.State.class)).as(Todo::new).list().ofMaxSize(4)
+                        .map(l -> new Session.Plan(l.stream().filter(x -> !x.text().isEmpty()).toList())));
     }
 
     @Provide

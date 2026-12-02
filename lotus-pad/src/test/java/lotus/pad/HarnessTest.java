@@ -282,6 +282,20 @@ class HarnessTest {
         assertThat(app.state().harness().layout().queue(id)).isEmpty();
     }
 
+    /** The agent's plan shows as one card for the request, updated in place. */
+    @Example
+    void thePlanShowsAsACard() {
+        var app = harness(new Scripted());
+        app.type("Say new").key("enter").settle();
+        var id = app.state().harness().session().id();
+        app.send(new Harness.Event(id, new AgentEvent.Todos(List.of(new lotus.agent.Todo("Find the greeting",
+                lotus.agent.Todo.State.ACTIVE), new lotus.agent.Todo("Change it", lotus.agent.Todo.State.PENDING))))).settle();
+        assertThat(app.dump()).contains("text \"Plan\"").contains("text \"0 of 2 done\"").contains("Find the greeting");
+        app.send(new Harness.Event(id, new AgentEvent.Todos(List.of(new lotus.agent.Todo("Find the greeting",
+                lotus.agent.Todo.State.DONE), new lotus.agent.Todo("Change it", lotus.agent.Todo.State.ACTIVE))))).settle();
+        assertThat(app.dump()).contains("text \"1 of 2 done\"").doesNotContain("0 of 2 done");
+    }
+
     @Example
     void aDeniedEditChangesNothing() throws IOException {
         var app = harness(new Scripted());

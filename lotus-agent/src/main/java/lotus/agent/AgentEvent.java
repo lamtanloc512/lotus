@@ -95,6 +95,13 @@ public sealed interface AgentEvent {
     record Usage(int context, int output) implements AgentEvent {
     }
 
+    /** The agent set its plan for the request: the steps and how far along each is. */
+    record Todos(List<Todo> todos) implements AgentEvent {
+        public Todos {
+            todos = List.copyOf(todos);
+        }
+    }
+
     /** The run ended: normally ({@code error} empty), stopped by the user, or with an error. */
     record Finished(String error, boolean stopped) implements AgentEvent {
         public Finished {

@@ -59,6 +59,7 @@ public final class Replay {
                 case Session.Tool t -> lines.add("Tool " + t.name() + (t.path().isEmpty() ? "" : " " + t.path()) + ": "
                         + t.state().name().toLowerCase(java.util.Locale.ROOT));
                 case Session.Notice(var text, var error) -> lines.add((error ? "Error: " : "Note: ") + text.strip());
+                case Session.Plan(var todos) -> lines.add("Plan:\n" + Todo.render(todos).strip());
                 case Session.Thought _, Session.Checkpoint _ -> {
                     // reasoning and checkpoints are not part of what was said
                 }

@@ -84,7 +84,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 3.7 | Xếp hàng tin nhắn, sửa và gửi lại tin cũ | M | S | | merged: yêu cầu viết lúc agent đang chạy chờ phía trên ô chat và được gửi khi mỗi lượt xong; "Revert" đưa một yêu cầu cũ về để sửa và gửi lại |
 | 3.8 | Đưa diagnostics của LSP cho agent (tool mới, và kèm sau mỗi lần sửa) | M | O | | todo. Không phải S: khi agent ghi một file mà editor cũng đang mở thì ai báo cho server, và đợi câu trả lời bao lâu, cần thiết kế trước |
 | 3.9 | Tool `multi_edit` | S | H | | merged |
-| 3.10 | Tool `web_fetch`, todo list (có `AgentEvent` và thẻ UI) | M | S | | `web_fetch` merged. Todo list thêm một trường vào `Session`, nên đợi 3.1 như 3.5 |
+| 3.10 | Tool `web_fetch`, todo list (có `AgentEvent` và thẻ UI) | M | S | | merged: `web_fetch`; kế hoạch là `todo_write` (và `todo_list` của Codex) thành `AgentEvent.Todos`, một mục `Session.Plan` được cập nhật tại chỗ cho mỗi yêu cầu, và một thẻ |
 | 3.11 | Lệnh chạy nền: sổ tiến trình, stream output, dừng | M | O | | todo |
 | 3.12 | MCP client (kiểm tra trước xem AgentScope đã có sẵn chưa) | M | S | | todo |
 | 3.13 | `AGENTS.md` lồng nhau, rules toàn cục, `CLAUDE.md` | S | H | | merged, trừ file lồng nhau: todo, và không còn là H (nạp lúc nào là câu hỏi thiết kế) |
