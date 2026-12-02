@@ -1,0 +1,13 @@
+lotus-kit bundles three typefaces from the Auvyx component library (auvyx-kits, components/base/NOTICE),
+in src/main/resources/lotus/kit/fonts/:
+
+The fonts in fonts/ (fonts.css): Recursive (https://github.com/arrowtype/recursive, Copyright 2019 The Recursive
+Project Authors), Bricolage Grotesque (https://github.com/ateliertriay/bricolage, Copyright 2022 The Bricolage
+Grotesque Project Authors) and Cascadia Code (https://github.com/microsoft/cascadia-code, Copyright (c) 2019 - Present,
+Microsoft Corporation, with Reserved Font Name Cascadia Code), each subset to Latin, Latin Extended and Vietnamese,
+are under the SIL Open Font License, Version 1.1 (https://openfontlicense.org): they may be used, bundled and
+redistributed freely, also commercially, but not sold on their own, and a modified version may not use a Reserved
+Font Name.
+
+The design tokens in lotus.kit.Theme follow the Auvyx components' default tokens (components/bundle/tokens.css)
+and the sizes of Auvyx UI's base stylesheet (components/bundle/base.min.css).

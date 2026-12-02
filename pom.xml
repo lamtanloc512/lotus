@@ -14,6 +14,7 @@
     <modules>
         <module>lotus-api</module>
         <module>lotus-core</module>
+        <module>lotus-kit</module>
         <module>lotus-render</module>
         <module>lotus-examples</module>
     </modules>

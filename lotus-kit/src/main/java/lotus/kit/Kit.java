@@ -1,0 +1,301 @@
+package lotus.kit;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import lotus.api.Align;
+import lotus.api.Axis;
+import lotus.api.Color;
+import lotus.api.FontWeight;
+import lotus.api.Insets;
+import lotus.api.Node;
+import lotus.api.Shadow;
+import lotus.api.Style;
+import lotus.api.Ui;
+
+/**
+ * The Auvyx components, as pure functions from a {@link Theme} to lotus.api nodes. Sizes follow Auvyx UI's
+ * base stylesheet in spacing units ({@link Theme#space}); colours come only from the theme.
+ *
+ * <pre>{@code
+ * var kit = Kit.<Msg>of(Theme.light());
+ * kit.card(kit.cardHeader("Team", "Invite people to work with you."),
+ *          kit.cardFooter(kit.button("Invite", new Invite())));
+ * }</pre>
+ *
+ * <p>Value type: immutable and thread-safe.
+ *
+ * @param ui    the node factory
+ * @param theme the tokens every component reads
+ * @param <M>   the message type
+ */
+public record Kit<M>(Ui<M> ui, Theme theme) {
+
+    /** How strongly a control asks for attention. */
+    public enum Variant {
+        /** The one main action: filled with the primary colour. */
+        PRIMARY,
+        /** A quieter filled action. */
+        SECONDARY,
+        /** A bordered action on the page colour. */
+        OUTLINE,
+        /** Text only, until hovered. */
+        GHOST,
+        /** A dangerous action: tinted with the destructive colour. */
+        DESTRUCTIVE
+    }
+
+    /** Control sizes, in spacing units of height and side padding. */
+    public enum Size {
+        XS(6, 2, Type.XS), SM(8, 2.5, Type.SM), DEFAULT(9, 2.5, Type.SM), LG(10, 2.5, Type.SM);
+
+        final double height;
+        final double padding;
+        final Type type;
+
+        Size(double height, double padding, Type type) {
+            this.height = height;
+            this.padding = padding;
+            this.type = type;
+        }
+    }
+
+    public Kit {
+        Objects.requireNonNull(ui, "ui");
+        Objects.requireNonNull(theme, "theme");
+    }
+
+    /** A kit for message type {@code M} with {@code theme}. */
+    public static <M> Kit<M> of(Theme theme) {
+        return new Kit<>(Ui.of(), theme);
+    }
+
+    // ---- text ------------------------------------------------------------------------------------
+
+    /** Text in the text face at {@code type}, in the foreground colour. */
+    public Node.Text<M> text(String content, Type type) {
+        return ui.text(content).fontFamily(Type.SANS).fontSize(type.size()).lineHeight(type.leading())
+                .color(theme.foreground());
+    }
+
+    /** Body text: {@link Type#SM}. */
+    public Node.Text<M> body(String content) {
+        return text(content, Type.SM);
+    }
+
+    /** Secondary text: {@link Type#SM} in the muted colour. */
+    public Node.Text<M> muted(String content) {
+        return body(content).color(theme.mutedForeground());
+    }
+
+    /** A headline in the display face, semibold, tracked tight. */
+    public Node.Text<M> heading(String content, Type type) {
+        return text(content, type).fontFamily(Type.DISPLAY).fontWeight(FontWeight.SEMI_BOLD)
+                .letterSpacing(-0.025f * type.size());
+    }
+
+    /** Code in the mono face at {@link Type#SM}. */
+    public Node.Text<M> code(String content) {
+        return text(content, Type.SM).fontFamily(Type.MONO);
+    }
+
+    // ---- controls --------------------------------------------------------------------------------
+
+    /** A primary button. */
+    public Node.Box<M> button(String label, M onPress) {
+        return button(label, onPress, Variant.PRIMARY, Size.DEFAULT);
+    }
+
+    /** A button of {@code variant} at the default size. */
+    public Node.Box<M> button(String label, M onPress, Variant variant) {
+        return button(label, onPress, variant, Size.DEFAULT);
+    }
+
+    /** A button: label centred, {@code size} tall, rounded {@code md}, medium weight. */
+    public Node.Box<M> button(String label, M onPress, Variant variant, Size size) {
+        Objects.requireNonNull(variant, "variant");
+        Objects.requireNonNull(size, "size");
+        var fill = switch (variant) {
+            case PRIMARY -> theme.primary();
+            case SECONDARY -> theme.secondary();
+            case OUTLINE -> theme.background();
+            case GHOST -> Color.TRANSPARENT;
+            case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.2 : 0.1);
+        };
+        var ink = switch (variant) {
+            case PRIMARY -> theme.primaryForeground();
+            case SECONDARY -> theme.secondaryForeground();
+            case OUTLINE, GHOST -> theme.foreground();
+            case DESTRUCTIVE -> theme.destructive();
+        };
+        float radius = size == Size.XS ? Math.min(theme.radiusMd(), 8) : theme.radiusMd();
+        var box = ui.row(ui.spacer(), text(label, size.type).fontWeight(FontWeight.MEDIUM).color(ink), ui.spacer())
+                .align(Align.CENTER).height(theme.space(size.height))
+                .padding(Insets.symmetric(0, theme.space(size.padding))).radius(radius).background(fill)
+                .onPress(onPress);
+        return variant == Variant.OUTLINE ? box.border(1, theme.border()).shadow(shadowXs()) : box;
+    }
+
+    /** A pill-shaped label of {@code variant}. */
+    public Node.Box<M> badge(String label, Variant variant) {
+        Objects.requireNonNull(variant, "variant");
+        var fill = switch (variant) {
+            case PRIMARY -> theme.primary();
+            case SECONDARY -> theme.secondary();
+            case OUTLINE, GHOST -> Color.TRANSPARENT;
+            case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.2 : 0.1);
+        };
+        var ink = switch (variant) {
+            case PRIMARY -> theme.primaryForeground();
+            case SECONDARY -> theme.secondaryForeground();
+            case OUTLINE, GHOST -> theme.foreground();
+            case DESTRUCTIVE -> theme.destructive();
+        };
+        var box = pill(text(label, Type.XS).fontWeight(FontWeight.MEDIUM).color(ink)).background(fill);
+        return variant == Variant.OUTLINE ? box.border(1, theme.border()) : box;
+    }
+
+    /** A pill-shaped status: a dot and a label in {@code tone} (success, warning, info, destructive). */
+    public Node.Box<M> status(String label, Color tone) {
+        Objects.requireNonNull(tone, "tone");
+        return ui.row(dot(theme.space(1.75), tone), text(label, Type.XS).fontWeight(FontWeight.MEDIUM).color(tone))
+                .gap(theme.space(1.5)).align(Align.CENTER).height(theme.space(6))
+                .padding(Insets.symmetric(0, theme.space(2.5))).radius(theme.radiusPill())
+                .background(tone.withAlpha(theme.darkMode() ? 0.16 : 0.1));
+    }
+
+    /** A keyboard key. */
+    public Node.Box<M> kbd(String key) {
+        return ui.row(ui.spacer(), text(key, Type.XS).fontWeight(FontWeight.MEDIUM).color(theme.mutedForeground()),
+                        ui.spacer())
+                .align(Align.CENTER).height(theme.space(5)).padding(Insets.symmetric(0, theme.space(1)))
+                .radius(theme.radiusSm()).background(theme.muted());
+    }
+
+    /** A field showing {@code value}, or {@code placeholder} in the muted colour when {@code value} is empty. */
+    public Node.Box<M> input(String value, String placeholder) {
+        boolean empty = value.isEmpty();
+        var shown = text(empty ? placeholder : value, Type.SM)
+                .color(empty ? theme.mutedForeground() : theme.foreground()).maxLines(1);
+        return ui.row(shown.grow(1)).align(Align.CENTER).height(theme.space(9))
+                .padding(Insets.symmetric(0, theme.space(2.5)))
+                .radius(theme.radiusMd()).border(1, theme.input())
+                .background(theme.darkMode() ? theme.input().withAlpha(0.3) : Color.TRANSPARENT).shadow(shadowXs());
+    }
+
+    /** Initials in a circle. */
+    public Node.Box<M> avatar(String initials, float size) {
+        return ui.row(ui.spacer(), text(initials, size < 32 ? Type.XS : Type.SM).fontWeight(FontWeight.MEDIUM)
+                        .color(theme.mutedForeground()), ui.spacer())
+                .align(Align.CENTER).size(size, size).radius(size / 2).background(theme.muted());
+    }
+
+    /** A filled circle. */
+    public Node.Box<M> dot(float size, Color color) {
+        return ui.row().size(size, size).radius(size / 2).background(color);
+    }
+
+    /** A horizontal hairline in the border colour. */
+    public Node.Box<M> separator() {
+        return ui.row().height(1).background(theme.border());
+    }
+
+    /** A vertical hairline in the border colour, for side-by-side regions. */
+    public Node.Box<M> separatorVertical() {
+        return ui.row().width(1).background(theme.border());
+    }
+
+    /** Empty space {@code units} spacing units tall. */
+    public Node.Box<M> space(double units) {
+        return ui.row().height(theme.space(units));
+    }
+
+    /** A navigation row: the label alone. The current page has the accent surface and a medium label. */
+    public Node.Box<M> sidebarItem(String label, boolean current, M onPress) {
+        return sidebarItem(List.of(), label, "", current, onPress);
+    }
+
+    /**
+     * A navigation row: {@code lead} (a dot, an icon), the label, and {@code meta} on the right ({@code ""} for
+     * none). The current page has the accent surface and a medium label.
+     */
+    public Node.Box<M> sidebarItem(Node<M> lead, String label, String meta, boolean current, M onPress) {
+        return sidebarItem(List.of(Objects.requireNonNull(lead, "lead")), label, meta, current, onPress);
+    }
+
+    private Node.Box<M> sidebarItem(List<Node<M>> lead, String label, String meta, boolean current, M onPress) {
+        Objects.requireNonNull(meta, "meta");
+        var parts = new ArrayList<Node<M>>(lead);
+        parts.add(text(label, Type.SM).fontWeight(current ? FontWeight.MEDIUM : FontWeight.REGULAR)
+                .color(current ? theme.accentForeground() : theme.foreground()).maxLines(1).grow(1));
+        if (!meta.isEmpty()) {
+            parts.add(text(meta, Type.XS).color(theme.mutedForeground()));
+        }
+        var row = box(Axis.ROW, parts).gap(theme.space(2)).align(Align.CENTER).height(theme.space(8))
+                .padding(Insets.symmetric(0, theme.space(2))).radius(theme.radiusMd()).onPress(onPress);
+        return current ? row.background(theme.accent()) : row;
+    }
+
+    // ---- surfaces --------------------------------------------------------------------------------
+
+    /** A card: header, sections and footer stacked {@code 6} units apart, on the card surface. */
+    @SafeVarargs
+    public final Node.Box<M> card(Node<M>... parts) {
+        var list = new ArrayList<Node<M>>(parts.length);
+        for (var part : parts) { // element by element: the varargs array never escapes (Item 32)
+            list.add(Objects.requireNonNull(part, "part"));
+        }
+        return box(Axis.COLUMN, list).gap(theme.space(6)).padding(Insets.symmetric(theme.space(6), 0))
+                .radius(theme.radiusXl()).background(theme.card()).border(1, theme.border()).shadow(shadowXs());
+    }
+
+    /** A card's title and description. */
+    public Node.Box<M> cardHeader(String title, String description) {
+        var parts = new ArrayList<Node<M>>();
+        parts.add(text(title, Type.BASE).fontWeight(FontWeight.MEDIUM).lineHeight(1.5f).color(theme.cardForeground()));
+        if (description != null && !description.isEmpty()) {
+            parts.add(muted(description).lineHeight(1.5f));
+        }
+        return box(Axis.COLUMN, parts).gap(theme.space(1)).padding(Insets.symmetric(0, theme.space(6)));
+    }
+
+    /** A card's content, inset from its edges. */
+    @SafeVarargs
+    public final Node.Box<M> cardSection(Node<M>... content) {
+        var list = new ArrayList<Node<M>>(content.length);
+        for (var node : content) { // element by element: the varargs array never escapes (Item 32)
+            list.add(Objects.requireNonNull(node, "content"));
+        }
+        return box(Axis.COLUMN, list).gap(theme.space(4)).padding(Insets.symmetric(0, theme.space(6)));
+    }
+
+    /** A card's actions, in a row. */
+    @SafeVarargs
+    public final Node.Box<M> cardFooter(Node<M>... actions) {
+        var list = new ArrayList<Node<M>>(actions.length);
+        for (var node : actions) { // element by element: the varargs array never escapes (Item 32)
+            list.add(Objects.requireNonNull(node, "action"));
+        }
+        return box(Axis.ROW, list).gap(theme.space(2)).align(Align.CENTER)
+                .padding(Insets.symmetric(0, theme.space(6)));
+    }
+
+    /** Shadcn's {@code shadow-xs}: one pixel down, black at 5%. */
+    public Shadow shadowXs() {
+        return new Shadow(0, 1, 2, 0, Color.rgba(0, 0, 0, 13));
+    }
+
+    /** Shadcn's {@code shadow-lg}, for floating surfaces. */
+    public Shadow shadowLg() {
+        return new Shadow(0, 10, 15, -3, Color.rgba(0, 0, 0, theme.darkMode() ? 90 : 26));
+    }
+
+    private Node.Box<M> pill(Node.Text<M> label) {
+        return ui.row(label).align(Align.CENTER).height(theme.space(5))
+                .padding(Insets.symmetric(theme.space(0.5), theme.space(2))).radius(theme.radiusPill());
+    }
+
+    private Node.Box<M> box(Axis axis, List<Node<M>> children) {
+        return new Node.Box<>(axis, children, Style.empty(), List.of());
+    }
+}
