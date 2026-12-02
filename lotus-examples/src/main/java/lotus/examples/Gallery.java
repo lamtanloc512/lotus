@@ -6,12 +6,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import lotus.core.Headless;
 import lotus.core.Size;
+import lotus.kit.AuvyxFonts;
+import lotus.kit.Theme;
+import lotus.kit.Type;
+import lotus.render.FontFace;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
 
 /**
- * Renders every example to PNG (and its tree dump) without a window:
+ * Renders every example to PNG (and its tree dump) without a window, in the Auvyx fonts and themes:
  * {@code java -cp ... lotus.examples.Gallery [out-dir]}. Default out dir: {@code target/gallery}.
  */
 public final class Gallery {
@@ -19,20 +23,33 @@ public final class Gallery {
     private Gallery() {
     }
 
+    /** Text measured and drawn in the bundled Auvyx faces. */
+    public static SkiaText auvyxText() {
+        return SkiaText.withFonts(Type.SANS,
+                AuvyxFonts.load().stream().map(f -> new FontFace(f.family(), f.data())).toList());
+    }
+
+    /** Render options that paint the window in {@code theme}'s background, at 2x. */
+    public static RenderOptions options(Theme theme) {
+        return new RenderOptions(theme.background(), theme.foreground(), 2);
+    }
+
     /** Runs the examples headlessly and writes {@code <name>.png} and {@code <name>.txt} into the out dir. */
     public static void main(String[] args) throws IOException {
         var out = Path.of(args.length > 0 ? args[0] : "target/gallery");
         Files.createDirectories(out);
-        try (var text = SkiaText.inter()) {
-            var counter = Headless.start(CounterApp.program(0), Size.of(560, 420), text);
-            counter.press("+  More").frame().press("+  More").frame().press("+  More").frame();
-            write(out, "counter", counter, text, RenderOptions.light().scale(2));
+        try (var text = auvyxText()) {
+            for (var theme : new Theme[] {Theme.light(), Theme.dark()}) {
+                var suffix = theme.darkMode() ? "-dark" : "";
+                var counter = Headless.start(CounterApp.program(0, theme), Size.of(560, 440), text);
+                counter.press("More").frame().press("More").frame().press("More").frame();
+                write(out, "counter" + suffix, counter, text, options(theme));
 
-            var agents = Headless.start(AgentPanel.program(), Size.of(1200, 760), text);
-            write(out, "agent-panel", agents, text, RenderOptions.dark().scale(2));
-
-            agents.press("search-latency").frame();
-            write(out, "agent-panel-search", agents, text, RenderOptions.dark().scale(2));
+                var agents = Headless.start(AgentPanel.program(theme), Size.of(1200, 780), text);
+                write(out, "agent-panel" + suffix, agents, text, options(theme));
+                agents.press("search-latency").frame();
+                write(out, "agent-panel-search" + suffix, agents, text, options(theme));
+            }
         }
     }
 

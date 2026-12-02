@@ -1,22 +1,5 @@
 package lotus.examples;
 
-import static lotus.examples.Kit.Dark.ACCENT;
-import static lotus.examples.Kit.Dark.ACCENT_SOFT;
-import static lotus.examples.Kit.Dark.AMBER;
-import static lotus.examples.Kit.Dark.BG;
-import static lotus.examples.Kit.Dark.BODY;
-import static lotus.examples.Kit.Dark.FAINT;
-import static lotus.examples.Kit.Dark.GREEN;
-import static lotus.examples.Kit.Dark.GREEN_BG;
-import static lotus.examples.Kit.Dark.LINE;
-import static lotus.examples.Kit.Dark.LINE_STRONG;
-import static lotus.examples.Kit.Dark.MUTED;
-import static lotus.examples.Kit.Dark.RAISED;
-import static lotus.examples.Kit.Dark.RED;
-import static lotus.examples.Kit.Dark.RED_BG;
-import static lotus.examples.Kit.Dark.SIDEBAR;
-import static lotus.examples.Kit.Dark.SURFACE;
-import static lotus.examples.Kit.Dark.TEXT;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,8 +11,10 @@ import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Program;
-import lotus.api.Shadow;
 import lotus.api.Ui;
+import lotus.kit.Kit;
+import lotus.kit.Theme;
+import lotus.kit.Type;
 
 /**
  * A mock of a desktop app that runs coding agents in git worktrees: a sidebar of worktrees, the selected
@@ -43,18 +28,22 @@ public final class AgentPanel {
 
     /** What an agent is doing. */
     public enum Status {
-        RUNNING("Running", GREEN, GREEN_BG),
-        WAITING("Needs review", AMBER, Kit.Dark.AMBER_BG),
-        IDLE("Idle", MUTED, RAISED);
+        RUNNING("Running"),
+        WAITING("Needs review"),
+        IDLE("Idle");
 
         final String label;
-        final Color color;
-        final Color background;
 
-        Status(String label, Color color, Color background) {
+        Status(String label) {
             this.label = label;
-            this.color = color;
-            this.background = background;
+        }
+
+        Color tone(Theme t) {
+            return switch (this) {
+                case RUNNING -> t.success();
+                case WAITING -> t.warning();
+                case IDLE -> t.mutedForeground();
+            };
         }
     }
 
@@ -115,114 +104,116 @@ public final class AgentPanel {
         };
     }
 
-    // ---- view ---------------------------------------------------------------------------------
+    // ---- view: only kit components and theme tokens -----------------------------------------
 
-    static Node<Msg> view(Model m, Ui<Msg> ui) {
-        return ui.row(sidebar(m, ui), Kit.vline(ui, LINE), main(m.current(), ui)).background(BG);
+    static Node<Msg> view(Model m, Ui<Msg> ui, Theme theme) {
+        var k = new Kit<>(ui, theme);
+        return ui.row(sidebar(m, k), k.separatorVertical(), main(m.current(), k)).background(theme.background());
     }
 
-    private static Node<Msg> sidebar(Model m, Ui<Msg> ui) {
+    private static Node<Msg> sidebar(Model m, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var logo = ui.row(ui.spacer(), k.text("L", Type.SM).fontWeight(FontWeight.BOLD).color(t.primaryForeground()),
+                        ui.spacer())
+                .align(Align.CENTER).size(t.space(8), t.space(8)).radius(t.radiusMd()).background(t.primary());
         return ui.column(
-                        ui.row(Kit.badge(ui, "L", 26, ACCENT, Color.WHITE),
-                                ui.text("lotus").fontSize(15).fontWeight(FontWeight.BOLD).letterSpacing(-0.2f).color(TEXT))
-                                .gap(10).align(Align.CENTER).padding(Insets.of(2, 8, 0, 8)),
-                        Kit.vspace(ui, 22),
-                        ui.row(ui.text("WORKTREES").fontSize(11).fontWeight(FontWeight.SEMI_BOLD).letterSpacing(1.1f)
-                                        .color(FAINT),
-                                ui.spacer(),
-                                ui.text(String.valueOf(m.worktrees().size())).fontSize(11).color(FAINT))
-                                .padding(Insets.of(0, 10, 8, 10)),
-                        ui.column(ui.each(m.worktrees(), Worktree::id, w -> worktreeRow(w, w.id().equals(m.selected()), ui)))
-                                .gap(2),
+                        ui.row(logo, ui.column(k.text("lotus", Type.SM).fontWeight(FontWeight.SEMI_BOLD),
+                                        k.text("Agents", Type.XS).color(t.mutedForeground())))
+                                .gap(t.space(2.5)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2))),
+                        k.space(4),
+                        ui.row(k.text("Worktrees", Type.XS).fontWeight(FontWeight.MEDIUM).color(t.mutedForeground()))
+                                .align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(2))),
+                        ui.column(ui.each(m.worktrees(), Worktree::id, w -> k.sidebarItem(
+                                k.dot(t.space(2), w.status().tone(t)), w.name(), w.agent(),
+                                w.id().equals(m.selected()), new Select(w.id())))).gap(t.space(0.5)),
                         ui.spacer(),
-                        Kit.button(ui, "+  New agent", new NewAgent(), ACCENT, Color.WHITE).height(40).radius(10)
-                                .shadow(new Shadow(0, 6, 18, 0, Color.rgba(124, 92, 255, 60))))
-                .width(272).padding(16).background(SIDEBAR);
+                        k.button("New agent", new NewAgent()))
+                .width(256).padding(t.space(3));
     }
 
-    private static Node<Msg> worktreeRow(Worktree w, boolean selected, Ui<Msg> ui) {
-        var row = ui.row(
-                        Kit.dot(ui, 8, w.status().color),
-                        ui.column(ui.text(w.name()).fontSize(13).fontWeight(FontWeight.MEDIUM).maxLines(1)
-                                        .color(selected ? TEXT : BODY),
-                                ui.text(w.branch()).fontSize(11.5f).maxLines(1).color(FAINT)).gap(3).grow(1),
-                        ui.text(w.agent()).fontSize(11).color(selected ? MUTED : FAINT))
-                .gap(10).align(Align.CENTER).padding(Insets.symmetric(9, 10)).radius(10)
-                .onPress(new Select(w.id()));
-        return selected ? row.background(RAISED).border(1, LINE) : row;
+    private static Node<Msg> main(Worktree w, Kit<Msg> k) {
+        return k.ui().column(header(w, k), k.separator(), conversation(w, k), composer(w, k)).grow(1);
     }
 
-    private static Node<Msg> main(Worktree w, Ui<Msg> ui) {
-        return ui.column(header(w, ui), Kit.hline(ui, LINE), conversation(w, ui), composer(w, ui)).grow(1);
-    }
-
-    private static Node<Msg> header(Worktree w, Ui<Msg> ui) {
-        var status = ui.row(Kit.dot(ui, 6, w.status().color),
-                        ui.text(w.status().label).fontSize(12).fontWeight(FontWeight.MEDIUM).color(w.status().color))
-                .gap(6).align(Align.CENTER).padding(Insets.symmetric(4, 10)).radius(999)
-                .background(w.status().background);
+    private static Node<Msg> header(Worktree w, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
         return ui.row(
-                        ui.column(ui.text(w.name()).fontSize(15).fontWeight(FontWeight.SEMI_BOLD).color(TEXT),
-                                ui.text(w.branch() + "  \u00B7  " + w.agent()).fontSize(12).color(MUTED)).gap(4),
-                        status,
+                        ui.column(k.text(w.name(), Type.BASE).fontWeight(FontWeight.MEDIUM),
+                                k.text(w.branch() + "  \u00B7  " + w.agent(), Type.XS).color(t.mutedForeground())),
+                        k.status(w.status().label, w.status().tone(t)),
                         ui.spacer(),
-                        Kit.button(ui, "Open PR", new NewAgent(), SURFACE, TEXT).border(1, LINE_STRONG),
-                        Kit.button(ui, "Stop", new Stop(), RED_BG, RED))
-                .gap(12).align(Align.CENTER).padding(Insets.symmetric(0, 28)).height(72);
+                        k.button("Open PR", new NewAgent(), Kit.Variant.OUTLINE, Kit.Size.SM),
+                        k.button("Stop", new Stop(), Kit.Variant.DESTRUCTIVE, Kit.Size.SM))
+                .gap(t.space(3)).align(Align.CENTER).height(t.space(16)).padding(Insets.symmetric(0, t.space(6)));
     }
 
-    private static Node<Msg> conversation(Worktree w, Ui<Msg> ui) {
+    private static Node<Msg> conversation(Worktree w, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
         // the lines are a collection, so they are keyed (by position: lines are only ever appended)
         var indices = IntStream.range(0, w.lines().size()).boxed().toList();
-        var thread = ui.column(ui.each(indices, i -> i, i -> line(w, w.lines().get(i), ui))).gap(22).width(760);
-        return ui.column(thread).align(Align.CENTER).padding(Insets.of(28, 32, 20, 32)).grow(1);
+        var thread = ui.column(ui.each(indices, i -> i, i -> line(w, w.lines().get(i), k))).gap(t.space(6)).width(720);
+        return ui.column(thread).align(Align.CENTER).padding(Insets.of(t.space(8), t.space(6), t.space(4), t.space(6)))
+                .grow(1);
     }
 
-    private static Node<Msg> line(Worktree w, Line line, Ui<Msg> ui) {
+    private static Node<Msg> line(Worktree w, Line line, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
         return switch (line.role()) {
             case USER -> ui.row(ui.spacer(),
                     // a column, not a row: a column hands its text the bubble's width, so it wraps
-                    ui.column(ui.text(line.text()).fontSize(14).lineHeight(1.5f).color(TEXT))
-                            .padding(Insets.symmetric(10, 15)).radius(16).background(RAISED).border(1, LINE)
-                            .maxWidth(520));
-            case AGENT -> ui.row(Kit.badge(ui, w.agent().substring(0, 1), 28, ACCENT, Color.WHITE),
-                    ui.column(ui.text(w.agent()).fontSize(12).fontWeight(FontWeight.SEMI_BOLD).color(ACCENT_SOFT),
-                            ui.text(line.text()).fontSize(14).lineHeight(1.6f).color(BODY)).gap(4).grow(1))
-                    .gap(14);
-            case EDIT -> ui.row(
-                    ui.row(Kit.dot(ui, 6, GREEN),
-                            ui.text("Edited").fontSize(13).color(MUTED),
-                            ui.text(line.text()).fontSize(13).fontWeight(FontWeight.MEDIUM).color(TEXT),
-                            ui.text(line.detail().split(" ")[0]).fontSize(12).fontWeight(FontWeight.MEDIUM).color(GREEN),
-                            ui.text(line.detail().contains(" ") ? line.detail().split(" ")[1] : "")
-                                    .fontSize(12).fontWeight(FontWeight.MEDIUM).color(RED))
-                            .gap(8).align(Align.CENTER).padding(Insets.symmetric(9, 12)).radius(10)
-                            .background(SURFACE).border(1, LINE),
-                    ui.spacer())
-                    .padding(Insets.of(0, 0, 0, 42));
+                    ui.column(k.body(line.text()))
+                            .padding(Insets.symmetric(t.space(2.5), t.space(3.5))).radius(t.radiusLg())
+                            .background(t.muted()).maxWidth(520));
+            case AGENT -> ui.row(k.avatar(w.agent().substring(0, 1), t.space(8)),
+                    ui.column(k.text(w.agent(), Type.XS).fontWeight(FontWeight.MEDIUM).color(t.mutedForeground()),
+                            k.body(line.text())).gap(t.space(1)).grow(1))
+                    .gap(t.space(3));
+            case EDIT -> {
+                var parts = line.detail().split(" ");
+                yield ui.row(
+                        ui.row(k.dot(t.space(1.75), t.success()),
+                                        k.text("Edited", Type.XS).color(t.mutedForeground()),
+                                        k.code(line.text()).fontSize(Type.XS.size()),
+                                        k.text(parts[0], Type.XS).fontWeight(FontWeight.MEDIUM).color(t.success()),
+                                        k.text(parts.length > 1 ? parts[1] : "", Type.XS).fontWeight(FontWeight.MEDIUM)
+                                                .color(t.destructive()))
+                                .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(2), t.space(3)))
+                                .radius(t.radiusLg()).background(t.card()).border(1, t.border()).shadow(k.shadowXs()),
+                        ui.spacer())
+                        .padding(Insets.of(0, 0, 0, t.space(11)));
+            }
         };
     }
 
-    private static Node<Msg> composer(Worktree w, Ui<Msg> ui) {
-        var box = ui.row(ui.text("Ask " + w.agent() + " to change something\u2026").fontSize(14).color(FAINT),
-                        ui.spacer(),
-                        Kit.button(ui, "Send", new NewAgent(), ACCENT, Color.WHITE).radius(9))
-                .gap(12).align(Align.CENTER).padding(Insets.of(10, 10, 10, 18)).radius(14)
-                .background(SURFACE).border(1, LINE_STRONG).shadow(Kit.lift(90)).width(760);
-        return ui.column(box).align(Align.CENTER).padding(Insets.of(0, 32, 28, 32));
+    private static Node<Msg> composer(Worktree w, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var box = ui.column(
+                        k.muted("Ask " + w.agent() + " to change something\u2026"),
+                        ui.row(k.kbd("\u2191"), k.text("to edit the last message", Type.XS).color(t.mutedForeground()),
+                                ui.spacer(),
+                                k.button("Send", new NewAgent(), Kit.Variant.PRIMARY, Kit.Size.SM))
+                                .gap(t.space(2)).align(Align.CENTER))
+                .gap(t.space(4)).padding(Insets.of(t.space(3.5), t.space(3), t.space(3), t.space(4)))
+                .radius(t.radiusXl()).background(t.card()).border(1, t.border()).shadow(k.shadowXs()).width(720);
+        return ui.column(box).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(6), t.space(6)));
     }
 
     // ---- sample data ---------------------------------------------------------------------------
 
-    /** The program with made-up worktrees. */
-    public static Program<Model, Msg> program() {
+    /** The program with made-up worktrees, in {@code theme}. */
+    public static Program<Model, Msg> program(Theme theme) {
         var worktrees = List.of(
                 new Worktree("auth", "fix-auth-redirect", "fix/auth-redirect", "Claude", Status.RUNNING, List.of(
                         new Line(Role.USER, "After signing in, the login page sends people straight back to itself. "
                                 + "It started after yesterday's session refactor. Can you find out why and fix it?", ""),
                         new Line(Role.AGENT, "Found it. The refactor moved clearSession() into the middleware that "
                                 + "runs before the redirect, so the new session cookie is deleted right after it is set "
-                                + "and the guard sends the user back to /login.", ""),
+                                + "and the guard sends the user back to the login page.", ""),
                         new Line(Role.EDIT, "src/auth/session.ts", "+12 \u22124"),
                         new Line(Role.AGENT, "I moved the clear into the logout path only and added a regression test "
                                 + "that signs in, follows the redirect and checks the dashboard loads.", ""),
@@ -236,6 +227,6 @@ public final class AgentPanel {
                         new Line(Role.USER, "Draft a getting-started page for new contributors.", ""))),
                 new Worktree("ui", "settings-redesign", "ui/settings", "OpenCode", Status.RUNNING, List.of(
                         new Line(Role.USER, "Split the settings page into tabs.", ""))));
-        return Program.of(new Model(worktrees, "auth"), AgentPanel::view, AgentPanel::update);
+        return Program.of(new Model(worktrees, "auth"), (m, ui) -> view(m, ui, theme), AgentPanel::update);
     }
 }

@@ -30,6 +30,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 - Layout: tự viết tập con flexbox bằng Java thuần, nằm trong `lotus.core`.
 - Renderer: dùng Skia qua Skija trước, đặt sau interface `lotus.render`.
 - Animation: một module thuần riêng, `lotus.motion`.
+- Design system (2026-12-02): giao diện mặc định của bộ component Auvyx trong `auvyx-kits`, nằm ở `lotus.kit`. View chỉ dùng token và component của nó.
 
 ## Module
 
@@ -38,6 +39,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: kiểu công khai | FP | đã có |
 | `lotus.motion` | Spring, track, `Live<T>` | FP | dự kiến |
 | `lotus.core` | Layout flexbox, hit-test, xuất cây, host headless (đã có); diff theo key, state machine, runtime có cửa sổ (dự kiến) | FP lõi + runtime OOP | có một phần |
+| `lotus.kit` | Design system Auvyx: token `Theme`, thang chữ `Type`, component `Kit`, font đóng gói (OFL, xem `lotus-kit/NOTICE`) | FP | đã có |
 | `lotus.render` | Skia (Skija 0.143.18): đo chữ, vẽ, chụp PNG | OOP, mutation cục bộ | đã có |
 | `lotus.examples` | App mẫu (counter, agent panel) và `Gallery` render chúng ra PNG | View FP | đã có |
 | `lotus.platform` | Service interface: cửa sổ, input, IME, accessibility | OOP | dự kiến |

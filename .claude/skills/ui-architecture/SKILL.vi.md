@@ -70,20 +70,28 @@ Không dùng cụm boolean, field nullable và timestamp mà tổ hợp của ch
 
 Mọi app chạy được không cần cửa sổ: đồng hồ ảo, xuất cây element, input viết sẵn, và (khi có `lotus.render`) render ra PNG. Test và agent kiểm chứng UI theo cách này. Một tính năng chưa xong nếu chưa quan sát được ở chế độ headless.
 
-## 9. Quy tắc hiệu năng
+## 9. Design system: Auvyx, qua lotus.kit
+
+- Mọi view định kiểu bằng `lotus.kit`: token của `Theme` (`background`, `foreground`, `muted`, `primary`, `border`…, `space(n)`, `radiusMd()`…) và component của `Kit` (`button`, `card`, `badge`, `status`, `input`, `sidebarItem`, `separator`…).
+- **Không viết mã màu, số pixel hay tên font trong view.** Giao diện mới là một `Theme` mới, không sửa rải rác từng view. Kích thước tính bằng đơn vị khoảng cách: `theme.space(9)` là control cao 32 px.
+- Giao diện mặc định là giao diện gốc của bộ component Auvyx (`auvyx-kits`: `components/bundle/tokens.css`, kích thước theo `base.min.css`), cả light và dark. Font: Recursive (chữ), Cascadia Code (code), Bricolage Grotesque (tiêu đề), đóng gói trong `AuvyxFonts`; render bằng `SkiaText.withFonts(Type.SANS, faces)`.
+- Mọi cặp chữ/nền giữ độ tương phản 4,5:1 ở cả hai theme; có test kiểm tra. Component cần một màu mà theme chưa có thì theme cần thêm token, chứ không viết mã màu vào component.
+
+## 10. Quy tắc hiệu năng
 
 - Không cấp phát trong frame ổn định ở đường nóng; tái dùng buffer (`MemorySegment` ngoài heap cho dữ liệu instance gửi GPU).
 - Mọi cache có giới hạn cả số mục **và** số byte. Cache theo frame dùng hai thế hệ (hiện tại, trước) hoán đổi mỗi frame.
 - Cửa sổ rảnh thì không vẽ gì. Không I/O file trên UI thread.
 - Chạy với generational ZGC.
 
-## 10. Module
+## 11. Module
 
 | Module | Chứa | Phụ thuộc |
 |---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result` | `java.base` |
 | `lotus.motion` | spring, track, `Live<T>` | `java.base` |
 | `lotus.core` | runtime, diff theo key, layout flexbox, state machine, host headless | `lotus.api`, `lotus.motion` |
+| `lotus.kit` | design system Auvyx: `Theme`, `Type`, `Kit`, `AuvyxFonts` | `lotus.api` |
 | `lotus.render` | renderer Skia (Skija) sau một interface | `lotus.core` |
 | `lotus.platform*` | cửa sổ, input, IME, accessibility cho từng hệ điều hành | `lotus.core` |
 
@@ -94,3 +102,4 @@ Mọi app chạy được không cần cửa sổ: đồng hồ ảo, xuất câ
 - [ ] Không `notify`, không chạy lại `view` để animate.
 - [ ] Chế độ là state machine có `step` thuần và attempt token.
 - [ ] Hành vi mới thấy được trong host headless (xuất cây hoặc script).
+- [ ] View chỉ dùng token và component của `lotus.kit`: không mã màu, không số pixel thô, không tên font.

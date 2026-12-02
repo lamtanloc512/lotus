@@ -28,6 +28,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 - Layout: our own flexbox subset in pure Java, in `lotus.core`.
 - Renderer: Skia through Skija first, behind the `lotus.render` interface.
 - Animation: a separate pure module, `lotus.motion`.
+- Design system (2026-12-02): the Auvyx components' default look from `auvyx-kits`, in `lotus.kit`. Views use its tokens and components only.
 
 ## Modules
 
@@ -36,6 +37,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: public types | FP | built |
 | `lotus.motion` | Springs, tracks, `Live<T>` | FP | planned |
 | `lotus.core` | Flexbox layout, hit test, tree dump, headless host (built); keyed diff, state machines, windowed runtime (planned) | FP core + OOP runtime | partly built |
+| `lotus.kit` | Auvyx design system: `Theme` tokens, `Type` scale, `Kit` components, bundled fonts (OFL, see `lotus-kit/NOTICE`) | FP | built |
 | `lotus.render` | Skia (Skija 0.143.18): text measuring, painting, PNG snapshots | OOP, local mutation | built |
 | `lotus.examples` | Sample apps (counter, agent panel) and `Gallery`, which renders them to PNG | FP views | built |
 | `lotus.platform` | Service interface: windows, input, IME, accessibility | OOP | planned |

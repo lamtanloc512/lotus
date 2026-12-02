@@ -74,20 +74,28 @@ No clusters of booleans, nullable fields and timestamps whose combinations encod
 
 Every app runs without a window: virtual clock, element-tree dump, scripted input, and (once `lotus.render` exists) render to PNG. Tests and agents verify UI this way. A feature is not done until it is observable headlessly.
 
-## 9. Performance rules
+## 9. Design system: Auvyx, through lotus.kit
+
+- Every view styles itself with `lotus.kit`: `Theme` tokens (`background`, `foreground`, `muted`, `primary`, `border`…, `space(n)`, `radiusMd()`…) and `Kit` components (`button`, `card`, `badge`, `status`, `input`, `sidebarItem`, `separator`…).
+- **No colour literals, pixel sizes or font names in views.** A new look is a new `Theme`, never edits across views. Sizes are spacing units: `theme.space(9)` is a 32 px control.
+- The default look is the Auvyx components' own (`auvyx-kits`: `components/bundle/tokens.css`, sizes from `base.min.css`), light and dark. Fonts: Recursive (text), Cascadia Code (code), Bricolage Grotesque (headlines), bundled by `AuvyxFonts`; render with `SkiaText.withFonts(Type.SANS, faces)`.
+- Every text/surface pair keeps 4.5:1 contrast in both themes; a test enforces it. A component that needs a colour the theme lacks means the theme needs a token, not the component a literal.
+
+## 10. Performance rules
 
 - Zero allocations in the steady frame on hot paths; reuse buffers (off-heap `MemorySegment` for GPU instance data).
 - Every cache is bounded in entries **and** bytes. Per-frame caches use two generations (current, previous) swapped each frame.
 - An idle window draws nothing. No file I/O on the UI thread.
 - Run with generational ZGC.
 
-## 10. Modules
+## 11. Modules
 
 | Module | Holds | Depends on |
 |---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result` | `java.base` |
 | `lotus.motion` | springs, tracks, `Live<T>` | `java.base` |
 | `lotus.core` | runtime, keyed diff, flexbox layout, state machines, headless host | `lotus.api`, `lotus.motion` |
+| `lotus.kit` | Auvyx design system: `Theme`, `Type`, `Kit`, `AuvyxFonts` | `lotus.api` |
 | `lotus.render` | Skia (Skija) renderer behind an interface | `lotus.core` |
 | `lotus.platform*` | windows, input, IME, accessibility per OS | `lotus.core` |
 
@@ -98,3 +106,4 @@ Every app runs without a window: virtual clock, element-tree dump, scripted inpu
 - [ ] No `notify`, no re-running `view` to animate.
 - [ ] Modes are state machines with a pure `step` and attempt tokens.
 - [ ] The new behaviour is visible in the headless host (tree dump or script).
+- [ ] Views use `lotus.kit` tokens and components only: no colour literals, raw pixel sizes or font names.

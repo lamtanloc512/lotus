@@ -17,6 +17,11 @@
     <dependencies>
         <dependency>
             <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-kit</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.lamtanloc512.lotus</groupId>
             <artifactId>lotus-render</artifactId>
             <version>${project.version}</version>
         </dependency>
