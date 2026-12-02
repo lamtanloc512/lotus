@@ -70,6 +70,8 @@ public final class Agents implements AutoCloseable {
     private final ReActAgent agent;
     private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
     private final Set<String> stopping = ConcurrentHashMap.newKeySet();
+    /** How many times each session was forgotten: the model's memory of it is kept under a new name each time. */
+    private final Map<String, Integer> generations = new ConcurrentHashMap<>();
     private final AgentOptions options;
 
     /** An agent on {@code root} answering with {@code model}, with the default options. */
@@ -205,8 +207,23 @@ public final class Agents implements AutoCloseable {
                 """.formatted(root);
     }
 
-    private static RuntimeContext context(String sessionId) {
-        return RuntimeContext.builder().userId(USER).sessionId(sessionId).build();
+    private RuntimeContext context(String sessionId) {
+        return RuntimeContext.builder().userId(USER).sessionId(memory(sessionId)).build();
+    }
+
+    /** The name the model's memory of session {@code sessionId} is kept under. */
+    private String memory(String sessionId) {
+        int g = generations.getOrDefault(sessionId, 0);
+        return g == 0 ? sessionId : sessionId + "#" + g;
+    }
+
+    /**
+     * Forgets what the model was told in session {@code sessionId}: its next request starts a new conversation
+     * with the model (after a rewind, or before replaying a reopened session).
+     */
+    public void forget(String sessionId) {
+        paused.remove(sessionId);
+        generations.merge(sessionId, 1, Integer::sum);
     }
 
     private static PermissionMode permission(Session.Mode mode) {
@@ -253,13 +270,13 @@ public final class Agents implements AutoCloseable {
     public void stop(String sessionId) {
         stopping.add(sessionId);
         paused.remove(sessionId);
-        agent.interrupt(USER, sessionId);
+        agent.interrupt(USER, memory(sessionId));
     }
 
     /** Runs one turn, then keeps going on its own while the mode allows the calls it pauses on. */
     private void drive(String sessionId, Msg msg, Session.Mode mode, Consumer<AgentEvent> emit) {
         var ctx = context(sessionId);
-        agent.setPermissionMode(USER, sessionId, permission(mode));
+        agent.setPermissionMode(USER, memory(sessionId), permission(mode));
         stopping.remove(sessionId);
         tools.listen(sessionId, emit);
         var next = msg;

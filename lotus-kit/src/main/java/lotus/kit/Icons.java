@@ -177,6 +177,11 @@ public final class Icons {
             "M3 3v5h5",
             "M12 7v5l4 2");
 
+    /** Lucide {@code undo-2}. */
+    public static final Icon UNDO = Icon.lucide("undo-2",
+            "M9 14L4 9l5-5",
+            "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11");
+
     /** Lucide {@code info}. */
     public static final Icon INFO = Icon.lucide("info",
             "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0",

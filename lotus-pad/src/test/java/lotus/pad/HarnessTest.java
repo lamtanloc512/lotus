@@ -83,6 +83,13 @@ class HarnessTest {
         public void stop(String session) {
         }
 
+        final List<String> forgotten = new ArrayList<>();
+
+        @Override
+        public void forget(String session) {
+            forgotten.add(session);
+        }
+
         @Override
         public boolean ready() {
             return ready;
@@ -162,6 +169,34 @@ class HarnessTest {
         assertThat(app.dump()).contains("text \"Open in Editor\"").contains("    String text = \\\"new\\\";");
         app.key("escape").settle();
         assertThat(app.state().harness().dialog()).isEmpty();
+    }
+
+    /**
+     * Reverting to a request puts the agent's edit back, keeps the user's own later edit elsewhere in the file,
+     * empties the conversation from there and puts the request back in the composer; the model forgets.
+     */
+    @Example
+    void revertingARequestUndoesTheAgentButKeepsTheUser() throws IOException {
+        var agent = new Scripted();
+        var app = harness(agent);
+        app.type("Say new").key("enter").settle().press("Allow").settle();
+        var file = root.resolve("Greeting.java");
+        Files.writeString(file, Files.readString(file) + "// mine\n"); // the user's own edit, afterwards
+        var s = app.state().harness().session();
+        assertThat(app.dump()).contains("text \"Revert\"");
+        app.press("Revert").settle();
+        assertThat(app.state().harness().dialog()).contains(new Harness.RewindView(s.id(), 0));
+        assertThat(app.dump()).contains("Revert to this request?").contains("text \"Greeting.java\"")
+                .contains("text \"put back\"");
+        app.send(new Harness.Rewind(s.id(), 0)).settle();
+        assertThat(Files.readString(file)).isEqualTo("class Greeting {\n    String text = \"old\";\n}\n// mine\n");
+        var back = app.state().harness().session();
+        assertThat(back.items()).isEmpty();
+        assertThat(back.changes()).isEmpty();
+        assertThat(app.state().harness().draft()).isEqualTo("Say new");
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(agent.forgotten).containsExactly(s.id());
+        assertThat(app.dump()).contains("Your own later changes to Greeting.java were kept.");
     }
 
     @Example

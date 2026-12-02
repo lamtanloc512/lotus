@@ -114,6 +114,14 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public synchronized void forget(String session) {
+        codex.ifPresent(c -> c.forget(session));
+        if (agents != null) {
+            agents.forget(session);
+        }
+    }
+
+    @Override
     public synchronized boolean ready() {
         return settings.ready();
     }

@@ -72,6 +72,13 @@ public interface AgentPort {
         throw new IOException("Install Codex first: " + lotus.agent.codex.Codex.INSTALL);
     }
 
+    /**
+     * Forgets what the model was told in session {@code session}: its next request starts the model afresh
+     * (after the session was rewound). The transcript is the caller's.
+     */
+    default void forget(String session) {
+    }
+
     /** Signs out of the Console account and goes back to the saved key, if any. */
     default void signOut() throws IOException {
     }

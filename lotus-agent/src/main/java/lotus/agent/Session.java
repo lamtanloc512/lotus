@@ -120,6 +120,18 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     public record Notice(String text, boolean error) implements Item {
     }
 
+    /**
+     * A checkpoint, not shown: {@code path}'s text before the request it follows first changed it ({@code ""}
+     * when the file did not exist). One per file per request, so a request's edits can be undone
+     * ({@link #rewind}).
+     */
+    public record Checkpoint(String path, String before) implements Item {
+        public Checkpoint {
+            Objects.requireNonNull(path, "path");
+            Objects.requireNonNull(before, "before");
+        }
+    }
+
     /** A new, empty session. */
     public static Session start(String id, Mode mode) {
         return new Session(id, "New session", List.of(), Phase.IDLE, "", Map.of(), mode, Usage.NONE);
@@ -233,6 +245,13 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
             }
             case AgentEvent.Usage(var context, var output) -> usage = new Usage(context, usage.output() + output);
             case AgentEvent.FileChanged(var path, var before, var after) -> {
+                boolean kept = false;
+                for (int i = items.size() - 1; i >= 0 && !(items.get(i) instanceof User); i--) {
+                    kept |= items.get(i) instanceof Checkpoint c && c.path().equals(path);
+                }
+                if (!kept) {
+                    items.add(new Checkpoint(path, before));
+                }
                 var first = changes.containsKey(path) ? changes.get(path).before() : before;
                 if (first.equals(after)) {
                     changes.remove(path); // back where it started: nothing to review
@@ -257,6 +276,80 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
             }
         }
         return new Session(s.id(), s.title(), items, phase, reply, changes, s.mode(), usage);
+    }
+
+    /**
+     * A file to put back when a session is rewound.
+     *
+     * @param path   relative to the folder
+     * @param agent  the text the agent last left it with ({@code ""}: it deleted it, or never made it)
+     * @param before the text before the request rewound to ({@code ""}: it did not exist then)
+     */
+    public record Restore(String path, String agent, String before) {
+        public Restore {
+            Objects.requireNonNull(path, "path");
+            Objects.requireNonNull(agent, "agent");
+            Objects.requireNonNull(before, "before");
+        }
+    }
+
+    /**
+     * What rewinding to a request does.
+     *
+     * @param session the session as it was before the request: its transcript up to it, idle, and its changes as
+     *                they were then
+     * @param request the request's text, to edit and send again
+     * @param files   the files the request and those after it changed, to put back, in the order first changed
+     */
+    public record Rewind(Session session, String request, List<Restore> files) {
+        public Rewind {
+            Objects.requireNonNull(session, "session");
+            Objects.requireNonNull(request, "request");
+            files = List.copyOf(files);
+        }
+    }
+
+    /**
+     * Rewinding this session to before its request at {@code index} (an index into {@link #items} of a
+     * {@link User}): the transcript from that request on goes, and each file changed from then on goes back to
+     * its text before it. Pure: what is on disk now is the caller's to compare ({@link Merge}).
+     *
+     * @throws IllegalArgumentException if {@code index} is not a request
+     */
+    public Rewind rewind(int index) {
+        if (index < 0 || index >= items.size() || !(items.get(index) instanceof User request)) {
+            throw new IllegalArgumentException("not a request: " + index);
+        }
+        var firstEver = new LinkedHashMap<String, String>(); // each file's text before the session touched it
+        var target = new LinkedHashMap<String, String>(); // each file's text before the request
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i) instanceof Checkpoint c) {
+                firstEver.putIfAbsent(c.path(), c.before());
+                if (i > index) {
+                    target.putIfAbsent(c.path(), c.before());
+                }
+            }
+        }
+        var files = new ArrayList<Restore>();
+        var kept = new LinkedHashMap<>(changes);
+        for (var e : target.entrySet()) {
+            var path = e.getKey();
+            var last = changes.containsKey(path) ? changes.get(path).after() : firstEver.get(path);
+            files.add(new Restore(path, last, e.getValue()));
+            boolean before = false; // changed before the request too
+            for (int i = 0; i < index; i++) {
+                before |= items.get(i) instanceof Checkpoint c && c.path().equals(path);
+            }
+            if (!before || firstEver.get(path).equals(e.getValue())) {
+                kept.remove(path);
+            } else {
+                kept.put(path, new FileChange(path, firstEver.get(path), e.getValue()));
+            }
+        }
+        var earlier = items.subList(0, index);
+        var name = earlier.stream().anyMatch(i -> i instanceof User) ? title : "New session";
+        var back = new Session(id, name, earlier, Phase.IDLE, "", kept, mode, usage);
+        return new Rewind(back, request.text(), files);
     }
 
     private static int lastIndex(List<Item> items, java.util.function.Predicate<Item> test) {

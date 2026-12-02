@@ -152,8 +152,12 @@ final class HarnessView {
         if (h.library().reopened().contains(s.id())) {
             parts.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()));
         }
-        for (var item : s.items()) {
-            parts.add(item(item, s, k));
+        for (int i = 0; i < s.items().size(); i++) {
+            var item = s.items().get(i);
+            if (item instanceof Session.Checkpoint) {
+                continue; // kept for rewinding, not shown
+            }
+            parts.add(item instanceof Session.User(var text) ? request(text, s, i, k) : item(item, s, k));
         }
         if (s.phase() == Session.Phase.ASKING) {
             parts.add(approval(s, k));
@@ -243,7 +247,7 @@ final class HarnessView {
         }
         var facts = new java.util.LinkedHashMap<String, String>();
         facts.put("Session", s.title());
-        facts.put("Messages", String.valueOf(s.items().size()));
+        facts.put("Messages", String.valueOf(s.items().stream().filter(i -> !(i instanceof Session.Checkpoint)).count()));
         facts.put("Model", modelName(h.model()) + (h.model().isEmpty() ? "" : "  ·  " + h.effort().label() + " effort"));
         facts.put("Mode", modeName(s.mode()));
         facts.put("Context limit", String.format(Locale.ROOT, "%,d", window));
@@ -305,6 +309,20 @@ final class HarnessView {
                         .gap(t.space(2)).align(Align.CENTER), or, console, codex).gap(t.space(3))));
     }
 
+    /** A request, and under it the way back to before it, when the agent is not working. */
+    private static Node<Pad.Msg> request(String text, Session s, int index, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var bubble = item(new Session.User(text), s, k);
+        if (s.busy()) {
+            return bubble;
+        }
+        var back = k.item(Kit.Size.XS, false, List.of(k.icon(Icons.UNDO, 12).color(t.mutedForeground()),
+                        k.text("Revert", Type.XS).color(t.mutedForeground())))
+                .onPress(new Harness.AskRewind(s.id(), index));
+        return ui.column(bubble, ui.row(ui.spacer(), back)).gap(t.space(1));
+    }
+
     private static Node<Pad.Msg> item(Session.Item item, Session s, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
@@ -319,6 +337,7 @@ final class HarnessView {
             case Session.Tool tool -> toolCard(tool, s, k);
             case Session.Notice(var text, var error) -> k.text(text, Type.SM)
                     .color(error ? t.destructive() : t.mutedForeground());
+            case Session.Checkpoint _ -> ui.row();
         };
     }
 
@@ -694,6 +713,9 @@ final class HarnessView {
         if (d instanceof Settings.Open o) {
             return SettingsView.dialog(m, o, k);
         }
+        if (d instanceof Harness.RewindView r) {
+            return rewindDialog(m, r, k, theme);
+        }
         var ui = k.ui();
         var t = k.theme();
         String path;
@@ -701,6 +723,7 @@ final class HarnessView {
         Node<Pad.Msg> badge = ui.row();
         switch (d) {
             case Settings.Open _ -> throw new IllegalStateException("drawn by SettingsView");
+            case Harness.RewindView _ -> throw new IllegalStateException("drawn by rewindDialog");
             case Harness.CommitView(var commit, var change) -> {
                 path = change.path();
                 var n = change.counts();
@@ -747,6 +770,63 @@ final class HarnessView {
                         k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM))
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(12)).padding(Insets.symmetric(0, t.space(4)));
         var panel = ui.column(header, k.separator(), body).width(980).height(640).radius(t.radiusLg())
+                .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
+                .onKey("escape", new Harness.CloseDialog());
+        var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90)).onPress(new Harness.CloseDialog());
+        return ui.stack(scrim, ui.stack(panel).align(Align.CENTER).padding(Insets.all(t.space(6))));
+    }
+
+    /** Asking whether to rewind: what goes, which files go back, and what happens to the user's own edits. */
+    private static Node<Pad.Msg> rewindDialog(Pad.Model m, Harness.RewindView r, Kit<Pad.Msg> k,
+                                              lotus.kit.Theme theme) {
+        var ui = k.ui();
+        var t = k.theme();
+        var s = m.harness().byId(r.session());
+        var files = new ArrayList<Node.Keyed<Pad.Msg>>();
+        int later = 0;
+        if (s.isPresent() && r.index() < s.get().items().size() && s.get().items().get(r.index()) instanceof Session.User) {
+            var plan = s.get().rewind(r.index());
+            later = (int) s.get().items().subList(r.index(), s.get().items().size()).stream()
+                    .filter(i -> i instanceof Session.User).count();
+            for (var f : plan.files()) {
+                var what = f.before().isEmpty() ? "deleted: the agent made it"
+                        : f.agent().isEmpty() ? "brought back" : "put back";
+                var name = f.path().contains("/") ? f.path().substring(f.path().lastIndexOf('/') + 1) : f.path();
+                files.add(ui.row(k.icon(PadView.fileIcon(name), 14), k.text(f.path(), Type.SM).color(t.foreground())
+                                .maxLines(1).grow(1), k.text(what, Type.XS).color(t.mutedForeground()))
+                        .gap(t.space(2)).align(Align.CENTER).height(t.space(7)).key(f.path()));
+            }
+        }
+        var gone = later <= 1 ? "This request and what followed it are removed from the conversation"
+                : "This request and the " + (later - 1) + (later == 2 ? " request" : " requests")
+                        + " after it are removed from the conversation";
+        var body = new ArrayList<Node<Pad.Msg>>();
+        body.add(k.text(gone + "; the request goes back to the composer, to edit and send again.", Type.SM)
+                .color(t.mutedForeground()));
+        if (files.isEmpty()) {
+            body.add(k.text("The agent changed no files from here on.", Type.SM).color(t.mutedForeground()));
+        } else {
+            body.add(k.text(files.size() == 1 ? "This file goes back to how it was before the request:"
+                    : "These files go back to how they were before the request:", Type.SM).color(t.foreground()));
+            body.add(ui.column(files).padding(Insets.symmetric(t.space(1), t.space(3))).radius(t.radiusMd())
+                    .border(1, t.border()));
+            body.add(k.text("Where you changed a file yourself since, your changes stay and only the agent's are"
+                    + " undone. A file whose changes overlap the agent's is left as it is.", Type.XS)
+                    .color(t.mutedForeground()));
+        }
+        var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (int i = 0; i < body.size(); i++) {
+            keyed.add(body.get(i).key(i));
+        }
+        var panel = ui.column(
+                        ui.row(k.text("Revert to this request?", Type.LG).fontWeight(FontWeight.SEMI_BOLD)
+                                        .color(t.foreground()).grow(1),
+                                k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM)).align(Align.CENTER),
+                        ui.column(keyed).gap(t.space(3)).grow(1).scrollY().key("rewind-files"),
+                        ui.row(ui.spacer(), k.button("Cancel", new Harness.CloseDialog(), Kit.Variant.OUTLINE),
+                                k.button("Revert", new Harness.Rewind(r.session(), r.index()), Kit.Variant.DESTRUCTIVE))
+                                .gap(t.space(2)))
+                .gap(t.space(4)).padding(Insets.all(t.space(6))).width(560).maxHeight(560).radius(t.radiusLg())
                 .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
                 .onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90)).onPress(new Harness.CloseDialog());

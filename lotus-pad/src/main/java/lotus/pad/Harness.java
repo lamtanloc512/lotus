@@ -35,7 +35,14 @@ final class Harness {
     }
 
     /** A window over the conversation. */
-    sealed interface Dialog permits FileView, DiffView, CommitView, Settings.Open {
+    sealed interface Dialog permits FileView, DiffView, CommitView, RewindView, Settings.Open {
+    }
+
+    /**
+     * Asking whether to rewind session {@code session} to before its request at {@code index}: what goes and which
+     * files go back are read from the session as the dialog shows it ({@link Session#rewind}).
+     */
+    record RewindView(String session, int index) implements Dialog {
     }
 
     /** A file's text, read when the dialog opened. */
@@ -464,6 +471,18 @@ final class Harness {
     record MentionLines() implements Msg {
     }
 
+    /** Ask whether to rewind session {@code session} to before its request at item {@code index}. */
+    record AskRewind(String session, int index) implements Msg {
+    }
+
+    /** Rewind session {@code session} to before its request at item {@code index}: files and transcript. */
+    record Rewind(String session, int index) implements Msg {
+    }
+
+    /** The files of a rewind were put back, as {@code report} says, or could not be. */
+    record Rewound(String session, int index, Result<Checkpoints.Report> report) implements Msg {
+    }
+
     /** Clear the conversation's context: start a new session in the same mode. */
     record Compact() implements Msg {
     }
@@ -556,6 +575,54 @@ final class Harness {
                     text.fold(t -> t, e -> "Could not read " + path + ": " + e))))));
             case OpenDiff(var path) -> Next.of(m.harness(h.dialog(Optional.of(new DiffView(path)))));
             case CloseDialog() -> Next.of(m.harness(h.dialog(Optional.empty())));
+            case AskRewind(var id, var index) -> {
+                var ok = h.byId(id).filter(s -> !s.busy() && index >= 0 && index < s.items().size()
+                        && s.items().get(index) instanceof Session.User);
+                yield Next.of(ok.isEmpty() ? m : m.harness(h.dialog(Optional.of(new RewindView(id, index)))));
+            }
+            case Rewind(var id, var index) -> {
+                var closed = m.harness(h.dialog(Optional.empty()));
+                var s = h.byId(id).filter(x -> !x.busy() && index < x.items().size()
+                        && x.items().get(index) instanceof Session.User);
+                if (s.isEmpty()) {
+                    yield Next.of(closed);
+                }
+                var files = s.get().rewind(index).files();
+                var root = h.layout().root(id, m.root());
+                yield Next.of(closed, Cmd.perform(() -> Checkpoints.restore(root, files), r -> new Rewound(id, index, r)));
+            }
+            case Rewound(var id, var index, var report) -> {
+                var s = h.byId(id).filter(x -> !x.busy() && index < x.items().size()
+                        && x.items().get(index) instanceof Session.User);
+                if (s.isEmpty()) {
+                    yield Next.of(m);
+                }
+                if (report instanceof Result.Err<Checkpoints.Report>(var e)) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not rewind", e);
+                }
+                var r = report.fold(x -> x, e -> null);
+                var rewind = s.get().rewind(index);
+                var shown = h.session().id().equals(id);
+                var next = h.put(rewind.session()).library(h.library().reopened(id,
+                        file(h, id, env.sessions())));
+                if (shown) {
+                    next = next.draft(rewind.request());
+                }
+                var store = env.sessions();
+                var file = file(h, id, store);
+                var root = h.layout().root(id, m.root());
+                var back = rewind.session();
+                var toast = r.conflicts().isEmpty()
+                        ? Toasts.show(m.harness(next), lotus.kit.Kit.Tone.SUCCESS, "Rewound", rewound(r))
+                        : Toasts.show(m.harness(next), lotus.kit.Kit.Tone.WARNING, "Rewound, but some files were kept",
+                                rewound(r) + " Your later changes to " + String.join(", ", r.conflicts())
+                                        + " meet the agent's, so they were left as they are.");
+                yield Next.of(toast.state(), Cmd.batch(toast.cmd(), Cmd.perform(() -> {
+                    port.forget(id);
+                    store.save(file, back, root);
+                    return true;
+                }, Kept::new)));
+            }
             case OpenInEditor(var path) -> {
                 var opened = m.harness(h.dialog(Optional.empty()).view(View.EDITOR));
                 yield Pad.update(opened, new Pad.Open(m.root().resolve(path).normalize()), env);
@@ -679,6 +746,16 @@ final class Harness {
             }
             case Compact() -> Next.of(h.session().busy() ? m : m.harness(h.fresh(h.session().mode())));
         };
+    }
+
+    /** What a rewind did, in a sentence. */
+    static String rewound(Checkpoints.Report r) {
+        int back = r.restored().size() + r.merged().size();
+        var files = back == 0 ? "No files needed putting back." : back == 1 ? "1 file is back as it was."
+                : back + " files are back as they were.";
+        var merged = r.merged().isEmpty() ? "" : " Your own later changes to " + String.join(", ", r.merged())
+                + " were kept.";
+        return files + merged + " The request is in the composer, to edit and send again.";
     }
 
     /** The file session {@code id} is kept in. */
