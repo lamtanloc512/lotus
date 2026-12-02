@@ -32,6 +32,19 @@ public interface AgentPort {
     /** Saves {@code key} for the model and returns its name. */
     String saveKey(String key) throws IOException;
 
+    /** The model settings in use. */
+    default lotus.agent.scope.AgentSettings settings() {
+        return new lotus.agent.scope.AgentSettings(lotus.agent.scope.AgentSettings.Provider.ANTHROPIC, "", model(), "");
+    }
+
+    /**
+     * Uses {@code settings} and {@code options} from the next run on, saving the model settings (the key
+     * included) for the next launch.
+     */
+    default void configure(lotus.agent.scope.AgentSettings settings, lotus.agent.scope.AgentOptions options)
+            throws IOException {
+    }
+
     /** No agent: never ready. */
     AgentPort NONE = new AgentPort() {
         @Override

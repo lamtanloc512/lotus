@@ -1,0 +1,155 @@
+package lotus.pad;
+
+import java.io.IOException;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.Properties;
+import lotus.agent.Session;
+import lotus.agent.scope.AgentOptions;
+import lotus.api.Indent;
+import lotus.kit.Theme;
+
+/**
+ * The user's settings for Lotuspad (the model's key and name are in {@code AgentSettings}): the look, the
+ * code editor, and how the agent works. Value type; {@link #print} and {@link #parse} turn it into the text
+ * of {@code ~/.lotuspad/settings.properties} and back (law: {@code parse(print(p))} is {@code p}).
+ *
+ * @param appearance  light, dark, or as the system is
+ * @param codeSize    the code font size, in points
+ * @param indent      the indent new files get
+ * @param lineNumbers editors show line numbers
+ * @param guides      editors show indent guides
+ * @param defaultMode the mode new sessions start in
+ * @param agent       the agent's steps, allowed commands and AGENTS.md
+ */
+record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides,
+             Session.Mode defaultMode, AgentOptions agent) {
+
+    /** Light, dark, or the system's. */
+    enum Appearance {
+        SYSTEM, LIGHT, DARK
+    }
+
+    /** Code sizes offered. */
+    static final List<Integer> CODE_SIZES = List.of(12, 13, 14, 15, 16);
+
+    static final Prefs DEFAULT = new Prefs(Appearance.SYSTEM, 13, Indent.spaces(4), true, true, Session.Mode.ASK,
+            AgentOptions.DEFAULT);
+
+    Prefs {
+        Objects.requireNonNull(appearance, "appearance");
+        Objects.requireNonNull(indent, "indent");
+        Objects.requireNonNull(defaultMode, "defaultMode");
+        Objects.requireNonNull(agent, "agent");
+        codeSize = Math.clamp(codeSize, 9, 32);
+    }
+
+    Prefs appearance(Appearance a) {
+        return new Prefs(a, codeSize, indent, lineNumbers, guides, defaultMode, agent);
+    }
+
+    Prefs codeSize(int size) {
+        return new Prefs(appearance, size, indent, lineNumbers, guides, defaultMode, agent);
+    }
+
+    Prefs indent(Indent i) {
+        return new Prefs(appearance, codeSize, i, lineNumbers, guides, defaultMode, agent);
+    }
+
+    Prefs lineNumbers(boolean on) {
+        return new Prefs(appearance, codeSize, indent, on, guides, defaultMode, agent);
+    }
+
+    Prefs guides(boolean on) {
+        return new Prefs(appearance, codeSize, indent, lineNumbers, on, defaultMode, agent);
+    }
+
+    Prefs defaultMode(Session.Mode m) {
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, m, agent);
+    }
+
+    Prefs agent(AgentOptions a) {
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, defaultMode, a);
+    }
+
+    /** The theme to draw with: {@code system} (the look the system has) unless the user chose one. */
+    Theme theme(Theme system) {
+        return switch (appearance) {
+            case SYSTEM -> system;
+            case LIGHT -> system.darkMode() ? Theme.light().withFonts(system.fonts()) : system;
+            case DARK -> system.darkMode() ? system : Theme.dark().withFonts(system.fonts());
+        };
+    }
+
+    /** The settings file's text. */
+    String print() {
+        var p = new Properties();
+        p.setProperty("appearance", appearance.name().toLowerCase(java.util.Locale.ROOT));
+        p.setProperty("codeSize", String.valueOf(codeSize));
+        p.setProperty("indent", indent.tabs() ? "tabs" : String.valueOf(indent.unit().length()));
+        p.setProperty("lineNumbers", String.valueOf(lineNumbers));
+        p.setProperty("guides", String.valueOf(guides));
+        p.setProperty("defaultMode", defaultMode.name().toLowerCase(java.util.Locale.ROOT));
+        p.setProperty("agent.maxSteps", String.valueOf(agent.maxSteps()));
+        p.setProperty("agent.allowedCommands", String.join("\n", agent.allowedCommands()));
+        p.setProperty("agent.readAgentsMd", String.valueOf(agent.readAgentsMd()));
+        var out = new StringWriter();
+        try {
+            p.store(out, "Lotuspad settings");
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e); // a StringWriter does not fail
+        }
+        return out.toString();
+    }
+
+    /** Settings from a settings file's text; what is missing or unreadable keeps its default. */
+    static Prefs parse(String text) {
+        var p = new Properties();
+        try {
+            p.load(new StringReader(text));
+        } catch (IOException | IllegalArgumentException e) {
+            return DEFAULT;
+        }
+        var d = DEFAULT;
+        var appearance = pick(Appearance.class, p.getProperty("appearance"), d.appearance());
+        int size = integer(p.getProperty("codeSize"), d.codeSize());
+        var indentText = p.getProperty("indent", "");
+        var indent = indentText.equals("tabs") ? Indent.TABS
+                : integer(indentText, 0) >= 1 && integer(indentText, 0) <= 8 ? Indent.spaces(integer(indentText, 4))
+                : d.indent();
+        var mode = pick(Session.Mode.class, p.getProperty("defaultMode"), d.defaultMode());
+        var commands = Arrays.stream(p.getProperty("agent.allowedCommands", "").split("\n")).map(String::strip)
+                .filter(s -> !s.isEmpty()).toList();
+        int steps = Math.max(1, integer(p.getProperty("agent.maxSteps"), d.agent().maxSteps()));
+        var agent = new AgentOptions(steps, commands, bool(p.getProperty("agent.readAgentsMd"), d.agent().readAgentsMd()));
+        return new Prefs(appearance, size, indent, bool(p.getProperty("lineNumbers"), d.lineNumbers()),
+                bool(p.getProperty("guides"), d.guides()), mode, agent);
+    }
+
+    private static <E extends Enum<E>> E pick(Class<E> type, String value, E fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        for (var e : type.getEnumConstants()) {
+            if (e.name().equalsIgnoreCase(value.strip())) {
+                return e;
+            }
+        }
+        return fallback;
+    }
+
+    private static int integer(String value, int fallback) {
+        try {
+            return value == null ? fallback : Integer.parseInt(value.strip());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private static boolean bool(String value, boolean fallback) {
+        return value == null ? fallback : Boolean.parseBoolean(value.strip());
+    }
+}

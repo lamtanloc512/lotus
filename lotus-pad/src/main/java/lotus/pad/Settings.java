@@ -1,0 +1,287 @@
+package lotus.pad;
+
+import java.util.ArrayList;
+import java.util.Objects;
+import java.util.Optional;
+import lotus.agent.Session;
+import lotus.agent.scope.AgentOptions;
+import lotus.agent.scope.AgentSettings;
+import lotus.api.Cmd;
+import lotus.api.Indent;
+import lotus.api.Next;
+import lotus.api.Result;
+
+/**
+ * The settings dialog: its sections, the model fields being edited, and the pure update. Look, editor and
+ * agent settings apply at once and are saved; the model's provider, key, name and address apply with
+ * "Save model", since a half-typed key is no use.
+ */
+final class Settings {
+
+    private Settings() {
+    }
+
+    /** The dialog's sections. */
+    enum Section {
+        MODEL("Model"), AGENT("Agent"), APPEARANCE("Appearance"), EDITOR("Editor");
+
+        final String title;
+
+        Section(String title) {
+            this.title = title;
+        }
+    }
+
+    /**
+     * The model fields as typed.
+     *
+     * @param key a new key, or {@code ""} to keep the saved one
+     */
+    record ModelDraft(AgentSettings.Provider provider, String key, String model, String baseUrl) {
+        ModelDraft {
+            Objects.requireNonNull(provider, "provider");
+            Objects.requireNonNull(key, "key");
+            Objects.requireNonNull(model, "model");
+            Objects.requireNonNull(baseUrl, "baseUrl");
+        }
+
+        static ModelDraft of(AgentSettings s) {
+            return new ModelDraft(s.provider(), "", s.model(), s.baseUrl());
+        }
+
+        /** The settings this draft makes from {@code saved}: its key unless a new one was typed. */
+        AgentSettings apply(AgentSettings saved) {
+            return new AgentSettings(provider, key.isBlank() ? saved.apiKey() : key.strip(), model.strip(), baseUrl.strip());
+        }
+    }
+
+    /**
+     * The open dialog.
+     *
+     * @param section  the shown section
+     * @param draft    the model fields being edited
+     * @param pattern  the command pattern being typed in the Agent section
+     * @param steps    the step limit being typed
+     * @param savedKey the saved key, masked ({@code sk-ant-…abcd}), or {@code ""} when there is none
+     */
+    record Open(Section section, ModelDraft draft, String pattern, String steps, String savedKey)
+            implements Harness.Dialog {
+        Open {
+            Objects.requireNonNull(section, "section");
+            Objects.requireNonNull(draft, "draft");
+            Objects.requireNonNull(pattern, "pattern");
+            Objects.requireNonNull(steps, "steps");
+            Objects.requireNonNull(savedKey, "savedKey");
+        }
+
+        Open section(Section s) {
+            return new Open(s, draft, pattern, steps, savedKey);
+        }
+
+        Open draft(ModelDraft d) {
+            return new Open(section, d, pattern, steps, savedKey);
+        }
+
+        Open pattern(String p) {
+            return new Open(section, draft, p, steps, savedKey);
+        }
+
+        Open steps(String s) {
+            return new Open(section, draft, pattern, s, savedKey);
+        }
+
+        Open savedKey(String masked) {
+            return new Open(section, draft, pattern, steps, masked);
+        }
+    }
+
+    /** {@code key} with all but its start and end hidden; {@code ""} for no key. */
+    static String masked(String key) {
+        if (key.isBlank()) {
+            return "";
+        }
+        return key.length() <= 12 ? "••••" : key.substring(0, 7) + "…" + key.substring(key.length() - 4);
+    }
+
+    /** Messages of the settings dialog. */
+    sealed interface Msg extends Pad.Msg {
+    }
+
+    /** Open the dialog (⌘,), at {@code section}. */
+    record Show(Section section) implements Msg {
+    }
+
+    /** Show another section. */
+    record Pick(Section section) implements Msg {
+    }
+
+    record SetAppearance(Prefs.Appearance appearance) implements Msg {
+    }
+
+    record SetCodeSize(int size) implements Msg {
+    }
+
+    record SetIndent(Indent indent) implements Msg {
+    }
+
+    record ToggleLineNumbers() implements Msg {
+    }
+
+    record ToggleGuides() implements Msg {
+    }
+
+    record SetDefaultMode(Session.Mode mode) implements Msg {
+    }
+
+    record StepsDraft(String text) implements Msg {
+    }
+
+    record PatternDraft(String text) implements Msg {
+    }
+
+    record AddPattern() implements Msg {
+    }
+
+    record RemovePattern(String pattern) implements Msg {
+    }
+
+    record ToggleAgentsMd() implements Msg {
+    }
+
+    record SetProvider(AgentSettings.Provider provider) implements Msg {
+    }
+
+    record KeyDraft(String text) implements Msg {
+    }
+
+    record ModelName(String text) implements Msg {
+    }
+
+    record BaseUrl(String text) implements Msg {
+    }
+
+    record SaveModel() implements Msg {
+    }
+
+    /** Settings were saved: a note for the user, or why not. */
+    record Saved(Result<String> note) implements Msg {
+    }
+
+    /** The model names offered for each provider, newest first. */
+    static java.util.List<String> suggestions(AgentSettings.Provider p) {
+        return switch (p) {
+            case ANTHROPIC -> java.util.List.of("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5");
+            case OPENAI -> java.util.List.of("gpt-5", "gpt-5-mini");
+        };
+    }
+
+    private static Optional<Open> open(Pad.Model m) {
+        return m.harness().dialog().filter(d -> d instanceof Open).map(d -> (Open) d);
+    }
+
+    private static Pad.Model with(Pad.Model m, Open o) {
+        return m.harness(m.harness().dialog(Optional.of(o)));
+    }
+
+    /** The next state for {@code msg}. */
+    static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
+        if (msg instanceof Show(var section)) {
+            var saved = env.agent().settings();
+            var o = new Open(section, ModelDraft.of(saved), "", String.valueOf(m.prefs().agent().maxSteps()),
+                    masked(saved.apiKey()));
+            return Next.of(with(m, o));
+        }
+        if (msg instanceof Saved(var note)) {
+            return Next.of(note.fold(n -> n.isEmpty() ? m : m.notice(n), e -> m.notice("Could not save settings: " + e)));
+        }
+        var dialog = open(m);
+        if (dialog.isEmpty()) {
+            return Next.of(m);
+        }
+        var o = dialog.get();
+        var p = m.prefs();
+        var agent = p.agent();
+        return switch (msg) {
+            case Show _, Saved _ -> Next.of(m);
+            case Pick(var section) -> Next.of(with(m, o.section(section)));
+            case SetAppearance(var a) -> keep(m, p.appearance(a), env, false);
+            case SetCodeSize(var size) -> keep(m, p.codeSize(size), env, false);
+            case SetIndent(var indent) -> keep(m, p.indent(indent), env, false);
+            case ToggleLineNumbers() -> keep(m, p.lineNumbers(!p.lineNumbers()), env, false);
+            case ToggleGuides() -> keep(m, p.guides(!p.guides()), env, false);
+            case SetDefaultMode(var mode) -> keep(m, p.defaultMode(mode), env, false);
+            case StepsDraft(var text) -> {
+                var next = with(m, o.steps(text));
+                try {
+                    int steps = Integer.parseInt(text.strip());
+                    if (steps >= 1 && steps <= 500) {
+                        yield keep(next, p.agent(new AgentOptions(steps, agent.allowedCommands(), agent.readAgentsMd())),
+                                env, true);
+                    }
+                } catch (NumberFormatException e) {
+                    // not a number yet: keep the text, apply nothing
+                }
+                yield Next.of(next);
+            }
+            case PatternDraft(var text) -> Next.of(with(m, o.pattern(text)));
+            case AddPattern() -> {
+                var pattern = o.pattern().strip();
+                if (pattern.isEmpty() || agent.allowedCommands().contains(pattern)) {
+                    yield Next.of(with(m, o.pattern("")));
+                }
+                var list = new ArrayList<>(agent.allowedCommands());
+                list.add(pattern);
+                yield keep(with(m, o.pattern("")), p.agent(new AgentOptions(agent.maxSteps(), list, agent.readAgentsMd())),
+                        env, true);
+            }
+            case RemovePattern(var pattern) -> {
+                var list = new ArrayList<>(agent.allowedCommands());
+                list.remove(pattern);
+                yield keep(m, p.agent(new AgentOptions(agent.maxSteps(), list, agent.readAgentsMd())), env, true);
+            }
+            case ToggleAgentsMd() -> keep(m, p.agent(new AgentOptions(agent.maxSteps(), agent.allowedCommands(),
+                    !agent.readAgentsMd())), env, true);
+            case SetProvider(var provider) -> {
+                var d = o.draft();
+                var names = suggestions(provider);
+                var name = suggestions(d.provider()).contains(d.model()) || d.model().isBlank() ? names.getFirst() : d.model();
+                yield Next.of(with(m, o.draft(new ModelDraft(provider, d.key(), name, d.baseUrl()))));
+            }
+            case KeyDraft(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), text, o.draft().model(),
+                    o.draft().baseUrl()))));
+            case ModelName(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), o.draft().key(), text,
+                    o.draft().baseUrl()))));
+            case BaseUrl(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), o.draft().key(),
+                    o.draft().model(), text))));
+            case SaveModel() -> {
+                var port = env.agent();
+                var settings = o.draft().apply(port.settings());
+                if (settings.model().isBlank()) {
+                    yield Next.of(m.notice("Choose a model"));
+                }
+                var options = p.agent();
+                var h = m.harness().setUp(settings.model());
+                var ready = settings.ready() ? h : new Harness.State(h.view(), h.sessions(), h.current(), h.draft(),
+                        h.dialog(), false, h.keyDraft(), settings.model(), h.made());
+                var next = m.harness(ready.dialog(Optional.of(o.draft(ModelDraft.of(settings))
+                        .savedKey(masked(settings.apiKey())))));
+                yield Next.of(next, Cmd.perform(() -> {
+                    port.configure(settings, options);
+                    return "Model: " + settings.model();
+                }, Saved::new));
+            }
+        };
+    }
+
+    /** {@code m} with {@code prefs}, saved, and given to the agent when its options changed. */
+    private static Next<Pad.Model, Pad.Msg> keep(Pad.Model m, Prefs prefs, Pad.Env env, boolean agentChanged) {
+        var port = env.agent();
+        return Next.of(m.prefs(prefs), Cmd.perform(() -> {
+            env.savePrefs().accept(prefs);
+            if (agentChanged) {
+                port.configure(port.settings(), prefs.agent());
+            }
+            return "";
+        }, Saved::new));
+    }
+}

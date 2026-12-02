@@ -61,6 +61,8 @@ final class MacApp {
         var appMenu = menu(appName);
         add(appMenu, item("About " + appName, "orderFrontStandardAboutPanel:", "", 0, MemorySegment.NULL));
         add(appMenu, separator());
+        add(appMenu, command("Settings…", Keystroke.parse("mod-comma", Platform.MAC), target)); // the app binds ⌘,
+        add(appMenu, separator());
         add(appMenu, item("Hide " + appName, "hide:", "h", KeyEquivalent.COMMAND, MemorySegment.NULL));
         add(appMenu, item("Hide Others", "hideOtherApplications:", "h", KeyEquivalent.COMMAND | KeyEquivalent.OPTION,
                 MemorySegment.NULL));

@@ -145,4 +145,49 @@ class AgentsTest {
         assertThat(Agents.pathOf("{\"path\":\"src/A.java\",\"content\":\"x\"}")).isEqualTo("src/A.java");
         assertThat(Agents.unquote("\"Edited a\\nb\"")).isEqualTo("Edited a\nb");
     }
+
+    /** A model that runs one command, then says it is done. */
+    static Model runs(String command) {
+        var calls = new AtomicInteger();
+        return new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                if (calls.incrementAndGet() == 1) {
+                    var run = ToolUseBlock.builder().id("call_1").name("execute").input(Map.of("command", command))
+                            .content("{\"command\":\"" + command + "\"}").build();
+                    return Flux.just(response(run));
+                }
+                return Flux.just(response(TextBlock.builder().text("Ran it.").build()));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+        };
+    }
+
+    @Example
+    void anAllowedCommandRunsWithoutAskingAndOthersAsk() {
+        var options = new AgentOptions(20, List.of("echo *"), true);
+        try (var agents = new Agents(root, runs("echo hello"), options)) {
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "Say hello", Session.Mode.ASK, events::add);
+            assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
+            assertThat(events).anySatisfy(e -> assertThat(e).isInstanceOfSatisfying(AgentEvent.ToolResult.class,
+                    r -> assertThat(r.output()).contains("hello")));
+        }
+        try (var agents = new Agents(root, runs("echo hello && touch x"), options)) {
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "Say hello", Session.Mode.ASK, events::add);
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.Approval);
+        }
+    }
+
+    @Example
+    void theFoldersAgentsMdJoinsTheInstructionsWhenAsked() throws IOException {
+        Files.writeString(root.resolve("AGENTS.md"), "Always run mvn verify.");
+        assertThat(Agents.prompt(root, AgentOptions.DEFAULT)).contains("Always run mvn verify.");
+        assertThat(Agents.prompt(root, new AgentOptions(60, List.of(), false))).doesNotContain("Always run mvn verify.");
+    }
 }

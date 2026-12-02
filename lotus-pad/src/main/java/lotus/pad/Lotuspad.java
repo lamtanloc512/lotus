@@ -42,9 +42,15 @@ public final class Lotuspad {
     /** The editor with its effects in {@code env} and its title bar drawn as {@code chrome} says. */
     static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme, java.util.Optional<lotus.kit.SyntaxTheme> syntax,
                                                Pad.Env env, PadView.Chrome chrome) {
+        return program(root, theme, syntax, env, chrome, Prefs.DEFAULT);
+    }
+
+    /** The editor starting with the user's {@code prefs}. */
+    static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme, java.util.Optional<lotus.kit.SyntaxTheme> syntax,
+                                               Pad.Env env, PadView.Chrome chrome, Prefs prefs) {
         var dir = root.toAbsolutePath().normalize();
-        var start = Pad.initial(dir, syntax)
-                .harness(Harness.State.initial(env.agent().ready(), env.agent().model()));
+        var start = Pad.initial(dir, syntax).prefs(prefs)
+                .harness(Harness.State.initial(env.agent().ready(), env.agent().model(), prefs.defaultMode()));
         return Program.of(start, Pad.start(dir), (m, ui) -> PadView.view(m, ui, theme, chrome),
                 (m, msg) -> Pad.update(m, msg, env));
     }
@@ -83,12 +89,14 @@ public final class Lotuspad {
             theme = theme.withFonts(Fonts.auvyx());
         }
         boolean mac = lotus.api.Platform.current() == lotus.api.Platform.MAC;
-        var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents());
+        var prefs = loadPrefs();
+        var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, new ScopeAgents(prefs.agent()),
+                Lotuspad::savePrefs);
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(theme.background(), theme.foreground(), theme.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);
         try (var text = SkiaText.of(theme.fonts().sans())) {
-            Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN), options,
+            Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN, prefs), options,
                     text, new Pad.Quit());
         }
     }
@@ -109,6 +117,28 @@ public final class Lotuspad {
             lotus.api.Menu.of("View", lotus.api.Menu.item("Folder Panel", "mod-b"), lotus.api.Menu.separator(),
                     lotus.api.Menu.item("Next Tab", "ctrl-tab"), lotus.api.Menu.item("Previous Tab", "ctrl-shift-tab"),
                     lotus.api.Menu.separator(), lotus.api.Menu.item("Use Tab's Theme for Syntax Colours", "mod-shift-t")));
+
+    /** Where the settings are kept. */
+    private static Path prefsFile() {
+        return Path.of(System.getProperty("user.home"), ".lotuspad", "settings.properties");
+    }
+
+    private static Prefs loadPrefs() {
+        try {
+            return Prefs.parse(Files.readString(prefsFile()));
+        } catch (java.io.IOException e) {
+            return Prefs.DEFAULT;
+        }
+    }
+
+    private static void savePrefs(Prefs prefs) {
+        try {
+            Files.createDirectories(prefsFile().getParent());
+            Files.writeString(prefsFile(), prefs.print());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
 
     /** Where the folder open last time is written. */
     private static Path stateFile() {

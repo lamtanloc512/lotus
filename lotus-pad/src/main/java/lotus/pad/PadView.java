@@ -37,7 +37,8 @@ final class PadView {
         return view(m, ui, t, Chrome.PLAIN);
     }
 
-    static Node<Msg> view(Model m, Ui<Msg> ui, Theme t, Chrome chrome) {
+    static Node<Msg> view(Model m, Ui<Msg> ui, Theme system, Chrome chrome) {
+        var t = m.prefs().theme(system); // the system's look unless the user chose light or dark
         var k = new Kit<>(ui, t);
         boolean agent = m.harness().view() == Harness.View.AGENT;
         var main = agent ? HarnessView.main(m, k) : ui.column(panel(m, k), body(m, k), status(m, k)).grow(1);
@@ -49,6 +50,7 @@ final class PadView {
                 .onKey("mod-shift-a", new Harness.ShowView(Harness.View.AGENT))
                 .onKey("mod-shift-e", new Harness.ShowView(Harness.View.EDITOR))
                 .onKey("mod-period", new Harness.Stop())
+                .onKey("mod-comma", new Settings.Show(Settings.Section.MODEL))
                 .onKey("mod-o", new Pad.OpenFolder()).onKey("mod-p", new Pad.QuickShow())
                 .onKey("mod-s", new Pad.Save()).onKey("mod-shift-s", new Pad.SaveAsShow())
                 .onKey("mod-w", new Pad.CloseActive()).onKey("mod-f", new Pad.FindShow())
@@ -147,10 +149,11 @@ final class PadView {
         var buttons = ui.row().width(chrome == Chrome.MAC ? lotus.desktop.WindowOptions.Titlebar.INSET : 0);
         var left = ui.row(buttons, k.iconButton(Icons.PANEL_LEFT, new Pad.ToggleSidebar(), Kit.Size.SM),
                 k.iconButton(Icons.SEARCH, new Pad.QuickShow(), Kit.Size.SM),
-                k.iconButton(Icons.FOLDER_OPEN, new Pad.OpenFolder(), Kit.Size.SM));
+                k.iconButton(Icons.FOLDER_OPEN, new Pad.OpenFolder(), Kit.Size.SM),
+                k.iconButton(Icons.SETTINGS, new Settings.Show(Settings.Section.MODEL), Kit.Size.SM));
         boolean agent = m.harness().view() == Harness.View.AGENT;
-        var views = ui.row(viewButton(k, Harness.View.AGENT, "Agent", agent), viewButton(k, Harness.View.EDITOR, "Editor", !agent))
-                .gap(t.space(0.5f)).padding(Insets.all(t.space(0.5f))).radius(t.radiusMd()).background(t.border());
+        var views = k.segmented(k.segment("Agent", agent, new Harness.ShowView(Harness.View.AGENT)),
+                k.segment("Editor", !agent, new Harness.ShowView(Harness.View.EDITOR)));
         Node<Msg> middle = agent
                 ? ui.row(k.text(m.harness().session().title(), Type.SM).color(t.mutedForeground()).maxLines(1))
                 : tabs;
@@ -162,16 +165,6 @@ final class PadView {
                 .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)))
                 .background(t.muted());
         return row.dragWindow();
-    }
-
-    private static Node<Msg> viewButton(Kit<Msg> k, Harness.View view, String label, boolean on) {
-        var t = k.theme();
-        var b = k.ui().row(k.text(label, Type.XS).fontWeight(on ? FontWeight.MEDIUM : FontWeight.REGULAR)
-                        .color(on ? t.foreground() : t.mutedForeground()))
-                .align(Align.CENTER).height(t.space(6)).padding(Insets.symmetric(0, t.space(3))).radius(t.radiusMd() - 2)
-                .hover(Style.empty().background(on ? t.background() : t.accent())).transition(Kit.COLORS)
-                .onPress(new Harness.ShowView(view));
-        return on ? b.background(t.background()).shadow(k.shadowXs()) : b;
     }
 
     // ---- the bar above the editor ----------------------------------------------------------------
@@ -245,18 +238,22 @@ final class PadView {
         var d = m.doc().get();
         var syntax = m.syntax().orElseGet(() -> lotus.kit.SyntaxTheme.of(t));
         var ink = syntax.foreground().orElse(t.foreground());
-        var editorStyle = Style.empty().fontFamily(t.fonts().mono()).fontSize(13).lineHeight(1.6f).color(ink);
+        var editorStyle = Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f)
+                .color(ink);
         var gutter = Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground());
         if (syntax.background().isPresent()) { // an imported theme brings its own page
             var page = syntax.background().get();
             editorStyle = editorStyle.background(page);
             gutter = gutter.background(page).color(ink.withAlpha(0.45));
         }
+        var indent = d.indent().opens(Languages.of(d.name()).opens());
+        if (m.prefs().guides()) {
+            indent = indent.guides(syntax.guides().orElse(syntax.background().isPresent() ? ink.withAlpha(0.15) : t.border()));
+        }
         var editor = ui.editor(d.text(), Pad.Edit::new).onCaret(Pad.Caret::new).autofocus(true).grow(1)
-                .style(editorStyle).gutter(gutter)
+                .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
                 .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
-                .indent(d.indent().opens(Languages.of(d.name()).opens())
-                        .guides(syntax.guides().orElse(syntax.background().isPresent() ? ink.withAlpha(0.15) : t.border())));
+                .indent(indent);
         if (m.panel() == Panel.FIND && !m.find().isEmpty()) {
             editor = editor.marks(Search.all(d.text(), m.find(), 2_000),
                     Style.empty().background(t.warning().withAlpha(0.25)));

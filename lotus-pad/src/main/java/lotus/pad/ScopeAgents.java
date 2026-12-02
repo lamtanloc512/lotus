@@ -16,7 +16,12 @@ import lotus.agent.scope.Agents;
 final class ScopeAgents implements AgentPort {
 
     private AgentSettings settings = AgentSettings.load();
+    private lotus.agent.scope.AgentOptions options;
     private Agents agents;
+
+    ScopeAgents(lotus.agent.scope.AgentOptions options) {
+        this.options = options;
+    }
 
     private synchronized Agents on(Path root) {
         var dir = root.toAbsolutePath().normalize();
@@ -24,7 +29,7 @@ final class ScopeAgents implements AgentPort {
             if (agents != null) {
                 agents.close();
             }
-            agents = Agents.of(dir, settings);
+            agents = Agents.of(dir, settings, options);
         }
         return agents;
     }
@@ -55,6 +60,25 @@ final class ScopeAgents implements AgentPort {
     @Override
     public synchronized String model() {
         return settings.model();
+    }
+
+    @Override
+    public synchronized AgentSettings settings() {
+        return settings;
+    }
+
+    @Override
+    public synchronized void configure(AgentSettings next, lotus.agent.scope.AgentOptions nextOptions)
+            throws IOException {
+        if (!next.equals(settings)) {
+            next.save();
+        }
+        settings = next;
+        options = nextOptions;
+        if (agents != null) {
+            agents.close();
+            agents = null; // the next run builds the agent with these
+        }
     }
 
     @Override

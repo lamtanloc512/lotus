@@ -56,9 +56,16 @@ public final class Agents implements AutoCloseable {
     private final ReActAgent agent;
     private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
     private final Set<String> stopping = ConcurrentHashMap.newKeySet();
+    private final AgentOptions options;
 
-    /** An agent on {@code root} answering with {@code model}. */
+    /** An agent on {@code root} answering with {@code model}, with the default options. */
     public Agents(Path root, Model model) {
+        this(root, model, AgentOptions.DEFAULT);
+    }
+
+    /** An agent on {@code root} answering with {@code model}, working as {@code options} say. */
+    public Agents(Path root, Model model, AgentOptions options) {
+        this.options = Objects.requireNonNull(options, "options");
         this.root = root.toAbsolutePath().normalize();
         this.tools = new ProjectTools(this.root);
         var toolkit = new Toolkit();
@@ -67,13 +74,24 @@ public final class Agents implements AutoCloseable {
         for (var name : READS) {
             permissions.addAllowRule(name, new PermissionRule(name, null, PermissionBehavior.ALLOW, "lotus"));
         }
-        this.agent = ReActAgent.builder().name("lotus").sysPrompt(prompt(this.root)).model(Objects.requireNonNull(model))
-                .toolkit(toolkit).permissionContext(permissions.build()).maxIters(60).build();
+        this.agent = ReActAgent.builder().name("lotus").sysPrompt(prompt(this.root, options))
+                .model(Objects.requireNonNull(model)).toolkit(toolkit).permissionContext(permissions.build())
+                .maxIters(options.maxSteps()).build();
     }
 
     /** An agent on {@code root} with the model {@code settings} name. */
     public static Agents of(Path root, AgentSettings settings) {
-        return new Agents(root, Models.of(settings));
+        return of(root, settings, AgentOptions.DEFAULT);
+    }
+
+    /** An agent on {@code root} with the model {@code settings} name, working as {@code options} say. */
+    public static Agents of(Path root, AgentSettings settings, AgentOptions options) {
+        return new Agents(root, Models.of(settings), options);
+    }
+
+    /** The options it works with. */
+    public AgentOptions options() {
+        return options;
     }
 
     /** The folder the agent works in. */
@@ -81,7 +99,23 @@ public final class Agents implements AutoCloseable {
         return root;
     }
 
-    private static String prompt(Path root) {
+    /** The instructions: the harness's own, then the folder's AGENTS.md when asked to read it. */
+    static String prompt(Path root, AgentOptions options) {
+        var base = basePrompt(root);
+        var rules = root.resolve("AGENTS.md");
+        if (options.readAgentsMd() && java.nio.file.Files.isRegularFile(rules)) {
+            try {
+                var text = java.nio.file.Files.readString(rules);
+                return base + "\nThe project's own instructions, from AGENTS.md:\n\n"
+                        + (text.length() > 40_000 ? text.substring(0, 40_000) : text);
+            } catch (java.io.IOException e) {
+                return base;
+            }
+        }
+        return base;
+    }
+
+    private static String basePrompt(Path root) {
         return """
                 You are a coding agent working in the project folder %s, inside Lotuspad, a desktop app.
                 Use the tools to look before you change anything: list_files, glob_files, grep_files and
@@ -157,7 +191,10 @@ public final class Agents implements AutoCloseable {
                 next = null;
                 if (asked != null && !stopping.contains(sessionId)) {
                     boolean onlyEdits = asked.getToolCalls().stream().allMatch(t -> EDITS.contains(t.getName()));
-                    if (mode == Session.Mode.ACCEPT_EDITS && onlyEdits) { // allowed by the mode: go on
+                    boolean allowedRuns = asked.getToolCalls().stream().allMatch(t -> t.getName().equals("execute")
+                            && lotus.agent.Commands.allowed(options.allowedCommands(), command(t)));
+                    if ((mode == Session.Mode.ACCEPT_EDITS && onlyEdits) || (mode != Session.Mode.PLAN && allowedRuns)) {
+                        // allowed by the mode or by the user's command list: go on
                         var yes = new HashMap<String, Boolean>();
                         asked.getToolCalls().forEach(t -> yes.put(t.getId(), true));
                         next = confirmations(asked.getToolCalls(), yes);
@@ -210,6 +247,13 @@ public final class Agents implements AutoCloseable {
             }
         }).blockLast();
         return asked[0];
+    }
+
+    /** The command line of an {@code execute} call. */
+    private static String command(ToolUseBlock call) {
+        var input = call.getInput();
+        var value = input == null ? null : input.get("command");
+        return value instanceof String s ? s : "";
     }
 
     private static AgentEvent.Outcome outcome(ToolResultState state) {

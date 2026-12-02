@@ -32,7 +32,7 @@ final class Harness {
     }
 
     /** A window over the conversation. */
-    sealed interface Dialog {
+    sealed interface Dialog permits FileView, DiffView, Settings.Open {
     }
 
     /** A file's text, read when the dialog opened. */
@@ -73,8 +73,11 @@ final class Harness {
         }
 
         static State initial(boolean ready, String model) {
-            return new State(View.AGENT, List.of(Session.start("s1", Session.Mode.ASK)), 0, "", Optional.empty(), ready,
-                    "", model, 1);
+            return initial(ready, model, Session.Mode.ASK);
+        }
+
+        static State initial(boolean ready, String model, Session.Mode mode) {
+            return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, "", Optional.empty(), ready, "", model, 1);
         }
 
         Session session() {
@@ -120,10 +123,10 @@ final class Harness {
             return sessions.stream().filter(s -> s.id().equals(id)).findFirst();
         }
 
-        /** A new, empty session, shown. */
-        State fresh() {
+        /** A new, empty session in {@code mode}, shown. */
+        State fresh(Session.Mode mode) {
             var list = new ArrayList<>(sessions);
-            list.add(Session.start("s" + (made + 1), session().mode()));
+            list.add(Session.start("s" + (made + 1), mode));
             return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1);
         }
     }
@@ -239,7 +242,7 @@ final class Harness {
                     return true;
                 }, r -> new Done()));
             }
-            case NewSession() -> Next.of(m.harness(h.fresh()));
+            case NewSession() -> Next.of(m.harness(h.fresh(m.prefs().defaultMode())));
             case PickSession(var i) -> Next.of(m.harness(h.current(i).view(View.AGENT)));
             case Answer(var allow) -> {
                 var s = h.session();

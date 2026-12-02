@@ -329,9 +329,8 @@ final class HarnessView {
         var ui = k.ui();
         var t = k.theme();
         var s = h.session();
-        var modes = ui.row(modeButton(k, s, Session.Mode.ASK, "Ask"), modeButton(k, s, Session.Mode.ACCEPT_EDITS, "Edits"),
-                        modeButton(k, s, Session.Mode.PLAN, "Plan"), modeButton(k, s, Session.Mode.AUTO, "Auto"))
-                .gap(t.space(0.5f)).padding(Insets.all(t.space(0.5f))).radius(t.radiusMd()).background(t.muted());
+        var modes = k.segmented(modeButton(k, s, Session.Mode.ASK, "Ask"), modeButton(k, s, Session.Mode.ACCEPT_EDITS, "Edits"),
+                modeButton(k, s, Session.Mode.PLAN, "Plan"), modeButton(k, s, Session.Mode.AUTO, "Auto"));
         var action = s.busy()
                 ? k.button("Stop", new Harness.Stop(), Kit.Variant.OUTLINE, Kit.Size.SM)
                 : k.button("Send", new Harness.Send(), Kit.Variant.PRIMARY, Kit.Size.SM);
@@ -345,30 +344,28 @@ final class HarnessView {
     }
 
     private static Node<Pad.Msg> modeButton(Kit<Pad.Msg> k, Session s, Session.Mode mode, String label) {
-        var t = k.theme();
-        boolean on = s.mode() == mode;
-        var b = k.ui().row(k.text(label, Type.XS).fontWeight(on ? FontWeight.MEDIUM : FontWeight.REGULAR)
-                        .color(on ? t.foreground() : t.mutedForeground()))
-                .align(Align.CENTER).height(t.space(6)).padding(Insets.symmetric(0, t.space(2.5f))).radius(t.radiusMd() - 2)
-                .hover(Style.empty().background(on ? t.background() : t.accent())).transition(Kit.COLORS)
-                .onPress(new Harness.ChooseMode(mode));
-        return on ? b.background(t.background()).shadow(k.shadowXs()) : b;
+        return k.segment(label, s.mode() == mode, new Harness.ChooseMode(mode));
     }
 
     // ---- dialogs -----------------------------------------------------------------------------------
 
     /** The dialog over everything: a dimmed page that closes it, and the panel in the middle. */
     static Node<Pad.Msg> dialog(Pad.Model m, Harness.Dialog d, Kit<Pad.Msg> k, lotus.kit.Theme theme) {
+        if (d instanceof Settings.Open o) {
+            return SettingsView.dialog(m, o, k);
+        }
         var ui = k.ui();
         var t = k.theme();
         String path;
         Node<Pad.Msg> body;
         Node<Pad.Msg> badge = ui.row();
         switch (d) {
+            case Settings.Open _ -> throw new IllegalStateException("drawn by SettingsView");
             case Harness.FileView(var p, var text) -> {
                 path = p;
-                body = ui.editor(text, x -> new Harness.Done()).lineNumbers(true).grow(1)
-                        .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(13).lineHeight(1.6f).color(t.foreground()))
+                body = ui.editor(text, x -> new Harness.Done()).grow(1)
+                        .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f)
+                                .color(t.foreground())).lineNumbers(m.prefs().lineNumbers())
                         .gutter(Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground()))
                         .highlight(Languages.highlighter(Languages.of(p), theme))
                         .indent(lotus.api.Indent.detect(text, lotus.api.Indent.spaces(4)).guides(t.border()))

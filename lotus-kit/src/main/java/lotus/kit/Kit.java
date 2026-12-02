@@ -170,6 +170,41 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                 .hover(Style.empty().background(theme.accent())).transition(COLORS).onPress(onPress);
     }
 
+    /**
+     * One choice of a segmented control: the chosen one is raised on the background, the others muted
+     * until hovered. Put them in {@link #segmented}.
+     */
+    public Node.Box<M> segment(String label, boolean chosen, M onPress) {
+        var b = ui.row(text(label, Type.XS).fontWeight(chosen ? FontWeight.MEDIUM : FontWeight.REGULAR)
+                        .color(chosen ? theme.foreground() : theme.mutedForeground()))
+                .align(Align.CENTER).height(theme.space(6)).padding(Insets.symmetric(0, theme.space(2.5)))
+                .radius(Math.max(0, theme.radiusMd() - 2))
+                .hover(Style.empty().background(chosen ? theme.background() : theme.accent())).transition(COLORS)
+                .onPress(onPress);
+        return chosen ? b.background(theme.background()).shadow(shadowXs()) : b;
+    }
+
+    /** A segmented control: {@code segments} side by side in a muted track. */
+    @SafeVarargs
+    public final Node.Box<M> segmented(Node<M>... segments) {
+        var list = new ArrayList<Node<M>>(segments.length);
+        for (var segment : segments) { // element by element: the varargs array never escapes (Item 32)
+            list.add(Objects.requireNonNull(segment, "segment"));
+        }
+        return box(Axis.ROW, list).gap(theme.space(0.5)).padding(Insets.all(theme.space(0.5))).radius(theme.radiusMd())
+                .background(theme.muted()).border(1, theme.border());
+    }
+
+    /** A switch: on, a primary track with the knob right; off, the input colour with the knob left. */
+    public Node.Box<M> toggle(boolean on, M onPress) {
+        float h = theme.space(5);
+        float knob = h - 4;
+        var dot = ui.row().width(knob).height(knob).radius(knob).background(theme.background()).shadow(shadowXs());
+        var track = on ? ui.row(ui.spacer(), dot) : ui.row(dot, ui.spacer());
+        return track.align(Align.CENTER).width(theme.space(9)).height(h).padding(Insets.all(2)).radius(h)
+                .background(on ? theme.primary() : theme.input()).transition(COLORS).onPress(onPress);
+    }
+
     /** A pill-shaped label of {@code variant}. */
     public Node.Box<M> badge(String label, Variant variant) {
         Objects.requireNonNull(variant, "variant");

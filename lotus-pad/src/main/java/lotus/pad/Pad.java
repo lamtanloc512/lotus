@@ -108,12 +108,13 @@ public final class Pad {
      * @param quitArmed  quitting was asked once with unsaved files: the next ⌘Q quits anyway
      * @param syntax     imported TextMate colours, instead of the theme's own
      * @param harness    the coding agent's sessions and what the main area shows
+     * @param prefs      the user's settings
      */
     public record Model(Path root, Map<Path, List<Entry>> listings, Set<Path> expanded, List<Path> index, List<Doc> docs,
                         int active, Panel panel, String find, String replace, String query, String saveAs,
                         Optional<TextRange> found, int token, String notice, boolean sidebar, int nextId,
                         boolean closeArmed, boolean quitArmed, Optional<lotus.kit.SyntaxTheme> syntax,
-                        Harness.State harness) {
+                        Harness.State harness, Prefs prefs) {
 
         public Model {
             listings = Map.copyOf(listings);
@@ -125,17 +126,22 @@ public final class Pad {
         /** The same tabs over the folder {@code folder}: its panel starts closed but for the top, listed afresh. */
         Model rooted(Path folder) {
             return new Model(folder, Map.of(), Set.of(folder), List.of(), docs, active, panel, find, replace, query,
-                    saveAs, found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness);
+                    saveAs, found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
+        }
+
+        Model prefs(Prefs p) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, p);
         }
 
         Model harness(Harness.State h) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, h);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, h, prefs);
         }
 
         Model syntax(Optional<lotus.kit.SyntaxTheme> colours) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, colours, harness);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, colours, harness, prefs);
         }
 
         /** The shown document, if any. */
@@ -145,66 +151,66 @@ public final class Pad {
 
         Model docs(List<Doc> docs, int active) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs,
-                    Optional.empty(), token, notice, sidebar, nextId, false, quitArmed, syntax, harness);
+                    Optional.empty(), token, notice, sidebar, nextId, false, quitArmed, syntax, harness, prefs);
         }
 
         Model doc(Doc d) {
             var list = new ArrayList<>(docs);
             list.set(active, d);
             return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
-                    found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness);
+                    found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
         }
 
         Model panel(Panel p) {
             return new Model(root, listings, expanded, index, docs, active, p, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, false, quitArmed, syntax, harness);
+                    token, notice, sidebar, nextId, false, quitArmed, syntax, harness, prefs);
         }
 
         Model notice(String n) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, n, sidebar, nextId, closeArmed, quitArmed, syntax, harness);
+                    token, n, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
         }
 
         Model found(Optional<TextRange> f) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, f,
-                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness);
+                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
         }
 
         Model texts(String find, String replace, String query, String saveAs) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
         }
 
         Model tree(Map<Path, List<Entry>> listings, Set<Path> expanded) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
         }
 
         Model index(List<Path> index) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs);
         }
 
         Model sidebar(boolean on) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, on, nextId, closeArmed, quitArmed, syntax, harness);
+                    token, notice, on, nextId, closeArmed, quitArmed, syntax, harness, prefs);
         }
 
         Model armed(boolean on) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, on, quitArmed, syntax, harness);
+                    token, notice, sidebar, nextId, on, quitArmed, syntax, harness, prefs);
         }
 
         Model quit(boolean armed) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed, armed, syntax, harness);
+                    token, notice, sidebar, nextId, closeArmed, armed, syntax, harness, prefs);
         }
 
         Model added(Doc d) {
             var list = new ArrayList<>(docs);
             list.add(d);
             return new Model(root, listings, expanded, index, list, list.size() - 1, panel, find, replace, query,
-                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), false, quitArmed, syntax, harness);
+                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), false, quitArmed, syntax, harness, prefs);
         }
     }
 
@@ -212,7 +218,8 @@ public final class Pad {
     public sealed interface Msg permits Toggle, Listed, Indexed, Open, Opened, Edit, Caret, Show, Close, CloseActive,
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
-            ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg {
+            ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
+            Settings.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -382,7 +389,7 @@ public final class Pad {
     /** The empty editor on {@code root}. */
     static Model initial(Path root) {
         return new Model(root, Map.of(), Set.of(root), List.of(), List.of(), -1, Panel.NONE, "", "", "", "",
-                Optional.empty(), 0, "", true, 1, false, false, Optional.empty(), Harness.State.initial(false, ""));
+                Optional.empty(), 0, "", true, 1, false, false, Optional.empty(), Harness.State.initial(false, ""), Prefs.DEFAULT);
     }
 
     /** List the root and index it. */
@@ -417,7 +424,14 @@ public final class Pad {
      * @param remember     keeps the folder open now for the next launch
      */
     record Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-               java.util.function.Consumer<Path> remember, AgentPort agent) {
+               java.util.function.Consumer<Path> remember, AgentPort agent,
+               java.util.function.Consumer<Prefs> savePrefs) {
+
+        /** With settings that are not saved anywhere. */
+        Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
+            java.util.function.Consumer<Path> remember, AgentPort agent) {
+            this(quit, chooseFolder, remember, agent, p -> { });
+        }
 
         /** Quits with {@code quit}; no folder dialog, nothing remembered, no agent. */
         static Env quitting(Runnable quit) {
@@ -454,6 +468,7 @@ public final class Pad {
         return switch (msg) {
             case Quit _, Quitting _ -> throw new IllegalStateException("handled in update");
             case Harness.Msg h -> Harness.update(m, h, env);
+            case Settings.Msg x -> Settings.update(m, x, env);
             case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));
             case OpenFolder() -> Next.of(m, Cmd.perform(env.chooseFolder(), FolderChosen::new));
             case FolderChosen(var chosen) -> chosen.fold(
@@ -499,7 +514,7 @@ public final class Pad {
             case Opened(var file, var loaded) -> loaded.fold(
                     l -> Next.of(m.notice("").added(new Doc(m.nextId(), Optional.of(file), file.getFileName().toString(),
                             l.text(), l.text(), l.eol(), new Position(1, 1, 0, 0),
-                            lotus.api.Indent.detect(l.text(), Doc.DEFAULT_INDENT)))),
+                            lotus.api.Indent.detect(l.text(), m.prefs().indent())))),
                     err -> Next.of(m.notice(err)));
             case Edit(var text) -> Next.of(m.doc().map(d -> m.doc(d.text(text)).armed(false)).orElse(m));
             case Caret(var at) -> Next.of(m.doc().map(d -> m.doc(d.caret(at))).orElse(m));
@@ -516,7 +531,7 @@ public final class Pad {
                     }
                 }
                 yield Next.of(m.added(new Doc(m.nextId(), Optional.empty(), "Untitled " + n, "", "", Eol.LF,
-                        new Position(1, 1, 0, 0), Doc.DEFAULT_INDENT)));
+                        new Position(1, 1, 0, 0), m.prefs().indent())));
             }
             case Save() -> m.doc().map(d -> d.path().isPresent() ? Next.of(m.notice("Saving…"),
                     write(d, d.path().get())) : saveAsShow(m, d)).orElse(Next.of(m));
