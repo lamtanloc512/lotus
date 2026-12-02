@@ -35,6 +35,6 @@ public final class DesktopDemo {
     }
 
     private static WindowOptions window(String title, Size size, Theme theme) {
-        return WindowOptions.of(title, size).colors(theme.background(), theme.foreground());
+        return WindowOptions.of(title, size).colors(theme.background(), theme.foreground(), theme.ring());
     }
 }

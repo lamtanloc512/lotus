@@ -3,7 +3,9 @@ package lotus.core;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.api.Keystroke;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
 
@@ -19,8 +21,10 @@ import lotus.api.Result;
  * </ol>
  * A frame with no queued message does nothing: an idle host does no work.
  * Input ({@link #click}, {@link #press}, {@link #send}) only queues messages: nothing changes until the
- * next frame, exactly as handlers run between frames in a windowed host. A click goes through the same
- * {@link Pointer} machine as a real mouse.
+ * next frame, exactly as handlers run between frames in a windowed host. Clicks, keys and typing go
+ * through the same {@link Interaction} machine as a real window, with the platform's editing shortcuts
+ * ({@code mod} is Command on macOS): {@code app.press("Search").key("tab").type("hello").key("enter")}.
+ * The clipboard is a string held by the host.
  *
  * <p>Commands run synchronously on the calling thread ({@link Loop#inline}), so scripts are deterministic.
  * A command that throws produces a {@link Result.Err} carrying the exception's message.
@@ -36,20 +40,32 @@ public final class Headless<S, M> {
     public static final int MAX_SETTLE_FRAMES = 1_000;
 
     private final Loop<S, M> loop;
-    private Pointer.State<M> pointer = Pointer.initial();
+    private final TextMeasurer text;
+    private final Platform platform;
+    private Interaction.State<M> input = Interaction.initial();
+    private String clipboard = "";
 
-    private Headless(Program<S, M> program, Size viewport, TextMeasurer text) {
+    private Headless(Program<S, M> program, Size viewport, TextMeasurer text, Platform platform) {
         this.loop = Loop.inline(program, viewport, text);
+        this.text = text;
+        this.platform = Objects.requireNonNull(platform, "platform");
+        feed(new Interaction.Refresh());
     }
 
     /** Starts {@code program} in {@code viewport} with the {@link TextMeasurer#monospace()} measurer. */
     public static <S, M> Headless<S, M> start(Program<S, M> program, Size viewport) {
-        return new Headless<>(program, viewport, TextMeasurer.monospace());
+        return new Headless<>(program, viewport, TextMeasurer.monospace(), Platform.current());
     }
 
     /** Starts {@code program} in {@code viewport}, measuring text with {@code text}. */
     public static <S, M> Headless<S, M> start(Program<S, M> program, Size viewport, TextMeasurer text) {
-        return new Headless<>(program, viewport, text);
+        return new Headless<>(program, viewport, text, Platform.current());
+    }
+
+    /** Starts {@code program} with {@code platform}'s keyboard conventions, so a test means the same everywhere. */
+    public static <S, M> Headless<S, M> start(Program<S, M> program, Size viewport, TextMeasurer text,
+                                              Platform platform) {
+        return new Headless<>(program, viewport, text, platform);
     }
 
     /** The current state. */
@@ -62,9 +78,72 @@ public final class Headless<S, M> {
         return loop.measured();
     }
 
-    /** The current tree as text; see {@link TreeDump}. */
+    /**
+     * The current tree as text (see {@link TreeDump}), then, if something is focused, a line such as
+     * {@code focus /1/0 input "hel|lo"} where {@code |} is the caret and {@code [..]} the selection.
+     */
     public String dump() {
-        return TreeDump.of(loop.measured());
+        var out = new StringBuilder(TreeDump.of(loop.measured()));
+        input.focus().ifPresent(f -> {
+            out.append("focus ").append(f.id());
+            FocusTree.find(loop.measured(), f.id()).ifPresent(t -> out.append(' ').append(
+                    t.input().isPresent() ? "input" : "pressable"));
+            f.edit().ifPresent(e -> out.append(" \"").append(marked(e)).append('"'));
+            out.append('\n');
+        });
+        return out.toString();
+    }
+
+    /** The focused node's id, if something has focus. */
+    public Optional<NodeId> focused() {
+        return input.focus().map(Interaction.Focus::id);
+    }
+
+    /** The focused text input's editing state, if a text input has focus. */
+    public Optional<TextEdit> editing() {
+        return input.focus().flatMap(Interaction.Focus::edit);
+    }
+
+    /** What the program last copied. */
+    public String clipboard() {
+        return clipboard;
+    }
+
+    /** Puts {@code text} on the clipboard, as if copied from another app. */
+    public Headless<S, M> clipboard(String text) {
+        clipboard = Objects.requireNonNull(text, "text");
+        return this;
+    }
+
+    /**
+     * Presses {@code keystroke}, written like {@code tab}, {@code shift-tab}, {@code mod-a} or
+     * {@code enter}, with this host's platform reading {@code mod}.
+     */
+    public Headless<S, M> key(String keystroke) {
+        return key(Keystroke.parse(keystroke, platform));
+    }
+
+    /** Presses {@code keystroke}. */
+    public Headless<S, M> key(Keystroke keystroke) {
+        feed(new Interaction.KeyDown(keystroke));
+        return this;
+    }
+
+    /** Types {@code text} into the focused field, as the system's text input would deliver it. */
+    public Headless<S, M> type(String typed) {
+        feed(Interaction.TextInput.of(typed));
+        return this;
+    }
+
+    /** Shows {@code composing} as an input method's uncommitted text; empty cancels it. */
+    public Headless<S, M> compose(String composing) {
+        feed(new Interaction.Compose(composing, composing.length(), -1, -1));
+        return this;
+    }
+
+    /** What the painter draws over the tree now: focus ring, caret, selection. */
+    public Interaction.Overlay overlay() {
+        return Interaction.overlay(input, loop.measured(), text);
     }
 
     /** Messages waiting for the next frame. */
@@ -84,9 +163,9 @@ public final class Headless<S, M> {
      */
     public Headless<S, M> click(float x, float y) {
         var at = Point.of(x, y);
-        feed(new Pointer.Move(at));
-        feed(new Pointer.Down(at));
-        feed(new Pointer.Up(at));
+        feed(new Interaction.PointerInput(new Pointer.Move(at)));
+        feed(new Interaction.PointerInput(new Pointer.Down(at)));
+        feed(new Interaction.PointerInput(new Pointer.Up(at)));
         return this;
     }
 
@@ -112,12 +191,15 @@ public final class Headless<S, M> {
     /** Lays the tree out again in {@code size}. */
     public Headless<S, M> resize(Size size) {
         loop.resize(size);
+        feed(new Interaction.Refresh());
         return this;
     }
 
     /** Runs one frame; see the class description. */
     public Headless<S, M> frame() {
-        loop.frame();
+        if (loop.frame()) {
+            feed(new Interaction.Refresh());
+        }
         return this;
     }
 
@@ -128,7 +210,7 @@ public final class Headless<S, M> {
      */
     public Headless<S, M> settle() {
         for (int i = 0; i < MAX_SETTLE_FRAMES && loop.pending() > 0; i++) {
-            loop.frame();
+            frame();
         }
         if (loop.pending() > 0) {
             throw new IllegalStateException("still " + loop.pending() + " messages after " + MAX_SETTLE_FRAMES
@@ -137,14 +219,33 @@ public final class Headless<S, M> {
         return this;
     }
 
-    private void feed(Pointer.Event event) {
-        var step = Pointer.step(pointer, event, loop.measured());
-        pointer = step.state();
+    private void feed(Interaction.Event event) {
+        var step = Interaction.step(input, event, loop.measured(), text, platform);
+        input = step.state();
         for (var effect : step.effects()) {
-            if (effect instanceof Pointer.Send<M>(var message)) {
-                loop.send(message);
+            switch (effect) {
+                case Interaction.Send<M>(var message) -> loop.send(message);
+                case Interaction.Copy<M>(var copied) -> clipboard = copied;
+                case Interaction.RequestPaste<M>() -> feed(new Interaction.Paste(clipboard));
+                case Interaction.SetCursor<M> _, Interaction.TextInputEnabled<M> _ -> {
+                }
             }
         }
+    }
+
+    private static String marked(TextEdit e) {
+        var shown = e.shown();
+        if (e.composing()) {
+            var c = e.composition().orElseThrow();
+            int end = c.start() + c.text().length();
+            return shown.substring(0, c.start()) + "_" + shown.substring(c.start(), end) + "_" + shown.substring(end);
+        }
+        if (!e.hasSelection()) {
+            return shown.substring(0, e.caret()) + "|" + shown.substring(e.caret());
+        }
+        int a = e.selectionStart();
+        int b = e.selectionEnd();
+        return shown.substring(0, a) + "[" + shown.substring(a, b) + "]" + shown.substring(b);
     }
 
     private static <M> Optional<LayoutBox<M>> findPressable(LayoutBox<M> box, String label) {

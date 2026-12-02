@@ -107,7 +107,7 @@ class PointerTest {
     }
 
     @Property
-    void theCursorIsAHandExactlyOverPressables(@ForAll("trees") Node<String> tree,
+    void theCursorIsAnIBeamOverFieldsAndAHandOverPressables(@ForAll("trees") Node<String> tree,
                                                @ForAll("viewports") Size viewport,
                                                @ForAll("events") List<Pointer.Event> before,
                                                @ForAll("points") Point p) {
@@ -118,7 +118,9 @@ class PointerTest {
         for (var e : events) {
             state = Pointer.step(state, e, measured).state();
         }
-        var expected = HitTest.pressableAt(measured, p).isPresent() ? Pointer.Cursor.HAND : Pointer.Cursor.ARROW;
+        var path = HitTest.path(measured, p);
+        var expected = !path.isEmpty() && path.getLast().content() instanceof Node.Input<String> ? Pointer.Cursor.TEXT
+                : HitTest.pressableAt(measured, p).isPresent() ? Pointer.Cursor.HAND : Pointer.Cursor.ARROW;
         assertThat(state.cursor()).isEqualTo(expected);
     }
 

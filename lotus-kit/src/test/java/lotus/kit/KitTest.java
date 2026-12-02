@@ -26,8 +26,8 @@ class KitTest {
                 k.button("Delete", "delete", Kit.Variant.DESTRUCTIVE, Kit.Size.LG),
                 k.badge("New", Kit.Variant.PRIMARY), k.badge("Beta", Kit.Variant.OUTLINE),
                 k.badge("2", Kit.Variant.SECONDARY), k.badge("Failed", Kit.Variant.DESTRUCTIVE),
-                k.status("Running", k.theme().success()), k.kbd("K"), k.input("", "Search"),
-                k.input("hello", "Search"), k.avatar("LT", 32), k.separator(), k.separatorVertical(),
+                k.status("Running", k.theme().success()), k.kbd("K"), k.input("", "Search", v -> "search:" + v),
+                k.input("hello", "Search", v -> "search:" + v), k.avatar("LT", 32), k.separator(), k.separatorVertical(),
                 k.sidebarItem("Inbox", true, "inbox"), k.sidebarItem(k.dot(8, k.theme().warning()), "Drafts", "3", false, "d"),
                 k.card(k.cardHeader("Team", "Invite people."), k.cardSection(k.body("Body")),
                         k.cardFooter(k.button("Invite", "invite"))),
@@ -112,6 +112,10 @@ class KitTest {
                 b.children().forEach(c -> collect(c, out));
             }
             case Node.Text<String> t -> add(t.style(), out);
+            case Node.Input<String> in -> {
+                add(in.style(), out);
+                add(in.placeholderStyle(), out);
+            }
             case Node.Spacer<String> _ -> {
             }
             case Node.Keyed<String>(var _, var inner) -> collect(inner, out);

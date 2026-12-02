@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.kit.AuvyxFonts;
@@ -29,9 +31,9 @@ public final class Gallery {
                 AuvyxFonts.load().stream().map(f -> new FontFace(f.family(), f.data())).toList());
     }
 
-    /** Render options that paint the window in {@code theme}'s background, at 2x. */
+    /** Render options that paint the window in {@code theme}'s background, focus in its ring colour, at 2x. */
     public static RenderOptions options(Theme theme) {
-        return new RenderOptions(theme.background(), theme.foreground(), 2);
+        return new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
     }
 
     /** Runs the examples headlessly and writes {@code <name>.png} and {@code <name>.txt} into the out dir. */
@@ -45,10 +47,20 @@ public final class Gallery {
                 counter.press("More").frame().press("More").frame().press("More").frame();
                 write(out, "counter" + suffix, counter, text, options(theme));
 
-                var agents = Headless.start(AgentPanel.program(theme), Size.of(1200, 780), text);
+                // macOS keys, so the script means the same on every machine that renders the gallery
+                var agents = Headless.start(AgentPanel.program(theme, Duration.ZERO), Size.of(1200, 780), text,
+                        Platform.MAC);
                 write(out, "agent-panel" + suffix, agents, text, options(theme));
                 agents.press("search-latency").frame();
                 write(out, "agent-panel-search" + suffix, agents, text, options(theme));
+                if (!theme.darkMode()) {
+                    // the keyboard: the composer has focus; type a draft, select a word, then send it
+                    agents.type("Cache the index between keystrokes and add a benchmark").frame()
+                            .key("alt-shift-left");
+                    write(out, "agent-panel-typing", agents, text, options(theme));
+                    agents.key("enter").settle();
+                    write(out, "agent-panel-sent", agents, text, options(theme));
+                }
             }
         }
         // the same panel in this machine's own UI fonts: no font files shipped
@@ -61,7 +73,7 @@ public final class Gallery {
 
     private static void write(Path dir, String name, Headless<?, ?> app, SkiaText text, RenderOptions options) {
         try {
-            Files.write(dir.resolve(name + ".png"), Snapshot.png(app.measured(), text, options));
+            Files.write(dir.resolve(name + ".png"), Snapshot.png(app.measured(), text, options, app.overlay()));
             Files.writeString(dir.resolve(name + ".txt"), app.dump());
             System.out.println("wrote " + dir.resolve(name + ".png"));
         } catch (IOException e) {

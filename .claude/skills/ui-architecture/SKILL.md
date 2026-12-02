@@ -67,15 +67,16 @@ No clusters of booleans, nullable fields and timestamps whose combinations encod
 
 ## 7. Input and focus
 
-- Keyboard input resolves to **actions** (records) through a keymap with key contexts; dispatch walks the focus path, capture phase down then bubble phase up.
-- Focus is a value (`FocusHandle`), not a hidden widget flag.
-- The pointer is a pure state machine (`Pointer.step(state, event, measured) -> Step(state, effects)`): a press is a down and an up on the same pressable node; moves never send; the cursor is a hand exactly over pressables. Hosts perform its effects; they never hit-test on their own.
+- Key bindings are data on boxes: `box.onKey("mod-s", msg)`, where the message is the action (a record). `mod` stays symbolic until dispatch: Command on macOS, Control elsewhere, read by the host that runs the program. A key goes to the focused node first, then up its ancestors (bubble); the deepest match wins; with nothing focused only the root listens. No capture phase yet: add one only when a real case needs it.
+- Focus is a value: a `NodeId` (the path of keys and indices from the root) in the runtime's state, never a widget flag. Inputs and pressable boxes take focus; Tab and Shift+Tab walk tree order; a focus ring shows only for keyboard focus and text fields (`:focus-visible`). Clicking a button leaves focus where it is (macOS), clicking empty space blurs.
+- Text inputs are controlled: the value lives in the model (`ui.input(value, placeholder, Msg::new)`); the runtime owns caret, selection and IME composition (`TextEdit`, grapheme-safe) and adopts whatever value the program keeps after each frame. Typed text arrives as text events from the OS, never from key codes, so layouts, dead keys and input methods (Vietnamese Telex, CJK) work. Editing shortcuts follow the platform (`EditKeys`: ⌥← words and ⌘← lines on macOS, Ctrl+← elsewhere).
+- Pointer, focus, dispatch and editing are one pure state machine, `Interaction.step(state, event, measured, text, platform) -> Step(state, effects)`, with effects `Send`, `SetCursor`, `Copy`, `RequestPaste`, `TextInputEnabled`. A press is a down and an up on the same pressable node; moves never send; the cursor is an I-beam over fields and a hand over pressables. Hosts perform the effects; they never decide anything themselves.
 
 ## 8. Headless first
 
 Every app runs without a window: virtual clock, element-tree dump, scripted input, and (once `lotus.render` exists) render to PNG. Tests and agents verify UI this way. A feature is not done until it is observable headlessly.
 
-The headless host and the window host (`lotus.desktop`) run the same `Loop` and the same `Pointer`; only the clock, the command executor and the canvas differ. A script that passes headless means the same clicks work under a real mouse. Never put behaviour in a host.
+The headless host and the window host (`lotus.desktop`) run the same `Loop` and the same `Interaction` machine; only the clock, the command executor, the clipboard and the canvas differ. A script that passes headless (`app.key("tab").type("hi").key("enter")`) means the same keys and clicks work on a real keyboard and mouse. Pass the platform to `Headless.start` so `mod` means the same on every machine. Never put behaviour in a host.
 
 ## 9. Design system: Auvyx, through lotus.kit
 

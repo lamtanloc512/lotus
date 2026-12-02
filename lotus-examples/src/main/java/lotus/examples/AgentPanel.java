@@ -1,16 +1,21 @@
 package lotus.examples;
 
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 import lotus.api.Align;
+import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
+import lotus.api.Keystroke;
 import lotus.api.Next;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Result;
 import lotus.api.Ui;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
@@ -20,6 +25,10 @@ import lotus.kit.Type;
  * A mock of a desktop app that runs coding agents in git worktrees: a sidebar of worktrees, the selected
  * agent's conversation and a composer. Written in the {@code Msg} + {@code update} style. The data is made
  * up; the point is the UI.
+ *
+ * <p>Keyboard: the composer has focus when the window opens; Enter sends the draft (each worktree keeps its
+ * own), and the agent answers a moment later from a background command. {@code alt-up} and
+ * {@code alt-down} switch worktrees, {@code mod-period} stops the agent, Tab walks every control.
  */
 public final class AgentPanel {
 
@@ -54,10 +63,19 @@ public final class AgentPanel {
     public record Line(Role role, String text, String detail) {
     }
 
-    /** A worktree with its agent and conversation. */
-    public record Worktree(String id, String name, String branch, String agent, Status status, List<Line> lines) {
+    /** A worktree with its agent, conversation and unsent draft. */
+    public record Worktree(String id, String name, String branch, String agent, Status status, List<Line> lines,
+                           String draft) {
         public Worktree {
             lines = List.copyOf(lines);
+        }
+
+        Worktree(String id, String name, String branch, String agent, Status status, List<Line> lines) {
+            this(id, name, branch, agent, status, lines, "");
+        }
+
+        Worktree with(Status status, List<Line> lines, String draft) {
+            return new Worktree(id, name, branch, agent, status, lines, draft);
         }
     }
 
@@ -72,16 +90,42 @@ public final class AgentPanel {
         }
 
         Model withStatus(String id, Status status) {
+            return change(id, w -> w.with(status, w.lines(), w.draft()));
+        }
+
+        Model change(String id, java.util.function.UnaryOperator<Worktree> f) {
             var out = new ArrayList<Worktree>();
             for (var w : worktrees) {
-                out.add(w.id().equals(id) ? new Worktree(w.id(), w.name(), w.branch(), w.agent(), status, w.lines()) : w);
+                out.add(w.id().equals(id) ? f.apply(w) : w);
             }
             return new Model(out, selected);
+        }
+
+        Model cycle(int delta) {
+            int at = worktrees.indexOf(current());
+            int to = Math.floorMod(at + delta, worktrees.size());
+            return new Model(worktrees, worktrees.get(to).id());
         }
     }
 
     /** Messages. */
-    public sealed interface Msg permits Select, Stop, NewAgent {
+    public sealed interface Msg permits Select, Stop, NewAgent, Draft, Send, Replied, Cycle {
+    }
+
+    /** The open worktree's draft became {@code text}. */
+    public record Draft(String text) implements Msg {
+    }
+
+    /** Send the open worktree's draft to its agent. */
+    public record Send() implements Msg {
+    }
+
+    /** The agent of worktree {@code id} answered. */
+    public record Replied(String id, Result<String> answer) implements Msg {
+    }
+
+    /** Open the worktree {@code delta} places down the list (wrapping). */
+    public record Cycle(int delta) implements Msg {
     }
 
     /** Open a worktree. */
@@ -96,19 +140,45 @@ public final class AgentPanel {
     public record NewAgent() implements Msg {
     }
 
-    static Next<Model, Msg> update(Model m, Msg msg) {
+    static Next<Model, Msg> update(Model m, Msg msg, Duration thinking) {
         return switch (msg) {
             case Select(var id) -> Next.of(new Model(m.worktrees(), id));
+            case Cycle(var delta) -> Next.of(m.cycle(delta));
             case Stop _ -> Next.of(m.withStatus(m.selected(), Status.IDLE));
             case NewAgent _ -> Next.of(m);
+            case Draft(var text) -> Next.of(m.change(m.selected(), w -> w.with(w.status(), w.lines(), text)));
+            case Send _ -> {
+                var w = m.current();
+                var asked = w.draft().strip();
+                if (asked.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var lines = new ArrayList<>(w.lines());
+                lines.add(new Line(Role.USER, asked, ""));
+                var next = m.change(w.id(), x -> x.with(Status.RUNNING, lines, ""));
+                yield Next.of(next, Cmd.perform(() -> answer(w, asked, thinking), r -> new Replied(w.id(), r)));
+            }
+            case Replied(var id, var answer) -> Next.of(m.change(id, w -> {
+                var lines = new ArrayList<>(w.lines());
+                lines.add(new Line(Role.AGENT, answer.fold(ok -> ok, err -> "I could not finish: " + err), ""));
+                return w.with(Status.WAITING, lines, w.draft());
+            }));
         };
+    }
+
+    /** A canned answer after {@code thinking}: a real app would call the agent here. Runs off the UI thread. */
+    private static String answer(Worktree w, String asked, Duration thinking) throws InterruptedException {
+        Thread.sleep(thinking);
+        return "On it. I'll work on \u201c" + (asked.length() > 60 ? asked.substring(0, 60) + "\u2026" : asked)
+                + "\u201d in " + w.branch() + " and report back with the diff.";
     }
 
     // ---- view: only kit components and theme tokens -----------------------------------------
 
     static Node<Msg> view(Model m, Ui<Msg> ui, Theme theme) {
         var k = new Kit<>(ui, theme);
-        return ui.row(sidebar(m, k), k.separatorVertical(), main(m.current(), k)).background(theme.background());
+        return ui.row(sidebar(m, k), k.separatorVertical(), main(m.current(), k)).background(theme.background())
+                .onKey("alt-up", new Cycle(-1)).onKey("alt-down", new Cycle(1)).onKey("mod-period", new Stop());
     }
 
     private static Node<Msg> sidebar(Model m, Kit<Msg> k) {
@@ -191,21 +261,33 @@ public final class AgentPanel {
     private static Node<Msg> composer(Worktree w, Kit<Msg> k) {
         var ui = k.ui();
         var t = k.theme();
+        var platform = Platform.current();
         var box = ui.column(
-                        k.muted("Ask " + w.agent() + " to change something\u2026"),
-                        ui.row(k.kbd("\u2191"), k.text("to edit the last message", Type.XS).color(t.mutedForeground()),
+                        ui.row(k.field(w.draft(), "Ask " + w.agent() + " to change something\u2026", Draft::new)
+                                .autofocus(true).grow(1)),
+                        ui.row(k.kbd(Keystroke.parse("enter", platform).label(platform)),
+                                k.text("to send", Type.XS).color(t.mutedForeground()),
+                                k.kbd(Keystroke.parse("alt-up", platform).label(platform)),
+                                k.kbd(Keystroke.parse("alt-down", platform).label(platform)),
+                                k.text("to switch worktree", Type.XS).color(t.mutedForeground()),
                                 ui.spacer(),
-                                k.button("Send", new NewAgent(), Kit.Variant.PRIMARY, Kit.Size.SM))
+                                k.button("Send", new Send(), Kit.Variant.PRIMARY, Kit.Size.SM))
                                 .gap(t.space(2)).align(Align.CENTER))
                 .gap(t.space(4)).padding(Insets.of(t.space(3.5), t.space(3), t.space(3), t.space(4)))
-                .radius(t.radiusXl()).background(t.card()).border(1, t.border()).shadow(k.shadowXs()).width(720);
+                .radius(t.radiusXl()).background(t.card()).border(1, t.border()).shadow(k.shadowXs()).width(720)
+                .onKey("enter", new Send());
         return ui.column(box).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(6), t.space(6)));
     }
 
     // ---- sample data ---------------------------------------------------------------------------
 
-    /** The program with made-up worktrees, in {@code theme}. */
+    /** The program with made-up worktrees, in {@code theme}; agents answer after 0.9 s. */
     public static Program<Model, Msg> program(Theme theme) {
+        return program(theme, Duration.ofMillis(900));
+    }
+
+    /** The program with made-up worktrees, in {@code theme}; agents answer after {@code thinking}. */
+    public static Program<Model, Msg> program(Theme theme, Duration thinking) {
         var worktrees = List.of(
                 new Worktree("auth", "fix-auth-redirect", "fix/auth-redirect", "Claude", Status.RUNNING, List.of(
                         new Line(Role.USER, "After signing in, the login page sends people straight back to itself. "
@@ -226,6 +308,7 @@ public final class AgentPanel {
                         new Line(Role.USER, "Draft a getting-started page for new contributors.", ""))),
                 new Worktree("ui", "settings-redesign", "ui/settings", "OpenCode", Status.RUNNING, List.of(
                         new Line(Role.USER, "Split the settings page into tabs.", ""))));
-        return Program.of(new Model(worktrees, "auth"), (m, ui) -> view(m, ui, theme), AgentPanel::update);
+        return Program.of(new Model(worktrees, "auth"), (m, ui) -> view(m, ui, theme),
+                (m, msg) -> update(m, msg, thinking));
     }
 }

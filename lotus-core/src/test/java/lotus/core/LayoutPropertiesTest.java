@@ -287,6 +287,7 @@ class LayoutPropertiesTest {
         return switch (unwrap(n)) {
             case Node.Box<String> b -> b.style();
             case Node.Text<String> t -> t.style();
+            case Node.Input<String> in -> in.style();
             default -> Style.empty();
         };
     }

@@ -1,0 +1,175 @@
+package lotus.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.function.UnaryOperator;
+import lotus.api.Keystroke;
+import lotus.api.Platform;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+
+/** Laws of single-line text editing. */
+class TextEditTest {
+
+    /** Words of ASCII, Vietnamese letters, a combining accent, emoji and a flag. */
+    @Provide
+    Arbitrary<String> texts() {
+        var piece = Arbitraries.of("a", "b", "z", " ", "  ", ".", "ệ", "ươ", "é", "😀", "👩‍💻", "🇻🇳", "Đ", "9", "_");
+        return piece.list().ofMaxSize(12).map(ps -> String.join("", ps));
+    }
+
+    /** Text that does not start with a combining mark, so it never merges with what precedes it. */
+    @Provide
+    Arbitrary<String> typed() {
+        var piece = Arbitraries.of("a", "b", " ", ".", "ệ", "ươ", "😀", "👩‍💻", "🇻🇳", "Đ", "9");
+        return piece.list().ofMinSize(1).ofMaxSize(6).map(ps -> String.join("", ps));
+    }
+
+    @Provide
+    Arbitrary<UnaryOperator<TextEdit>> operations() {
+        var dir = Arbitraries.of(TextEdit.Direction.class);
+        var unit = Arbitraries.of(TextEdit.Unit.class);
+        return Arbitraries.oneOf(
+                net.jqwik.api.Combinators.combine(dir, unit, Arbitraries.of(true, false))
+                        .as((d, u, x) -> (UnaryOperator<TextEdit>) e -> e.move(d, u, x)),
+                net.jqwik.api.Combinators.combine(dir, unit).as((d, u) -> (UnaryOperator<TextEdit>) e -> e.delete(d, u)),
+                typed().map(t -> (UnaryOperator<TextEdit>) e -> e.insert(t)),
+                Arbitraries.integers().between(-3, 40).map(i -> (UnaryOperator<TextEdit>) e -> e.placeCaret(i, false)),
+                Arbitraries.integers().between(-3, 40).map(i -> (UnaryOperator<TextEdit>) e -> e.placeCaret(i, true)),
+                Arbitraries.just(TextEdit::selectAll),
+                typed().map(t -> (UnaryOperator<TextEdit>) e -> e.compose(t, t.length(), -1, -1)),
+                typed().map(t -> (UnaryOperator<TextEdit>) e -> e.commit(t, -1, -1)));
+    }
+
+    @Provide
+    Arbitrary<List<UnaryOperator<TextEdit>>> scripts() {
+        return operations().list().ofMaxSize(15);
+    }
+
+    private static void assertValid(TextEdit e) {
+        var t = e.text();
+        assertThat(Graphemes.isBoundary(t, e.anchor())).as("anchor %s in %s", e.anchor(), t).isTrue();
+        assertThat(Graphemes.isBoundary(t, e.caret())).as("caret %s in %s", e.caret(), t).isTrue();
+        assertThat(t).doesNotContain("\n", "\r", "\t");
+    }
+
+    @Property
+    void theCaretAndAnchorAlwaysStandBetweenCharacters(@ForAll("texts") String text,
+                                                       @ForAll("scripts") List<UnaryOperator<TextEdit>> ops) {
+        var e = TextEdit.of(text);
+        assertValid(e);
+        for (var op : ops) {
+            e = op.apply(e);
+            assertValid(e);
+        }
+    }
+
+    @Property
+    void typingThenBackspacingAsManyCharactersRestoresTheText(@ForAll("texts") String text,
+                                                             @ForAll("typed") String typed,
+                                                             @ForAll int seed) {
+        var start = TextEdit.of(text).placeCaret(Math.floorMod(seed, text.length() + 1), false);
+        var e = start.insert(typed);
+        for (int i = 0; i < Graphemes.boundaries(typed).length - 1; i++) {
+            e = e.delete(TextEdit.Direction.BACKWARD, TextEdit.Unit.CHARACTER);
+        }
+        assertThat(e.text()).isEqualTo(start.text());
+        assertThat(e.caret()).isEqualTo(start.caret());
+    }
+
+    @Property
+    void movingNeverChangesTheText(@ForAll("texts") String text, @ForAll TextEdit.Direction d,
+                                   @ForAll TextEdit.Unit u, @ForAll boolean extend) {
+        assertThat(TextEdit.of(text).move(d, u, extend).text()).isEqualTo(text);
+    }
+
+    @Property
+    void selectAllThenTypingReplacesEverything(@ForAll("texts") String text, @ForAll("typed") String typed) {
+        var e = TextEdit.of(text).selectAll().insert(typed);
+        assertThat(e.text()).isEqualTo(typed);
+        assertThat(e.caret()).isEqualTo(typed.length());
+    }
+
+    @Property
+    void leftThenRightComesBack(@ForAll("texts") String text, @ForAll int seed) {
+        var bounds = Graphemes.boundaries(text);
+        int at = bounds[Math.floorMod(seed, bounds.length)];
+        var e = TextEdit.of(text).placeCaret(at, false);
+        if (at > 0) {
+            var back = e.move(TextEdit.Direction.BACKWARD, TextEdit.Unit.CHARACTER, false)
+                    .move(TextEdit.Direction.FORWARD, TextEdit.Unit.CHARACTER, false);
+            assertThat(back.caret()).isEqualTo(at);
+        }
+    }
+
+    @Property
+    void composingThenCommittingIsTyping(@ForAll("texts") String text, @ForAll("typed") String draft,
+                                         @ForAll("typed") String committed) {
+        var e = TextEdit.of(text);
+        var composed = e.compose(draft, draft.length(), -1, -1);
+        assertThat(composed.text()).isEqualTo(text); // uncommitted text is not the program's
+        assertThat(composed.shown()).isEqualTo(text + draft);
+        assertThat(composed.commit(committed, -1, -1)).isEqualTo(e.insert(committed));
+        assertThat(composed.compose("", 0, -1, -1)).isEqualTo(e);
+    }
+
+    @Property
+    void adoptingTheSameValueChangesNothing(@ForAll("texts") String text,
+                                            @ForAll("scripts") List<UnaryOperator<TextEdit>> ops) {
+        var e = TextEdit.of(text);
+        for (var op : ops) {
+            e = op.apply(e);
+        }
+        assertThat(e.adopt(e.text())).isSameAs(e);
+        assertValid(e.adopt(text + "x"));
+    }
+
+    @Example
+    void wordsAndLines() {
+        var e = TextEdit.of("xin chào, thế giới");
+        e = e.move(TextEdit.Direction.BACKWARD, TextEdit.Unit.WORD, false);
+        assertThat(e.caret()).isEqualTo("xin chào, thế ".length());
+        e = e.move(TextEdit.Direction.BACKWARD, TextEdit.Unit.WORD, false)
+                .move(TextEdit.Direction.BACKWARD, TextEdit.Unit.WORD, false);
+        assertThat(e.caret()).isEqualTo("xin ".length());
+        assertThat(e.delete(TextEdit.Direction.FORWARD, TextEdit.Unit.WORD).text()).isEqualTo("xin , thế giới");
+        assertThat(e.move(TextEdit.Direction.FORWARD, TextEdit.Unit.LINE, true).selected()).isEqualTo("chào, thế giới");
+        assertThat(TextEdit.of("a😀").delete(TextEdit.Direction.BACKWARD, TextEdit.Unit.CHARACTER).text())
+                .isEqualTo("a");
+        assertThat(TextEdit.of("line\none\ttab\u0007").text()).isEqualTo("line one tab");
+    }
+
+    @Example
+    void inputMethodsMayRewriteLettersAlreadyTyped() {
+        // a Telex-style input method replaces "tieengs" letters it already committed
+        var e = TextEdit.of("tieng").commit("tiếng", 0, 5);
+        assertThat(e.text()).isEqualTo("tiếng");
+        assertThat(e.caret()).isEqualTo(5);
+        assertThat(TextEdit.of("ab").commit("c", 9, 12).text()).isEqualTo("abc"); // bad range: at the caret
+    }
+
+    @Example
+    void editingShortcutsFollowThePlatform() {
+        assertThat(EditKeys.of(Keystroke.parse("alt-left", Platform.MAC), Platform.MAC))
+                .contains(new EditKeys.Move(TextEdit.Direction.BACKWARD, TextEdit.Unit.WORD, false));
+        assertThat(EditKeys.of(Keystroke.parse("ctrl-left", Platform.WINDOWS), Platform.WINDOWS))
+                .contains(new EditKeys.Move(TextEdit.Direction.BACKWARD, TextEdit.Unit.WORD, false));
+        assertThat(EditKeys.of(Keystroke.parse("cmd-shift-right", Platform.MAC), Platform.MAC))
+                .contains(new EditKeys.Move(TextEdit.Direction.FORWARD, TextEdit.Unit.LINE, true));
+        assertThat(EditKeys.of(Keystroke.parse("mod-a", Platform.MAC), Platform.MAC)).contains(new EditKeys.SelectAll());
+        assertThat(EditKeys.of(Keystroke.parse("mod-a", Platform.LINUX), Platform.LINUX)).contains(new EditKeys.SelectAll());
+        assertThat(EditKeys.of(Keystroke.parse("ctrl-a", Platform.MAC), Platform.MAC))
+                .contains(new EditKeys.Move(TextEdit.Direction.BACKWARD, TextEdit.Unit.LINE, false));
+        assertThat(EditKeys.of(Keystroke.parse("cmd-backspace", Platform.MAC), Platform.MAC))
+                .contains(new EditKeys.Delete(TextEdit.Direction.BACKWARD, TextEdit.Unit.LINE));
+        assertThat(EditKeys.of(Keystroke.parse("mod-v", Platform.WINDOWS), Platform.WINDOWS)).contains(new EditKeys.Paste());
+        assertThat(EditKeys.of(Keystroke.parse("mod-s", Platform.MAC), Platform.MAC)).isEmpty();
+        assertThat(EditKeys.of(Keystroke.parse("enter", Platform.MAC), Platform.MAC)).isEmpty();
+        assertThat(EditKeys.of(Keystroke.parse("tab", Platform.MAC), Platform.MAC)).isEmpty();
+    }
+}

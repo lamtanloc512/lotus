@@ -32,7 +32,8 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 - Animation: một module thuần riêng, `lotus.motion`.
 - Design system (2026-12-02): giao diện mặc định của bộ component Auvyx trong `auvyx-kits`, nằm ở `lotus.kit`. View chỉ dùng token và component của nó. Font thuộc về theme: font Auvyx đóng gói hoặc font của nền tảng.
 - Hàng co các con bị tràn như `flex-shrink: 1` của CSS, không bao giờ dưới min-content.
-- Cửa sổ (2026-12-02): JWM (JetBrains Window Management) lo cửa sổ và input, backend GPU của Skia lo vẽ, nằm trong `lotus.desktop`. Host headless và host có cửa sổ chạy cùng một `Loop` và `Pointer`.
+- Cửa sổ (2026-12-02): JWM (JetBrains Window Management) lo cửa sổ và input, backend GPU của Skia lo vẽ, nằm trong `lotus.desktop`. Host headless và host có cửa sổ chạy cùng một `Loop` và state machine `Interaction`.
+- Bàn phím (2026-12-02): phím tắt là dữ liệu gắn trên box (`onKey("mod-s", msg)`, đi lên từ node đang focus), focus là một `NodeId` do runtime giữ, ô nhập là controlled và runtime giữ con trỏ soạn thảo, vùng chọn và chuỗi đang gõ của bộ gõ. Ưu tiên quy ước macOS (`mod` = Command, phím soạn thảo ⌥/⌘).
 
 ## Module
 
@@ -40,12 +41,12 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: kiểu công khai | FP | đã có |
 | `lotus.motion` | Spring, track, `Live<T>` | FP | dự kiến |
-| `lotus.core` | Layout flexbox, hit-test, xuất cây, `Loop` dùng chung (Model-Update-View, command chạy ngay hoặc trên virtual thread), state machine `Pointer`, host headless (đã có); diff theo key, bàn phím và focus (dự kiến) | FP lõi + runtime OOP | có một phần |
+| `lotus.core` | Layout flexbox, hit-test, xuất cây, `Loop` dùng chung (Model-Update-View, command chạy ngay hoặc trên virtual thread), state machine `Interaction` (chuột, focus, phím tắt, soạn thảo kèm bộ gõ IME), host headless (đã có); diff theo key, cuộn (dự kiến) | FP lõi + runtime OOP | có một phần |
 | `lotus.kit` | Design system Auvyx: token `Theme`, thang chữ `Type`, component `Kit`, font đóng gói (OFL, xem `lotus-kit/NOTICE`) | FP | đã có |
 | `lotus.render` | Skia (Skija 0.143.18): đo chữ, vẽ, chụp PNG | OOP, mutation cục bộ | đã có |
-| `lotus.desktop` | Cửa sổ thật: JWM 0.4.25 lo cửa sổ và input, Skia vẽ trên GPU; `Desktop.run(program, options, text)` | Vỏ OOP | đã có (chuột; chưa có bàn phím) |
+| `lotus.desktop` | Cửa sổ thật: JWM 0.4.25 lo cửa sổ và input, Skia vẽ trên GPU; `Desktop.run(program, options, text)` | Vỏ OOP | đã có (chuột, bàn phím, clipboard, IME) |
 | `lotus.examples` | App mẫu (counter, agent panel), `Gallery` render chúng ra PNG, và `DesktopDemo` mở chúng trong cửa sổ | View FP | đã có |
-| `lotus.platform` | Phần JWM còn thiếu: gõ IME, accessibility | OOP | dự kiến |
+| `lotus.platform` | Phần JWM còn thiếu: accessibility | OOP | dự kiến |
 
 `lotus.api`, `lotus.motion` và `lotus.core` chỉ được `requires java.base` (và lẫn nhau).
 

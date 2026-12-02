@@ -1,0 +1,125 @@
+package lotus.core;
+
+import static lotus.core.TextEdit.Direction.BACKWARD;
+import static lotus.core.TextEdit.Direction.FORWARD;
+import static lotus.core.TextEdit.Unit.CHARACTER;
+import static lotus.core.TextEdit.Unit.LINE;
+import static lotus.core.TextEdit.Unit.WORD;
+
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import lotus.api.KeyCode;
+import lotus.api.Keystroke;
+import lotus.api.Modifier;
+import lotus.api.Platform;
+
+/**
+ * The editing shortcuts of a single-line text field, as each desktop has them. Pure lookup.
+ *
+ * <table>
+ *   <caption>Shortcuts</caption>
+ *   <tr><th></th><th>macOS</th><th>Windows, Linux</th></tr>
+ *   <tr><td>character</td><td>← →, ⌃B ⌃F</td><td>← →</td></tr>
+ *   <tr><td>word</td><td>⌥← ⌥→</td><td>Ctrl+← Ctrl+→</td></tr>
+ *   <tr><td>line start / end</td><td>⌘← ⌘→, ↑ ↓, Home End, ⌃A ⌃E</td><td>Home End, ↑ ↓</td></tr>
+ *   <tr><td>delete</td><td>⌫ ⌦, ⌥⌫ ⌥⌦ (word), ⌘⌫ (to start), ⌃H ⌃D, ⌃K (to end)</td>
+ *       <td>Backspace Del, Ctrl+Backspace Ctrl+Del (word)</td></tr>
+ *   <tr><td>select all, copy, cut, paste</td><td>⌘A ⌘C ⌘X ⌘V</td>
+ *       <td>Ctrl+A Ctrl+C Ctrl+X Ctrl+V, Ctrl+Insert, Shift+Del, Shift+Insert</td></tr>
+ * </table>
+ * Shift with any move extends the selection.
+ */
+public final class EditKeys {
+
+    private EditKeys() {
+    }
+
+    /** What a key does to a text field. */
+    public sealed interface Command permits Move, Delete, SelectAll, Copy, Cut, Paste {
+    }
+
+    /** Moves the caret; {@code extend} grows the selection. */
+    public record Move(TextEdit.Direction direction, TextEdit.Unit unit, boolean extend) implements Command {
+    }
+
+    /** Deletes the selection, or else from the caret. */
+    public record Delete(TextEdit.Direction direction, TextEdit.Unit unit) implements Command {
+    }
+
+    /** Selects everything. */
+    public record SelectAll() implements Command {
+    }
+
+    /** Copies the selection to the clipboard. */
+    public record Copy() implements Command {
+    }
+
+    /** Copies the selection to the clipboard and deletes it. */
+    public record Cut() implements Command {
+    }
+
+    /** Inserts the clipboard's text. */
+    public record Paste() implements Command {
+    }
+
+    /** The command {@code keystroke} stands for in a text field on {@code platform}, if any. */
+    public static Optional<Command> of(Keystroke keystroke, Platform platform) {
+        Objects.requireNonNull(keystroke, "keystroke");
+        Objects.requireNonNull(platform, "platform");
+        boolean shift = keystroke.has(Modifier.SHIFT);
+        var others = keystroke.modifiers().stream().filter(m -> m != Modifier.SHIFT)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        var key = keystroke.key();
+        return Optional.ofNullable(platform == Platform.MAC ? mac(key, shift, others) : pc(key, shift, others));
+    }
+
+    private static Command mac(KeyCode key, boolean shift, Set<Modifier> m) {
+        boolean none = m.isEmpty();
+        boolean alt = m.equals(Set.of(Modifier.ALT));
+        boolean cmd = m.equals(Set.of(Modifier.META));
+        boolean ctrl = m.equals(Set.of(Modifier.CONTROL));
+        return switch (key) {
+            case LEFT -> none ? new Move(BACKWARD, CHARACTER, shift) : alt ? new Move(BACKWARD, WORD, shift)
+                    : cmd ? new Move(BACKWARD, LINE, shift) : null;
+            case RIGHT -> none ? new Move(FORWARD, CHARACTER, shift) : alt ? new Move(FORWARD, WORD, shift)
+                    : cmd ? new Move(FORWARD, LINE, shift) : null;
+            case UP, HOME -> none || (cmd && key == KeyCode.UP) ? new Move(BACKWARD, LINE, shift) : null;
+            case DOWN, END -> none || (cmd && key == KeyCode.DOWN) ? new Move(FORWARD, LINE, shift) : null;
+            case BACKSPACE -> none ? new Delete(BACKWARD, CHARACTER) : alt ? new Delete(BACKWARD, WORD)
+                    : cmd ? new Delete(BACKWARD, LINE) : null;
+            case DELETE -> none ? new Delete(FORWARD, CHARACTER) : alt ? new Delete(FORWARD, WORD) : null;
+            case A -> cmd && !shift ? new SelectAll() : ctrl ? new Move(BACKWARD, LINE, shift) : null;
+            case E -> ctrl ? new Move(FORWARD, LINE, shift) : null;
+            case B -> ctrl ? new Move(BACKWARD, CHARACTER, shift) : null;
+            case F -> ctrl ? new Move(FORWARD, CHARACTER, shift) : null;
+            case H -> ctrl && !shift ? new Delete(BACKWARD, CHARACTER) : null;
+            case D -> ctrl && !shift ? new Delete(FORWARD, CHARACTER) : null;
+            case K -> ctrl && !shift ? new Delete(FORWARD, LINE) : null;
+            case C -> cmd && !shift ? new Copy() : null;
+            case X -> cmd && !shift ? new Cut() : null;
+            case V -> cmd && !shift ? new Paste() : null;
+            default -> null;
+        };
+    }
+
+    private static Command pc(KeyCode key, boolean shift, Set<Modifier> m) {
+        boolean none = m.isEmpty();
+        boolean ctrl = m.equals(Set.of(Modifier.CONTROL));
+        return switch (key) {
+            case LEFT -> none ? new Move(BACKWARD, CHARACTER, shift) : ctrl ? new Move(BACKWARD, WORD, shift) : null;
+            case RIGHT -> none ? new Move(FORWARD, CHARACTER, shift) : ctrl ? new Move(FORWARD, WORD, shift) : null;
+            case HOME, UP -> none ? new Move(BACKWARD, LINE, shift) : null;
+            case END, DOWN -> none ? new Move(FORWARD, LINE, shift) : null;
+            case BACKSPACE -> none ? new Delete(BACKWARD, CHARACTER) : ctrl ? new Delete(BACKWARD, WORD) : null;
+            case DELETE -> none && shift ? new Cut() : none ? new Delete(FORWARD, CHARACTER)
+                    : ctrl ? new Delete(FORWARD, WORD) : null;
+            case INSERT -> ctrl && !shift ? new Copy() : none && shift ? new Paste() : null;
+            case A -> ctrl && !shift ? new SelectAll() : null;
+            case C -> ctrl && !shift ? new Copy() : null;
+            case X -> ctrl && !shift ? new Cut() : null;
+            case V -> ctrl && !shift ? new Paste() : null;
+            default -> null;
+        };
+    }
+}

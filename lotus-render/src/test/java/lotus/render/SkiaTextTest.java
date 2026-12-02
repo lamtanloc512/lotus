@@ -9,6 +9,7 @@ import lotus.core.TextSpec;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.AlphaChars;
 import net.jqwik.api.constraints.CharRange;
 import net.jqwik.api.constraints.IntRange;
@@ -116,5 +117,29 @@ class SkiaTextTest {
         t.close();
         t.close(); // twice is fine
         assertThatThrownBy(() -> t.measure("x", BODY, NONE)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Provide
+    net.jqwik.api.Arbitrary<String> lines() {
+        return net.jqwik.api.Arbitraries.of("a", "W", " ", "ệ", "ươ", "fi", "😀", "👩‍💻", "e\u0301", "Đ", ".")
+                .list().ofMaxSize(10).map(ps -> String.join("", ps));
+    }
+
+    @Property(tries = 200)
+    void caretsAdvanceAndClicksLandOnThem(@ForAll("lines") String line) {
+        float previous = -1;
+        for (int b : lotus.core.Graphemes.boundaries(line)) {
+            float x = TEXT.caretX(line, BODY, b);
+            assertThat(x).isGreaterThanOrEqualTo(previous);
+            if (x > previous + 0.5f) { // carets that share a position cannot be told apart by a click
+                assertThat(TEXT.indexAt(line, BODY, x)).isEqualTo(b);
+            }
+            previous = x;
+        }
+        // the caret after the last visible character is where the measured line ends (the measured width,
+        // like CSS, leaves trailing spaces out; a caret after them stands further right)
+        var visible = line.stripTrailing();
+        assertThat(TEXT.caretX(line, BODY, visible.length()))
+                .isCloseTo(TEXT.measure(visible, BODY, NONE).width(), org.assertj.core.api.Assertions.within(1f));
     }
 }

@@ -4,18 +4,19 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * An immutable element of a UI tree. Build nodes with a {@link Ui}.
  *
- * <p>Closed set: {@link Box}, {@link Text}, {@link Spacer} and {@link Keyed}. Switch over it without a
+ * <p>Closed set: {@link Box}, {@link Text}, {@link Input}, {@link Spacer} and {@link Keyed}. Switch over it without a
  * {@code default} branch, so adding a kind of node flags every place that must handle it.
  *
  * <p>Value type: immutable and thread-safe if its messages are.
  *
  * @param <M> the message type its handlers produce
  */
-public sealed interface Node<M> permits Node.Box, Node.Text, Node.Spacer, Node.Keyed {
+public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Spacer, Node.Keyed {
 
     /** This node with an identity among its siblings. */
     default Keyed<M> key(Object key) {
@@ -128,6 +129,20 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Spacer, Node.K
             more.add(new Handler.OnPress<>(message));
             return new Box<>(axis, children, style, more);
         }
+
+        /**
+         * Sends {@code message} when {@code keystroke} is pressed with focus on or inside this box; see
+         * {@link Handler.OnKey}. The keystroke is written like {@code mod-s} or {@code shift-tab}, where
+         * {@code mod} is Command on macOS and Control elsewhere.
+         *
+         * @throws IllegalArgumentException if {@code keystroke} cannot be read
+         */
+        public Box<M> onKey(String keystroke, M message) {
+            var more = new ArrayList<Handler<M>>(handlers.size() + 1);
+            more.addAll(handlers);
+            more.add(new Handler.OnKey<>(keystroke, message));
+            return new Box<>(axis, children, style, more);
+        }
     }
 
     /**
@@ -196,6 +211,87 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Spacer, Node.K
         /** This text wrapping at most {@code width} wide. */
         public Text<M> maxWidth(float width) {
             return style(Style.empty().maxWidth(width));
+        }
+    }
+
+    /**
+     * A single-line text field. The value lives in the program's state: each edit sends
+     * {@code onChange.apply(newValue)}, and the field shows whatever value the next view passes back (a
+     * controlled input). The caret, the selection and IME composition belong to the runtime, which keeps
+     * them while the field is focused. Focusable; Tab reaches it in tree order.
+     *
+     * <p>Value type, but {@code onChange} is compared by identity.
+     *
+     * @param value            the text shown
+     * @param placeholder      shown, in {@code placeholderStyle}, while {@code value} is empty
+     * @param style            text style and sizing of the field's text
+     * @param placeholderStyle combined over {@code style} for the placeholder
+     * @param onChange         the message for a new value
+     * @param autofocus        take focus when the window opens, if nothing else has it
+     * @param <M>              the message type
+     */
+    record Input<M>(String value, String placeholder, Style style, Style placeholderStyle,
+                    Function<? super String, ? extends M> onChange, boolean autofocus) implements Node<M> {
+
+        public Input {
+            Objects.requireNonNull(value, "value");
+            Objects.requireNonNull(placeholder, "placeholder");
+            Objects.requireNonNull(style, "style");
+            Objects.requireNonNull(placeholderStyle, "placeholderStyle");
+            Objects.requireNonNull(onChange, "onChange");
+            if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+                throw new IllegalArgumentException("a single-line input cannot hold a line break");
+            }
+        }
+
+        /** The message for the value {@code text}. */
+        public M change(String text) {
+            return Objects.requireNonNull(onChange.apply(text), "onChange returned null");
+        }
+
+        /** This input with {@code extra} combined over its style. */
+        public Input<M> style(Style extra) {
+            return new Input<>(value, placeholder, style.combine(extra), placeholderStyle, onChange, autofocus);
+        }
+
+        /** This input with {@code extra} combined over its placeholder style. */
+        public Input<M> placeholderStyle(Style extra) {
+            return new Input<>(value, placeholder, style, placeholderStyle.combine(extra), onChange, autofocus);
+        }
+
+        /** This input, taking focus when the window opens if nothing else has it ({@code true}) or not. */
+        public Input<M> autofocus(boolean on) {
+            return new Input<>(value, placeholder, style, placeholderStyle, onChange, on);
+        }
+
+        /** Sets the font size. */
+        public Input<M> fontSize(float size) {
+            return style(Style.empty().fontSize(size));
+        }
+
+        /** Sets the text colour. */
+        public Input<M> color(Color color) {
+            return style(Style.empty().color(color));
+        }
+
+        /** Sets the font family. */
+        public Input<M> fontFamily(String family) {
+            return style(Style.empty().fontFamily(family));
+        }
+
+        /** Sets the line height, as a multiple of the font size. */
+        public Input<M> lineHeight(float multiple) {
+            return style(Style.empty().lineHeight(multiple));
+        }
+
+        /** Grows along the parent's main axis. */
+        public Input<M> grow(float grow) {
+            return style(Style.empty().grow(grow));
+        }
+
+        /** Sets a fixed width. */
+        public Input<M> width(float width) {
+            return style(Style.empty().width(width));
         }
     }
 

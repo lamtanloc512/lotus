@@ -3,6 +3,7 @@ package lotus.kit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 import lotus.api.Align;
 import lotus.api.Axis;
 import lotus.api.Color;
@@ -172,12 +173,24 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                 .radius(theme.radiusSm()).background(theme.muted());
     }
 
-    /** A field showing {@code value}, or {@code placeholder} in the muted colour when {@code value} is empty. */
-    public Node.Box<M> input(String value, String placeholder) {
-        boolean empty = value.isEmpty();
-        var shown = text(empty ? placeholder : value, Type.SM)
-                .color(empty ? theme.mutedForeground() : theme.foreground()).maxLines(1);
-        return ui.row(shown.grow(1)).align(Align.CENTER).height(theme.space(9))
+    /**
+     * The text of a field with no frame of its own, for composers and other custom frames: small text in
+     * the foreground colour, the placeholder muted. The frame around it (the nearest bordered box) gets the
+     * focus ring.
+     */
+    public Node.Input<M> field(String value, String placeholder, Function<? super String, ? extends M> onChange) {
+        return ui.input(value, placeholder, onChange)
+                .style(Style.empty().fontSize(Type.SM.size()).lineHeight(Type.SM.leading()).color(theme.foreground())
+                        .fontFamily(theme.fonts().sans()))
+                .placeholderStyle(Style.empty().color(theme.mutedForeground()));
+    }
+
+    /**
+     * An Auvyx text input: a 36 px framed field showing {@code value}, or {@code placeholder} in the muted
+     * colour while it is empty; each edit sends {@code onChange.apply(newValue)}.
+     */
+    public Node.Box<M> input(String value, String placeholder, Function<? super String, ? extends M> onChange) {
+        return ui.row(field(value, placeholder, onChange).grow(1)).align(Align.CENTER).height(theme.space(9))
                 .padding(Insets.symmetric(0, theme.space(2.5)))
                 .radius(theme.radiusMd()).border(1, theme.input())
                 .background(theme.darkMode() ? theme.input().withAlpha(0.3) : Color.TRANSPARENT).shadow(shadowXs());

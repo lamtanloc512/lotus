@@ -64,9 +64,29 @@ try (var text = SkiaText.inter()) {
 
 Ảnh chụp cửa sổ thật (JWM, Skia trên OpenGL, chạy dưới Xvfb) sau những cú click thật: worktree được chọn rồi dừng, counter bằng 2 sau ba lần "More" và một lần "Less". Nhấn một nút, kéo sang nút khác rồi nhả thì không có gì xảy ra, giống mọi app desktop. Host cửa sổ chạy cùng vòng lặp và cùng state machine con trỏ với host headless, và chỉ vẽ khi có gì thay đổi.
 
+## Bàn phím và focus
+
+```java
+ui.column(
+    ui.input(model.draft(), "Ask something…", Draft::new).autofocus(true),
+    ui.button("Send", new Send())
+).onKey("enter", new Send()).onKey("mod-k", new OpenSearch());   // mod: ⌘ trên macOS, Ctrl ở nơi khác
+```
+
+<p align="center"><img src="docs/images/agent-panel-typing.png" alt="Ô soạn tin đang focus, có một từ được chọn" width="49%"> <img src="docs/images/desktop-typing.png" alt="Cửa sổ thật sau khi gõ tin nhắn và nhấn Enter; agent đã trả lời" width="49%"></p>
+
+Ô soạn tin có focus ngay khi cửa sổ mở; Enter để gửi, và câu trả lời của agent đến sau một lát từ một command chạy nền. Ô nhập là controlled (giá trị nằm trong model), còn runtime giữ con trỏ soạn thảo, vùng chọn và chuỗi đang gõ của bộ gõ, nên Telex tiếng Việt và các bộ gõ IME khác đều chạy. Phím soạn thảo theo từng nền tảng: ⌥← và ⌥⌫ theo từ, ⌘← và ⌘⌫ tới đầu hoặc cuối dòng, ⌘A ⌘C ⌘X ⌘V trên macOS, phím Ctrl tương ứng ở nơi khác. Tab và Shift+Tab đi qua mọi ô nhập và nút, với vòng focus kiểu Auvyx. Phím tắt đi lên từ node đang focus tới root, binding sâu nhất thắng. Cùng script đó chạy được ở headless:
+
+```java
+var app = Headless.start(program, Size.of(1200, 780), text, Platform.MAC);
+app.type("Run the auth suite").key("alt-shift-left").key("mod-x").key("enter").settle();
+```
+
+Ảnh bên trái do `Gallery` render. Ảnh bên phải là cửa sổ thật dưới Xvfb sau `xdotool type` và phím Return.
+
 ## Trạng thái
 
-Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; font đóng gói; chụp PNG) và `lotus.kit` (design system Auvyx: token, thang chữ, font, component); `lotus.desktop` mở cửa sổ thật (hiện mới có chuột); `lotus.examples` chứa các app mẫu. Hàng co các con như `flex-shrink` của CSS. Tiếp theo: bàn phím và focus, rồi đến animation. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
+Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; font đóng gói; chụp PNG) và `lotus.kit` (design system Auvyx: token, thang chữ, font, component); `lotus.desktop` mở cửa sổ thật có chuột, bàn phím, focus, ô nhập, bộ gõ IME và clipboard; `lotus.examples` chứa các app mẫu. Hàng co các con như `flex-shrink` của CSS. Tiếp theo: cuộn, rồi đến animation. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
 
 | Skill | Nội dung |
 |---|---|

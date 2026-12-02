@@ -11,8 +11,8 @@ import java.util.Optional;
  * <ul>
  *   <li>A press is a down and an up on the same pressable node: then its message is sent, once. Releasing
  *       elsewhere, or leaving the window, cancels it.</li>
- *   <li>The cursor is a hand over pressable nodes and an arrow elsewhere; a {@link SetCursor} effect is
- *       emitted only when the shape changes.</li>
+ *   <li>The cursor is an I-beam over text inputs, a hand over pressable nodes and an arrow elsewhere; a
+ *       {@link SetCursor} effect is emitted only when the shape changes.</li>
  * </ul>
  */
 public final class Pointer {
@@ -25,7 +25,9 @@ public final class Pointer {
         /** The default pointer. */
         ARROW,
         /** Over something that can be pressed. */
-        HAND
+        HAND,
+        /** Over a text input: the I-beam. */
+        TEXT
     }
 
     /**
@@ -130,6 +132,15 @@ public final class Pointer {
         return new Idle<>(Cursor.ARROW);
     }
 
+    /** The cursor shape over {@code at}: I-beam over a text input, hand over a pressable, else arrow. */
+    public static Cursor cursorAt(Measured<?> measured, Point at) {
+        var path = HitTest.path(measured, at);
+        if (!path.isEmpty() && path.getLast().content() instanceof lotus.api.Node.Input<?>) {
+            return Cursor.TEXT;
+        }
+        return HitTest.pressableAt(measured, at).isPresent() ? Cursor.HAND : Cursor.ARROW;
+    }
+
     /** Feeds {@code event} to the machine in {@code state}, against the frame {@code measured} on screen. */
     public static <M> Step<M> step(State<M> state, Event event, Measured<M> measured) {
         Objects.requireNonNull(state, "state");
@@ -137,7 +148,7 @@ public final class Pointer {
         Objects.requireNonNull(measured, "measured");
         return switch (event) {
             case Move(var at) -> {
-                var cursor = HitTest.pressableAt(measured, at).isPresent() ? Cursor.HAND : Cursor.ARROW;
+                var cursor = cursorAt(measured, at);
                 var next = switch (state) {
                     case Idle<M> _ -> new Idle<M>(cursor);
                     case Pressing<M>(var target, var _) -> new Pressing<>(target, cursor);

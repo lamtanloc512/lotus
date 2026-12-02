@@ -9,6 +9,7 @@ import io.github.humbleui.types.RRect;
 import java.util.Objects;
 import lotus.api.Node;
 import lotus.api.Style;
+import lotus.core.Interaction;
 import lotus.core.LayoutBox;
 import lotus.core.Measured;
 import lotus.core.Rect;
@@ -19,8 +20,14 @@ import lotus.core.TextSpec;
  *
  * <p>A box draws, back to front: its shadow (blurred, offset and spread as in CSS {@code box-shadow}), its
  * background (rounded by its radius), then its border as a line inside its edges. Text draws wrapped to its
- * box's width from the box's top-left corner, in its colour or {@link RenderOptions#text()}. Spacers draw
- * nothing.
+ * box's width from the box's top-left corner, in its colour or {@link RenderOptions#text()}. A text input
+ * draws one line clipped to its box: its value, or its placeholder (in the placeholder's colour, else the
+ * text colour at half strength). Spacers draw nothing.
+ *
+ * <p>With an {@link Interaction.Overlay}, the focused field draws from its editing state (text with any
+ * composition underlined, selection, caret, scrolled to keep the caret in view), and a focus ring is drawn
+ * last: a 3 px halo in {@link RenderOptions#accent()} at half strength around a 1 px accent line, the
+ * shadcn {@code focus-visible} look.
  *
  * <p>Writes only to {@code canvas}.
  */
@@ -31,29 +38,96 @@ public final class Painter {
 
     /** Draws {@code measured} onto {@code canvas} in logical pixels. */
     public static void paint(Measured<?> measured, Canvas canvas, SkiaText text, RenderOptions options) {
+        paint(measured, canvas, text, options, Interaction.Overlay.NONE);
+    }
+
+    /** Draws {@code measured} with focus, caret and selection from {@code overlay}, in logical pixels. */
+    public static void paint(Measured<?> measured, Canvas canvas, SkiaText text, RenderOptions options,
+                             Interaction.Overlay overlay) {
         Objects.requireNonNull(measured, "measured");
         Objects.requireNonNull(canvas, "canvas");
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(options, "options");
+        Objects.requireNonNull(overlay, "overlay");
         try (var fill = new Paint().setAntiAlias(true)) {
-            paint(measured.root(), canvas, text, options, fill);
+            paint(measured.root(), canvas, text, options, overlay, fill);
+            overlay.ring().ifPresent(ring -> ring(ring, canvas, options));
         }
     }
 
-    private static void paint(LayoutBox<?> box, Canvas canvas, SkiaText text, RenderOptions options, Paint fill) {
+    private static void paint(LayoutBox<?> box, Canvas canvas, SkiaText text, RenderOptions options,
+                              Interaction.Overlay overlay, Paint fill) {
         var r = box.bounds();
         switch (box.content()) {
             case Node.Box<?> b -> paintBox(b.style(), r, canvas, fill);
             case Node.Text<?> t -> text.draw(canvas, t.content(), TextSpec.of(t.style()),
                     t.style().color().orElse(options.text()).argb(), r.x(), r.y(), r.width());
+            case Node.Input<?> in -> input(box, in, canvas, text, options, overlay, fill);
             case Node.Spacer<?> _ -> {
             }
             case Node.Keyed<?> _ -> throw new IllegalStateException("content() never returns a keyed node");
         }
         for (var child : box.children()) {
-            paint(child, canvas, text, options, fill);
+            paint(child, canvas, text, options, overlay, fill);
         }
     }
+
+    private static void input(LayoutBox<?> box, Node.Input<?> in, Canvas canvas, SkiaText text,
+                              RenderOptions options, Interaction.Overlay overlay, Paint fill) {
+        var r = box.bounds();
+        var field = overlay.field().filter(f -> f.box() == box);
+        var spec = TextSpec.of(in.style()).singleLine();
+        int color = in.style().color().orElse(options.text()).argb();
+        int save = canvas.save();
+        canvas.clipRect(io.github.humbleui.types.Rect.makeXYWH(r.x(), r.y(), r.width(), r.height()));
+        if (field.isPresent()) {
+            var f = field.get();
+            f.selection().ifPresent(s -> {
+                fill.setColor(options.accent().withAlpha(0.35).argb());
+                canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(s.x(), s.y(), s.width(), s.height()), fill);
+            });
+            text.draw(canvas, f.shown(), spec, color, r.x() - f.scroll(), r.y(), UNBOUNDED);
+            fill.setColor(color);
+            f.composition().ifPresent(u -> canvas.drawRect(
+                    io.github.humbleui.types.Rect.makeXYWH(u.x(), u.y(), u.width(), u.height()), fill));
+            if (f.shown().isEmpty() && !in.placeholder().isEmpty()) {
+                placeholder(in, canvas, text, options, r);
+            }
+            if (f.selection().isEmpty()) { // a selection replaces the caret, as on macOS
+                var c = f.caret();
+                canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(c.x(), c.y(), c.width(), c.height()), fill);
+            }
+        } else if (in.value().isEmpty()) {
+            placeholder(in, canvas, text, options, r);
+        } else {
+            text.draw(canvas, in.value(), spec, color, r.x(), r.y(), UNBOUNDED);
+        }
+        canvas.restoreToCount(save);
+    }
+
+    private static void placeholder(Node.Input<?> in, Canvas canvas, SkiaText text, RenderOptions options, Rect r) {
+        var style = in.style().combine(in.placeholderStyle());
+        int color = in.placeholderStyle().color()
+                .orElse(in.style().color().orElse(options.text()).withAlpha(0.5)).argb();
+        text.draw(canvas, in.placeholder(), TextSpec.of(style).singleLine(), color, r.x(), r.y(), UNBOUNDED);
+    }
+
+    private static void ring(Interaction.Ring ring, Canvas canvas, RenderOptions options) {
+        var r = ring.bounds();
+        float radius = ring.radius();
+        try (var halo = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(3)
+                .setColor(options.accent().withAlpha(0.5).argb());
+             var line = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(1)
+                     .setColor(options.accent().argb())) {
+            canvas.drawRRect(RRect.makeXYWH(r.x() - 1.5f, r.y() - 1.5f, r.width() + 3, r.height() + 3,
+                    radius + 1.5f), halo);
+            canvas.drawRRect(RRect.makeXYWH(r.x() + 0.5f, r.y() + 0.5f, Math.max(0, r.width() - 1),
+                    Math.max(0, r.height() - 1), Math.max(0, radius - 0.5f)), line);
+        }
+    }
+
+    /** Wide enough that one line never wraps. */
+    private static final float UNBOUNDED = 1_000_000f;
 
     private static void paintBox(Style style, Rect r, Canvas canvas, Paint fill) {
         float radius = (float) style.radius().orElse(0);

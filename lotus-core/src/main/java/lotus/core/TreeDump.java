@@ -50,13 +50,26 @@ public final class TreeDump {
                 for (Handler<?> h : b.handlers()) {
                     switch (h) {
                         case Handler.OnPress<?>(var message) -> out.append(" onPress=").append(message);
+                        case Handler.OnKey<?>(var keystroke, var message) ->
+                                out.append(" onKey(").append(keystroke).append(")=").append(message);
                     }
                 }
             }
             case Node.Text<?> t -> {
-                out.append("text \"").append(t.content().replace("\\", "\\\\").replace("\"", "\\\"")).append('"');
+                out.append("text \"").append(quote(t.content())).append('"');
                 bounds(out, box.bounds());
                 style(out, t.style());
+            }
+            case Node.Input<?> in -> {
+                out.append("input \"").append(quote(in.value())).append('"');
+                if (in.value().isEmpty() && !in.placeholder().isEmpty()) {
+                    out.append(" placeholder=\"").append(quote(in.placeholder())).append('"');
+                }
+                bounds(out, box.bounds());
+                style(out, in.style());
+                if (in.autofocus()) {
+                    out.append(" autofocus");
+                }
             }
             case Node.Spacer<?>(var grow) -> {
                 out.append("spacer");
@@ -69,6 +82,10 @@ public final class TreeDump {
         for (var child : box.children()) {
             append(out, child, depth + 1);
         }
+    }
+
+    private static String quote(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private static void bounds(StringBuilder out, Rect r) {

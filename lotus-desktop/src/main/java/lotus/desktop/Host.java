@@ -2,7 +2,13 @@ package lotus.desktop;
 
 import io.github.humbleui.jwm.App;
 import io.github.humbleui.jwm.Event;
+import io.github.humbleui.jwm.Clipboard;
+import io.github.humbleui.jwm.ClipboardEntry;
+import io.github.humbleui.jwm.ClipboardFormat;
+import io.github.humbleui.jwm.EventKey;
 import io.github.humbleui.jwm.EventMouseButton;
+import io.github.humbleui.jwm.EventTextInput;
+import io.github.humbleui.jwm.EventTextInputMarked;
 import io.github.humbleui.jwm.EventMouseMove;
 import io.github.humbleui.jwm.EventWindowCloseRequest;
 import io.github.humbleui.jwm.EventWindowFocusOut;
@@ -11,6 +17,7 @@ import io.github.humbleui.jwm.EventWindowScreenChange;
 import io.github.humbleui.jwm.Layer;
 import io.github.humbleui.jwm.MouseButton;
 import io.github.humbleui.jwm.MouseCursor;
+import io.github.humbleui.jwm.TextInputClient;
 import io.github.humbleui.jwm.Window;
 import io.github.humbleui.jwm.skija.EventFrameSkija;
 import io.github.humbleui.jwm.skija.LayerD3D12Skija;
@@ -18,7 +25,11 @@ import io.github.humbleui.jwm.skija.LayerGLSkija;
 import io.github.humbleui.jwm.skija.LayerMetalSkija;
 import io.github.humbleui.jwm.skija.LayerRasterSkija;
 import java.util.function.Consumer;
+import io.github.humbleui.types.IRange;
+import io.github.humbleui.types.IRect;
+import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.core.Interaction;
 import lotus.core.Loop;
 import lotus.core.Point;
 import lotus.core.Pointer;
@@ -30,17 +41,20 @@ import lotus.render.SkiaText;
 /**
  * One window and the loop behind it: turns JWM events into pointer events, messages and frames.
  *
- * <p>Imperative shell (OOP): owns the native window. Every method runs on JWM's UI thread except the
- * loop's wake callback, which hops onto it. Coordinates from JWM are device pixels; the loop works in
- * logical pixels, device / scale.
+ * <p>Imperative shell (OOP): owns the native window. It translates JWM events into {@link Interaction}
+ * events and performs the effects that come back (messages, cursor, clipboard, the system's text input);
+ * every decision is the machine's. Every method runs on JWM's UI thread except the loop's wake callback,
+ * which hops onto it. Coordinates from JWM are device pixels; the loop works in logical pixels,
+ * device / scale.
  */
-final class Host<S, M> implements Consumer<Event> {
+final class Host<S, M> implements Consumer<Event>, TextInputClient {
 
     private final Window window;
     private final SkiaText text;
     private final WindowOptions options;
     private final Loop<S, M> loop;
-    private Pointer.State<M> pointer = Pointer.initial();
+    private final Platform platform = Platform.current();
+    private Interaction.State<M> input = Interaction.initial();
     private float scale;
     private boolean shown;
     private volatile boolean closed;
@@ -52,9 +66,11 @@ final class Host<S, M> implements Consumer<Event> {
         this.scale = window.getScreen().getScale();
         this.loop = Loop.background(program, options.size(), text, this::wake);
         window.setEventListener(this);
+        window.setTextInputClient(this);
         window.setTitle(options.title());
         window.setLayer(layer(backend));
         window.setContentSize(Math.round(options.size().width() * scale), Math.round(options.size().height() * scale));
+        feed(new Interaction.Refresh());
         window.setVisible(true);
     }
 
@@ -76,12 +92,18 @@ final class Host<S, M> implements Consumer<Event> {
                 var content = window.getContentRect();
                 resize(content.getWidth(), content.getHeight());
             }
-            case EventMouseMove m -> feed(new Pointer.Move(logical(m.getX(), m.getY())));
+            case EventMouseMove m -> pointer(new Pointer.Move(logical(m.getX(), m.getY())));
             case EventMouseButton b when b.getButton() == MouseButton.PRIMARY -> {
                 var at = logical(b.getX(), b.getY());
-                feed(b.isPressed() ? new Pointer.Down(at) : new Pointer.Up(at));
+                pointer(b.isPressed() ? new Pointer.Down(at) : new Pointer.Up(at));
             }
-            case EventWindowFocusOut _ -> feed(new Pointer.Leave());
+            case EventKey k when k.isPressed() -> JwmKeys.keystroke(k.getKey(), k._modifiers)
+                    .ifPresent(stroke -> feed(new Interaction.KeyDown(stroke)));
+            case EventTextInput t -> feed(new Interaction.TextInput(t.getText(), t.getReplacementStart(),
+                    t.getReplacementEnd()));
+            case EventTextInputMarked t -> feed(new Interaction.Compose(t.getText(), t.getSelectionEnd(),
+                    t.getReplacementStart(), t.getReplacementEnd()));
+            case EventWindowFocusOut _ -> pointer(new Pointer.Leave());
             case EventWindowCloseRequest _ -> close();
             default -> {
             }
@@ -89,12 +111,16 @@ final class Host<S, M> implements Consumer<Event> {
     }
 
     private void paint(EventFrameSkija frame) {
-        loop.frame();
+        if (loop.frame()) {
+            feed(new Interaction.Refresh());
+        }
         var canvas = frame.getSurface().getCanvas();
         canvas.clear(options.background().argb());
         int save = canvas.save();
         canvas.scale(scale, scale);
-        Painter.paint(loop.measured(), canvas, text, new RenderOptions(options.background(), options.text(), scale));
+        Painter.paint(loop.measured(), canvas, text,
+                new RenderOptions(options.background(), options.text(), options.accent(), scale),
+                Interaction.overlay(input, loop.measured(), text));
         canvas.restoreToCount(save);
         if (!shown) {
             // the first swap can land before the window system has mapped the window (seen with Mesa on X11,
@@ -106,21 +132,41 @@ final class Host<S, M> implements Consumer<Event> {
 
     private void resize(int deviceWidth, int deviceHeight) {
         loop.resize(Size.of(Math.max(0, deviceWidth) / scale, Math.max(0, deviceHeight) / scale));
+        feed(new Interaction.Refresh());
         window.requestFrame();
     }
 
-    private void feed(Pointer.Event event) {
-        var step = Pointer.step(pointer, event, loop.measured());
-        pointer = step.state();
+    private void pointer(Pointer.Event event) {
+        feed(new Interaction.PointerInput(event));
+    }
+
+    private void feed(Interaction.Event event) {
+        var step = Interaction.step(input, event, loop.measured(), text, platform);
+        boolean changed = !step.state().equals(input);
+        input = step.state();
         for (var effect : step.effects()) {
             switch (effect) {
-                case Pointer.Send<M>(var message) -> {
+                case Interaction.Send<M>(var message) -> {
                     loop.send(message);
-                    window.requestFrame();
+                    changed = true;
                 }
-                case Pointer.SetCursor<M>(var cursor) -> window.setMouseCursor(
-                        cursor == Pointer.Cursor.HAND ? MouseCursor.POINTING_HAND : MouseCursor.ARROW);
+                case Interaction.SetCursor<M>(var cursor) -> window.setMouseCursor(switch (cursor) {
+                    case HAND -> MouseCursor.POINTING_HAND;
+                    case TEXT -> MouseCursor.IBEAM;
+                    case ARROW -> MouseCursor.ARROW;
+                });
+                case Interaction.Copy<M>(var copied) -> Clipboard.set(ClipboardEntry.makePlainText(copied));
+                case Interaction.RequestPaste<M>() -> {
+                    var entry = Clipboard.get(ClipboardFormat.TEXT);
+                    if (entry != null) {
+                        feed(new Interaction.Paste(entry.getString()));
+                    }
+                }
+                case Interaction.TextInputEnabled<M>(var on) -> window.setTextInputEnabled(on);
             }
+        }
+        if (changed && !(event instanceof Interaction.Refresh)) {
+            window.requestFrame();
         }
     }
 
@@ -142,6 +188,37 @@ final class Host<S, M> implements Consumer<Event> {
         loop.close();
         window.close();
         App.terminate();
+    }
+
+    // ---- TextInputClient: what the system's input methods ask about the focused field --------
+
+    @Override
+    public IRect getRectForMarkedRange(int selectionStart, int selectionEnd) {
+        var origin = window.getContentRectAbsolute();
+        return Interaction.overlay(input, loop.measured(), text).field()
+                .map(f -> IRect.makeXYWH(origin.getLeft() + Math.round(f.caret().x() * scale),
+                        origin.getTop() + Math.round(f.caret().y() * scale), Math.max(1, Math.round(f.caret().width() * scale)),
+                        Math.round(f.caret().height() * scale)))
+                .orElse(IRect.makeXYWH(origin.getLeft(), origin.getTop(), 0, 0));
+    }
+
+    @Override
+    public IRange getSelectedRange() {
+        return input.focus().flatMap(Interaction.Focus::edit)
+                .map(e -> new IRange(e.selectionStart(), e.selectionEnd())).orElse(new IRange(0, 0));
+    }
+
+    @Override
+    public IRange getMarkedRange() {
+        return input.focus().flatMap(Interaction.Focus::edit).flatMap(lotus.core.TextEdit::composition)
+                .map(c -> new IRange(c.start(), c.start() + c.text().length())).orElse(new IRange(-1, -1));
+    }
+
+    @Override
+    public String getSubstring(int start, int end) {
+        var shown = input.focus().flatMap(Interaction.Focus::edit).map(lotus.core.TextEdit::shown).orElse("");
+        int from = Math.clamp(start, 0, shown.length());
+        return shown.substring(from, Math.clamp(end, from, shown.length()));
     }
 
     private static Layer layer(Backend backend) {

@@ -46,7 +46,11 @@ final class Trees {
                 })
                 .flatMap(t -> sizing().map(extra -> (Node<String>) t.style(extra)));
         var spacer = Arbitraries.integers().between(1, 3).map(g -> (Node<String>) new Node.Spacer<String>(g));
-        return Arbitraries.oneOf(text, text, text, spacer); // three texts to one spacer
+        var input = Combinators.combine(words, words, Arbitraries.of(10f, 14f, 20f), sizing())
+                .as((value, placeholder, size, extra) -> (Node<String>) new Node.Input<String>(value, placeholder,
+                        Style.empty().fontSize(size).combine(extra), Style.empty(), v -> "change:" + v, false));
+        return Arbitraries.frequencyOf(
+                net.jqwik.api.Tuple.of(6, text), net.jqwik.api.Tuple.of(2, spacer), net.jqwik.api.Tuple.of(1, input));
     }
 
     /** Sometimes a fixed width, height or grow; mostly nothing. */

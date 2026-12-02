@@ -10,6 +10,8 @@ import io.github.humbleui.skija.paragraph.FontCollection;
 import io.github.humbleui.skija.paragraph.Paragraph;
 import io.github.humbleui.skija.paragraph.ParagraphBuilder;
 import io.github.humbleui.skija.paragraph.ParagraphStyle;
+import io.github.humbleui.skija.paragraph.RectHeightMode;
+import io.github.humbleui.skija.paragraph.RectWidthMode;
 import io.github.humbleui.skija.paragraph.TextStyle;
 import io.github.humbleui.skija.paragraph.TypefaceFontProvider;
 import io.github.humbleui.skija.Typeface;
@@ -128,6 +130,22 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         var p = paragraph(text, spec, 0xFF000000);
         p.layout(UNBOUNDED_LAYOUT);
         return (float) Math.ceil(Math.max(0, p.getMinIntrinsicWidth()));
+    }
+
+    /** The caret position from Skia's shaped glyphs: exact with kerning, ligatures and fallback fonts. */
+    @Override
+    public float caretX(String text, TextSpec spec, int index) {
+        java.util.Objects.checkIndex(index, text.length() + 1);
+        if (index == 0 || text.isEmpty()) {
+            return 0;
+        }
+        var p = paragraph(text, spec.singleLine(), 0xFF000000);
+        p.layout(UNBOUNDED_LAYOUT);
+        float right = 0;
+        for (var box : p.getRectsForRange(0, index, RectHeightMode.TIGHT, RectWidthMode.TIGHT)) {
+            right = Math.max(right, box.getRect().getRight());
+        }
+        return right;
     }
 
     /** Draws {@code text} wrapped to {@code width}, its top-left corner at ({@code x}, {@code y}). */

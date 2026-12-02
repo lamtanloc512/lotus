@@ -44,6 +44,37 @@ public interface TextMeasurer {
     }
 
     /**
+     * Where a caret before UTF-16 index {@code index} of {@code text}, set on one line, stands: its distance
+     * from the start of the line. Text inputs place their caret and selection with it.
+     *
+     * <p>By default the width of the text before {@code index}, which suits measurers whose widths do not
+     * depend on what follows. Renderers that shape text override it with exact glyph positions.
+     *
+     * @throws IndexOutOfBoundsException if {@code index} is outside {@code [0, text.length()]}
+     */
+    default float caretX(String text, TextSpec spec, int index) {
+        java.util.Objects.checkIndex(index, text.length() + 1);
+        return index == 0 ? 0 : measure(text.substring(0, index), spec.singleLine(), Float.POSITIVE_INFINITY).width();
+    }
+
+    /**
+     * The caret index nearest to {@code x} on one line of {@code text}: always a grapheme boundary, so a
+     * click never lands inside an emoji or a letter with its accents.
+     */
+    default int indexAt(String text, TextSpec spec, float x) {
+        int best = 0;
+        float bestDistance = Math.abs(x);
+        for (int boundary : Graphemes.boundaries(text)) {
+            float d = Math.abs(caretX(text, spec, boundary) - x);
+            if (d < bestDistance) {
+                best = boundary;
+                bestDistance = d;
+            }
+        }
+        return best;
+    }
+
+    /**
      * A deterministic measurer for tests and the headless host: every code point advances
      * {@code 0.5 × fontSize + letterSpacing}; a line is {@code lineHeight × fontSize} tall, or
      * {@code 1.25 × fontSize} by default. Wraps greedily at spaces. The weight is ignored.

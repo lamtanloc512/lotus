@@ -65,6 +65,14 @@ public final class Ui<M> {
         return new Node.Text<>(content, Style.empty());
     }
 
+    /**
+     * A single-line text field showing {@code value}; each edit sends {@code onChange.apply(newValue)}.
+     * See {@link Node.Input}.
+     */
+    public Node.Input<M> input(String value, String placeholder, Function<? super String, ? extends M> onChange) {
+        return new Node.Input<>(value, placeholder, Style.empty(), Style.empty(), onChange, false);
+    }
+
     /** Flexible space with a share of 1. */
     public Node.Spacer<M> spacer() {
         return new Node.Spacer<>(1f);

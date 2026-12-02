@@ -1,0 +1,140 @@
+package lotus.core;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import lotus.api.Handler;
+import lotus.api.Node;
+
+/**
+ * The focusable nodes of a placed tree, in Tab order (tree order), each with its {@link NodeId} and the
+ * path from the root down to it. Focusable: text inputs and pressable boxes. Pure.
+ */
+public final class FocusTree {
+
+    private FocusTree() {
+    }
+
+    /**
+     * A placed node and where it is.
+     *
+     * @param id   its stable id
+     * @param path the placed nodes from the root down to it
+     * @param <M>  the message type
+     */
+    public record Target<M>(NodeId id, List<LayoutBox<M>> path) {
+        public Target {
+            Objects.requireNonNull(id, "id");
+            path = List.copyOf(path);
+            if (path.isEmpty()) {
+                throw new IllegalArgumentException("a target's path holds at least the root");
+            }
+        }
+
+        /** The node itself. */
+        public LayoutBox<M> box() {
+            return path.getLast();
+        }
+
+        /** The text input, if this is one. */
+        public Optional<Node.Input<M>> input() {
+            return box().content() instanceof Node.Input<M> in ? Optional.of(in) : Optional.empty();
+        }
+    }
+
+    /** {@code true} for nodes that take focus: text inputs and boxes with a press handler. */
+    public static boolean focusable(LayoutBox<?> box) {
+        return box.content() instanceof Node.Input<?> || HitTest.pressMessage(box).isPresent();
+    }
+
+    /** Every focusable node, in Tab order. */
+    public static <M> List<Target<M>> focusables(Measured<M> measured) {
+        var out = new ArrayList<Target<M>>();
+        var path = new ArrayList<LayoutBox<M>>();
+        walk(measured.root(), NodeId.ROOT, path, out);
+        return List.copyOf(out);
+    }
+
+    /** The node with {@code id}, if the tree still has it. */
+    public static <M> Optional<Target<M>> find(Measured<M> measured, NodeId id) {
+        var path = new ArrayList<LayoutBox<M>>();
+        var box = measured.root();
+        path.add(box);
+        for (var step : id.steps()) {
+            LayoutBox<M> next = null;
+            var children = box.children();
+            if (step instanceof Integer i) {
+                if (i < children.size() && !(children.get(i).node() instanceof Node.Keyed<M>)) {
+                    next = children.get(i);
+                }
+            } else {
+                for (var c : children) {
+                    if (c.node() instanceof Node.Keyed<M> k && k.key().equals(step)) {
+                        next = c;
+                        break;
+                    }
+                }
+            }
+            if (next == null) {
+                return Optional.empty();
+            }
+            box = next;
+            path.add(box);
+        }
+        return Optional.of(new Target<>(id, path));
+    }
+
+    /** The deepest node under {@code p}, with its id and path. */
+    public static <M> Optional<Target<M>> at(Measured<M> measured, Point p) {
+        var path = HitTest.path(measured, p);
+        if (path.isEmpty()) {
+            return Optional.empty();
+        }
+        var id = NodeId.ROOT;
+        for (int i = 1; i < path.size(); i++) {
+            id = id.child(step(path.get(i - 1), path.get(i)));
+        }
+        return Optional.of(new Target<>(id, path));
+    }
+
+    /** The key bindings that hear a key with focus on {@code target} (or nothing focused): deepest first. */
+    static <M> List<Handler.OnKey<M>> bindings(Measured<M> measured, Optional<Target<M>> target) {
+        var path = target.map(Target::path).orElse(List.of(measured.root()));
+        var out = new ArrayList<Handler.OnKey<M>>();
+        for (int i = path.size() - 1; i >= 0; i--) {
+            if (path.get(i).content() instanceof Node.Box<M> b) {
+                for (var h : b.handlers()) {
+                    if (h instanceof Handler.OnKey<M> k) {
+                        out.add(k);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static <M> void walk(LayoutBox<M> box, NodeId id, List<LayoutBox<M>> path, List<Target<M>> out) {
+        path.add(box);
+        if (focusable(box)) {
+            out.add(new Target<>(id, path));
+        }
+        for (var child : box.children()) {
+            walk(child, id.child(step(box, child)), path, out);
+        }
+        path.removeLast();
+    }
+
+    private static Object step(LayoutBox<?> parent, LayoutBox<?> child) {
+        if (child.node() instanceof Node.Keyed<?> k) {
+            return k.key();
+        }
+        var siblings = parent.children();
+        for (int i = 0; i < siblings.size(); i++) {
+            if (siblings.get(i) == child) {
+                return i;
+            }
+        }
+        throw new IllegalStateException("child not found under its parent");
+    }
+}

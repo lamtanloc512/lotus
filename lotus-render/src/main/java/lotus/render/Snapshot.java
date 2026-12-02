@@ -4,6 +4,7 @@ import io.github.humbleui.skija.EncoderPNG;
 import io.github.humbleui.skija.ImageInfo;
 import io.github.humbleui.skija.Surface;
 import java.util.Objects;
+import lotus.core.Interaction;
 import lotus.core.Measured;
 
 /**
@@ -19,6 +20,12 @@ public final class Snapshot {
 
     /** The PNG bytes of {@code measured}. */
     public static byte[] png(Measured<?> measured, SkiaText text, RenderOptions options) {
+        return png(measured, text, options, Interaction.Overlay.NONE);
+    }
+
+    /** The PNG bytes of {@code measured} with focus, caret and selection from {@code overlay}. */
+    public static byte[] png(Measured<?> measured, SkiaText text, RenderOptions options,
+                             Interaction.Overlay overlay) {
         Objects.requireNonNull(measured, "measured");
         Objects.requireNonNull(options, "options");
         float scale = options.scale();
@@ -29,7 +36,7 @@ public final class Snapshot {
             canvas.clear(options.background().argb());
             canvas.save();
             canvas.scale(scale, scale);
-            Painter.paint(measured, canvas, text, options);
+            Painter.paint(measured, canvas, text, options, overlay);
             canvas.restore();
             try (var image = surface.makeImageSnapshot(); var data = EncoderPNG.encode(image)) {
                 if (data == null) {

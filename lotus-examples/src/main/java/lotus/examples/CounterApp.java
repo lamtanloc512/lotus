@@ -9,7 +9,10 @@ import lotus.kit.Kit;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 
-/** A counter in an Auvyx card, written with {@code S -> S} handlers. Every colour and size comes from the kit. */
+/**
+ * A counter in an Auvyx card, written with {@code S -> S} handlers. Every colour and size comes from the kit.
+ * The arrow keys count too: up and down are bound on the root, so they work with nothing focused.
+ */
 public final class CounterApp {
 
     private CounterApp() {
@@ -30,7 +33,7 @@ public final class CounterApp {
     static Node<Update<Model>> view(Model m, Ui<Update<Model>> ui, Theme theme) {
         var k = new Kit<>(ui, theme);
         var card = k.card(
-                        k.cardHeader("Counter", "Press the buttons to change the count."),
+                        k.cardHeader("Counter", "Press the buttons, or \u2191 and \u2193."),
                         k.cardSection(ui.column(
                                 k.heading(String.valueOf(m.count()), Type.XXXL).fontSize(64).lineHeight(1.05f),
                                 k.muted(m.presses() == 1 ? "1 press so far" : m.presses() + " presses so far"))
@@ -40,7 +43,8 @@ public final class CounterApp {
                                 k.button("More", s -> s.plus(1)).grow(1)))
                 .width(360);
         return ui.column(ui.spacer(), ui.row(ui.spacer(), card, ui.spacer()).align(Align.START), ui.spacer())
-                .background(theme.background());
+                .background(theme.background())
+                .onKey("up", s -> s.plus(1)).onKey("down", s -> s.plus(-1));
     }
 
     /** The program, starting at {@code count}, in {@code theme}. */

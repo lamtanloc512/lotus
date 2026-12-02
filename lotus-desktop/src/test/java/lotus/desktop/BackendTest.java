@@ -35,7 +35,7 @@ class BackendTest {
     @Example
     void aWindowCannotBeEmpty() {
         assertThatThrownBy(() -> WindowOptions.of("x", Size.of(0, 10))).isInstanceOf(IllegalArgumentException.class);
-        assertThat(WindowOptions.of("x", Size.of(10, 10)).colors(Color.BLACK, Color.WHITE).background())
+        assertThat(WindowOptions.of("x", Size.of(10, 10)).colors(Color.BLACK, Color.WHITE, Color.WHITE).background())
                 .isEqualTo(Color.BLACK);
     }
 }

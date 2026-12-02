@@ -30,7 +30,8 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 - Animation: a separate pure module, `lotus.motion`.
 - Design system (2026-12-02): the Auvyx components' default look from `auvyx-kits`, in `lotus.kit`. Views use its tokens and components only. Fonts belong to the theme: the bundled Auvyx faces or the platform's own.
 - Rows shrink overflowing children like CSS `flex-shrink: 1`, never below min-content.
-- Windows (2026-12-02): JWM (JetBrains Window Management) for windows and input, Skia's GPU backends for drawing, in `lotus.desktop`. Headless and windowed hosts run the same `Loop` and `Pointer`.
+- Windows (2026-12-02): JWM (JetBrains Window Management) for windows and input, Skia's GPU backends for drawing, in `lotus.desktop`. Headless and windowed hosts run the same `Loop` and `Interaction` machine.
+- Keyboard (2026-12-02): bindings as data on boxes (`onKey("mod-s", msg)`, bubbling from the focused node), focus as a `NodeId` in the runtime, controlled text inputs whose caret, selection and IME composition the runtime owns. macOS conventions first (`mod` = Command, ⌥/⌘ editing keys).
 
 ## Modules
 
@@ -38,12 +39,12 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 |---|---|---|---|
 | `lotus.api` | `Node`, `Ui`, `Style`, `Cmd`, `Next`, `Program`, `Result`: public types | FP | built |
 | `lotus.motion` | Springs, tracks, `Live<T>` | FP | planned |
-| `lotus.core` | Flexbox layout, hit test, tree dump, the shared `Loop` (Model-Update-View, commands inline or on virtual threads), the `Pointer` state machine, headless host (built); keyed diff, keyboard and focus (planned) | FP core + OOP runtime | partly built |
+| `lotus.core` | Flexbox layout, hit test, tree dump, the shared `Loop` (Model-Update-View, commands inline or on virtual threads), the `Interaction` machine (pointer, focus, key bindings, text editing with IME composition), headless host (built); keyed diff, scrolling (planned) | FP core + OOP runtime | partly built |
 | `lotus.kit` | Auvyx design system: `Theme` tokens, `Type` scale, `Kit` components, bundled fonts (OFL, see `lotus-kit/NOTICE`) | FP | built |
 | `lotus.render` | Skia (Skija 0.143.18): text measuring, painting, PNG snapshots | OOP, local mutation | built |
-| `lotus.desktop` | Real windows: JWM 0.4.25 for windows and input, Skia on the GPU; `Desktop.run(program, options, text)` | OOP shell | built (mouse; no keyboard yet) |
+| `lotus.desktop` | Real windows: JWM 0.4.25 for windows and input, Skia on the GPU; `Desktop.run(program, options, text)` | OOP shell | built (mouse, keyboard, clipboard, IME) |
 | `lotus.examples` | Sample apps (counter, agent panel), `Gallery`, which renders them to PNG, and `DesktopDemo`, which opens them in a window | FP views | built |
-| `lotus.platform` | What JWM lacks: IME composition, accessibility | OOP | planned |
+| `lotus.platform` | What JWM lacks: accessibility | OOP | planned |
 
 `lotus.api`, `lotus.motion` and `lotus.core` may only `requires java.base` (and each other).
 

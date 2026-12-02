@@ -64,9 +64,29 @@ try (var text = SkiaText.inter()) {
 
 Screenshots of real windows (JWM, Skia on OpenGL, under Xvfb), taken after real clicks: the worktree selected and stopped, the counter at 2 after three "More" and one "Less". A press dragged from one button and released on another does nothing, as on every desktop. The window host runs the same loop and pointer machine as the headless one, and draws only when something changed.
 
+## Keyboard and focus
+
+```java
+ui.column(
+    ui.input(model.draft(), "Ask something…", Draft::new).autofocus(true),
+    ui.button("Send", new Send())
+).onKey("enter", new Send()).onKey("mod-k", new OpenSearch());   // mod: ⌘ on macOS, Ctrl elsewhere
+```
+
+<p align="center"><img src="docs/images/agent-panel-typing.png" alt="The composer focused, with a word selected" width="49%"> <img src="docs/images/desktop-typing.png" alt="A real window after typing a message and pressing Enter; the agent answered" width="49%"></p>
+
+The composer has focus when the window opens; Enter sends, and the agent's answer arrives a moment later from a background command. Text fields are controlled (the value lives in the model) while the runtime owns the caret, the selection and input-method composition, so Vietnamese Telex and other IMEs work. Editing keys follow the platform: ⌥← and ⌥⌫ by word, ⌘← and ⌘⌫ to the line's edge, ⌘A ⌘C ⌘X ⌘V on macOS, the Ctrl equivalents elsewhere. Tab and Shift+Tab walk every field and button, with the Auvyx focus ring. Bindings bubble from the focused node to the root, and the deepest one wins. The same script runs headless:
+
+```java
+var app = Headless.start(program, Size.of(1200, 780), text, Platform.MAC);
+app.type("Run the auth suite").key("alt-shift-left").key("mod-x").key("enter").settle();
+```
+
+The left image is from `Gallery`. The right one is a real window under Xvfb after `xdotool type` and Return.
+
 ## Status
 
-`lotus.api` (values), `lotus.core` (flexbox layout with fixed sizes and grow, hit test, tree dump, headless host) and `lotus.render` (Skia paragraphs with wrapping, ellipsis, line height and letter spacing; rounded backgrounds, borders and soft shadows; bundled fonts; PNG snapshots) and `lotus.kit` (the Auvyx design system: tokens, type scale, fonts, components) are built and tested; `lotus.desktop` opens real windows (mouse input so far); `lotus.examples` holds the sample apps. Rows shrink like CSS `flex-shrink`. Next: keyboard and focus, then animation. The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
+`lotus.api` (values), `lotus.core` (flexbox layout with fixed sizes and grow, hit test, tree dump, headless host) and `lotus.render` (Skia paragraphs with wrapping, ellipsis, line height and letter spacing; rounded backgrounds, borders and soft shadows; bundled fonts; PNG snapshots) and `lotus.kit` (the Auvyx design system: tokens, type scale, fonts, components) are built and tested; `lotus.desktop` opens real windows with mouse, keyboard, focus, text input, IME and clipboard; `lotus.examples` holds the sample apps. Rows shrink like CSS `flex-shrink`. Next: scrolling, then animation. The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
 
 | Skill | Covers |
 |---|---|

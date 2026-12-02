@@ -59,4 +59,9 @@ public record TextSpec(float fontSize, FontWeight weight, float lineHeight, floa
     public static TextSpec of(float fontSize) {
         return new TextSpec(fontSize, FontWeight.REGULAR, 0, 0, 0);
     }
+
+    /** This spec on one line: what a text input lays out. */
+    public TextSpec singleLine() {
+        return maxLines == 1 ? this : new TextSpec(fontSize, weight, lineHeight, letterSpacing, 1, family);
+    }
 }
