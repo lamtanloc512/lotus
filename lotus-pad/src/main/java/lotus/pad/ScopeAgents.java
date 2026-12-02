@@ -20,7 +20,19 @@ final class ScopeAgents implements AgentPort {
 
     private AgentSettings settings = AgentSettings.load();
     private lotus.agent.scope.AgentOptions options;
-    private Agents agents;
+    /** The agent of each folder sessions work in (worktrees run side by side), the least used dropped past a few. */
+    private final java.util.LinkedHashMap<Path, Agents> agents = new java.util.LinkedHashMap<>(4, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<Path, Agents> eldest) {
+            if (size() > MAX_FOLDERS) {
+                eldest.getValue().close();
+                return true;
+            }
+            return false;
+        }
+    };
+    /** How many folders keep an agent at once. */
+    static final int MAX_FOLDERS = 6;
     private final java.util.Optional<ConsoleLogin> login;
     private final Supplier<java.util.Optional<Codex>> findCodex;
     private java.util.Optional<Codex> codex = java.util.Optional.empty();
@@ -121,10 +133,8 @@ final class ScopeAgents implements AgentPort {
 
     private synchronized Agents on(Path root) {
         var dir = root.toAbsolutePath().normalize();
-        if (agents == null || !agents.root().equals(dir)) {
-            if (agents != null) {
-                agents.close();
-            }
+        var agents = this.agents.get(dir);
+        if (agents == null) {
             Supplier<String> tokens = login.<Supplier<String>>map(l -> l).orElse(() -> {
                 throw new IllegalStateException("Install the Anthropic command line: " + ConsoleLogin.INSTALL);
             });
@@ -137,6 +147,7 @@ final class ScopeAgents implements AgentPort {
             problems.addAll(mcp.problems());
             problems.addAll(agents.connect(mcp.servers(), mcpEnv));
             mcpProblems = java.util.List.copyOf(problems);
+            this.agents.put(dir, agents);
         }
         return agents;
     }
@@ -182,9 +193,7 @@ final class ScopeAgents implements AgentPort {
     @Override
     public synchronized void stop(String session) {
         codex.ifPresent(c -> c.stop(session)); // only one that was found can be running
-        if (agents != null) {
-            agents.stop(session);
-        }
+        agents.values().forEach(a -> a.stop(session));
     }
 
     @Override
@@ -228,9 +237,7 @@ final class ScopeAgents implements AgentPort {
     @Override
     public synchronized void forget(String session) {
         codex.ifPresent(c -> c.forget(session));
-        if (agents != null) {
-            agents.forget(session);
-        }
+        agents.values().forEach(a -> a.forget(session));
     }
 
     @Override
@@ -258,9 +265,8 @@ final class ScopeAgents implements AgentPort {
         boolean same = next.equals(settings);
         settings = next;
         options = nextOptions;
-        if (agents != null && !(same && agents.retune(nextOptions))) {
-            agents.close();
-            agents = null; // the next run builds the agent with these
+        if (!(same && agents.values().stream().allMatch(a -> a.retune(nextOptions)))) {
+            reset(); // the next run builds the agents with these
         }
     }
 
@@ -321,20 +327,15 @@ final class ScopeAgents implements AgentPort {
     }
 
     private synchronized void reset() {
-        if (agents != null) {
-            agents.close();
-            agents = null; // the next run builds the agent with these settings
-        }
+        agents.values().forEach(Agents::close);
+        agents.clear(); // the next run builds the agents with these settings
     }
 
     @Override
     public synchronized String saveKey(String key) throws IOException {
         settings = settings.withKey(key);
         settings.save();
-        if (agents != null) {
-            agents.close();
-            agents = null; // the next run builds the agent with the new key
-        }
+        reset(); // the next run builds the agents with the new key
         return settings.model();
     }
 }

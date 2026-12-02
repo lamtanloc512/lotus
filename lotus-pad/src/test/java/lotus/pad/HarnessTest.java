@@ -46,12 +46,14 @@ class HarnessTest {
     /** Asks to edit Greeting.java, then edits it once allowed. */
     class Scripted implements AgentPort {
         final List<String> requests = new ArrayList<>();
+        final List<Path> folders = new ArrayList<>();
         String key = "";
         boolean ready = true;
 
         @Override
         public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
             requests.add(request);
+            folders.add(folder);
             emit.accept(new AgentEvent.Text("b1", "I'll change the greeting."));
             emit.accept(new AgentEvent.ToolCall("c1", "edit_file",
                     "{\"path\":\"Greeting.java\",\"old_string\":\"old\",\"new_string\":\"new\"}", "Greeting.java"));
@@ -282,6 +284,37 @@ class HarnessTest {
         app.press("Allow").settle();
         assertThat(agent.requests).containsExactly("Say new", "Then add a test");
         assertThat(app.state().harness().layout().queue(id)).isEmpty();
+    }
+
+    /** A session in a new worktree works there, on its own branch, beside the folder's own sessions. */
+    @Example
+    void aWorktreeSessionWorksInItsOwnFolder() throws Exception {
+        for (var args : List.of(List.of("init", "-q"), List.of("add", "."), List.of("-c", "user.name=t", "-c",
+                "user.email=t@example.com", "commit", "-q", "-m", "start"))) {
+            var command = new ArrayList<>(List.of("git"));
+            command.addAll(args);
+            assertThat(new ProcessBuilder(command).directory(root.toFile()).start().waitFor()).isZero();
+        }
+        var agent = new Scripted();
+        var app = harness(agent);
+        app.type("Here").key("enter").settle().press("Deny").settle();
+        var first = app.state().harness().session().id();
+        app.send(new Harness.NewWorktreeSession()).settle();
+        var h = app.state().harness();
+        assertThat(h.session().id()).isNotEqualTo(first);
+        var folder = h.layout().root(h.session().id(), root);
+        try {
+            assertThat(folder.getFileName().toString()).startsWith(root.getFileName() + "-");
+            assertThat(Files.readString(folder.resolve("Greeting.java"))).contains("old");
+            app.type("There").key("enter").settle();
+            assertThat(agent.folders).containsExactly(root, folder);
+            assertThat(app.dump()).contains("New worktree");
+        } finally {
+            new ProcessBuilder("git", "worktree", "remove", "--force", folder.toString()).directory(root.toFile()).start()
+                    .waitFor();
+        }
+        var place = Harness.worktree(Path.of("/w/app"), "20261202-101500");
+        assertThat(place).isEqualTo(java.util.Map.entry(Path.of("/w/app-20261202-101500"), "lotus/20261202-101500"));
     }
 
     /** ⌘K rewrites the caret's line as asked: the model's text shows as a diff, and Accept puts it in. */

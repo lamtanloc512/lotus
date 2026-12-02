@@ -108,7 +108,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 4.7 | Pure VT parser, with property tests | M | S | | merged |
 | 4.8 | Terminal grid node in `lotus.api`, `lotus.core`, `lotus.render` | L | O | 4.6, 4.7 | todo |
 | 4.9 | Terminal panel, several tabs | S | S | 4.8 | todo |
-| 4.10 | A worktree per session, several agents in parallel | L | O | 4.2 | todo |
+| 4.10 | A worktree per session, several agents in parallel | L | O | 4.2 | merged: "New session in a worktree" (+ menu, palette) makes `<repo>-<stamp>` on branch `lotus/<stamp>` and roots the session there; `ScopeAgents` keeps an agent per folder (six at most), so sessions in different worktrees run at once |
 | 4.11 | Multi-file review, line comments sent to the agent, commit and PR from a session | M | S | 4.4 | todo |
 | 4.12 | Task runner, running tests | M | S | 4.9 | todo |
 | 4.13 | Debugger (DAP) | L | O | 4.9 | todo |

@@ -493,6 +493,8 @@ final class Menus {
                                 .getOrDefault(p, List.of()).isEmpty()).orElse(false)));
                 out.add(MenuEntry.separator());
                 out.add(item("New session", new Harness.NewSession()).icon(Icons.PLUS).shortcut("\u2318N"));
+                out.add(item("New session in a worktree", new Harness.NewWorktreeSession()).icon(Icons.GIT_BRANCH)
+                        .detail("Its own branch and folder, to run beside the others"));
             }
             case ModePick() -> {
                 out.add(MenuEntry.header("Mode"));

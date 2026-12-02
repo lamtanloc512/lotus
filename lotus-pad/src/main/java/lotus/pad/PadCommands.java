@@ -67,6 +67,8 @@ final class PadCommands {
                         .map(p -> new Menus.OpenTerminal(p.getParent()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
                 Command.send("agent.compact", "Compact Conversation", "Agent", new Harness.Compact()),
+                Command.send("agent.new-worktree-session", "New Session in a Worktree", "Agent",
+                        new Harness.NewWorktreeSession()),
                 Command.when("agent.inline-assist", "Inline Assist", "Agent", m -> m.doc()
                         .filter(d -> d.path().isPresent()).map(_ -> new InlineEdit.Show())),
                 Command.send("agent.add-problems", "Add Problems to Agent Thread", "Agent", new Harness.MentionProblems()),

@@ -373,6 +373,23 @@ final class Harness {
             new lotus.agent.Skills.Command("model", "Talk to another model, by name", ""),
             new lotus.agent.Skills.Command("help", "List the commands", ""));
 
+    /**
+     * Start a session in a new git worktree beside the shown session's folder, on a branch of its own, so agents
+     * work side by side without touching each other's files.
+     */
+    record NewWorktreeSession() implements Msg {
+    }
+
+    /** The worktree for a new session was made from {@code repo}, or could not be. */
+    record WorktreeMade(Path repo, Result<Path> folder) implements Msg {
+    }
+
+    /** The folder and branch a new worktree beside {@code repo} gets, named by {@code stamp}. Pure. */
+    static Map.Entry<Path, String> worktree(Path repo, String stamp) {
+        var name = repo.getFileName() == null ? "work" : repo.getFileName().toString();
+        return Map.entry(repo.resolveSibling(name + "-" + stamp), "lotus/" + stamp);
+    }
+
     /** Take back request {@code index} waiting for session {@code session}'s turn (it goes back to the composer). */
     record Unqueue(String session, int index) implements Msg {
     }
@@ -620,6 +637,28 @@ final class Harness {
                 }, r -> new Done()));
             }
             case NewSession() -> Next.of(m.harness(h.fresh(m.prefs().defaultMode())));
+            case NewWorktreeSession() -> {
+                var repo = h.layout().root(h.session().id(), m.root());
+                var shell = env.shell();
+                yield Next.of(m, Cmd.perform(() -> {
+                    var stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter
+                            .ofPattern("yyyyMMdd-HHmmss"));
+                    var place = worktree(repo, stamp);
+                    shell.git(repo, "worktree", "add", "-b", place.getValue(), place.getKey().toString())
+                            .orElseThrow(() -> new java.io.IOException("git could not make a worktree here: the folder"
+                                    + " must be a git repository with a commit"));
+                    return place.getKey();
+                }, r -> new WorktreeMade(repo, r)));
+            }
+            case WorktreeMade(var repo, var folder) -> folder.fold(path -> {
+                var fresh = h.fresh(m.prefs().defaultMode());
+                var id = fresh.session().id();
+                var next = m.harness(fresh.layout(fresh.layout().rooted(id, path)));
+                var owner = m.projects().owner(repo).orElse(repo);
+                var shown = Toasts.show(next, lotus.kit.Kit.Tone.SUCCESS, "New worktree",
+                        "This session works in " + path + " on its own branch. Merge it when you are done.");
+                return Next.of(shown.state(), Cmd.batch(shown.cmd(), Projects.read(owner, env)));
+            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not start a worktree session", e));
             case PickSession(var i) -> Next.of(m.harness(h.current(i).view(View.AGENT)));
             case Answer(var allow) -> {
                 var s = h.session();
