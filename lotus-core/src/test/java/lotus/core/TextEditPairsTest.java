@@ -1,6 +1,7 @@
 package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
 
 import lotus.api.Indent;
 import lotus.api.Syntax;
@@ -100,6 +101,21 @@ class TextEditPairsTest {
     }
 
     @Example
+    void aCloserWithAMarkOnItIsNotTheCloserAndIsNotSteppedOver() {
+        assertThat(typed("a|)\u0301", ")")).as("not the same grapheme").isEqualTo("a)|)\u0301");
+        assertThat(typed("\"|\"\u0301", "\"")).isEqualTo("\"\"|\"\u0301");
+        assertThat(typed("a|)\uD83D\uDE00", ")")).as("a character after it is another one").isEqualTo("a)|\uD83D\uDE00");
+        assertThat(typed("a|)", ")")).isEqualTo("a)|");
+    }
+
+    @Example
+    void steppingOverAClosureFollowedByAMarkOnTheNextCharacterLandsOnABoundary() {
+        var stepped = at("a|)b\u0301").type(")", TABS, CODE);
+        assertThat(stepped.caret()).isEqualTo(2);
+        onBoundaries(stepped);
+    }
+
+    @Example
     void aCloserBeforeAnotherCharacterIsInserted() {
         assertThat(typed("a|b", ")")).isEqualTo("a)|b");
         assertThat(typed("(|]", ")")).isEqualTo("()|]");
@@ -168,6 +184,14 @@ class TextEditPairsTest {
     }
 
     @Example
+    void backspaceBetweenAPairWhoseCharacterCarriesAMarkDeletesOneCharacter() {
+        assertThat(backspaced("a(|)\u0301")).as("the closer is a longer grapheme").isEqualTo("a|)\u0301");
+        assertThat(backspaced("a(\u0301|)")).as("the mark is what is before the caret").isEqualTo("a|)");
+        assertThat(backspaced("a\"|\"\u0301")).isEqualTo("a|\"\u0301");
+        assertThat(backspaced("a(|)\uD83D\uDE00")).as("a whole character after the closer is fine").isEqualTo("a|\uD83D\uDE00");
+    }
+
+    @Example
     void backspaceElsewhereDeletesOneCharacter() {
         assertThat(backspaced("(a|)")).isEqualTo("(|)");
         assertThat(backspaced("(|]")).isEqualTo("|]");
@@ -222,16 +246,19 @@ class TextEditPairsTest {
 
     // ---- laws ---------------------------------------------------------------------------------
 
-    static final String ALPHABET = "ab1 \n()[]{}\"'`";
+    /** Pieces of text: ASCII, a combining acute accent (which joins the character before it) and an astral character. */
+    static final String[] ALPHABET = {"a", "b", "1", " ", "\n", "(", ")", "[", "]", "{", "}", "\"", "'", "`",
+            "\u0301", "\uD83D\uDE00"};
 
     @Provide
     Arbitrary<String> documents() {
-        return Arbitraries.of(ALPHABET.chars().mapToObj(c -> (char) c).toArray(Character[]::new))
-                .list().ofMaxSize(10).map(cs -> {
-                    var sb = new StringBuilder();
-                    cs.forEach(sb::append);
-                    return sb.toString();
-                });
+        return Arbitraries.of(ALPHABET).list().ofMaxSize(10).map(cs -> String.join("", cs));
+    }
+
+    /** Caret and anchor stand between user-perceived characters. */
+    static void onBoundaries(TextEdit e) {
+        assertThat(Graphemes.isBoundary(e.text(), e.caret())).as("caret %d in %s", e.caret(), e.text()).isTrue();
+        assertThat(Graphemes.isBoundary(e.text(), e.anchor())).as("anchor %d in %s", e.anchor(), e.text()).isTrue();
     }
 
     @Provide
@@ -331,7 +358,36 @@ class TextEditPairsTest {
         var e = edit(text, a, b);
         var next = e.type("" + c, TABS, CODE);
         assertThat(next.text().length()).isLessThanOrEqualTo(text.length() + 2);
-        assertThat(next.caret()).isBetween(0, next.text().length());
-        assertThat(next.anchor()).isBetween(0, next.text().length());
+        onBoundaries(next);
+    }
+
+    @Property(tries = 500)
+    void backspaceLeavesCaretAndAnchorBetweenCharacters(@ForAll("documents") String text, @ForAll int a,
+                                                        @ForAll int b) {
+        onBoundaries(edit(text, a, b).backspace(TABS, CODE));
+    }
+
+    @Property(tries = 500)
+    void aPairedOpenerLeavesCaretAndAnchorBetweenCharacters(@ForAll("documents") String text, @ForAll int a,
+                                                            @ForAll("typedChars") char c) {
+        var paired = caret(text, a).pair(c, CODE);
+        Assume.that(paired.isPresent());
+        onBoundaries(paired.get());
+        onBoundaries(paired.get().backspace(TABS, CODE));
+    }
+
+    @Property(tries = 500)
+    void steppingOverNeedsTheWholeCharacterAfterTheCaretToBeTheCloser(@ForAll("documents") String text,
+                                                                     @ForAll int a, @ForAll("typedChars") char c) {
+        var e = caret(text, a);
+        boolean closerAlone = e.caret() < text.length() && text.charAt(e.caret()) == c
+                && Graphemes.next(text, e.caret()) == e.caret() + 1;
+        var over = e.overtype(c, CODE);
+        if (over.isPresent()) {
+            assertThat(closerAlone).isTrue();
+            onBoundaries(over.get());
+        } else if (closerAlone && (CODE.isCloser(c) || CODE.isQuote(c))) {
+            fail("a closer alone after the caret is stepped over");
+        }
     }
 }

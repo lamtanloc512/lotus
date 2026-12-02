@@ -1,7 +1,6 @@
 package lotus.api;
 
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * What an {@link Node.Editor} knows about the language of its text beyond its colours ({@link Highlighter})
@@ -19,15 +18,19 @@ import java.util.Optional;
  * <p>{@code comment} says how the language comments out lines, for the editor's toggle-comment key.
  *
  * <p>The bracket pairs are also what the editor matches: with the caret touching one, it and its partner are
- * drawn in {@code match}, and a key moves the caret to the partner (see {@code Brackets} in {@code lotus.core}).
+ * marked, and a key moves the caret to the partner (see {@code Brackets} in {@code lotus.core}).
+ *
+ * <p>Only what is true of the language, and the {@code autoClose} switch, is here: no colours. How a match
+ * looks is a style on the editor ({@link Node.Editor#matchStyle}), set by the view from its theme like the
+ * look of the marks, so that a view can build one {@code Syntax} per language and two editors of one language
+ * are equal whatever their theme.
  *
  * @param brackets  opener and closer of each pair, in that order; an even number of distinct characters
  * @param quotes    characters that quote text, each its own closer
  * @param autoClose whether typing closes pairs for the user; a view turns it off from a setting
- * @param match     the background of a bracket and its partner when the caret touches one; a default when empty
  * @param comment   how lines are commented out; {@link Comment#NONE} when they cannot be
  */
-public record Syntax(String brackets, String quotes, boolean autoClose, Optional<Color> match, Comment comment) {
+public record Syntax(String brackets, String quotes, boolean autoClose, Comment comment) {
 
     /**
      * How a language comments out lines: a token at the start of each line, or else a pair around the whole
@@ -76,7 +79,7 @@ public record Syntax(String brackets, String quotes, boolean autoClose, Optional
     }
 
     /** No pairs: nothing is closed, matched or commented. */
-    public static final Syntax NONE = new Syntax("", "", true, Optional.empty(), Comment.NONE);
+    public static final Syntax NONE = new Syntax("", "", true, Comment.NONE);
 
     /**
      * @throws IllegalArgumentException if {@code brackets} has an odd length, or a character appears twice
@@ -85,7 +88,6 @@ public record Syntax(String brackets, String quotes, boolean autoClose, Optional
     public Syntax {
         Objects.requireNonNull(brackets, "brackets");
         Objects.requireNonNull(quotes, "quotes");
-        Objects.requireNonNull(match, "match");
         Objects.requireNonNull(comment, "comment");
         if (brackets.length() % 2 != 0) {
             throw new IllegalArgumentException("brackets come in pairs, got \"" + brackets + "\"");
@@ -101,22 +103,17 @@ public record Syntax(String brackets, String quotes, boolean autoClose, Optional
 
     /** These pairs, closing as typed. */
     public static Syntax of(String brackets, String quotes) {
-        return new Syntax(brackets, quotes, true, Optional.empty(), Comment.NONE);
+        return new Syntax(brackets, quotes, true, Comment.NONE);
     }
 
     /** This syntax closing pairs as typed ({@code true}) or not. */
     public Syntax autoClose(boolean on) {
-        return new Syntax(brackets, quotes, on, match, comment);
-    }
-
-    /** This syntax drawing a matched bracket and its partner on {@code colour}. */
-    public Syntax match(Color colour) {
-        return new Syntax(brackets, quotes, autoClose, Optional.of(colour), comment);
+        return on == autoClose ? this : new Syntax(brackets, quotes, on, comment);
     }
 
     /** This syntax commenting lines out as {@code how} says. */
     public Syntax comment(Comment how) {
-        return new Syntax(brackets, quotes, autoClose, match, how);
+        return new Syntax(brackets, quotes, autoClose, how);
     }
 
     /** Whether {@code c} opens a bracket pair. */

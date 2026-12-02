@@ -311,6 +311,27 @@ class CodeTest {
         assertThat(app.state().code().popup()).isEmpty();
     }
 
+    /** Typing the call's closing bracket closes the card, whether it went in as a character or stepped over the one auto-close added. */
+    @Example
+    void typingTheClosingBracketClosesSignatureHelpWithAutoCloseOnAndOff() {
+        for (boolean autoClose : new boolean[] {true, false}) {
+            var port = new Scripted();
+            port.signature = Optional.of(new Lsp.Signature("pathsep(sep: str) -> str", "Joins the paths."));
+            var app = pad(port).doubleClick("main.py").settle();
+            if (!autoClose) {
+                app.key("mod-comma").settle().send(new Settings.ToggleAutoClose()).settle().key("escape").settle();
+            }
+            assertThat(app.state().prefs().autoClose()).isEqualTo(autoClose);
+            app.key("down").key("end").type("(").frame().settle();
+            assertThat(app.state().doc().orElseThrow().text()).as("auto " + autoClose)
+                    .isEqualTo(autoClose ? "import os\nos.()\n" : "import os\nos.(\n");
+            assertThat(app.state().code().popup()).as("open, auto " + autoClose)
+                    .containsInstanceOf(Code.Signature.class);
+            app.type(")").frame().settle();
+            assertThat(app.state().code().popup()).as("closed, auto " + autoClose).isEmpty();
+        }
+    }
+
     /**
      * A server with no signature closes the card; a failing one closes it quietly after a bracket, and says so when
      * the user asked with the key, as Go to Definition does.

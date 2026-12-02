@@ -86,4 +86,13 @@ class LanguagesTest {
         assertThat(Languages.of("notes.txt").name()).isEqualTo("Plain Text");
         assertThat(Languages.of("README.md").name()).isEqualTo("Markdown");
     }
+
+    @Example
+    void aLanguageHasOneSyntaxPerAutoCloseSettingMadeOnce() {
+        assertThat(Languages.of("a.java").syntax(true)).isSameAs(Languages.of("b.java").syntax(true))
+                .isSameAs(Languages.of("a.java").syntax());
+        assertThat(Languages.of("a.java").syntax(false)).isSameAs(Languages.of("b.java").syntax(false));
+        assertThat(Languages.of("a.java").syntax(false).autoClose()).isFalse();
+        assertThat(Languages.of("a.java").syntax(false).brackets()).isEqualTo(Languages.of("a.java").syntax().brackets());
+    }
 }

@@ -75,13 +75,14 @@ public final class Brackets {
 
     /**
      * The bracket the caret at {@code caret} touches and its partner: the bracket just before the caret, or else
-     * the one just after it. Nothing when the caret touches none or its partner is out of reach.
+     * the one just after it; a bracket before the caret that has no partner within reach does not hide the one
+     * after it. Nothing when neither has a partner.
      */
     public static Optional<Match> at(String text, int caret, Syntax syntax) {
         for (int i : new int[] {caret - 1, caret}) {
-            if (i >= 0 && i < text.length() && (syntax.isOpener(text.charAt(i)) || syntax.isCloser(text.charAt(i)))) {
-                var partner = partner(text, i, syntax);
-                return partner.isPresent() ? Optional.of(new Match(i, partner.getAsInt())) : Optional.empty();
+            var partner = partner(text, i, syntax);
+            if (partner.isPresent()) {
+                return Optional.of(new Match(i, partner.getAsInt()));
             }
         }
         return Optional.empty();

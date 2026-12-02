@@ -405,13 +405,18 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         return type(typed, indent);
     }
 
-    /** Typing the closer or quote {@code c} in front of the same character: the caret steps over it. */
+    /**
+     * Typing the closer or quote {@code c} in front of the same character: the caret steps over it, to the next
+     * boundary. Only when what follows the caret is {@code c} as a whole character: a closer with an accent on it
+     * is another character.
+     */
     Optional<TextEdit> overtype(char c, lotus.api.Syntax syntax) {
         if (hasSelection() || !(syntax.isCloser(c) || syntax.isQuote(c)) || caret >= text.length()
                 || text.charAt(caret) != c) {
             return Optional.empty();
         }
-        return Optional.of(with(text, caret + 1, caret + 1, Optional.empty()));
+        int over = Graphemes.next(text, caret);
+        return over == caret + 1 ? Optional.of(with(text, over, over, Optional.empty())) : Optional.empty();
     }
 
     /** Typing the opener or quote {@code c} over a selection: the selection goes between the pair, still selected. */
@@ -422,6 +427,9 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         int from = selectionStart();
         int to = selectionEnd();
         var t = text.substring(0, from) + c + text.substring(from, to) + syntax.closerOf(c) + text.substring(to);
+        if (!Graphemes.isBoundary(t, from + 1) || !Graphemes.isBoundary(t, to + 1)) {
+            return Optional.empty(); // the opener would join a mark that starts the selection
+        }
         return Optional.of(with(t, anchor < caret ? from + 1 : to + 1, anchor < caret ? to + 1 : from + 1,
                 Optional.empty()));
     }
@@ -451,14 +459,17 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
 
     /**
      * Backspace in a language with pairs: with the caret between an empty pair ({@code (|)}, {@code "|"}) it
-     * deletes both characters; otherwise as {@link #backspace(lotus.api.Indent)}.
+     * deletes both characters, when each is a whole character of its own (not one with an accent on it); otherwise as {@link #backspace(lotus.api.Indent)}.
      */
     public TextEdit backspace(lotus.api.Indent indent, lotus.api.Syntax syntax) {
         if (syntax.autoClose() && !hasSelection() && caret > 0 && caret < text.length()) {
             char before = text.charAt(caret - 1);
-            if ((syntax.isOpener(before) || syntax.isQuote(before)) && text.charAt(caret) == syntax.closerOf(before)) {
+            if ((syntax.isOpener(before) || syntax.isQuote(before)) && text.charAt(caret) == syntax.closerOf(before)
+                    && Graphemes.previous(text, caret) == caret - 1 && Graphemes.next(text, caret) == caret + 1) {
                 var t = text.substring(0, caret - 1) + text.substring(caret + 1);
-                return with(t, caret - 1, caret - 1, Optional.empty());
+                if (Graphemes.isBoundary(t, caret - 1)) {
+                    return with(t, caret - 1, caret - 1, Optional.empty());
+                }
             }
         }
         return backspace(indent);
@@ -623,7 +634,8 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         if (match.isEmpty()) {
             return this;
         }
-        int to = match.get().partner() + (caret > match.get().bracket() ? 1 : 0);
+        int partner = match.get().partner();
+        int to = caret > match.get().bracket() ? Graphemes.next(text, partner) : partner;
         return with(text, to, to, Optional.empty());
     }
 
@@ -637,9 +649,12 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
      * the smallest indent among them, so the tokens line up; if every non-blank line starts with the token after its
      * indent, the token and one space after it are taken off instead. With a
      * {@linkplain lotus.api.Syntax.Comment.Block block comment}, the opener and a space go before the first non-blank
-     * character of the lines and a space and the closer after the last; if the lines, trimmed, are already
-     * wrapped like that, they are taken off. Nothing changes without a comment syntax, or when every line is
-     * blank.
+     * character of the lines and a space and the closer after the last; if the lines, trimmed, are one
+     * comment already (the first closer after the opener is the one at the end), the two are taken off. Nothing
+     * changes without a comment syntax, when every line is blank, when the text to comment out holds the closer
+     * (the comment would end early), or when the lines start with the opener and end with the closer but are
+     * several comments (taking the ends off would leave a stray closer and opener). So toggling twice gives back
+     * the text whenever the first toggle changed anything.
      */
     public TextEdit toggleComment(lotus.api.Syntax.Comment comment) {
         return switch (comment) {
@@ -697,12 +712,19 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             return this;
         }
         int closeAt = last - close.length();
-        if (last - first >= open.length() + close.length() && text.startsWith(open, first)
-                && text.startsWith(close, closeAt)) {
+        boolean wrapped = last - first >= open.length() + close.length() && text.startsWith(open, first)
+                && text.startsWith(close, closeAt);
+        if (wrapped) {
+            if (text.indexOf(close, first + open.length()) != closeAt) {
+                return this; // more than one comment: taking off the ends would leave a stray closer and opener
+            }
             int openEnd = first + open.length();
             int through = openEnd < closeAt && text.charAt(openEnd) == ' ' ? openEnd + 1 : openEnd;
             int from = closeAt - 1 >= through && text.charAt(closeAt - 1) == ' ' ? closeAt - 1 : closeAt;
             return spliced(List.of(new Splice(first, through - first, ""), new Splice(from, last - from, "")));
+        }
+        if (text.substring(first, last).contains(close)) {
+            return this; // the closer inside would end the new comment early
         }
         return spliced(List.of(new Splice(first, 0, open + " "), new Splice(last, 0, " " + close, true)));
     }
