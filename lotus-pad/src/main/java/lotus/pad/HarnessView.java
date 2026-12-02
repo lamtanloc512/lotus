@@ -67,8 +67,7 @@ final class HarnessView {
             var name = root.getFileName() == null ? root.toString() : root.getFileName().toString();
             Node<Pad.Msg> lead = several
                     ? k.iconButton(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, new Projects.Toggle(root), Kit.Size.XS)
-                            .width(t.space(5)).height(t.space(5))
-                    : ui.row(ui.spacer(), k.icon(Icons.FOLDER, 14).color(t.mutedForeground()), ui.spacer()).width(t.space(5));
+                    : k.slot(k.icon(Icons.FOLDER, 14).color(t.mutedForeground()));
             var branch = git.map(g -> g.at(root).label()).orElse("");
             rows.add(projectRow(k, lead, name, branch, m.root().equals(root), root, true).key(root.toString()));
             if (several && open) {
@@ -77,8 +76,7 @@ final class HarnessView {
                         continue;
                     }
                     var wname = w.path().getFileName() == null ? w.path().toString() : w.path().getFileName().toString();
-                    var indent = ui.row(ui.spacer(), k.icon(Icons.GIT_BRANCH, 13).color(t.mutedForeground()), ui.spacer())
-                            .width(t.space(5));
+                    var indent = k.slot(k.icon(Icons.GIT_BRANCH, 13).color(t.mutedForeground()));
                     rows.add(ui.row(ui.row().width(t.space(4)),
                                     projectRow(k, indent, wname, w.label(), m.root().equals(w.path()), w.path(), false)
                                             .grow(1))
@@ -99,11 +97,10 @@ final class HarnessView {
                         k.text(branch, Type.XS).color(t.mutedForeground()).fontFamily(t.fonts().mono()).maxLines(1)
                                 .maxWidth(t.space(30))) // a long branch gives way to the folder's name
                 .gap(t.space(1)).align(Align.CENTER);
-        var box = ui.row(lead, (selected ? label.fontWeight(FontWeight.MEDIUM) : label).grow(1), chip).gap(t.space(1.5f)).align(Align.CENTER).height(t.space(8)).padding(Insets.of(0, t.space(2), 0, t.space(1)))
-                .radius(t.radiusMd()).hover(Style.empty().background(selected ? t.border() : t.accent()))
-                .active(Style.empty().background(k.pressed())).transition(Kit.COLORS).onPress(new Projects.Open(folder))
+        return k.item(Kit.Size.DEFAULT, selected, List.of(lead, (selected ? label.fontWeight(FontWeight.MEDIUM) : label).grow(1),
+                        chip)) // as the shown tab
+                .onPress(new Projects.Open(folder))
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Project(folder, root), a));
-        return selected ? box.background(t.border()) : box; // as the shown tab
     }
 
     private static Node<Pad.Msg> section(Kit<Pad.Msg> k, String name) {
@@ -127,11 +124,9 @@ final class HarnessView {
         var t = k.theme();
         var n = c.counts();
         var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
-        return ui.row(k.icon(PadView.fileIcon(name), 14),
+        return k.item(Kit.Size.DEFAULT, false, List.of(k.icon(PadView.fileIcon(name), 14),
                         k.text(c.path(), Type.SM).color(t.foreground()).maxLines(1).grow(1),
-                        k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS).color(t.destructive()))
-                .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(2)))
-                .radius(t.radiusMd()).hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS)
+                        k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS).color(t.destructive())))
                 .onPress(new Harness.OpenDiff(c.path()));
     }
 
@@ -190,11 +185,9 @@ final class HarnessView {
         var root = h.layout().root(s.id(), m.root());
         var folder = root.getFileName() == null ? root.toString() : root.getFileName().toString();
         double used = s.usage().context() / (double) contextWindow(h.model());
-        var usage = ui.row(ui.stack(k.icon(Icons.ring(1), 14).color(t.border()),
+        var usage = k.item(Kit.Size.SM, false, List.of(ui.stack(k.icon(Icons.ring(1), 14).color(t.border()),
                         k.icon(Icons.ring(used), 14).color(used > 0.8 ? t.warning() : t.mutedForeground())),
-                k.text(tokens(s.usage().context()), Type.XS).color(t.mutedForeground()))
-                .gap(t.space(1.5f)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(2))).height(t.space(7))
-                .radius(t.radiusMd()).hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed()))
+                k.text(tokens(s.usage().context()), Type.XS).color(t.mutedForeground())))
                 .onPress(new Harness.ShowRight(Harness.RightTab.CONTEXT));
         return ui.row(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1),
                         k.text("/", Type.SM).color(t.border()),
@@ -226,12 +219,7 @@ final class HarnessView {
     private static Node<Pad.Msg> panelTab(Kit<Pad.Msg> k, String label, lotus.api.Icon icon, boolean shown, Pad.Msg msg) {
         var ui = k.ui();
         var t = k.theme();
-        var row = ui.row(k.icon(icon, 14).color(shown ? t.foreground() : t.mutedForeground()),
-                        k.text(label, Type.SM).fontSize(t.size(Type.SM) * 13 / 14f)
-                                .color(shown ? t.foreground() : t.mutedForeground()))
-                .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7)).padding(Insets.symmetric(0, t.space(2.5f)))
-                .radius(t.radiusMd()).hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed())).onPress(msg);
-        return shown ? row.background(t.border()) : row;
+        return k.item(Kit.Size.SM, shown, List.of(k.tabIcon(icon, shown), k.tabLabel(label, shown))).onPress(msg);
     }
 
     /** The session in numbers, as label over value. */
@@ -311,9 +299,9 @@ final class HarnessView {
                 .gap(t.space(3)).align(Align.CENTER);
         return k.card(k.cardHeader("Connect a model", "Paste an Anthropic API key to let the agent work. It is saved"
                         + " in ~/.lotuspad/agent.properties, readable by you only. Other providers: edit that file."),
-                k.cardSection(ui.column(ui.row(k.input(h.keyDraft(), "sk-ant-…", Harness.KeyDraft::new).grow(1)
+                k.cardSection(ui.column(ui.row(k.input(h.keyDraft(), "sk-ant-…", Harness.KeyDraft::new, Kit.Size.DEFAULT).grow(1)
                                         .onKey("enter", new Harness.SaveKey()),
-                                k.button("Save", new Harness.SaveKey()))
+                                k.button("Save", new Harness.SaveKey(), Kit.Variant.PRIMARY, Kit.Size.DEFAULT))
                         .gap(t.space(2)).align(Align.CENTER), or, console, codex).gap(t.space(3))));
     }
 
@@ -618,44 +606,31 @@ final class HarnessView {
                 : "Ask the agent to do something…";
         Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground())
                 .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)), editor);
-        var plus = pill(k, ui.row(ui.spacer(), k.icon(Icons.PLUS, 16), ui.spacer()).width(t.space(8)), "")
-                .onPressAt(a -> new Menus.ShowMenu(new Menus.Plus(), a));
-        var mode = pill(k, ui.row(k.icon(modeIcon(s.mode()), 14), k.text(modeName(s.mode()), Type.XS)
-                        .color(t.foreground()).maxLines(1), k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground()))
-                .gap(t.space(1.5f)).align(Align.CENTER), "")
+        var plus = k.iconMenuButton(Icons.PLUS, a -> new Menus.ShowMenu(new Menus.Plus(), a), Kit.Size.DEFAULT);
+        var mode = k.item(Kit.Size.DEFAULT, false, List.of(k.icon(modeIcon(s.mode()), 14),
+                        k.text(modeName(s.mode()), Type.XS).color(t.foreground()).maxLines(1),
+                        k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.ModePick(), a));
-        var model = pill(k, ui.row(k.text(modelName(h.model()), Type.XS).color(t.foreground()).maxLines(1),
+        var model = k.item(Kit.Size.DEFAULT, false, List.of(k.text(modelName(h.model()), Type.XS).color(t.foreground()).maxLines(1),
                         k.text(h.effort().label(), Type.XS).color(t.mutedForeground()).maxLines(1),
-                        k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())).gap(t.space(1.5f)).align(Align.CENTER), "")
+                        k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.ModelPick(), a));
         double used = s.usage().context() / (double) contextWindow(h.model());
-        var ring = pill(k, ui.stack(k.icon(Icons.ring(1), 16).color(t.border()),
-                        k.icon(Icons.ring(used), 16).color(used > 0.8 ? t.warning() : t.mutedForeground())), "")
+        var ring = k.item(Kit.Size.DEFAULT, false, List.of(ui.stack(k.icon(Icons.ring(1), 16).color(t.border()),
+                        k.icon(Icons.ring(used), 16).color(used > 0.8 ? t.warning() : t.mutedForeground()))))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.Usage(), a));
         boolean empty = h.draft().isBlank();
         var send = s.busy()
-                ? ui.row(ui.spacer(), k.icon(Icons.SQUARE, 12).color(t.primaryForeground()), ui.spacer())
-                        .align(Align.CENTER)
-                        .size(t.space(8), t.space(8)).radius(t.radiusPill()).background(t.primary())
-                        .hover(Style.empty().background(t.primary().withAlpha(0.85))).onPress(new Harness.Stop())
-                : ui.row(ui.spacer(), k.icon(Icons.ARROW_UP, 16).color(empty ? t.mutedForeground()
-                        : t.primaryForeground()), ui.spacer())
-                        .align(Align.CENTER).size(t.space(8), t.space(8)).radius(t.radiusPill())
-                        .background(empty ? t.border() : t.primary()).onPress(new Harness.Send());
+                ? k.iconButton(Icons.SQUARE, new Harness.Stop(), Kit.Size.DEFAULT, Kit.Variant.PRIMARY)
+                : k.iconButton(Icons.ARROW_UP, new Harness.Send(), Kit.Size.DEFAULT,
+                        empty ? Kit.Variant.SECONDARY : Kit.Variant.PRIMARY);
         var tools = ui.row(plus, mode, ui.spacer(), model, ring, send).gap(t.space(1)).align(Align.CENTER);
-        // the box's corners are concentric with the round send button in its corner: radius = button + inset
+        // the box's corners are concentric with the send button in its corner: radius = button + inset
         float inset = t.space(2.5f);
         var box = ui.column(ui.column(field).padding(Insets.symmetric(0, t.space(1))), tools)
                 .gap(t.space(2)).maxWidth(820).padding(Insets.of(t.space(3), inset, inset, inset))
-                .radius(t.space(8) / 2 + inset).border(1, t.border()).background(t.card()).shadow(k.shadowXs());
+                .radius(k.metrics(Kit.Size.DEFAULT).radius() + inset).border(1, t.border()).background(t.card()).shadow(k.shadowXs());
         return ui.column(box).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
-    }
-
-    /** A small borderless button of the composer's tool row. */
-    private static Node.Box<Pad.Msg> pill(Kit<Pad.Msg> k, Node.Box<Pad.Msg> content, String unused) {
-        var t = k.theme();
-        return content.align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(2)))
-                .radius(t.radiusPill()).hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS);
     }
 
     /** The mode's name in the composer. */

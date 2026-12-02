@@ -114,7 +114,7 @@ final class PadView {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
             var guides = new ArrayList<Node.Keyed<Msg>>();
             for (int level = 0; level < r.depth(); level++) {
-                guides.add(ui.row(ui.row().width(1).height(t.space(8)).background(t.border()))
+                guides.add(ui.row(ui.row().width(1).height(k.metrics(Kit.Size.DEFAULT).height()).background(t.border()))
                         .width(t.space(3.5f)).padding(Insets.of(0, 0, 0, 7)).key(level));
             }
             var indent = ui.row(guides);
@@ -168,25 +168,14 @@ final class PadView {
         var tabs = ui.row(ui.each(indices, i -> m.docs().get(i).id(), i -> {
             var d = m.docs().get(i);
             boolean shown = i == m.active();
-            var close = d.pinned() ? ui.row(k.icon(Icons.PIN, 12).color(t.mutedForeground())).align(Align.CENTER)
-                    .width(t.space(5)).height(t.space(5))
+            Node<Msg> close = d.pinned() ? k.slot(k.icon(Icons.PIN, k.metrics(Kit.Size.XS).icon()).color(t.mutedForeground()))
                     : d.dirty()
-                    ? ui.row(ui.spacer(), k.dot(t.space(2), t.foreground().withAlpha(0.6)), ui.spacer())
-                            .align(Align.CENTER).size(t.space(5), t.space(5)).onPress(new Pad.Close(i))
-                    : k.iconButton(Icons.X, new Pad.Close(i), Kit.Size.XS).width(t.space(5)).height(t.space(5));
-            var title = k.text(d.name(), Type.SM).fontSize(t.size(Type.SM) * 13 / 14f) // a little smaller than lists
-                    .color(shown ? t.foreground() : t.mutedForeground()).maxLines(1);
-            if (d.preview()) { // the preview tab: the next file opened with one click takes its place
-                title = title.style(Style.empty().italic(true));
-            }
-            var pill = ui.row(k.icon(fileIcon(d.name()), 14).color(shown ? t.foreground() : t.mutedForeground()),
-                            title, close)
-                    .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7))
-                    .padding(Insets.of(0, t.space(1), 0, t.space(2.5f))).radius(t.radiusMd())
-                    .hover(Style.empty().background(shown ? t.border() : t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS)
-                    .onPress(new Pad.Show(i)).onDoublePress(new Pad.Keep(i))
+                    ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(new Pad.Close(i))
+                    : k.iconButton(Icons.X, new Pad.Close(i), Kit.Size.XS);
+            // the preview tab, in italics: the next file opened with one click takes its place
+            return k.tab(k.tabIcon(fileIcon(d.name()), shown), d.name(), shown, d.preview(), close, new Pad.Show(i))
+                    .onDoublePress(new Pad.Keep(i))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Tab(i), a));
-            return shown ? pill.background(t.border()) : pill;
         })).gap(t.space(1)).align(Align.CENTER);
         // room for the window buttons the system draws over a bar that replaces its title bar
         var buttons = ui.row().width(chrome == Chrome.MAC ? lotus.desktop.WindowOptions.Titlebar.INSET : 0);
@@ -229,21 +218,16 @@ final class PadView {
             }
             var s = h.sessions().get(index);
             boolean shown = index == h.current();
-            var lead = switch (s.phase()) {
-                case RUNNING -> k.dot(7, t.info());
-                case ASKING -> k.dot(7, t.warning());
-                case IDLE -> k.icon(Icons.SPARKLES, 13).color(shown ? t.foreground() : t.mutedForeground());
+            Node<Msg> lead = switch (s.phase()) {
+                case RUNNING -> k.tabDot(t.info());
+                case ASKING -> k.tabDot(t.warning());
+                case IDLE -> k.tabIcon(Icons.SPARKLES, shown);
             };
             var title = s.title().length() > 28 ? s.title().substring(0, 27) + "…" : s.title();
-            var pill = ui.row(lead, k.text(title, Type.SM).fontSize(t.size(Type.SM) * 13 / 14f)
-                                    .color(shown ? t.foreground() : t.mutedForeground()).maxLines(1),
-                            k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS).width(t.space(5)).height(t.space(5)))
-                    .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7))
-                    .padding(Insets.of(0, t.space(1), 0, t.space(2.5f))).radius(t.radiusMd())
-                    .hover(Style.empty().background(shown ? t.border() : t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS)
-                    .onPress(new Harness.PickSession(index))
+            var pill = k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS),
+                            new Harness.PickSession(index))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(h.sessions().indexOf(s)), a));
-            pills.add((shown ? pill.background(t.border()) : pill).key(id));
+            pills.add(pill.key(id));
         }
         return ui.row(pills).gap(t.space(1)).align(Align.CENTER);
     }
@@ -265,7 +249,7 @@ final class PadView {
                 var hint = typed.isBlank() ? "Line or line:column" : at.isEmpty() ? "Not a line"
                         : "Line " + at.get().line() + ", column " + at.get().column();
                 yield ui.row(
-                                k.input(typed, "Line or line:column", Pad.GoToLineText::new, true).width(220),
+                                k.input(typed, "Line or line:column", Pad.GoToLineText::new, true, Kit.Size.SM).width(220),
                                 k.text(hint, Type.XS).color(t.mutedForeground()),
                                 ui.spacer(),
                                 k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
@@ -277,7 +261,7 @@ final class PadView {
                         k.text(p.getFileName().toString(), Type.SM).fontWeight(FontWeight.MEDIUM),
                         m.root().relativize(p).toString(), "", false, new Pad.QuickPick(p)))).gap(t.space(0.25f));
                 yield ui.column(
-                                ui.row(k.input(m.query(), "Go to file…", Pad.Query::new, true).grow(1),
+                                ui.row(k.input(m.query(), "Go to file…", Pad.Query::new, true, Kit.Size.SM).grow(1),
                                         k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
                                         .gap(t.space(2)).align(Align.CENTER),
                                 hits.isEmpty() ? k.muted(m.index().isEmpty() ? "Indexing…" : "No file matches")
@@ -297,13 +281,13 @@ final class PadView {
                 };
                 var go = m.panel() == Panel.RENAME ? "Rename" : "Create";
                 yield ui.row(k.text(what, Type.SM).fontWeight(FontWeight.MEDIUM).maxLines(1),
-                                k.input(m.saveAs(), "name", Menus.NameText::new, true).grow(1),
+                                k.input(m.saveAs(), "name", Menus.NameText::new, true, Kit.Size.SM).grow(1),
                                 k.button(go, new Menus.NameConfirm(), Kit.Variant.PRIMARY, Kit.Size.SM),
                                 k.button("Cancel", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
                         .gap(t.space(2)).align(Align.CENTER).onKey("enter", new Menus.NameConfirm());
             }
             case SAVE_AS -> ui.row(k.text("Save as", Type.SM).fontWeight(FontWeight.MEDIUM),
-                            k.input(m.saveAs(), "path/to/file.txt", Pad.SaveAsPath::new, true).grow(1),
+                            k.input(m.saveAs(), "path/to/file.txt", Pad.SaveAsPath::new, true, Kit.Size.SM).grow(1),
                             k.button("Save", new Pad.SaveAsConfirm(), Kit.Variant.PRIMARY, Kit.Size.SM),
                             k.button("Cancel", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
                     .gap(t.space(2)).align(Align.CENTER).onKey("enter", new Pad.SaveAsConfirm());
@@ -442,52 +426,82 @@ final class PadView {
         return Languages.of(d.name()).name();
     }
 
+    /**
+     * What the status bar gives up when the editor is narrow, first to last: the directories of the file's
+     * path (cut at their start, so the end stays), the language server's text, the encoding, the line ends, the
+     * language, the indent, the file's name (cut at its start too), "Edited". The caret and the problem counts
+     * stay whole.
+     */
+    private static final int PATH = 9, SERVER = 8, ENCODING = 7, ENDS = 6, LANGUAGE = 5, INDENT = 4, NAME = 3, EDITED = 2;
+
     private static Node<Msg> status(Model m, Kit<Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var parts = new ArrayList<Node<Msg>>();
         if (!m.notice().isEmpty()) {
-            parts.add(k.text(m.notice(), Type.XS).color(t.foreground()).maxLines(1).grow(1));
+            parts.add(item(k, k.text(m.notice(), Type.XS).color(t.foreground()).maxLines(1), PATH));
         } else {
             var where = m.tab().flatMap(Pad.Tab::path).map(p -> m.root().relativize(p.toAbsolutePath()).toString())
                     .orElse(m.tab().map(Pad.Tab::name).orElse(m.root().toString()));
-            parts.add(k.text(where, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1));
+            int slash = where.lastIndexOf('/') + 1; // the folder, then the name: only the folder gives way first
+            if (slash > 0) {
+                parts.add(ui.row(k.text(where.substring(0, slash), Type.XS).color(t.mutedForeground()).keepEnd())
+                        .padding(Insets.of(0, 0, 0, t.space(2))).giveUp(PATH).clip());
+            }
+            var name = fact(k, where.substring(slash), t.mutedForeground(), NAME, true);
+            parts.add(slash > 0 ? name.padding(Insets.of(0, t.space(2), 0, 0)) : name);
         }
+        parts.add(ui.spacer());
         m.tab().ifPresent(tab -> {
             switch (tab) {
                 case Pad.Doc d -> textFacts(m, d, k, parts);
                 case Pad.Picture p -> {
                     var image = p.image();
-                    for (var label : new String[] {image.width() + " \u00d7 " + image.height() + " pixels",
-                            image.format().label(), size(p.size())}) {
-                        parts.add(k.text(label, Type.XS).color(t.mutedForeground()));
-                    }
+                    parts.add(fact(k, image.width() + " \u00d7 " + image.height() + " pixels", t.mutedForeground(), 0, false));
+                    parts.add(fact(k, image.format().label(), t.mutedForeground(), ENCODING, false));
+                    parts.add(fact(k, size(p.size()), t.mutedForeground(), ENDS, false));
                 }
-                case Pad.Other o -> parts.add(k.text(size(o.size()), Type.XS).color(t.mutedForeground()));
+                case Pad.Other o -> parts.add(fact(k, size(o.size()), t.mutedForeground(), 0, false));
             }
         });
         var keyed = new ArrayList<Node.Keyed<Msg>>();
         for (int i = 0; i < parts.size(); i++) {
             keyed.add(parts.get(i).key(i));
         }
-        return ui.column(k.separator(), ui.row(keyed).gap(t.space(4)).align(Align.CENTER)
-                .height(t.space(7)).padding(Insets.symmetric(0, t.space(3))).background(t.muted().withAlpha(0.5)));
+        return ui.column(k.separator(), ui.row(keyed).align(Align.CENTER)
+                .height(t.space(7)).padding(Insets.of(0, t.space(1), 0, t.space(1))).background(t.muted().withAlpha(0.5)));
+    }
+
+    /** A status item: its side padding makes the gaps, so an item that gives up takes its gap with it. */
+    private static Node.Box<Msg> item(Kit<Msg> k, Node<Msg> content, int rank) {
+        var box = k.ui().row(content).align(Align.CENTER).padding(Insets.symmetric(0, k.theme().space(2)));
+        return rank > 0 ? box.giveUp(rank).clip() : box;
+    }
+
+    /** One fact on one line, which keeps its end if it is the file's name and is cut. */
+    private static Node.Box<Msg> fact(Kit<Msg> k, String label, lotus.api.Color tone, int rank, boolean name) {
+        var text = k.text(label, Type.XS).color(tone);
+        return item(k, name ? text.keepEnd() : text.noWrap(), rank);
     }
 
     /** What the status bar says of a text document: caret, language, encoding, line ends, indent, edits, code. */
     private static void textFacts(Model m, Pad.Doc d, Kit<Msg> k, List<Node<Msg>> parts) {
-        var ui = k.ui();
         var t = k.theme();
         var c = d.caret();
         var at = "Ln " + c.line() + ", Col " + c.column() + (c.selected() > 0 ? " (" + c.selected() + " selected)" : "");
-        for (var label : new String[] {at, language(d), "UTF-8", d.eol().label()}) {
-            parts.add(k.text(label, Type.XS).color(t.mutedForeground()));
-        }
-        parts.add(ui.row(k.text(d.indent().label(), Type.XS).color(t.mutedForeground()))
+        var server = Code.serverState(m, d);
+        parts.add(fact(k, at, t.mutedForeground(), 0, false));
+        parts.add(fact(k, language(d), t.mutedForeground(), LANGUAGE, false));
+        parts.add(fact(k, "UTF-8", t.mutedForeground(), ENCODING, false));
+        parts.add(fact(k, d.eol().label(), t.mutedForeground(), ENDS, false));
+        parts.add(item(k, k.text(d.indent().label(), Type.XS).color(t.mutedForeground()).noWrap(), INDENT)
                 .onPress(new Pad.CycleIndent()));
         if (d.dirty()) {
-            parts.add(k.text("Edited", Type.XS).color(t.warning()));
+            parts.add(fact(k, "Edited", t.warning(), EDITED, false));
         }
-        parts.add(Code.statusItems(m, d, k));
+        parts.add(item(k, Code.problemCounts(m, k), 0));
+        if (!server.isEmpty()) {
+            parts.add(item(k, k.text(server, Type.XS).color(t.mutedForeground()).maxLines(1), SERVER));
+        }
     }
 }

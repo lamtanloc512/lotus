@@ -187,14 +187,15 @@ public final class AgentPanel {
         var t = k.theme();
         var logo = ui.row(ui.spacer(), k.text("L", Type.SM).fontWeight(FontWeight.BOLD).color(t.primaryForeground()),
                         ui.spacer())
-                .align(Align.CENTER).size(t.space(8), t.space(8)).radius(t.radiusMd()).background(t.primary());
+                .align(Align.CENTER).size(k.metrics(Kit.Size.DEFAULT).height(), k.metrics(Kit.Size.DEFAULT).height())
+                .radius(k.metrics(Kit.Size.DEFAULT).radius()).background(t.primary());
         return ui.column(
                         ui.row(logo, ui.column(k.text("lotus", Type.SM).fontWeight(FontWeight.SEMI_BOLD),
                                         k.text("Agents", Type.XS).color(t.mutedForeground())))
                                 .gap(t.space(2.5)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2))),
                         k.space(4),
                         ui.row(k.text("Worktrees", Type.XS).fontWeight(FontWeight.MEDIUM).color(t.mutedForeground()))
-                                .align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(2))),
+                                .align(Align.CENTER).height(k.metrics(Kit.Size.DEFAULT).height()).padding(Insets.symmetric(0, t.space(2))),
                         ui.column(ui.each(m.worktrees(), Worktree::id, w -> k.sidebarItem(
                                 k.dot(t.space(2), w.status().tone(t)), w.name(), w.agent(),
                                 w.id().equals(m.selected()), new Select(w.id())))).gap(t.space(0.5))

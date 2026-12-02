@@ -1482,8 +1482,8 @@ final class Code {
         };
     }
 
-    /** The status bar's problem counts (a click lists them) and the server's state for this file. */
-    static lotus.api.Node<Pad.Msg> statusItems(Pad.Model m, Pad.Doc d, lotus.kit.Kit<Pad.Msg> k) {
+    /** The status bar's problem counts: errors and warnings in every file; a click lists them. */
+    static lotus.api.Node<Pad.Msg> problemCounts(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         int errors = 0;
@@ -1497,17 +1497,19 @@ final class Code {
                 }
             }
         }
-        var counts = ui.row(k.icon(lotus.kit.Icons.X, 12).color(errors > 0 ? t.destructive() : t.mutedForeground()),
-                        k.text(String.valueOf(errors), lotus.kit.Type.XS).color(t.mutedForeground()),
+        return ui.row(k.icon(lotus.kit.Icons.X, 12).color(errors > 0 ? t.destructive() : t.mutedForeground()),
+                        k.text(String.valueOf(errors), lotus.kit.Type.XS).color(t.mutedForeground()).noWrap(),
                         k.icon(lotus.kit.Icons.WARNING, 12).color(warnings > 0 ? t.warning() : t.mutedForeground()),
-                        k.text(String.valueOf(warnings), lotus.kit.Type.XS).color(t.mutedForeground()))
+                        k.text(String.valueOf(warnings), lotus.kit.Type.XS).color(t.mutedForeground()).noWrap())
                 .gap(t.space(1)).align(lotus.api.Align.CENTER).onPress(new ShowProblems());
+    }
+
+    /** What the language server for this file says it is doing ({@code ""} when there is none). */
+    static String serverState(Pad.Model m, Pad.Doc d) {
         var language = d.path().map(p -> Languages.of(p.getFileName().toString()).name().toLowerCase(java.util.Locale.ROOT))
                 .orElse("");
-        var state = m.code().status().entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(language)
+        return m.code().status().entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(language)
                 || language.startsWith(e.getKey())).map(Map.Entry::getValue).findFirst().orElse("");
-        return state.isEmpty() ? counts : ui.row(counts, k.text(state, lotus.kit.Type.XS).color(t.mutedForeground())
-                .maxLines(1)).gap(t.space(3)).align(lotus.api.Align.CENTER);
     }
 
     /** The problems bar: every file's problems, each a click from its place. */
@@ -1521,13 +1523,11 @@ final class Code {
             var name = m.root().relativize(file.toAbsolutePath()).toString();
             for (var p : m.code().problems().get(file)) {
                 var at = (p.span().start().line() + 1) + ":" + (p.span().start().character() + 1);
-                rows.add(ui.row(k.icon(icon(p.severity()), 14).color(color(p.severity(), t)),
+                rows.add(k.item(lotus.kit.Kit.Size.SM, false, java.util.List.of(k.icon(icon(p.severity()), 14).color(color(p.severity(), t)),
                                 k.text(p.message().lines().findFirst().orElse(""), lotus.kit.Type.SM).color(t.foreground())
                                         .maxLines(1).grow(1),
-                                k.text(name + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1))
-                        .gap(t.space(2)).align(lotus.api.Align.CENTER).height(t.space(7))
-                        .padding(lotus.api.Insets.symmetric(0, t.space(2))).radius(t.radiusMd())
-                        .hover(lotus.api.Style.empty().background(t.accent())).active(lotus.api.Style.empty().background(k.pressed())).onPress(new GoTo(file, p.span()))
+                                k.text(name + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)))
+                        .onPress(new GoTo(file, p.span()))
                         .key(file + "#" + rows.size()));
             }
         }
@@ -1536,7 +1536,7 @@ final class Code {
                                 .color(t.mutedForeground()), ui.spacer(),
                         k.button("\u00d7", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
                 .gap(t.space(2)).align(lotus.api.Align.CENTER);
-        return ui.column(head, ui.column(rows).gap(t.space(0.25f)).scrollY().height(Math.min(220, 30 * Math.max(1, rows.size()))))
+        return ui.column(head, ui.column(rows).gap(t.space(0.25f)).scrollY().height(Math.min(220, listHeight(k, rows.size()))))
                 .gap(t.space(1));
     }
 
@@ -1550,20 +1550,16 @@ final class Code {
             var r = refs.get(i);
             var name = m.root().relativize(r.at().file().toAbsolutePath()).toString();
             var at = (r.at().span().start().line() + 1) + ":" + (r.at().span().start().character() + 1);
-            rows.add(ui.row(k.text(r.line(), lotus.kit.Type.SM).fontFamily(t.fonts().mono()).color(t.foreground())
-                                    .maxLines(1).grow(1),
-                            k.text(name + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1))
-                    .gap(t.space(3)).align(lotus.api.Align.CENTER).height(t.space(7))
-                    .padding(lotus.api.Insets.symmetric(0, t.space(2))).radius(t.radiusMd())
-                    .hover(lotus.api.Style.empty().background(t.accent()))
-                    .active(lotus.api.Style.empty().background(k.pressed()))
+            rows.add(k.item(lotus.kit.Kit.Size.SM, false, java.util.List.of(k.text(r.line(), lotus.kit.Type.SM).fontFamily(t.fonts().mono())
+                                    .color(t.foreground()).maxLines(1).grow(1),
+                            k.text(name + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)))
                     .onPress(new GoTo(r.at().file(), r.at().span())).key(i));
         }
         var head = ui.row(k.text("References", lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM),
                         k.text(String.valueOf(refs.size()), lotus.kit.Type.XS).color(t.mutedForeground()), ui.spacer(),
                         k.button("\u00d7", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
                 .gap(t.space(2)).align(lotus.api.Align.CENTER);
-        return ui.column(head, ui.column(rows).gap(t.space(0.25f)).scrollY().height(Math.min(240, 30 * Math.max(1, refs.size()))))
+        return ui.column(head, ui.column(rows).gap(t.space(0.25f)).scrollY().height(Math.min(240, listHeight(k, refs.size()))))
                 .gap(t.space(1));
     }
 
@@ -1588,18 +1584,16 @@ final class Code {
                 for (int i = first; i < first + n; i++) {
                     var c = shown.get(i);
                     boolean chosen = i == list.selected();
-                    var row = ui.row(k.icon(kindIcon(c.kind()), 14).color(kindColor(c.kind(), t)),
+                    var row = k.item(lotus.kit.Kit.Size.DEFAULT, false, java.util.List.of(k.icon(kindIcon(c.kind()), 14).color(kindColor(c.kind(), t)),
                                     k.text(c.label(), lotus.kit.Type.SM).fontFamily(t.fonts().mono()).color(t.foreground())
                                             .maxLines(1).grow(1),
                                     k.text(c.detail(), lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)
-                                            .maxWidth(180))
-                            .gap(t.space(2)).align(lotus.api.Align.CENTER).height(ROW).padding(lotus.api.Insets.symmetric(0, t.space(2)))
-                            .radius(t.radiusSm()).hover(lotus.api.Style.empty().background(t.accent())).active(lotus.api.Style.empty().background(k.pressed()))
+                                            .maxWidth(180)))
                             .onPress(new AcceptAt(i));
                     rows.add((chosen ? row.background(t.accent()) : row).key(c.label() + "#" + i));
                 }
                 float width = 420;
-                float height = n * ROW + 10;
+                float height = n * k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + 10;
                 var panel = ui.column(rows).width(width).padding(lotus.api.Insets.all(4)).radius(t.radiusMd())
                         .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();
                 yield Optional.of(k.popover(list.at(), width, height, panel, new Dismiss()));
@@ -1674,20 +1668,12 @@ final class Code {
         var was = m.code().renaming().map(Renaming::name).orElse("");
         // a one-line editor, not an input: an editor takes a selection request, so the bar opens with the old
         // name selected and typing replaces it
-        float line = t.size(lotus.kit.Type.SM) * lotus.kit.Type.SM.leading();
         var editor = ui.editor(m.query(), RenameText::new).lineNumbers(false).autofocus(true)
-                .style(lotus.api.Style.empty().fontFamily(t.fonts().sans()).fontSize(t.size(lotus.kit.Type.SM))
-                        .lineHeight(lotus.kit.Type.SM.leading()).color(t.foreground())
-                        .background(lotus.api.Color.TRANSPARENT).height(line))
-                .captures(Map.<String, Pad.Msg>of("enter", new RenameConfirm(), "escape", new Pad.PanelClose()))
-                .grow(1);
+                .captures(Map.<String, Pad.Msg>of("enter", new RenameConfirm(), "escape", new Pad.PanelClose()));
         if (m.code().renaming().isPresent()) {
             editor = editor.select(new TextRange(0, was.length()), m.code().renaming().get());
         }
-        var field = ui.row(editor.key("rename-text")).align(lotus.api.Align.CENTER).height(t.space(9))
-                .padding(lotus.api.Insets.symmetric(0, t.space(2.5)))
-                .radius(t.radiusMd()).border(1, t.input())
-                .background(t.darkMode() ? t.input().withAlpha(0.3) : lotus.api.Color.TRANSPARENT).shadow(k.shadowXs());
+        var field = k.framed(k.lineEditor(editor, lotus.kit.Kit.Size.SM).key("rename-text"), lotus.kit.Kit.Size.SM);
         return ui.row(k.text("Rename " + was + " to", lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM).maxLines(1),
                         field.grow(1),
                         k.button("Rename", new RenameConfirm(), lotus.kit.Kit.Variant.PRIMARY, lotus.kit.Kit.Size.SM),
@@ -1704,23 +1690,23 @@ final class Code {
         var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
         for (int i = first; i < first + n; i++) {
             var a = list.all().get(i);
-            var row = ui.row(k.icon(a.quickFix() ? lotus.kit.Icons.ZAP : lotus.kit.Icons.SPARKLES, 14)
+            var row = k.item(lotus.kit.Kit.Size.DEFAULT, false, java.util.List.of(k.icon(a.quickFix() ? lotus.kit.Icons.ZAP : lotus.kit.Icons.SPARKLES, 14)
                                     .color(a.quickFix() ? t.warning() : t.mutedForeground()),
-                            k.text(a.title(), lotus.kit.Type.SM).color(t.foreground()).maxLines(1).grow(1))
-                    .gap(t.space(2)).align(lotus.api.Align.CENTER).height(ROW).padding(lotus.api.Insets.symmetric(0, t.space(2)))
-                    .radius(t.radiusSm()).hover(lotus.api.Style.empty().background(t.accent()))
-                    .active(lotus.api.Style.empty().background(k.pressed())).onPress(new ActionPickAt(i));
+                            k.text(a.title(), lotus.kit.Type.SM).color(t.foreground()).maxLines(1).grow(1)))
+                    .onPress(new ActionPickAt(i));
             rows.add((i == list.selected() ? row.background(t.accent()) : row).key(a.title() + "#" + i));
         }
         float width = 420;
-        float height = n * ROW + 10;
+        float height = n * k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + 10;
         var panel = ui.column(rows).width(width).padding(lotus.api.Insets.all(4)).radius(t.radiusMd())
                 .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();
         return k.popover(list.at(), width, height, panel, new Dismiss());
     }
 
-    /** How tall a completion row is. */
-    private static final float ROW = 26;
+    /** How tall a list of {@code n} rows (at least one) is, with the gaps the lists leave between them. */
+    private static float listHeight(lotus.kit.Kit<Pad.Msg> k, int n) {
+        return Math.max(1, n) * (k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + k.theme().space(0.25f));
+    }
 
     /** The most lines of a document the card lays out. */
     private static final int DOC_LINES = 400;

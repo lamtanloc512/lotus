@@ -58,13 +58,16 @@ class KitTest {
     }
 
     @Example
-    void buttonsAreNineUnitsTallAndPressable() {
+    void buttonsTakeTheirGeometryFromTheirSizesMetrics() {
         var b = light.button("Save", "save");
-        assertThat((float) b.style().height().orElseThrow()).isCloseTo(32f, within(0.01f));
+        assertThat((float) b.style().height().orElseThrow()).isCloseTo(28.44f, within(0.01f)); // 8 units
         assertThat(b.style().radius().orElseThrow()).isEqualTo(6.0);
         assertThat(b.handlers()).containsExactly(new Handler.OnPress<>("save"));
-        assertThat((float) light.button("x", "x", Kit.Variant.PRIMARY, Kit.Size.XS).style().height().orElseThrow())
-                .isCloseTo(21.33f, within(0.01f));
+        var heights = new float[] {17.78f, 24.89f, 28.44f, 32f}; // 5, 7, 8 and 9 units
+        for (var size : Kit.Size.values()) {
+            assertThat((float) light.button("x", "x", Kit.Variant.PRIMARY, size).style().height().orElseThrow())
+                    .isCloseTo(heights[size.ordinal()], within(0.01f));
+        }
     }
 
     @Example
