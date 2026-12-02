@@ -97,7 +97,8 @@ final class Gen {
                         .map(spring -> spring == null ? s : s.transition(spring)))
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.5).map(c -> c == null ? s : s.clip(c)))
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.7).map(c -> c == null ? s : s.passThrough(c)))
-                .flatMap(s -> hovers().injectNull(0.6).map(h -> h == null ? s : s.hover(h)));
+                .flatMap(s -> hovers().injectNull(0.6).map(h -> h == null ? s : s.hover(h)))
+                .flatMap(s -> hovers().injectNull(0.7).map(h -> h == null ? s : s.active(h)));
     }
 
     /** Small hover styles: a background, a colour or a border. */

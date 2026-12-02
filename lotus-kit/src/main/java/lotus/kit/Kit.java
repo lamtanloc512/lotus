@@ -143,11 +143,17 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
             case OUTLINE, GHOST -> theme.accent();
             case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.3 : 0.18);
         };
+        var pressed = switch (variant) { // a step past hover: the button answers the press
+            case PRIMARY -> theme.primary().withAlpha(0.8);
+            case SECONDARY -> theme.secondary().withAlpha(0.65);
+            case OUTLINE, GHOST -> pressed();
+            case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.4 : 0.26);
+        };
         float radius = size == Size.XS ? Math.min(theme.radiusMd(), 8) : theme.radiusMd();
         var box = ui.row(ui.spacer(), text(label, size.type).fontWeight(FontWeight.MEDIUM).color(ink), ui.spacer())
                 .align(Align.CENTER).height(theme.space(size.height))
                 .padding(Insets.symmetric(0, theme.space(size.padding))).radius(radius).background(fill)
-                .hover(Style.empty().background(hover)).transition(COLORS)
+                .hover(Style.empty().background(hover)).active(Style.empty().background(pressed)).transition(COLORS)
                 .onPress(onPress);
         return variant == Variant.OUTLINE ? box.border(1, theme.border()).shadow(shadowXs()) : box;
     }
@@ -167,7 +173,13 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         float radius = size == Size.XS ? Math.min(theme.radiusMd(), 8) : theme.radiusMd();
         return ui.row(ui.spacer(), icon(icon, Math.max(12, Math.round(side / 2))), ui.spacer())
                 .align(Align.CENTER).width(side).height(side).radius(radius)
-                .hover(Style.empty().background(theme.accent())).transition(COLORS).onPress(onPress);
+                .hover(Style.empty().background(theme.accent())).active(Style.empty().background(pressed()))
+                .transition(COLORS).onPress(onPress);
+    }
+
+    /** The background of a quiet control (ghost button, icon button, list row) while it is pressed. */
+    public Color pressed() {
+        return theme.darkMode() ? Color.rgba(255, 255, 255, 36) : Color.rgba(0, 0, 0, 22);
     }
 
     /**
@@ -179,7 +191,8 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                         .color(chosen ? theme.foreground() : theme.mutedForeground()))
                 .align(Align.CENTER).height(theme.space(6)).padding(Insets.symmetric(0, theme.space(2.5)))
                 .radius(Math.max(0, theme.radiusMd() - 2))
-                .hover(Style.empty().background(chosen ? theme.background() : theme.accent())).transition(COLORS)
+                .hover(Style.empty().background(chosen ? theme.background() : theme.accent()))
+                .active(Style.empty().background(chosen ? theme.background() : pressed())).transition(COLORS)
                 .onPress(onPress);
         return chosen ? b.background(theme.background()).shadow(shadowXs()) : b;
     }
@@ -323,7 +336,8 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         }
         var row = box(Axis.ROW, parts).gap(theme.space(2)).align(Align.CENTER).height(theme.space(8))
                 .padding(Insets.symmetric(0, theme.space(2))).radius(theme.radiusMd())
-                .hover(Style.empty().background(theme.accent())).transition(COLORS).onPress(onPress);
+                .hover(Style.empty().background(theme.accent())).active(Style.empty().background(pressed()))
+                .transition(COLORS).onPress(onPress);
         return current ? row.background(theme.accent()) : row;
     }
 
@@ -414,7 +428,8 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                     yield row;
                 }
                 row = row.hover(Style.empty().background(item.danger() ? theme.destructive().withAlpha(0.1)
-                        : theme.accent())).onPress(item.message());
+                        : theme.accent())).active(Style.empty().background(item.danger() ? theme.destructive().withAlpha(0.2)
+                        : pressed())).onPress(item.message());
                 yield item.keys().isPresent() ? row.pressKeys(item.keys().get()) : row;
             }
         };

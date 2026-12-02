@@ -45,6 +45,7 @@ public final class Style {
     private final String fontFamily;
     private final ScrollAnchor scrollY;
     private final Style hover;
+    private final Style active;
     private final Spring transition;
     private final Boolean clip;
     private final Boolean passThrough;
@@ -71,6 +72,7 @@ public final class Style {
         fontFamily = b.fontFamily;
         scrollY = b.scrollY;
         hover = b.hover;
+        active = b.active;
         transition = b.transition;
         clip = b.clip;
         passThrough = b.passThrough;
@@ -109,6 +111,7 @@ public final class Style {
             if (other.fontFamily != null) b.fontFamily = other.fontFamily;
             if (other.scrollY != null) b.scrollY = other.scrollY;
             if (other.hover != null) b.hover = b.hover == null ? other.hover : b.hover.combine(other.hover);
+            if (other.active != null) b.active = b.active == null ? other.active : b.active.combine(other.active);
             if (other.transition != null) b.transition = other.transition;
             if (other.clip != null) b.clip = other.clip;
             if (other.passThrough != null) b.passThrough = other.passThrough;
@@ -308,6 +311,20 @@ public final class Style {
     }
 
     /**
+     * Combined over this style (and its hover style) while the pointer holds the box down, like CSS
+     * {@code :active}: a button that answers the press. Active styles combine like hover styles.
+     */
+    public Style active(Style extra) {
+        Objects.requireNonNull(extra, "extra");
+        return with(b -> b.active = b.active == null ? extra : b.active.combine(extra));
+    }
+
+    /** The style combined over this one while the box is pressed, if set. */
+    public Optional<Style> active() {
+        return Optional.ofNullable(active);
+    }
+
+    /**
      * Animates changes of this box's background and border colour (from hover, or from a new view) on
      * {@code spring}, like a CSS {@code transition}. Colours move in OKLab, so a fade looks even. Nothing
      * animates when the box first appears.
@@ -478,6 +495,7 @@ public final class Style {
                 && Objects.equals(fontFamily, s.fontFamily)
                 && Objects.equals(scrollY, s.scrollY)
                 && Objects.equals(hover, s.hover)
+                && Objects.equals(active, s.active)
                 && Objects.equals(transition, s.transition)
                 && Objects.equals(clip, s.clip)
                 && Objects.equals(passThrough, s.passThrough);
@@ -486,7 +504,7 @@ public final class Style {
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
-                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY, hover,
+                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, fontFamily, scrollY, hover, active,
                 transition, clip, passThrough);
     }
 
@@ -514,6 +532,7 @@ public final class Style {
         append(b, "fontFamily", fontFamily);
         append(b, "scrollY", scrollY);
         append(b, "hover", hover);
+        append(b, "active", active);
         append(b, "transition", transition);
         append(b, "clip", clip);
         append(b, "passThrough", passThrough);
@@ -570,6 +589,7 @@ public final class Style {
         String fontFamily;
         ScrollAnchor scrollY;
         Style hover;
+        Style active;
         Spring transition;
         Boolean clip;
         Boolean passThrough;
@@ -599,6 +619,7 @@ public final class Style {
             fontFamily = s.fontFamily;
             scrollY = s.scrollY;
             hover = s.hover;
+            active = s.active;
             transition = s.transition;
             clip = s.clip;
             passThrough = s.passThrough;

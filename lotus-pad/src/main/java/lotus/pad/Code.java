@@ -545,7 +545,7 @@ final class Code {
                                 k.text(name + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1))
                         .gap(t.space(2)).align(lotus.api.Align.CENTER).height(t.space(7))
                         .padding(lotus.api.Insets.symmetric(0, t.space(2))).radius(t.radiusMd())
-                        .hover(lotus.api.Style.empty().background(t.accent())).onPress(new GoTo(file, p.span()))
+                        .hover(lotus.api.Style.empty().background(t.accent())).active(lotus.api.Style.empty().background(k.pressed())).onPress(new GoTo(file, p.span()))
                         .key(file + "#" + rows.size()));
             }
         }
@@ -585,7 +585,7 @@ final class Code {
                                     k.text(c.detail(), lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)
                                             .maxWidth(180))
                             .gap(t.space(2)).align(lotus.api.Align.CENTER).height(ROW).padding(lotus.api.Insets.symmetric(0, t.space(2)))
-                            .radius(t.radiusSm()).hover(lotus.api.Style.empty().background(t.accent()))
+                            .radius(t.radiusSm()).hover(lotus.api.Style.empty().background(t.accent())).active(lotus.api.Style.empty().background(k.pressed()))
                             .onPress(new AcceptAt(i));
                     rows.add((chosen ? row.background(t.accent()) : row).key(c.label() + "#" + i));
                 }

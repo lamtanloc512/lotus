@@ -195,7 +195,7 @@ final class PadView {
                             title, close)
                     .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7))
                     .padding(Insets.of(0, t.space(1), 0, t.space(2.5f))).radius(t.radiusMd())
-                    .hover(Style.empty().background(shown ? t.border() : t.accent())).transition(Kit.COLORS)
+                    .hover(Style.empty().background(shown ? t.border() : t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS)
                     .onPress(new Pad.Show(i)).onDoublePress(new Pad.Keep(i))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Tab(i), a));
             return shown ? pill.background(t.border()) : pill;
@@ -250,7 +250,7 @@ final class PadView {
                             k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS).width(t.space(5)).height(t.space(5)))
                     .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7))
                     .padding(Insets.of(0, t.space(1), 0, t.space(2.5f))).radius(t.radiusMd())
-                    .hover(Style.empty().background(shown ? t.border() : t.accent())).transition(Kit.COLORS)
+                    .hover(Style.empty().background(shown ? t.border() : t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS)
                     .onPress(new Harness.PickSession(index))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(h.sessions().indexOf(s)), a));
             pills.add((shown ? pill.background(t.border()) : pill).key(id));

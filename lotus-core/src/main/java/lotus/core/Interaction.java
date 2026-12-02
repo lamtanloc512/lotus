@@ -1445,7 +1445,7 @@ public final class Interaction {
             if (!(box.content() instanceof Node.Box<M> b) || b.style().transition().isEmpty()) {
                 return;
             }
-            var style = presented(b.style(), hovered.contains(id));
+            var style = presented(b.style(), hovered.contains(id), pressed(next, box));
             var spring = b.style().transition().get();
             for (var part : Part.values()) {
                 var goal = color(style, part);
@@ -1471,8 +1471,14 @@ public final class Interaction {
         return out;
     }
 
-    private static Style presented(Style own, boolean hovered) {
-        return hovered && own.hover().isPresent() ? own.combine(own.hover().get()) : own;
+    private static Style presented(Style own, boolean hovered, boolean pressed) {
+        var out = hovered && own.hover().isPresent() ? own.combine(own.hover().get()) : own;
+        return pressed && own.active().isPresent() ? out.combine(own.active().get()) : out;
+    }
+
+    /** {@code true} while the pointer holds {@code box} down (the same node, pressed this frame or since). */
+    private static <M> boolean pressed(State<M> state, LayoutBox<?> box) {
+        return state.pointer() instanceof Pointer.Pressing<M> p && p.target().content() == box.content();
     }
 
     private static lotus.api.Color color(Style style, Part part) {
@@ -1493,19 +1499,24 @@ public final class Interaction {
             }
             var own = b.style();
             boolean hover = hovered.contains(id) && own.hover().isPresent();
+            boolean down = pressed(state, box) && own.active().isPresent();
+            var over = hover ? own.hover().get() : Style.empty();
+            if (down) {
+                over = over.combine(own.active().get());
+            }
             if (own.transition().isEmpty()) {
-                if (hover) {
-                    out.put(box, own.hover().get());
+                if (hover || down) {
+                    out.put(box, over);
                 }
                 return;
             }
-            var extra = hover ? own.hover().get() : Style.empty();
+            var extra = over;
             var bg = state.motion().colors().get(new PaintKey(id, Part.BACKGROUND));
             if (bg != null) {
                 extra = extra.background(bg.value(now));
             }
             var border = state.motion().colors().get(new PaintKey(id, Part.BORDER));
-            var width = presented(own, hover).border().map(lotus.api.Border::width).orElse(0f);
+            var width = presented(own, hover, down).border().map(lotus.api.Border::width).orElse(0f);
             if (border != null && width > 0) {
                 extra = extra.border(lotus.api.Border.of(width, border.value(now)));
             }

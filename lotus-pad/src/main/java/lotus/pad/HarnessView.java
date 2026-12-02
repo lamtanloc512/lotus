@@ -88,7 +88,7 @@ final class HarnessView {
                         k.text(c.path(), Type.SM).color(t.foreground()).maxLines(1).grow(1),
                         k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS).color(t.destructive()))
                 .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(2)))
-                .radius(t.radiusMd()).hover(Style.empty().background(t.accent())).transition(Kit.COLORS)
+                .radius(t.radiusMd()).hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS)
                 .onPress(new Harness.OpenDiff(c.path()));
     }
 
@@ -142,7 +142,7 @@ final class HarnessView {
                         k.icon(Icons.ring(used), 14).color(used > 0.8 ? t.warning() : t.mutedForeground())),
                 k.text(tokens(s.usage().context()), Type.XS).color(t.mutedForeground()))
                 .gap(t.space(1.5f)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(2))).height(t.space(7))
-                .radius(t.radiusMd()).hover(Style.empty().background(t.accent()))
+                .radius(t.radiusMd()).hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed()))
                 .onPress(new Harness.ShowRight(Harness.RightTab.CONTEXT));
         return ui.row(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1),
                         k.text("/", Type.SM).color(t.border()),
@@ -178,7 +178,7 @@ final class HarnessView {
                         k.text(label, Type.SM).fontSize(t.size(Type.SM) * 13 / 14f)
                                 .color(shown ? t.foreground() : t.mutedForeground()))
                 .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(7)).padding(Insets.symmetric(0, t.space(2.5f)))
-                .radius(t.radiusMd()).hover(Style.empty().background(t.accent())).onPress(msg);
+                .radius(t.radiusMd()).hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed())).onPress(msg);
         return shown ? row.background(t.border()) : row;
     }
 
@@ -424,7 +424,7 @@ final class HarnessView {
         if (opens) {
             Pad.Msg open = s.changes().containsKey(tool.path()) ? new Harness.OpenDiff(tool.path())
                     : new Harness.OpenFile(tool.path());
-            card = card.hover(Style.empty().background(t.accent())).transition(Kit.COLORS).onPress(open);
+            card = card.hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS).onPress(open);
         }
         return card;
     }
@@ -548,7 +548,7 @@ final class HarnessView {
     private static Node.Box<Pad.Msg> pill(Kit<Pad.Msg> k, Node.Box<Pad.Msg> content, String unused) {
         var t = k.theme();
         return content.align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(2)))
-                .radius(t.radiusPill()).hover(Style.empty().background(t.accent())).transition(Kit.COLORS);
+                .radius(t.radiusPill()).hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS);
     }
 
     /** The mode's name in the composer. */

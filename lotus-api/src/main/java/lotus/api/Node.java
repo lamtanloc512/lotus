@@ -145,6 +145,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().scrollY(anchor));
         }
 
+        /** Combines {@code extra} over this box's style while it is pressed; see {@link Style#active}. */
+        public Box<M> active(Style extra) {
+            return style(Style.empty().active(extra));
+        }
+
         /** Combines {@code extra} over this box's style while the pointer is over it; see {@link Style#hover}. */
         public Box<M> hover(Style extra) {
             return style(Style.empty().hover(extra));

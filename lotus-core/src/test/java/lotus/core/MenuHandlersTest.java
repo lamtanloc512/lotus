@@ -95,4 +95,26 @@ class MenuHandlersTest {
             assertThat(place[0]).isEqualTo(x);
         }
     }
+
+    /** A pressed box takes its active style until the button comes up; hovering alone takes the hover style. */
+    @Example
+    void aPressedBoxShowsItsActiveStyle() {
+        var hover = lotus.api.Color.rgb(1, 2, 3);
+        var down = lotus.api.Color.rgb(9, 9, 9);
+        Node<Object> tree = UI.column(UI.row().width(100).height(30).onPress("go")
+                .hover(lotus.api.Style.empty().background(hover)).active(lotus.api.Style.empty().background(down)));
+        var m = Layout.measure(tree, lotus.core.Size.of(200, 100), Trees.TEXT);
+        var at = Point.of(50, 15);
+        var moved = feed(Interaction.initial(), new Pointer.Move(at), m);
+        assertThat(background(moved.state(), m)).contains(hover);
+        var pressed = feed(moved.state(), new Pointer.Down(at), m);
+        assertThat(background(pressed.state(), m)).contains(down);
+        var up = feed(pressed.state(), new Pointer.Up(at), m);
+        assertThat(background(up.state(), m)).contains(hover);
+    }
+
+    private static java.util.Optional<lotus.api.Color> background(Interaction.State<Object> s, Measured<Object> m) {
+        var styles = Interaction.overlay(s, m, Trees.TEXT, Platform.MAC).styles();
+        return styles.values().stream().flatMap(st -> st.background().stream()).findFirst();
+    }
 }
