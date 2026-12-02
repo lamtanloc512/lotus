@@ -172,12 +172,54 @@ final class Code {
         }
     }
 
-    /** A hover card: what the thing under the pointer is, and problems there. */
-    record Hover(String text, List<Lsp.Diagnostic> problems, Anchor at) implements Popup {
+    /**
+     * A hover card: what the thing under the pointer is, and problems there. It stays while the pointer is over
+     * {@code over} (the word or problem it was opened for) or over the card, and closes {@link #HOVER_GRACE}
+     * after the pointer has left both.
+     *
+     * @param doc    the document it was opened in: it closes when another is shown
+     * @param text   the server's Markdown, once it arrived
+     * @param at     where the pointer rested: the card opens beside that line
+     * @param over   the text indices it is for, both ends included
+     * @param ready  the server answered (or there was no need to ask): until then nothing is drawn
+     * @param away   the pointer is on neither the word nor the card, and {@link HoverGrace} number {@code leaves}
+     *               closes the card unless it comes back
+     * @param leaves how many times the pointer has left, so a timer from an earlier time does nothing
+     */
+    record Hover(int doc, String text, List<Lsp.Diagnostic> problems, Anchor at, TextRange over, boolean ready,
+                 boolean away, int leaves) implements Popup {
         Hover {
             problems = List.copyOf(problems);
         }
+
+        /** Whether the pointer at text index {@code index} of document {@code in} is on what this card is for. */
+        boolean covers(int in, int index) {
+            return in == doc && index >= over.start() && index <= over.end();
+        }
+
+        Hover withAnswer(String said) {
+            return new Hover(doc, said, problems, at, over, true, away, leaves);
+        }
+
+        /** The pointer left the word and the card. */
+        Hover leaving() {
+            return new Hover(doc, text, problems, at, over, ready, true, leaves + 1);
+        }
+
+        /** The pointer is back on the word or the card. */
+        Hover staying() {
+            return new Hover(doc, text, problems, at, over, ready, false, leaves);
+        }
     }
+
+    /** How long the pointer may be off both the word and its hover card before the card closes. */
+    static final java.time.Duration HOVER_GRACE = java.time.Duration.ofMillis(300);
+
+    /** The card's width, at most. */
+    private static final float CARD_WIDTH = 520;
+
+    /** The card's height, at most: a taller one scrolls. */
+    private static final float CARD_HEIGHT = 360;
 
     /**
      * The signature of the call the caret is in, a card above the caret.
@@ -191,7 +233,7 @@ final class Code {
 
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
-            Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
+            Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
             ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded {
@@ -240,8 +282,28 @@ final class Code {
     record Dismiss() implements Msg {
     }
 
-    /** The pointer rests on text index {@code index} (-1: it moved away). */
+    /**
+     * The pointer rests on text index {@code index}, or the hover ended: {@code index} is
+     * {@link lotus.api.Node.Editor.Assist#HOVER_LEFT} when the pointer went off the text (and not onto the
+     * card), {@link lotus.api.Node.Editor.Assist#HOVER_ENDED} when a press or the wheel ended it.
+     */
     record Hovered(int index, Anchor at) implements Msg {
+    }
+
+    /** With a hover open, the pointer moved along the text to index {@code index}. */
+    record HoverMoved(int index, Anchor at) implements Msg {
+    }
+
+    /** The pointer came onto the hover card ({@code true}) or left it. */
+    record CardOver(boolean over) implements Msg {
+    }
+
+    /** {@link #HOVER_GRACE} after the pointer's {@code leaves}th leaving of document {@code doc}'s hover card: close it if it is still away. */
+    record HoverGrace(int doc, int leaves) implements Msg {
+    }
+
+    /** A link in a card was clicked: a {@code file:} address (with a line as its fragment) opens in the editor, {@code http(s):} in the browser. */
+    record OpenLink(String target) implements Msg {
     }
 
     /** The server's hover text arrived. */
@@ -485,31 +547,30 @@ final class Code {
             case AcceptAt(var i) -> c.popup().filter(p -> p instanceof Completions)
                     .map(p -> accept(m, (Completions) p, i)).orElse(Next.of(m));
             case Dismiss() -> Next.of(m.code(c.popup(Optional.empty())));
-            case Hovered(var index, var at) -> {
-                if (index < 0) { // the pointer moved on
-                    yield Next.of(c.popup().filter(p -> p instanceof Hover).isPresent() ? m.code(c.popup(Optional.empty())) : m);
-                }
-                if (m.doc().isEmpty() || c.popup().filter(p -> p instanceof Completions || p instanceof Actions).isPresent()) {
+            case Hovered(var index, var at) -> hovered(m, index, at, env);
+            case HoverMoved(var index, var _) -> {
+                var h = hover(c);
+                if (h.isEmpty()) {
                     yield Next.of(m);
                 }
-                var d = m.doc().get();
-                if (!served(d, env)) {
-                    var here = problemsAt(c, d, index);
-                    yield Next.of(here.isEmpty() ? m : m.code(c.popup(Optional.of(new Hover("", here, at)))));
-                }
-                var file = d.path().get();
-                var pos = Lsp.pos(d.text(), index);
-                yield Next.of(m, Cmd.perform(() -> port.hover(file, pos), r -> new HoverShown(d.id(), index, at, r)));
+                boolean on = m.doc().filter(d -> h.get().covers(d.id(), index)).isPresent();
+                yield on ? Next.of(m.code(c.popup(Optional.of(h.get().staying())))) : leave(m);
             }
+            case CardOver(var over) -> {
+                var h = hover(c);
+                yield over && h.isPresent() ? Next.of(m.code(c.popup(Optional.of(h.get().staying())))) : over ? Next.of(m) : leave(m);
+            }
+            case HoverGrace(var doc, var leaves) -> Next.of(hover(c).filter(h -> h.doc() == doc && h.away() && h.leaves() == leaves)
+                    .map(_ -> m.code(c.popup(Optional.empty()))).orElse(m));
+            case OpenLink(var target) -> openLink(m, target, env);
             case HoverShown(var doc, var index, var at, var text) -> {
-                var d = m.doc().filter(x -> x.id() == doc);
-                if (d.isEmpty() || c.popup().filter(p -> p instanceof Actions).isPresent()) {
-                    yield Next.of(m);
+                var h = hover(c).filter(x -> !x.ready() && x.covers(doc, index));
+                if (h.isEmpty() || m.doc().filter(x -> x.id() == doc).isEmpty()) {
+                    yield Next.of(m); // the pointer moved on, or the card closed, while the server thought
                 }
                 var said = text.fold(t -> t.map(String::strip).orElse(""), e -> "");
-                var here = problemsAt(c, d.get(), index);
-                yield Next.of(said.isEmpty() && here.isEmpty() ? m
-                        : m.code(c.popup(Optional.of(new Hover(said, here, at)))));
+                yield Next.of(said.isEmpty() && h.get().problems().isEmpty() ? m.code(c.popup(Optional.empty()))
+                        : m.code(c.popup(Optional.of(h.get().withAnswer(said)))));
             }
             case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
             case Defined(var places) -> jumpTo(m, "definition", places, env);
@@ -645,6 +706,104 @@ final class Code {
                     e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, title + " failed", e));
         };
     }
+
+    private static Optional<Hover> hover(State c) {
+        return c.popup().filter(p -> p instanceof Hover).map(p -> (Hover) p);
+    }
+
+    /** The pointer is on neither the word nor the card: close the card after {@link #HOVER_GRACE} unless it comes back. */
+    private static Next<Pad.Model, Pad.Msg> leave(Pad.Model m) {
+        var h = hover(m.code());
+        if (h.isEmpty() || h.get().away()) {
+            return Next.of(m);
+        }
+        var gone = h.get().leaving();
+        return Next.of(m.code(m.code().popup(Optional.of(gone))), Cmd.after(HOVER_GRACE, new HoverGrace(gone.doc(), gone.leaves())));
+    }
+
+    /** The pointer rested on text index {@code index}, or the hover ended there. */
+    private static Next<Pad.Model, Pad.Msg> hovered(Pad.Model m, int index, Anchor at, Pad.Env env) {
+        var c = m.code();
+        if (index == lotus.api.Node.Editor.Assist.HOVER_LEFT) {
+            return leave(m);
+        }
+        if (index < 0) { // a press or the wheel: gone at once
+            return Next.of(hover(c).isPresent() ? m.code(c.popup(Optional.empty())) : m);
+        }
+        if (m.doc().isEmpty() || c.popup().filter(p -> p instanceof Completions || p instanceof Actions).isPresent()) {
+            return Next.of(m);
+        }
+        var d = m.doc().get();
+        var open = hover(c).filter(h -> h.covers(d.id(), index));
+        if (open.isPresent()) { // still on what the card is for: nothing to ask
+            return Next.of(m.code(c.popup(Optional.of(open.get().staying()))));
+        }
+        var here = problemsAt(c, d, index);
+        var over = overAt(d.text(), index, here, d);
+        if (!served(d, env)) {
+            return Next.of(here.isEmpty() ? m : m.code(c.popup(Optional.of(
+                    new Hover(d.id(), "", here, at, over, true, false, 0)))));
+        }
+        var file = d.path().get();
+        var pos = Lsp.pos(d.text(), index);
+        var port = env.languages();
+        return Next.of(m.code(c.popup(Optional.of(new Hover(d.id(), "", here, at, over, false, false, 0)))),
+                Cmd.perform(() -> port.hover(file, pos), r -> new HoverShown(d.id(), index, at, r)));
+    }
+
+    /** The word at {@code index} and the problems there, as the text indices a hover is for. */
+    private static TextRange overAt(String text, int index, List<Lsp.Diagnostic> problems, Pad.Doc d) {
+        int at = Math.clamp(index, 0, text.length());
+        int from = Lsp.wordStart(text, at);
+        int to = at;
+        while (to < text.length() && Lsp.isWord(text.charAt(to))) {
+            to++;
+        }
+        for (var p : problems) {
+            int start = Lsp.index(text, p.span().start());
+            from = Math.min(from, start);
+            to = Math.max(to, Math.max(start + 1, Lsp.index(text, p.span().end())));
+        }
+        return new TextRange(from, to);
+    }
+
+    /** What a click on a link in a card does: see {@link OpenLink}. Anything else does nothing. */
+    private static Next<Pad.Model, Pad.Msg> openLink(Pad.Model m, String target, Pad.Env env) {
+        java.net.URI uri;
+        try {
+            uri = new java.net.URI(target.strip());
+        } catch (java.net.URISyntaxException e) {
+            return Next.of(m);
+        }
+        var scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+        switch (scheme) {
+            case "http", "https" -> {
+                return Next.of(m.code(m.code().popup(Optional.empty())),
+                        Cmd.perform(() -> {
+                            env.shell().browse(uri.toString());
+                            return true;
+                        }, r -> new Commanded("Open " + uri, r)));
+            }
+            case "file" -> {
+                Path file;
+                try { // Path.of refuses an address with a fragment
+                    file = Path.of(new java.net.URI("file", uri.getAuthority(), uri.getPath(), null));
+                } catch (java.net.URISyntaxException | RuntimeException e) {
+                    return Next.of(m);
+                }
+                var line = LINE.matcher(uri.getFragment() == null ? "" : uri.getFragment());
+                int n = line.find() ? Math.max(0, Integer.parseInt(line.group(1)) - 1) : 0;
+                var at = new Lsp.Pos(n, 0);
+                return update(m, new GoTo(file, new Lsp.Span(at, at)), env);
+            }
+            default -> {
+                return Next.of(m);
+            }
+        }
+    }
+
+    /** The line a link's fragment names: {@code 15} (jdtls) or {@code L15}, maybe with a column or range after. */
+    private static final java.util.regex.Pattern LINE = java.util.regex.Pattern.compile("^L?(\\d{1,9})");
 
     /** A question the servers answer with places, asked at a position of a file. */
     @FunctionalInterface
@@ -1083,6 +1242,7 @@ final class Code {
                 var pairs = before.doc().filter(_ -> before.prefs().autoClose())
                         .map(d -> Languages.of(d.name()).syntax()).orElse(lotus.api.Syntax.NONE);
                 m = m.code(c.typed(typedOne(was, text, pairs)).highlights(Optional.empty())); // the old uses are stale
+                m = hover(m.code()).isPresent() ? m.code(m.code().popup(Optional.empty())) : m; // typing closes a hover card
             }
             case Pad.Caret(var at) -> {
                 var d = m.doc();
@@ -1119,6 +1279,10 @@ final class Code {
                     m = m.code(c.popup(Optional.empty()).highlights(Optional.empty()));
             default -> {
             }
+        }
+        var shown = m.doc().map(Pad.Doc::id).orElse(-1);
+        if (hover(m.code()).filter(h -> h.doc() != shown).isPresent()) { // another tab: its card does not follow
+            m = m.code(m.code().popup(Optional.empty()));
         }
         return Next.of(m, cmd);
     }
@@ -1235,13 +1399,14 @@ final class Code {
             int to = Math.max(from, Lsp.index(d.text(), p.span().end()));
             squiggles.add(new lotus.api.Squiggle(new TextRange(from, to), color(p.severity(), t)));
         }
-        editor = editor.squiggles(squiggles).onCaretAt(CaretAt::new).onHover(Hovered::new);
+        editor = editor.squiggles(squiggles).onCaretAt(CaretAt::new).onHover(Hovered::new)
+                .onHoverMove(HoverMoved::new);
         // Option-letters type characters on macOS, so the editor hands Shift-Option-F over itself
         var keys = new HashMap<String, Pad.Msg>(Map.of("shift-alt-f", new Format()));
         if (m.code().popup().filter(p -> p instanceof Completions).isPresent()) { // the list takes these keys
             keys.putAll(Map.of("up", new Move(-1), "down", new Move(1), "enter", new Accept(), "tab", new Accept(),
                     "escape", new Dismiss()));
-        } else if (m.code().popup().filter(p -> p instanceof Signature).isPresent()) {
+        } else if (m.code().popup().filter(p -> p instanceof Signature || p instanceof Hover).isPresent()) {
             keys.put("escape", new Dismiss());
         } else if (m.code().popup().filter(p -> p instanceof Actions).isPresent()) { // the action list, likewise
             keys.putAll(Map.of("up", new ActionMove(-1), "down", new ActionMove(1), "enter", new ActionPick(),
@@ -1390,32 +1555,44 @@ final class Code {
             }
             case Actions list -> Optional.of(actionList(list, k));
             case Signature shown -> Optional.of(signatureCard(shown, k));
-            case Hover hover -> {
-                var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-                for (var p : hover.problems()) {
-                    parts.add(ui.row(k.icon(icon(p.severity()), 14).color(color(p.severity(), t)),
-                                    k.text(p.message() + (p.source().isEmpty() ? "" : "  (" + p.source() + ")"),
-                                            lotus.kit.Type.SM).color(t.foreground()).grow(1))
-                            .gap(t.space(2)).key("p" + parts.size()));
-                }
-                if (!hover.text().isEmpty()) {
-                    if (!parts.isEmpty()) {
-                        parts.add(k.separator().key("sep"));
-                    }
-                    var lines = hover.text().lines().toList();
-                    var cut = lines.size() > 16 ? String.join("\n", lines.subList(0, 16)) + "\n…" : hover.text();
-                    parts.add(markdown(cut, k).key("doc"));
-                }
-                float width = 520;
-                var panel = ui.column(parts).gap(t.space(2)).width(width).padding(lotus.api.Insets.all(t.space(3)))
-                        .radius(t.radiusMd()).border(1, t.border()).background(t.card()).shadow(k.shadowLg());
-                var place = hover.at().place(width, Math.min(320, 40 + 22 * hover.text().lines().count()
-                        + 24 * hover.problems().size()), t.space(2));
-                // the pointer goes through it to the text, which closes it as the pointer moves on
-                yield Optional.of(ui.column(ui.row(panel)).padding(lotus.api.Insets.of(place[1], 0, 0, place[0]))
-                        .passThrough(true));
-            }
+            case Hover hover -> hover.ready() && hover.doc() == d.id() ? Optional.of(hoverCard(hover, k)) : Optional.empty();
         };
+    }
+
+    /**
+     * The hover card: problems, then the server's text read as Markdown, in a column that scrolls past
+     * {@link #CARD_HEIGHT}. Unlike the other popups it takes the pointer, so it can be read, scrolled and
+     * clicked; the layer around it still lets the pointer through to the text.
+     */
+    private static lotus.api.Node<Pad.Msg> hoverCard(Hover hover, lotus.kit.Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        for (var p : hover.problems()) {
+            parts.add(ui.row(k.icon(icon(p.severity()), 14).color(color(p.severity(), t)),
+                            k.text(p.message() + (p.source().isEmpty() ? "" : "  (" + p.source() + ")"),
+                                    lotus.kit.Type.SM).color(t.foreground()).grow(1))
+                    .gap(t.space(2)).key("p" + parts.size()));
+        }
+        if (!hover.text().isEmpty()) {
+            if (!parts.isEmpty()) {
+                parts.add(k.separator().key("sep"));
+            }
+            parts.add(markdown(hover.text(), k).key("doc"));
+        }
+        float margin = t.space(2);
+        float width = Math.min(CARD_WIDTH, hover.at().width() - 2 * margin);
+        var panel = ui.column(parts).gap(t.space(2)).width(width).maxHeight(CARD_HEIGHT).scrollY()
+                .padding(lotus.api.Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border())
+                .background(t.card()).shadow(k.shadowLg()).passThrough(false).onHoverChange(CardOver::new);
+        var at = hover.at();
+        var guess = Math.min(CARD_HEIGHT, 40 + 22 * hover.text().lines().count() + 24 * hover.problems().size());
+        var place = at.place(width, guess, margin);
+        var layer = place[1] >= at.y() + at.spanY()
+                ? ui.column(ui.row(panel)).padding(lotus.api.Insets.of(place[1], 0, 0, place[0]))
+                : ui.column(ui.spacer(), ui.row(panel))
+                        .padding(lotus.api.Insets.of(0, 0, at.height() - at.y() + 4, place[0])); // as high as the text, whatever its height
+        return layer.passThrough(true);
     }
 
     /** The signature card: its label in the code font, then its documentation. */
@@ -1494,42 +1671,139 @@ final class Code {
     /** How tall a completion row is. */
     private static final float ROW = 26;
 
-    /** Hover text: Markdown's code fences in the code font, the rest as prose. */
+    /** The most lines of a document the card lays out. */
+    private static final int DOC_LINES = 400;
+
+    /**
+     * Hover text drawn from {@link Markdown#read}: paragraphs as runs that wrap, code in the code font on a
+     * tinted ground, headings, list items and rules. A link is its text in the link colour; pressing it sends
+     * {@link OpenLink}.
+     */
     static lotus.api.Node<Pad.Msg> markdown(String text, lotus.kit.Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
+        var lines = text.lines().toList();
+        var cut = lines.size() > DOC_LINES ? String.join("\n", lines.subList(0, DOC_LINES)) + "\n\u2026" : text;
         var blocks = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-        var prose = new StringBuilder();
-        var code = new StringBuilder();
-        boolean inCode = false;
-        for (var line : text.split("\n", -1)) {
-            if (line.strip().startsWith("```")) {
-                var done = inCode ? code : prose;
-                if (!done.toString().isBlank()) {
-                    blocks.add((inCode ? k.text(done.toString().stripTrailing(), lotus.kit.Type.SM).fontFamily(t.fonts().mono())
-                            .color(t.foreground()) : k.text(done.toString().strip(), lotus.kit.Type.SM).color(t.foreground()))
-                            .key(blocks.size()));
-                }
-                done.setLength(0);
-                inCode = !inCode;
-                continue;
-            }
-            if (!inCode && line.strip().matches("-{3,}|\\*{3,}|_{3,}")) { // a rule between parts
-                if (!prose.toString().isBlank()) {
-                    blocks.add(k.text(prose.toString().strip(), lotus.kit.Type.SM).color(t.foreground()).key(blocks.size()));
-                }
-                prose.setLength(0);
-                blocks.add(k.separator().key(blocks.size()));
-                continue;
-            }
-            (inCode ? code : prose).append(inCode ? line : line.replace("**", "").replace("`", "")).append('\n');
-        }
-        for (var rest : List.of(code, prose)) {
-            if (!rest.toString().isBlank()) {
-                blocks.add(k.text(rest.toString().strip(), lotus.kit.Type.SM).color(t.foreground()).key(blocks.size()));
-            }
+        for (var block : Markdown.read(cut)) {
+            lotus.api.Node<Pad.Msg> node = switch (block) {
+                case Markdown.Paragraph p -> flow(p.spans(), false, k);
+                case Markdown.Heading h -> flow(h.spans(), true, k);
+                case Markdown.Item item -> ui.row(k.text(item.marker(), lotus.kit.Type.SM).color(t.mutedForeground()).noWrap(),
+                                flow(item.spans(), false, k).grow(1))
+                        .gap(t.space(1.5f)).padding(lotus.api.Insets.of(0, 0, 0, item.depth() * t.space(3)));
+                case Markdown.Fence f -> ui.column(k.text(f.text(), lotus.kit.Type.SM).fontFamily(t.fonts().mono())
+                                .color(t.foreground()))
+                        .padding(lotus.api.Insets.all(t.space(2))).radius(t.radiusSm()).background(t.muted());
+                case Markdown.Rule _ -> k.separator();
+            };
+            blocks.add(node.key(blocks.size()));
         }
         return ui.column(blocks).gap(t.space(2));
+    }
+
+    /** A piece of a word: its text and how it is drawn. */
+    private record Piece(String text, Markdown.Text style) {
+    }
+
+    /**
+     * Runs as lines of words that wrap: each word is a row of its pieces (so a link or code span stays whole
+     * and joined to the punctuation next to it), the words flow in a wrapping row, and a line break starts
+     * another row.
+     */
+    private static lotus.api.Node.Box<Pad.Msg> flow(List<Markdown.Span> spans, boolean heading, lotus.kit.Kit<Pad.Msg> k) {
+        var lines = new ArrayList<lotus.api.Node<Pad.Msg>>();
+        var line = new ArrayList<Markdown.Span>();
+        for (var span : spans) {
+            if (span instanceof Markdown.Break) {
+                if (!line.isEmpty()) {
+                    lines.add(line(line, heading, k));
+                }
+                line.clear();
+            } else {
+                line.add(span);
+            }
+        }
+        if (!line.isEmpty()) {
+            lines.add(line(line, heading, k));
+        }
+        var keyed = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        for (var l : lines) {
+            keyed.add(l.key(keyed.size()));
+        }
+        return k.ui().column(keyed);
+    }
+
+    /** One line of a paragraph: unstyled text is one text that wraps by itself, anything else flows word by word. */
+    private static lotus.api.Node<Pad.Msg> line(List<Markdown.Span> spans, boolean heading, lotus.kit.Kit<Pad.Msg> k) {
+        var t = k.theme();
+        boolean plain = spans.stream().allMatch(s -> s instanceof Markdown.Text r && !r.strong() && !r.emphasis()
+                && !r.code() && r.link().isEmpty());
+        if (plain) {
+            var text = k.text(Markdown.shown(spans), lotus.kit.Type.SM).color(t.foreground());
+            return heading ? text.fontWeight(lotus.api.FontWeight.BOLD) : text;
+        }
+        var words = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        var word = new ArrayList<Piece>();
+        for (var span : spans) {
+            if (span instanceof Markdown.Text run) {
+                var text = run.text();
+                int i = 0;
+                while (i < text.length()) {
+                    int j = i;
+                    boolean space = Character.isWhitespace(text.charAt(i));
+                    while (j < text.length() && Character.isWhitespace(text.charAt(j)) == space) {
+                        j++;
+                    }
+                    if (space) {
+                        endWord(word, words, heading, k);
+                    } else {
+                        word.add(new Piece(text.substring(i, j), run));
+                    }
+                    i = j;
+                }
+            }
+        }
+        endWord(word, words, heading, k);
+        return k.ui().row(words).wraps().gap(t.size(lotus.kit.Type.SM) * SPACE).align(lotus.api.Align.CENTER);
+    }
+
+    /** The width of a space, in font sizes. */
+    private static final float SPACE = 0.27f;
+
+    private static void endWord(List<Piece> word, List<lotus.api.Node.Keyed<Pad.Msg>> words, boolean heading,
+                                lotus.kit.Kit<Pad.Msg> k) {
+        if (word.isEmpty()) {
+            return;
+        }
+        var ui = k.ui();
+        var t = k.theme();
+        var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        for (var piece : word) {
+            var style = piece.style();
+            var text = k.text(piece.text(), lotus.kit.Type.SM).noWrap()
+                    .color(style.link().isPresent() ? t.info() : t.foreground());
+            if (style.code()) {
+                text = text.fontFamily(t.fonts().mono());
+            }
+            if (style.strong() || heading) {
+                text = text.fontWeight(lotus.api.FontWeight.BOLD);
+            }
+            if (style.emphasis()) {
+                text = text.style(lotus.api.Style.empty().italic(true));
+            }
+            lotus.api.Node<Pad.Msg> node = text;
+            if (style.code()) {
+                node = ui.row(text).background(t.muted()).radius(t.radiusSm()).padding(lotus.api.Insets.symmetric(0, 3));
+            }
+            if (style.link().isPresent()) {
+                node = ui.row(node).radius(t.radiusSm()).onPress(new OpenLink(style.link().get()))
+                        .hover(lotus.api.Style.empty().background(t.accent()));
+            }
+            parts.add(node.key(parts.size()));
+        }
+        words.add((parts.size() == 1 ? parts.getFirst().node() : ui.row(parts)).key(words.size()));
+        word.clear();
     }
 
     private static lotus.api.Icon kindIcon(Lsp.Kind kind) {

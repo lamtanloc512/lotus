@@ -122,6 +122,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().maxWidth(width));
         }
 
+        /** This box at most {@code height} tall, padding included; a {@link #scrollY} column scrolls past it. */
+        public Box<M> maxHeight(float height) {
+            return style(Style.empty().maxHeight(height));
+        }
+
         /**
          * Scrolls this column vertically when its content is taller than it, opening at the top; see
          * {@link Style#scrollY}. Give it {@code grow} or a height so it has a bound.
@@ -133,6 +138,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** Lets the pointer through this box (and its children, unless they say otherwise); see {@link Style#passThrough}. */
         public Box<M> passThrough(boolean on) {
             return style(Style.empty().passThrough(on));
+        }
+
+        /** Lets this row's children flow onto further lines; see {@link Style#wraps}. */
+        public Box<M> wraps() {
+            return style(Style.empty().wraps(true));
         }
 
         /** Clips this box's children to its rounded shape; see {@link Style#clip}. */
@@ -189,6 +199,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This box, sending {@code toMessage} of its place when pressed; see {@link Handler.OnPressAt}. */
         public Box<M> onPressAt(java.util.function.Function<Anchor, ? extends M> toMessage) {
             return handler(new Handler.OnPressAt<>(toMessage));
+        }
+
+        /** Sends {@code toMessage} of whether the pointer is on this box as it comes and goes; see {@link Handler.OnHoverChange}. */
+        public Box<M> onHoverChange(java.util.function.Function<Boolean, ? extends M> toMessage) {
+            return handler(new Handler.OnHoverChange<>(toMessage));
         }
 
         /** Pressing this box presses {@code keystroke} for the focused node; see {@link Handler.PressKeys}. */
@@ -422,29 +437,43 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * @param squiggles  wavy underlines
          * @param onCaretAt  sends where the caret is drawn whenever it moves: its line's top-left corner, one
          *                   line high
-         * @param onHover    sends the text index and the place when the pointer rests over text half a second
+         * @param onHover    sends the text index and the place when the pointer rests over text half a second;
+         *                   then, once, {@link #HOVER_LEFT} when the pointer goes where it is neither over the
+         *                   text nor over a box with {@link Handler.OnHoverChange} (the hover's card): onto the
+         *                   line numbers, the minimap, other parts of the page, outside the window; or
+         *                   {@link #HOVER_ENDED} when a press or the wheel ends the hover
          * @param captures   keystrokes sent as messages instead of editing, while present (Up, Down, Enter and
          *                   Escape for an open completion list)
          * @param minimap    the file in miniature at the editor's right, the visible part marked; a click scrolls there
+         * @param onHoverMove while a hover is open, sends each new index the pointer moves to along the text,
+         *                   also when it comes back to the text from a card
          * @param <M>        the message type
          */
         public record Assist<M>(List<Squiggle> squiggles, java.util.Optional<Function<Anchor, ? extends M>> onCaretAt,
                                 java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHover,
-                                java.util.Map<String, M> captures, boolean minimap) {
+                                java.util.Map<String, M> captures, boolean minimap,
+                                java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHoverMove) {
             public Assist {
                 squiggles = List.copyOf(squiggles);
                 Objects.requireNonNull(onCaretAt, "onCaretAt");
                 Objects.requireNonNull(onHover, "onHover");
+                Objects.requireNonNull(onHoverMove, "onHoverMove");
                 captures = java.util.Map.copyOf(captures);
                 for (var k : captures.keySet()) {
                     Keystroke.parse(k, Platform.MAC); // fail now, not at the first key press
                 }
             }
 
+            /** The index {@link #onHover} gets when the pointer left the text. */
+            public static final int HOVER_LEFT = -1;
+
+            /** The index {@link #onHover} gets when a press or the wheel ended the hover. */
+            public static final int HOVER_ENDED = -2;
+
             /** Nothing added. */
             public static <M> Assist<M> none() {
                 return new Assist<>(List.of(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Map.of(),
-                        false);
+                        false, java.util.Optional.empty());
             }
         }
 
@@ -539,29 +568,37 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
 
         /** Wavy underlines, for problems a language server found; see {@link Squiggle}. */
         public Editor<M> squiggles(List<Squiggle> lines) {
-            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap()));
+            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap(), assist.onHoverMove()));
         }
 
         /** Sends {@code onCaretAt} of where the caret is drawn whenever it moves; see {@link Assist}. */
         public Editor<M> onCaretAt(Function<Anchor, ? extends M> onCaretAt) {
             return withAssist(new Assist<>(assist.squiggles(), java.util.Optional.of(onCaretAt), assist.onHover(),
-                    assist.captures(), assist.minimap()));
+                    assist.captures(), assist.minimap(), assist.onHoverMove()));
         }
 
         /** Sends {@code onHover} of the index and place the pointer rests on; see {@link Assist}. */
         public Editor<M> onHover(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHover) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), java.util.Optional.of(onHover),
-                    assist.captures(), assist.minimap()));
+                    assist.captures(), assist.minimap(), assist.onHoverMove()));
+        }
+
+        /** Sends {@code onHoverMove} of each new index the pointer moves to while a hover is open; see {@link Assist}. */
+        public Editor<M> onHoverMove(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHoverMove) {
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
+                    assist.minimap(), java.util.Optional.of(onHoverMove)));
         }
 
         /** Takes {@code keys} (keystroke to message) from the editor while set; see {@link Assist}. */
         public Editor<M> captures(java.util.Map<String, M> keys) {
-            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), keys, assist.minimap()));
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), keys, assist.minimap(),
+                    assist.onHoverMove()));
         }
 
         /** Shows the file in miniature at the editor's right ({@code on}); see {@link Assist}. */
         public Editor<M> minimap(boolean on) {
-            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(), on));
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(), on,
+                    assist.onHoverMove()));
         }
 
         private Editor<M> withAssist(Assist<M> a) {

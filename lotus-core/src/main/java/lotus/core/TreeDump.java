@@ -61,6 +61,7 @@ public final class TreeDump {
                         case Handler.OnDoublePress<?>(var message) -> out.append(" onDoublePress=").append(message);
                         case Handler.OnContextMenu<?> _ -> out.append(" onContextMenu");
                         case Handler.OnPressAt<?> _ -> out.append(" onPressAt");
+                        case Handler.OnHoverChange<?> _ -> out.append(" onHoverChange");
                         case Handler.PressKeys<?>(var keystroke) -> out.append(" pressKeys=").append(keystroke);
                     }
                 }
@@ -133,6 +134,8 @@ public final class TreeDump {
         s.grow().ifPresent(g -> out.append(" grow=").append(num((float) g)));
         s.scrollY().ifPresent(a -> out.append(" scrollY").append(a == lotus.api.ScrollAnchor.END ? "=end" : ""));
         s.maxWidth().ifPresent(w -> out.append(" maxWidth=").append(num((float) w)));
+        s.wraps().filter(w -> w).ifPresent(w -> out.append(" wraps"));
+        s.maxHeight().ifPresent(h -> out.append(" maxHeight=").append(num((float) h)));
         s.lineHeight().ifPresent(h -> out.append(" lineHeight=").append(num((float) h)));
         s.letterSpacing().ifPresent(l -> out.append(" letterSpacing=").append(num((float) l)));
         s.maxLines().ifPresent(n -> out.append(" maxLines=").append(n));

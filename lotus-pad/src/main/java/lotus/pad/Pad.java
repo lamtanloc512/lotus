@@ -641,6 +641,10 @@ public final class Pad {
         default void open(Path file) throws Exception {
         }
 
+        /** Opens {@code uri} (an http or https address) in the default browser. */
+        default void browse(String uri) throws Exception {
+        }
+
         /** Opens the system's terminal in {@code folder}. */
         default void terminal(Path folder) throws Exception {
         }

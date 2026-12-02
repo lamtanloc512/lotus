@@ -33,8 +33,10 @@ import lotus.api.Style;
  *   <li>On the cross axis, {@link Align#STRETCH} (the default) gives every child without a fixed cross size
  *       the full content size, capped by its {@code maxWidth}; {@code START}, {@code CENTER} and
  *       {@code END} keep the child's natural size and position it.</li>
+ *   <li>A row whose style {@link Style#wraps wraps} flows its children onto further lines when they do not
+ *       fit, each child at its natural width (at most the row's), see {@link Style#wraps}.</li>
  *   <li>A fixed {@code width} or {@code height} replaces the natural one (padding included); {@code maxWidth}
- *       caps the width.</li>
+ *       caps the width and {@code maxHeight} the height.</li>
  * </ul>
  *
  * <p>Pure: the same tree, viewport and measurer always give an equal {@link Measured}.
@@ -115,7 +117,8 @@ public final class Layout {
                 case Node.Keyed<M>(var _, var inner) -> measure(inner, available);
             };
             float width = fixedWidth >= 0 ? available : Math.min(natural.width(), limit);
-            var size = new Size(width, (float) style.height().orElse(natural.height()));
+            var size = new Size(width, (float) style.height().orElse(
+                    Math.min(natural.height(), style.maxHeight().orElse(UNBOUNDED))));
             byWidth.put(maxWidth, size);
             return size;
         }
@@ -145,6 +148,16 @@ public final class Layout {
                 }
                 return new Size(w + pad.horizontal(), h + pad.vertical());
             }
+            if (wraps(box)) {
+                var lines = lines(box, inner);
+                float widest = 0;
+                float tall = 0;
+                for (var line : lines) {
+                    widest = Math.max(widest, line.width());
+                    tall += line.height();
+                }
+                return new Size(widest + pad.horizontal(), tall + pad.vertical());
+            }
             if (box.axis() == Axis.ROW) {
                 float[] widths = rowWidths(box, inner);
                 for (int i = 0; i < children.size(); i++) {
@@ -159,6 +172,47 @@ public final class Layout {
                 cross = Math.max(cross, s.width());
             }
             return new Size(cross + pad.horizontal(), main + pad.vertical());
+        }
+
+        /** A row that flows its children onto further lines. */
+        private static <M> boolean wraps(Node.Box<M> box) {
+            return box.axis() == Axis.ROW && box.style().wraps().orElse(false);
+        }
+
+        /** One line of a wrapping row: which children, how wide and how tall. */
+        private record Line(int from, int to, float width, float height, float[] widths) {
+        }
+
+        /** Fills lines greedily with the children of a wrapping row that may be {@code inner} wide. */
+        private List<Line> lines(Node.Box<M> box, float inner) {
+            var children = box.children();
+            float gap = (float) box.style().gap().orElse(0);
+            var out = new ArrayList<Line>();
+            int from = 0;
+            while (from < children.size()) {
+                var widths = new ArrayList<Float>();
+                float width = 0;
+                float height = 0;
+                int to = from;
+                while (to < children.size()) {
+                    float w = Math.min(measure(children.get(to), UNBOUNDED).width(), inner);
+                    float next = width + (widths.isEmpty() ? 0 : gap) + w;
+                    if (!widths.isEmpty() && next > inner + 0.01f) {
+                        break;
+                    }
+                    widths.add(w);
+                    width = next;
+                    height = Math.max(height, measure(children.get(to), w).height());
+                    to++;
+                }
+                var array = new float[widths.size()];
+                for (int i = 0; i < array.length; i++) {
+                    array[i] = widths.get(i);
+                }
+                out.add(new Line(from, to, width, height, array));
+                from = to;
+            }
+            return out;
         }
 
         /** The min-content width of {@code node}; see {@link Layout#minWidth}. */
@@ -178,9 +232,9 @@ public final class Layout {
                         float inner = 0;
                         for (var child : box.children()) {
                             float m = minContent(child);
-                            inner = box.axis() == Axis.ROW ? inner + m : Math.max(inner, m);
+                            inner = box.axis() == Axis.ROW && !wraps(box) ? inner + m : Math.max(inner, m);
                         }
-                        yield inner + (box.axis() == Axis.ROW ? gaps(box) : 0) + pad.horizontal();
+                        yield inner + (box.axis() == Axis.ROW && !wraps(box) ? gaps(box) : 0) + pad.horizontal();
                     }
                     case Node.Text<M> t -> t.style().noWrap().orElse(false) // its whole line
                             ? text.measure(t.content(), TextSpec.of(t.style()).singleLine(), UNBOUNDED).width()
@@ -291,6 +345,9 @@ public final class Layout {
             float gap = (float) box.style().gap().orElse(0);
             var align = box.style().align().orElse(Align.STRETCH);
             var children = box.children();
+            if (wraps(box)) {
+                return arrangeWrapped(box, rect, content, gap, align);
+            }
             int n = children.size();
 
             float[] main;
@@ -330,6 +387,29 @@ public final class Layout {
                         : new Rect(content.x() + offset, cursor, cross[i], main[i]);
                 placed.add(arrange(children.get(i), r));
                 cursor += main[i] + gap;
+            }
+            return new LayoutBox<>(box, rect, placed);
+        }
+
+        /** The lines of a wrapping row, one under the other, each child at its natural size placed by {@code align}. */
+        private LayoutBox<M> arrangeWrapped(Node.Box<M> box, Rect rect, Rect content, float gap, Align align) {
+            var children = box.children();
+            var placed = new ArrayList<LayoutBox<M>>(children.size());
+            float top = content.y();
+            for (var line : lines(box, content.width())) {
+                float left = content.x();
+                for (int i = line.from(); i < line.to(); i++) {
+                    float w = line.widths()[i - line.from()];
+                    float h = measure(children.get(i), w).height();
+                    float dy = switch (align) {
+                        case START, STRETCH -> 0;
+                        case CENTER -> (line.height() - h) / 2;
+                        case END -> line.height() - h;
+                    };
+                    placed.add(arrange(children.get(i), new Rect(left, top + dy, w, h)));
+                    left += w + gap;
+                }
+                top += line.height();
             }
             return new LayoutBox<>(box, rect, placed);
         }

@@ -401,7 +401,10 @@ public final class Interaction {
                 }
                 yield after;
             }
-            case Wheel(var at, var dx, var dy) -> wheel(state, at, dx, dy, laidOut, measured, text);
+            case Wheel(var at, var dx, var dy) -> {
+                var scrolled = wheel(state, at, dx, dy, laidOut, measured, text);
+                yield dx == 0 && dy == 0 ? scrolled : endHoverOnScroll(scrolled, at, measured, out);
+            }
             case KeyDown(var k) -> key(state, k, laidOut, measured, platform, text, out);
             case TextInput(var t, var start, var end) -> {
                 var typed = new State<>(state.pointer(), state.focus(), state.selecting(), Optional.empty(),
@@ -437,30 +440,66 @@ public final class Interaction {
         }
         var at = rest.at().get();
         var done = new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
-                s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(rest.at(), rest.since(), true, Optional.empty()));
+                s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(rest.at(), rest.since(), true, rest.shown()));
         var hit = FocusTree.at(measured, at);
         if (hit.isEmpty() || hit.get().editor().isEmpty() || hit.get().editor().get().assist().onHover().isEmpty()) {
             return done;
         }
         var target = hit.get();
-        var ed = target.editor().get();
+        var spot = spotAt(s, measured, text, target, at);
+        if (spot.isEmpty()) {
+            return done; // over the line numbers
+        }
+        out.add(new Send<>(hoverMessage(target, spot.get())));
+        return new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
+                s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(rest.at(), rest.since(), true,
+                Optional.of(target.id())));
+    }
+
+    /** Where the pointer is over an editor's text: the index under it and the place of its line, for a hover message. */
+    private record Spot(int index, lotus.api.Anchor anchor) {
+    }
+
+    /** The {@link Spot} under {@code at} in the editor {@code target}, unless it is over the line numbers or the minimap. */
+    private static <M> Optional<Spot> spotAt(State<M> s, Measured<M> measured, TextMeasurer text,
+                                              FocusTree.Target<M> target, Point at) {
+        var ed = target.editor().orElseThrow();
         var area = areaFor(s, target.id(), ed);
         var lines = Lines.of(area.edit().shown());
         var m = Editors.metrics(ed, lines.count(), text);
         var box = target.box().bounds();
-        if (at.x() < box.x() + m.textLeft()) {
-            return done; // over the line numbers
+        if (at.x() < box.x() + m.textLeft() || Editors.miniArea(ed, box).filter(a -> a.contains(at)).isPresent()) {
+            return Optional.empty();
         }
         int index = Editors.indexAt(lines, area, m, box, at, text);
         var window = measured.root().bounds();
-        int line = lines.lineOf(index);
-        float top = box.y() + line * m.lineHeight() - area.scrollY();
-        out.add(new Send<>(Objects.requireNonNull(ed.assist().onHover().get().apply(index,
-                new lotus.api.Anchor(at.x(), top, window.width(), window.height(), 0, m.lineHeight())),
-                "onHover returned null")));
-        return new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
-                s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(rest.at(), rest.since(), true,
-                Optional.of(target.id())));
+        float top = box.y() + lines.lineOf(index) * m.lineHeight() - area.scrollY();
+        return Optional.of(new Spot(index, new lotus.api.Anchor(at.x(), top, window.width(), window.height(), 0,
+                m.lineHeight())));
+    }
+
+    /** A box with a {@link lotus.api.Handler.OnHoverChange} handler, and the handler. */
+    private record Watcher<M>(LayoutBox<M> box, lotus.api.Handler.OnHoverChange<M> handler) {
+    }
+
+    /** The boxes under {@code at}, outermost first, that want to know when the pointer enters or leaves them. */
+    private static <M> List<Watcher<M>> watchersAt(Measured<M> measured, Optional<Point> at) {
+        var out = new ArrayList<Watcher<M>>();
+        for (var box : at.map(p -> HitTest.path(measured, p)).orElse(List.of())) {
+            if (box.content() instanceof Node.Box<M> b) {
+                for (var h : b.handlers()) {
+                    if (h instanceof lotus.api.Handler.OnHoverChange<M> change) {
+                        out.add(new Watcher<>(box, change));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static <M> M hoverMessage(FocusTree.Target<M> target, Spot spot) {
+        return Objects.requireNonNull(target.editor().orElseThrow().assist().onHover().orElseThrow()
+                .apply(spot.index(), spot.anchor()), "onHover returned null");
     }
 
     private static <M> State<M> pointer(State<M> s, Pointer.Event e, Measured<M> measured, TextMeasurer text,
@@ -634,16 +673,51 @@ public final class Interaction {
         var rest = switch (e) {
             case Pointer.Move _ when grabbing -> new Rest(hover, s.now(), true, Optional.empty());
             case Pointer.Move(var at) -> s.rest().at().equals(Optional.of(at)) ? s.rest()
-                    : new Rest(Optional.of(at), s.now(), false, Optional.empty());
+                    : new Rest(Optional.of(at), s.now(), false, s.rest().shown());
             case Pointer.Leave _ -> Rest.NONE;
-            default -> new Rest(hover, s.now(), true, Optional.empty()); // a click: no hover until the pointer moves
+            default -> new Rest(hover, s.now(), true, // a click: no hover until the pointer moves; one open stays if it is on its card
+                    watchersAt(measured, hover).isEmpty() ? Optional.empty() : s.rest().shown());
         };
+        if (e instanceof Pointer.Move || e instanceof Pointer.Leave) {
+            var was = watchersAt(measured, s.hover());
+            var now = watchersAt(measured, hover);
+            for (var w : was) {
+                if (now.stream().noneMatch(n -> n.box() == w.box())) {
+                    out.add(new Send<>(w.handler().message(false)));
+                }
+            }
+            for (var w : now) {
+                if (was.stream().noneMatch(n -> n.box() == w.box())) {
+                    out.add(new Send<>(w.handler().message(true)));
+                }
+            }
+        }
+        if (e instanceof Pointer.Move(var at) && rest.shown().isPresent()) {
+            // a hover is open: moving along the editor's text reports each new index; it ends when the pointer
+            // is neither on that text nor on a box that watches the pointer (the card)
+            var current = s;
+            var shown = FocusTree.find(measured, rest.shown().get()).filter(t -> t.editor().isPresent());
+            var over = FocusTree.at(measured, at).filter(t -> shown.isPresent() && t.id().equals(shown.get().id()))
+                    .flatMap(t -> spotAt(current, measured, text, t, at));
+            if (over.isPresent()) {
+                var before = s.hover().flatMap(p -> spotAt(current, measured, text, shown.get(), p));
+                if (before.isEmpty() || before.get().index() != over.get().index()) {
+                    shown.get().editor().get().assist().onHoverMove().ifPresent(f -> out.add(new Send<>(
+                            Objects.requireNonNull(f.apply(over.get().index(), over.get().anchor()),
+                                    "onHoverMove returned null"))));
+                }
+            } else if (watchersAt(measured, hover).isEmpty()) {
+                rest = new Rest(rest.at(), rest.since(), rest.sent(), Optional.empty());
+            }
+        }
         if (s.rest().shown().isPresent() && rest.shown().isEmpty()) { // the pointer left what it hovered: say so
             FocusTree.find(measured, s.rest().shown().get()).flatMap(FocusTree.Target::editor)
                     .flatMap(ed -> ed.assist().onHover()).ifPresent(f -> {
                         var w = measured.root().bounds();
-                        out.add(new Send<>(Objects.requireNonNull(f.apply(-1, new lotus.api.Anchor(0, 0, w.width(),
-                                w.height())), "onHover returned null")));
+                        out.add(new Send<>(Objects.requireNonNull(f.apply(
+                                e instanceof Pointer.Move || e instanceof Pointer.Leave
+                                        ? Node.Editor.Assist.HOVER_LEFT : Node.Editor.Assist.HOVER_ENDED,
+                                new lotus.api.Anchor(0, 0, w.width(), w.height())), "onHover returned null")));
                     });
         }
         return new State<>(press.state(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(),
@@ -1155,6 +1229,21 @@ public final class Interaction {
         // the end too)
         scroll.put(id, new Scroll(track, clamped >= max - Math.min(0.5f, max / 2), now));
         return s.withScroll(scroll);
+    }
+
+    /** The wheel moved the text under an editor's open hover: the hover ends, and stays off until the pointer moves. */
+    private static <M> State<M> endHoverOnScroll(State<M> s, Point at, Measured<M> measured, List<Effect<M>> out) {
+        var shown = s.rest().shown().flatMap(id -> FocusTree.find(measured, id)).filter(t -> t.editor().isPresent());
+        if (shown.isEmpty() || FocusTree.at(measured, at).filter(t -> t.id().equals(shown.get().id())).isEmpty()) {
+            return s;
+        }
+        var w = measured.root().bounds();
+        out.add(new Send<>(Objects.requireNonNull(shown.get().editor().get().assist().onHover().orElseThrow()
+                .apply(Node.Editor.Assist.HOVER_ENDED, new lotus.api.Anchor(0, 0, w.width(), w.height())),
+                "onHover returned null")));
+        return new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
+                s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(s.rest().at(), s.rest().since(), true,
+                Optional.empty()));
     }
 
     private static <M> State<M> wheel(State<M> s, Point at, float dx, float dy, Measured<M> laidOut,

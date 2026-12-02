@@ -50,6 +50,15 @@ final class DesktopShell implements Pad.Shell {
     }
 
     @Override
+    public void browse(String uri) throws IOException, InterruptedException {
+        run(switch (platform) {
+            case MAC -> List.of("open", uri);
+            case WINDOWS -> List.of("cmd", "/c", "start", "", uri.replace("&", "^&"));
+            default -> List.of("xdg-open", uri);
+        }, null);
+    }
+
+    @Override
     public void terminal(Path folder) throws IOException, InterruptedException {
         run(switch (platform) {
             case MAC -> List.of("open", "-a", "Terminal", folder.toString());
