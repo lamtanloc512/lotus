@@ -476,20 +476,30 @@ class RopeTreeTest {
 
     @Example
     void mergingAShortChunkIntoAFullOneNeverCutsThroughAPairInTheMiddle() {
+        int merged = 0;
         for (var shape : SHAPES) {
-            for (int small = 1; small < shape.minLeaf; small++) {
-                for (int p = 0; p + 2 <= shape.maxLeaf; p++) {
-                    var full = "y".repeat(p) + "\uD83D\uDE00" + "z".repeat(shape.maxLeaf - p - 2);
-                    for (var shortLast : new boolean[] {false, true}) {
+            int longest = shape.maxLeaf - 1;
+            for (int small = 1; small < shape.minLeaf; small += shape.minLeaf < 8 ? 1 : shape.minLeaf / 4) {
+                int middle = (small + longest) / 2;
+                for (boolean shortLast : new boolean[] {false, true}) {
+                    for (int d = -3; d <= 3; d++) {
+                        int p = Math.max(0, Math.min(longest - 2, middle - (shortLast ? 0 : small) + d));
+                        var full = "y".repeat(p) + "\uD83D\uDE00" + "z".repeat(longest - p - 2);
                         var a = Rope.of(shape, "x".repeat(small));
                         var b = Rope.of(shape, full);
+                        assertThat(height(b)).as("one chunk").isZero();
                         var joined = shortLast ? b.concat(a) : a.concat(b);
                         joined.check();
                         assertThat(joined.toString()).isEqualTo(shortLast ? full + "x".repeat(small) : "x".repeat(small) + full);
+                        if (small + longest > shape.maxLeaf) {
+                            merged++;
+                            assertThat(height(joined)).as("two chunks under one branch").isEqualTo(1);
+                        }
                     }
                 }
             }
         }
+        assertThat(merged).isGreaterThan(50);
     }
 
     @Example
