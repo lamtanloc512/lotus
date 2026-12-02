@@ -105,6 +105,19 @@ final class Lsp {
         }
     }
 
+    /**
+     * A way to call what is called at a place, as a server writes it.
+     *
+     * @param label the signature, as typed: {@code join(a: str, b: str) -> str}
+     * @param doc   what it does (Markdown or plain), or {@code ""}
+     */
+    record Signature(String label, String doc) {
+        Signature {
+            Objects.requireNonNull(label, "label");
+            Objects.requireNonNull(doc, "doc");
+        }
+    }
+
     /** A place in a file. */
     record Location(Path file, Span span) {
         Location {
@@ -180,6 +193,17 @@ final class Lsp {
             limit = from;
         }
         return out.toString();
+    }
+
+    /**
+     * The signature a server marked active: the one at {@code index}, or the nearest one that exists. None when
+     * the server offered none.
+     */
+    static Optional<Signature> active(List<Signature> all, int index) {
+        if (all.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(all.get(Math.clamp((long) index, 0, all.size() - 1)));
     }
 
     // ---- completion ------------------------------------------------------------------------------

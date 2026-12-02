@@ -43,6 +43,8 @@ class CodeTest {
         /** What implementation and type definition answer; {@code failing} makes every answer fail. */
         List<Lsp.Location> implementations = List.of();
         List<Lsp.Location> types = List.of();
+        /** What signature help answers. */
+        Optional<Lsp.Signature> signature = Optional.empty();
         boolean failing;
 
         @Override
@@ -104,6 +106,14 @@ class CodeTest {
                 throw new IOException("server gone");
             }
             return types;
+        }
+
+        @Override
+        public Optional<Lsp.Signature> signature(Path file, Lsp.Pos at) throws IOException {
+            if (failing) {
+                throw new IOException("server gone");
+            }
+            return signature;
         }
 
         @Override
@@ -213,6 +223,61 @@ class CodeTest {
         app.key("alt-f12").settle();
         assertThat(app.dump()).contains("Go to type definition failed").contains("server gone");
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
+    }
+
+    /** A call's signature opens when its bracket or comma is typed, closes on Escape and when the caret leaves the line. */
+    @Example
+    void signatureHelpOpensInACallAndCloses() {
+        var port = new Scripted();
+        port.signature = Optional.of(new Lsp.Signature("pathsep(sep: str) -> str", "Joins the paths."));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("end").type("(").frame().settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Signature.class);
+        assertThat(app.dump()).contains("text \"pathsep(sep: str) -> str\"").contains("Joins the paths.");
+        app.key("escape").settle();
+        assertThat(app.state().code().popup()).isEmpty();
+        app.key("shift-mod-space").settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Signature.class);
+        app.key("up").settle();
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    /** A server with no signature closes the card; a failing one says so, as Go to Definition does. */
+    @Example
+    void signatureHelpClosesWhenTheServerHasNoneAndSaysWhenItFails() {
+        var port = new Scripted();
+        port.signature = Optional.of(new Lsp.Signature("f(a)", ""));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("end").type("(").frame().settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Signature.class);
+        port.signature = Optional.empty();
+        app.type(",").frame().settle();
+        assertThat(app.state().code().popup()).isEmpty();
+        port.signature = Optional.of(new Lsp.Signature("f(a)", ""));
+        port.failing = true;
+        app.key("shift-mod-space").settle();
+        assertThat(app.dump()).contains("Signature help failed").contains("server gone");
+        assertThat(app.state().code().popup()).isEmpty();
+    }
+
+    /** A signature answer for a text or caret the user has moved past changes nothing; a list of completions wins. */
+    @Example
+    void aStaleSignatureIsDroppedAndCompletionsWin() {
+        var port = new Scripted();
+        port.signature = Optional.of(new Lsp.Signature("f(a)", ""));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.key("down").key("end").type("(").frame().settle();
+        var before = app.state().code().popup();
+        var doc = app.state().doc().orElseThrow();
+        app.send(new Code.Signed(doc.id(), "import os\nos.\n", doc.caret().index(),
+                lotus.api.Result.ok(Optional.of(new Lsp.Signature("other", ""))))).settle();
+        assertThat(app.state().code().popup()).isEqualTo(before);
+        app.type("p").frame().settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
+        var now = app.state().doc().orElseThrow();
+        app.send(new Code.Signed(now.id(), now.text(), now.caret().index(),
+                lotus.api.Result.ok(Optional.of(new Lsp.Signature("other", ""))))).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
     }
 
     @Example

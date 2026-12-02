@@ -50,6 +50,11 @@ interface LanguagePort {
         return List.of();
     }
 
+    /** The signature of the call {@code at} is inside, the active one; empty when there is none. */
+    default Optional<Lsp.Signature> signature(Path file, Lsp.Pos at) throws Exception {
+        return Optional.empty();
+    }
+
     /** Every place the thing at {@code at} is used, its definition included. */
     default List<Lsp.Location> references(Path file, Lsp.Pos at) throws Exception {
         return List.of();

@@ -47,6 +47,10 @@ import org.eclipse.lsp4j.PublishDiagnosticsCapabilities;
 import org.eclipse.lsp4j.PublishDiagnosticsParams;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.ShowMessageRequestParams;
+import org.eclipse.lsp4j.SignatureHelpCapabilities;
+import org.eclipse.lsp4j.SignatureHelpParams;
+import org.eclipse.lsp4j.SignatureInformation;
+import org.eclipse.lsp4j.SignatureInformationCapabilities;
 import org.eclipse.lsp4j.SynchronizationCapabilities;
 import org.eclipse.lsp4j.TextDocumentClientCapabilities;
 import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
@@ -362,6 +366,31 @@ final class LspClients implements LanguagePort, AutoCloseable {
     }
 
     @Override
+    public Optional<Lsp.Signature> signature(Path file, Lsp.Pos at) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty()) {
+            return Optional.empty();
+        }
+        var help = server.get().remote().getTextDocumentService()
+                .signatureHelp(new SignatureHelpParams(new TextDocumentIdentifier(uri(file)), position(at)))
+                .get(TIMEOUT_S, TimeUnit.SECONDS);
+        if (help == null || help.getSignatures() == null) {
+            return Optional.empty();
+        }
+        var all = new ArrayList<Lsp.Signature>();
+        for (var s : help.getSignatures()) {
+            all.add(signature(s));
+        }
+        return Lsp.active(all, help.getActiveSignature() == null ? 0 : help.getActiveSignature());
+    }
+
+    static Lsp.Signature signature(SignatureInformation s) {
+        var doc = s.getDocumentation();
+        var text = doc == null ? null : doc.isLeft() ? doc.getLeft() : doc.getRight().getValue();
+        return new Lsp.Signature(s.getLabel() == null ? "" : s.getLabel(), text == null ? "" : text.strip());
+    }
+
+    @Override
     public List<Lsp.Location> implementation(Path file, Lsp.Pos at) throws Exception {
         var server = existing(file);
         if (server.isEmpty()) {
@@ -534,6 +563,8 @@ final class LspClients implements LanguagePort, AutoCloseable {
         text.setFormatting(new org.eclipse.lsp4j.FormattingCapabilities(false));
         text.setReferences(new org.eclipse.lsp4j.ReferencesCapabilities(false));
         text.setImplementation(new ImplementationCapabilities(false));
+        text.setSignatureHelp(new SignatureHelpCapabilities(
+                new SignatureInformationCapabilities(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT)), false));
         text.setTypeDefinition(new TypeDefinitionCapabilities(false));
         var caps = new ClientCapabilities();
         caps.setTextDocument(text);

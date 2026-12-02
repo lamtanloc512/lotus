@@ -20,6 +20,27 @@ class LspLawsTest {
         return Arbitraries.strings().withChars("ab \n\tλ😀").ofMaxLength(40);
     }
 
+    @Provide
+    Arbitrary<List<Lsp.Signature>> signatures() {
+        return Arbitraries.strings().ofMaxLength(6).map(s -> new Lsp.Signature(s, "")).list().ofMaxSize(5);
+    }
+
+    /** The active signature is one the server offered; the marked one when that index exists; none without any. */
+    @Property(tries = 300)
+    void theActiveSignatureIsOneOfTheOfferedOnesAndNoneWithoutAny(@ForAll("signatures") List<Lsp.Signature> all,
+                                                                  @ForAll int index) {
+        var got = Lsp.active(all, index);
+        if (all.isEmpty()) {
+            assertThat(got).isEmpty();
+            return;
+        }
+        assertThat(got).isPresent();
+        assertThat(all).contains(got.get());
+        if (index >= 0 && index < all.size()) {
+            assertThat(got).contains(all.get(index));
+        }
+    }
+
     @Property(tries = 500)
     void indexAndPositionAreInverse(@ForAll("texts") String text) {
         for (int i = 0; i <= text.length(); i++) {

@@ -116,7 +116,7 @@ final class Code {
     static final int HISTORY = 50;
 
     /** What floats over the editor. */
-    sealed interface Popup permits Completions, Hover {
+    sealed interface Popup permits Completions, Hover, Signature {
     }
 
     /**
@@ -147,10 +147,21 @@ final class Code {
         }
     }
 
+    /**
+     * The signature of the call the caret is in, a card above the caret.
+     *
+     * @param sig  the active signature the server gave
+     * @param line the caret's line when it was asked: the card closes when the caret leaves it
+     * @param at   where the caret was drawn
+     */
+    record Signature(Lsp.Signature sig, int line, Anchor at) implements Popup {
+    }
+
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
             Accept, AcceptAt, Dismiss, Hovered, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
-            TypeDefined, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back, Forward {
+            TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back,
+            Forward {
     }
 
     /** A server reported something on its own. */
@@ -223,6 +234,14 @@ final class Code {
 
     /** Where its type is defined. */
     record TypeDefined(Result<List<Lsp.Location>> places) implements Msg {
+    }
+
+    /** Show the signature of the call the caret is in (Shift-Command-Space). */
+    record AskSignature() implements Msg {
+    }
+
+    /** The signature for document {@code doc} as it was when asked: text and caret. */
+    record Signed(int doc, String text, int caret, Result<Optional<Lsp.Signature>> sig) implements Msg {
     }
 
     /** Format the file (Shift-Option-F). */
@@ -339,6 +358,24 @@ final class Code {
             case Implemented(var places) -> jumpTo(m, "implementation", places, env);
             case TypeDefine() -> lookFor(m, "type definition", port::typeDefinition, TypeDefined::new, env);
             case TypeDefined(var places) -> jumpTo(m, "type definition", places, env);
+            case AskSignature() -> m.doc().filter(d -> served(d, env)).map(d -> askSignature(m, d, env))
+                    .orElse(noServer(m));
+            case Signed(var doc, var text, var caret, var sig) -> {
+                var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
+                if (d.isEmpty() || c.popup().filter(p -> p instanceof Completions).isPresent()) {
+                    yield Next.of(m); // stale, or the completion list has the keys: it wins
+                }
+                if (sig.fold(x -> false, e -> true)) {
+                    yield Toasts.show(closeSignature(m), lotus.kit.Kit.Tone.ERROR, "Signature help failed",
+                            sig.fold(x -> "", e -> e));
+                }
+                var found = sig.fold(x -> x, e -> Optional.<Lsp.Signature>empty());
+                if (found.isEmpty()) {
+                    yield Next.of(closeSignature(m));
+                }
+                var at = c.caretAt().orElse(new Anchor(0, 0, 0, 0));
+                yield Next.of(m.code(c.popup(Optional.of(new Signature(found.get(), Lsp.pos(text, caret).line(), at)))));
+            }
             case Format() -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var file = d.path().get();
                 var text = d.text();
@@ -423,6 +460,21 @@ final class Code {
                 list -> list.isEmpty() ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No " + what + " found", "")
                         : update(m.notice(""), new GoTo(list.getFirst().file(), list.getFirst().span()), env),
                 e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to " + what + " failed", e));
+    }
+
+    /** Asks the servers for the signature at the caret, in a command. */
+    private static Next<Pad.Model, Pad.Msg> askSignature(Pad.Model m, Pad.Doc d, Pad.Env env) {
+        var file = d.path().get();
+        var text = d.text();
+        int caret = d.caret().index();
+        var pos = Lsp.pos(text, caret);
+        return Next.of(m, Cmd.perform(() -> env.languages().signature(file, pos),
+                r -> new Signed(d.id(), text, caret, r)));
+    }
+
+    private static Pad.Model closeSignature(Pad.Model m) {
+        return m.code().popup().filter(p -> p instanceof Signature).isPresent()
+                ? m.code(m.code().popup(Optional.empty())) : m;
     }
 
     /** The shown document's caret as a place, if the document has a file. */
@@ -539,8 +591,21 @@ final class Code {
                     var asked = complete(m, d.get(), env);
                     return Next.of(asked.state(), cmd.combine(asked.cmd()));
                 }
-                if (c.popup().isPresent() && !(typed && c.popup().get() instanceof Completions)) {
+                var text = d.map(Pad.Doc::text).orElse("");
+                int index = Math.clamp(at.index(), 0, text.length());
+                char prev = index > 0 ? text.charAt(index - 1) : '\0';
+                if (c.popup().filter(p -> p instanceof Signature).isPresent()) {
+                    var shown = (Signature) c.popup().get();
+                    if (Lsp.pos(text, index).line() != shown.line() || typed && prev == ')') {
+                        m = closeSignature(m); // the caret left the call's line, or the call closed
+                    }
+                } else if (c.popup().isPresent() && !(typed && c.popup().get() instanceof Completions)) {
                     m = m.code(m.code().popup(Optional.empty())); // the caret moved on its own: close
+                }
+                if (d.isPresent() && typed && (prev == '(' || prev == ',') && served(d.get(), env)
+                        && !(m.code().popup().orElse(null) instanceof Completions)) {
+                    var asked = askSignature(m, d.get(), env);
+                    return Next.of(asked.state(), cmd.combine(asked.cmd()));
                 }
             }
             case Pad.Show _, Pad.Cycle _, Pad.Close _, Pad.CloseActive _, Pad.Save _, Harness.ShowView _ ->
@@ -630,6 +695,8 @@ final class Code {
         if (m.code().popup().filter(p -> p instanceof Completions).isPresent()) { // the list takes these keys
             keys.putAll(Map.of("up", new Move(-1), "down", new Move(1), "enter", new Accept(), "tab", new Accept(),
                     "escape", new Dismiss()));
+        } else if (m.code().popup().filter(p -> p instanceof Signature).isPresent()) {
+            keys.put("escape", new Dismiss());
         }
         return editor.captures(keys);
     }
@@ -772,6 +839,7 @@ final class Code {
                         .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();
                 yield Optional.of(k.popover(list.at(), width, height, panel, new Dismiss()));
             }
+            case Signature shown -> Optional.of(signatureCard(shown, k));
             case Hover hover -> {
                 var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
                 for (var p : hover.problems()) {
@@ -798,6 +866,27 @@ final class Code {
                         .passThrough(true));
             }
         };
+    }
+
+    /** The signature card: its label in the code font, then its documentation. */
+    private static lotus.api.Node<Pad.Msg> signatureCard(Signature shown, lotus.kit.Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var doc = shown.sig().doc();
+        var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        parts.add(k.text(shown.sig().label(), lotus.kit.Type.SM).fontFamily(t.fonts().mono()).color(t.foreground()).key("label"));
+        if (!doc.isEmpty()) {
+            var lines = doc.lines().toList();
+            var cut = lines.size() > 12 ? String.join("\n", lines.subList(0, 12)) + "\n…" : doc;
+            parts.add(k.separator().key("sep"));
+            parts.add(markdown(cut, k).key("doc"));
+        }
+        float width = 480;
+        var panel = ui.column(parts).gap(t.space(2)).width(width).padding(lotus.api.Insets.all(t.space(3)))
+                .radius(t.radiusMd()).border(1, t.border()).background(t.card()).shadow(k.shadowLg());
+        var place = shown.at().place(width, Math.min(320, 40 + 22 * doc.lines().count()), t.space(2));
+        // the pointer goes through it, as over a hover card
+        return ui.column(ui.row(panel)).padding(lotus.api.Insets.of(place[1], 0, 0, place[0])).passThrough(true);
     }
 
     /** How tall a completion row is. */
