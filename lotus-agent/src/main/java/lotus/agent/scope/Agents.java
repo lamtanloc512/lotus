@@ -38,9 +38,13 @@ import lotus.agent.Session;
 
 /**
  * A coding agent on one project folder, built on AgentScope Java's {@link ReActAgent}: it reasons, calls
- * the {@link ProjectTools} (read, search, write, edit, run commands), and pauses for the user's approval as
- * the session's {@link Session.Mode} says. Every run reports {@link AgentEvent}s, the app's own values, so
- * the rest of the app never sees AgentScope's types.
+ * the {@link ProjectTools} (read, search, write, edit, run commands) and {@link WebTools} (fetch a page), and
+ * pauses for the user's approval as the session's {@link Session.Mode} says. Every run reports
+ * {@link AgentEvent}s, the app's own values, so the rest of the app never sees AgentScope's types.
+ *
+ * <p>{@code web_fetch} sends an address off the machine, so it is in neither {@code READS} nor {@code EDITS} and
+ * no command pattern covers it: it is asked about in the ask and edits modes, refused in plan mode, and runs
+ * unasked only in auto mode.
  *
  * <p>Engine (OOP): owns the agent, its tools and the paused calls of each session. {@link #run} and
  * {@link #answer} block until the run ends or pauses, so call them from a worker thread (a
@@ -84,6 +88,7 @@ public final class Agents implements AutoCloseable {
         this.tools = new ProjectTools(this.root);
         var toolkit = new Toolkit();
         toolkit.registerTool(tools);
+        toolkit.registerTool(new WebTools());
         var permissions = PermissionContextState.builder().mode(PermissionMode.DEFAULT);
         for (var name : READS) {
             permissions.addAllowRule(name, new PermissionRule(name, null, PermissionBehavior.ALLOW, "lotus"));
@@ -190,6 +195,9 @@ public final class Agents implements AutoCloseable {
                 read_file. Change files with edit_file or multi_edit (exact text replacements, several at once
                 in one file) or write_file (new files).
                 Run builds, tests and git with execute; commands run in the project folder.
+                Read a web page with web_fetch, only for a page the user points to or one the task clearly
+                needs (documentation, an API reference, an issue); it returns text, and the user
+                may be asked to allow each fetch.
                 Paths are relative to the project folder. Keep changes small and focused on the request.
                 When you are done, say briefly what you changed and why. The user reviews every change as a
                 diff, and may be asked to allow your edits and commands before they run.

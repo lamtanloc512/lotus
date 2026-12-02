@@ -41,8 +41,30 @@ class AgentsTest {
         Files.writeString(root.resolve("Greeting.java"), "class Greeting {\n    String text = \"old\";\n}\n");
     }
 
+    /** A server on the loopback address that counts the requests it gets, for the web_fetch tests. */
+    private com.sun.net.httpserver.HttpServer pages;
+    private final java.util.concurrent.atomic.AtomicInteger hits = new java.util.concurrent.atomic.AtomicInteger();
+
+    private String pageUrl() throws IOException {
+        pages = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        pages.createContext("/doc", ex -> {
+            hits.incrementAndGet();
+            var body = "fetched page".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "text/plain");
+            ex.sendResponseHeaders(200, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        pages.start();
+        return "http://127.0.0.1:" + pages.getAddress().getPort() + "/doc";
+    }
+
     @AfterTry
     void clean() throws IOException {
+        if (pages != null) {
+            pages.stop(0);
+        }
         for (var folder : List.of(root, userFolder)) {
             try (var walk = Files.walk(folder)) {
                 walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
@@ -189,6 +211,136 @@ class AgentsTest {
             agents.run("s1", "Say hello", Session.Mode.ASK, events::add);
             assertThat(events).anyMatch(e -> e instanceof AgentEvent.Approval);
         }
+    }
+
+    /** A model that fetches one page, then says it is done. */
+    static Model fetches(String url) {
+        var calls = new AtomicInteger();
+        return new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                if (calls.incrementAndGet() == 1) {
+                    var fetch = ToolUseBlock.builder().id("call_1").name("web_fetch").input(Map.of("url", url))
+                            .content("{\"url\":\"" + url + "\"}").build();
+                    return Flux.just(response(fetch));
+                }
+                return Flux.just(response(TextBlock.builder().text("Read it.").build()));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+        };
+    }
+
+    /** Runs the scripted fetch in {@code mode} and returns what the agent reported; {@link #hits} counts the requests made. */
+    private List<AgentEvent> fetchIn(Session.Mode mode, AgentOptions options) throws IOException {
+        var events = new ArrayList<AgentEvent>();
+        try (var agents = new Agents(root, fetches(pageUrl()), options, userFolder)) {
+            agents.run("s1", "Read the page", mode, events::add);
+        }
+        return events;
+    }
+
+    @Example
+    void askModePausesForAFetchAndRunsItOnlyWhenAllowed() throws IOException {
+        var events = new ArrayList<AgentEvent>();
+        try (var agents = new Agents(root, fetches(pageUrl()), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "Read the page", Session.Mode.ASK, events::add);
+            var s = fold(events, Session.start("s1", Session.Mode.ASK).ask("Read the page"));
+            assertThat(s.phase()).isEqualTo(Session.Phase.ASKING);
+            assertThat(s.asking()).extracting(Session.Tool::name).containsExactly("web_fetch");
+            assertThat(hits).hasValue(0);
+
+            var more = new ArrayList<AgentEvent>();
+            agents.answer("s1", Map.of("call_1", true), Session.Mode.ASK, more::add);
+            assertThat(hits).hasValue(1);
+            assertThat(more).anySatisfy(e -> assertThat(e).isInstanceOfSatisfying(AgentEvent.ToolResult.class,
+                    r -> assertThat(r.output()).contains("Status: 200").contains("fetched page")));
+        }
+    }
+
+    @Example
+    void aDeniedFetchSendsNothing() throws IOException {
+        var events = new ArrayList<AgentEvent>();
+        try (var agents = new Agents(root, fetches(pageUrl()), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "Read the page", Session.Mode.ASK, events::add);
+            agents.answer("s1", Map.of("call_1", false), Session.Mode.ASK, events::add);
+        }
+        assertThat(hits).hasValue(0);
+        assertThat(events).anySatisfy(e -> assertThat(e).isInstanceOfSatisfying(AgentEvent.ToolResult.class,
+                r -> assertThat(r.outcome()).isEqualTo(AgentEvent.Outcome.DENIED)));
+    }
+
+    @Example
+    void acceptEditsModeStillAsksBeforeAFetch() throws IOException {
+        var events = fetchIn(Session.Mode.ACCEPT_EDITS, AgentOptions.DEFAULT);
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.Approval);
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Finished);
+        assertThat(hits).hasValue(0);
+    }
+
+    @Example
+    void planModeRefusesAFetchWithoutAsking() throws IOException {
+        var events = fetchIn(Session.Mode.PLAN, AgentOptions.DEFAULT);
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
+        assertThat(events).anySatisfy(e -> assertThat(e).isInstanceOfSatisfying(AgentEvent.ToolResult.class,
+                r -> assertThat(r.outcome()).isEqualTo(AgentEvent.Outcome.DENIED)));
+        assertThat(hits).hasValue(0);
+    }
+
+    @Example
+    void autoModeFetchesWithoutAsking() throws IOException {
+        var events = fetchIn(Session.Mode.AUTO, AgentOptions.DEFAULT);
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
+        assertThat(hits).hasValue(1);
+        assertThat(events).anySatisfy(e -> assertThat(e).isInstanceOfSatisfying(AgentEvent.ToolResult.class,
+                r -> assertThat(r.output()).contains("fetched page")));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    /** "Commands that run without asking" is for shell commands: whatever it lists, a URL still waits for the user. */
+    @Example
+    void theCommandListNeverLetsAFetchRunUnasked() throws IOException {
+        var everything = new AgentOptions(20, List.of("*", "web_fetch *", "http*", "curl *"), true);
+        for (var mode : List.of(Session.Mode.ASK, Session.Mode.ACCEPT_EDITS)) {
+            var events = fetchIn(mode, everything);
+            assertThat(events).as(mode.name()).anyMatch(e -> e instanceof AgentEvent.Approval);
+        }
+        assertThat(hits).hasValue(0);
+    }
+
+    private static String outcomeOf(List<AgentEvent> events) {
+        if (events.stream().anyMatch(e -> e instanceof AgentEvent.Approval)) {
+            return "asks";
+        }
+        return events.stream().anyMatch(e -> e instanceof AgentEvent.ToolResult r
+                && r.outcome() == AgentEvent.Outcome.DENIED) ? "refused" : "runs";
+    }
+
+    /** With no command list, a fetch is treated as {@code execute} is in every mode. */
+    @Example
+    void aFetchIsTreatedLikeExecuteInEveryMode() throws IOException {
+        var seen = new java.util.LinkedHashMap<Session.Mode, String>();
+        for (var mode : Session.Mode.values()) {
+            var command = new ArrayList<AgentEvent>();
+            try (var agents = new Agents(root, runs("echo hello"), AgentOptions.DEFAULT, userFolder)) {
+                agents.run("s1", "Say hello", mode, command::add);
+            }
+            var fetch = fetchIn(mode, AgentOptions.DEFAULT);
+            assertThat(outcomeOf(fetch)).as(mode.name()).isEqualTo(outcomeOf(command));
+            seen.put(mode, outcomeOf(fetch));
+            pages.stop(0);
+        }
+        assertThat(seen).containsExactly(Map.entry(Session.Mode.ASK, "asks"),
+                Map.entry(Session.Mode.ACCEPT_EDITS, "asks"), Map.entry(Session.Mode.PLAN, "refused"),
+                Map.entry(Session.Mode.AUTO, "runs"));
+    }
+
+    @Example
+    void theBasePromptNamesWebFetchForPagesTheUserPointsTo() {
+        assertThat(Agents.basePrompt(root)).contains("web_fetch").contains("the user points to");
     }
 
     @Example

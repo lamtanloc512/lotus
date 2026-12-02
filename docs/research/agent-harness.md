@@ -53,7 +53,10 @@ to keep memory. For an editor whose point is "the agent edits your files, you re
 - `lotus-agent`: a pure session model (`AgentEvent`, `Session` with `apply`, `FileChange`, a Myers line
   `Diff`), all with laws, and `lotus.agent.scope.Agents`, the AgentScope bridge with `ProjectTools`
   (`read_file`, `list_files`, `glob_files`, `grep_files`, `write_file`, `edit_file`, `multi_edit`, `execute`) that report
-  each file's text before and after a write.
+  each file's text before and after a write, and `WebTools` (`web_fetch`: one GET of an http or https page,
+  text only, 2 MB read at most; HTML goes through the pure `HtmlText`, the decisions are the pure `WebPages`).
+  `web_fetch` sends an address off the machine, so it is in neither the read-only nor the edit set and the
+  allowed-command patterns do not apply to it: Ask and Edits modes ask, Plan mode refuses, Auto mode runs it.
 - Lotuspad: an Agent view (sessions and changes in a collapsible side panel, the conversation with tool
   cards and approval cards, a composer with the mode and Stop) beside the Editor view; files and diffs open
   in a dialog over the conversation, with Open in Editor.
