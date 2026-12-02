@@ -69,32 +69,13 @@ final class PadView {
         Menus.layer(m, k).ifPresent(layers::add);
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
-        return keys(stacked(layers), agent, m);
+        return keys(stacked(layers), m);
     }
 
     /** The app's shortcuts, on the window's root so they work with nothing focused. */
-    private static Node.Box<Msg> keys(Node.Box<Msg> box, boolean agent, Model m) {
-        box = box.onKey("mod-n", agent ? new Harness.NewSession() : new Pad.NewDoc())
-                .onKey("mod-shift-a", new Harness.ShowView(Harness.View.AGENT))
-                .onKey("mod-shift-e", new Harness.ShowView(Harness.View.EDITOR))
-                .onKey("mod-period", new Harness.Stop())
-                .onKey("mod-comma", new Settings.Show(Settings.Section.MODEL))
-                .onKey("mod-o", new Pad.OpenFolder()).onKey("mod-p", new Pad.QuickShow())
-                .onKey("mod-s", new Pad.Save()).onKey("mod-shift-s", new Pad.SaveAsShow())
-                .onKey("mod-w", new Pad.CloseActive()).onKey("mod-f", new Pad.FindShow())
-                .onKey("mod-alt-f", new Pad.FindShow()).onKey("mod-g", new Pad.FindNext())
-                .onKey("mod-shift-g", new Pad.FindPrev()).onKey("mod-b", new Pad.ToggleSidebar())
-                .onKey("ctrl-tab", new Pad.Cycle(1)).onKey("ctrl-shift-tab", new Pad.Cycle(-1))
-                .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit())
-                .onKey("mod-shift-t", new Pad.UseSyntax())
-                .onKey("ctrl-space", new Code.Complete()).onKey("f12", new Code.Define())
-                .onKey("shift-f12", new Code.FindReferences()).onKey("ctrl-minus", new Code.Back())
-                .onKey("ctrl-shift-minus", new Code.Forward())
-                .onKey("shift-alt-f", new Code.Format()).onKey("mod-alt-b", new Harness.ToggleRight())
-                .onKey("mod-alt-t", m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())
-                .onKey("f2", m.doc().flatMap(Pad.Doc::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose())).onKey("mod-shift-m", new Code.ShowProblems());
-        for (int i = 1; i <= 9; i++) {
-            box = box.onKey("mod-" + i, new Pad.Show(i - 1));
+    private static Node.Box<Msg> keys(Node.Box<Msg> box, Model m) {
+        for (var k : PadCommands.REGISTRY.keys(PadCommands.KEYS, Keymap.Context.APP, m)) {
+            box = box.onKey(k.keystroke(), k.message());
         }
         return box;
     }

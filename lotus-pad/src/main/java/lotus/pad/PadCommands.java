@@ -1,0 +1,121 @@
+package lotus.pad;
+
+import static lotus.pad.Keymap.Context.APP;
+import static lotus.pad.MenuBar.item;
+import static lotus.pad.MenuBar.menu;
+import static lotus.pad.MenuBar.separator;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import lotus.pad.Pad.Model;
+import lotus.pad.Pad.Msg;
+
+/** Lotuspad's commands, its default key map and its menu bar, as data. */
+final class PadCommands {
+
+    private PadCommands() {
+    }
+
+    /** Every command Lotuspad has, in the order the palette lists them. */
+    static final CommandRegistry<Model, Msg> REGISTRY = CommandRegistry.of(commands());
+
+    /** The default keys, all in {@code app}, in the order the window's root binds them. */
+    static final Keymap KEYS = Keymap.of(rules());
+
+    /** The macOS menu bar's layout. */
+    static final MenuBar MENU_BAR = MenuBar.of(
+            menu("Agent", item("file.new", "New Session"), item("agent.stop"), separator(), item("agent.show"),
+                    item("agent.show-editor")),
+            menu("File", item("file.new"), item("file.open-folder"), item("file.go-to-file"), separator(),
+                    item("file.save"), item("file.save-as"), separator(), item("file.close-tab")),
+            menu("Edit", item("edit.undo"), item("edit.redo"), separator(), item("edit.cut"), item("edit.copy"),
+                    item("edit.paste"), separator(), item("edit.select-all")),
+            menu("Find", item("find.show"), item("find.next"), item("find.previous")),
+            menu("View", item("view.folder-panel"), separator(), item("view.next-tab"), item("view.previous-tab"),
+                    separator(), item("view.syntax-from-theme")));
+
+    private static List<Command<Model, Msg>> commands() {
+        var out = new ArrayList<>(List.<Command<Model, Msg>>of(
+                Command.when("file.new", "New (Session or File)", "File", m -> Optional.of(
+                        m.harness().view() == Harness.View.AGENT ? new Harness.NewSession() : new Pad.NewDoc())),
+                Command.send("file.open-folder", "Open Folder…", "File", new Pad.OpenFolder()),
+                Command.send("file.go-to-file", "Go to File…", "File", new Pad.QuickShow()),
+                Command.send("file.save", "Save", "File", new Pad.Save()),
+                Command.send("file.save-as", "Save As…", "File", new Pad.SaveAsShow()),
+                Command.send("file.close-tab", "Close Tab", "File", new Pad.CloseActive()),
+                Command.when("file.rename", "Rename…", "File", m -> Optional.of(
+                        m.doc().flatMap(Pad.Doc::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose()))),
+                Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
+                Command.send("agent.show", "Show Agent", "Agent", new Harness.ShowView(Harness.View.AGENT)),
+                Command.send("agent.show-editor", "Show Editor", "Agent", new Harness.ShowView(Harness.View.EDITOR)),
+                Command.send("app.settings", "Settings…", "App", new Settings.Show(Settings.Section.MODEL)),
+                Command.send("app.quit", "Quit", "App", new Pad.Quit()),
+                Command.press("edit.undo", "Undo", "Edit", "mod-z"),
+                Command.press("edit.redo", "Redo", "Edit", "mod-shift-z"),
+                Command.press("edit.cut", "Cut", "Edit", "mod-x"),
+                Command.press("edit.copy", "Copy", "Edit", "mod-c"),
+                Command.press("edit.paste", "Paste", "Edit", "mod-v"),
+                Command.press("edit.select-all", "Select All", "Edit", "mod-a"),
+                Command.send("find.show", "Find and Replace…", "Find", new Pad.FindShow()),
+                Command.send("find.next", "Find Next", "Find", new Pad.FindNext()),
+                Command.send("find.previous", "Find Previous", "Find", new Pad.FindPrev()),
+                Command.send("view.folder-panel", "Folder Panel", "View", new Pad.ToggleSidebar()),
+                Command.send("view.right-panel", "Toggle Right Panel", "View", new Harness.ToggleRight()),
+                Command.send("view.next-tab", "Next Tab", "View", new Pad.Cycle(1)),
+                Command.send("view.previous-tab", "Previous Tab", "View", new Pad.Cycle(-1)),
+                Command.send("view.close-panel", "Close Panel", "View", new Pad.PanelClose()),
+                Command.send("view.syntax-from-theme", "Use Tab's Theme for Syntax Colours", "View", new Pad.UseSyntax()),
+                Command.when("tab.close-others", "Close Other Tabs", "Tab", m -> Optional.of(
+                        m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())),
+                Command.send("code.complete", "Show Completions", "Code", new Code.Complete()),
+                Command.send("code.definition", "Go to Definition", "Code", new Code.Define()),
+                Command.send("code.references", "Find References", "Code", new Code.FindReferences()),
+                Command.send("code.back", "Go Back", "Code", new Code.Back()),
+                Command.send("code.forward", "Go Forward", "Code", new Code.Forward()),
+                Command.send("code.format", "Format Document", "Code", new Code.Format()),
+                Command.send("code.problems", "Show Problems", "Code", new Code.ShowProblems())));
+        for (int i = 1; i <= 9; i++) {
+            out.add(Command.send("view.tab-" + i, "Show Tab " + i, "View", new Pad.Show(i - 1)));
+        }
+        return out;
+    }
+
+    private static List<Keymap.Rule> rules() {
+        var out = new ArrayList<Keymap.Rule>(List.of(
+                Keymap.bind(APP, "mod-n", "file.new"),
+                Keymap.bind(APP, "mod-shift-a", "agent.show"),
+                Keymap.bind(APP, "mod-shift-e", "agent.show-editor"),
+                Keymap.bind(APP, "mod-period", "agent.stop"),
+                Keymap.bind(APP, "mod-comma", "app.settings"),
+                Keymap.bind(APP, "mod-o", "file.open-folder"),
+                Keymap.bind(APP, "mod-p", "file.go-to-file"),
+                Keymap.bind(APP, "mod-s", "file.save"),
+                Keymap.bind(APP, "mod-shift-s", "file.save-as"),
+                Keymap.bind(APP, "mod-w", "file.close-tab"),
+                Keymap.bind(APP, "mod-f", "find.show"),
+                Keymap.bind(APP, "mod-alt-f", "find.show"),
+                Keymap.bind(APP, "mod-g", "find.next"),
+                Keymap.bind(APP, "mod-shift-g", "find.previous"),
+                Keymap.bind(APP, "mod-b", "view.folder-panel"),
+                Keymap.bind(APP, "ctrl-tab", "view.next-tab"),
+                Keymap.bind(APP, "ctrl-shift-tab", "view.previous-tab"),
+                Keymap.bind(APP, "escape", "view.close-panel"),
+                Keymap.bind(APP, "mod-q", "app.quit"),
+                Keymap.bind(APP, "mod-shift-t", "view.syntax-from-theme"),
+                Keymap.bind(APP, "ctrl-space", "code.complete"),
+                Keymap.bind(APP, "f12", "code.definition"),
+                Keymap.bind(APP, "shift-f12", "code.references"),
+                Keymap.bind(APP, "ctrl-minus", "code.back"),
+                Keymap.bind(APP, "ctrl-shift-minus", "code.forward"),
+                Keymap.bind(APP, "shift-alt-f", "code.format"),
+                Keymap.bind(APP, "mod-alt-b", "view.right-panel"),
+                Keymap.bind(APP, "mod-alt-t", "tab.close-others"),
+                Keymap.bind(APP, "f2", "file.rename"),
+                Keymap.bind(APP, "mod-shift-m", "code.problems")));
+        for (int i = 1; i <= 9; i++) {
+            out.add(Keymap.bind(APP, "mod-" + i, "view.tab-" + i));
+        }
+        return out;
+    }
+}
