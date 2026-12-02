@@ -60,7 +60,8 @@ No clusters of booleans, nullable fields and timestamps whose combinations encod
 ## 6. The frame, as types
 
 `view` → `Node` → `measure` → `Measured` → `apply` → `paint`. Each phase accepts only the previous phase's type, so the order is enforced by the compiler.
-- Layout is our own flexbox subset in pure Java inside `lotus.core` (no native layout engine).
+- Layout is our own flexbox subset in pure Java inside `lotus.core` (no native layout engine). Width flows down; text wraps to the width it gets.
+- **Row trap:** a row never shrinks a child without `grow`, so `row(text(long))` overflows instead of wrapping. Put paragraphs in a `column` (it hands its text its width), or give the text or its box `grow(1)`.
 - Hit-test **after** layout and **before** paint, so hover and cursor are right in the same frame.
 - Batch draws by spatial z-order (order = highest overlapping order + 1).
 

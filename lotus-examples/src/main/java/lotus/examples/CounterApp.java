@@ -1,10 +1,19 @@
 package lotus.examples;
 
+import static lotus.examples.Kit.Light.ACCENT;
+import static lotus.examples.Kit.Light.CARD;
+import static lotus.examples.Kit.Light.INK;
+import static lotus.examples.Kit.Light.LINE;
+import static lotus.examples.Kit.Light.MUTED;
+import static lotus.examples.Kit.Light.WINDOW;
+
+import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Program;
+import lotus.api.Shadow;
 import lotus.api.Ui;
 import lotus.api.Update;
 
@@ -14,13 +23,6 @@ public final class CounterApp {
     private CounterApp() {
     }
 
-    private static final Color WINDOW = Color.hex(0xF4F4F5);
-    private static final Color CARD = Color.WHITE;
-    private static final Color INK = Color.hex(0x18181B);
-    private static final Color MUTED = Color.hex(0x71717A);
-    private static final Color KEY = Color.hex(0xF4F4F5);
-    private static final Color ACCENT = Color.hex(0x7C5CFF);
-
     /** The state: just the count. */
     public record Model(int count) {
         Model plus(int n) {
@@ -29,17 +31,22 @@ public final class CounterApp {
     }
 
     static Node<Update<Model>> view(Model m, Ui<Update<Model>> ui) {
+        var less = Kit.button(ui, "−  Less", s -> s.plus(-1), CARD, INK)
+                .border(1, LINE).radius(12).grow(1).height(46);
+        var more = Kit.button(ui, "+  More", s -> s.plus(1), ACCENT, Color.WHITE)
+                .radius(12).grow(1).height(46)
+                .shadow(new Shadow(0, 6, 16, 0, Color.rgba(109, 74, 255, 70)));
         var card = ui.column(
-                        ui.text("COUNTER").fontSize(11).fontWeight(FontWeight.SEMI_BOLD).color(MUTED),
-                        ui.text(String.valueOf(m.count())).fontSize(64).fontWeight(FontWeight.BOLD).color(INK),
+                        ui.text("COUNTER").fontSize(11).fontWeight(FontWeight.SEMI_BOLD).letterSpacing(1.4f).color(MUTED),
+                        Kit.vspace(ui, 6),
+                        ui.text(String.valueOf(m.count())).fontSize(80).fontWeight(FontWeight.BOLD)
+                                .letterSpacing(-3).color(INK),
                         ui.text(m.count() == 1 ? "1 press so far" : m.count() + " presses so far")
-                                .fontSize(13).color(MUTED),
-                        Kit.vspace(ui, 8),
-                        ui.row(
-                                Kit.button(ui, "−  Less", s -> s.plus(-1), KEY, INK).grow(1).height(44),
-                                Kit.button(ui, "+  More", s -> s.plus(1), ACCENT, Color.WHITE).grow(1).height(44)
-                        ).gap(10))
-                .gap(6).padding(Insets.all(28)).radius(20).background(CARD).width(340);
+                                .fontSize(14).color(MUTED),
+                        Kit.vspace(ui, 22),
+                        ui.row(less, more).gap(10))
+                .align(Align.CENTER).padding(Insets.of(30, 28, 28, 28)).radius(22).background(CARD)
+                .border(1, LINE).shadow(new Shadow(0, 18, 44, 0, Color.rgba(24, 24, 27, 22))).width(360);
         return ui.column(ui.spacer(), ui.row(ui.spacer(), card, ui.spacer()), ui.spacer())
                 .background(WINDOW);
     }

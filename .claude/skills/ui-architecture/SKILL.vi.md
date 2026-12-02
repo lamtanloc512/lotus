@@ -56,7 +56,8 @@ Không dùng cụm boolean, field nullable và timestamp mà tổ hợp của ch
 ## 6. Frame, dưới dạng kiểu
 
 `view` → `Node` → `measure` → `Measured` → `apply` → `paint`. Mỗi pha chỉ nhận kiểu của pha trước, nên compiler ép đúng thứ tự.
-- Layout là tập con flexbox tự viết bằng Java thuần trong `lotus.core` (không dùng engine layout native).
+- Layout là tập con flexbox tự viết bằng Java thuần trong `lotus.core` (không dùng engine layout native). Bề rộng đi từ trên xuống; chữ xuống dòng theo bề rộng được cấp.
+- **Bẫy của hàng:** hàng không bao giờ co một con không có `grow`, nên `row(text(dài))` sẽ tràn thay vì xuống dòng. Đặt đoạn văn trong `column` (cột cấp bề rộng cho chữ), hoặc cho chữ hay box chứa nó `grow(1)`.
 - Hit-test **sau** layout và **trước** paint, nên hover và con trỏ đúng ngay trong frame đó.
 - Gom lô vẽ theo thứ tự z không gian (thứ tự = thứ tự lớn nhất đang chồng lên + 1).
 

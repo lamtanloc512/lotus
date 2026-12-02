@@ -54,7 +54,7 @@ Build: `JAVA_HOME=/opt/jdk-25 mvn -q verify` (JDK 25, Maven 3.9).
 
 ## Trạng thái
 
-Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (chữ và vẽ bằng Skia, chụp PNG); `lotus.examples` chứa các app mẫu. Tiếp theo là animation, viền và đổ bóng, xuống dòng chữ, và cửa sổ thật. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
+Đã có và đã test: `lotus.api` (các kiểu giá trị), `lotus.core` (layout flexbox có kích thước cố định và grow, hit-test, xuất cây, host headless) và `lotus.render` (đoạn văn Skia có xuống dòng, cắt kèm dấu "…", khoảng cách dòng, giãn chữ; nền bo góc, viền và đổ bóng mềm; chụp PNG); `lotus.examples` chứa các app mẫu. Tiếp theo: con trong hàng mặc định co được (như `flex-shrink` của CSS), animation và cửa sổ thật. Repo cũng chứa bộ quy tắc thiết kế trong [`.claude/skills/`](.claude/skills/), rút từ *Effective Java* (bản 3) và *Functional Programming in Scala*. Mỗi skill có `SKILL.md` tiếng Anh cho agent và `SKILL.vi.md` tiếng Việt để đọc (bảng dưới dẫn tới bản tiếng Việt):
 
 | Skill | Nội dung |
 |---|---|
