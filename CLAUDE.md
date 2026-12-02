@@ -45,7 +45,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 | `lotus.render` | Skia (Skija 0.143.18): text measuring, painting, PNG snapshots | OOP, local mutation | built |
 | `lotus.desktop` | Real windows: JWM 0.4.25 for windows and input, Skia on the GPU; `Desktop.run(program, options, text)` | OOP shell | built (mouse, keyboard, clipboard, IME) |
 | `lotus.examples` | Sample apps (counter, agent panel), `Gallery`, which renders them to PNG, and `DesktopDemo`, which opens them in a window | FP views | built |
-| `lotus.pad` | Lotuspad, a Notepad++-style editor: folder panel, tabs, ⌘P, find and replace, status bar (`lotus.pad.Lotuspad [folder]`) | FP views, disk work as `Cmd` | built |
+| `lotus.pad` | Lotuspad, a Notepad++-style editor: folder panel, tabs, ⌘P, find and replace, syntax colours, status bar, safe ⌘Q (`lotus.pad.Lotuspad [folder] [--dark]`) | FP views, disk work as `Cmd` | built |
 | `lotus.platform` | What JWM lacks: accessibility | OOP | planned |
 
 `lotus.api`, `lotus.motion` and `lotus.core` may only `requires java.base` (and each other); `lotus.api` reads `lotus.motion` for `Spring`.

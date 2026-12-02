@@ -79,7 +79,7 @@ public final class Ui<M> {
      */
     public Node.Editor<M> editor(String text, Function<? super String, ? extends M> onChange) {
         return new Node.Editor<>(text, Style.empty(), Style.empty(), onChange, java.util.Optional.empty(),
-                List.of(), Style.empty(), java.util.Optional.empty(), true, false);
+                List.of(), Style.empty(), java.util.Optional.empty(), true, false, Highlighter.NONE);
     }
 
     /** Flexible space with a share of 1. */

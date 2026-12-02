@@ -35,7 +35,7 @@ final class PadView {
                 .onKey("mod-alt-f", new Pad.FindShow()).onKey("mod-g", new Pad.FindNext())
                 .onKey("mod-shift-g", new Pad.FindPrev()).onKey("mod-b", new Pad.ToggleSidebar())
                 .onKey("ctrl-tab", new Pad.Cycle(1)).onKey("ctrl-shift-tab", new Pad.Cycle(-1))
-                .onKey("escape", new Pad.PanelClose());
+                .onKey("escape", new Pad.PanelClose()).onKey("mod-q", new Pad.Quit());
         for (int i = 1; i <= 9; i++) {
             root = root.onKey("mod-" + i, new Pad.Show(i - 1));
         }
@@ -173,7 +173,8 @@ final class PadView {
         var d = m.doc().get();
         var editor = ui.editor(d.text(), Pad.Edit::new).onCaret(Pad.Caret::new).autofocus(true).grow(1)
                 .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(13).lineHeight(1.6f).color(t.foreground()))
-                .gutter(Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground()));
+                .gutter(Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground()))
+                .highlight(Languages.highlighter(Languages.of(d.name()), t));
         if (m.panel() == Panel.FIND && !m.find().isEmpty()) {
             editor = editor.marks(Search.all(d.text(), m.find(), 2_000),
                     Style.empty().background(t.warning().withAlpha(0.25)));
@@ -192,20 +193,8 @@ final class PadView {
 
     // ---- status bar ------------------------------------------------------------------------------
 
-    static final Map<String, String> LANGUAGES = Map.ofEntries(Map.entry("java", "Java"), Map.entry("kt", "Kotlin"),
-            Map.entry("scala", "Scala"), Map.entry("js", "JavaScript"), Map.entry("mjs", "JavaScript"),
-            Map.entry("ts", "TypeScript"), Map.entry("tsx", "TypeScript"), Map.entry("json", "JSON"),
-            Map.entry("md", "Markdown"), Map.entry("py", "Python"), Map.entry("rs", "Rust"), Map.entry("go", "Go"),
-            Map.entry("c", "C"), Map.entry("h", "C"), Map.entry("cpp", "C++"), Map.entry("swift", "Swift"),
-            Map.entry("html", "HTML"), Map.entry("css", "CSS"), Map.entry("xml", "XML"), Map.entry("yml", "YAML"),
-            Map.entry("yaml", "YAML"), Map.entry("toml", "TOML"), Map.entry("sh", "Shell"), Map.entry("sql", "SQL"),
-            Map.entry("txt", "Plain Text"));
-
     static String language(Pad.Doc d) {
-        var name = d.name();
-        int dot = name.lastIndexOf('.');
-        return dot < 0 ? "Plain Text" : LANGUAGES.getOrDefault(name.substring(dot + 1).toLowerCase(Locale.ROOT),
-                name.substring(dot + 1).toUpperCase(Locale.ROOT));
+        return Languages.of(d.name()).name();
     }
 
     private static Node<Msg> status(Model m, Kit<Msg> k) {

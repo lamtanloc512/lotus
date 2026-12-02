@@ -21,10 +21,16 @@ public final class Lotuspad {
     private Lotuspad() {
     }
 
-    /** The editor on {@code root}, in {@code theme}. */
+    /** The editor on {@code root}, in {@code theme}, that never quits (for tests). */
     public static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme) {
+        return program(root, theme, () -> { });
+    }
+
+    /** The editor on {@code root}, in {@code theme}; {@code quit} ends the app. */
+    public static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme, Runnable quit) {
         var dir = root.toAbsolutePath().normalize();
-        return Program.of(Pad.initial(dir), Pad.start(dir), (m, ui) -> PadView.view(m, ui, theme), Pad::update);
+        return Program.of(Pad.initial(dir), Pad.start(dir), (m, ui) -> PadView.view(m, ui, theme),
+                (m, msg) -> Pad.update(m, msg, quit));
     }
 
     public static void main(String[] args) {
@@ -39,8 +45,8 @@ public final class Lotuspad {
             theme = theme.withFonts(Fonts.auvyx());
         }
         try (var text = SkiaText.of(theme.fonts().sans())) {
-            Desktop.run(program(folder, theme), WindowOptions.of("Lotuspad", Size.of(1200, 800))
-                    .colors(theme.background(), theme.foreground(), theme.ring()), text);
+            Desktop.run(program(folder, theme, Desktop::quit), WindowOptions.of("Lotuspad", Size.of(1200, 800))
+                    .colors(theme.background(), theme.foreground(), theme.ring()), text, new Pad.Quit());
         }
     }
 }

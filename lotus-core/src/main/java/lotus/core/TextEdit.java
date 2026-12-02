@@ -168,6 +168,20 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         return with(text, extend ? anchor : to, to, Optional.empty());
     }
 
+    /** Selects the word around {@code index} (or the run of spaces or punctuation there): a double click. */
+    public TextEdit selectWord(int index) {
+        var range = Graphemes.wordAt(text, Math.clamp(index, 0, text.length()));
+        return with(text, range[0], range[1], Optional.empty());
+    }
+
+    /** Selects the line around {@code index}, with its line break: a triple click. */
+    public TextEdit selectLine(int index) {
+        int i = Math.clamp(index, 0, text.length());
+        int start = lineStart(i);
+        int end = text.indexOf('\n', i);
+        return with(text, start, end < 0 ? text.length() : end + 1, Optional.empty());
+    }
+
     /** Selects all the text. */
     public TextEdit selectAll() {
         return with(text, 0, text.length(), Optional.empty());

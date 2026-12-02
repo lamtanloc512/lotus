@@ -68,11 +68,13 @@ public final class Interaction {
      * @param areas       each editor's caret, selection, undo history and scroll position, by node; kept
      *                    for editors not on screen (a file in another tab) up to {@link #AREAS}
      * @param seen        the autofocus fields and editors on screen at the last frame: a new one takes focus
+     * @param clicks      the last press, to tell double and triple clicks
      * @param <M>         the message type
      */
     public record State<M>(Pointer.State<M> pointer, Optional<Focus> focus, boolean selecting,
                            Optional<KeyCode> shortcut, boolean blurred, Map<NodeId, Scroll> scroll,
-                           Optional<Point> hover, Motion motion, Map<NodeId, Area> areas, java.util.Set<NodeId> seen) {
+                           Optional<Point> hover, Motion motion, Map<NodeId, Area> areas, java.util.Set<NodeId> seen,
+                           Clicks clicks) {
         public State {
             Objects.requireNonNull(pointer, "pointer");
             Objects.requireNonNull(focus, "focus");
@@ -82,14 +84,15 @@ public final class Interaction {
             Objects.requireNonNull(motion, "motion");
             areas = Map.copyOf(areas);
             seen = java.util.Set.copyOf(seen);
+            Objects.requireNonNull(clicks, "clicks");
         }
 
         State<M> withAreas(Map<NodeId, Area> areas) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks);
         }
 
         State<M> withFocus(Optional<Focus> focus) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks);
         }
 
         /** The focused editor's state, if an editor has focus. */
@@ -98,11 +101,11 @@ public final class Interaction {
         }
 
         State<M> withScroll(Map<NodeId, Scroll> scroll) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks);
         }
 
         State<M> withMotion(Motion motion) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks);
         }
 
         /** The clock, in seconds. */
@@ -143,6 +146,24 @@ public final class Interaction {
             Objects.requireNonNull(track, "track");
         }
     }
+
+    /**
+     * The last press: where, when, and how many came in a row (2 for a double click).
+     *
+     * @param at    when, on the clock
+     * @param where where
+     * @param count how many presses in a row, near each other and each within {@link #MULTI_CLICK} seconds
+     */
+    public record Clicks(double at, Point where, int count) {
+        /** No press yet. */
+        public static final Clicks NONE = new Clicks(Double.NEGATIVE_INFINITY, Point.of(0, 0), 0);
+    }
+
+    /** How soon a press must follow the last one to count as a double or triple click, in seconds. */
+    public static final double MULTI_CLICK = 0.4;
+
+    /** How far apart, in logical pixels, presses of one multi-click may be. */
+    public static final float MULTI_CLICK_DISTANCE = 4;
 
     /** How many editors' states are kept, the least recently used dropped first. */
     public static final int AREAS = 64;
@@ -313,7 +334,7 @@ public final class Interaction {
     /** Like {@link #initial()}; with {@code reduceMotion} every transition and smooth scroll jumps to its end. */
     public static <M> State<M> initial(boolean reduceMotion) {
         return new State<>(Pointer.initial(), Optional.empty(), false, Optional.empty(), false, Map.of(),
-                Optional.empty(), new Motion(0, Map.of(), 0, reduceMotion), Map.of(), java.util.Set.of());
+                Optional.empty(), new Motion(0, Map.of(), 0, reduceMotion), Map.of(), java.util.Set.of(), Clicks.NONE);
     }
 
     /**
@@ -338,7 +359,7 @@ public final class Interaction {
             case KeyDown(var k) -> key(state, k, laidOut, measured, platform, text, out);
             case TextInput(var t, var start, var end) -> {
                 var typed = new State<>(state.pointer(), state.focus(), state.selecting(), Optional.empty(),
-                        state.blurred(), state.scroll(), state.hover(), state.motion(), state.areas(), state.seen());
+                        state.blurred(), state.scroll(), state.hover(), state.motion(), state.areas(), state.seen(), state.clicks());
                 boolean stray = state.shortcut().map(k -> k.token().equalsIgnoreCase(t)).orElse(false);
                 yield stray ? typed : edit(typed, measured, text, out, true, e -> e.commit(t, start, end));
             }
@@ -377,6 +398,15 @@ public final class Interaction {
             case Pointer.Up(var at) -> Optional.of(at);
             case Pointer.Leave _ -> Optional.<Point>empty();
         };
+        var clicks = s.clicks();
+        if (e instanceof Pointer.Down(var at)) {
+            var last = clicks;
+            boolean again = s.now() - last.at() <= MULTI_CLICK
+                    && Math.abs(at.x() - last.where().x()) <= MULTI_CLICK_DISTANCE
+                    && Math.abs(at.y() - last.where().y()) <= MULTI_CLICK_DISTANCE;
+            clicks = new Clicks(s.now(), at, again ? last.count() % 3 + 1 : 1);
+        }
+        int count = clicks.count();
         switch (e) {
             case Pointer.Down(var at) -> {
                 var hit = FocusTree.at(measured, at);
@@ -388,17 +418,29 @@ public final class Interaction {
                     var lines = Lines.of(area.edit().shown());
                     var m = Editors.metrics(editor.get(), lines.count(), text);
                     int index = Editors.indexAt(lines, area, m, target.box().bounds(), at, text);
+                    var placed = area.edit().placeCaret(index, false);
+                    if (count == 2) {
+                        placed = placed.selectWord(index);
+                    } else if (count == 3) {
+                        placed = placed.selectLine(index);
+                    }
                     var areas = new HashMap<>(s.areas());
-                    areas.put(target.id(), area.with(area.edit().placeCaret(index, false)));
+                    areas.put(target.id(), area.with(placed));
                     s = s.withAreas(areas);
                     focus = Optional.of(new Focus(target.id(), true, Optional.empty()));
-                    selecting = true;
+                    selecting = count == 1;
                     blurred = false;
                 } else if (hit.isPresent() && field.isPresent()) {
                     var target = hit.get();
                     var edit = focus.filter(f -> f.id().equals(target.id())).flatMap(Focus::edit)
                             .orElseGet(() -> TextEdit.of(field.get().value()));
-                    edit = edit.placeCaret(indexAt(target.box(), field.get(), edit, at, text), false);
+                    int index = indexAt(target.box(), field.get(), edit, at, text);
+                    edit = edit.placeCaret(index, false);
+                    if (count == 2) {
+                        edit = edit.selectWord(index);
+                    } else if (count == 3) {
+                        edit = edit.selectAll();
+                    }
                     focus = Optional.of(new Focus(target.id(), true, Optional.of(edit)));
                     selecting = true;
                     blurred = false;
@@ -431,7 +473,8 @@ public final class Interaction {
             }
             case Pointer.Up _, Pointer.Leave _ -> selecting = false;
         }
-        return new State<>(press.state(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(), s.areas(), s.seen());
+        return new State<>(press.state(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(),
+                s.areas(), s.seen(), clicks);
     }
 
     private static <M> int indexAt(LayoutBox<M> box, Node.Input<M> field, TextEdit edit, Point at, TextMeasurer text) {
@@ -446,7 +489,7 @@ public final class Interaction {
                                     Platform platform, TextMeasurer text, List<Effect<M>> out) {
         var state = new State<>(s.pointer(), s.focus(), s.selecting(),
                 k.isShortcut() ? Optional.of(k.key()) : Optional.<KeyCode>empty(), s.blurred(), s.scroll(), s.hover(),
-                s.motion(), s.areas(), s.seen());
+                s.motion(), s.areas(), s.seen(), s.clicks());
         var target = state.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         var edit = state.focus().flatMap(Focus::edit);
         var field = target.flatMap(FocusTree.Target::input);
@@ -545,7 +588,7 @@ public final class Interaction {
         var target = all.get(to);
         var edit = target.input().map(in -> TextEdit.selectingAll(in.value()));
         var focused = new State<>(s.pointer(), Optional.of(new Focus(target.id(), true, edit)), false, s.shortcut(),
-                false, s.scroll(), s.hover(), s.motion(), s.areas(), s.seen());
+                false, s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks());
         return reveal(focused, target, laidOut);
     }
 
@@ -576,7 +619,7 @@ public final class Interaction {
         }
         var f = s.focus().orElseThrow();
         return new State<>(s.pointer(), Optional.of(new Focus(f.id(), f.visible(), Optional.of(next))), s.selecting(),
-                s.shortcut(), s.blurred(), s.scroll(), s.hover(), s.motion(), s.areas(), s.seen());
+                s.shortcut(), s.blurred(), s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks());
     }
 
     // ---- editors ----------------------------------------------------------------------------
@@ -753,7 +796,16 @@ public final class Interaction {
             }
             var ed = t.editor().get();
             var area = areaFor(s, t.id(), ed);
-            area = area.with(area.edit().adopt(ed.text()));
+            var adopted = area.edit().adopt(ed.text());
+            if (s.areas().containsKey(t.id()) && !adopted.text().equals(area.edit().text())) {
+                // the program changed the text (replace all, a reload): one more step to undo
+                var undo = new ArrayList<>(area.undo());
+                undo.add(area.edit());
+                area = new Area(adopted, undo, List.of(), Double.NEGATIVE_INFINITY, -1, area.scrollX(),
+                        area.scrollY(), area.applied(), area.usedAt());
+            } else {
+                area = area.with(adopted);
+            }
             area = new Area(area.edit(), area.undo(), area.redo(), area.typedAt(), s.areas().containsKey(t.id())
                     ? s.areas().get(t.id()).goal() : -1, area.scrollX(), area.scrollY(), area.applied(), s.now());
             var lines = Lines.of(area.edit().shown());
@@ -776,7 +828,7 @@ public final class Interaction {
         }
         s = s.withAreas(areas);
         return new State<>(s.pointer(), focus, s.selecting() && focus.isPresent(), s.shortcut(), s.blurred(),
-                s.scroll(), s.hover(), s.motion(), s.areas(), seen);
+                s.scroll(), s.hover(), s.motion(), s.areas(), seen, s.clicks());
     }
 
     // ---- scrolling ----------------------------------------------------------------------------
@@ -1018,8 +1070,12 @@ public final class Interaction {
      * @param number its number, from 1
      * @param text   its text, tabs expanded
      * @param y      its top
+     * @param runs   its syntax colours, in indices of {@code text}
      */
-    public record Row(int number, String text, float y) {
+    public record Row(int number, String text, float y, List<lotus.api.Highlighter.Token> runs) {
+        public Row {
+            runs = List.copyOf(runs);
+        }
     }
 
     /**
@@ -1098,7 +1154,7 @@ public final class Interaction {
             t.editor().ifPresent(ed -> {
                 var area = areaFor(state, t.id(), ed);
                 boolean focused = state.focus().map(Focus::id).equals(Optional.of(t.id()));
-                editors.put(t.box(), Editors.view(t.box(), ed, area, focused, blinkOn, text));
+                editors.put(t.box(), Editors.view(t.id(), t.box(), ed, area, focused, blinkOn, text));
             });
         }
         var target = state.focus().flatMap(f -> FocusTree.find(measured, f.id()));

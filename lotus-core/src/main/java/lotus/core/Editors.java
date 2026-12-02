@@ -129,8 +129,8 @@ final class Editors {
     // ---- what to draw ---------------------------------------------------------------------------
 
     /** The editor as drawn: visible rows, caret, selection, marks and composition, in window coordinates. */
-    static Interaction.EditorView view(LayoutBox<?> box, Node.Editor<?> ed, Interaction.Area area, boolean focused,
-                                       boolean caretOn, TextMeasurer text) {
+    static Interaction.EditorView view(NodeId id, LayoutBox<?> box, Node.Editor<?> ed, Interaction.Area area,
+                                       boolean focused, boolean caretOn, TextMeasurer text) {
         var edit = area.edit();
         var lines = Lines.of(edit.shown());
         var m = metrics(ed, lines.count(), text);
@@ -139,8 +139,21 @@ final class Editors {
         int first = Math.max(0, (int) Math.floor(area.scrollY() / m.lineHeight()));
         int last = Math.min(lines.count() - 1, (int) Math.floor((area.scrollY() + b.height()) / m.lineHeight()));
         var rows = new ArrayList<Interaction.Row>();
+        var colours = Highlights.rows(id, ed.highlighter(), lines, first, last);
         for (int i = first; i <= last; i++) {
-            rows.add(new Interaction.Row(i + 1, Lines.expand(lines.line(i)), b.y() + i * m.lineHeight() - area.scrollY()));
+            var raw = lines.line(i);
+            var runs = new ArrayList<lotus.api.Highlighter.Token>();
+            if (!colours.isEmpty()) {
+                for (var t : colours.get(i - first).tokens()) { // into indices of the tab-expanded line
+                    int s0 = Math.min(t.start(), raw.length());
+                    int e0 = Math.min(t.end(), raw.length());
+                    if (e0 > s0) {
+                        runs.add(new lotus.api.Highlighter.Token(Lines.expandedIndex(raw, s0),
+                                Lines.expandedIndex(raw, e0), t.style()));
+                    }
+                }
+            }
+            rows.add(new Interaction.Row(i + 1, Lines.expand(raw), b.y() + i * m.lineHeight() - area.scrollY(), runs));
         }
         var selection = new ArrayList<Rect>();
         if (edit.hasSelection() && !edit.composing()) {

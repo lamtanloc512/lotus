@@ -106,9 +106,11 @@ new Track(0, 100, 0, now, Spring.smooth()).value(now + 0.1)   // lotus.motion: e
 
 ## Lotuspad
 
-<p align="center"><img src="docs/images/lotuspad.png" alt="Lotuspad editing a 1,300-line Java file, find bar open with 56 matches" width="80%"></p>
+<p align="center"><img src="docs/images/lotuspad.png" alt="Lotuspad showing a Java file with syntax colours" width="49%"> <img src="docs/images/lotuspad-dark.png" alt="Lotuspad in the dark theme showing Markdown" width="49%"></p>
 
-A Notepad++-style editor built with lotus-ui ([`lotus-pad`](lotus-pad/src/main/java/lotus/pad)): a folder panel, tabs, ⌘P to open a file by a few of its letters, ⌘F find and replace with every match highlighted, ⌘S save (⇧⌘S save as; files keep their CRLF line ends), ⌘N, ⌘W (twice to discard unsaved changes), ⌘1–9 and ⌃Tab for tabs, ⌘B for the panel, and a status bar with line, column, selection, language, encoding and line ends. The text is `ui.editor`: it draws only the lines on screen, with line numbers, undo (⌘Z, ⇧⌘Z), Tab and ⇧Tab over selected lines, Enter keeping the indent, and the macOS caret keys. Run it with `lotus.pad.Lotuspad [folder]` (see CLAUDE.md). Not yet: syntax highlighting, word wrap, native open and save dialogs.
+A Notepad++-style editor built with lotus-ui ([`lotus-pad`](lotus-pad/src/main/java/lotus/pad)): a folder panel, tabs, ⌘P to open a file by a few of its letters, ⌘F find and replace with every match highlighted, ⌘S save (⇧⌘S save as; files keep their CRLF line ends), ⌘N, ⌘W (twice to discard unsaved changes), ⌘1–9 and ⌃Tab for tabs, ⌘B for the panel, and a status bar with line, column, selection, language, encoding and line ends. The text is `ui.editor`: it draws only the lines on screen, with line numbers, undo (⌘Z, ⇧⌘Z), Tab and ⇧Tab over selected lines, Enter keeping the indent, and the macOS caret keys. Syntax colours for Java, Kotlin, Scala, JavaScript, TypeScript, C, C++, Rust, Go, Swift, CSS, Python, shell, YAML, TOML, JSON, Markdown and XML/HTML, from theme tokens, so both themes work; double-click selects a word and triple-click a line; replace can be undone; ⌘Q and the close button ask before losing unsaved files. Run it with `lotus.pad.Lotuspad [folder] [--dark]` (see CLAUDE.md). Not yet: word wrap, native open and save dialogs.
+
+Highlighting is `editor.highlight(highlighter)`: a `Highlighter` colours one line at a time from the state the line starts in (inside a block comment, a text block...). The runtime remembers each line's start state and, after an edit, highlights again only from the changed line to the bottom of the screen; a property test checks this always equals highlighting the whole file.
 
 ## Status
 

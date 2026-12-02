@@ -87,6 +87,36 @@ public final class Graphemes {
         return isBoundary(text, i) ? i : next(text, i);
     }
 
+    /**
+     * The word around {@code index} as {@code {start, end}}: the run of word characters it touches (the one
+     * after it first), else the run of other non-space characters, else the run of spaces.
+     */
+    public static int[] wordAt(String text, int index) {
+        if (text.isEmpty()) {
+            return new int[] {0, 0};
+        }
+        int i = Math.clamp(index, 0, text.length());
+        int probe = i < text.length() ? i : Character.offsetByCodePoints(text, i, -1);
+        if (i > 0 && i < text.length() && !isWord(text.codePointAt(i)) && isWord(text.codePointBefore(i))) {
+            probe = Character.offsetByCodePoints(text, i, -1); // the caret ends a word: take that word
+        }
+        int kind = kind(text.codePointAt(probe));
+        int start = probe;
+        while (start > 0 && kind(text.codePointBefore(start)) == kind) {
+            start -= Character.charCount(text.codePointBefore(start));
+        }
+        int end = probe;
+        while (end < text.length() && kind(text.codePointAt(end)) == kind) {
+            end += Character.charCount(text.codePointAt(end));
+        }
+        return new int[] {floor(text, start), isBoundary(text, end) ? end : next(text, end)};
+    }
+
+    /** 0 word, 1 space, 2 line break, 3 anything else. */
+    private static int kind(int cp) {
+        return isWord(cp) ? 0 : cp == '\n' ? 2 : Character.isWhitespace(cp) ? 1 : 3;
+    }
+
     private static boolean isWord(int cp) {
         return switch (Character.getType(cp)) {
             case Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK,

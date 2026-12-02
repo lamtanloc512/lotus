@@ -82,6 +82,7 @@ class EditorTest {
         float y = box.y() + 17.5f + 5; // line 2
         app.click(x, y);
         assertThat(app.dump()).contains("editor 2:4 \"sec|ond line\"");
+        app.advance(Duration.ofSeconds(1)); // not a double click
         app.feedDrag(x, y, x + 4 * 7, y + 17.5f); // to line 3, which ends at column 6
         assertThat(app.dump()).contains("editor 3:6 selected=14");
     }
@@ -127,6 +128,20 @@ class EditorTest {
         assertThat(app.pending()).isEqualTo(before); // composing sends nothing: the program sees committed text
         app.type("chào").frame();
         assertThat(app.state().text()).isEqualTo("Xin chào");
+    }
+
+    @Example
+    void doubleClickSelectsAWordAndTripleClickALine() {
+        var app = notes("let answer = 42;\nnext");
+        var box = app.measured().root().children().getFirst().bounds();
+        float x = box.x() + 42 + 6 * 7 + 1; // inside "answer"
+        float y = box.y() + 5;
+        app.click(x, y).click(x, y);
+        assertThat(app.dump()).contains("editor 1:11 selected=6 \"let [answer] = 42;\"");
+        app.click(x, y);
+        assertThat(app.dump()).contains("selected=17"); // the whole line and its line break
+        app.advance(Duration.ofSeconds(1)).click(x, y).advance(Duration.ofSeconds(1)).click(x, y);
+        assertThat(app.dump()).contains("editor 1:7 \""); // two slow clicks are two single clicks
     }
 
     // ---- laws ---------------------------------------------------------------------------------

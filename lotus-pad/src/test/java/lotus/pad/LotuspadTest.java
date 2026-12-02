@@ -126,4 +126,33 @@ class LotuspadTest {
         assertThat(Files.readString(root.resolve("docs/hello.txt"))).isEqualTo("hello");
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hello.txt");
     }
+
+    @Example
+    void replaceAllCanBeUndone() {
+        var app = pad().press("notes.txt").settle();
+        app.key("mod-f").frame().type("alpha").frame().key("tab").type("omega").frame();
+        app.press("All").frame().frame();
+        assertThat(app.state().doc().orElseThrow().text()).startsWith("omega");
+        app.key("escape").frame().frame().key("mod-z").frame(); // back in the text: undo
+        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("alpha\nbeta\nalpha again\n");
+    }
+
+    @Example
+    void quittingAsksOnlyWhenSomethingIsUnsaved() {
+        var quits = new java.util.concurrent.atomic.AtomicInteger();
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), quits::incrementAndGet), Size.of(1200, 800),
+                TextMeasurer.monospace(), Platform.MAC).settle();
+        app.press("notes.txt").settle().type("x").frame();
+        app.key("mod-q").settle();
+        assertThat(quits.get()).isZero();
+        assertThat(app.dump()).contains("1 file has unsaved changes");
+        app.type("y").frame().key("mod-q").settle(); // typing in between takes the first ⌘Q back
+        assertThat(quits.get()).isZero();
+        app.key("mod-q").settle();
+        assertThat(quits.get()).isEqualTo(1);
+        var clean = Headless.start(Lotuspad.program(root, Theme.light(), quits::incrementAndGet), Size.of(1200, 800),
+                TextMeasurer.monospace(), Platform.MAC).settle();
+        clean.send(new Pad.Quit()).settle();
+        assertThat(quits.get()).isEqualTo(2); // nothing unsaved: at once
+    }
 }

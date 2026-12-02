@@ -62,7 +62,15 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     private boolean shown;
     private volatile boolean closed;
 
-    private Host(Program<S, M> program, WindowOptions options, SkiaText text, Backend backend) {
+    /** The open windows, for {@link Desktop#quit()}. */
+    private static final java.util.List<Host<?, ?>> OPEN = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    private final java.util.Optional<M> closeRequest;
+
+    private Host(Program<S, M> program, WindowOptions options, SkiaText text, Backend backend,
+                 java.util.Optional<M> closeRequest) {
+        this.closeRequest = closeRequest;
+        OPEN.add(this);
         this.text = text;
         this.options = options;
         this.window = App.makeWindow();
@@ -78,8 +86,26 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     }
 
     /** Opens the window; called on the UI thread from {@link App#start}. */
-    static <S, M> Host<S, M> open(Program<S, M> program, WindowOptions options, SkiaText text, Backend backend) {
-        return new Host<>(program, options, text, backend);
+    static <S, M> Host<S, M> open(Program<S, M> program, WindowOptions options, SkiaText text, Backend backend,
+                                  java.util.Optional<M> closeRequest) {
+        return new Host<>(program, options, text, backend, closeRequest);
+    }
+
+    /** Closes every open window. UI thread only. */
+    static void closeAll() {
+        for (var host : OPEN) {
+            host.close();
+        }
+    }
+
+    /** The user asked to close: ask the program if it wants asking, else close. */
+    private void requestClose() {
+        if (closeRequest.isPresent()) {
+            loop.send(closeRequest.get());
+            window.requestFrame();
+        } else {
+            close();
+        }
     }
 
     @Override
@@ -100,6 +126,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 var at = logical(b.getX(), b.getY());
                 pointer(b.isPressed() ? new Pointer.Down(at) : new Pointer.Up(at));
             }
+            case EventKey k when k.isPressed() && platform == Platform.MAC
+                    && JwmInput.keystroke(k.getKey(), k._modifiers).equals(java.util.Optional.of(QUIT)) -> requestClose();
             case EventKey k when k.isPressed() -> JwmInput.keystroke(k.getKey(), k._modifiers)
                     .ifPresent(stroke -> feed(new Interaction.KeyDown(stroke)));
             case EventTextInput t -> feed(new Interaction.TextInput(t.getText(), t.getReplacementStart(),
@@ -108,7 +136,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                     t.getReplacementStart(), t.getReplacementEnd()));
             case EventMouseScroll w -> feed(JwmInput.wheel(w, scale));
             case EventWindowFocusOut _ -> pointer(new Pointer.Leave());
-            case EventWindowCloseRequest _ -> close();
+            case EventWindowCloseRequest _ -> requestClose();
             default -> {
             }
         }
@@ -226,7 +254,14 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         });
     }
 
+    /** ⌘Q: macOS apps quit with it from their menu; JWM windows have no menu, so the window takes it. */
+    private static final lotus.api.Keystroke QUIT = lotus.api.Keystroke.parse("cmd-q", Platform.MAC);
+
     private void close() {
+        if (closed) {
+            return;
+        }
+        OPEN.remove(this);
         closed = true;
         loop.close();
         window.close();

@@ -339,12 +339,14 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
      * @param markStyle   how marks look
      * @param select      a selection the program asks for (find, go to line), applied once per token
      * @param lineNumbers draw the line-number gutter
-     * @param autofocus   take focus when shown, if nothing else has it
+     * @param autofocus   take focus when it appears
+     * @param highlighter colours the text by language ({@link Highlighter#NONE} for plain text)
      * @param <M>         the message type
      */
     record Editor<M>(String text, Style style, Style gutter, Function<? super String, ? extends M> onChange,
                      java.util.Optional<Function<? super Position, ? extends M>> onCaret, List<TextRange> marks,
-                     Style markStyle, java.util.Optional<Selection> select, boolean lineNumbers, boolean autofocus)
+                     Style markStyle, java.util.Optional<Selection> select, boolean lineNumbers, boolean autofocus,
+                     Highlighter highlighter)
             implements Node<M> {
 
         public Editor {
@@ -356,6 +358,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             marks = List.copyOf(marks);
             Objects.requireNonNull(markStyle, "markStyle");
             Objects.requireNonNull(select, "select");
+            Objects.requireNonNull(highlighter, "highlighter");
         }
 
         /** The message for the text {@code text}. */
@@ -366,41 +369,47 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This editor with {@code extra} combined over its text style. */
         public Editor<M> style(Style extra) {
             return new Editor<>(text, style.combine(extra), gutter, onChange, onCaret, marks, markStyle, select,
-                    lineNumbers, autofocus);
+                    lineNumbers, autofocus, highlighter);
         }
 
         /** This editor with {@code extra} combined over its gutter style. */
         public Editor<M> gutter(Style extra) {
             return new Editor<>(text, style, gutter.combine(extra), onChange, onCaret, marks, markStyle, select,
-                    lineNumbers, autofocus);
+                    lineNumbers, autofocus, highlighter);
         }
 
         /** Sends {@code onCaret.apply(position)} whenever the caret or selection moves. */
         public Editor<M> onCaret(Function<? super Position, ? extends M> onCaret) {
             return new Editor<>(text, style, gutter, onChange, java.util.Optional.of(onCaret), marks, markStyle,
-                    select, lineNumbers, autofocus);
+                    select, lineNumbers, autofocus, highlighter);
         }
 
         /** Highlights {@code ranges} with {@code look}'s background. */
         public Editor<M> marks(List<TextRange> ranges, Style look) {
             return new Editor<>(text, style, gutter, onChange, onCaret, ranges, markStyle.combine(look), select,
-                    lineNumbers, autofocus);
+                    lineNumbers, autofocus, highlighter);
         }
 
         /** Asks the editor to select and reveal {@code range}, once per {@code token}. */
         public Editor<M> select(TextRange range, Object token) {
             return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle,
-                    java.util.Optional.of(new Selection(range, token)), lineNumbers, autofocus);
+                    java.util.Optional.of(new Selection(range, token)), lineNumbers, autofocus, highlighter);
         }
 
         /** Draws line numbers ({@code true}) or not. */
         public Editor<M> lineNumbers(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, on, autofocus);
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, on, autofocus, highlighter);
         }
 
         /** Takes focus when shown, if nothing else has it ({@code true}) or not. */
         public Editor<M> autofocus(boolean on) {
-            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, on);
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, on, highlighter);
+        }
+
+        /** Colours the text with {@code h}. */
+        public Editor<M> highlight(Highlighter h) {
+            return new Editor<>(text, style, gutter, onChange, onCaret, marks, markStyle, select, lineNumbers, autofocus,
+                    h);
         }
 
         /** Grows along the parent's main axis. */

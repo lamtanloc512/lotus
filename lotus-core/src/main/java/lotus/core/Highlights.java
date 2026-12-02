@@ -1,0 +1,88 @@
+package lotus.core;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import lotus.api.Highlighter;
+
+/**
+ * Syntax highlighting for editors, incremental: the state at the start of each line is remembered per
+ * editor, and after an edit only lines from the first changed one are highlighted again, and only as far
+ * down as the screen shows. Results equal {@link #full} (a law); the memo only saves work.
+ *
+ * <p>The memo is local mutation behind a pure interface: it is checked against the text and highlighter it
+ * was made from, so a stale entry is never used. Thread-safe.
+ */
+public final class Highlights {
+
+    private Highlights() {
+    }
+
+    /** How many editors' line states are remembered. */
+    static final int EDITORS = 32;
+
+    private record Memo(Highlighter highlighter, String text, int[] states, int known) {
+    }
+
+    private static final Map<Object, Memo> MEMO = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Object, Memo> eldest) {
+            return size() > EDITORS;
+        }
+    };
+
+    /**
+     * The tokens of lines {@code first..last} of {@code text}, highlighting from where {@code editor}'s
+     * memo is still valid.
+     */
+    public static List<Highlighter.Line> rows(Object editor, Highlighter h, Lines text, int first, int last) {
+        if (h == Highlighter.NONE || first > last) {
+            return List.of();
+        }
+        int[] states;
+        int known;
+        synchronized (MEMO) {
+            var memo = MEMO.get(editor);
+            if (memo != null && memo.highlighter() == h) {
+                // lines before the first changed one keep their start states
+                int same = Arrays.mismatch(memo.text().toCharArray(), text.text().toCharArray());
+                int valid = same < 0 ? memo.known() : Math.min(memo.known(), text.lineOf(same));
+                states = Arrays.copyOf(memo.states(), Math.max(memo.states().length, last + 1));
+                known = valid;
+            } else {
+                states = new int[last + 1];
+                states[0] = Highlighter.START;
+                known = 0;
+            }
+        }
+        if (states.length < last + 1) {
+            states = Arrays.copyOf(states, last + 1);
+        }
+        for (int i = known; i < last; i++) {
+            states[i + 1] = h.line(text.line(i), states[i]).end();
+        }
+        known = Math.max(known, last);
+        var out = new ArrayList<Highlighter.Line>(last - first + 1);
+        for (int i = first; i <= last; i++) {
+            out.add(h.line(text.line(i), states[i]));
+        }
+        synchronized (MEMO) {
+            MEMO.put(editor, new Memo(h, text.text(), states, known));
+        }
+        return out;
+    }
+
+    /** Every line's tokens, highlighting from the top: what {@link #rows} must agree with. */
+    public static List<Highlighter.Line> full(Highlighter h, Lines text) {
+        var out = new ArrayList<Highlighter.Line>(text.count());
+        int state = Highlighter.START;
+        for (int i = 0; i < text.count(); i++) {
+            var line = h.line(text.line(i), state);
+            out.add(line);
+            state = line.end();
+        }
+        return out;
+    }
+}

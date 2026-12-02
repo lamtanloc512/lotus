@@ -170,7 +170,7 @@ public final class Painter {
             canvas.drawRect(rect(sel), fill);
         }
         for (var row : view.rows()) {
-            text.draw(canvas, row.text(), view.spec(), ink, view.left(), row.y(), UNBOUNDED);
+            text.drawRuns(canvas, row.text(), view.spec(), ink, row.runs(), view.left(), row.y());
         }
         fill.setColor(ink);
         view.composition().ifPresent(u -> canvas.drawRect(rect(u), fill));

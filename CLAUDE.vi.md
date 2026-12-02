@@ -47,7 +47,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 | `lotus.render` | Skia (Skija 0.143.18): đo chữ, vẽ, chụp PNG | OOP, mutation cục bộ | đã có |
 | `lotus.desktop` | Cửa sổ thật: JWM 0.4.25 lo cửa sổ và input, Skia vẽ trên GPU; `Desktop.run(program, options, text)` | Vỏ OOP | đã có (chuột, bàn phím, clipboard, IME) |
 | `lotus.examples` | App mẫu (counter, agent panel), `Gallery` render chúng ra PNG, và `DesktopDemo` mở chúng trong cửa sổ | View FP | đã có |
-| `lotus.pad` | Lotuspad, trình soạn thảo kiểu Notepad++: panel thư mục, tab, ⌘P, tìm và thay thế, thanh trạng thái (`lotus.pad.Lotuspad [thư mục]`) | View FP, việc đọc ghi file là `Cmd` | đã có |
+| `lotus.pad` | Lotuspad, trình soạn thảo kiểu Notepad++: panel thư mục, tab, ⌘P, tìm và thay thế, tô màu cú pháp, thanh trạng thái, ⌘Q an toàn (`lotus.pad.Lotuspad [thư mục] [--dark]`) | View FP, việc đọc ghi file là `Cmd` | đã có |
 | `lotus.platform` | Phần JWM còn thiếu: accessibility | OOP | dự kiến |
 
 `lotus.api`, `lotus.motion` và `lotus.core` chỉ được `requires java.base` (và lẫn nhau); `lotus.api` đọc `lotus.motion` để dùng `Spring`.

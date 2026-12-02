@@ -106,9 +106,11 @@ new Track(0, 100, 0, now, Spring.smooth()).value(now + 0.1)   // lotus.motion: c
 
 ## Lotuspad
 
-<p align="center"><img src="docs/images/lotuspad.png" alt="Lotuspad mở file Java 1.300 dòng, thanh tìm kiếm có 56 kết quả" width="80%"></p>
+<p align="center"><img src="docs/images/lotuspad.png" alt="Lotuspad hiển thị file Java có tô màu cú pháp" width="49%"> <img src="docs/images/lotuspad-dark.png" alt="Lotuspad giao diện tối hiển thị Markdown" width="49%"></p>
 
-Trình soạn thảo kiểu Notepad++ viết bằng lotus-ui ([`lotus-pad`](lotus-pad/src/main/java/lotus/pad)): panel thư mục, tab, ⌘P mở file bằng vài chữ cái trong tên, ⌘F tìm và thay thế với mọi kết quả được tô sáng, ⌘S lưu (⇧⌘S lưu thành; file giữ nguyên kiểu xuống dòng CRLF), ⌘N, ⌘W (nhấn hai lần để bỏ thay đổi chưa lưu), ⌘1–9 và ⌃Tab chuyển tab, ⌘B ẩn hiện panel, và thanh trạng thái có dòng, cột, vùng chọn, ngôn ngữ, mã hóa và kiểu xuống dòng. Phần văn bản là `ui.editor`: chỉ vẽ các dòng đang thấy, có số dòng, undo (⌘Z, ⇧⌘Z), Tab và ⇧Tab trên các dòng được chọn, Enter giữ thụt lề, và các phím di chuyển con trỏ kiểu macOS. Chạy bằng `lotus.pad.Lotuspad [thư mục]` (xem CLAUDE.md). Chưa có: tô màu cú pháp, tự xuống dòng, hộp thoại mở và lưu file native.
+Trình soạn thảo kiểu Notepad++ viết bằng lotus-ui ([`lotus-pad`](lotus-pad/src/main/java/lotus/pad)): panel thư mục, tab, ⌘P mở file bằng vài chữ cái trong tên, ⌘F tìm và thay thế với mọi kết quả được tô sáng, ⌘S lưu (⇧⌘S lưu thành; file giữ nguyên kiểu xuống dòng CRLF), ⌘N, ⌘W (nhấn hai lần để bỏ thay đổi chưa lưu), ⌘1–9 và ⌃Tab chuyển tab, ⌘B ẩn hiện panel, và thanh trạng thái có dòng, cột, vùng chọn, ngôn ngữ, mã hóa và kiểu xuống dòng. Phần văn bản là `ui.editor`: chỉ vẽ các dòng đang thấy, có số dòng, undo (⌘Z, ⇧⌘Z), Tab và ⇧Tab trên các dòng được chọn, Enter giữ thụt lề, và các phím di chuyển con trỏ kiểu macOS. Tô màu cú pháp cho Java, Kotlin, Scala, JavaScript, TypeScript, C, C++, Rust, Go, Swift, CSS, Python, shell, YAML, TOML, JSON, Markdown và XML/HTML, dùng token của theme nên chạy được cả hai theme; nhấp đúp chọn một từ, nhấp ba lần chọn một dòng; thay thế có thể undo; ⌘Q và nút đóng cửa sổ hỏi trước khi mất file chưa lưu. Chạy bằng `lotus.pad.Lotuspad [thư mục] [--dark]` (xem CLAUDE.md). Chưa có: tự xuống dòng, hộp thoại mở và lưu file native.
+
+Tô màu là `editor.highlight(highlighter)`: một `Highlighter` tô từng dòng một, bắt đầu từ trạng thái của dòng đó (đang trong comment khối, text block...). Runtime nhớ trạng thái đầu mỗi dòng và sau mỗi lần sửa chỉ tô lại từ dòng thay đổi tới cuối màn hình; một property test kiểm tra kết quả này luôn bằng việc tô cả file từ đầu.
 
 ## Trạng thái
 

@@ -86,11 +86,12 @@ public final class Pad {
      * @param sidebar   the folder panel shows
      * @param nextId    the next document id
      * @param closeArmed a dirty tab was asked to close once: the next ⌘W discards its changes
+     * @param quitArmed  quitting was asked once with unsaved files: the next ⌘Q quits anyway
      */
     public record Model(Path root, Map<Path, List<Entry>> listings, Set<Path> expanded, List<Path> index, List<Doc> docs,
                         int active, Panel panel, String find, String replace, String query, String saveAs,
                         Optional<TextRange> found, int token, String notice, boolean sidebar, int nextId,
-                        boolean closeArmed) {
+                        boolean closeArmed, boolean quitArmed) {
 
         public Model {
             listings = Map.copyOf(listings);
@@ -106,61 +107,66 @@ public final class Pad {
 
         Model docs(List<Doc> docs, int active) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs,
-                    Optional.empty(), token, notice, sidebar, nextId, false);
+                    Optional.empty(), token, notice, sidebar, nextId, false, quitArmed);
         }
 
         Model doc(Doc d) {
             var list = new ArrayList<>(docs);
             list.set(active, d);
             return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
-                    found, token, notice, sidebar, nextId, closeArmed);
+                    found, token, notice, sidebar, nextId, closeArmed, quitArmed);
         }
 
         Model panel(Panel p) {
             return new Model(root, listings, expanded, index, docs, active, p, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, false);
+                    token, notice, sidebar, nextId, false, quitArmed);
         }
 
         Model notice(String n) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, n, sidebar, nextId, closeArmed);
+                    token, n, sidebar, nextId, closeArmed, quitArmed);
         }
 
         Model found(Optional<TextRange> f) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, f,
-                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closeArmed);
+                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closeArmed, quitArmed);
         }
 
         Model texts(String find, String replace, String query, String saveAs) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed);
         }
 
         Model tree(Map<Path, List<Entry>> listings, Set<Path> expanded) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed);
         }
 
         Model index(List<Path> index) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closeArmed);
+                    token, notice, sidebar, nextId, closeArmed, quitArmed);
         }
 
         Model sidebar(boolean on) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, on, nextId, closeArmed);
+                    token, notice, on, nextId, closeArmed, quitArmed);
         }
 
         Model armed(boolean on) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, on);
+                    token, notice, sidebar, nextId, on, quitArmed);
+        }
+
+        Model quit(boolean armed) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, notice, sidebar, nextId, closeArmed, armed);
         }
 
         Model added(Doc d) {
             var list = new ArrayList<>(docs);
             list.add(d);
             return new Model(root, listings, expanded, index, list, list.size() - 1, panel, find, replace, query,
-                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), false);
+                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), false, quitArmed);
         }
     }
 
@@ -168,7 +174,15 @@ public final class Pad {
     public sealed interface Msg permits Toggle, Listed, Indexed, Open, Opened, Edit, Caret, Show, Close, CloseActive,
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
-            ToggleSidebar {
+            ToggleSidebar, Quit, Quitting {
+    }
+
+    /** The user asked to quit (⌘Q, the window's close button). */
+    public record Quit() implements Msg {
+    }
+
+    /** Quitting is under way. */
+    public record Quitting() implements Msg {
     }
 
     /** Open or close a folder in the panel. */
@@ -296,7 +310,7 @@ public final class Pad {
     /** The empty editor on {@code root}. */
     static Model initial(Path root) {
         return new Model(root, Map.of(), Set.of(root), List.of(), List.of(), -1, Panel.NONE, "", "", "", "",
-                Optional.empty(), 0, "", true, 1, false);
+                Optional.empty(), 0, "", true, 1, false, false);
     }
 
     /** List the root and index it. */
@@ -310,8 +324,40 @@ public final class Pad {
 
     // ---- update --------------------------------------------------------------------------------
 
+    /** {@link #update(Model, Msg, Runnable)} for tests that never quit. */
     static Next<Model, Msg> update(Model m, Msg msg) {
+        return update(m, msg, () -> { });
+    }
+
+    /**
+     * The next state for {@code msg}; {@code quit} ends the app (run as a command, never here).
+     */
+    static Next<Model, Msg> update(Model m, Msg msg, Runnable quit) {
+        if (!(msg instanceof Quit) && !(msg instanceof Quitting) && m.quitArmed()
+                && !(msg instanceof Caret) && !(msg instanceof Listed) && !(msg instanceof Indexed)) {
+            m = m.quit(false); // anything the user does in between takes the ⌘Q back
+        }
+        var model = m;
         return switch (msg) {
+            case Quit() -> {
+                long unsaved = model.docs().stream().filter(Doc::dirty).count();
+                if (unsaved == 0 || model.quitArmed()) {
+                    yield Next.of(model.quit(false), Cmd.perform(() -> {
+                        quit.run();
+                        return true;
+                    }, r -> new Quitting()));
+                }
+                yield Next.of(model.quit(true).notice(unsaved + (unsaved == 1 ? " file has" : " files have")
+                        + " unsaved changes: \u2318S to save, \u2318Q again to quit without saving"));
+            }
+            case Quitting() -> Next.of(model);
+            default -> step(model, msg, quit);
+        };
+    }
+
+    private static Next<Model, Msg> step(Model m, Msg msg, Runnable quit) {
+        return switch (msg) {
+            case Quit _, Quitting _ -> throw new IllegalStateException("handled in update");
             case Toggle(var folder) -> {
                 var expanded = new HashSet<>(m.expanded());
                 if (!expanded.remove(folder)) {
@@ -393,12 +439,12 @@ public final class Pad {
                     .orElse(m.notice(m.find().isEmpty() ? "" : "No match")));
             case ReplaceOne() -> {
                 if (m.doc().isEmpty() || m.found().isEmpty()) {
-                    yield update(m, new FindNext());
+                    yield step(m, new FindNext(), quit);
                 }
                 var d = m.doc().get();
                 var r = m.found().get();
                 if (r.end() > d.text().length() || !d.text().regionMatches(true, r.start(), m.find(), 0, r.length())) {
-                    yield update(m, new FindNext());
+                    yield step(m, new FindNext(), quit);
                 }
                 var text = d.text().substring(0, r.start()) + m.replace() + d.text().substring(r.end());
                 var after = m.doc(d.text(text));
@@ -423,10 +469,10 @@ public final class Pad {
             case PanelClose() -> Next.of(m.panel(Panel.NONE).found(Optional.empty()).notice(""));
             case QuickShow() -> Next.of(m.panel(Panel.QUICK_OPEN).texts(m.find(), m.replace(), "", m.saveAs()));
             case Query(var q) -> Next.of(m.texts(m.find(), m.replace(), q, m.saveAs()));
-            case QuickPick(var file) -> update(m, new Open(file));
+            case QuickPick(var file) -> step(m, new Open(file), quit);
             case QuickFirst() -> {
                 var best = Search.files(m.root(), m.index(), m.query(), 1);
-                yield best.isEmpty() ? Next.of(m) : update(m, new Open(best.getFirst()));
+                yield best.isEmpty() ? Next.of(m) : step(m, new Open(best.getFirst()), quit);
             }
             case ToggleSidebar() -> Next.of(m.sidebar(!m.sidebar()));
         };

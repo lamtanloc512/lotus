@@ -35,10 +35,29 @@ public final class Desktop {
      * @param text    measures and draws text; stays open until this returns
      */
     public static <S, M> void run(Program<S, M> program, WindowOptions options, SkiaText text) {
+        run(program, options, text, java.util.Optional.empty());
+    }
+
+    /**
+     * Like {@link #run(Program, WindowOptions, SkiaText)}, but closing the window (its close button, or ⌘Q on
+     * macOS) sends {@code closeRequest} to the program instead of closing: the program decides, and quits
+     * with a command that calls {@link #quit()} (an editor asks about unsaved files first).
+     */
+    public static <S, M> void run(Program<S, M> program, WindowOptions options, SkiaText text, M closeRequest) {
+        run(program, options, text, java.util.Optional.of(Objects.requireNonNull(closeRequest, "closeRequest")));
+    }
+
+    private static <S, M> void run(Program<S, M> program, WindowOptions options, SkiaText text,
+                                   java.util.Optional<M> closeRequest) {
         Objects.requireNonNull(program, "program");
         Objects.requireNonNull(options, "options");
         Objects.requireNonNull(text, "text");
         var backend = Backend.current();
-        App.start(() -> Host.open(program, options, text, backend));
+        App.start(() -> Host.open(program, options, text, backend, closeRequest));
+    }
+
+    /** Closes every window and ends {@link #run}. Safe from any thread (a command's, typically). */
+    public static void quit() {
+        App.runOnUIThread(Host::closeAll);
     }
 }

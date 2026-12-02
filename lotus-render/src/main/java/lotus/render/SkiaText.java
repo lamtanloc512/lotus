@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import lotus.api.Highlighter;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.core.TextSpec;
@@ -53,7 +54,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     private final java.util.HashMap<TextSpec, Float> leading = new java.util.HashMap<>();
     private boolean closed;
 
-    private record Key(String text, TextSpec spec, int argb) {
+    private record Key(String text, TextSpec spec, int argb, List<Highlighter.Token> runs) {
     }
 
     private SkiaText(String family, List<FontFace> faces) {
@@ -215,10 +216,40 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     }
 
     private Paragraph paragraph(String text, TextSpec spec, int argb) {
+        return paragraph(text, spec, argb, List.of());
+    }
+
+    /**
+     * Draws one line of {@code text} with syntax colours: each run's colour and weight over {@code argb}
+     * and {@code spec}; text outside the runs keeps them. Runs are sorted, not overlapping, in UTF-16 indices.
+     */
+    void drawRuns(Canvas canvas, String text, TextSpec spec, int argb, List<Highlighter.Token> runs, float x, float y) {
+        if (text.isEmpty()) {
+            return;
+        }
+        var p = paragraph(text, spec, argb, runs);
+        p.layout(UNBOUNDED_LAYOUT);
+        p.paint(canvas, x, y + halfLeading(spec));
+    }
+
+    private TextStyle style(TextSpec spec, int argb, lotus.api.FontWeight weight) {
+        var style = new TextStyle()
+                .setFontFamilies(familiesFor(spec))
+                .setFontSize(spec.fontSize())
+                .setFontStyle(new FontStyle(weight.value(), 5, FontSlant.UPRIGHT))
+                .setColor(argb)
+                .setLetterSpacing(spec.letterSpacing());
+        if (spec.lineHeight() > 0) {
+            style.setHeight(spec.lineHeight());
+        }
+        return style;
+    }
+
+    private Paragraph paragraph(String text, TextSpec spec, int argb, List<Highlighter.Token> runs) {
         if (closed) {
             throw new IllegalStateException("SkiaText is closed");
         }
-        var key = new Key(text, spec, argb);
+        var key = new Key(text, spec, argb, runs);
         var cached = cache.get(key);
         if (cached != null) {
             return cached;
@@ -239,7 +270,26 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
                 paragraphStyle.setEllipsis("…");
             }
             try (var builder = new ParagraphBuilder(paragraphStyle, fonts)) {
-                var p = builder.pushStyle(style).addText(text).build();
+                builder.pushStyle(style);
+                int at = 0;
+                for (var run : runs) {
+                    int from = Math.clamp(run.start(), at, text.length());
+                    int to = Math.clamp(run.end(), from, text.length());
+                    if (from > at) {
+                        builder.addText(text.substring(at, from));
+                    }
+                    if (to > from) {
+                        var w = run.style().fontWeight().orElse(spec.weight());
+                        try (var own = style(spec, run.style().color().map(lotus.api.Color::argb).orElse(argb), w)) {
+                            builder.pushStyle(own).addText(text.substring(from, to)).popStyle();
+                        }
+                    }
+                    at = to;
+                }
+                if (at < text.length()) {
+                    builder.addText(text.substring(at));
+                }
+                var p = builder.build();
                 cache.put(key, p);
                 if (cache.size() > MAX_PARAGRAPHS) {
                     var eldest = cache.entrySet().iterator().next();
