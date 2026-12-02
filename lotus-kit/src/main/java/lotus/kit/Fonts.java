@@ -13,9 +13,9 @@ import java.util.Objects;
  *
  * <p>Value type: immutable and thread-safe.
  *
- * @param sans    the text face
- * @param mono    the code face
- * @param display the headline face
+ * @param sans    the text face, or a stack of faces separated by commas
+ * @param mono    the code face (monospaced), or a stack
+ * @param display the headline face, or a stack
  */
 public record Fonts(String sans, String mono, String display) {
 
@@ -42,22 +42,28 @@ public record Fonts(String sans, String mono, String display) {
     }
 
     /**
-     * The UI fonts of the operating system named {@code osName} (as {@code os.name} reports it):
+     * The UI and code fonts of the operating system named {@code osName} (as {@code os.name} reports it), as
+     * stacks tried in order (like CSS {@code font-family}), so code always falls back to another monospaced
+     * font:
      * <ul>
-     *   <li>macOS: San Francisco ({@code .AppleSystemUIFont}) and Menlo;</li>
-     *   <li>Windows: Segoe UI and Consolas;</li>
-     *   <li>anything else: the fontconfig aliases {@code sans-serif} and {@code monospace}, which resolve to
-     *       the desktop's configured fonts on Linux.</li>
+     *   <li>macOS: San Francisco ({@code .AppleSystemUIFont}); code in SF Mono, the system monospaced font
+     *       ({@code .AppleSystemUIFontMonospaced}), then Menlo, Monaco, Courier New;</li>
+     *   <li>Windows: Segoe UI Variable, Segoe UI; code in Cascadia Mono (Windows 11), then Consolas, Courier
+     *       New;</li>
+     *   <li>anything else: the fontconfig aliases {@code sans-serif} and {@code monospace} (the desktop's own
+     *       choices on Linux), code then DejaVu Sans Mono, Liberation Mono, Noto Sans Mono.</li>
      * </ul>
      */
     public static Fonts platform(String osName) {
         var os = osName.toLowerCase(Locale.ROOT);
         if (os.contains("mac") || os.contains("darwin")) {
-            return new Fonts(".AppleSystemUIFont", "Menlo", ".AppleSystemUIFont");
+            return new Fonts(".AppleSystemUIFont, Helvetica Neue",
+                    ".AppleSystemUIFontMonospaced, SF Mono, Menlo, Monaco, Courier New", ".AppleSystemUIFont, Helvetica Neue");
         }
         if (os.contains("windows")) {
-            return new Fonts("Segoe UI", "Consolas", "Segoe UI");
+            return new Fonts("Segoe UI Variable Text, Segoe UI", "Cascadia Mono, Consolas, Courier New",
+                    "Segoe UI Variable Display, Segoe UI");
         }
-        return new Fonts("sans-serif", "monospace", "sans-serif");
+        return new Fonts("sans-serif", "monospace, DejaVu Sans Mono, Liberation Mono, Noto Sans Mono", "sans-serif");
     }
 }

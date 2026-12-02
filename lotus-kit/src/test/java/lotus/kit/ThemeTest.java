@@ -72,10 +72,13 @@ class ThemeTest {
 
     @Example
     void platformFontsPerOperatingSystem() {
-        assertThat(Fonts.platform("Mac OS X").sans()).isEqualTo(".AppleSystemUIFont");
-        assertThat(Fonts.platform("Windows 11")).isEqualTo(new Fonts("Segoe UI", "Consolas", "Segoe UI"));
-        assertThat(Fonts.platform("Linux")).isEqualTo(new Fonts("sans-serif", "monospace", "sans-serif"));
-        assertThat(Theme.light().withFonts(Fonts.platform("Linux")).fonts().mono()).isEqualTo("monospace");
+        assertThat(Fonts.platform("Mac OS X").sans()).startsWith(".AppleSystemUIFont");
+        assertThat(Fonts.platform("Mac OS X").mono()).startsWith(".AppleSystemUIFontMonospaced, SF Mono, Menlo");
+        assertThat(Fonts.platform("Windows 11").mono()).startsWith("Cascadia Mono, Consolas");
+        assertThat(Fonts.platform("Linux").mono()).startsWith("monospace, DejaVu Sans Mono");
+        for (var os : new String[] {"Mac OS X", "Windows 11", "Linux"}) { // code never falls back to a proportional font
+            assertThat(Fonts.platform(os).mono()).doesNotContain("Inter").doesNotContain("Helvetica").doesNotContain("Segoe UI,");
+        }
         assertThat(Theme.light().withFonts(Fonts.platform("Linux")).background()).isEqualTo(Theme.light().background());
         assertThat(Theme.light().fonts()).isEqualTo(Fonts.platform()); // native by default
         assertThat(Theme.dark().withFonts(Fonts.auvyx()).fonts().sans()).isEqualTo("Recursive");

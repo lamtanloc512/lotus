@@ -142,4 +142,19 @@ class SkiaTextTest {
         assertThat(TEXT.caretX(line, BODY, visible.length()))
                 .isCloseTo(TEXT.measure(visible, BODY, NONE).width(), org.assertj.core.api.Assertions.within(1f));
     }
+
+    @Example
+    void aFontStackFallsBackInOrderSoCodeStaysMonospaced() {
+        var missing = new TextSpec(13, FontWeight.REGULAR, 0, 0, 0, "No Such Mono, DejaVu Sans Mono, Inter");
+        assertThat(TEXT.familyFor(missing)).isEqualTo("DejaVu Sans Mono");
+        float narrow = TEXT.measure("iiiiiiii", missing, NONE).width();
+        float wide = TEXT.measure("WWWWWWWW", missing, NONE).width();
+        assertThat(narrow).isEqualTo(wide); // monospaced: i and W take the same room
+        assertThat(SkiaText.stack(" A ,B,, C")).containsExactly("A", "B", "C");
+        // the generic name means the system's choice, drawn in it: as wide as DejaVu Sans Mono here
+        var generic = new TextSpec(13, FontWeight.REGULAR, 0, 0, 0, "monospace");
+        var dejavu = new TextSpec(13, FontWeight.REGULAR, 0, 0, 0, "DejaVu Sans Mono");
+        assertThat(TEXT.measure("iiiiiiii", generic, NONE).width()).isEqualTo(TEXT.measure("WWWWWWWW", generic, NONE).width())
+                .isEqualTo(TEXT.measure("iiiiiiii", dejavu, NONE).width());
+    }
 }

@@ -59,7 +59,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
 
     private SkiaText(String family, List<FontFace> faces) {
         Objects.requireNonNull(family, "family");
-        families = java.util.stream.Stream.concat(java.util.stream.Stream.of(family), FALLBACKS.stream())
+        families = java.util.stream.Stream.concat(resolve(stack(family)).stream(), FALLBACKS.stream())
                 .distinct().toArray(String[]::new);
         for (var face : faces) {
             register(face);
@@ -211,8 +211,45 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         if (spec.family().isEmpty()) {
             return families;
         }
-        return java.util.stream.Stream.concat(java.util.stream.Stream.of(spec.family()), java.util.Arrays.stream(families))
+        return java.util.stream.Stream.concat(resolve(stack(spec.family())).stream(), java.util.Arrays.stream(families))
                 .distinct().toArray(String[]::new);
+    }
+
+    /** Generic family names the system resolves (fontconfig on Linux): {@link #resolve} turns them into faces. */
+    private static final java.util.Set<String> GENERIC = java.util.Set.of("monospace", "sans-serif", "serif",
+            "system-ui", "ui-monospace", "ui-sans-serif", "ui-serif");
+
+    private final java.util.Map<String, String> concrete = new java.util.HashMap<>();
+
+    /**
+     * {@code families} with generic names replaced by the face the system picks for them, as {@code fc-match}
+     * would. Skia's paragraph shaper does not follow those aliases reliably: on Linux it took
+     * {@code monospace} to a Japanese face with half-width Latin letters.
+     */
+    private List<String> resolve(List<String> families) {
+        var out = new ArrayList<String>(families.size());
+        for (var f : families) {
+            if (GENERIC.contains(f)) {
+                var face = concrete.computeIfAbsent(f, g -> {
+                    try (var tf = FontMgr.getDefault().matchFamilyStyle(g, FontStyle.NORMAL)) {
+                        return tf == null ? g : tf.getFamilyName();
+                    }
+                });
+                out.add(face);
+            } else {
+                out.add(f);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A family name or a stack of them, as in CSS {@code font-family}: {@code "Cascadia Mono, Consolas"} is
+     * tried in order, before the general fallbacks, so a code font falls back to another monospaced font
+     * rather than to a proportional one.
+     */
+    static List<String> stack(String families) {
+        return java.util.Arrays.stream(families.split(",")).map(String::strip).filter(f -> !f.isEmpty()).toList();
     }
 
     private Paragraph paragraph(String text, TextSpec spec, int argb) {

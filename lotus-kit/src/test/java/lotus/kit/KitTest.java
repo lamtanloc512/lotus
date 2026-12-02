@@ -95,7 +95,7 @@ class KitTest {
         assertThat(light.heading("x", Type.XXL).style().fontFamily()).contains(fonts.display());
         assertThat(light.code("x").style().fontFamily()).contains(fonts.mono());
         var windows = Kit.<String>of(Theme.light().withFonts(Fonts.platform("Windows 11")));
-        assertThat(windows.body("x").style().fontFamily()).contains("Segoe UI");
+        assertThat(windows.body("x").style().fontFamily().orElseThrow()).contains("Segoe UI");
         assertThat(light.text("x", Type.BASE).style().lineHeight().orElseThrow()).isEqualTo(1.5);
     }
 
