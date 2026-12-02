@@ -167,7 +167,7 @@ final class SettingsView {
         out.add(block(k, "Commands that run without asking",
                 "Exact commands, or a beginning followed by *. Chained commands (&&, ;, |) run only if every part is listed.",
                 ui.column(ui.column(patterns).gap(t.space(1.5f)), add).gap(t.space(2))));
-        out.add(row(k, "Read AGENTS.md", "Give the agent the folder's AGENTS.md as instructions.",
+        out.add(row(k, "Read instructions", "Give the agent your ~/.lotuspad/AGENTS.md, then the folder's AGENTS.md (or its CLAUDE.md when there is none).",
                 k.toggle(a.readAgentsMd(), new Settings.ToggleAgentsMd())));
         out.add(row(k, "Steps per request", "The most tool calls and replies one request may take.",
                 k.input(o.steps(), "60", Settings.StepsDraft::new).width(90)));

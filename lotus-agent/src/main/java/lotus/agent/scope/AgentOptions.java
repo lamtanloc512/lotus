@@ -6,11 +6,12 @@ import java.util.Objects;
 /**
  * How the agent works, beside its model: how many steps a run may take, the shell commands it may run
  * without asking (patterns such as {@code mvn test} or {@code git *}, see {@link lotus.agent.Commands}), and
- * whether it reads the folder's {@code AGENTS.md} as instructions. Value type.
+ * whether it reads instructions: the user's own {@code ~/.lotuspad/AGENTS.md}, then the project's
+ * {@code AGENTS.md} (or {@code CLAUDE.md} when there is none). Value type.
  */
 public record AgentOptions(int maxSteps, List<String> allowedCommands, boolean readAgentsMd) {
 
-    /** 60 steps, no command allowed without asking, AGENTS.md read. */
+    /** 60 steps, no command allowed without asking, instructions read. */
     public static final AgentOptions DEFAULT = new AgentOptions(60, List.of(), true);
 
     public AgentOptions {

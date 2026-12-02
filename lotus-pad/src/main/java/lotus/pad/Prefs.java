@@ -23,7 +23,7 @@ import lotus.kit.Theme;
  * @param lineNumbers editors show line numbers
  * @param guides      editors show indent guides
  * @param defaultMode the mode new sessions start in
- * @param agent       the agent's steps, allowed commands and AGENTS.md
+ * @param agent       the agent's steps, allowed commands and whether it reads instructions (AGENTS.md, CLAUDE.md)
  * @param sidebar     the sidebar's width, in logical pixels ({@link #SIDEBAR_MIN} to {@link #SIDEBAR_MAX})
  * @param uiSize      the workbench's body text size, in points (tabs, lists, the conversation)
  * @param uiFont      the workbench's font: the system's or the bundled Auvyx faces
