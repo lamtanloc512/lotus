@@ -52,7 +52,7 @@ tool riêng làm việc thẳng trong thư mục thì gọn và dễ đoán hơn
 - `lotus-agent`: model phiên thuần (`AgentEvent`, `Session` với `apply`, `FileChange`, `Diff` theo dòng
   bằng thuật toán Myers), đều có luật, và `lotus.agent.scope.Agents`, cầu nối sang AgentScope với
   `ProjectTools` (`read_file`, `list_files`, `glob_files`, `grep_files`, `write_file`, `edit_file`,
-  `execute`) báo nội dung trước và sau của mỗi lần ghi file.
+  `multi_edit`, `execute`) báo nội dung trước và sau của mỗi lần ghi file.
 - Lotuspad: chế độ Agent (phiên và thay đổi trong panel bên thu gọn được, cuộc hội thoại với thẻ tool và
   thẻ duyệt, ô soạn có chế độ và nút Stop) bên cạnh chế độ Editor; file và diff mở thành dialog trên cuộc
   hội thoại, có nút Open in Editor.

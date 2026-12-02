@@ -168,7 +168,7 @@ public final class ProjectTools {
     }
 
     @Tool(name = "write_file", description = "Create or overwrite a file in the project with the given content,"
-            + " creating folders as needed. Prefer edit_file for changes to an existing file.")
+            + " creating folders as needed. Prefer edit_file or multi_edit for changes to an existing file.")
     public String writeFile(RuntimeContext ctx,
                             @ToolParam(name = "path", description = "File path, relative to the project") String path,
                             @ToolParam(name = "content", description = "The whole new content") String content)
@@ -194,7 +194,7 @@ public final class ProjectTools {
             return "Error: no file " + path;
         }
         var before = Files.readString(file, StandardCharsets.UTF_8);
-        int count = occurrences(before, oldString);
+        int count = TextEdits.occurrences(before, oldString);
         if (count == 0) {
             return "Error: old_string not found in " + path;
         }
@@ -207,6 +207,41 @@ public final class ProjectTools {
         Files.writeString(file, after, StandardCharsets.UTF_8);
         report(ctx, file, before, after);
         return "Edited " + relative(file) + " (" + (Boolean.TRUE.equals(replaceAll) ? count : 1) + " replacement(s))";
+    }
+
+    @Tool(name = "multi_edit", description = "Make several exact text replacements in one file of the project, in"
+            + " order: each edit applies to the text the edits before it made. All or nothing: if any edit fails, the"
+            + " file is not changed and the error names the edit. Each old_string must occur exactly once unless its"
+            + " replace_all is true.")
+    public String multiEdit(RuntimeContext ctx,
+                            @ToolParam(name = "path", description = "File path, relative to the project") String path,
+                            @ToolParam(name = "edits", description = "The replacements, in order; at least one")
+                            List<Edit> edits) throws IOException {
+        var file = resolve(path);
+        if (!Files.isRegularFile(file)) {
+            return "Error: no file " + path;
+        }
+        var before = Files.readString(file, StandardCharsets.UTF_8);
+        var applied = TextEdits.apply(before, edits == null ? List.of() : edits);
+        return switch (applied) {
+            case TextEdits.Applied.Failed(int edit, String reason) when edit == 0 -> "Error: " + reason;
+            case TextEdits.Applied.Failed(int edit, String reason) ->
+                    "Error: edit " + edit + " of " + edits.size() + " failed in " + path + ": " + reason
+                            + "; no edit was applied";
+            case TextEdits.Applied.Done(String after, int replacements) -> {
+                Files.writeString(file, after, StandardCharsets.UTF_8);
+                report(ctx, file, before, after);
+                yield "Edited " + relative(file) + " (" + edits.size() + " edit(s), " + replacements
+                        + " replacement(s))";
+            }
+        };
+    }
+
+    /**
+     * One replacement of {@code multi_edit}: {@code old_string} must occur once unless {@code replace_all} is true.
+     * The component names match the tool's JSON parameters.
+     */
+    public record Edit(String old_string, String new_string, Boolean replace_all) {
     }
 
     @Tool(name = "execute", description = "Run a shell command in the project folder (bash on macOS and Linux,"
@@ -240,17 +275,6 @@ public final class ProjectTools {
                     + text.substring(text.length() - MAX_OUTPUT / 2);
         }
         return (finished ? "Exit code " + process.exitValue() : "Stopped after the timeout") + "\n" + text;
-    }
-
-    private static int occurrences(String text, String part) {
-        if (part.isEmpty()) {
-            return 0;
-        }
-        int n = 0;
-        for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + part.length())) {
-            n++;
-        }
-        return n;
     }
 
     /** Visits the folder's files, skipping build output and hidden folders, while {@code visit} says go on. */

@@ -52,7 +52,7 @@ to keep memory. For an editor whose point is "the agent edits your files, you re
   `Axis.STACK` (layers, for dialogs).
 - `lotus-agent`: a pure session model (`AgentEvent`, `Session` with `apply`, `FileChange`, a Myers line
   `Diff`), all with laws, and `lotus.agent.scope.Agents`, the AgentScope bridge with `ProjectTools`
-  (`read_file`, `list_files`, `glob_files`, `grep_files`, `write_file`, `edit_file`, `execute`) that report
+  (`read_file`, `list_files`, `glob_files`, `grep_files`, `write_file`, `edit_file`, `multi_edit`, `execute`) that report
   each file's text before and after a write.
 - Lotuspad: an Agent view (sessions and changes in a collapsible side panel, the conversation with tool
   cards and approval cards, a composer with the mode and Stop) beside the Editor view; files and diffs open
