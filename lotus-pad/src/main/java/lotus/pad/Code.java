@@ -1053,7 +1053,8 @@ final class Code {
                 char prev = index > 0 ? text.charAt(index - 1) : '\0';
                 if (c.popup().filter(p -> p instanceof Signature).isPresent()) {
                     var shown = (Signature) c.popup().get();
-                    if (Lsp.pos(text, index).line() != shown.line() || typed && prev == ')') {
+                    boolean closed = prev == ')' && (typed || steppedOver(before.doc(), d, at));
+                    if (Lsp.pos(text, index).line() != shown.line() || closed) {
                         m = closeSignature(m); // the caret left the call's line, or the call closed
                     }
                 } else if (c.popup().isPresent() && !(typed && c.popup().get() instanceof Completions)) {
@@ -1071,6 +1072,20 @@ final class Code {
             }
         }
         return Next.of(m, cmd);
+    }
+
+    /**
+     * Whether the caret moved one character forward over a {@code )} in the same text: what typing the {@code )}
+     * does when auto-close already put one there, so no edit is sent for it.
+     */
+    private static boolean steppedOver(Optional<Pad.Doc> was, Optional<Pad.Doc> now, lotus.api.Position at) {
+        if (was.isEmpty() || now.isEmpty() || was.get().id() != now.get().id()
+                || !was.get().text().equals(now.get().text()) || at.selected() != 0) {
+            return false;
+        }
+        int from = was.get().caret().index();
+        return at.index() == from + 1 && from >= 0 && from < was.get().text().length()
+                && was.get().text().charAt(from) == ')';
     }
 
     /**
