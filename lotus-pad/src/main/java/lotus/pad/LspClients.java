@@ -493,6 +493,22 @@ final class LspClients implements LanguagePort, AutoCloseable {
     }
 
     @Override
+    public List<Lsp.Location> declaration(Path file, Lsp.Pos at) throws Exception {
+        var server = existing(file);
+        if (server.isEmpty() || !provides(server.get().capabilities().getDeclarationProvider())) {
+            return List.of();
+        }
+        return locations(server.get().remote().getTextDocumentService()
+                .declaration(new org.eclipse.lsp4j.DeclarationParams(new TextDocumentIdentifier(uri(file)), position(at)))
+                .get(TIMEOUT_S, TimeUnit.SECONDS));
+    }
+
+    /** Whether a server's provider option ({@code true}, or its options) says it offers the feature. */
+    static boolean provides(Either<Boolean, ? extends Object> provider) {
+        return provider != null && (provider.isRight() || Boolean.TRUE.equals(provider.getLeft()));
+    }
+
+    @Override
     public List<Lsp.Location> implementation(Path file, Lsp.Pos at) throws Exception {
         var server = existing(file);
         if (server.isEmpty()) {
@@ -1134,6 +1150,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         text.setFormatting(new org.eclipse.lsp4j.FormattingCapabilities(false));
         text.setReferences(new org.eclipse.lsp4j.ReferencesCapabilities(false));
         text.setImplementation(new ImplementationCapabilities(false));
+        text.setDeclaration(new org.eclipse.lsp4j.DeclarationCapabilities(false));
         text.setDocumentHighlight(new DocumentHighlightCapabilities(false));
         text.setSignatureHelp(new SignatureHelpCapabilities(
                 new SignatureInformationCapabilities(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT)), false));

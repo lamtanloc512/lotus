@@ -37,6 +37,19 @@ final class PadCommands {
             menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), separator(),
                     item("view.next-tab"), item("view.previous-tab"), separator(), item("view.syntax-from-theme")));
 
+    /**
+     * The keys that run command {@code id}, written for {@code platform} ({@code ⇧F6}, {@code Ctrl+Shift+F6}): a
+     * {@code Press} command's own keystroke, else the first one-stroke binding of a {@code Send} command in
+     * {@code app}; nothing when it has none (a command reached by a chord, or by menu and palette only).
+     */
+    static Optional<String> keyLabel(String id, lotus.api.Platform platform) {
+        var command = Command.Id.of(id);
+        return REGISTRY.find(command).flatMap(c -> switch (c.action()) {
+            case Command.Press<Model, Msg>(var key) -> Optional.of(key);
+            case Command.Send<Model, Msg> _ -> KEYS.first(APP, command).map(Keymap.Keys::toString);
+        }).map(keys -> Keymap.Keys.parse(keys).resolve(platform).getFirst().label(platform));
+    }
+
     private static List<Command<Model, Msg>> commands() {
         var out = new ArrayList<>(List.<Command<Model, Msg>>of(
                 Command.when("file.new", "New (Session or File)", "File", m -> Optional.of(
@@ -82,6 +95,7 @@ final class PadCommands {
                 Command.send("code.forward", "Go Forward", "Code", new Code.Forward()),
                 Command.send("code.format", "Format Document", "Code", new Code.Format()),
                 Command.send("code.problems", "Show Problems", "Code", new Code.ShowProblems()),
+                Command.send("code.declaration", "Go to Declaration", "Code", new Code.Declare()),
                 Command.send("code.implementation", "Go to Implementation", "Code", new Code.Implement()),
                 Command.send("code.type-definition", "Go to Type Definition", "Code", new Code.TypeDefine()),
                 Command.send("code.signature", "Show Signature", "Code", new Code.AskSignature()),

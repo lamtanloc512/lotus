@@ -255,7 +255,7 @@ final class Code {
 
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
-            Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, HoverShown, Define, Defined, Implement, Implemented, TypeDefine,
+            Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, HoverShown, Define, Defined, Declare, Declared, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, Formatted, ShowProblems, GoTo, FindReferences, Referenced, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
             ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, LinkOver,
@@ -350,6 +350,14 @@ final class Code {
 
     /** Where it is defined. */
     record Defined(Result<List<Lsp.Location>> places) implements Msg {
+    }
+
+    /** Go to where the thing at the caret is declared. */
+    record Declare() implements Msg {
+    }
+
+    /** Where it is declared. */
+    record Declared(Result<List<Lsp.Location>> places) implements Msg {
     }
 
     /** Go to where the thing at the caret is implemented (Command-F12). */
@@ -610,6 +618,8 @@ final class Code {
             case CommandClicked(var index, var _) -> commandClicked(m, index, env);
             case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
             case Defined(var places) -> jumpTo(m, "definition", places, env);
+            case Declare() -> lookFor(m, "declaration", port::declaration, Declared::new, env);
+            case Declared(var places) -> jumpTo(m, "declaration", places, env);
             case Implement() -> lookFor(m, "implementation", port::implementation, Implemented::new, env);
             case Implemented(var places) -> jumpTo(m, "implementation", places, env);
             case TypeDefine() -> lookFor(m, "type definition", port::typeDefinition, TypeDefined::new, env);

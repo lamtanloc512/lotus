@@ -70,8 +70,18 @@ final class Menus {
     record Tab(int index) implements Target {
     }
 
-    /** The editor's text. */
-    record Text() implements Target {
+    /**
+     * The editor's text.
+     *
+     * @param served a language server serves the shown file, as {@link Code#served} said when the menu opened
+     *               (the view has no way to ask)
+     */
+    record Text(boolean served) implements Target {
+
+        /** For a view that does not know yet: {@link #update} says whether a server serves the file. */
+        Text() {
+            this(false);
+        }
     }
 
     /** The agent's session {@code index}. */
@@ -207,7 +217,7 @@ final class Menus {
         var m = msg instanceof ShowMenu ? model : model.menu(Optional.empty());
         var shell = env.shell();
         return switch (msg) {
-            case ShowMenu(var target, var at) -> Next.of(m.menu(Optional.of(new Menu(at, target))));
+            case ShowMenu(var target, var at) -> Next.of(m.menu(Optional.of(new Menu(at, opened(m, target, env)))));
             case CloseMenu() -> Next.of(m);
             case Reveal(var path) -> Next.of(m, run(() -> shell.reveal(path), "Reveal " + path.getFileName()));
             case Trash(var path) -> {
@@ -451,31 +461,7 @@ final class Menus {
                     out.add(item("Open in Terminal", new OpenTerminal(p.getParent())).icon(Icons.TERMINAL));
                 });
             }
-            case Text() -> {
-                out.add(item("Cut", new CloseMenu()).presses("mod-x").shortcut("⌘X").icon(Icons.SCISSORS));
-                out.add(item("Copy", new CloseMenu()).presses("mod-c").shortcut("⌘C").icon(Icons.COPY));
-                out.add(item("Paste", new CloseMenu()).presses("mod-v").shortcut("⌘V").icon(Icons.CLIPBOARD));
-                out.add(MenuEntry.separator());
-                out.add(item("Select All", new CloseMenu()).presses("mod-a").shortcut("⌘A"));
-                out.add(item("Find and Replace…", new Pad.FindShow()).shortcut("⌘F").icon(Icons.SEARCH));
-                out.add(MenuEntry.separator());
-                out.add(item("Go to Symbol in File…", new Symbols.ShowInFile()).shortcut("⇧⌘O"));
-                out.add(item("Go to Symbol in Project…", new Symbols.ShowInProject()).shortcut("⌘T"));
-                out.add(item("Go to Definition", new Code.Define()).shortcut("F12"));
-                out.add(item("Go to Implementation", new Code.Implement()).shortcut("⌘F12"));
-                out.add(item("Go to Type Definition", new Code.TypeDefine()).shortcut("⌥F12"));
-                out.add(item("Find References", new Code.FindReferences()).shortcut("⇧F12"));
-                out.add(item("Go Back", new Code.Back()).shortcut("⌃-").enabled(!m.code().back().isEmpty()));
-                out.add(item("Go Forward", new Code.Forward()).shortcut("⌃⇧-").enabled(!m.code().forward().isEmpty()));
-                out.add(item("Format Document", new Code.Format()).shortcut("⇧⌥F"));
-                out.add(item("Rename Symbol…", new Code.RenameSymbol()).shortcut("⇧F6"));
-                out.add(item("Quick Fix…", new Code.QuickFix()).shortcut("⌥↩"));
-                out.add(item("Show Problems", new Code.ShowProblems()).shortcut("⇧⌘M"));
-                m.doc().flatMap(Pad.Doc::path).ifPresent(p -> {
-                    out.add(MenuEntry.separator());
-                    out.add(item("Ask the Agent About It", new Mention(p)).icon(Icons.SPARKLES));
-                });
-            }
+            case Text(var served) -> out.addAll(text(m, served, finder));
             case Plus() -> {
                 out.add(item("Add files…", new Harness.Attach(false)).icon(Icons.PAPERCLIP));
                 out.add(item("Add a folder…", new Harness.Attach(true)).icon(Icons.FOLDER));
@@ -572,6 +558,47 @@ final class Menus {
         return out;
     }
 
+    /** {@code target} as the menu will show it: a text menu learns whether a server serves the file. */
+    private static Target opened(Pad.Model m, Target target, Pad.Env env) {
+        return target instanceof Text ? new Text(m.doc().filter(d -> Code.served(d, env)).isPresent()) : target;
+    }
+
+    /** A command's menu row: its label and message, with the keys the key map binds it to, written for this platform. */
+    private static MenuEntry.Item<Pad.Msg> command(String id, String label, Pad.Msg message) {
+        var row = item(label, message);
+        return PadCommands.keyLabel(id, lotus.api.Platform.current()).map(row::shortcut).orElse(row);
+    }
+
+    /**
+     * The editor's right-click menu: four groups, in the order Zed's has them. Where the language server's answer,
+     * the selection or the repository is missing the items that need it stay, disabled, so the menu keeps its shape.
+     */
+    static List<MenuEntry<Pad.Msg>> text(Pad.Model m, boolean served, String finder) {
+        var out = new ArrayList<MenuEntry<Pad.Msg>>();
+        var c = m.code();
+        out.add(command("code.definition", "Go to Definition", new Code.Define()).enabled(served));
+        out.add(command("code.declaration", "Go to Declaration", new Code.Declare()).enabled(served));
+        out.add(command("code.type-definition", "Go to Type Definition", new Code.TypeDefine()).enabled(served));
+        out.add(command("code.implementation", "Go to Implementation", new Code.Implement()).enabled(served));
+        out.add(command("code.references", "Find References", new Code.FindReferences()).enabled(served));
+        out.add(command("go.symbol-in-file", "Go to Symbol in File…", new Symbols.ShowInFile()).enabled(served));
+        out.add(command("go.symbol-in-project", "Go to Symbol in Project…", new Symbols.ShowInProject()).enabled(served));
+        out.add(command("code.back", "Go Back", new Code.Back()).enabled(!c.back().isEmpty()));
+        out.add(command("code.forward", "Go Forward", new Code.Forward()).enabled(!c.forward().isEmpty()));
+        out.add(command("code.problems", "Show Problems", new Code.ShowProblems()));
+        out.add(MenuEntry.separator());
+        out.add(command("code.rename-symbol", "Rename Symbol…", new Code.RenameSymbol()).enabled(served));
+        out.add(command("code.format", "Format Document", new Code.Format()).enabled(served));
+        out.add(command("code.quick-fix", "Quick Fix…", new Code.QuickFix()).enabled(served));
+        out.add(MenuEntry.separator());
+        out.add(command("edit.cut", "Cut", new CloseMenu()).presses("mod-x").icon(Icons.SCISSORS));
+        out.add(command("edit.copy", "Copy", new CloseMenu()).presses("mod-c").icon(Icons.COPY));
+        out.add(command("edit.paste", "Paste", new CloseMenu()).presses("mod-v").icon(Icons.CLIPBOARD));
+        out.add(command("edit.select-all", "Select All", new CloseMenu()).presses("mod-a"));
+        out.add(command("find.show", "Find and Replace…", new Pad.FindShow()).icon(Icons.SEARCH));
+        return out;
+    }
+
     /** How many earlier sessions History lists. */
     private static final int EARLIER_SHOWN = 20;
 
@@ -593,8 +620,18 @@ final class Menus {
         return m.menu().map(menu -> switch (menu.target()) {
             case Usage() -> usage(m, menu.at(), k);
             case ModePick(), ModelPick(), History() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);
-            default -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu));
+            default -> fitted(menu.at(), entries(m, menu), k);
         });
+    }
+
+    /** {@code entries} as a context menu; one taller than the window room scrolls instead of running off it. */
+    private static lotus.api.Node<Pad.Msg> fitted(Anchor at, List<MenuEntry<Pad.Msg>> entries, Kit<Pad.Msg> k) {
+        float room = at.height() - 2 * k.theme().space(2);
+        if (k.menuHeight(entries) <= room) {
+            return k.contextMenu(at, new CloseMenu(), entries);
+        }
+        var scrolling = k.ui().column(k.menu(entries)).scrollY().height(room);
+        return k.popover(at, Kit.MENU_WIDTH, room, scrolling, new CloseMenu());
     }
 
     /** How full the context window is: a bar, the numbers, and a way to start afresh. */

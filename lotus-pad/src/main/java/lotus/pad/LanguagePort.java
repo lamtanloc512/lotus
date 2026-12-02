@@ -40,6 +40,11 @@ interface LanguagePort {
     /** Where the thing at {@code at} is defined. */
     List<Lsp.Location> definition(Path file, Lsp.Pos at) throws Exception;
 
+    /** Where the thing at {@code at} is declared (a header's declaration, where definition is the body). */
+    default List<Lsp.Location> declaration(Path file, Lsp.Pos at) throws Exception {
+        return List.of();
+    }
+
     /** Where the thing at {@code at} is implemented: the code of an interface's method, a subclass. */
     default List<Lsp.Location> implementation(Path file, Lsp.Pos at) throws Exception {
         return List.of();
