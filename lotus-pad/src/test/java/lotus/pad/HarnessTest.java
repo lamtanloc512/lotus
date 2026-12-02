@@ -282,6 +282,21 @@ class HarnessTest {
         assertThat(app.state().harness().layout().queue(id)).isEmpty();
     }
 
+    /** The open file's problems go into the composer, each with its place, for the agent to fix. */
+    @Example
+    void theOpenFilesProblemsGoToTheComposer() {
+        var app = harness(new Scripted());
+        var file = root.resolve("Greeting.java");
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Pad.Open(file)).settle();
+        var problem = new Lsp.Diagnostic(new Lsp.Span(new Lsp.Pos(1, 4), new Lsp.Pos(1, 10)), Lsp.Severity.ERROR,
+                "cannot find symbol", "javac");
+        app.send(new Code.Event(new Lsp.Diagnostics(file, List.of(problem)))).settle();
+        app.send(new Harness.MentionProblems()).settle();
+        assertThat(app.state().harness().draft())
+                .isEqualTo("Problems in @Greeting.java:\n- 2:5 error: cannot find symbol (javac)\n");
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+    }
+
     /** "Always allow" allows the waiting edit and keeps a rule for that file in the settings. */
     @Example
     void alwaysAllowKeepsARule() throws IOException {

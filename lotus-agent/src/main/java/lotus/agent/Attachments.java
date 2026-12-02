@@ -1,0 +1,78 @@
+package lotus.agent;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * The files a request mentions ({@code @path}, {@code @"a path"}, {@code @path:12-20}) and which of them are
+ * pictures, which go to the model as images rather than as paths to read. Pure.
+ *
+ * <p>Laws ({@code AttachmentsLawsTest}): a mention written by the composer (with or without lines, quoted when the
+ * path has a space) reads back as its path; each picture is named once, in the order first mentioned.
+ */
+public final class Attachments {
+
+    private Attachments() {
+    }
+
+    /** The pictures the model can see, by extension, with their media types. */
+    public static Optional<String> mediaType(String path) {
+        var name = path.toLowerCase(Locale.ROOT);
+        if (name.endsWith(".png")) {
+            return Optional.of("image/png");
+        }
+        if (name.endsWith(".jpg") || name.endsWith(".jpeg")) {
+            return Optional.of("image/jpeg");
+        }
+        if (name.endsWith(".gif")) {
+            return Optional.of("image/gif");
+        }
+        if (name.endsWith(".webp")) {
+            return Optional.of("image/webp");
+        }
+        return Optional.empty();
+    }
+
+    /** The paths {@code request} mentions, in order, each once. */
+    public static List<String> mentions(String request) {
+        var out = new LinkedHashSet<String>();
+        int i = 0;
+        while ((i = request.indexOf('@', i)) >= 0) {
+            boolean start = i == 0 || Character.isWhitespace(request.charAt(i - 1));
+            i++;
+            if (!start || i >= request.length()) {
+                continue;
+            }
+            String path;
+            if (request.charAt(i) == '"') {
+                int end = request.indexOf('"', i + 1);
+                if (end < 0) {
+                    continue;
+                }
+                path = request.substring(i + 1, end);
+                i = end + 1;
+            } else {
+                int end = i;
+                while (end < request.length() && !Character.isWhitespace(request.charAt(end))) {
+                    end++;
+                }
+                path = request.substring(i, end);
+                i = end;
+                path = path.replaceAll("[.,;:!?)]+$", ""); // the end of the sentence
+                path = path.replaceFirst(":\\d+(-\\d+)?$", ""); // the lines a mention may name
+            }
+            if (!path.isBlank()) {
+                out.add(path);
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** The pictures among the paths {@code request} mentions. */
+    public static List<String> images(String request) {
+        return mentions(request).stream().filter(p -> mediaType(p).isPresent()).toList();
+    }
+}

@@ -162,6 +162,32 @@ class AgentsTest {
         }
     }
 
+    /** A picture the request mentions reaches the model as an image, beside the text. */
+    @Example
+    void aMentionedPictureGoesAsAnImage() throws Exception {
+        Files.write(root.resolve("mock.png"), new byte[] {(byte) 0x89, 'P', 'N', 'G', 1, 2, 3});
+        var seen = new ArrayList<io.agentscope.core.message.ContentBlock>();
+        Model model = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                messages.forEach(m -> seen.addAll(m.getContent()));
+                return Flux.just(response(TextBlock.builder().text("Seen.").build()));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+        };
+        try (var agents = new Agents(root, model, AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "Make it look like @mock.png and @missing.png", Session.Mode.ASK, e -> { });
+        }
+        assertThat(seen).filteredOn(b -> b instanceof io.agentscope.core.message.ImageBlock).hasSize(1)
+                .first().satisfies(b -> assertThat(((io.agentscope.core.message.ImageBlock) b).getSource())
+                        .isInstanceOfSatisfying(io.agentscope.core.message.Base64Source.class,
+                                s -> assertThat(s.getMediaType()).isEqualTo("image/png")));
+    }
+
     /** An edit rule lets the agent edit that file without asking, set on the running agent. */
     @Example
     void anEditRuleLetsTheEditRunWithoutAsking() throws IOException {

@@ -120,6 +120,11 @@ public final class Codex {
      * @param effort Codex's {@code model_reasoning_effort}
      */
     List<String> command(String session, Session.Mode mode, String model, String effort) {
+        return command(session, mode, model, effort, List.of());
+    }
+
+    /** {@link #command(String, Session.Mode, String, String)} attaching {@code images} (files) to the request. */
+    List<String> command(String session, Session.Mode mode, String model, String effort, List<Path> images) {
         var c = new ArrayList<String>();
         c.add(codex.toString());
         c.add("exec");
@@ -136,6 +141,9 @@ public final class Codex {
             c.addAll(List.of("-m", model));
         }
         c.addAll(List.of("-c", "model_reasoning_effort=\"" + effort + "\""));
+        for (var image : images) {
+            c.addAll(List.of("-i", image.toString()));
+        }
         if (thread != null) {
             c.add(thread);
         }
@@ -160,7 +168,9 @@ public final class Codex {
         var dir = root.toAbsolutePath().normalize();
         Process p;
         try {
-            var pb = process(command(session, mode, model, effort)).directory(dir.toFile());
+            var images = lotus.agent.Attachments.images(request).stream().map(path -> dir.resolve(path).normalize())
+                    .filter(f -> f.startsWith(dir) && Files.isRegularFile(f)).toList(); // pictures go as images
+            var pb = process(command(session, mode, model, effort, images)).directory(dir.toFile());
             pb.redirectError(ProcessBuilder.Redirect.DISCARD);
             p = pb.start();
         } catch (IOException e) {

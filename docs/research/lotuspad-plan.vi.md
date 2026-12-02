@@ -88,7 +88,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 3.11 | Lệnh chạy nền: sổ tiến trình, stream output, dừng | M | O | | merged: `start_background`, `read_background`, `stop_background` trên `PipeProcesses` (cổng tiến trình bằng pipe; cổng pty vẫn là 4.8), dừng cùng agent |
 | 3.12 | MCP client (kiểm tra trước xem AgentScope đã có sẵn chưa) | M | S | | merged: client của AgentScope (stdio, streamable HTTP, SSE) với các server trong `~/.lotuspad/mcp.json` (`McpServers`, dạng `mcpServers` mà các agent khác dùng); tool của chúng được hỏi trước trừ khi có luật `tool:` cho phép. `.mcp.json` riêng của dự án chưa được đọc: nó sẽ chạy lệnh lấy từ repository |
 | 3.13 | `AGENTS.md` lồng nhau, rules toàn cục, `CLAUDE.md` | S | H | | merged. File lồng nhau: AGENTS.md (hoặc CLAUDE.md) của thư mục con đi kèm kết quả lần đọc hay sửa đầu tiên ở đó, mỗi phiên một lần |
-| 3.14 | Đính kèm ảnh; mention vùng chọn và diagnostics | M | S | | todo |
+| 3.14 | Đính kèm ảnh; mention vùng chọn và diagnostics | M | S | | merged: ảnh được nhắc (`@mock.png`, thêm bằng "+") đến model dưới dạng ảnh (AgentScope `ImageBlock`, Codex `-i`; `Attachments`); vùng chọn dạng `@path:12-20` (2.x); lỗi của file đang mở bằng "Mention its problems" |
 | 3.15 | Quyền theo tool và đường dẫn, "luôn cho phép" trên thẻ approval | M | S | | merged: `Permissions` (mẫu lệnh, `edit:<glob>`, `fetch:<glob>`), "Always allow" thêm luật; agent đang chạy nhận luật mới mà không quên hội thoại (`Agents.retune`) |
 | 3.16 | Spike: cho backend Codex hỏi quyền | S | O | | merged: được, qua `codex app-server` (JSON-RPC, yêu cầu duyệt); xem `codex-approvals.vi.md` |
 | 3.16b | Trình chạy Codex trên `codex app-server`: duyệt, `thread/resume`, `model/list` | L | O | 3.16 | todo |

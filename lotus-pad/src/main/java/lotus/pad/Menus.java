@@ -488,6 +488,9 @@ final class Menus {
                 out.add(item("Add a folder…", new Harness.Attach(true)).icon(Icons.FOLDER));
                 out.add(item("Mention the open file", new Harness.MentionOpenFile()).icon(Icons.FILE)
                         .enabled(m.tab().flatMap(Pad.Tab::path).isPresent()));
+                out.add(item("Mention its problems", new Harness.MentionProblems()).icon(Icons.INFO)
+                        .enabled(m.tab().flatMap(Pad.Tab::path).map(p -> !m.code().problems()
+                                .getOrDefault(p, List.of()).isEmpty()).orElse(false)));
                 out.add(MenuEntry.separator());
                 out.add(item("New session", new Harness.NewSession()).icon(Icons.PLUS).shortcut("\u2318N"));
             }

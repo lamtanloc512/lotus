@@ -505,6 +505,10 @@ final class Harness {
     record MentionOpenFile() implements Msg {
     }
 
+    /** Put the problems the language server reports for the open file into the composer, each with its place. */
+    record MentionProblems() implements Msg {
+    }
+
     /**
      * Put a reference to the lines selected in the shown file into the composer, as {@code @path:12-20}, and show
      * the agent; with nothing selected it is the caret's line. A file with no path yet cannot be read by the agent.
@@ -840,6 +844,15 @@ final class Harness {
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not add files", e));
             case MentionOpenFile() -> Next.of(m.tab().flatMap(Pad.Tab::path)
                     .map(p -> m.harness(h.draft(mention(h.draft(), relative(m.root(), p))))).orElse(m));
+            case MentionProblems() -> {
+                var file = m.tab().flatMap(Pad.Tab::path);
+                var found = file.map(f -> m.code().problems().getOrDefault(f, List.of())).orElse(List.of());
+                if (found.isEmpty()) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No problems here",
+                            "The language server reports none for this file.");
+                }
+                yield Next.of(m.harness(h.draft(problems(h.draft(), relative(m.root(), file.get()), found)).view(View.AGENT)));
+            }
             case MentionLines() -> {
                 var d = m.doc();
                 if (d.isEmpty() || d.get().path().isEmpty()) {
@@ -1042,6 +1055,19 @@ final class Harness {
     /** What a draft asks: without the empty list item a last line break left, and trimmed. */
     static String request(String draft) {
         return EMPTY_ITEM.matcher(draft.stripTrailing()).replaceAll("").strip();
+    }
+
+    /** {@code draft} with the problems {@code found} in {@code path}, one per line, each with its place to look. */
+    static String problems(String draft, String path, List<Lsp.Diagnostic> found) {
+        var out = new StringBuilder(draft.isBlank() ? "" : draft.endsWith("\n") ? draft : draft + "\n");
+        out.append("Problems in @").append(path.contains(" ") ? "\"" + path + "\"" : path).append(":\n");
+        for (var d : found) {
+            out.append("- ").append(d.span().start().line() + 1).append(':').append(d.span().start().character() + 1)
+                    .append(' ').append(d.severity().name().toLowerCase(java.util.Locale.ROOT)).append(": ")
+                    .append(d.message().strip().replace('\n', ' '))
+                    .append(d.source().isEmpty() ? "" : " (" + d.source() + ")").append('\n');
+        }
+        return out.toString();
     }
 
     /** {@code draft} with {@code @path} added, a space apart from what is there. */

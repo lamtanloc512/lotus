@@ -330,7 +330,13 @@ public final class Agents implements AutoCloseable {
      * until it ends or pauses for approval.
      */
     public void run(String sessionId, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
-        var msg = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(request).build()).build();
+        var content = new ArrayList<io.agentscope.core.message.ContentBlock>();
+        content.add(TextBlock.builder().text(request).build());
+        for (var picture : pictures(root, request)) { // pictures mentioned go as images, not as paths to read
+            content.add(io.agentscope.core.message.ImageBlock.builder().source(
+                    new io.agentscope.core.message.Base64Source(picture.mediaType(), picture.base64())).build());
+        }
+        var msg = Msg.builder().role(MsgRole.USER).content(content).build();
         drive(sessionId, msg, mode, emit);
     }
 
@@ -438,6 +444,30 @@ public final class Agents implements AutoCloseable {
             }
         }).blockLast();
         return asked[0];
+    }
+
+    /** A picture a request mentions: its media type and its bytes in base 64. */
+    record Picture(String mediaType, String base64) {
+    }
+
+    /** The largest picture sent to the model. */
+    static final long MAX_PICTURE = 5_000_000;
+
+    /** The pictures {@code request} mentions that are files in {@code root}, small enough to send. */
+    static List<Picture> pictures(Path root, String request) {
+        var out = new ArrayList<Picture>();
+        for (var path : lotus.agent.Attachments.images(request)) {
+            var file = root.resolve(path).normalize();
+            try {
+                if (file.startsWith(root) && Files.isRegularFile(file) && Files.size(file) <= MAX_PICTURE) {
+                    out.add(new Picture(lotus.agent.Attachments.mediaType(path).orElseThrow(),
+                            java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(file))));
+                }
+            } catch (IOException e) {
+                // unreadable: the path stays in the text
+            }
+        }
+        return out;
     }
 
     /** A paused call as the user's rules see it. */

@@ -137,6 +137,14 @@ class CodexTest {
         assertThat(new Codex(shim, List.of(tools)).searchPath()).startsWith(dir + java.io.File.pathSeparator + tools);
     }
 
+    /** Pictures go to Codex as images. */
+    @Example
+    void picturesGoToCodexAsImages() {
+        var c = new Codex(codex);
+        assertThat(c.command("s1", Session.Mode.ASK, "", "low", List.of(root.resolve("a.png"))))
+                .containsSequence("-i", root.resolve("a.png").toString()).endsWith("-");
+    }
+
     /** {@code codex} is found on the search path. */
     @Example
     void findsCodexOnThePath() {

@@ -67,6 +67,7 @@ final class PadCommands {
                         .map(p -> new Menus.OpenTerminal(p.getParent()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
                 Command.send("agent.compact", "Compact Conversation", "Agent", new Harness.Compact()),
+                Command.send("agent.add-problems", "Add Problems to Agent Thread", "Agent", new Harness.MentionProblems()),
                 Command.send("agent.show", "Show Agent", "Agent", new Harness.ShowView(Harness.View.AGENT)),
                 Command.when("agent.add-selection", "Add to Agent Thread", "Agent", m -> m.doc()
                         .filter(d -> d.path().isPresent()).map(_ -> new Harness.MentionLines())),
