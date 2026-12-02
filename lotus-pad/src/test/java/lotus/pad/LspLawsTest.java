@@ -331,6 +331,66 @@ class LspLawsTest {
         }
     }
 
+    /**
+     * The order {@link Search#symbols} states: names that start with the query, then those that contain it, then
+     * those with its letters in order; shorter names first within a tier; ties in the order given. Nothing that
+     * matches is lost when the limit is large.
+     */
+    @Property(tries = 500)
+    void aSymbolSearchRanksStartsWithBeforeContainsBeforeLettersInOrderThenShorterThenAsGiven(
+            @ForAll("symbolNames") List<String> names,
+            @ForAll @net.jqwik.api.constraints.StringLength(min = 1, max = 3)
+            @net.jqwik.api.constraints.CharRange(from = 'a', to = 'd') String query) {
+        var all = new ArrayList<Lsp.Symbol>();
+        for (int i = 0; i < names.size(); i++) {
+            all.add(new Lsp.Symbol(names.get(i), Lsp.SymbolKind.OTHER, "", new Lsp.Location(SYMBOLS_FILE,
+                    new Lsp.Span(new Lsp.Pos(i, 0), new Lsp.Pos(i, 0))), 0));
+        }
+        var got = Search.symbols(all, query, 100);
+        var q = query.toLowerCase();
+        assertThat(got).containsExactlyInAnyOrderElementsOf(all.stream()
+                .filter(s -> Search.tier(s.name().toLowerCase(), q) >= 0).toList());
+        for (int i = 0; i + 1 < got.size(); i++) {
+            var a = got.get(i);
+            var b = got.get(i + 1);
+            int tierA = Search.tier(a.name().toLowerCase(), q);
+            int tierB = Search.tier(b.name().toLowerCase(), q);
+            assertThat(tierA).isLessThanOrEqualTo(tierB);
+            if (tierA == tierB) {
+                assertThat(a.name().length()).isLessThanOrEqualTo(b.name().length());
+                if (a.name().length() == b.name().length()) {
+                    assertThat(a.at().span().start().line()).isLessThan(b.at().span().start().line());
+                }
+            }
+        }
+        for (var s : got) {
+            var name = s.name().toLowerCase();
+            int tier = Search.tier(name, q);
+            assertThat(tier == 0).isEqualTo(name.startsWith(q));
+            assertThat(tier == 1).isEqualTo(!name.startsWith(q) && name.contains(q));
+        }
+    }
+
+    @Example
+    void aSymbolSearchOrdersTheDocumentedExample() {
+        var names = List.of("xabcx", "a_b_c", "abc", "zabc", "ab", "abcd", "other");
+        var all = new ArrayList<Lsp.Symbol>();
+        for (int i = 0; i < names.size(); i++) {
+            all.add(new Lsp.Symbol(names.get(i), Lsp.SymbolKind.OTHER, "", new Lsp.Location(SYMBOLS_FILE,
+                    new Lsp.Span(new Lsp.Pos(i, 0), new Lsp.Pos(i, 0))), 0));
+        }
+        assertThat(Search.symbols(all, "abc", 50)).extracting(Lsp.Symbol::name)
+                .containsExactly("abc", "abcd", "zabc", "xabcx", "a_b_c");
+    }
+
+    @Property
+    void aServerStatusReadsBackAsTheStateItWasMadeFor(@ForAll @net.jqwik.api.constraints.StringLength(max = 12) String name) {
+        assertThat(Lsp.Status.starting("python", name).state()).isEqualTo(Lsp.ServerState.STARTING);
+        assertThat(Lsp.Status.ready("python", name).state()).isEqualTo(Lsp.ServerState.READY);
+        assertThat(Lsp.Status.missing("python", name).state()).isEqualTo(Lsp.ServerState.MISSING);
+        assertThat(Lsp.Status.failed("python", name).state()).isEqualTo(Lsp.ServerState.FAILED);
+    }
+
     @Example
     void aNameSpanKeepsAOneLineRangeAndOtherwiseGoesToItsStart() {
         var name = new Lsp.Span(new Lsp.Pos(3, 4), new Lsp.Pos(3, 9));

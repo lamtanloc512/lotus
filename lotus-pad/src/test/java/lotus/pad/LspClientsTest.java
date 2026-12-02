@@ -289,12 +289,146 @@ class LspClientsTest {
         assertThat(LspClients.documentAnswer(file, null)).isEmpty();
     }
 
+    /** What each protocol kind is drawn as: the whole table, so a kind added to the protocol fails here until it is placed. */
+    private static final Map<org.eclipse.lsp4j.SymbolKind, Lsp.SymbolKind> KINDS = Map.ofEntries(
+            Map.entry(org.eclipse.lsp4j.SymbolKind.File, Lsp.SymbolKind.MODULE),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Module, Lsp.SymbolKind.MODULE),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Namespace, Lsp.SymbolKind.MODULE),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Package, Lsp.SymbolKind.MODULE),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Class, Lsp.SymbolKind.CLASS),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Struct, Lsp.SymbolKind.CLASS),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Interface, Lsp.SymbolKind.INTERFACE),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Enum, Lsp.SymbolKind.ENUM),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Method, Lsp.SymbolKind.FUNCTION),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Function, Lsp.SymbolKind.FUNCTION),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Constructor, Lsp.SymbolKind.CONSTRUCTOR),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Property, Lsp.SymbolKind.FIELD),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Field, Lsp.SymbolKind.FIELD),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.EnumMember, Lsp.SymbolKind.FIELD),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Variable, Lsp.SymbolKind.VARIABLE),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Constant, Lsp.SymbolKind.CONSTANT),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.String, Lsp.SymbolKind.OTHER),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Number, Lsp.SymbolKind.OTHER),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Boolean, Lsp.SymbolKind.OTHER),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Array, Lsp.SymbolKind.OTHER),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Object, Lsp.SymbolKind.OTHER),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Key, Lsp.SymbolKind.OTHER),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Null, Lsp.SymbolKind.OTHER),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Event, Lsp.SymbolKind.OTHER),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.Operator, Lsp.SymbolKind.OTHER),
+            Map.entry(org.eclipse.lsp4j.SymbolKind.TypeParameter, Lsp.SymbolKind.OTHER));
+
     @Example
-    void everyProtocolKindHasAKind() {
-        for (var k : org.eclipse.lsp4j.SymbolKind.values()) {
-            assertThat(LspClients.symbolKind(k)).isNotNull();
+    void everyProtocolKindIsDrawnAsTheKindTheTableSays() {
+        assertThat(KINDS.keySet()).containsExactlyInAnyOrder(org.eclipse.lsp4j.SymbolKind.values());
+        for (var entry : KINDS.entrySet()) {
+            assertThat(LspClients.symbolKind(entry.getKey())).as(entry.getKey().toString()).isEqualTo(entry.getValue());
         }
         assertThat(LspClients.symbolKind(null)).isEqualTo(Lsp.SymbolKind.OTHER);
-        assertThat(LspClients.symbolKind(org.eclipse.lsp4j.SymbolKind.Constructor)).isEqualTo(Lsp.SymbolKind.CONSTRUCTOR);
+    }
+
+    // ---- running() never waits for the lock that guards the documents ----------------------------
+
+    @Example
+    void runningDoesNotWaitForTheLockHeldWhileADocumentIsWrittenToAServer() throws Exception {
+        var clients = new LspClients(List.of());
+        var asked = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var holder = Thread.ofPlatform().start(() -> {
+            synchronized (clients) { // a worker writing a whole document to a server that has stopped reading
+                asked.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        try {
+            asked.await();
+            var answer = java.util.concurrent.CompletableFuture.supplyAsync(clients::running);
+            assertThat(answer.get(2, TimeUnit.SECONDS)).isFalse();
+        } finally {
+            release.countDown();
+            holder.join();
+        }
+    }
+
+    // ---- collecting the project's symbols ---------------------------------------------------------
+
+    private static Lsp.Symbol sym(String name) {
+        return new Lsp.Symbol(name, Lsp.SymbolKind.CLASS, "", new Lsp.Location(Path.of("f.py"),
+                new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0))), 0);
+    }
+
+    /** A request that records being cancelled, as LSP4J's futures send {@code $/cancelRequest} then. */
+    private static final class Request<T> extends java.util.concurrent.CompletableFuture<T> {
+        final java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+
+        @Override
+        public boolean cancel(boolean mayInterrupt) {
+            cancelled.set(true);
+            return super.cancel(mayInterrupt);
+        }
+    }
+
+    private static List<Lsp.Symbol> collect(List<Request<List<Lsp.Symbol>>> asked, long millis) throws Exception {
+        return LspClients.gather(List.copyOf(asked), l -> l, java.time.Duration.ofMillis(millis));
+    }
+
+    @Example
+    void oneHungServerDoesNotSpoilTheOthersAndItsRequestIsCancelled() throws Exception {
+        var fast = new Request<List<Lsp.Symbol>>();
+        var hung = new Request<List<Lsp.Symbol>>();
+        var late = new Request<List<Lsp.Symbol>>();
+        fast.complete(List.of(sym("A"), sym("B")));
+        late.complete(List.of(sym("C")));
+        long start = System.nanoTime();
+        var got = collect(List.of(hung, fast, late), 300);
+        assertThat(got).extracting(Lsp.Symbol::name).containsExactly("A", "B", "C");
+        assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)).isLessThan(1500);
+        assertThat(hung.cancelled).isTrue();
+        assertThat(fast.cancelled).isFalse();
+    }
+
+    @Example
+    void theServersShareOneDeadlineAndEveryUnansweredRequestIsCancelled() throws Exception {
+        var a = new Request<List<Lsp.Symbol>>();
+        var b = new Request<List<Lsp.Symbol>>();
+        var c = new Request<List<Lsp.Symbol>>();
+        long start = System.nanoTime();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> collect(List.of(a, b, c), 400))
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("in time");
+        long took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        assertThat(took).isBetween(300L, 900L); // one deadline, not three
+        assertThat(List.of(a.cancelled.get(), b.cancelled.get(), c.cancelled.get())).containsOnly(true);
+    }
+
+    @Example
+    void aFailedServerIsIgnoredWhenAnotherAnsweredAndRaisedWhenNoneDid() throws Exception {
+        var ok = new Request<List<Lsp.Symbol>>();
+        var bad = new Request<List<Lsp.Symbol>>();
+        ok.complete(List.of(sym("A")));
+        bad.completeExceptionally(new java.io.IOException("broken pipe"));
+        assertThat(collect(List.of(bad, ok), 500)).extracting(Lsp.Symbol::name).containsExactly("A");
+        var bad2 = new Request<List<Lsp.Symbol>>();
+        bad2.completeExceptionally(new java.io.IOException("server gone"));
+        var hung = new Request<List<Lsp.Symbol>>();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> collect(List.of(bad2, hung), 200))
+                .hasMessageContaining("server gone");
+        assertThat(hung.cancelled).isTrue();
+        assertThat(collect(List.of(), 100)).isEmpty();
+    }
+
+    @Example
+    void aNewQueryCancelsTheRequestsOfTheOneBeforeIt() {
+        var clients = new LspClients(List.of());
+        var first = new Request<Object>();
+        var second = new Request<Object>();
+        clients.supersede(List.of(first));
+        assertThat(first.cancelled).isFalse();
+        clients.supersede(List.of(second));
+        assertThat(first.cancelled).isTrue();
+        assertThat(second.cancelled).isFalse();
     }
 }

@@ -6,6 +6,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -140,7 +141,8 @@ final class LspClients implements LanguagePort, AutoCloseable {
 
     private final List<Path> path;
     private final BlockingQueue<Lsp.Event> events = new LinkedBlockingQueue<>();
-    private final Map<String, CompletableFuture<Server>> servers = new HashMap<>(); // guarded by this
+    /** Compound changes are guarded by this; the map is concurrent so {@link #running} reads it without the lock. */
+    private final Map<String, CompletableFuture<Server>> servers = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<Path, Doc> docs = new HashMap<>(); // guarded by this
     private final java.util.Set<String> missing = new java.util.HashSet<>(); // guarded by this
     /** How many code actions are kept for resolving and running: those of the last few listings. */
@@ -508,44 +510,88 @@ final class LspClients implements LanguagePort, AutoCloseable {
         if (server.isEmpty()) {
             return List.of();
         }
+        var request = server.get().remote().getTextDocumentService()
+                .documentSymbol(new org.eclipse.lsp4j.DocumentSymbolParams(new TextDocumentIdentifier(uri(file))));
         try {
-            return documentAnswer(file, server.get().remote().getTextDocumentService()
-                    .documentSymbol(new org.eclipse.lsp4j.DocumentSymbolParams(new TextDocumentIdentifier(uri(file))))
-                    .get(TIMEOUT_S, TimeUnit.SECONDS));
+            return documentAnswer(file, request.get(TIMEOUT_S, TimeUnit.SECONDS));
         } catch (java.util.concurrent.ExecutionException e) {
             if (unsupported(e)) {
                 return List.of();
             }
             throw e;
+        } catch (java.util.concurrent.TimeoutException e) {
+            request.cancel(true);
+            throw e;
         }
     }
 
+    /** How long a project symbol search waits for all the servers together before it shows what has answered. */
+    static final Duration WORKSPACE_SYMBOLS_DEADLINE = Duration.ofSeconds(4);
+
+    /** The requests of the last project symbol search, which a newer one cancels. */
+    private final java.util.concurrent.atomic.AtomicReference<List<? extends CompletableFuture<?>>> searching =
+            new java.util.concurrent.atomic.AtomicReference<>(List.of());
+
     @Override
     public List<Lsp.Symbol> workspaceSymbols(String query) throws Exception {
-        List<CompletableFuture<Server>> starts;
-        synchronized (this) {
-            starts = new ArrayList<>(servers.values());
-        }
         var asked = new ArrayList<CompletableFuture<Either<List<? extends org.eclipse.lsp4j.SymbolInformation>,
                 List<? extends org.eclipse.lsp4j.WorkspaceSymbol>>>>();
-        for (var start : starts) {
+        for (var start : new ArrayList<>(servers.values())) {
             var server = start.getNow(null); // one still starting has no index to ask yet
             if (server != null) {
                 asked.add(server.remote().getWorkspaceService().symbol(new org.eclipse.lsp4j.WorkspaceSymbolParams(query)));
             }
         }
+        supersede(asked);
+        return gather(asked, LspClients::workspaceAnswer, WORKSPACE_SYMBOLS_DEADLINE);
+    }
+
+    /** Records {@code requests} as the current search and cancels those of the one before it. */
+    void supersede(List<? extends CompletableFuture<?>> requests) {
+        cancelOpen(searching.getAndSet(List.copyOf(requests)));
+    }
+
+    /** Cancels the requests still open; LSP4J sends {@code $/cancelRequest} for each cancel, so a finished one is left alone. */
+    private static void cancelOpen(List<? extends CompletableFuture<?>> requests) {
+        for (var request : requests) {
+            if (!request.isDone()) {
+                request.cancel(true);
+            }
+        }
+    }
+
+    /**
+     * The symbols the {@code asked} requests answer, all waited for under one deadline of {@code within}. A request
+     * that failed or did not answer in time is left out when another answered, and is an error when none did; one
+     * that was cancelled by a newer search counts for nothing. Every request still open at the end is cancelled (which
+     * LSP4J sends as {@code $/cancelRequest}).
+     */
+    static <T> List<Lsp.Symbol> gather(List<? extends CompletableFuture<T>> asked,
+                                       java.util.function.Function<T, List<Lsp.Symbol>> read, Duration within)
+            throws Exception {
+        long deadline = System.nanoTime() + within.toNanos();
         var out = new ArrayList<Lsp.Symbol>();
         Exception failure = null;
         boolean answered = false;
-        for (var request : asked) {
-            try {
-                out.addAll(workspaceAnswer(request.get(TIMEOUT_S, TimeUnit.SECONDS)));
-                answered = true;
-            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
-                if (!(e instanceof java.util.concurrent.ExecutionException x && unsupported(x))) {
-                    failure = e;
+        try {
+            for (var request : asked) {
+                try {
+                    out.addAll(read.apply(request.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)));
+                    answered = true;
+                } catch (java.util.concurrent.ExecutionException e) {
+                    if (!unsupported(e) && failure == null) {
+                        failure = e.getCause() instanceof Exception cause ? cause : e;
+                    }
+                } catch (java.util.concurrent.TimeoutException e) {
+                    if (failure == null) {
+                        failure = new java.io.IOException("a language server did not answer in time");
+                    }
+                } catch (java.util.concurrent.CancellationException e) {
+                    // a newer search took over: this one's answer is not wanted
                 }
             }
+        } finally {
+            cancelOpen(asked);
         }
         if (!answered && failure != null) {
             throw failure;
@@ -554,7 +600,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
     }
 
     @Override
-    public synchronized boolean running() {
+    public boolean running() {
         return servers.values().stream().anyMatch(f -> !f.isDone() || f.getNow(null) != null);
     }
 
@@ -918,7 +964,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 var command = command(spec);
                 if (command.isEmpty()) {
                     if (missing.add(spec.id())) {
-                        events.add(new Lsp.Status(spec.id(), "No " + spec.id() + " server (" + spec.install() + ")"));
+                        events.add(Lsp.Status.missing(spec.id(), spec.install()));
                     }
                     return Optional.empty();
                 }
@@ -931,7 +977,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
             try {
                 f.complete(launch(root, spec, command(spec).orElseThrow()));
             } catch (Exception e) {
-                events.add(new Lsp.Status(spec.id(), spec.id() + " server failed: " + e.getMessage()));
+                events.add(Lsp.Status.failed(spec.id(), String.valueOf(e.getMessage())));
                 f.complete(null);
             }
         }
@@ -941,7 +987,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
     @SuppressWarnings("deprecation") // rootUri: older servers read it, newer ones the workspace folders
     private Server launch(Path root, Spec spec, List<String> command) throws Exception {
         var name = Path.of(command.getFirst()).getFileName().toString();
-        events.add(new Lsp.Status(spec.id(), "Starting " + name + "…"));
+        events.add(Lsp.Status.starting(spec.id(), name));
         var args = new ArrayList<>(command);
         if (spec.id().equals("java")) { // jdtls keeps its index in a data folder, one per project
             var data = Path.of(System.getProperty("user.home"), ".lotuspad", "jdtls",
@@ -966,7 +1012,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         init.setCapabilities(capabilities());
         var offered = remote.initialize(init).get(TIMEOUT_S * 6, TimeUnit.SECONDS);
         remote.initialized(new InitializedParams());
-        events.add(new Lsp.Status(spec.id(), name + " ready"));
+        events.add(Lsp.Status.ready(spec.id(), name));
         return new Server(spec.id(), process, remote, false,
                 offered == null || offered.getCapabilities() == null ? new ServerCapabilities() : offered.getCapabilities());
     }
