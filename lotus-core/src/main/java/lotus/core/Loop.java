@@ -142,12 +142,32 @@ public final class Loop<S, M> implements AutoCloseable {
     private void start(Cmd<M> cmd) {
         for (var leaf : cmd.leaves()) {
             if (executor == null) {
-                queue.add(perform(leaf));
+                run(leaf, queue::add);
             } else {
-                executor.execute(() -> {
-                    queue.add(perform(leaf));
+                executor.execute(() -> run(leaf, m -> {
+                    queue.add(m);
                     wake.run();
-                });
+                }));
+            }
+        }
+    }
+
+    /** Runs one leaf, handing each message it produces to {@code out}, in order. */
+    private static <M> void run(Cmd.Leaf<M> leaf, java.util.function.Consumer<M> out) {
+        switch (leaf) {
+            case Cmd.Perform<?, M> p -> out.accept(perform(p));
+            case Cmd.Stream<M>(var work, var done) -> {
+                Result<Void> outcome;
+                try {
+                    work.run(m -> out.accept(Objects.requireNonNull(m, "a stream emitted a null message")));
+                    outcome = Result.ok(null);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    outcome = Result.err("interrupted");
+                } catch (Exception e) {
+                    outcome = Result.err(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+                }
+                out.accept(Objects.requireNonNull(done.apply(outcome), "a stream's end produced a null message"));
             }
         }
     }

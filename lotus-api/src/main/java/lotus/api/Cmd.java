@@ -20,7 +20,44 @@ import java.util.function.Function;
  *
  * @param <M> the message type the outcome becomes
  */
-public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Perform {
+public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
+
+    /** One piece of work: {@link Perform} (one outcome) or {@link Stream} (messages as they come). */
+    sealed interface Leaf<M> extends Cmd<M> permits Perform, Stream {
+    }
+
+    /**
+     * Work that reports as it goes: {@code work} runs off the UI thread and may {@code emit} any number of
+     * messages while it runs (each reaches {@code update} in order, as soon as the runtime can); when it
+     * returns or throws, {@code done} of its outcome is sent last. For an agent's or a download's
+     * progress, a log being followed, a server's events.
+     *
+     * @param work the work, given the function that sends a message
+     * @param done turns the end (or the exception's message) into a last message
+     * @param <M>  the message type
+     */
+    record Stream<M>(Work<M> work, Function<? super Result<Void>, ? extends M> done) implements Leaf<M> {
+        public Stream {
+            Objects.requireNonNull(work, "work");
+            Objects.requireNonNull(done, "done");
+        }
+    }
+
+    /**
+     * Streaming work: may call {@code emit} from its own thread as often as it likes.
+     *
+     * @param <M> the message type
+     */
+    @FunctionalInterface
+    interface Work<M> {
+        /** Runs, sending messages through {@code emit}. */
+        void run(java.util.function.Consumer<? super M> emit) throws Exception;
+    }
+
+    /** Runs {@code work} off the UI thread, sending what it emits and then {@code done} of its end. */
+    static <M> Cmd<M> stream(Work<M> work, Function<? super Result<Void>, ? extends M> done) {
+        return new Stream<>(work, done);
+    }
 
     /**
      * No work.
@@ -31,12 +68,12 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Perform {
     }
 
     /**
-     * Several leaf commands, run independently. Always holds two or more {@link Perform}s.
+     * Several leaf commands, run independently. Always holds two or more leaves.
      *
      * @param commands the leaves, in order
      * @param <M>      the message type
      */
-    record Batch<M>(List<Perform<?, M>> commands) implements Cmd<M> {
+    record Batch<M>(List<Leaf<M>> commands) implements Cmd<M> {
         /**
          * @throws IllegalArgumentException if fewer than two commands
          */
@@ -58,7 +95,7 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Perform {
      * @param <M>       the message type
      */
     record Perform<T, M>(Callable<? extends T> work, Function<? super Result<T>, ? extends M> toMessage)
-            implements Cmd<M> {
+            implements Leaf<M> {
         public Perform {
             Objects.requireNonNull(work, "work");
             Objects.requireNonNull(toMessage, "toMessage");
@@ -88,7 +125,7 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Perform {
     /** This command's leaves followed by {@code other}'s. */
     default Cmd<M> combine(Cmd<M> other) {
         Objects.requireNonNull(other, "other");
-        var leaves = new ArrayList<Perform<?, M>>(leaves());
+        var leaves = new ArrayList<Leaf<M>>(leaves());
         leaves.addAll(other.leaves());
         return switch (leaves.size()) {
             case 0 -> none();
@@ -98,11 +135,11 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Perform {
     }
 
     /** The leaf commands, in order. */
-    default List<Perform<?, M>> leaves() {
+    default List<Leaf<M>> leaves() {
         return switch (this) {
             case None<M> _ -> List.of();
             case Batch<M>(var commands) -> commands;
-            case Perform<?, M> p -> List.of(p);
+            case Leaf<M> leaf -> List.of(leaf);
         };
     }
 }

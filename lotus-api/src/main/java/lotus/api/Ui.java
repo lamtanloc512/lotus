@@ -55,6 +55,16 @@ public final class Ui<M> {
         return box(Axis.COLUMN, list);
     }
 
+    /** Children stacked in one rectangle, later ones on top; see {@link Axis#STACK}. */
+    @SafeVarargs
+    public final Node.Box<M> stack(Node<M>... children) {
+        var list = new ArrayList<Node<M>>(children.length);
+        for (var child : children) { // element by element: the varargs array never escapes (Item 32)
+            list.add(Objects.requireNonNull(child, "child"));
+        }
+        return box(Axis.STACK, list);
+    }
+
     /** Keyed children top to bottom. */
     public Node.Box<M> column(List<? extends Node.Keyed<M>> children) {
         return box(Axis.COLUMN, List.copyOf(children));

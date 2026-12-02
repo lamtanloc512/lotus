@@ -135,6 +135,16 @@ public final class Layout {
             var children = box.children();
             float main = gaps(box);
             float cross = 0;
+            if (box.axis() == Axis.STACK) { // as large as the largest child
+                float w = 0;
+                float h = 0;
+                for (var child : children) {
+                    var s = measure(child, inner);
+                    w = Math.max(w, s.width());
+                    h = Math.max(h, s.height());
+                }
+                return new Size(w + pad.horizontal(), h + pad.vertical());
+            }
             if (box.axis() == Axis.ROW) {
                 float[] widths = rowWidths(box, inner);
                 for (int i = 0; i < children.size(); i++) {
@@ -271,6 +281,9 @@ public final class Layout {
         }
 
         private LayoutBox<M> arrangeBox(Node.Box<M> box, Rect rect) {
+            if (box.axis() == Axis.STACK) {
+                return arrangeStack(box, rect);
+            }
             boolean row = box.axis() == Axis.ROW;
             var content = rect.inset(box.style().padding().orElse(Insets.ZERO));
             float gap = (float) box.style().gap().orElse(0);
@@ -319,6 +332,33 @@ public final class Layout {
             return new LayoutBox<>(box, rect, placed);
         }
 
+        /** Each child in the whole content rectangle: stretched, or its own size placed by the alignment. */
+        private LayoutBox<M> arrangeStack(Node.Box<M> box, Rect rect) {
+            var content = rect.inset(box.style().padding().orElse(Insets.ZERO));
+            var align = box.style().align().orElse(Align.STRETCH);
+            var placed = new ArrayList<LayoutBox<M>>(box.children().size());
+            for (var child : box.children()) {
+                var s = style(child);
+                float w = align == Align.STRETCH && s.width().isEmpty()
+                        ? Math.min(content.width(), (float) s.maxWidth().orElse(UNBOUNDED))
+                        : Math.min(content.width(), measure(child, content.width()).width());
+                float h = align == Align.STRETCH && s.height().isEmpty() ? content.height()
+                        : measure(child, w).height();
+                float dx = switch (align) {
+                    case START, STRETCH -> 0;
+                    case CENTER -> (content.width() - w) / 2;
+                    case END -> content.width() - w;
+                };
+                float dy = switch (align) {
+                    case START, STRETCH -> 0;
+                    case CENTER -> (content.height() - h) / 2;
+                    case END -> content.height() - h;
+                };
+                placed.add(arrange(child, new Rect(content.x() + dx, content.y() + dy, w, h)));
+            }
+            return new LayoutBox<>(box, rect, placed);
+        }
+
         // ---- helpers ---------------------------------------------------------------------------
 
         private static float sum(float[] values) {
@@ -330,6 +370,9 @@ public final class Layout {
         }
 
         private static <M> float gaps(Node.Box<M> box) {
+            if (box.axis() == Axis.STACK) {
+                return 0;
+            }
             int n = box.children().size();
             return n > 1 ? (float) box.style().gap().orElse(0) * (n - 1) : 0;
         }

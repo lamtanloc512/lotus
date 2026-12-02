@@ -1,0 +1,274 @@
+package lotus.agent.scope;
+
+import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.ConfirmResult;
+import io.agentscope.core.event.RequireUserConfirmEvent;
+import io.agentscope.core.event.TextBlockDeltaEvent;
+import io.agentscope.core.event.ThinkingBlockDeltaEvent;
+import io.agentscope.core.event.ToolCallDeltaEvent;
+import io.agentscope.core.event.ToolCallEndEvent;
+import io.agentscope.core.event.ToolResultEndEvent;
+import io.agentscope.core.event.ToolResultTextDeltaEvent;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ToolResultState;
+import io.agentscope.core.message.ToolUseBlock;
+import io.agentscope.core.model.Model;
+import io.agentscope.core.permission.PermissionBehavior;
+import io.agentscope.core.permission.PermissionContextState;
+import io.agentscope.core.permission.PermissionMode;
+import io.agentscope.core.permission.PermissionRule;
+import io.agentscope.core.tool.Toolkit;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import lotus.agent.AgentEvent;
+import lotus.agent.Session;
+
+/**
+ * A coding agent on one project folder, built on AgentScope Java's {@link ReActAgent}: it reasons, calls
+ * the {@link ProjectTools} (read, search, write, edit, run commands), and pauses for the user's approval as
+ * the session's {@link Session.Mode} says. Every run reports {@link AgentEvent}s, the app's own values, so
+ * the rest of the app never sees AgentScope's types.
+ *
+ * <p>Engine (OOP): owns the agent, its tools and the paused calls of each session. {@link #run} and
+ * {@link #answer} block until the run ends or pauses, so call them from a worker thread (a
+ * {@code Cmd.stream}); {@link #stop} may be called from any thread. Sessions are kept in memory.
+ */
+public final class Agents implements AutoCloseable {
+
+    private static final String USER = "lotus";
+    /** Tools that only read: never asked about. */
+    private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files");
+    /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
+    private static final Set<String> EDITS = Set.of("write_file", "edit_file");
+
+    private final Path root;
+    private final ProjectTools tools;
+    private final ReActAgent agent;
+    private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
+    private final Set<String> stopping = ConcurrentHashMap.newKeySet();
+
+    /** An agent on {@code root} answering with {@code model}. */
+    public Agents(Path root, Model model) {
+        this.root = root.toAbsolutePath().normalize();
+        this.tools = new ProjectTools(this.root);
+        var toolkit = new Toolkit();
+        toolkit.registerTool(tools);
+        var permissions = PermissionContextState.builder().mode(PermissionMode.DEFAULT);
+        for (var name : READS) {
+            permissions.addAllowRule(name, new PermissionRule(name, null, PermissionBehavior.ALLOW, "lotus"));
+        }
+        this.agent = ReActAgent.builder().name("lotus").sysPrompt(prompt(this.root)).model(Objects.requireNonNull(model))
+                .toolkit(toolkit).permissionContext(permissions.build()).maxIters(60).build();
+    }
+
+    /** An agent on {@code root} with the model {@code settings} name. */
+    public static Agents of(Path root, AgentSettings settings) {
+        return new Agents(root, Models.of(settings));
+    }
+
+    /** The folder the agent works in. */
+    public Path root() {
+        return root;
+    }
+
+    private static String prompt(Path root) {
+        return """
+                You are a coding agent working in the project folder %s, inside Lotuspad, a desktop app.
+                Use the tools to look before you change anything: list_files, glob_files, grep_files and
+                read_file. Change files with edit_file (exact text replacement) or write_file (new files).
+                Run builds, tests and git with execute; commands run in the project folder.
+                Paths are relative to the project folder. Keep changes small and focused on the request.
+                When you are done, say briefly what you changed and why. The user reviews every change as a
+                diff, and may be asked to allow your edits and commands before they run.
+                """.formatted(root);
+    }
+
+    private static RuntimeContext context(String sessionId) {
+        return RuntimeContext.builder().userId(USER).sessionId(sessionId).build();
+    }
+
+    private static PermissionMode permission(Session.Mode mode) {
+        return switch (mode) {
+            case ASK, ACCEPT_EDITS -> PermissionMode.DEFAULT;
+            case PLAN -> PermissionMode.EXPLORE;
+            case AUTO -> PermissionMode.BYPASS;
+        };
+    }
+
+    /**
+     * Sends the user's {@code request} in session {@code sessionId} and reports the run through {@code emit}
+     * until it ends or pauses for approval.
+     */
+    public void run(String sessionId, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+        var msg = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(request).build()).build();
+        drive(sessionId, msg, mode, emit);
+    }
+
+    /**
+     * Answers the paused calls of session {@code sessionId}: each call's id with {@code true} to allow it,
+     * {@code false} to deny it; calls left out are denied. Reports the rest of the run through {@code emit}.
+     */
+    public void answer(String sessionId, Map<String, Boolean> allowed, Session.Mode mode, Consumer<AgentEvent> emit) {
+        var waiting = paused.remove(sessionId);
+        if (waiting == null || waiting.isEmpty()) {
+            emit.accept(new AgentEvent.Finished("", false));
+            return;
+        }
+        drive(sessionId, confirmations(waiting, allowed), mode, emit);
+    }
+
+    private static Msg confirmations(List<ToolUseBlock> waiting, Map<String, Boolean> allowed) {
+        var results = new ArrayList<ConfirmResult>();
+        for (var call : waiting) {
+            boolean yes = allowed.getOrDefault(call.getId(), false);
+            results.add(yes ? new ConfirmResult(true, call) : new ConfirmResult(false, call, null, "The user said no."));
+        }
+        return Msg.builder().role(MsgRole.USER).content(List.of())
+                .metadata(Map.of(Msg.METADATA_CONFIRM_RESULTS, results)).build();
+    }
+
+    /** Stops session {@code sessionId}'s run; its stream ends soon after. Any thread. */
+    public void stop(String sessionId) {
+        stopping.add(sessionId);
+        paused.remove(sessionId);
+        agent.interrupt(USER, sessionId);
+    }
+
+    /** Runs one turn, then keeps going on its own while the mode allows the calls it pauses on. */
+    private void drive(String sessionId, Msg msg, Session.Mode mode, Consumer<AgentEvent> emit) {
+        var ctx = context(sessionId);
+        agent.setPermissionMode(USER, sessionId, permission(mode));
+        stopping.remove(sessionId);
+        tools.listen(sessionId, emit);
+        var next = msg;
+        try {
+            while (next != null) {
+                var asked = turn(next, ctx, emit);
+                next = null;
+                if (asked != null && !stopping.contains(sessionId)) {
+                    boolean onlyEdits = asked.getToolCalls().stream().allMatch(t -> EDITS.contains(t.getName()));
+                    if (mode == Session.Mode.ACCEPT_EDITS && onlyEdits) { // allowed by the mode: go on
+                        var yes = new HashMap<String, Boolean>();
+                        asked.getToolCalls().forEach(t -> yes.put(t.getId(), true));
+                        next = confirmations(asked.getToolCalls(), yes);
+                    } else {
+                        paused.put(sessionId, asked.getToolCalls());
+                        emit.accept(new AgentEvent.Approval(asked.getReplyId(),
+                                asked.getToolCalls().stream().map(ToolUseBlock::getId).toList()));
+                        return; // the run waits for the user's answer
+                    }
+                }
+            }
+            emit.accept(new AgentEvent.Finished("", stopping.remove(sessionId)));
+        } catch (RuntimeException e) {
+            boolean stopped = stopping.remove(sessionId);
+            emit.accept(new AgentEvent.Finished(stopped ? "" : message(e), stopped));
+        } finally {
+            tools.unlisten(sessionId);
+        }
+    }
+
+    /** One stream of the agent: its events as ours; the approval request it paused on, if any. */
+    private RequireUserConfirmEvent turn(Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit) {
+        var inputs = new HashMap<String, StringBuilder>();
+        var outputs = new HashMap<String, StringBuilder>();
+        var names = new HashMap<String, String>();
+        RequireUserConfirmEvent[] asked = {null};
+        agent.streamEvents(List.of(msg), ctx).doOnNext(e -> {
+            switch (e) {
+                case TextBlockDeltaEvent t -> emit.accept(new AgentEvent.Text(t.getReplyId() + "/" + t.getBlockId(),
+                        t.getDelta()));
+                case ThinkingBlockDeltaEvent t -> emit.accept(new AgentEvent.Thinking(
+                        t.getReplyId() + "/" + t.getBlockId(), t.getDelta()));
+                case ToolCallDeltaEvent t -> {
+                    names.put(t.getToolCallId(), t.getToolCallName());
+                    inputs.computeIfAbsent(t.getToolCallId(), k -> new StringBuilder()).append(
+                            t.getDelta() == null ? "" : t.getDelta());
+                }
+                case ToolCallEndEvent t -> {
+                    var input = inputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString();
+                    emit.accept(new AgentEvent.ToolCall(t.getToolCallId(), t.getToolCallName(), input, pathOf(input)));
+                }
+                case ToolResultTextDeltaEvent t -> outputs.computeIfAbsent(t.getToolCallId(), k -> new StringBuilder())
+                        .append(t.getDelta() == null ? "" : t.getDelta());
+                case ToolResultEndEvent t -> emit.accept(new AgentEvent.ToolResult(t.getToolCallId(),
+                        unquote(outputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString()),
+                        outcome(t.getState())));
+                case RequireUserConfirmEvent r -> asked[0] = r;
+                default -> {
+                }
+            }
+        }).blockLast();
+        return asked[0];
+    }
+
+    private static AgentEvent.Outcome outcome(ToolResultState state) {
+        if (state == null) {
+            return AgentEvent.Outcome.DONE;
+        }
+        return switch (state) {
+            case SUCCESS, RUNNING -> AgentEvent.Outcome.DONE;
+            case ERROR -> AgentEvent.Outcome.FAILED;
+            case DENIED, INTERRUPTED -> AgentEvent.Outcome.DENIED;
+        };
+    }
+
+    /** The {@code "path"} argument of a tool's JSON input, if it has one. */
+    static String pathOf(String json) {
+        var m = java.util.regex.Pattern.compile("\"path\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(json);
+        return m.find() ? m.group(1).replace("\\\\", "\\").replace("\\\"", "\"") : "";
+    }
+
+    /** Tool output arrives as a JSON string literal: its text. */
+    static String unquote(String s) {
+        var t = s.strip();
+        if (t.length() >= 2 && t.startsWith("\"") && t.endsWith("\"")) {
+            var out = new StringBuilder();
+            for (int i = 1; i < t.length() - 1; i++) {
+                char c = t.charAt(i);
+                if (c == '\\' && i + 1 < t.length() - 1) {
+                    char n = t.charAt(++i);
+                    switch (n) {
+                        case 'n' -> out.append('\n');
+                        case 't' -> out.append('\t');
+                        case 'r' -> out.append('\r');
+                        case 'u' -> {
+                            if (i + 4 < t.length()) {
+                                out.append((char) Integer.parseInt(t.substring(i + 1, i + 5), 16));
+                                i += 4;
+                            }
+                        }
+                        default -> out.append(n);
+                    }
+                } else {
+                    out.append(c);
+                }
+            }
+            return out.toString();
+        }
+        return s;
+    }
+
+    private static String message(Throwable e) {
+        var cause = e;
+        while (cause.getCause() != null && cause.getMessage() == null) {
+            cause = cause.getCause();
+        }
+        return cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
+    }
+
+    @Override
+    public void close() {
+        paused.clear();
+    }
+}

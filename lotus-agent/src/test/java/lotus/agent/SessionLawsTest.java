@@ -1,0 +1,95 @@
+package lotus.agent;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.Size;
+import net.jqwik.api.constraints.StringLength;
+
+/** The session model: streamed text, file changes, approvals and the end of a run. */
+class SessionLawsTest {
+
+    private static Session running() {
+        return Session.start("s1", Session.Mode.ASK).ask("Add a test");
+    }
+
+    private static Session applyAll(Session s, List<AgentEvent> events) {
+        for (var e : events) {
+            s = Session.apply(s, e);
+        }
+        return s;
+    }
+
+    /** However the reply is cut into deltas, the transcript holds the same text. */
+    @Property(tries = 300)
+    void textArrivesTheSameInAnyChunking(@ForAll @Size(max = 12) List<@StringLength(max = 8) String> chunks) {
+        var deltas = chunks.stream().map(c -> (AgentEvent) new AgentEvent.Text("b1", c)).toList();
+        var whole = String.join("", chunks);
+        var chunked = applyAll(running(), deltas);
+        var once = Session.apply(running(), new AgentEvent.Text("b1", whole));
+        assertThat(chunked.items()).isEqualTo(once.items());
+    }
+
+    @Provide
+    Arbitrary<List<String>> versions() {
+        return Arbitraries.of("", "a", "a\nb", "b", "a\nb\nc").list().ofMinSize(2).ofMaxSize(6);
+    }
+
+    /** A file changed again and again shows one change, from its first text to its last. */
+    @Property(tries = 500)
+    void changesComposeFromTheFirstTextToTheLast(@ForAll("versions") List<String> texts) {
+        var events = new ArrayList<AgentEvent>();
+        for (int i = 1; i < texts.size(); i++) {
+            events.add(new AgentEvent.FileChanged("src/A.java", texts.get(i - 1), texts.get(i)));
+        }
+        var s = applyAll(running(), events);
+        if (texts.getFirst().equals(texts.getLast())) {
+            assertThat(s.changes()).isEmpty();
+        } else {
+            assertThat(s.changes()).containsEntry("src/A.java",
+                    new FileChange("src/A.java", texts.getFirst(), texts.getLast()));
+        }
+    }
+
+    @Example
+    void approvalPausesTheAskedCallsUntilAnswered() {
+        var s = applyAll(running(), List.of(
+                new AgentEvent.ToolCall("c1", "read_file", "{}", "a.txt"),
+                new AgentEvent.ToolResult("c1", "hello", AgentEvent.Outcome.DONE),
+                new AgentEvent.ToolCall("c2", "write_file", "{}", "b.txt"),
+                new AgentEvent.Approval("r1", List.of("c2"))));
+        assertThat(s.phase()).isEqualTo(Session.Phase.ASKING);
+        assertThat(s.reply()).isEqualTo("r1");
+        assertThat(s.asking()).extracting(Session.Tool::call).containsExactly("c2");
+        var answered = s.answered();
+        assertThat(answered.phase()).isEqualTo(Session.Phase.RUNNING);
+        assertThat(answered.asking()).isEmpty();
+        var denied = Session.apply(answered, new AgentEvent.ToolResult("c2", "No", AgentEvent.Outcome.DENIED));
+        assertThat(denied.items().get(2)).isEqualTo(new Session.Tool("c2", "write_file", "{}", "b.txt",
+                Session.ToolState.DENIED, "No"));
+    }
+
+    @Example
+    void stoppingEndsWhatIsStillRunning() {
+        var s = applyAll(running(), List.of(new AgentEvent.ToolCall("c1", "execute", "{}", ""),
+                new AgentEvent.Finished("", true)));
+        assertThat(s.phase()).isEqualTo(Session.Phase.IDLE);
+        assertThat(s.items().get(1)).isInstanceOfSatisfying(Session.Tool.class,
+                t -> assertThat(t.state()).isEqualTo(Session.ToolState.DENIED));
+        assertThat(s.items().getLast()).isEqualTo(new Session.Notice("Stopped", false));
+    }
+
+    @Example
+    void theFirstRequestNamesTheSession() {
+        var s = Session.start("s", Session.Mode.ASK).ask("Fix the failing test in Parser\nand explain");
+        assertThat(s.title()).isEqualTo("Fix the failing test in Parser");
+        assertThat(s.ask("another").title()).isEqualTo("Fix the failing test in Parser");
+    }
+}

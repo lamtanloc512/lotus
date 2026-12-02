@@ -82,7 +82,7 @@ final class Trees {
                     return s;
                 });
         return Combinators.combine(
-                Arbitraries.of(Axis.class),
+                Arbitraries.of(Axis.ROW, Axis.COLUMN), // flex laws; stacks have their own (StreamAndStackTest)
                 child.list().ofMaxSize(4),
                 style,
                 Arbitraries.integers().between(0, 99).injectNull(0.6),

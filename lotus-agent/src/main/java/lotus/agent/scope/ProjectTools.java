@@ -1,0 +1,277 @@
+package lotus.agent.scope;
+
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.tool.Tool;
+import io.agentscope.core.tool.ToolParam;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import lotus.agent.AgentEvent;
+
+/**
+ * The coding agent's tools, working directly in one project folder: read, list, find and search files,
+ * write and edit them, and run shell commands there. Every write reports the file's text before and after
+ * to the session that asked for it, so the app can show what changed. Paths are relative to the folder;
+ * none may leave it.
+ *
+ * <p>Engine (OOP): holds the folder and the per-session listeners; its methods run on AgentScope's tool
+ * threads.
+ */
+public final class ProjectTools {
+
+    /** Folders not worth searching: build output and dependencies. */
+    private static final Set<String> SKIPPED = Set.of(".git", "node_modules", "target", "build", "dist", ".gradle",
+            ".idea", "out", ".venv", "__pycache__");
+    private static final int MAX_READ = 200_000;
+    private static final int MAX_OUTPUT = 30_000;
+    private static final int MAX_LIST = 500;
+
+    private final Path root;
+    private final Map<String, Consumer<AgentEvent>> listeners = new ConcurrentHashMap<>();
+
+    ProjectTools(Path root) {
+        this.root = root.toAbsolutePath().normalize();
+    }
+
+    /** Where writes of session {@code sessionId} are reported, while it runs. */
+    void listen(String sessionId, Consumer<AgentEvent> listener) {
+        listeners.put(sessionId, listener);
+    }
+
+    void unlisten(String sessionId) {
+        listeners.remove(sessionId);
+    }
+
+    /** {@code path} inside the folder. */
+    Path resolve(String path) {
+        Objects.requireNonNull(path, "path");
+        var p = root.resolve(path.startsWith("/") && path.startsWith(root.toString()) ? root.relativize(Path.of(path)).toString()
+                : path).normalize();
+        if (!p.startsWith(root)) {
+            throw new IllegalArgumentException("outside the project folder: " + path);
+        }
+        return p;
+    }
+
+    private String relative(Path p) {
+        return root.relativize(p).toString().replace('\\', '/');
+    }
+
+    private void report(RuntimeContext ctx, Path file, String before, String after) {
+        var listener = ctx == null || ctx.getSessionId() == null ? null : listeners.get(ctx.getSessionId());
+        if (listener != null && !before.equals(after)) {
+            listener.accept(new AgentEvent.FileChanged(relative(file), before, after));
+        }
+    }
+
+    private static String readOrEmpty(Path file) throws IOException {
+        return Files.isRegularFile(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
+    }
+
+    @Tool(name = "read_file", readOnly = true, description = "Read a text file in the project. Returns its lines"
+            + " numbered from 1. Use offset and limit (in lines) for long files.")
+    public String readFile(@ToolParam(name = "path", description = "File path, relative to the project") String path,
+                           @ToolParam(name = "offset", description = "First line to read, from 1", required = false)
+                           Integer offset,
+                           @ToolParam(name = "limit", description = "How many lines to read", required = false)
+                           Integer limit) throws IOException {
+        var file = resolve(path);
+        if (!Files.isRegularFile(file)) {
+            return "Error: no file " + path;
+        }
+        var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        int from = Math.max(1, offset == null ? 1 : offset);
+        int to = Math.min(lines.size(), limit == null ? lines.size() : from - 1 + Math.max(0, limit));
+        var out = new StringBuilder();
+        for (int i = from; i <= to && out.length() < MAX_READ; i++) {
+            out.append(String.format("%6d\t", i)).append(lines.get(i - 1)).append('\n');
+        }
+        if (to < lines.size()) {
+            out.append("... (").append(lines.size() - to).append(" more lines)\n");
+        }
+        return out.isEmpty() ? "(empty file)" : out.toString();
+    }
+
+    @Tool(name = "list_files", readOnly = true, description = "List a folder of the project: its folders (ending"
+            + " in /) and files.")
+    public String listFiles(@ToolParam(name = "path", description = "Folder, relative to the project; . for the top",
+            required = false) String path) throws IOException {
+        var dir = resolve(path == null || path.isBlank() ? "." : path);
+        if (!Files.isDirectory(dir)) {
+            return "Error: no folder " + path;
+        }
+        try (var entries = Files.list(dir)) {
+            var names = entries.map(p -> p.getFileName() + (Files.isDirectory(p) ? "/" : "")).sorted().limit(MAX_LIST)
+                    .toList();
+            return names.isEmpty() ? "(empty folder)" : String.join("\n", names);
+        }
+    }
+
+    @Tool(name = "glob_files", readOnly = true, description = "Find files in the project by a glob pattern, such"
+            + " as **/*.java or src/**/Test*.kt. Skips build output and dependencies.")
+    public String globFiles(@ToolParam(name = "pattern", description = "Glob pattern") String pattern)
+            throws IOException {
+        var matcher = FileSystems.getDefault().getPathMatcher("glob:" + pattern);
+        var found = new ArrayList<String>();
+        walk(p -> {
+            var rel = root.relativize(p);
+            if (matcher.matches(rel) || matcher.matches(rel.getFileName())) {
+                found.add(relative(p));
+            }
+            return found.size() < MAX_LIST;
+        });
+        return found.isEmpty() ? "No files match " + pattern : String.join("\n", found);
+    }
+
+    @Tool(name = "grep_files", readOnly = true, description = "Search the project's text files for a regular"
+            + " expression. Returns path:line: text for each match.")
+    public String grepFiles(@ToolParam(name = "pattern", description = "Java regular expression") String pattern,
+                            @ToolParam(name = "glob", description = "Only files matching this glob, such as *.java",
+                                    required = false) String glob) throws IOException {
+        var regex = java.util.regex.Pattern.compile(pattern);
+        var matcher = glob == null || glob.isBlank() ? null : FileSystems.getDefault().getPathMatcher("glob:" + glob);
+        var out = new ArrayList<String>();
+        walk(p -> {
+            var rel = root.relativize(p);
+            if (matcher != null && !matcher.matches(rel) && !matcher.matches(rel.getFileName())) {
+                return true;
+            }
+            try {
+                if (Files.size(p) > 2_000_000) {
+                    return true;
+                }
+                var lines = Files.readAllLines(p, StandardCharsets.UTF_8);
+                for (int i = 0; i < lines.size() && out.size() < MAX_LIST; i++) {
+                    if (regex.matcher(lines.get(i)).find()) {
+                        out.add(relative(p) + ":" + (i + 1) + ": " + lines.get(i).strip());
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                // binary or unreadable: skip
+            }
+            return out.size() < MAX_LIST;
+        });
+        return out.isEmpty() ? "No matches for " + pattern : String.join("\n", out);
+    }
+
+    @Tool(name = "write_file", description = "Create or overwrite a file in the project with the given content,"
+            + " creating folders as needed. Prefer edit_file for changes to an existing file.")
+    public String writeFile(RuntimeContext ctx,
+                            @ToolParam(name = "path", description = "File path, relative to the project") String path,
+                            @ToolParam(name = "content", description = "The whole new content") String content)
+            throws IOException {
+        var file = resolve(path);
+        var before = readOrEmpty(file);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+        report(ctx, file, before, content);
+        return (before.isEmpty() ? "Created " : "Wrote ") + relative(file);
+    }
+
+    @Tool(name = "edit_file", description = "Replace exact text in a file of the project. old_string must occur"
+            + " exactly once unless replace_all is true; include enough surrounding lines to make it unique.")
+    public String editFile(RuntimeContext ctx,
+                           @ToolParam(name = "path", description = "File path, relative to the project") String path,
+                           @ToolParam(name = "old_string", description = "Exact text to replace") String oldString,
+                           @ToolParam(name = "new_string", description = "Replacement text") String newString,
+                           @ToolParam(name = "replace_all", description = "Replace every occurrence", required = false)
+                           Boolean replaceAll) throws IOException {
+        var file = resolve(path);
+        if (!Files.isRegularFile(file)) {
+            return "Error: no file " + path;
+        }
+        var before = Files.readString(file, StandardCharsets.UTF_8);
+        int count = occurrences(before, oldString);
+        if (count == 0) {
+            return "Error: old_string not found in " + path;
+        }
+        if (count > 1 && !Boolean.TRUE.equals(replaceAll)) {
+            return "Error: old_string occurs " + count + " times in " + path + "; add context or set replace_all";
+        }
+        var after = Boolean.TRUE.equals(replaceAll) ? before.replace(oldString, newString)
+                : before.substring(0, before.indexOf(oldString)) + newString
+                        + before.substring(before.indexOf(oldString) + oldString.length());
+        Files.writeString(file, after, StandardCharsets.UTF_8);
+        report(ctx, file, before, after);
+        return "Edited " + relative(file) + " (" + (Boolean.TRUE.equals(replaceAll) ? count : 1) + " replacement(s))";
+    }
+
+    @Tool(name = "execute", description = "Run a shell command in the project folder (bash on macOS and Linux,"
+            + " cmd on Windows) and return its output and exit code. For builds, tests, git and the like.")
+    public String execute(RuntimeContext ctx,
+                          @ToolParam(name = "command", description = "The command line") String command,
+                          @ToolParam(name = "timeout", description = "Seconds before it is stopped (default 120)",
+                                  required = false) Integer timeout) throws IOException, InterruptedException {
+        // snapshot nothing: commands can touch any file; the app compares the folder's files it knows
+        boolean windows = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows");
+        var pb = new ProcessBuilder(windows ? List.of("cmd", "/c", command) : List.of("/bin/bash", "-lc", command))
+                .directory(root.toFile()).redirectErrorStream(true);
+        var process = pb.start();
+        var output = new java.io.ByteArrayOutputStream();
+        var reader = Thread.ofVirtual().start(() -> {
+            try (var in = process.getInputStream()) {
+                in.transferTo(output);
+            } catch (IOException e) {
+                // the process ended
+            }
+        });
+        boolean finished = process.waitFor(timeout == null ? 120 : Math.max(1, timeout), TimeUnit.SECONDS);
+        if (!finished) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+            process.destroyForcibly();
+        }
+        reader.join(2000);
+        var text = output.toString(StandardCharsets.UTF_8);
+        if (text.length() > MAX_OUTPUT) {
+            text = text.substring(0, MAX_OUTPUT / 2) + "\n... (" + (text.length() - MAX_OUTPUT) + " characters cut) ...\n"
+                    + text.substring(text.length() - MAX_OUTPUT / 2);
+        }
+        return (finished ? "Exit code " + process.exitValue() : "Stopped after the timeout") + "\n" + text;
+    }
+
+    private static int occurrences(String text, String part) {
+        if (part.isEmpty()) {
+            return 0;
+        }
+        int n = 0;
+        for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + part.length())) {
+            n++;
+        }
+        return n;
+    }
+
+    /** Visits the folder's files, skipping build output and hidden folders, while {@code visit} says go on. */
+    private void walk(java.util.function.Predicate<Path> visit) throws IOException {
+        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                var name = dir.getFileName() == null ? "" : dir.getFileName().toString();
+                return !dir.equals(root) && (SKIPPED.contains(name) || name.startsWith(".")) ? FileVisitResult.SKIP_SUBTREE
+                        : FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                return visit.test(file) ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException e) {
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
+}

@@ -105,12 +105,13 @@ final class Gen {
     }
 
     /** A fixed pool of leaf commands, so equality by identity of their functions is meaningful. */
-    static final List<Cmd.Perform<?, String>> LEAVES = List.of(
+    static final List<Cmd.Leaf<String>> LEAVES = List.of(
             new Cmd.Perform<Integer, String>(() -> 1, r -> "a" + r),
             new Cmd.Perform<Integer, String>(() -> 2, r -> "b" + r),
             new Cmd.Perform<String, String>(() -> "x", r -> "c" + r),
             new Cmd.Perform<Long, String>(() -> 3L, r -> "d" + r),
-            new Cmd.Perform<Boolean, String>(() -> true, r -> "e" + r));
+            new Cmd.Perform<Boolean, String>(() -> true, r -> "e" + r),
+            new Cmd.Stream<String>(emit -> emit.accept("f"), r -> "g" + r));
 
     /** Every shape of command: none, one leaf, or a batch. */
     static Arbitrary<Cmd<String>> cmds() {

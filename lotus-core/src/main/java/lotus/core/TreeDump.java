@@ -44,7 +44,11 @@ public final class TreeDump {
         }
         switch (box.content()) {
             case Node.Box<?> b -> {
-                out.append(b.axis() == Axis.ROW ? "row" : "column");
+                out.append(switch (b.axis()) {
+                    case ROW -> "row";
+                    case COLUMN -> "column";
+                    case STACK -> "stack";
+                });
                 bounds(out, box.bounds());
                 style(out, b.style());
                 for (Handler<?> h : b.handlers()) {
