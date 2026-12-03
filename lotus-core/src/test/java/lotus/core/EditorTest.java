@@ -285,7 +285,7 @@ class EditorTest {
     void controlMGoesToThePartnerAndBackOnMac() {
         var app = code("f(a[1])").key("right").key("right").key("ctrl-m").frame();
         assertThat(app.dump()).contains("editor 1:8"); // after the closer
-        assertThat(app.interaction().area().orElseThrow().undo()).isEmpty();
+        assertThat(app.interaction().area().orElseThrow().history().canUndo()).isFalse();
         app.key("ctrl-m").frame();
         assertThat(app.dump()).contains("editor 1:3");
     }
@@ -392,7 +392,7 @@ class EditorTest {
         assertThat(edit.text().toString()).isEqualTo(app.state().text());
         assertThat(Graphemes.isBoundary(edit.text().toString(), edit.caret())).isTrue();
         assertThat(Graphemes.isBoundary(edit.text().toString(), edit.anchor())).isTrue();
-        for (int i = 0; i < 200 && !app.interaction().area().orElseThrow().undo().isEmpty(); i++) {
+        for (int i = 0; i < 200 && app.interaction().area().orElseThrow().history().canUndo(); i++) {
             app.key("mod-z").frame();
         }
         assertThat(app.state().text()).isEqualTo(original);
@@ -422,7 +422,7 @@ class EditorTest {
     void undoingEverythingRestoresTheText(@ForAll("scripts") List<String> script) {
         var original = lines(12);
         var app = run(original, script);
-        for (int i = 0; i < 200 && !app.interaction().area().orElseThrow().undo().isEmpty(); i++) {
+        for (int i = 0; i < 200 && app.interaction().area().orElseThrow().history().canUndo(); i++) {
             app.key("mod-z").frame();
         }
         assertThat(app.state().text()).isEqualTo(original);

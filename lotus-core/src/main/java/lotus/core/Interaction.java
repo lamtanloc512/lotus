@@ -238,9 +238,7 @@ public final class Interaction {
      * One editor's state, which the runtime owns and the program never sees.
      *
      * @param edit     text, selection and IME composition
-     * @param undo     earlier states, the latest last
-     * @param redo     undone states, the latest undone last
-     * @param typedAt  when typing last added to the latest undo step (typing within a second is one step)
+     * @param history  what can be undone and redone, as deltas
      * @param goal     the display column ↑ and ↓ aim for, or -1
      * @param scrollX  how far the text is scrolled left
      * @param scrollY  how far the text is scrolled up
@@ -248,38 +246,37 @@ public final class Interaction {
      * @param usedAt   when it was last on screen
      * @param grab     while the button is held on the minimap: how far below the band's top the pointer holds it
      */
-    public record Area(TextEdit edit, List<TextEdit> undo, List<TextEdit> redo, double typedAt, int goal,
+    public record Area(TextEdit edit, History history, int goal,
                        float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab) {
         public Area {
             Objects.requireNonNull(edit, "edit");
-            undo = List.copyOf(undo);
-            redo = List.copyOf(redo);
+            Objects.requireNonNull(history, "history");
             Objects.requireNonNull(applied, "applied");
             Objects.requireNonNull(grab, "grab");
         }
 
         /** An area that holds nothing on the minimap. */
-        Area(TextEdit edit, List<TextEdit> undo, List<TextEdit> redo, double typedAt, int goal,
+        Area(TextEdit edit, History history, int goal,
              float scrollX, float scrollY, Optional<Object> applied, double usedAt) {
-            this(edit, undo, redo, typedAt, goal, scrollX, scrollY, applied, usedAt, Optional.empty());
+            this(edit, history, goal, scrollX, scrollY, applied, usedAt, Optional.empty());
         }
 
         /** A fresh editor on {@code text}: caret at the start, nothing to undo. */
         static Area of(lotus.api.Rope text, double now) {
-            return new Area(TextEdit.multiline(text), List.of(), List.of(), Double.NEGATIVE_INFINITY, -1, 0, 0,
+            return new Area(TextEdit.multiline(text), History.EMPTY, -1, 0, 0,
                     Optional.empty(), now);
         }
 
         Area with(TextEdit edit) {
-            return new Area(edit, undo, redo, typedAt, -1, scrollX, scrollY, applied, usedAt, grab);
+            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab);
         }
 
         Area scrolled(float x, float y) {
-            return new Area(edit, undo, redo, typedAt, goal, x, y, applied, usedAt, grab);
+            return new Area(edit, history, goal, x, y, applied, usedAt, grab);
         }
 
         Area grabbing(Optional<Float> grab) {
-            return new Area(edit, undo, redo, typedAt, goal, scrollX, scrollY, applied, usedAt, grab);
+            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab);
         }
     }
 
@@ -1218,36 +1215,30 @@ public final class Interaction {
         var m = Editors.metrics(ed, lines.count(), text);
         switch (command) {
             case EditKeys.Undo() -> {
-                if (area.undo().isEmpty()) {
+                var undone = area.history().undo(edit);
+                if (undone.isEmpty()) {
                     return s;
                 }
-                var undo = new ArrayList<>(area.undo());
-                var previous = undo.removeLast();
-                var redo = new ArrayList<>(area.redo());
-                redo.add(edit);
-                var next = new Area(previous, undo, redo, Double.NEGATIVE_INFINITY, -1, area.scrollX(), area.scrollY(),
+                var next = new Area(undone.get().edit(), undone.get().history(), -1, area.scrollX(), area.scrollY(),
                         area.applied(), area.usedAt());
-                out.add(new Send<>(ed.change(changed(edit.text(), previous.text()))));
+                out.add(new Send<>(ed.change(undone.get().change())));
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
             case EditKeys.Redo() -> {
-                if (area.redo().isEmpty()) {
+                var redone = area.history().redo(edit);
+                if (redone.isEmpty()) {
                     return s;
                 }
-                var redo = new ArrayList<>(area.redo());
-                var again = redo.removeLast();
-                var undo = new ArrayList<>(area.undo());
-                undo.add(edit);
-                var next = new Area(again, undo, redo, Double.NEGATIVE_INFINITY, -1, area.scrollX(), area.scrollY(),
+                var next = new Area(redone.get().edit(), redone.get().history(), -1, area.scrollX(), area.scrollY(),
                         area.applied(), area.usedAt());
-                out.add(new Send<>(ed.change(changed(edit.text(), again.text()))));
+                out.add(new Send<>(ed.change(redone.get().change())));
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
             case EditKeys.MoveLines(var n, var pages, var extend) -> {
                 int goal = area.goal() >= 0 ? area.goal() : lines.column(edit.caret());
                 var moved = edit.moveVertically(pages ? n * Editors.page(m, box) : n, goal, extend);
                 var next = area.with(moved);
-                next = new Area(next.edit(), next.undo(), next.redo(), next.typedAt(), goal, next.scrollX(),
+                next = new Area(next.edit(), next.history(), goal, next.scrollX(),
                         next.scrollY(), next.applied(), next.usedAt());
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
@@ -1299,24 +1290,13 @@ public final class Interaction {
     private static <M> State<M> areaEdited(State<M> s, Area before, TextEdit next, boolean typing,
                                            FocusTree.Target<M> target, Node.Editor<M> ed, TextMeasurer text,
                                            List<Effect<M>> out) {
-        var undo = before.undo();
-        double typedAt = before.typedAt();
-        var redo = before.redo();
+        var history = before.history();
         if (!next.text().equals(before.edit().text())) {
-            out.add(new Send<>(ed.change(changed(before.edit().text(), next.text()))));
-            boolean joins = typing && s.now() - typedAt < 1.0 && !undo.isEmpty();
-            if (!joins) {
-                var more = new ArrayList<>(undo);
-                more.add(before.edit());
-                if (more.size() > 1000) {
-                    more.removeFirst();
-                }
-                undo = more;
-            }
-            typedAt = typing ? s.now() : Double.NEGATIVE_INFINITY;
-            redo = List.of();
+            var change = changed(before.edit().text(), next.text());
+            out.add(new Send<>(ed.change(change)));
+            history = history.record(before.edit(), change.delta(), next, typing, s.now());
         }
-        var area = new Area(next, undo, redo, typedAt, -1, before.scrollX(), before.scrollY(), before.applied(),
+        var area = new Area(next, history, -1, before.scrollX(), before.scrollY(), before.applied(),
                 before.usedAt());
         var m = Editors.metrics(ed, Lines.of(next.shown()).count(), text);
         return put(s, target.id(), Editors.reveal(area, m, target.box().bounds(), text));
@@ -1398,14 +1378,14 @@ public final class Interaction {
             var adopted = area.edit().adopt(ed.text());
             if (s.areas().containsKey(t.id()) && !adopted.text().equals(area.edit().text())) {
                 // the program changed the text (replace all, a reload): one more step to undo
-                var undo = new ArrayList<>(area.undo());
-                undo.add(area.edit());
-                area = new Area(adopted, undo, List.of(), Double.NEGATIVE_INFINITY, -1, area.scrollX(),
+                var history = area.history().record(area.edit(),
+                        lotus.api.Delta.diff(area.edit().text(), adopted.text()), adopted, false, s.now());
+                area = new Area(adopted, history, -1, area.scrollX(),
                         area.scrollY(), area.applied(), area.usedAt());
             } else {
                 area = area.with(adopted);
             }
-            area = new Area(area.edit(), area.undo(), area.redo(), area.typedAt(), s.areas().containsKey(t.id())
+            area = new Area(area.edit(), area.history(), s.areas().containsKey(t.id())
                     ? s.areas().get(t.id()).goal() : -1, area.scrollX(), area.scrollY(), area.applied(), s.now());
             var lines = Lines.of(area.edit().shown());
             var m = Editors.metrics(ed, lines.count(), text);
@@ -1416,7 +1396,7 @@ public final class Interaction {
                 var selected = area.edit().select(Math.min(r.start(), area.edit().text().length()),
                         Math.min(r.end(), area.edit().text().length()));
                 area = Editors.centre(area.with(selected), m, box, text);
-                area = new Area(area.edit(), area.undo(), area.redo(), area.typedAt(), -1, area.scrollX(),
+                area = new Area(area.edit(), area.history(), -1, area.scrollX(),
                         area.scrollY(), Optional.of(request.get().token()), area.usedAt());
             }
             areas.put(t.id(), Editors.clamp(area.grabbing(grab), m, box));

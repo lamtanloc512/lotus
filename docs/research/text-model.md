@@ -173,6 +173,13 @@ touched, and an inverse slices its text out of the old rope, so undoing "select 
 file copies nothing. A text the program changed itself (reload, replace all) becomes a step through
 `Delta.diff`.
 
+Built (2026-12-03) as `lotus.core.History`, a value in each editor's `Interaction.Area`: steps hold the two
+deltas and the selections before and after (an anchor and a caret each), typing within `History.JOIN` (one
+second) of the last typing joins the latest step, and at most `History.LIMIT` (1,000) steps are kept. A
+history whose next step no longer fits the text's length undoes nothing. Laws in `HistoryLawsTest`: undoing a
+recorded edit gives the text and selection before it and redoing it those after; undoing every step of any
+run gives the first text back, each through a state the run passed, and redoing them all the last.
+
 **Several selections (1.5).** The runtime keeps a sorted list of selections, each an anchor and a head
 offset. 1.5 must merge overlapping or touching selections first. Then typing builds one `Delta` with one
 replacement per selection, and the constructor's ordering check guards the merge law. After any delta,
@@ -202,7 +209,8 @@ line from the delta (`after.lineOf` of the first replacement's mapped start), wh
 
 ## 6. Migrating callers (task 1.4)
 
-Plan only. This task moves nothing. Each step builds, keeps `mvn -q verify` green and is one commit.
+Done (2026-12-03). The steps below were the plan; how each landed follows the list. Each step built, kept
+`mvn -q verify` green and was one commit (5 and 6 went in with 3 and 4).
 
 1. **`Lines` reads a rope.** `Lines.of(Rope)` wraps the rope's line index without scanning. `Lines.of(String)`
    wraps `Rope.of(s)`. Display columns (`expand`, `expandedIndex`, `rawIndex`, `index`) do not change.
@@ -231,6 +239,20 @@ Plan only. This task moves nothing. Each step builds, keeps `mvn -q verify` gree
    rope and `Disk.write` writes it chunk by chunk. `LanguagePort.change` keeps sending `toString()` until 5.5.
 8. **Delete the adapter.** Move `HarnessView`'s two editors (the composer draft and the read-only result)
    to ropes and delete `editor(String, ...)`. No editor path takes a `String` after this.
+
+**As built.** Steps 1 to 7 landed as planned, with these differences. `Delta.diff` finds the common ends with
+`Rope.commonPrefix` and `commonSuffix`, which skip subtrees the two ropes share, so diffing a version against
+its edit costs the depth of the tree and the changed chunks, not the length (law: the ends found are the
+strings' own). `Highlights` gets its first changed line the same way, not from a recorded offset. In
+Lotuspad, the records that carry a document's text (blame, prediction, formatting, rename, symbols, the
+gutter's base) hold the `Rope`, and the pure functions that read it (`Lsp` positions, `Search`,
+`SelectedLines`, `GoToLine`, `Predict.wanted`) take `CharSequence`; `Chars` finds a line break through the
+rope's line index. A `String` is made only at the edges: the language server (until 5.5), the disk (until
+1.14), git's line diff, and prompts. `Changes.edit` finds the changed lines from the ropes' common ends.
+
+**Step 8, changed.** `editor(String, ...)` stays, as the adapter for short texts: the composer's draft and
+the read-only results in the conversation, a few hundred characters, where a `String` costs nothing and keeps
+those views simple. Documents never go through it. Deleting it would buy nothing measurable.
 
 1.14 then removes `Disk.MAX_BYTES` once `Disk.read` can decode into chunks without one large `String`
 (see the open questions).

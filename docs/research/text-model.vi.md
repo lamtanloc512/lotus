@@ -171,6 +171,14 @@ inverse đã gộp đúng là inverse mà một bước đơn lẻ sẽ có. B�
 và inverse cắt văn bản của nó ra từ rope cũ, nên hoàn tác "chọn tất cả, xoá" trên file 500 MB không sao
 chép gì. Văn bản do chính chương trình đổi (đọc lại, thay tất cả) thành một bước qua `Delta.diff`.
 
+Đã làm (2026-12-03) thành `lotus.core.History`, một giá trị trong `Interaction.Area` của mỗi editor: các bước
+giữ hai delta và vùng chọn trước và sau (mỗi cái một anchor và một caret), gõ trong vòng `History.JOIN` (một
+giây) kể từ lần gõ trước thì gộp vào bước mới nhất, và giữ tối đa `History.LIMIT` (1.000) bước. Một lịch sử
+mà bước kế tiếp không còn khớp độ dài văn bản thì không hoàn tác gì. Luật trong `HistoryLawsTest`: hoàn tác
+một sửa đổi đã ghi cho lại văn bản và vùng chọn trước nó, làm lại cho lại những cái sau; hoàn tác mọi bước
+của một chuỗi bất kỳ cho lại văn bản đầu, mỗi lần qua một trạng thái chuỗi đó đã đi qua, và làm lại tất cả
+cho văn bản cuối.
+
 **Nhiều vùng chọn (1.5).** Runtime giữ danh sách vùng chọn đã sắp xếp, mỗi vùng là một vị trí anchor và
 một vị trí head. 1.5 phải gộp các vùng chồng hoặc chạm nhau trước. Khi đó gõ phím dựng một `Delta` với một
 thay thế cho mỗi vùng chọn, và phép kiểm thứ tự của hàm dựng canh luật gộp. Sau mỗi delta, hai đầu của mỗi
@@ -200,7 +208,8 @@ theo byte và theo điểm (dòng, cột). Với đầu vào UTF-16, byte bằng
 
 ## 6. Chuyển nơi gọi (task 1.4)
 
-Chỉ là kế hoạch. Task này không chuyển gì. Mỗi bước build được, giữ `mvn -q verify` xanh và là một commit.
+Đã xong (2026-12-03). Các bước dưới đây là kế hoạch; cách mỗi bước được làm nằm sau danh sách. Mỗi bước
+build được, giữ `mvn -q verify` xanh và là một commit (5 và 6 đi cùng 3 và 4).
 
 1. **`Lines` đọc rope.** `Lines.of(Rope)` bọc chỉ mục dòng của rope mà không quét. `Lines.of(String)` bọc
    `Rope.of(s)`. Cột hiển thị (`expand`, `expandedIndex`, `rawIndex`, `index`) không đổi.
@@ -228,6 +237,20 @@ Chỉ là kế hoạch. Task này không chuyển gì. Mỗi bước build đư�
    trả về rope và `Disk.write` ghi từng khúc. `LanguagePort.change` vẫn gửi `toString()` đến 5.5.
 8. **Xoá adapter.** Chuyển hai editor của `HarnessView` (bản nháp trong ô soạn và kết quả chỉ đọc) sang
    rope và xoá `editor(String, ...)`. Sau bước này không đường editor nào nhận `String`.
+
+**Như đã làm.** Các bước 1 đến 7 đi đúng kế hoạch, với những khác biệt sau. `Delta.diff` tìm hai đầu chung
+bằng `Rope.commonPrefix` và `commonSuffix`, bỏ qua các cây con mà hai rope dùng chung, nên diff một phiên
+bản với bản đã sửa của nó tốn theo độ sâu của cây và các khúc đã đổi, không theo độ dài (luật: hai đầu tìm
+được là của chính các chuỗi). `Highlights` lấy dòng đổi đầu tiên cũng theo cách đó, không từ một vị trí ghi
+lại. Trong Lotuspad, các record mang văn bản của tài liệu (blame, dự đoán, định dạng, đổi tên, symbol, bản
+gốc của gutter) giữ `Rope`, còn các hàm thuần đọc nó (vị trí `Lsp`, `Search`, `SelectedLines`, `GoToLine`,
+`Predict.wanted`) nhận `CharSequence`; `Chars` tìm dấu xuống dòng qua chỉ mục dòng của rope. `String` chỉ
+được tạo ở ranh giới: language server (đến 5.5), đĩa (đến 1.14), diff dòng của git, và prompt.
+`Changes.edit` tìm các dòng đổi từ hai đầu chung của các rope.
+
+**Bước 8, đã đổi.** `editor(String, ...)` ở lại, làm adapter cho văn bản ngắn: bản nháp của ô soạn và các
+kết quả chỉ đọc trong cuộc trò chuyện, vài trăm ký tự, nơi một `String` không tốn gì và giữ các view đó đơn
+giản. Tài liệu không bao giờ đi qua nó. Xoá nó không được gì đo được.
 
 Sau đó 1.14 bỏ `Disk.MAX_BYTES` khi `Disk.read` giải mã được thành từng khúc mà không cần một `String`
 lớn (xem các câu hỏi mở).

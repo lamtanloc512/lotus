@@ -43,8 +43,8 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 |---|---|---|---|---|---|
 | 1.1 | Design the text model (rope or piece table), whether `onChange` sends a delta or the text, the laws | M | O | | merged |
 | 1.2 | Build the buffer, with property tests | M | S | 1.1 | merged (a persistent B-tree in `Rope`, `Rope.builder()`, numbers in `text-model.md`) |
-| 1.3 | Undo by delta, merging consecutive typing | M | S | 1.2 | todo |
-| 1.4 | Move `Editor`, `Interaction`, `Editors`, `Highlights`, `Pad.Doc` to the new buffer | L | O | 1.2 | todo |
+| 1.3 | Undo by delta, merging consecutive typing | M | S | 1.2 | done |
+| 1.4 | Move `Editor`, `Interaction`, `Editors`, `Highlights`, `Pad.Doc` to the new buffer | L | O | 1.2 | done |
 | 1.5 | Model for several selections and the law for merging overlaps | M | O | 1.4 | todo |
 | 1.6 | Multi-cursor commands: ⌘D, add a caret above or below, column selection | M | S | 1.5 | todo |
 | 1.7 | Design the display map (text lines to screen lines) shared by wrap and fold | M | O | 1.4 | todo |
