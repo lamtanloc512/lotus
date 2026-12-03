@@ -1093,7 +1093,10 @@ public final class Interaction {
         })).orElse(false);
     }
 
-    /** Tells the host the shape {@link #cursor} gives when it is not the one it was told last: on every event, so a frame that changes under a still pointer is covered too. */
+    /**
+     * Tells the host the shape {@link #cursor} gives when it is not the one it was told last. Runs after every event,
+     * so a frame that changes under a still pointer is covered too.
+     */
     private static <M> State<M> showCursor(State<M> s, Measured<M> placed, TextMeasurer text, List<Effect<M>> out) {
         var wanted = cursor(s, placed, text);
         if (wanted == s.reach().shown()) {
