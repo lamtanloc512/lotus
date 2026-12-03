@@ -210,6 +210,9 @@ final class Servers {
         boolean usePath = e.source() != ServerConfig.Source.MANAGED && e.onPath().isPresent();
         boolean useManaged = !usePath && e.source() != ServerConfig.Source.PATH && managed.isPresent();
         var detail = new ArrayList<String>();
+        if (e.builtIn()) {
+            detail.add("Built in.");
+        }
         String text;
         boolean ok = usePath || useManaged;
         switch (status) {

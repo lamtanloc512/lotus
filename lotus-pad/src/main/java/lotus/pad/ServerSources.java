@@ -59,10 +59,9 @@ final class ServerSources {
      * @param name    what the user is told it is
      * @param license how it is licensed
      * @param kind    where it comes from and how it is started
-     * @param runsOn  whether it is started with the Java Lotuspad runs on
      * @param note    a line the user reads before it is fetched, or {@code ""}
      */
-    record Source(String id, String name, String license, Kind kind, boolean runsOn, String note) {
+    record Source(String id, String name, String license, Kind kind, String note) {
         Source {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(name, "name");
@@ -74,12 +73,12 @@ final class ServerSources {
 
     /** The servers that can be installed, by language. Java, Scala and Kotlin are built in. */
     static final List<Source> ALL = List.of(
-            new Source("java", "Eclipse JDT Language Server", "EPL-2.0", Kind.JDTLS, true, ""),
-            new Source("scala", "Metals", "Apache-2.0", Kind.METALS, true, ""),
-            new Source("kotlin", "Kotlin Language Server by JetBrains", "JetBrains free plugin licence", Kind.KOTLIN, false,
+            new Source("java", "Eclipse JDT Language Server", "EPL-2.0", Kind.JDTLS, ""),
+            new Source("scala", "Metals", "Apache-2.0", Kind.METALS, ""),
+            new Source("kotlin", "Kotlin Language Server by JetBrains", "JetBrains free plugin licence", Kind.KOTLIN,
                     "About 370 MB to download and 1.2 GB on disk, with its own Java runtime."),
-            new Source("rust", "rust-analyzer", "MIT or Apache-2.0", Kind.RUST_ANALYZER, false, ""),
-            new Source("c", "clangd", "Apache-2.0 with LLVM exceptions", Kind.CLANGD, false, ""));
+            new Source("rust", "rust-analyzer", "MIT or Apache-2.0", Kind.RUST_ANALYZER, ""),
+            new Source("c", "clangd", "Apache-2.0 with LLVM exceptions", Kind.CLANGD, ""));
 
     /** The languages whose servers need no setup: Lotuspad fetches them when a file opens. */
     static final List<String> BUILT_IN = List.of("java", "scala", "kotlin");
