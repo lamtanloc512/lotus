@@ -7,9 +7,11 @@ import java.util.Optional;
 /**
  * Rows an editor shows between two lines of its text that are not part of the text, as editors show the lines a
  * change removed: read-only, with no line numbers, never holding the caret, and left out of a selection and of
- * what it copies. Each of {@code lines} is one row, cut where the editor ends; a block with actions and no lines
- * still has one row, for them. The actions are small buttons at the right end of the block's first row, over its
- * text; pressing one sends its message. Value type.
+ * what it copies. Each of {@code lines} is one row, cut where the editor ends, or wrapped as the editor wraps its
+ * own lines; a block with actions and no lines still has one row, for them. The actions are small buttons at the
+ * right end of the block's first row, over its text; pressing one sends its message. They show always, or only
+ * while the pointer is on the block or on the {@code follows} lines after it (the lines it is about), unless
+ * {@code always}. Value type.
  *
  * <p>A block above a line that a fold hides is not shown; the rows of a line that wraps stay together below it.
  *
@@ -20,10 +22,16 @@ import java.util.Optional;
  * @param actions     its buttons, left to right
  * @param actionStyle the buttons' look: the bar's background and border, the labels' colour, and a {@link Style#hover}
  *                    background for the button under the pointer
+ * @param follows     how many lines after the block it is about: its buttons show while the pointer is on them too
+ * @param always      its buttons show whatever the pointer does
  * @param <M>         the message type
  */
-public record InlineBlock<M>(int line, List<String> lines, Style style, List<Action<M>> actions, Style actionStyle) {
+public record InlineBlock<M>(int line, List<String> lines, Style style, List<Action<M>> actions, Style actionStyle,
+                             int follows, boolean always) {
     public InlineBlock {
+        if (follows < 0) {
+            throw new IllegalArgumentException("follows " + follows);
+        }
         lines = List.copyOf(lines);
         actions = List.copyOf(actions);
         Objects.requireNonNull(style, "style");
@@ -40,12 +48,20 @@ public record InlineBlock<M>(int line, List<String> lines, Style style, List<Act
 
     /** A block of {@code lines} above {@code line}, in {@code style}, with no buttons. */
     public static <M> InlineBlock<M> of(int line, List<String> lines, Style style) {
-        return new InlineBlock<>(line, lines, style, List.of(), Style.empty());
+        return new InlineBlock<>(line, lines, style, List.of(), Style.empty(), 0, true);
     }
 
-    /** This block with {@code actions} drawn in {@code look}. */
+    /** This block with {@code actions} drawn in {@code look}, always shown. */
     public InlineBlock<M> actions(List<Action<M>> actions, Style look) {
-        return new InlineBlock<>(line, lines, style, actions, look);
+        return new InlineBlock<>(line, lines, style, actions, look, follows, always);
+    }
+
+    /**
+     * This block with its buttons shown only while the pointer is on it or on the {@code follows} lines after it,
+     * or whatever the pointer does when {@code always}.
+     */
+    public InlineBlock<M> onHover(int follows, boolean always) {
+        return new InlineBlock<>(line, lines, style, actions, actionStyle, follows, always);
     }
 
     /** How many rows it takes: one per line, and one for its buttons when it has buttons and no lines. */

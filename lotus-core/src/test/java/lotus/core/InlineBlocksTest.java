@@ -41,17 +41,22 @@ class InlineBlocksTest {
     }
 
     private static Headless<List<Object>, Object> editor(String text, List<InlineBlock<Object>> blocks, int height) {
+        return editor(text, blocks, height, false, 600);
+    }
+
+    private static Headless<List<Object>, Object> editor(String text, List<InlineBlock<Object>> blocks, int height,
+                                                         boolean wrap, int width) {
         Program<List<Object>, Object> program = Program.of(List.of(), lotus.api.Cmd.none(), (log, ui) ->
                 UI.column(UI.editor(text, t -> t).lineNumbers(true).onCaret(p -> "caret " + p.index())
                         .gutterMarks(List.of(new GutterMark(3, 5, GREEN)))
                         .lineTints(blocks.isEmpty() ? List.of() : List.of(new LineTint(3, 5, GREEN.withAlpha(0.2))))
-                        .blocks(blocks).onGutterMark(mark -> "mark " + mark.from()).grow(1)).grow(1),
+                        .blocks(blocks).onGutterMark(mark -> "mark " + mark.from()).wrap(wrap).grow(1)).grow(1),
                 (log, msg) -> {
                     var next = new ArrayList<>(log);
                     next.add(msg);
                     return Next.of(next);
                 });
-        return Headless.start(program, Size.of(600, height), Trees.TEXT, Platform.MAC).settle();
+        return Headless.start(program, Size.of(width, height), Trees.TEXT, Platform.MAC).settle();
     }
 
     private static List<InlineBlock<Object>> removed() {
@@ -147,6 +152,37 @@ class InlineBlocksTest {
         assertThat(view(app).toolbars().getFirst().buttons().get(1).hot()).isFalse();
     }
 
+    @Example
+    void buttonsShownOnHoverShowOverTheBlockAndTheLinesItIsAbout() {
+        var blocks = List.of(removed().getFirst().onHover(2, false));
+        var app = editor(lines(10), blocks, 400);
+        var v = view(app);
+        assertThat(v.toolbars()).isEmpty();
+        float x = v.left() + 10;
+        app.hover(x, v.blockRows().getFirst().y() + 2);
+        assertThat(view(app).toolbars()).hasSize(1);
+        assertThat(view(app).blockRows().getFirst().stop()).isLessThan(view(app).toolbars().getFirst().rect().x());
+        app.hover(x, v.rows().get(4).y() + 2); // line 5, the second the block is about
+        assertThat(view(app).toolbars()).hasSize(1);
+        app.hover(x, v.rows().get(5).y() + 2);
+        assertThat(view(app).toolbars()).isEmpty();
+        var stage = view(editor(lines(10), List.of(removed().getFirst().onHover(2, true)), 400)).toolbars();
+        assertThat(stage).hasSize(1);
+    }
+
+    @Example
+    void aBlocksLongLineWrapsAsTheEditorDoes() {
+        var long1 = "removed " + "word ".repeat(60);
+        var blocks = List.of(InlineBlock.<Object>of(3, List.of(long1, "short"), REMOVED));
+        var app = editor(lines(10), blocks, 600, true, 500);
+        var v = view(app);
+        assertThat(v.blockRows().size()).isGreaterThan(2);
+        assertThat(String.join("", v.blockRows().stream().map(Interaction.BlockRow::text).toList()))
+                .isEqualTo(long1 + "short");
+        float line = v.lineHeight();
+        assertThat(v.rows().get(3).y()).isEqualTo(v.blockRows().getLast().y() + line);
+    }
+
     /** The text can scroll exactly the blocks' rows further. */
     @Property(tries = 10)
     void theScrollReachesFurtherByTheBlocksRows(@ForAll @IntRange(min = 0, max = 4) int extra) {
@@ -174,6 +210,6 @@ class InlineBlocksTest {
     private static DisplayMap map(Headless<List<Object>, Object> app) {
         var v = view(app);
         var ed = (lotus.api.Node.Editor<?>) v.box().content();
-        return DisplayMap.of(Lines.of(ed.text()), List.of(), 0, metrics(app).spaces());
+        return DisplayMap.of(Lines.of(ed.text()), List.of(), 0, metrics(app).spaces(0));
     }
 }

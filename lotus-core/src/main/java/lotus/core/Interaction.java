@@ -2630,9 +2630,10 @@ public final class Interaction {
      * @param text  what it shows, tabs expanded
      * @param runs  its syntax colours, in indices of {@code text}
      * @param color its text's colour, when the block sets one (then {@code runs} is empty)
+     * @param stop  where its text stops on the right: before the block's buttons on its first row, else nowhere
      */
     public record BlockRow(float y, String text, List<lotus.api.Highlighter.Token> runs,
-                           Optional<lotus.api.Color> color) {
+                           Optional<lotus.api.Color> color, float stop) {
         public BlockRow {
             runs = List.copyOf(runs);
         }
@@ -2645,8 +2646,10 @@ public final class Interaction {
      * @param look    the block's {@code actionStyle}
      * @param spec    the labels' font
      * @param buttons its buttons, left to right
+     * @param block   the block they are of
      */
-    public record Toolbar(Rect rect, lotus.api.Style look, TextSpec spec, List<Button> buttons) {
+    public record Toolbar(Rect rect, lotus.api.Style look, TextSpec spec, List<Button> buttons,
+                          lotus.api.InlineBlock<?> block) {
         public Toolbar {
             buttons = List.copyOf(buttons);
         }

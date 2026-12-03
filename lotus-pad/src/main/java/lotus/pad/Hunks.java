@@ -27,8 +27,8 @@ import lotus.kit.Type;
  * Changes shown where they are: a press on a bar of the editor's gutter opens the change inline, as Zed expands a
  * diff hunk. The base lines it removed show above its lines as rows of their own ({@link InlineBlock}: read-only, on
  * a red veil, coloured as code), its own lines on a green veil ({@link LineTint}), and a small bar of buttons on its
- * first row stages it, restores the base lines, goes to the change before or after, or closes it. Several can be
- * open; Expand All and Collapse All open and close every change of the file.
+ * first row, shown while the pointer is on the change or the caret in it, stages it, restores the base lines, goes
+ * to the change before or after, or closes it. Several can be open; Expand All and Collapse All open and close every change of the file.
  *
  * <p>An open change is known by the first base line of its {@link Gutter.Mark} ({@link Changes.State#open}), which
  * typing elsewhere in the file does not move; when marks follow an edit or a diff makes them exact, {@link #carry}
@@ -439,6 +439,7 @@ final class Hunks {
         var buttons = Style.empty().background(t.card()).border(lotus.api.Border.of(1, t.border()))
                 .color(t.cardForeground()).fontFamily(t.fonts().sans()).fontSize(Type.XS.size() * t.textScale())
                 .hover(Style.empty().background(Kit.<Pad.Msg>of(t).hover()));
+        int line = Math.max(0, d.caret().line() - 1);
         var blocks = new ArrayList<InlineBlock<Pad.Msg>>();
         var tints = new ArrayList<LineTint>();
         for (var mark : marks) {
@@ -458,13 +459,14 @@ final class Hunks {
             }
             actions.add(InlineBlock.Action.icon(Icons.X, "Close", new Toggle(file, mark.baseFrom())));
             var removed = based.map(b -> removed(b, mark)).orElse(List.of());
-            blocks.add(InlineBlock.<Pad.Msg>of(mark.from(), removed, removedLook).actions(actions, buttons));
+            boolean caretIn = at(marks, line).filter(mark::equals).isPresent();
+            blocks.add(InlineBlock.<Pad.Msg>of(mark.from(), removed, removedLook).actions(actions, buttons)
+                    .onHover(mark.to() - mark.from(), caretIn));
             if (mark.to() > mark.from()) {
                 tints.add(new LineTint(mark.from(), mark.to(), t.success().withAlpha(VEIL)));
             }
         }
         editor = editor.blocks(blocks).lineTints(tints);
-        int line = Math.max(0, d.caret().line() - 1);
         var here = at(marks, line).filter(k -> keys.contains(k.baseFrom()));
         if (here.isPresent() && !editor.assist().captures().containsKey("escape")) {
             var keysNow = new HashMap<>(editor.assist().captures());

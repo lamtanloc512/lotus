@@ -194,8 +194,14 @@ class HoverLawTest {
             var view = app.overlay().editors().values().stream()
                     .filter(v -> v.box().content() instanceof Node.Editor<?> e && e.text().equals(text)).findFirst()
                     .orElseThrow();
-            assertThat(view.toolbars()).as(look.name()).hasSize(marks.size());
-            for (var bar : view.toolbars()) {
+            var shown = new ArrayList<lotus.core.Interaction.Toolbar>();
+            for (var row : view.blockRows()) {
+                app.hover(view.left() + 4, row.y() + 2);
+                shown.addAll(app.overlay().editors().get(view.box()).toolbars());
+            }
+            assertThat(shown.stream().map(lotus.core.Interaction.Toolbar::rect).distinct()).as(look.name())
+                    .hasSize(marks.size());
+            for (var bar : shown) {
                 var rest = over(bar.look().background().orElseThrow(), new int[] {255, 255, 255});
                 var hover = over(bar.look().hover().orElseThrow().background().orElseThrow(), rest);
                 int step = Math.max(Math.abs(rest[0] - hover[0]), Math.max(Math.abs(rest[1] - hover[1]),

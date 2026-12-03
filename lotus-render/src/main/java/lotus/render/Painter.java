@@ -321,8 +321,13 @@ public final class Painter {
             text.drawRuns(canvas, row.text(), view.spec(), ink, row.runs(), view.left() + row.x(), row.y());
         }
         for (var row : view.blockRows()) {
+            int clip = canvas.save();
+            if (row.stop() < Float.POSITIVE_INFINITY) {
+                canvas.clipRect(io.github.humbleui.types.Rect.makeLTRB(r.x(), row.y(), row.stop(), row.y() + view.lineHeight()));
+            }
             text.drawRuns(canvas, row.text(), view.spec(), row.color().map(lotus.api.Color::argb).orElse(ink),
                     row.runs(), view.left(), row.y());
+            canvas.restoreToCount(clip);
         }
         for (var e : view.ellipses()) { // what a closed fold hides: a pill with three dots
             fill.setColor(new lotus.api.Color(ink).withAlpha(0.1).argb());
