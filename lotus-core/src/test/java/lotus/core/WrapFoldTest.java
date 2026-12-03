@@ -103,7 +103,7 @@ class WrapFoldTest {
         assertThat(area(app).folds()).containsExactly(new DisplayMap.Fold(5, 6));
         var v = view(app);
         var row = v.rows().stream().filter(r -> r.fold() == Interaction.FoldMark.FOLDED).findFirst().orElseThrow();
-        float x = v.box().bounds().x() + 7; // the marker's place, left in the gutter
+        float x = v.gutterView().folds().x() + v.gutterView().folds().width() / 2; // the marker's place, in the fold column
         app.click(x, row.y() + v.lineHeight() / 2).frame();
         assertThat(area(app).folds()).isEmpty();
         app.click(x, row.y() + v.lineHeight() / 2).frame();

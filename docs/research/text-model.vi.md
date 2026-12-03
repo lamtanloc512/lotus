@@ -236,15 +236,16 @@ của nó. Hàng wrap bắt đầu ở mép trái vùng chữ, không theo thụ
 **Folding (1.9).** Đã làm (2026-12-03), theo thụt lề: `lotus.core.Folds` (thuần) nói một dòng là header của một
 fold khi dòng không trống kế tiếp thụt sâu hơn, và fold chạy tới dòng thụt sâu hơn cuối cùng trước dòng không
 trống đầu tiên không như vậy (dòng trống ở cuối nằm ngoài). Editor fold khi nó yêu cầu (`editor.folding(true)`) và
-hiện số dòng: một chevron bên trái gutter ở mỗi header (mờ khi mở, chỉ sang phải khi đóng) mà một cú click bật tắt,
-một viên ba chấm sau chữ của header đang đóng, và phím: ⌥⌘[ ⌥⌘] (Ctrl+Alt+[ và ]) đóng hoặc mở fold trong cùng ở
+hiện số dòng: một chevron ở mỗi header, trong một cột riêng sau số dòng (mờ khi mở và chỉ hiện khi con trỏ ở trên gutter, chỉ
+sang phải và luôn hiện khi đóng) mà một cú click bật tắt, một viên ba chấm sau chữ của header đang đóng mà một
+cú click mở ra, và phím: ⌥⌘[ ⌥⌘] (Ctrl+Alt+[ và ]) đóng hoặc mở fold trong cùng ở
 con trỏ, thêm Shift là mọi fold. Các fold đóng là trạng thái runtime trong `Interaction.Area.folds`, view không
 thấy; mỗi lần sửa, undo, redo và văn bản do chương trình đặt ánh xạ chúng qua delta của nó (`Folds.map`): fold đi
 theo các dòng của nó, và fold có dòng ẩn bị chạm thì mở ra. Con trỏ rơi vào dòng ẩn (vùng chọn, Go to Line, tìm
 kiếm) mở các fold quanh nó, và đóng một fold trùm lên con trỏ thì đưa con trỏ về cuối header. Luật trong
 `FoldsLawsTest`: mỗi fold `all` cho là fold `at` cho ở header của nó và chỉ ẩn dòng sâu hơn hoặc trống; sửa phía
 trên một fold dời nó theo số dòng thêm vào; sửa bên trong phần fold ẩn thì mở nó. `WrapFoldTest` thử wrap và fold
-trong editor. Lotuspad fold trong mọi editor code; "Wrap lines" trong Settings (`Prefs.wrap`, mặc định tắt) và
+trong editor, `FoldColumnTest` thử cột chevron. Lotuspad fold trong mọi editor code; "Wrap lines" trong Settings (`Prefs.wrap`, mặc định tắt) và
 Toggle Word Wrap trong palette bật wrap, palette có Fold, Unfold, Fold All và Unfold All.
 
 **Đồng bộ LSP tăng dần (5.5).** Với `TextDocumentSyncKind.Incremental`, mỗi `Change` thành một

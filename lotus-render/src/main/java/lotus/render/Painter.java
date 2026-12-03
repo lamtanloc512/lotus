@@ -265,19 +265,21 @@ public final class Painter {
                 canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(r.x(), r.y(), view.gutter(), r.height()), fill);
             });
             int numbers = ed.gutter().color().orElse(options.text().withAlpha(0.45)).argb();
-            float advance = text.measure("0", view.spec(), UNBOUNDED).width();
+            var columns = view.gutterView();
             for (var row : view.rows()) {
-                if (row.fold() != Interaction.FoldMark.NONE) {
-                    chevron(canvas, r.x() + advance, row.y(), advance, view.lineHeight(),
-                            row.fold() == Interaction.FoldMark.FOLDED, numbers);
+                if (row.fold() == Interaction.FoldMark.FOLDED || row.fold() == Interaction.FoldMark.OPEN && columns.hovered()) {
+                    var cell = io.github.humbleui.types.Rect.makeXYWH(columns.folds().x(), row.y(), columns.folds().width(),
+                            view.lineHeight());
+                    boolean hot = columns.hot().filter(c -> c.y() == row.y()).isPresent();
+                    chevron(canvas, cell, row.fold() == Interaction.FoldMark.FOLDED, hot,
+                            new lotus.api.Color(ed.gutter().color().orElse(options.text()).argb()), fill);
                 }
                 if (row.continued()) { // a wrapped line's later rows carry no number
                     continue;
                 }
                 var label = String.valueOf(row.number());
                 float w = text.measure(label, view.spec(), UNBOUNDED).width();
-                float right = r.x() + view.gutter() - view.lineHeight() * 0.5f;
-                text.draw(canvas, label, view.spec(), numbers, right - w, row.y(), UNBOUNDED);
+                text.draw(canvas, label, view.spec(), numbers, columns.numbersRight() - w, row.y(), UNBOUNDED);
             }
             for (var bar : view.bars()) {
                 bar(canvas, bar, fill);
@@ -292,6 +294,13 @@ public final class Painter {
         for (var m : view.marks()) {
             canvas.drawRect(rect(m), fill);
         }
+        ed.assist().tint().ifPresent(t -> { // the name under the pointer: a soft rounded background
+            fill.setColor(t.color().argb());
+            for (var w : view.tints()) {
+                canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(w.x() - 1, w.y() + 1, w.width() + 2,
+                        w.height() - 2, 3), fill);
+            }
+        });
         fill.setColor(ed.matchStyle().background().orElse(options.accent().withAlpha(0.3)).argb());
         for (var b : view.brackets()) {
             canvas.drawRect(rect(b), fill);
@@ -338,7 +347,8 @@ public final class Painter {
         fill.setColor(bar.color().argb());
         var r = bar.rect();
         if (!bar.point()) {
-            canvas.drawRect(rect(r), fill);
+            canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(),
+                    Math.min(1f, r.width() / 2)), fill);
             return;
         }
         try (var path = new io.github.humbleui.skija.PathBuilder()) {
@@ -353,27 +363,34 @@ public final class Painter {
     }
 
     /**
-     * A fold's marker in the gutter: a chevron pointing down for a line that heads an open fold (faint), right for a
-     * closed one.
+     * A fold's marker in its cell of the gutter's fold column: a chevron pointing down for a line that heads an open
+     * fold, right for a closed one, centred on the line. The pointer on it adds a rounded veil behind and a darker
+     * stroke.
      */
-    private static void chevron(Canvas canvas, float x, float y, float advance, float lineHeight, boolean closed,
-                                int color) {
-        float size = Math.min(advance, lineHeight * 0.5f) * 0.9f;
-        float cx = x + advance * 0.5f;
-        float cy = y + lineHeight / 2;
-        float h = size / 2;
+    private static void chevron(Canvas canvas, io.github.humbleui.types.Rect cell, boolean closed, boolean hot,
+                                lotus.api.Color color, Paint fill) {
+        float cx = cell.getLeft() + cell.getWidth() / 2;
+        float cy = cell.getTop() + cell.getHeight() / 2;
+        float box = Math.min(cell.getWidth(), cell.getHeight());
+        if (hot) {
+            fill.setColor(color.withAlpha(0.12).argb());
+            canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(cx - box / 2, cy - box / 2, box, box, box / 4),
+                    fill);
+        }
+        float h = box * 0.3f;
         try (var path = new io.github.humbleui.skija.PathBuilder();
-             var line = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(1.25f)
+             var line = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(1.4f)
                      .setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
-                     .setColor(closed ? color : new lotus.api.Color(color).withAlpha(0.5).argb())) {
+                     .setStrokeJoin(io.github.humbleui.skija.PaintStrokeJoin.ROUND)
+                     .setColor(color.withAlpha(hot ? 0.95 : closed ? 0.75 : 0.55).argb())) {
             if (closed) {
-                path.moveTo(cx - h / 2, cy - h);
-                path.lineTo(cx + h / 2, cy);
-                path.lineTo(cx - h / 2, cy + h);
+                path.moveTo(cx - h * 0.6f, cy - h * 1.2f);
+                path.lineTo(cx + h * 0.6f, cy);
+                path.lineTo(cx - h * 0.6f, cy + h * 1.2f);
             } else {
-                path.moveTo(cx - h, cy - h / 2);
-                path.lineTo(cx, cy + h / 2);
-                path.lineTo(cx + h, cy - h / 2);
+                path.moveTo(cx - h * 1.2f, cy - h * 0.6f);
+                path.lineTo(cx, cy + h * 0.6f);
+                path.lineTo(cx + h * 1.2f, cy - h * 0.6f);
             }
             try (var built = path.build()) {
                 canvas.drawPath(built, line);

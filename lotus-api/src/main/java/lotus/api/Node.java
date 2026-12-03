@@ -500,7 +500,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * @param squiggles  wavy underlines
          * @param onCaretAt  sends where the caret is drawn whenever it moves: its line's top-left corner, one
          *                   line high
-         * @param onHover    sends the text index and the place when the pointer rests over text half a second;
+         * @param onHover    sends the text index and the place when the pointer rests over text a moment (0.3 s);
          *                   then, once, {@link #HOVER_LEFT} when the pointer goes where it is neither over the
          *                   text nor over a box with {@link Handler.OnHoverChange} (the hover's card): onto the
          *                   line numbers, the minimap, other parts of the page, outside the window; or
@@ -518,6 +518,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * @param wrap       long lines wrap onto more rows; see {@link Editor#wrap}
          * @param folding    lines can be folded by indentation; see {@link Editor#folding}
          * @param readOnly   the text cannot be edited by the user; see {@link Editor#readOnly}
+         * @param tint       a span drawn with a soft background, as editors tint the name under the pointer; see {@link Tint}
          * @param <M>        the message type
          */
         public record Assist<M>(List<Squiggle> squiggles, java.util.Optional<Function<Anchor, ? extends M>> onCaretAt,
@@ -525,8 +526,9 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
                                 java.util.Map<String, M> captures, boolean minimap,
                                 java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHoverMove,
                                 Links<M> links, List<GutterMark> gutterMarks, java.util.Optional<Ghost> ghost,
-                                boolean wrap, boolean folding, boolean readOnly) {
+                                boolean wrap, boolean folding, boolean readOnly, java.util.Optional<Tint> tint) {
             public Assist {
+                Objects.requireNonNull(tint, "tint");
                 Objects.requireNonNull(ghost, "ghost");
                 squiggles = List.copyOf(squiggles);
                 gutterMarks = List.copyOf(gutterMarks);
@@ -549,7 +551,8 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             /** Nothing added. */
             public static <M> Assist<M> none() {
                 return new Assist<>(List.of(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Map.of(),
-                        false, java.util.Optional.empty(), Links.none(), List.of(), java.util.Optional.empty(), false, false, false);
+                        false, java.util.Optional.empty(), Links.none(), List.of(), java.util.Optional.empty(), false, false, false,
+                        java.util.Optional.empty());
             }
         }
 
@@ -695,36 +698,36 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          */
         public Editor<M> gutterMarks(List<GutterMark> marks) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), assist.onHoverMove(), assist.links(), marks, assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly()));
+                    assist.minimap(), assist.onHoverMove(), assist.links(), marks, assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint()));
         }
 
         /** Shows {@code ghost} (none: nothing) faintly after the caret, without holding it; see {@link Ghost}. */
         public Editor<M> ghost(java.util.Optional<Ghost> ghost) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), ghost, assist.wrap(), assist.folding(), assist.readOnly()));
+                    assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), ghost, assist.wrap(), assist.folding(), assist.readOnly(), assist.tint()));
         }
 
         /** Wavy underlines, for problems a language server found; see {@link Squiggle}. */
         public Editor<M> squiggles(List<Squiggle> lines) {
-            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly()));
+            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint()));
         }
 
         /** Sends {@code onCaretAt} of where the caret is drawn whenever it moves; see {@link Assist}. */
         public Editor<M> onCaretAt(Function<Anchor, ? extends M> onCaretAt) {
             return withAssist(new Assist<>(assist.squiggles(), java.util.Optional.of(onCaretAt), assist.onHover(),
-                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly()));
+                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint()));
         }
 
         /** Sends {@code onHover} of the index and place the pointer rests on; see {@link Assist}. */
         public Editor<M> onHover(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHover) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), java.util.Optional.of(onHover),
-                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly()));
+                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint()));
         }
 
         /** Sends {@code onHoverMove} of each new index the pointer moves to while a hover is open; see {@link Assist}. */
         public Editor<M> onHoverMove(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHoverMove) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), java.util.Optional.of(onHoverMove), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly()));
+                    assist.minimap(), java.util.Optional.of(onHoverMove), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint()));
         }
 
         /** Sends {@code onClick} of the index of a command-click; see {@link Links}. */
@@ -747,19 +750,19 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
 
         private Editor<M> withLinks(Links<M> links) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), assist.onHoverMove(), links, assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly()));
+                    assist.minimap(), assist.onHoverMove(), links, assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint()));
         }
 
         /** Takes {@code keys} (keystroke to message) from the editor while set; see {@link Assist}. */
         public Editor<M> captures(java.util.Map<String, M> keys) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), keys, assist.minimap(),
-                    assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly()));
+                    assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint()));
         }
 
         /** Shows the file in miniature at the editor's right ({@code on}); see {@link Assist}. */
         public Editor<M> minimap(boolean on) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(), on,
-                    assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly()));
+                    assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint()));
         }
 
         /**
@@ -769,7 +772,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         public Editor<M> wrap(boolean on) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), on,
-                    assist.folding(), assist.readOnly()));
+                    assist.folding(), assist.readOnly(), assist.tint()));
         }
 
         /**
@@ -780,7 +783,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         public Editor<M> folding(boolean on) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
-                    assist.wrap(), on, assist.readOnly()));
+                    assist.wrap(), on, assist.readOnly(), assist.tint()));
         }
 
         /**
@@ -791,7 +794,14 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         public Editor<M> readOnly(boolean on) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
-                    assist.wrap(), assist.folding(), on));
+                    assist.wrap(), assist.folding(), on, assist.tint()));
+        }
+
+        /** Tints {@code tint}'s span (none: nothing) behind its text, as the name under the pointer is; see {@link Tint}. */
+        public Editor<M> tint(java.util.Optional<Tint> tint) {
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
+                    assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
+                    assist.wrap(), assist.folding(), assist.readOnly(), tint));
         }
 
         private Editor<M> withAssist(Assist<M> a) {

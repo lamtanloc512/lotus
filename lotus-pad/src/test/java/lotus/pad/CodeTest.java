@@ -99,8 +99,12 @@ class CodeTest {
         /** What hover answers. */
         String hoverText = "```python\n(module) os\n```";
 
+        /** Where hover was asked, as {@code line:character}. */
+        final List<String> hovers = java.util.Collections.synchronizedList(new ArrayList<>());
+
         @Override
         public Optional<String> hover(Path file, Lsp.Pos at) {
+            hovers.add(at.line() + ":" + at.character());
             return Optional.of(hoverText);
         }
 
@@ -1124,6 +1128,99 @@ class CodeTest {
             assertThat(now.away()).isFalse();
         });
         assertThat(app.dump()).contains("(module) os");
+    }
+
+    private static lotus.core.Interaction.EditorView editorView(Headless<Pad.Model, Pad.Msg> app) {
+        return app.overlay().editors().values().iterator().next();
+    }
+
+    private static final java.time.Duration STEP = java.time.Duration.ofMillis(10);
+
+    @Example
+    void aNameIsTintedAtTheRestInTheSameStepThatAsksTheServer() throws IOException {
+        var port = new Scripted();
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        var at = pointAt(app, 1, 2); // "value"
+        var anchor = new lotus.api.Anchor(at[0], at[1], 1200, 800, 0, 20);
+        var step = Code.update(app.state(), new Code.Hovered(12, anchor), env(port, Pad.Shell.NONE));
+        var hover = (Code.Hover) step.state().code().popup().orElseThrow();
+        assertThat(hover.ready()).as("the server has not answered").isFalse();
+        assertThat(hover.visible()).as("no card yet").isFalse();
+        assertThat(hover.tinted()).as("the name is tinted already").contains(new lotus.api.TextRange(10, 15));
+        assertThat(step.cmd()).as("and the server is asked").isNotEqualTo(lotus.api.Cmd.none());
+        assertThat(port.hovers).as("asked by the command, not by the step").isEmpty();
+        var gone = Code.update(step.state(), new Code.Hovered(-1, new lotus.api.Anchor(0, 0, 1200, 800)),
+                env(port, Pad.Shell.NONE));
+        assertThat(((Code.Hover) gone.state().code().popup().orElseThrow()).tinted()).as("off the word: no tint").isEmpty();
+    }
+
+    @Example
+    void theTintFollowsThePointerAndTheCardStaysUnderIt() throws IOException {
+        var app = hoverPad(new Scripted(), Pad.Shell.NONE, 3);
+        rest(app, 1, 2);
+        app.frame();
+        assertThat(editorView(app).tints()).hasSize(1);
+        assertThat(app.dump()).contains("tint=10..15").contains("(module) os");
+        moveTo(app, 1, 4).frame(); // along the word
+        assertThat(editorView(app).tints()).hasSize(1);
+        moveTo(app, 0, 3).frame(); // off the word: the tint goes at once, the card has its grace time
+        assertThat(editorView(app).tints()).isEmpty();
+        assertThat(app.dump()).contains("(module) os");
+    }
+
+    @Example
+    void theRestIsTheThirdOfASecondAndTheTintAndTheCardComeWithIt() throws IOException {
+        var app = hoverPad(new Scripted(), Pad.Shell.NONE, 3);
+        var at = pointAt(app, 1, 2);
+        app.hover(at[0], at[1]).settle();
+        int tintAt = -1;
+        int cardAt = -1;
+        for (int ms = 0; ms <= 600 && (tintAt < 0 || cardAt < 0); ms += 10) {
+            app.frame();
+            if (tintAt < 0 && !editorView(app).tints().isEmpty()) {
+                tintAt = ms;
+            }
+            if (cardAt < 0 && app.dump().contains("(module) os")) {
+                cardAt = ms;
+            }
+            app.advance(STEP).settle();
+        }
+        System.out.println("hover latency in the headless clock: rest -> tint " + tintAt + " ms, rest -> card " + cardAt + " ms");
+        assertThat(tintAt).isBetween((int) Math.round(lotus.core.Interaction.HOVER_REST * 1000) - 10, 320);
+        assertThat(cardAt).isEqualTo(tintAt); // a server that answers at once: the card is no later than the tint
+    }
+
+    @Example
+    void aKeywordAStringAndASpaceGetNeitherATintNorACard() throws IOException {
+        var port = new Scripted();
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        rest(app, 0, 2); // "import"
+        assertThat(editorView(app).tints()).isEmpty();
+        assertThat(app.state().code().popup()).isEmpty();
+        rest(app, 1, 5); // the space after "value"
+        assertThat(editorView(app).tints()).isEmpty();
+        assertThat(app.state().code().popup()).isEmpty();
+        assertThat(port.hovers).as("the server is asked about names only").isEmpty();
+    }
+
+    @Example
+    void anAnswerIsKeptPerWordAndVersionSoComingBackOpensTheCardWithoutAskingAgain() throws IOException {
+        var port = new Scripted();
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        rest(app, 1, 2);
+        assertThat(port.hovers).containsExactly("1:2");
+        moveTo(app, 0, 2); // onto a keyword, and the card's grace time passes
+        app.advance(SECOND).settle();
+        assertThat(app.state().code().popup()).isEmpty();
+        var at = pointAt(app, 1, 3);
+        app.hover(at[0], at[1]).advance(REST).frame(); // rested again: one frame, no waiting for a server
+        assertThat(app.state().code().popup()).hasValueSatisfying(h -> assertThat(((Code.Hover) h).ready()).isTrue());
+        assertThat(app.dump()).contains("(module) os");
+        assertThat(port.hovers).as("no new request").hasSize(1);
+        app.key("end").type("x").settle(); // another version of the text: asked again
+        moveTo(app, 0, 2);
+        rest(app, 1, 3);
+        assertThat(port.hovers).hasSize(2);
     }
 
     @Example

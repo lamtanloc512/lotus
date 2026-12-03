@@ -48,7 +48,7 @@ class GutterMarksTest {
     }
 
     @Example
-    void aBarSitsAtTheGuttersRightEdgeFromItsFirstLineToItsLastLines() {
+    void aBarSitsAtTheGuttersLeftEdgeFromItsFirstLineToItsLastLines() {
         var app = editor(lines(10), true, false, List.of(new GutterMark(2, 5, GREEN)));
         var v = view(app);
         var bar = v.bars().getFirst();
@@ -56,7 +56,9 @@ class GutterMarksTest {
         assertThat(v.bars()).hasSize(1);
         assertThat(bar.color()).isEqualTo(GREEN);
         assertThat(bar.point()).isFalse();
-        assertThat(bar.rect().x() + bar.rect().width()).isEqualTo(v.box().bounds().x() + v.gutter());
+        assertThat(bar.rect().x()).isEqualTo(v.box().bounds().x() + Editors.BAR_INSET);
+        float advance = v.gutter() / 5; // three digits and two characters of room
+        assertThat(bar.rect().x() + bar.rect().width()).isLessThan(v.gutterView().numbersRight() - 3 * advance);
         assertThat(bar.rect().y()).isEqualTo(v.box().bounds().y() + 2 * line);
         assertThat(bar.rect().height()).isEqualTo(3 * line);
         assertThat(v.rows().get(2).y()).isEqualTo(bar.rect().y()); // beside line 3's number

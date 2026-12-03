@@ -188,7 +188,7 @@ final class Predict {
      */
     static Node.Editor<Pad.Msg> decorate(Node.Editor<Pad.Msg> editor, Pad.Model m, Pad.Doc d, Theme t) {
         var shown = m.code().predict().filter(s -> s.fits(d));
-        if (shown.isEmpty() || m.code().popup().isPresent()) {
+        if (shown.isEmpty() || m.code().popup().filter(p -> !(p instanceof Code.Hover h) || h.visible()).isPresent()) {
             return editor;
         }
         var keys = new java.util.HashMap<String, Pad.Msg>(editor.assist().captures());
