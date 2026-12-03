@@ -172,6 +172,7 @@ public final class TreeDump {
         s.radius().ifPresent(r -> out.append(" radius=").append(num((float) r)));
         s.fontSize().ifPresent(f -> out.append(" size=").append(num((float) f)));
         s.fontWeight().ifPresent(w -> out.append(" weight=").append(w.value()));
+        s.italic().filter(i -> i).ifPresent(i -> out.append(" italic"));
         s.color().ifPresent(c -> out.append(" color=").append(hex(c)));
         s.width().ifPresent(w -> out.append(" width=").append(num((float) w)));
         s.height().ifPresent(h -> out.append(" height=").append(num((float) h)));

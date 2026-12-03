@@ -246,7 +246,7 @@ public final class Layout {
                 float[] widths = rowWidths(box, inner);
                 for (int i = 0; i < children.size(); i++) {
                     main += widths[i];
-                    cross = Math.max(cross, measure(children.get(i), widths[i]).height());
+                    cross = Math.max(cross, flexedHeight(children.get(i), widths[i]));
                 }
                 return new Size(main + pad.horizontal(), cross + pad.vertical());
             }
@@ -256,6 +256,29 @@ public final class Layout {
                 cross = Math.max(cross, s.width());
             }
             return new Size(cross + pad.horizontal(), main + pad.vertical());
+        }
+
+        /**
+         * The height of a row's child given {@code width}: its own, except that a child that grows from a set width
+         * (CSS {@code width: 0; flex-grow: 1}) is as tall as its content at the width it grew to, not at its set one.
+         */
+        private float flexedHeight(Node<M> child, float width) {
+            var node = child;
+            while (node instanceof Node.Keyed<M>(var _, var inner)) {
+                node = inner;
+            }
+            var style = style(node);
+            if (grow(node) <= 0 || style.width().isEmpty() || style.width().getAsDouble() == width
+                    || !(node instanceof Node.Box<M> || node instanceof Node.Text<M>)) {
+                return measure(child, width).height();
+            }
+            if (style.height().isPresent()) {
+                return (float) style.height().getAsDouble();
+            }
+            float room = Math.min(width, (float) style.maxWidth().orElse(UNBOUNDED));
+            var natural = node instanceof Node.Box<M> box ? measureBox(box, room)
+                    : text.measure(((Node.Text<M>) node).content(), spec((Node.Text<M>) node), room);
+            return (float) Math.min(natural.height(), style.maxHeight().orElse(UNBOUNDED));
         }
 
         /** A row that flows its children onto further lines. */
