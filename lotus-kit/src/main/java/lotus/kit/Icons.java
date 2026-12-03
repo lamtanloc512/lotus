@@ -306,6 +306,11 @@ public final class Icons {
     public static final Icon SQUARE = Icon.lucide("square",
             "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z");
 
+    /** Lucide {@code bot}: a sub-agent. */
+    public static final Icon BOT = Icon.lucide("bot", "M12 8V4H8",
+            "M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z", "M2 14h2", "M20 14h2", "M15 13v2",
+            "M9 13v2");
+
     /** Lucide {@code paperclip}: attach. */
     public static final Icon PAPERCLIP = Icon.lucide("paperclip",
             "M13.234 20.252 21 12.3",
