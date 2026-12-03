@@ -578,6 +578,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
+            Servers.Msg,
             Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg {
     }
 
@@ -1023,6 +1024,7 @@ public final class Pad {
                  Code.Highlighted _, Code.Called _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
                  Code.EditWritten _, Code.Commanded _, Code.Recheck _, Code.Restarted _, Code.ServerSettingsReady _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Tasks.Found _ -> true;
             case Terminals.Msg t -> Terminals.background(t);
+            case Servers.Msg s -> Servers.background(s);
             case ProjectSearch.Msg s -> ProjectSearch.background(s);
             case Saves.Msg s -> Saves.background(s);
             case HotExit.Msg h -> HotExit.background(h);
@@ -1225,6 +1227,7 @@ public final class Pad {
             case Review.Msg r -> Review.update(m, r, env);
             case Blame.Msg b -> Blame.update(m, b, env);
             case Terminals.Msg x -> Terminals.update(m, x, env);
+            case Servers.Msg x -> Servers.update(m, x, env);
             case Tasks.Msg x -> Tasks.update(m, x, env);
             case ProjectSearch.Msg x -> ProjectSearch.update(m, x, env);
             case Saves.Msg x -> Saves.update(m, x, env);

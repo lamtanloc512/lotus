@@ -24,10 +24,11 @@ class ServerConfigLawsTest {
         var json = Arbitraries.maps(Arbitraries.of("a", "b", "c"),
                         Arbitraries.oneOf(words, Arbitraries.integers().between(-5, 5).map(String::valueOf)))
                 .ofMaxSize(3).map(m -> new com.google.gson.GsonBuilder().disableHtmlEscaping().create().toJson(m)).optional();
-        var entry = net.jqwik.api.Combinators.combine(command, disabled, json, json)
+        var source = Arbitraries.of(ServerConfig.Source.values()).optional();
+        var entry = net.jqwik.api.Combinators.combine(command, disabled, json, json, source)
                 .as(ServerConfig.Entry::new);
-        return Arbitraries.maps(Arbitraries.of("python", "java", "go", "rust"), entry).ofMaxSize(4)
-                .map(ServerConfig::new);
+        return net.jqwik.api.Combinators.combine(Arbitraries.maps(Arbitraries.of("python", "java", "go", "rust"), entry)
+                .ofMaxSize(4), Arbitraries.of(true, false).optional()).as(ServerConfig::new);
     }
 
     @Property
@@ -60,7 +61,45 @@ class ServerConfigLawsTest {
             assertThat(z.disabled()).isEqualTo(y.disabled().or(x::disabled));
             assertThat(z.settings()).isEqualTo(y.settings().or(x::settings));
             assertThat(z.init()).isEqualTo(y.init().or(x::init));
+            assertThat(z.source()).isEqualTo(y.source().or(x::source));
         }
+        assertThat(both.autoInstall()).isEqualTo(b.autoInstall().or(a::autoInstall));
+    }
+
+    @Property
+    void choosingASourceSetsItAndTouchesNothingElse(@ForAll("configs") ServerConfig c,
+                                                    @ForAll("sources") ServerConfig.Source source) {
+        var chosen = c.withSource("java", source);
+        assertThat(chosen.of("java").origin()).isEqualTo(source);
+        assertThat(chosen.of("java").command()).isEqualTo(c.of("java").command());
+        assertThat(chosen.of("java").settings()).isEqualTo(c.of("java").settings());
+        assertThat(chosen.of("go")).isEqualTo(c.of("go"));
+        assertThat(chosen.autoInstall()).isEqualTo(c.autoInstall());
+        assertThat(ServerConfig.parse(chosen.render()).config()).isEqualTo(chosen);
+    }
+
+    @net.jqwik.api.Provide
+    Arbitrary<ServerConfig.Source> sources() {
+        return Arbitraries.of(ServerConfig.Source.values());
+    }
+
+    @Property
+    void automaticInstallsAreOnUnlessTheFileSaysNo(@ForAll("configs") ServerConfig c, @ForAll boolean on) {
+        assertThat(c.withAutoInstall(on).installsByItself()).isEqualTo(on);
+        assertThat(ServerConfig.parse(c.withAutoInstall(on).render()).config().installsByItself()).isEqualTo(on);
+        assertThat(ServerConfig.EMPTY.installsByItself()).isTrue();
+    }
+
+    @Example
+    void aSourceOtherThanTheThreeIsAProblem() {
+        var read = ServerConfig.parse("""
+                {"autoInstall": "yes", "languageServers": {"java": {"source": "managed"}, "go": {"source": "cloud"}}}
+                """);
+        assertThat(read.config().of("java").origin()).isEqualTo(ServerConfig.Source.MANAGED);
+        assertThat(read.config().of("go").origin()).isEqualTo(ServerConfig.Source.AUTO);
+        assertThat(read.problems()).containsExactly("\"autoInstall\" is not true or false",
+                "go: \"source\" is not auto, path or managed");
+        assertThat(ServerConfig.parse("{\"autoInstall\": false}").config().installsByItself()).isFalse();
     }
 
     @Example

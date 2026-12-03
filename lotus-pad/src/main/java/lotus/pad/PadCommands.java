@@ -89,6 +89,7 @@ final class PadCommands {
                         .filter(d -> d.path().isPresent()).map(_ -> new Harness.MentionLines())),
                 Command.send("agent.show-editor", "Show Editor", "Agent", new Harness.ShowView(Harness.View.EDITOR)),
                 Command.send("app.settings", "Settings…", "App", new Settings.Show(Settings.Section.MODEL)),
+                Command.send("app.language-servers", "Language Servers…", "App", new Settings.Show(Settings.Section.SERVERS)),
                 Command.send("app.keymap", "Open Key Map", "App", new UserKeys.Edit()),
                 Command.send("app.quit", "Quit", "App", new Pad.Quit()),
                 Command.press("edit.undo", "Undo", "Edit", "mod-z"),

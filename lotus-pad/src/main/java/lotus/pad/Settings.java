@@ -25,7 +25,7 @@ final class Settings {
 
     /** The dialog's sections. */
     enum Section {
-        MODEL("Model"), AGENT("Agent"), APPEARANCE("Appearance"), EDITOR("Editor");
+        MODEL("Model"), AGENT("Agent"), APPEARANCE("Appearance"), EDITOR("Editor"), SERVERS("Language servers");
 
         final String title;
 
@@ -348,7 +348,8 @@ final class Settings {
             var saved = env.agent().settings();
             var o = new Open(section, ModelDraft.of(saved), "", String.valueOf(m.prefs().agent().maxSteps()), saved,
                     Models.NONE);
-            return Next.of(with(m, o), saved.provider() == AgentSettings.Provider.CODEX ? codexStatus(env) : Cmd.none());
+            var shown = Next.of(with(m, o), saved.provider() == AgentSettings.Provider.CODEX ? codexStatus(env) : Cmd.<Pad.Msg>none());
+            return section == Section.SERVERS ? looked(shown, env) : shown;
         }
         if (msg instanceof ToggleBlame()) { // also a command in the palette, with the dialog closed
             return keep(m, m.prefs().blame(!m.prefs().blame()), env, false);
@@ -400,7 +401,8 @@ final class Settings {
                 yield Next.of(with(m, o.draft(new ModelDraft(run.provider(), d.key(), run.model(), run.baseUrl(),
                         d.auth())).models(models)));
             }
-            case Pick(var section) -> Next.of(with(m, o.section(section)));
+            case Pick(var section) -> section == Section.SERVERS ? looked(Next.of(with(m, o.section(section))), env)
+                    : Next.of(with(m, o.section(section)));
             case SetAppearance(var a) -> keep(m, p.appearance(a), env, false);
             case SetCodeSize(var size) -> keep(m, p.codeSize(size), env, false);
             case SetUiSize(var size) -> keep(m, p.uiSize(size), env, false);
@@ -478,6 +480,12 @@ final class Settings {
                 }, Saved::new));
             }
         };
+    }
+
+    /** {@code shown} and a look at the installed language servers, which the Language servers page lists. */
+    private static Next<Pad.Model, Pad.Msg> looked(Next<Pad.Model, Pad.Msg> shown, Pad.Env env) {
+        var look = Servers.update(shown.state(), new Servers.Scan(), env);
+        return Next.of(look.state(), shown.cmd().combine(look.cmd()));
     }
 
     /** Asks Codex whether it is signed in. */
