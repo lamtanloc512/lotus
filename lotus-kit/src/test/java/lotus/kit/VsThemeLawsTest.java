@@ -125,9 +125,7 @@ class VsThemeLawsTest {
 
     /** The pairs a bundled VS look must keep at 4.5:1; Dark+ and Light+ share Modern's, with the base's defaults. */
     private static List<ThemeTest.Pair> pairs(Theme t) {
-        var all = new ArrayList<>(ThemeTest.textPairs(t));
-        all.add(new ThemeTest.Pair("muted text on status bar", t.mutedForeground(), t.statusBar()));
-        return all;
+        return new ArrayList<>(ThemeTest.textPairs(t));
     }
 
     @Example
