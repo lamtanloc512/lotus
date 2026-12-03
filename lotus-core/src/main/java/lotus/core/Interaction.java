@@ -303,6 +303,37 @@ public final class Interaction {
     public static final int AREAS = 64;
 
     /**
+     * How many characters of text the kept editors' states may hold between them. An editor that went (a closed tab)
+     * keeps its text and undo history until its state is dropped.
+     */
+    public static final long AREA_CHARS = 32_000_000;
+
+    /**
+     * Drops the states of editors unseen the longest while more than {@link #AREAS} are kept or their texts hold more
+     * than {@link #AREA_CHARS} characters; the editors on screen at {@code now} keep theirs.
+     */
+    static void forgetUnseen(Map<NodeId, Area> areas, double now) {
+        long chars = 0;
+        for (var a : areas.values()) {
+            chars += a.edit().text().length();
+        }
+        if (areas.size() <= AREAS && chars <= AREA_CHARS) {
+            return;
+        }
+        var oldest = areas.entrySet().stream()
+                .sorted(java.util.Comparator.comparingDouble(e -> e.getValue().usedAt())).toList();
+        int size = areas.size();
+        for (var e : oldest) {
+            if ((size <= AREAS && chars <= AREA_CHARS) || e.getValue().usedAt() >= now) {
+                break;
+            }
+            areas.remove(e.getKey());
+            size--;
+            chars -= e.getValue().edit().text().length();
+        }
+    }
+
+    /**
      * One editor's state, which the runtime owns and the program never sees.
      *
      * @param edit     text, selection and IME composition
@@ -1959,10 +1990,7 @@ public final class Interaction {
             }
             areas.put(t.id(), Editors.clamp(area.grabbing(grab), m, box));
         }
-        if (areas.size() > AREAS) { // forget the editors unseen the longest
-            areas.entrySet().stream().sorted(java.util.Comparator.comparingDouble(e -> e.getValue().usedAt()))
-                    .limit(areas.size() - AREAS).map(java.util.Map.Entry::getKey).toList().forEach(areas::remove);
-        }
+        forgetUnseen(areas, s.now());
         s = s.withAreas(areas);
         return new State<>(s.pointer(), focus, s.selecting() && focus.isPresent(), s.shortcut(), s.blurred(),
                 s.scroll(), s.hover(), s.motion(), s.areas(), seen, s.clicks(), s.rest(), s.reach(),

@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import lotus.api.Highlighter;
 
 /**
@@ -23,15 +22,37 @@ public final class Highlights {
     /** How many editors' line states are remembered. */
     static final int EDITORS = 32;
 
+    /**
+     * How many characters the texts of the remembered editors may hold between them: a memo keeps its text, and an
+     * editor that closed keeps it until it is dropped.
+     */
+    static final long CHARS = 16_000_000;
+
     private record Memo(Highlighter highlighter, CharSequence text, int[] states, int known) {
     }
 
-    private static final Map<Object, Memo> MEMO = new LinkedHashMap<>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Object, Memo> eldest) {
-            return size() > EDITORS;
+    private static final LinkedHashMap<Object, Memo> MEMO = new LinkedHashMap<>(16, 0.75f, true);
+
+    /** Keeps {@code memo} for {@code editor}, dropping the least recently used past {@link #EDITORS} or {@link #CHARS}. */
+    private static void keep(Object editor, Memo memo) {
+        MEMO.put(editor, memo);
+        long chars = 0;
+        for (var m : MEMO.values()) {
+            chars += m.text().length();
         }
-    };
+        var it = MEMO.values().iterator();
+        while ((MEMO.size() > EDITORS || chars > CHARS) && MEMO.size() > 1) {
+            chars -= it.next().text().length();
+            it.remove();
+        }
+    }
+
+    /** The editors remembered and the characters of their texts. For tests. */
+    static long[] held() {
+        synchronized (MEMO) {
+            return new long[] {MEMO.size(), MEMO.values().stream().mapToLong(m -> m.text().length()).sum()};
+        }
+    }
 
     /**
      * The tokens of lines {@code first..last} of {@code text}, highlighting from where {@code editor}'s
@@ -69,7 +90,7 @@ public final class Highlights {
             out.add(line(h, text, i, states[i]));
         }
         synchronized (MEMO) {
-            MEMO.put(editor, new Memo(h, text.text(), states, known));
+            keep(editor, new Memo(h, text.text(), states, known));
         }
         return out;
     }
