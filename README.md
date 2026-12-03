@@ -1,14 +1,111 @@
-# lotus-ui
+<p align="center">
+  <img src="lotus-pad/packaging/macos/Lotuspad-1024.png" width="112" alt="Lotuspad's icon">
+</p>
 
-A declarative, GPU-rendered, cross-platform UI framework written in Java 25.
+<h1 align="center">Lotus</h1>
 
-[Đọc bằng tiếng Việt](README.vi.md)
+<p align="center">
+  <b>A declarative UI framework for Java 25, drawn on the GPU.</b><br>
+  And <b>Lotuspad</b>, the coding-agent editor built with it.
+</p>
 
-![Agent panel in the Auvyx light theme, rendered headlessly](docs/images/agent-panel.png)
+<p align="center">
+  <a href="https://github.com/lamtanloc512/lotus-ui/actions/workflows/ci.yml"><img src="https://github.com/lamtanloc512/lotus-ui/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Java-25-E76F00?logo=openjdk&logoColor=white" alt="Java 25">
+  <img src="https://img.shields.io/badge/Skia-GPU-4285F4" alt="Skia on the GPU">
+  <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey" alt="macOS, Windows, Linux">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
+</p>
 
-<p align="center"><img src="docs/images/agent-panel-dark.png" alt="The same panel in the Auvyx dark theme" width="49%"> <img src="docs/images/counter.png" alt="Counter card" width="49%"></p>
+<p align="center">
+  <a href="#lotuspad">Lotuspad</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#the-lotus-framework">Framework</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#documentation">Docs</a> ·
+  <a href="README.vi.md">Tiếng Việt</a>
+</p>
 
-Rendered without a window by [`Gallery`](lotus-examples/src/main/java/lotus/examples/Gallery.java) (Skia on the CPU, 2x) in the **Auvyx design system** (`lotus.kit`): the Auvyx components' default tokens, light and dark, set in the operating system's own fonts: San Francisco on macOS, Segoe UI on Windows, the desktop's font on Linux (these images come from a Linux container, so Inter), and for code each platform's monospaced font (SF Mono, Cascadia Mono or Consolas, the desktop's `monospace`; DejaVu Sans Mono here). Families are stacks like CSS `font-family`, so code falls back only to other monospaced fonts. The views hold no colour or size of their own; the dark panel is the same code with `Theme.dark()`. Fonts are part of the theme: `Theme.light().withFonts(Fonts.auvyx())` uses the bundled Auvyx faces Recursive, Cascadia Code and Bricolage Grotesque instead ([example](docs/images/agent-panel-auvyx-fonts.png)). Text sits on CSS baselines (half-leading), so labels are centred in their buttons as in a browser.
+![Lotuspad: an agent at work, with its plan, tool cards, two sub-agents, a diff and the session's changes](docs/images/lotuspad-agent-dark.png)
+
+## Lotuspad
+
+**A code editor where the agent is the main view.** You ask; the agent plans, reads, edits and runs commands in
+your folder. Every change shows up as a diff you can accept or reject hunk by hunk, and every request gets a
+checkpoint you can rewind to. Next to it sits a real editor, with language servers, git, a terminal and the rest.
+There is no Electron and no web view. Lotuspad is pure Java, drawn by Skia on the GPU, and runs in a native window.
+
+<p align="center">
+  <img src="docs/images/lotuspad-editor-dark.png" alt="The editor on Retry.java with the folder tree, diff bars and the conversation beside the code" width="49%">
+  <img src="docs/images/lotuspad-agent-light.png" alt="The agent view in Light Modern" width="49%">
+</p>
+
+| | |
+|---|---|
+| 🤖 **Agent harness** | Plan, Ask, Edits and Auto modes, with approval cards and "always allow" rules per command, file glob, host or MCP tool. Checkpoints and rewind, with a three-way merge of your own edits. Review hunk by hunk. Also compaction, queued requests, sub-agents, slash commands, skills, hooks, MCP servers and `AGENTS.md`/`CLAUDE.md`. |
+| 🔌 **Bring your own model** | The Anthropic API; **Claude Code** with your Claude plan; **Codex** with your ChatGPT plan; any OpenAI-compatible service (OpenRouter, OpenCode Zen, DeepSeek, Groq, Ollama, LM Studio). A model menu with search, recent models and effort levels, and a ring that shows how full the context window is. |
+| ✍️ **Editor** | A rope buffer with no size limit. Multiple cursors, soft wrap, folding, minimap and split panes. Find and replace across the project, encodings, `.editorconfig`, format on save, autosave and hot exit. ⌘K inline edits and one-line edit prediction. |
+| 🧠 **Code intelligence** | LSP: completion, hover, go to definition and its relatives, references, call hierarchy, rename, code actions, symbols, formatting, and ⌘-click on names. Library sources open read-only, decompiled when needed. Lotuspad fetches the Java, Scala and Kotlin servers itself and keeps them up to date. |
+| 🌿 **Git** | Diff bars in the gutter, status in the tree, stage and discard by hunk, commit, branches and worktrees, blame on the caret's line, and permalinks. A whole session can be reviewed, committed and opened as a pull request. |
+| 🖥️ **Terminal and tasks** | A terminal on a real pseudo-terminal (through Java's Foreign Function API, with no native code of our own). Tasks are read from `package.json`, Maven, Gradle, make, Cargo, Go and pytest. |
+| 🎨 **Looks** | VS Code's Light and Dark Modern by default; also Light+, Dark+, Lotus Light, Lotus Dark, and any VS Code or TextMate theme you import. Contrast laws keep text at 4.5:1. |
+| ⌨️ **Everywhere** | A command palette and a key map you can edit. The agent also runs from a terminal (`lotus-agent "fix the failing test"`), and `lotus-agent acp` serves editors that speak the Agent Client Protocol. |
+
+More in [Lotuspad in detail](docs/guide/lotuspad.md).
+
+## Install
+
+Download the build for your machine from the [latest release](https://github.com/lamtanloc512/lotus-ui/releases/latest).
+Each build carries its own Java runtime, so there is nothing else to install.
+
+| Platform | File | First launch |
+|---|---|---|
+| **macOS** 12+ (Apple silicon or Intel) | `Lotuspad-0.1.0-macos-arm64.zip` or `-macos-x64.zip` | Not signed yet. Move it to Applications, then run `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` once. |
+| **Linux** (x86_64 or aarch64) | `Lotuspad-0.1.0-linux-x86_64.AppImage` or `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, then run it. Needs OpenGL and EGL, which any desktop has. `./Lotuspad-*.AppImage agent …` runs the agent. |
+| **Windows** x64 (preview) | `Lotuspad-0.1.0-windows-x64.zip` | Unzip it and run `Lotuspad.exe`. SmartScreen asks once: *More info › Run anyway*. The terminal panel waits for ConPTY. |
+
+Lotuspad follows the system's light or dark mode. `--dark` or `--light` overrides it.
+
+<details>
+<summary><b>Build from source</b></summary>
+
+You need JDK 25 and Maven 3.9. On Linux, Skia also needs `libegl1`.
+
+```bash
+mvn -q install -DskipTests
+```
+
+```bash
+mvn -q -pl lotus-pad dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+```
+
+```bash
+java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.Lotuspad .
+```
+
+To package it yourself, run one of these after `mvn -q install -DskipTests`:
+
+```bash
+lotus-pad/packaging/macos/build-app.sh arm64 target/dist      # or x64; runs on macOS or Linux
+```
+
+```bash
+lotus-pad/packaging/linux/build-appimage.sh target/dist        # on Linux; needs appimagetool
+```
+
+```bash
+lotus-pad/packaging/windows/build-windows.sh target/dist       # on Windows, in Git Bash
+```
+
+The [release workflow](.github/workflows/release.yml) builds all five files for every `v*` tag.
+</details>
+
+## The Lotus framework
+
+Lotus is what Lotuspad is made of, and you can build your own apps with it. **The UI is a pure function of state.**
+A program is a model, a `view` that returns a tree of nodes, and an `update` that returns the next model and its
+effects as data. Lotus lays the tree out with its own flexbox and draws it with Skia: on Metal, Direct3D 12 or
+OpenGL in a window, or on the CPU when there is no window.
 
 ```java
 record Model(int count) {}
@@ -33,26 +130,7 @@ static Node<Msg> view(Model m, Ui<Msg> ui) {
 static final Program<Model, Msg> COUNTER = Program.of(new Model(0), Counter::view, Counter::update);
 ```
 
-## Try it headless
-
-```java
-var app = Headless.start(COUNTER, Size.of(400, 300));
-app.press("+").frame();
-System.out.print(app.dump());
-```
-```
-column [0,0 400x300] padding=16 gap=8
-  text "Count: 1" [16,16 368x30] size=24
-  row [16,54 368x17.5] gap=8
-    row [16,54 7x17.5] onPress=Dec[]
-      text "-" [16,54 7x17.5]
-    row [31,54 7x17.5] onPress=Inc[]
-      text "+" [31,54 7x17.5]
-```
-
-Build: `JAVA_HOME=/opt/jdk-25 mvn -q verify` (JDK 25, Maven 3.9).
-
-## Run it in a window
+Open it in a window, or drive it headless in a test. Both run the same loop:
 
 ```java
 try (var text = SkiaText.inter()) {
@@ -60,88 +138,106 @@ try (var text = SkiaText.inter()) {
 }
 ```
 
-<p align="center"><img src="docs/images/desktop-agents-dark.png" alt="The agent panel in a real window after clicking search-latency and Stop" width="70%"> <img src="docs/images/desktop-counter.png" alt="The counter in a real window after four clicks" width="28%"></p>
-
-Screenshots of real windows (JWM, Skia on OpenGL, under Xvfb), taken after real clicks: the worktree selected and stopped, the counter at 2 after three "More" and one "Less". A press dragged from one button and released on another does nothing, as on every desktop. The window host runs the same loop and pointer machine as the headless one, and draws only when something changed.
-
-## Keyboard and focus
-
 ```java
-ui.column(
-    ui.input(model.draft(), "Ask something…", Draft::new).autofocus(true),
-    ui.button("Send", new Send())
-).onKey("enter", new Send()).onKey("mod-k", new OpenSearch());   // mod: ⌘ on macOS, Ctrl elsewhere
+var app = Headless.start(COUNTER, Size.of(400, 300));
+app.press("+").frame();
+assertThat(app.dump()).contains("text \"Count: 1\"");   // the laid-out tree as text; Snapshot.png gives the pixels
 ```
 
-<p align="center"><img src="docs/images/agent-panel-typing.png" alt="The composer focused, with a word selected" width="49%"> <img src="docs/images/desktop-typing.png" alt="A real window after typing a message and pressing Enter; the agent answered" width="49%"></p>
+<p align="center">
+  <img src="docs/images/agent-panel-dark.png" alt="A sample agent panel built with lotus.kit, dark" width="49%">
+  <img src="docs/images/agent-panel.png" alt="The same panel, light" width="49%">
+</p>
 
-The composer has focus when the window opens; Enter sends, and the agent's answer arrives a moment later from a background command. Text fields are controlled (the value lives in the model) while the runtime owns the caret, the selection and input-method composition, so Vietnamese Telex and other IMEs work. Editing keys follow the platform: ⌥← and ⌥⌫ by word, ⌘← and ⌘⌫ to the line's edge, ⌘A ⌘C ⌘X ⌘V on macOS, the Ctrl equivalents elsewhere. Tab and Shift+Tab walk every field and button, with the Auvyx focus ring. Bindings bubble from the focused node to the root, and the deepest one wins. The same script runs headless:
+**Why Lotus**
 
-```java
-var app = Headless.start(program, Size.of(1200, 780), text, Platform.MAC);
-app.type("Run the auth suite").key("alt-shift-left").key("mod-x").key("enter").settle();
+- **Pure core, small shell.** `update`, `view`, layout and hit testing are pure functions. Windows, fonts and the
+  event loop are the only objects. Effects (`Cmd`) are values that the runtime runs inline or on virtual threads.
+- **Tested like a library.** A headless host lets a test type, click, drag, wait for animations, and read the tree
+  or the pixels. Every law has a jqwik property test: layout, styles as a monoid, the text model, the VT parser,
+  diffs, codecs and more.
+- **A real text stack.** A rope, multiple selections, IME composition, undo by delta, soft wrap and folding. It is
+  the same editor node Lotuspad uses, with syntax colours from TextMate scopes and unhinted sub-pixel glyphs.
+- **Motion built in.** Analytic springs (`lotus.motion`) drive hover, transitions, scrolling, and boxes entering
+  and leaving. The runtime animates; views only state targets. Reduced motion is respected.
+- **A design system included.** `lotus.kit` gives tokens, a type scale, controls that share one shape and one
+  size table, Lucide icons, and looks read straight from VS Code theme files.
+- **Plain Java 25.** JPMS modules, records, sealed types and pattern matching. No annotation processors, no
+  reflection tricks and no preview features.
+
+The [framework tour](docs/guide/framework.md) covers keyboard and focus, scrolling, motion, text, pictures,
+terminals and the headless host.
+
+## Architecture
+
+```mermaid
+flowchart BT
+    motion["lotus.motion<br/>springs, tracks"]
+    api["lotus.api<br/>Node, Style, Cmd, Program"]
+    core["lotus.core<br/>layout, Interaction, headless, VT"]
+    render["lotus.render<br/>Skia: text, paint, PNG"]
+    kit["lotus.kit<br/>design system, looks"]
+    desktop["lotus.desktop<br/>JWM windows, GPU"]
+    process["lotus.process<br/>PTY and pipes"]
+    git["lotus.git<br/>git as values"]
+    agent["lotus.agent<br/>sessions, AgentScope, Codex, Claude Code"]
+    pad["lotus.pad<br/>Lotuspad"]
+    api --> motion
+    core --> api
+    kit --> api
+    render --> core
+    desktop --> render
+    agent --> process
+    pad --> desktop & kit & agent & git & process
 ```
 
-The left image is from `Gallery`. The right one is a real window under Xvfb after `xdotool type` and Return.
+| Module | What it is |
+|---|---|
+| `lotus.api` | The public values: `Node`, `Ui`, `Style`, `Cmd`, `Program`, `Image`, `Cells`, `Cursor`. |
+| `lotus.motion` | Analytic springs and tracks that keep position and velocity when retargeted. |
+| `lotus.core` | Flexbox layout, hit test, tree dump, the Model-Update-View loop, the `Interaction` machine (pointer, focus, keys, text, scrolling, motion), the headless host, and a VT parser for terminals. It depends on `java.base` alone. |
+| `lotus.render` | Skia through Skija: text, painting, cached pictures, PNG snapshots. |
+| `lotus.kit` | The design system: theme tokens, type scale, components, Lucide icons, VS Code and TextMate themes. |
+| `lotus.desktop` | Native windows through JWM, with Skia on Metal, Direct3D 12 or OpenGL, and the macOS menu bar. |
+| `lotus.process` | Processes on pseudo-terminals (FFM `posix_openpt` and `posix_spawn`) or on pipes. |
+| `lotus.git` | The git command line, read through its machine formats: status, patches, gutter marks, blame. |
+| `lotus.agent` | A pure session model and its codec; bridges to AgentScope, Codex and Claude Code; a CLI and an ACP server. |
+| `lotus.pad` | Lotuspad. |
 
-## Scrolling
-
-```java
-ui.column(ui.each(lines, Line::id, this::line)).grow(1).scrollY(ScrollAnchor.END)   // a chat
-```
-
-<p align="center"><img src="docs/images/agent-panel-sent.png" alt="A chat that overflowed, scrolled to its newest line, with a thin scrollbar" width="70%"></p>
-
-A column with `scrollY` scrolls when its content is taller than it (give it `grow` or a height). The offset belongs to the runtime, so scrolling never re-runs `view`. The wheel or trackpad scrolls the innermost box under the pointer; ↑ ↓ Page Up, Page Down, Home and End scroll too when no field or binding takes them; Tab scrolls whatever it focuses into view. `ScrollAnchor.END` makes a chat open at its newest line and follow new ones while you are at the bottom; once you scroll up to read, new lines leave the view alone. Headless: `app.scroll(x, y, dy)`, and the dump shows `scroll /2/2 118.89/118.89`.
-
-## Motion
-
-```java
-k.button("Send", new Send())                      // the kit's buttons fade on hover:
-// .hover(Style.empty().background(primary.withAlpha(0.9))).transition(Kit.COLORS)
-new Track(0, 100, 0, now, Spring.smooth()).value(now + 0.1)   // lotus.motion: exact at any moment
-```
-
-`lotus.motion` holds analytic springs: `Spring(duration, bounce)` (SwiftUI's terms) and `Track`, which gives the exact position and velocity at any moment and keeps both when retargeted, so a change of mind mid-animation never jumps. Views only state targets. The runtime animates hover styles and colour changes on boxes with `transition(spring)` (in OKLab, so fades look even), scrolls smoothly for keys, Tab and chats following new lines (the wheel and trackpad stay direct), blinks the caret, and on macOS fades scrollbars out after scrolling. Nothing animates when it first appears; `-Dlotus.reduceMotion=true` turns motion off. The window draws only while something moves, then sleeps until the next blink. Headless time is virtual: `app.hover(x, y).advance(Duration.ofMillis(100))`, `app.idle()`.
-
-## Lotuspad
-
-<p align="center"><img src="docs/images/lotuspad-agent.png" alt="Lotuspad’s Agent view: session tabs, the conversation, and the session in numbers on the right" width="49%"> <img src="docs/images/lotuspad-agent-diff.png" alt="The Editor view with the conversation beside the code, dark theme" width="49%"></p>
-
-<p align="center"><img src="docs/images/lotuspad.png" alt="Lotuspad with its own title bar of buttons and tab pills, a Java file with syntax colours and indent guides" width="49%"> <img src="docs/images/lotuspad-dark.png" alt="Lotuspad with VS Code's Monokai theme imported" width="49%"></p>
-
-<p align="center"><img src="docs/images/lotuspad-light-modern.png" alt="Lotuspad in VS Code's Light Modern theme: a Java file with VS Code's syntax colours" width="49%"> <img src="docs/images/lotuspad-dark-modern.png" alt="Lotuspad in VS Code's Dark Modern theme" width="49%"></p>
-
-Lotuspad draws in VS Code's own default themes, Light Modern and Dark Modern (following the system's light or dark), code colours included, because the Auvyx grey look was hard to read. Settings > Appearance picks Light Modern, Dark Modern, Light+, Dark+, the Auvyx look as Lotus Light or Lotus Dark, or **Import VS Code theme…**, a theme `.json` whose window colours and syntax colours both apply (its `include`s and a `tokenColors` file are followed). The choice applies at once and is kept in `~/.lotuspad/settings.properties`. A theme's `colors` map onto the kit's tokens through a pure function (`VsTheme`, in `lotus.kit`): every theme gives every token, a key it lacks takes VS Code's default for light or dark, and the text colours the theme does not control (success, warning, error, muted text) are moved just far enough to keep 4.5:1; the table, the laws and the measured contrast are in [docs/research/vscode-themes.md](docs/research/vscode-themes.md). The VS Code theme files are bundled unchanged (MIT, see `lotus-kit/NOTICE`).
-
-A coding-agent harness and a Notepad++-style editor built with lotus-ui ([`lotus-pad`](lotus-pad/src/main/java/lotus/pad)). Its Agent view runs a coding agent on the open folder, built on [AgentScope Java](https://github.com/agentscope-ai/agentscope-java)'s `ReActAgent` (module [`lotus-agent`](lotus-agent)): you write a request, the agent reads, searches, edits files and runs commands there, and every tool call shows as a card. Given a link, it reads the page with `web_fetch` (http and https only; HTML comes back as readable text, JSON, XML and plain text as they are, other types are refused; one GET with no cookies or login, redirects followed by the tool itself, at most 5, only within the approved host and port or from http to https on it and never to a local or private address: a redirect to another host is reported to the agent, which must fetch it with its own call that you approve, 2 MB read at most, one time limit for the whole call, 20,000 characters returned unless it asks for up to 100,000). Before an edit, a command or a fetch it stops on an approval card with a preview (the diff of the edit, the command line, the whole address) and Allow and Deny; the mode (Ask, Edits, Plan, Auto) says what it may do alone, and Stop (⌘.) ends a run. A fetch sends the address off the machine, so it runs without asking only in Auto mode: Edits mode and the list of allowed commands do not cover it, and Plan mode refuses it. Sessions open as tabs in the title bar; the clock beside them lists every session, newest first, with its project, and reopens one whose tab was closed. The side panel (⌘B) holds the projects: every folder opened, kept across launches, each with its git branch, and a repository's other worktrees under it (from `git worktree list`); a folder without git shows as a plain folder. A click on a project or a worktree makes it the folder the editor and new sessions work in, while a session that has started keeps working in its own folder; its menu reveals it, opens a terminal there, copies its path or takes it off the list. Under the projects are the files the current session changed, with `+n −m`; a changed file opens as a diff in a dialog, any file the agent touched opens there too, and Open in Editor takes it to a tab. Paste an Anthropic API key in the card it shows the first time (saved in `~/.lotuspad/agent.properties`), or set `ANTHROPIC_API_KEY`, or press Sign in with Anthropic to use an Anthropic Console account instead of a key: it runs Anthropic's [`ant`](https://github.com/anthropics/anthropic-cli) command line (`brew install anthropics/tap/ant`), whose `ant auth login` opens the browser, and each call then takes a short-lived token from `ant auth print-credentials`; usage is billed to that account's API usage, not to a Claude subscription. Or press Use Codex with ChatGPT to run the agent on OpenAI's [Codex](https://github.com/openai/codex) command line (`npm install -g @openai/codex`): Codex signs in by itself with your ChatGPT plan (`codex login` opens the browser), so Lotuspad never holds that account's credentials, and each request runs `codex exec --json` in the folder, resuming the session's thread, with its messages, commands and file changes (as diffs) in the transcript. Codex does not stop to ask in this mode: Ask and Plan run read-only, Edits may change the folder, Auto may also use the network. Or choose Claude Code in Settings to run the agent on Anthropic's [Claude Code](https://docs.claude.com/en/docs/claude-code) command line (`curl -fsSL https://claude.ai/install.sh | bash`) with your Claude plan (Pro, Max): Claude Code signs in by itself (`claude auth login`, which Settings opens in a terminal tab), Lotuspad never reads its credentials, and each session keeps one `claude -p` process speaking stream-json, whose questions show as approval cards. Claude Code works with its own tools and your `~/.claude` setup (CLAUDE.md, hooks, plugins, MCP servers); Lotuspad's tools, language-server checks and `~/.lotuspad` hooks and MCP servers do not apply there ([docs/research/claude-code-backend.md](docs/research/claude-code-backend.md)). Other providers are set in that file.
-
-<p align="center"><img src="docs/images/lotuspad-lsp.png" alt="Lotuspad completing Python with pyright: problems underlined and counted in the status bar" width="70%"></p>
-
-<p align="center"><img src="docs/images/lotuspad-settings.png" alt="Lotuspad’s settings: the Agent section with commands allowed without asking" width="70%"></p>
-
-Over the conversation a header names the folder and the session and shows the context used. The right-hand panel (⌥⌘B, or the button at the title bar's right) shows the session in numbers (model and effort, context limit and use, output tokens, messages, tool calls, files changed) or its changes in the Agent view, and the conversation with its composer beside the code in the Editor view; drag its edge to resize it, and well past its least width it closes (the same drag can open it again). What went wrong or finished shows as a notification in the corner, with a button when there is something to do ("Set up a model first" opens Settings); information and success go after four seconds, warnings after eight, errors stay until closed. Settings > Appearance also sets the workbench font (the system's or Auvyx) and its size. The window is a grey shell holding the title bar and the sidebar, with the content in a rounded panel inside it; drag the edge between them to resize the sidebar (the width is kept); dragged well below its least width it closes too. The composer is built like Claude's: the request takes many lines (Enter sends, Shift+Enter breaks the line, and `- ` or `1. ` lists go on by themselves, drawn as bullets in the conversation), and under it are "+" (add files or a folder, mentioned as `@path`), the mode with what each allows, the model (Opus, Sonnet or Haiku 5.5) with its effort (Low, Medium, High or Extra high: Claude's `output_config.effort` with adaptive thinking, or OpenAI's reasoning effort), a ring showing how full the context window is (click it for the numbers), and send or stop. Settings (⌘, or the gear) has four sections: Model (provider: Anthropic, Codex, Claude Code, or another service: OpenAI, OpenRouter, OpenCode Zen, DeepSeek, Groq, Ollama, LM Studio or any OpenAI-compatible address, each keeping its own key, read from `OPENROUTER_API_KEY`, `OPENCODE_API_KEY` and the like when none is saved; the API key shown masked; the model picked from the service's list of models, which typing narrows, and run on the API that serves it, so OpenCode Zen's Claude models go through Anthropic's API with the Zen key; the address), Agent (the mode new sessions start in; commands that run without asking, such as `mvn test` or `git *`, where a chain runs only if every part is listed; reading instructions (your `~/.lotuspad/AGENTS.md`, then the folder's `AGENTS.md`, or its `CLAUDE.md` when there is none); steps per request), Appearance (System, Light or Dark at once; the theme: Automatic, Light Modern, Dark Modern, Light+, Dark+, Lotus Light, Lotus Dark, or a VS Code theme file you import; code size; syntax colours) and Editor (indent for new files, line numbers, indent guides, closing brackets and quotes). They are kept in `~/.lotuspad/settings.properties`. Research and design: [docs/research/agent-harness.md](docs/research/agent-harness.md).
-
-The agent works like the agents it is measured against. Under each request, **Revert** puts every file it and the requests after it changed back as it was (keeping your own later edits where they do not overlap, through a three-way merge) and brings the request back to the composer to edit and send again; the diff dialog accepts or rejects each **hunk**. A conversation the model no longer remembers (reopened, rewound) is replayed to it with your next message; **Compact Conversation** (palette, `/compact`, or by itself when a turn ends 80% full) sums it up. Requests written while it works wait above the composer. Its **plan** shows as a card; it hears the **language servers**' problems after each edit (and has a `diagnostics` tool); what **shell commands** change reaches the change list (the text before from `git stash create`); it can leave **background commands** running (`start_background`), use **MCP** servers from `~/.lotuspad/mcp.json`, read a subfolder's own **AGENTS.md** when it first works there, see **pictures** you mention (`@mock.png`), run your **hooks** after its edits (`~/.lotuspad/hooks.json`), follow **skills** (`SKILL.md` folders in `~/.lotuspad/skills`, `.lotuspad/skills`, `.claude/skills`) and hand work to **subagents** (`task`; Markdown in `~/.lotuspad/agents`, `.claude/agents`, `.lotuspad/agents`). The approval card has **Always allow** (rules by command, file `edit:src/**` or site `fetch:*.python.org`, kept in Settings). Type `/` for **commands**: `/compact`, `/new`, `/mode`, `/model`, `/help` and your own (Markdown in `~/.lotuspad/commands`, `.lotuspad/commands`, `.claude/commands`, with `$ARGUMENTS`). **⌘K** in the editor rewrites the selected lines as you ask and shows a diff to accept; with **Predict the rest of the line** on (Settings, Editor), a pause at the end of a line shows the model's guess faintly after the caret, and Tab takes it. With **Codex** as the model, Codex too asks before a command or an edit the mode does not allow (through `codex app-server`). **New session in a worktree** (+ menu) gives a session its own branch and folder, so several agents work side by side. Without the app, `lotus-agent request…` runs the agent from a terminal (`--json`, `--session file`, `--yes`), and `lotus-agent acp` serves the Agent Client Protocol for editors such as Zed; the macOS app carries it as `Lotuspad.app/Contents/MacOS/lotus-agent`.
-
-The Editor view (⇧⌘E; ⇧⌘A goes back) is the editor. On macOS it draws its own title bar, as Safari and the Claude app do: the window buttons, then buttons for the folder panel, quick open and Open Folder, the tabs as pills and a + for a new file, and the empty part drags the window. It has a real menu bar (File, Edit, Find, View, Window), Lucide icons for folders and file types, and it opens the folder used last time with no question at launch (⌘O for another, in the system's folder dialog). It has a folder panel that follows the disk (new, deleted and changed files show up by themselves, and an open file without unsaved changes reloads), tabs (one click on a file opens it in an italic preview tab that the next click reuses; a double click on the file or the tab, or an edit, keeps it), menus on a right click (on a file or folder: open, ask the agent about it, reveal in the Finder, copy its path, new file, move to the Trash; on a tab: close others, close to the right, keep open; on the text: Zed's menu in four groups, with Lotuspad's own items in theirs and each key the key map really binds beside it (go to definition, declaration, type definition, implementation, references, incoming and outgoing calls, the symbol pickers, back, forward, problems; rename, format the file or the selected lines, quick fix, add to agent thread; cut, copy, copy and trim, paste, select all, find; reveal in the Finder, open in a terminal, copy a permalink to the line, view the file's history), where an item that cannot work now (no language server for the file, nothing selected, no repository or no remote) stays in its place, disabled; on a session: delete), ⌘P to open a file by a few of its letters, ⇧⌘P (Ctrl+Shift+P elsewhere) for the command palette in both views (type to filter every command that can run now by title or category, so `find reg` finds Find: Regular Expression; each row shows its keys as the platform writes them; ↑ ↓ choose, Enter or a click runs the command as its key would, Escape closes it; with nothing typed the commands run last come first), ⌘F find and replace with every match highlighted, ⌘S save (⇧⌘S save as; files keep their CRLF line ends), ⌘N, ⌘W (twice to discard unsaved changes), ⌘1–9 and ⌃Tab for tabs, ⌘B for the panel, and a status bar with line, column, selection, language, encoding and line ends. Pictures open in a tab too: a PNG, JPEG, GIF (its first frame), WebP or BMP, told by its first bytes and not its name (an SVG is text and opens as text), fitted in the tab when larger and at its own size when smaller, over a grey that shows its transparent parts, with its size in pixels, format and size on disk in the status bar; it reloads when the file changes, and text commands (save, find, go to line, format) leave it alone. Pictures over 64 MB or 50 million pixels, text over 16 MB, and files that are neither (an archive, a font, a PDF) open a tab that says what Lotuspad cannot show and offers Open with Default App and Reveal in Finder; only a file that cannot be read at all raises an error. The text is `ui.editor`: it draws only the lines on screen, with line numbers, undo (⌘Z, ⇧⌘Z), Tab and ⇧Tab over selected lines, and the macOS caret keys. Indentation: each file opens with the unit it already uses (tabs, or 2, 4 or 8 spaces, read from its lines; new files take 4 spaces), shown in the status bar, where a click changes it; Enter keeps the indent and adds a level after `{`, `(` or `[` (and `:` in Python and YAML), Enter between `{}` puts the `}` on its own line, a closer typed on an empty line steps back a level, Backspace in an indent of spaces deletes a whole level, and guides mark each level, on through blank lines. Brackets and quotes close as you type: `(`, `[`, `{` and the quotes of the file's language add their closer when what follows is a space, the end of the line or a closer (a quote also needs a character that is not a letter or digit before it, so apostrophes stay), typing the closer steps over it, a typed opener over a selection wraps it, and Backspace between an empty pair deletes both; Settings > Editor turns it off. With the caret touching a bracket (after it, or else before it), that bracket and its partner are shaded, and ⌃M on macOS (Ctrl+Shift+\ on Windows and Linux) moves the caret to the partner; it counts brackets of the same kind and looks 100,000 characters each way, and does not know strings or comments. ⌘/ (Ctrl+/) comments out the lines the selection touches, or takes the comment off when they all have it: `//` for Java, Kotlin, Scala, JavaScript, TypeScript, C, C++, Rust, Go and Swift, `#` for Python, shell, YAML, TOML and the config formats, and a pair around the lines for CSS (`/* */`), HTML, XML and Markdown (`<!-- -->`); JSON and plain text have no comments, so the key does nothing there. Blank lines are left alone, the tokens line up at the smallest indent, and one undo takes it back. Syntax colours for Java, Kotlin, Scala, JavaScript, TypeScript, C, C++, Rust, Go, Swift, CSS, Python, shell, YAML, TOML, JSON, Markdown and XML/HTML, named with TextMate scopes and coloured by a syntax theme: by default the one that goes with the chosen theme (VS Code's own for the VS Code themes), or any TextMate `.tmTheme` or VS Code theme `.json` (open the theme file and press ⇧⌘T, or start with `--syntax file`), with its colours, bold, italics and editor background; double-click selects a word and triple-click a line; replace can be undone; ⌘Q and the close button ask before losing unsaved files. Code intelligence comes from the language servers installed on the Mac, through the Language Server Protocol ([LSP4J](https://github.com/eclipse-lsp4j/lsp4j)): pyright (or basedpyright, pylsp) for Python, typescript-language-server for JavaScript and TypeScript, jdtls for Java, rust-analyzer, gopls, clangd for C, C++ and Objective-C, kotlin-language-server, sourcekit-lsp, metals, and the vscode-langservers-extracted servers for CSS, HTML and JSON, found on the login shell's `PATH` and started when a file of their language opens. **Java, Scala and Kotlin are built in**: with no server on the `PATH`, opening a file of theirs makes Lotuspad download one into `~/.lotuspad/servers/<language>/<version>/` (JDT LS from Eclipse, Metals from Maven Central through Coursier, JetBrains' Kotlin language server; each over HTTPS, its published checksum verified, unpacked in pure Java, moved into place only when whole, so a failed or interrupted install leaves the version you had) and start it with the Java Lotuspad runs on, with a toast that shows the progress; Settings > Language servers (or the palette's Language Servers…) lists every server with what serves it (the one on the `PATH`, the managed version, installing n%, failed, an update available) and has Install, Update, Remove, the choice of **Use the one on PATH** or **Use managed**, a switch for installing built-in servers by itself, and, for rust-analyzer and clangd, a managed install too (the others show the command that installs them, to copy); `servers.json` takes `"source": "auto" | "path" | "managed"` per language and `"autoInstall": false`. Problems are underlined (red errors, amber warnings) and counted in the status bar, where a click lists them (⇧⌘M); completions open as you type a name or a `.` (⌃Space asks), chosen with ↑↓ and Enter or Tab; resting the pointer on a name shows its signature, documentation and problems; F12 goes to the definition, in another file if need be; ⇧F12 lists the references, each with its line; ⌘F12 goes to the implementation and ⌥F12 to the type definition; Go to Declaration is on the right-click menu and goes where the server's `textDocument/declaration` says; ⌥⇧H (Show Incoming Calls) and Show Outgoing Calls list, in the references bar, one level of the server's call hierarchy for the symbol at the caret, each row the function's name, its file and line, a click jumping there (a server without a call hierarchy is not asked, and "No calls found" is said); Format Selection (right-click menu) asks the server to format the lines the selection touches and applies its edits as Format Document does, in one undo step; Add to Agent Thread (⇧⌘. , Ctrl+Shift+. elsewhere) writes `@path:12-20` for the selected lines (the caret's line when nothing is selected) into the composer and shows the agent, so it can read exactly those lines; Copy and Trim copies the selected lines without their common indentation or trailing white space; Copy Permalink to Line puts a link to the caret's line or the selected lines on the clipboard, at the commit HEAD is on, for repositories whose `origin` remote (else the first) is on GitHub (`/blob/COMMIT/path#L12-L20`), GitLab (`/-/blob/COMMIT/path#L12-20`) or Bitbucket (`/src/COMMIT/path#lines-12:20`), whatever form the address has (https or ssh, with or without `.git`, a user name or a port; credentials never reach the link), and says so when the file has changes not committed (the link shows the committed lines) or the host is none of those; View File History lists the last 100 commits that changed the file in the references bar (short id, subject, author, date), and a click on one opens the diff it made to the file in the same read-only dialog the agent's diffs use; holding ⌘ (Ctrl on Windows and Linux) and clicking a name goes to its definition too, and the name is underlined, with a pointing hand, while the key is held (⌃-click on macOS stays the context menu); a definition in a library (a class of the JDK or of a jar, through jdtls's `java/classFileContents`; a crate in `~/.cargo`, the standard library, any file outside the folder) opens its source in a read-only tab titled `String.java — java.base`, with a lock in the tab and "Read-only" in the status bar: typing, pasting, deleting, undo, Save, Format, Replace and rename do nothing and say why (Save As keeps an editable copy), while the caret, the selection, Copy, find, hover, ⌘-click, ⇧F12 and ⌃- work, from inside it too, and the library tab is the same tab each time the same place is named (the source is kept as a copy under `~/.lotuspad/sources/<server>/<module or jar>/<hash of the address>/`, and the server is always asked about the original address, which the copy keeps beside it); a place the server cannot show is a notice, not a crash; ⇧⌘O lists the symbols of the file, from the server's outline (typing filters and ranks them, ↑↓ choose, Enter or a click jumps there and ⌃- comes back); ⌘T searches the symbols of the whole project: the servers match the text, asked once typing rests, and each row shows its file; ⇧⌘Space shows the signature of the call the caret is in; the other uses of the symbol under the caret are shaded (Find's marks replace them while its panel is open); ⌃- goes back to where you were and ⌃⇧- forward again; ⇧⌥F formats the file; ⇧F6 (or Rename Symbol… on the right-click menu) renames the symbol at the caret: a bar above the editor holds its name, which comes from the server's own check when it has one (it may say the place cannot be renamed), else from the word at the caret; Enter asks the server, whose edits change every file they touch: files open in tabs change in memory (edited, not saved; one undo step) and the others are written on disk with nothing changed but the edited places (line ends, mixed ones too, and a byte order mark stay as they are; a file that is not UTF-8 is named and left alone; an open document gets LF line ends in what the server inserts), and the servers are told which files were written, with one notification that counts the places and files (an edit that creates, renames or deletes files or overlaps itself is refused whole, and an answer for text that changed meanwhile is dropped); ⌥Enter (or Quick Fix… on the right-click menu) asks the server what it offers at the caret or over the selection, telling it the problems there, and lists the answers at the caret, quick fixes first, chosen with ↑↓ and Enter, Tab or a click: an action's edit applies as a rename's does, an action the server listed without an edit is resolved first, and its command, if it has one, goes to the server after the edit (a server may also ask the editor for edits while it runs a command: they apply the same way, unless they are for an older version of a document than the one the server was last sent, in which case they are refused; a command the server never listed is not sent). A minimap at the editor's right shows the whole file in small, marks the part on screen, and scrolls with a click (the band centres on it) or a drag (the band moves with the pointer, also beyond the strip, until the button comes up). Git shows beside the text: a thin bar in the gutter on every line that differs from the file's version in HEAD (green for added lines, blue for changed ones, a small red mark where lines were removed), which follows typing at once and is made exact when typing pauses, in this process, without asking git again; a file git does not know yet shows every line as added, and a file outside a repository, a binary or a very large one shows nothing and raises no error. In the folder panel names are tinted by the status of the repository the open folder is in (modified, added or untracked, conflicted, deleted, ignored dimmed), a folder by what is changed inside it; one `git status` per repository, never one per file, at most one at a time, read again when the folder changes, after a save and when git's own folder changes (a commit, a checkout or staging). Git is the command line found the way the language servers are, from the login shell's `PATH`. The bars are `editor.gutterMarks(...)`, a general feature of the editor node (also ticks in the minimap). Run it with `lotus.pad.Lotuspad [folder] [--dark] [--syntax theme]` (see CLAUDE.md), or build `Lotuspad.app` for macOS, with its own Java runtime and icon, with `lotus-pad/packaging/macos/build-app.sh arm64` (or `x64`). Not yet: word wrap, native open and save dialogs.
-
-Highlighting is `editor.highlight(highlighter)`: a `Highlighter` colours one line at a time from the state the line starts in (inside a block comment, a text block...). The runtime remembers each line's start state and, after an edit, highlights again only from the changed line to the bottom of the screen; a property test checks this always equals highlighting the whole file. Colours come from `SyntaxTheme` in `lotus.kit`: `SyntaxTheme.parse(file)` reads `.tmTheme` property lists and VS Code JSON (comments and trailing commas allowed), and `style(root, scope)` matches selectors as TextMate does (dotted prefixes, `source.python string` context, `a - b` exclusion, the most specific rule per property, the later rule on a tie). Property tests write random themes in both formats and read them back unchanged.
-
-Icons are `ui.icon(Icons.FOLDER)`: a `Node.Graphic` holding vector line icons (`lotus.api.Icon`, SVG paths stroked with round ends), sized and coloured by style; `lotus.kit.Icons` holds a set from Lucide, the icons the Auvyx and shadcn/ui components use (ISC, see `lotus-kit/NOTICE`). Pictures are `ui.picture(image)`: a `Node.Picture` showing a `lotus.api.Image` (a PNG, JPEG, GIF, WebP or BMP file's bytes, whose format and size `Image.of` reads from the header without decoding), sized like CSS `<img>` (its pixel size, scaled down to the width it gets; one side set, the other keeps the proportions) and drawn inside its box, centred, as large as fits or (`fit(SCALE_DOWN)`) no larger than it is; the renderer decodes it once and frees it when the program drops it (see `docs/research/pictures.md`). Boxes take double clicks (`onDoublePress`), menus on a right click or a Control-click (`onContextMenu`, given an `Anchor`: the point and the window's size) and presses that type a keystroke for the focused field (`pressKeys("mod-c")`, for a menu's Cut, Copy and Paste); `Kit.contextMenu(anchor, close, entries)` draws a menu from `MenuEntry` data, opening the other way near the window's edges. A rounded box can clip its children (`clip()`), and borders draw over children, so a dialog keeps its corners. An editor can be a chat box: `onSubmit(msg)` sends on Enter (Shift+Enter breaks the line) and `lists(true)` continues `- ` and `1. ` items. A window can leave its title bar to the program (`WindowOptions.titlebar(DRAWN)`): on macOS the content reaches the top edge under the window buttons, and a box marked `dragWindow()` moves the window from its empty parts and zooms it on a double click. `WindowOptions.menus(...)` fills the macOS menu bar; each `Menu.item(label, keystroke)` presses its keystroke, so it does what the shortcut does and shows it. Both talk to AppKit through Java's Foreign Function API.
-
-Text is drawn without hinting, at sub-pixel positions, as macOS draws it: glyphs keep their designed shapes instead of being snapped to the pixel grid. Skia's paragraph engine always hints, so `SkiaText` keeps it for line breaking and measuring, then shapes each line again with an unhinted font and draws the glyph runs; a test checks that with the paragraph's own hinting this path draws exactly the paragraph's pixels (fallback fonts, letter spacing, bold and italic runs, wrapped lines, ellipsis).
+About 72,000 lines of Java and 48,000 lines of tests, in more than 250 test files.
 
 ## Status
 
-`lotus.api` (values), `lotus.core` (flexbox layout with fixed sizes and grow, hit test, tree dump, headless host) and `lotus.render` (Skia paragraphs with wrapping, ellipsis, line height and letter spacing; rounded backgrounds, borders and soft shadows; bundled fonts; PNG snapshots) and `lotus.kit` (the Auvyx design system: tokens, type scale, fonts, components) are built and tested; `lotus.desktop` opens real windows with mouse, keyboard, focus, text input, IME, clipboard and scrolling; `lotus.examples` holds the sample apps. Rows shrink like CSS `flex-shrink`. `lotus.motion` (springs) drives hover, transitions, smooth scrolling and the caret. `ui.editor` is a multi-line editor, and [Lotuspad](#lotuspad) is a whole app built on it. Next: sessions that survive a restart, keyed diff, layout animation. The repository also holds design rules in [`.claude/skills/`](.claude/skills/), distilled from *Effective Java* (3rd ed.) and *Functional Programming in Scala*. Each skill has an English `SKILL.md` for agents and a Vietnamese `SKILL.vi.md` for readers.
+Lotus and Lotuspad are young (version 0.1), and the APIs will still change. Lotuspad is built on macOS first.
+The Linux build runs (checked in a real X window). The Windows build is a preview.
 
-| Skill | Covers |
-|---|---|
-| [`paradigm-choice`](.claude/skills/paradigm-choice/SKILL.md) | When to use OOP, when to use FP |
-| [`ui-architecture`](.claude/skills/ui-architecture/SKILL.md) | Views, keys, effects, state machines, animation, frame, headless (from GPUI and Rune) |
-| [`java-api-design`](.claude/skills/java-api-design/SKILL.md) | Class and public API design |
-| [`java-types-generics`](.claude/skills/java-types-generics/SKILL.md) | Generics, enums, sealed hierarchies |
-| [`java-errors-concurrency`](.claude/skills/java-errors-concurrency/SKILL.md) | Errors, concurrency, persistence |
-| [`fp-in-java`](.claude/skills/fp-in-java/SKILL.md) | Pure functions, ADTs, Result, Cmd |
-| [`fp-algebraic-design`](.claude/skills/fp-algebraic-design/SKILL.md) | Combinators, laws, monoids, property tests |
+Next: ConPTY for the terminal on Windows, accessibility, a keyed diff for the view tree, inlay hints and semantic
+tokens, and signed builds. The research notes behind each part are in [`docs/research`](docs/research).
+
+## Documentation
+
+- [The framework tour](docs/guide/framework.md): views, keys, focus, scrolling, motion, text, the headless host.
+- [Lotuspad in detail](docs/guide/lotuspad.md): every feature and where it lives.
+- [Research notes](docs/research): the agent harness, the Claude Code and Codex backends, git, PTY, the text
+  model, themes.
+- [Design skills](.claude/skills): the rules the code follows, distilled from *Effective Java* and *Functional
+  Programming in Scala* and written for people and coding agents alike.
+
+Every document has a Vietnamese copy beside it (`*.vi.md`).
+
+## Contributing
+
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and send a
+change.
+
+## Built with
+
+[Skia](https://skia.org) through [Skija](https://github.com/HumbleUI/Skija) ·
+[JWM](https://github.com/HumbleUI/JWM) · [AgentScope Java](https://github.com/agentscope-ai/agentscope-java) ·
+[LSP4J](https://github.com/eclipse-lsp4j/lsp4j) · [jqwik](https://jqwik.net) ·
+[Lucide](https://lucide.dev) icons · VS Code's default themes. The licences of everything bundled are in
+[NOTICE](NOTICE).
+
+## Licence
+
+[Apache License 2.0](LICENSE). Copyright 2026 lamtanloc512 and the Lotus contributors.

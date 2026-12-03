@@ -120,7 +120,10 @@ public final class Lotuspad {
             System.exit(2);
         }
         remember(folder.toAbsolutePath().normalize());
-        var theme = flags.contains("--dark") ? Theme.dark() : Theme.light(); // the system's appearance: light unless told
+        // the system's appearance, unless told: --dark or --light, else the desktop's own setting
+        boolean dark = flags.contains("--dark")
+                || !flags.contains("--light") && Appearance.dark(lotus.api.Platform.current());
+        var theme = dark ? Theme.dark() : Theme.light();
         if (flags.contains("--auvyx-fonts")) {
             theme = theme.withFonts(Fonts.auvyx());
         }

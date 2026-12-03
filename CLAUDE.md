@@ -106,6 +106,7 @@ Open an example in a real window (JWM; Metal on macOS, Direct3D 12 on Windows, O
 With no display (a cloud container), run it under Xvfb: `xvfb-run -a -s "-screen 0 1280x800x24"`, click with `xdotool mousemove X Y click 1` (window at 0,0, coordinates from the tree dump) and screenshot with `import -window root`. The window needs `libgl1 libglx-mesa0 libgl1-mesa-dri libopengl0` on Linux; Xvfb, xdotool and ImageMagick are only for this check.
 
 Build `Lotuspad.app` for macOS (its own Temurin 25 runtime and icon; unsigned) after `mvn -q install -DskipTests`: `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (or `x64`).
+Linux and Windows builds come from one jpackage app image (`lotus-pad/packaging/app-image.sh`: launchers `Lotuspad` and `lotus-agent`, jpackage's runtime with `bin/java` kept for the managed language servers): `lotus-pad/packaging/linux/build-appimage.sh target/dist` makes the AppImage (`AppRun` starts Lotuspad, or the agent for `agent …` or a link named `lotus-agent`; without `appimagetool` it leaves the AppDir), `lotus-pad/packaging/windows/build-windows.sh target/dist` the Windows zip (Git Bash). jpackage builds only for its own machine, so `.github/workflows/release.yml` builds each on its own runner and publishes them for a `v*` tag; `.github/workflows/ci.yml` runs `mvn verify`. Without `--dark` or `--light`, Lotuspad reads the desktop's appearance at launch (`Appearance`: `defaults`, `reg query`, `gsettings`).
 
 Run Lotuspad on a folder (build first; on macOS JWM may need `-XstartOnFirstThread`):
 

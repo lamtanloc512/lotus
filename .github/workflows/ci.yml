@@ -1,0 +1,26 @@
+# Builds lotus-ui and runs every test (unit, property and headless UI tests) on each push and pull request.
+# Tests that start real language servers are skipped (-Dlotus.skipRealServers=true); Skia draws on the CPU.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Skia's system libraries
+        run: sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
+      - name: Build and test
+        run: mvn -B verify -Dlotus.skipRealServers=true

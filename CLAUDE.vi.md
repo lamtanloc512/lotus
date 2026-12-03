@@ -108,6 +108,7 @@ Mở một ví dụ trong cửa sổ thật (JWM; Metal trên macOS, Direct3D 12
 Khi không có màn hình (container cloud), chạy dưới Xvfb: `xvfb-run -a -s "-screen 0 1280x800x24"`, click bằng `xdotool mousemove X Y click 1` (cửa sổ nằm ở 0,0, toạ độ lấy từ tree dump) và chụp màn hình bằng `import -window root`. Trên Linux, cửa sổ cần `libgl1 libglx-mesa0 libgl1-mesa-dri libopengl0`; Xvfb, xdotool và ImageMagick chỉ dùng cho bước kiểm tra này.
 
 Build `Lotuspad.app` cho macOS (kèm runtime Temurin 25 và icon riêng; chưa ký) sau `mvn -q install -DskipTests`: `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (hoặc `x64`).
+Bản Linux và Windows làm từ cùng một app image của jpackage (`lotus-pad/packaging/app-image.sh`: hai launcher `Lotuspad` và `lotus-agent`, runtime của jpackage giữ `bin/java` cho các language server được quản lý): `lotus-pad/packaging/linux/build-appimage.sh target/dist` tạo AppImage (`AppRun` mở Lotuspad, hoặc agent khi gọi `agent …` hay qua link tên `lotus-agent`; không có `appimagetool` thì để lại AppDir), `lotus-pad/packaging/windows/build-windows.sh target/dist` tạo file zip cho Windows (Git Bash). jpackage chỉ build cho chính máy nó chạy, nên `.github/workflows/release.yml` build mỗi bản trên runner riêng và phát hành chúng khi có tag `v*`; `.github/workflows/ci.yml` chạy `mvn verify`. Khi không có `--dark` hay `--light`, Lotuspad đọc chế độ sáng tối của desktop lúc mở (`Appearance`: `defaults`, `reg query`, `gsettings`).
 
 Chạy Lotuspad trên một thư mục (build trước; trên macOS JWM có thể cần `-XstartOnFirstThread`):
 

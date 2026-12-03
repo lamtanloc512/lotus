@@ -10,6 +10,21 @@
     <packaging>pom</packaging>
     <name>lotus-ui</name>
     <description>Declarative, GPU-rendered, cross-platform UI framework for Java 25</description>
+    <url>https://github.com/lamtanloc512/lotus-ui</url>
+    <inceptionYear>2026</inceptionYear>
+
+    <licenses>
+        <license>
+            <name>Apache-2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <scm>
+        <url>https://github.com/lamtanloc512/lotus-ui</url>
+        <connection>scm:git:https://github.com/lamtanloc512/lotus-ui.git</connection>
+    </scm>
 
     <modules>
         <module>lotus-motion</module>
