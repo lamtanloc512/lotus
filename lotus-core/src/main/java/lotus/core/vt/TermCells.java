@@ -151,7 +151,7 @@ public final class TermCells {
     /**
      * The view of {@code screen}, {@code scroll} rows back into the scrollback (clamped), with {@code selection}
      * over it. The cursor shows at the bottom of the scrollback only, when the program shows it; while the grid is
-     * not {@code focused} it is a line under the cell, so the eye finds the focused terminal.
+     * not {@code focused} it is the cell's outline, so the eye finds the focused terminal.
      */
     public static Cells of(Screen screen, Palette palette, int scroll, Optional<Selection> selection,
                            boolean focused) {
@@ -184,7 +184,7 @@ public final class TermCells {
         var c = screen.cursor();
         Optional<Cells.Cursor> cursor = Optional.empty();
         if (back == 0 && c.visible() && screen.mode(Mode.CURSOR_VISIBLE) && c.row() < screen.rows()) {
-            var shape = !focused ? Cells.Cursor.Shape.UNDERLINE : switch (c.shape()) {
+            var shape = !focused ? Cells.Cursor.Shape.HOLLOW : switch (c.shape()) {
                 case BLOCK -> Cells.Cursor.Shape.BLOCK;
                 case BAR -> Cells.Cursor.Shape.BAR;
                 case UNDERLINE -> Cells.Cursor.Shape.UNDERLINE;

@@ -152,9 +152,12 @@ public record Cells(int columns, int rows, List<Line> lines, Optional<Cursor> cu
      */
     public record Cursor(int row, int column, Shape shape, Color color) {
 
-        /** How the cursor is drawn: a filled cell, a bar before the cell, or a line under it. */
+        /**
+         * How the cursor is drawn: a filled cell, a bar before the cell, a line under it, or the cell's outline (a
+         * terminal that does not have the keyboard).
+         */
         public enum Shape {
-            BLOCK, BAR, UNDERLINE
+            BLOCK, BAR, UNDERLINE, HOLLOW
         }
 
         /**

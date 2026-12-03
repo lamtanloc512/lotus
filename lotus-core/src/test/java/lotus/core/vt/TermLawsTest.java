@@ -123,14 +123,14 @@ class TermLawsTest {
     }
 
     @Example
-    void theCursorFollowsTheScreenAndIsALineWhenNotFocused() {
+    void theCursorFollowsTheScreenAndIsHollowWhenNotFocused() {
         var screen = Vt.screen(10, 3, "ab\r\ncd");
         var focused = TermCells.of(screen, PALETTE, 0, Optional.empty(), true).cursor().orElseThrow();
         assertThat(focused.row()).isEqualTo(1);
         assertThat(focused.column()).isEqualTo(2);
         assertThat(focused.shape()).isEqualTo(Cells.Cursor.Shape.BLOCK);
         assertThat(TermCells.of(screen, PALETTE, 0, Optional.empty(), false).cursor().orElseThrow().shape())
-                .isEqualTo(Cells.Cursor.Shape.UNDERLINE);
+                .isEqualTo(Cells.Cursor.Shape.HOLLOW);
         var hidden = Vt.screen(10, 3, "\\e[?25l");
         assertThat(TermCells.of(hidden, PALETTE, 0, Optional.empty(), true).cursor()).isEmpty();
     }

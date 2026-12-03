@@ -763,6 +763,128 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         }
     }
 
+    // ---- grid cells -----------------------------------------------------------------------------
+
+    /** A run of grid cells as drawn: its text, the cells it covers, its spec and the cell's size. */
+    private record CellsKey(String text, int cells, TextSpec spec, float cellWidth, float cellHeight) {
+    }
+
+    /** The most runs of cells kept shaped, and the characters they may hold between them. */
+    private static final int MAX_CELL_RUNS = 8192;
+    private static final long MAX_CELL_CHARS = 1_000_000;
+
+    private final LinkedHashMap<CellsKey, List<TextBlob>> cellInks = new LinkedHashMap<>(256, 0.75f, true);
+    private long cellChars;
+    private int cellsShaped;
+    private final java.util.HashMap<Long, Typeface> cellFallbacks = new java.util.HashMap<>();
+    private final Paint cellPaint = new Paint().setAntiAlias(true);
+
+    /** How many runs of cells were shaped since this object was made, for tests and benchmarks: a cache miss each. */
+    int cellsShaped() {
+        return cellsShaped;
+    }
+
+    /**
+     * Draws a run of grid cells from its top-left corner ({@code x}, {@code y}): one code point per cell, or per
+     * two cells when {@code cells} is twice the code points (wide characters, centred in their two cells). Each glyph
+     * sits at its column, never at the font's advance, so columns line up whatever the font; a character the font
+     * lacks is taken from the system's fallback for it. Spaces draw nothing. The glyph runs are kept by text, cells,
+     * spec and cell size (bounded), so a row drawn before costs one draw call per font.
+     */
+    void drawCells(Canvas canvas, String text, int cells, TextSpec spec, int argb, float x, float y, float cellWidth,
+                   float cellHeight) {
+        var key = new CellsKey(text, cells, spec, cellWidth, cellHeight);
+        var blobs = cellInks.get(key);
+        if (blobs == null) {
+            blobs = shapeCells(key);
+            cellsShaped++;
+            cellInks.put(key, blobs);
+            cellChars += text.length();
+            var it = cellInks.entrySet().iterator();
+            while ((cellInks.size() > MAX_CELL_RUNS || cellChars > MAX_CELL_CHARS) && it.hasNext()) {
+                var eldest = it.next();
+                if (eldest.getKey().equals(key)) {
+                    break;
+                }
+                eldest.getValue().forEach(TextBlob::close);
+                cellChars -= eldest.getKey().text().length();
+                it.remove();
+            }
+        }
+        cellPaint.setColor(argb);
+        for (var blob : blobs) {
+            canvas.drawTextBlob(blob, x, y, cellPaint);
+        }
+    }
+
+    private List<TextBlob> shapeCells(CellsKey key) {
+        var spec = key.spec();
+        int[] cps = key.text().codePoints().toArray();
+        int per = Math.max(1, key.cells() / Math.max(1, cps.length));
+        var out = new ArrayList<TextBlob>(1);
+        var primary = typeface(spec, spec.weight(), spec.italic());
+        try (var font = cellFont(primary, spec)) {
+            var metrics = font.getMetrics();
+            float ascent = -metrics.getAscent();
+            float baseline = (key.cellHeight() - (ascent + metrics.getDescent())) / 2 + ascent;
+            short[] glyphs = font.getUTF32Glyphs(cps);
+            int i = 0;
+            while (i < cps.length) {
+                if (cps[i] == ' ') {
+                    i++;
+                    continue;
+                }
+                var face = glyphs[i] != 0 ? primary : fallback(cps[i], spec);
+                int j = i + 1;
+                while (j < cps.length && cps[j] != ' '
+                        && (glyphs[j] != 0 ? primary : fallback(cps[j], spec)) == face) {
+                    j++;
+                }
+                try (var runFont = face == primary ? null : cellFont(face, spec)) {
+                    var f = runFont == null ? font : runFont;
+                    var ids = new short[j - i];
+                    for (int k = i; k < j; k++) {
+                        ids[k - i] = face == primary ? glyphs[k] : f.getUTF32Glyph(cps[k]);
+                    }
+                    float[] widths = f.getWidths(ids);
+                    var xs = new float[ids.length];
+                    for (int k = 0; k < ids.length; k++) {
+                        float room = per * key.cellWidth();
+                        xs[k] = (i + k) * per * key.cellWidth() + Math.max(0, (room - widths[k]) / 2);
+                    }
+                    out.add(TextBlob.makeFromPosH(ids, xs, baseline, f));
+                }
+                i = j;
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private Font cellFont(Typeface face, TextSpec spec) {
+        var font = new Font(face, spec.fontSize());
+        font.setHinting(hinting);
+        font.setSubpixel(true);
+        font.setEdging(FontEdging.ANTI_ALIAS);
+        return font;
+    }
+
+    /** The system's face for {@code cp} in the spec's weight and slant (kept); the primary face if none has it. */
+    private Typeface fallback(int cp, TextSpec spec) {
+        long key = (long) cp << 16 | spec.weight().value() << 1 | (spec.italic() ? 1 : 0);
+        var known = cellFallbacks.get(key);
+        if (known != null) {
+            return known;
+        }
+        var found = FontMgr.getDefault().matchFamilyStyleCharacter(null, fontStyle(spec.weight(), spec.italic()),
+                null, cp);
+        var face = found != null ? found : typeface(spec, spec.weight(), spec.italic());
+        if (cellFallbacks.size() > 4096) {
+            cellFallbacks.clear();
+        }
+        cellFallbacks.put(key, face);
+        return face;
+    }
+
     /** Closes every cached paragraph and the font collection. Safe to call more than once. */
     @Override
     public void close() {
@@ -775,6 +897,9 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         sizes.clear();
         inks.values().forEach(list -> list.forEach(i -> i.blob().close()));
         inks.clear();
+        cellInks.values().forEach(list -> list.forEach(TextBlob::close));
+        cellInks.clear();
+        cellPaint.close();
         typefaces.values().forEach(Typeface::close);
         typefaces.clear();
         shaper.close();

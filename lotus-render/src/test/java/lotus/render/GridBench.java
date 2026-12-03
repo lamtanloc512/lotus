@@ -49,7 +49,38 @@ final class GridBench {
         return out.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    public static void main(String[] args) {
+    /** A grid of what a terminal must draw well, to look at: frames, blocks, Powerline, wide and accented text. */
+    static void showcase(String path) throws java.io.IOException {
+        var text = ("\u001b[1mBox\u001b[0m ┌──┬──┐ ╭──╮ ╔══╦══╗ ┏━━┳━━┓\r\n"
+                + "    │ab│cd│ │  │ ║  ║  ║ ┃  ┃  ┃\r\n"
+                + "    ├──┼──┤ ╰──╯ ╠══╬══╣ ┣━━╋━━┫\r\n"
+                + "    └──┴──┘      ╚══╩══╝ ┗━━┻━━┛\r\n"
+                + "Blocks ▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉ ░▒▓ ▖▗▘▙▚▛▜▝▞▟ ▀▐\r\n"
+                + "\u001b[44;37m main \u001b[34;42m\uE0B0\u001b[30m ~/lotus \u001b[32;49m\uE0B0\u001b[0m \uE0B1 \uE0B3 \uE0B2\r\n"
+                + "Wide 日本語のテキスト 한국어 😀🚀 end\r\n"
+                + "Việt: Tiếng Việt có dấu, decomposed: Tie\u0302\u0301ng Vie\u0323\u0302t\r\n"
+                + "\u001b[1mbold\u001b[0m \u001b[3mitalic\u001b[0m \u001b[4munder\u001b[0m \u001b[9mstrike\u001b[0m "
+                + "\u001b[2mdim\u001b[0m \u001b[7minverse\u001b[0m \u001b[38;2;255;128;0mtrue colour\u001b[0m "
+                + "\u001b[38;5;45m256\u001b[0m\r\n$ ").getBytes(StandardCharsets.UTF_8);
+        var term = Terminal.of(60, 11).feed(text);
+        var palette = palette();
+        try (var skia = SkiaText.of("Menlo")) {
+            for (boolean focused : new boolean[] {true, false}) {
+                var cells = TermCells.of(term.screen(), palette, 0, Optional.empty(), focused);
+                var style = Style.empty().background(Color.hex(0x1E1E1E)).fontFamily("Menlo").fontSize(14)
+                        .lineHeight(1.3f).padding(lotus.api.Insets.all(8));
+                var measured = Layout.measure(UI.column(UI.grid(cells).style(style).grow(1)), Size.of(560, 250), skia);
+                var png = Snapshot.png(measured, skia, new RenderOptions(Color.hex(0x1E1E1E), Color.hex(0xD4D4D4), 2));
+                java.nio.file.Files.write(java.nio.file.Path.of(path + (focused ? "" : "-unfocused") + ".png"), png);
+            }
+        }
+    }
+
+    public static void main(String[] args) throws java.io.IOException {
+        if (args.length > 0 && args[0].equals("showcase")) {
+            showcase(args.length > 1 ? args[1] : "/tmp/terminal-shots/showcase");
+            return;
+        }
         int cols = 200;
         int rows = 60;
         var palette = palette();
