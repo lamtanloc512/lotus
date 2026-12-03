@@ -400,8 +400,13 @@ final class Servers {
         // an update replaces files a running server was started from: the servers start again from the new ones
         var rechecked = Code.update(told.state(), update ? new Code.RestartServers() : new Code.Recheck(), env);
         var manager = env.languages().servers();
-        return Next.of(rechecked.state(), told.cmd().combine(rechecked.cmd())
-                .combine(Cmd.perform(manager::scan, Scanned::new)));
+        var after = rechecked.state();
+        var status = new java.util.HashMap<>(after.code().status());
+        if (status.getOrDefault(language, "").startsWith("Installing ")) { // no file was waiting: nothing cleared it
+            status.remove(language);
+            after = after.code(after.code().statuses(status));
+        }
+        return Next.of(after, told.cmd().combine(rechecked.cmd()).combine(Cmd.perform(manager::scan, Scanned::new)));
     }
 
     private static Next<Pad.Model, Pad.Msg> failed(Pad.Model m, String language, String reason) {

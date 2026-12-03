@@ -381,6 +381,7 @@ class ServersInstallTest {
 
         app.send(new Servers.Install("rust")).settle();
         assertThat(manager.log).contains("install rust");
+        assertThat(app.state().code().status()).as("no file waited, so no status is left behind").doesNotContainKey("rust");
         assertThat(app.state().code().servers().of("rust")).isEqualTo(new Managed.Installed("2026-11-30"));
         assertThat(app.dump()).contains("Using the managed server, version");
 
