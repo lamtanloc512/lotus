@@ -476,7 +476,7 @@ final class PadView {
                         ui.row(ui.spacer(),
                                 k.button("Open with Default App", new Menus.OpenDefault(o.file()), Kit.Variant.PRIMARY,
                                         Kit.Size.SM),
-                                k.button(finder, new Menus.Reveal(o.file()), Kit.Variant.OUTLINE, Kit.Size.SM),
+                                k.button(finder, new Menus.Reveal(o.file()), Kit.Variant.SECONDARY, Kit.Size.SM),
                                 ui.spacer()).gap(t.space(2)))
                 .gap(t.space(2)).maxWidth(t.space(140));
         return ui.column(ui.spacer(), ui.row(ui.spacer(), card.key("other-" + o.id()), ui.spacer()), ui.spacer())

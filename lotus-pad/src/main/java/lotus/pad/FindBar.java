@@ -153,10 +153,10 @@ final class FindBar {
         var inputs = ui.row(input, k.input(m.replace(), "Replace with", Pad.ReplaceText::new, Kit.Size.SM).width(0).grow(1))
                 .gap(t.space(2)).align(Align.CENTER);
         var actions = ui.row(options,
-                        k.button("Previous", new Pad.FindPrev(), Kit.Variant.OUTLINE, Kit.Size.SM),
+                        k.button("Previous", new Pad.FindPrev(), Kit.Variant.SECONDARY, Kit.Size.SM),
                         k.button("Next", new Pad.FindNext(), Kit.Variant.SECONDARY, Kit.Size.SM),
-                        k.button("Replace", new Pad.ReplaceOne(), Kit.Variant.OUTLINE, Kit.Size.SM),
-                        k.button("All", new Pad.ReplaceAll(), Kit.Variant.OUTLINE, Kit.Size.SM),
+                        k.button("Replace", new Pad.ReplaceOne(), Kit.Variant.SECONDARY, Kit.Size.SM),
+                        k.button("All", new Pad.ReplaceAll(), Kit.Variant.SECONDARY, Kit.Size.SM),
                         error != null ? k.text(error, Type.XS).color(t.destructive()).maxLines(1).grow(1)
                                 : k.text(counted, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1),
                         k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))

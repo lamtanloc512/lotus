@@ -135,13 +135,6 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         return button(label, onPress, variant, Size.DEFAULT);
     }
 
-    /** {@code from} a fraction {@code part} of the way to {@code to}, both opaque. */
-    private static Color toward(Color from, Color to, double part) {
-        return Color.rgb((int) Math.round(from.red() + (to.red() - from.red()) * part),
-                (int) Math.round(from.green() + (to.green() - from.green()) * part),
-                (int) Math.round(from.blue() + (to.blue() - from.blue()) * part));
-    }
-
     /** What a variant looks like: its fill, its ink, and the fills under the pointer and under a press. */
     private record Look(Color fill, Color ink, Color hover, Color pressed) {
     }
@@ -149,28 +142,24 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     private Look look(Variant variant) {
         var fill = switch (variant) {
             case PRIMARY -> theme.primary();
-            case SECONDARY -> theme.secondary();
-            case OUTLINE -> theme.background();
-            case GHOST -> Color.TRANSPARENT;
+            case SECONDARY -> tonal();
+            case OUTLINE, GHOST -> Color.TRANSPARENT;
             case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.2 : 0.1);
         };
         var ink = switch (variant) {
             case PRIMARY -> theme.primaryForeground();
-            case SECONDARY -> theme.secondaryForeground();
-            case OUTLINE, GHOST -> theme.foreground();
+            case SECONDARY, OUTLINE, GHOST -> theme.foreground();
             case DESTRUCTIVE -> theme.destructive();
         };
-        // shadcn's hover:bg-primary/90, hover:bg-secondary/80, hover:bg-accent, hover:bg-destructive/90
         var hover = switch (variant) {
-            case PRIMARY -> theme.primary().withAlpha(0.9);
-            case SECONDARY -> toward(theme.secondary(), theme.secondaryForeground(), 0.08); // the pale fill needs a step the eye sees
-            case OUTLINE -> theme.accent();
-            case GHOST -> hover();
+            case PRIMARY -> theme.primary().withAlpha(0.88);
+            case SECONDARY -> tonalHover();
+            case OUTLINE, GHOST -> hover();
             case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.3 : 0.18);
         };
         var pressed = switch (variant) { // a step past hover: the button answers the press
-            case PRIMARY -> theme.primary().withAlpha(0.8);
-            case SECONDARY -> toward(theme.secondary(), theme.secondaryForeground(), 0.16);
+            case PRIMARY -> theme.primary().withAlpha(0.78);
+            case SECONDARY -> tonalPressed();
             case OUTLINE, GHOST -> pressed();
             case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.4 : 0.26);
         };
@@ -192,18 +181,29 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     }
 
     /**
-     * The edge and depth of a variant: a primary or destructive button is lit from above with a hairline edge of
-     * its own colour and a small shadow, an outline one is the page colour with a border and the same shadow, so
-     * both sit a little above the page; secondary and ghost ones lie flat.
+     * The edge of a variant: every button lies flat on the page, as in Claude's and macOS's settings, told apart by
+     * its fill alone; only an outline one has an edge, a hairline in the border colour, and no shadow.
      */
     private Node.Box<M> raised(Node.Box<M> box, Variant variant) {
-        return switch (variant) {
-            case PRIMARY -> box.style(Style.empty().sheen(theme.darkMode() ? 0.35f : 0.22f))
-                    .border(1, theme.darkMode() ? Color.rgba(255, 255, 255, 60) : Color.rgba(0, 0, 0, 200))
-                    .shadow(shadowSm());
-            case OUTLINE -> box.border(1, theme.border()).shadow(shadowSm());
-            case SECONDARY, GHOST, DESTRUCTIVE -> box;
-        };
+        return variant == Variant.OUTLINE ? box.border(1, theme.border()) : box;
+    }
+
+    /**
+     * The fill of a secondary (tonal) button: a veil of the text colour, a step deeper than a quiet control's
+     * hover, so it reads as a button at rest on the page, on a card and on the window's grey alike.
+     */
+    public Color tonal() {
+        return theme.darkMode() ? Color.rgba(255, 255, 255, 26) : Color.rgba(0, 0, 0, 15);
+    }
+
+    /** A tonal button's fill under the pointer: a step past {@link #tonal}. */
+    public Color tonalHover() {
+        return theme.darkMode() ? Color.rgba(255, 255, 255, 38) : Color.rgba(0, 0, 0, 24);
+    }
+
+    /** A tonal button's fill while pressed: a step past {@link #tonalHover}. */
+    public Color tonalPressed() {
+        return theme.darkMode() ? Color.rgba(255, 255, 255, 50) : Color.rgba(0, 0, 0, 34);
     }
 
     /** {@code icon} at {@code size} pixels in the muted text colour, as shadcn sets icons beside labels. */
@@ -549,8 +549,8 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         var m = metrics(size);
         return ui.row(content).align(Align.CENTER)
                 .height(m.height()).padding(Insets.symmetric(0, m.padding()))
-                .radius(m.radius()).border(1, theme.input())
-                .background(theme.darkMode() ? theme.input().withAlpha(0.3) : theme.background()).shadow(shadowSm());
+                .radius(m.radius()).border(1, theme.darkMode() ? Color.rgba(255, 255, 255, 30) : Color.rgba(0, 0, 0, 30))
+                .background(theme.darkMode() ? Color.rgba(255, 255, 255, 10) : theme.background());
     }
 
     /** Initials in a circle. */

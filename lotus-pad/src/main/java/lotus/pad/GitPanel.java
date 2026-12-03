@@ -582,13 +582,13 @@ final class GitPanel {
                     .fontFamily(t.fonts().mono()).color(t.info());
             Node<Pad.Msg> buttons;
             if (d.staged()) {
-                buttons = k.button("Unstage", new Hunk(i, GitPort.Apply.UNSTAGE), Kit.Variant.OUTLINE, Kit.Size.XS);
+                buttons = k.button("Unstage", new Hunk(i, GitPort.Apply.UNSTAGE), Kit.Variant.SECONDARY, Kit.Size.XS);
             } else {
                 buttons = ui.row(d.armed() == i
                                 ? k.button("Discard for good", new Hunk(i, GitPort.Apply.DISCARD), Kit.Variant.DESTRUCTIVE,
                                 Kit.Size.XS)
                                 : k.button("Discard", new ArmDiscard(i), Kit.Variant.GHOST, Kit.Size.XS),
-                        k.button("Stage", new Hunk(i, GitPort.Apply.STAGE), Kit.Variant.OUTLINE, Kit.Size.XS))
+                        k.button("Stage", new Hunk(i, GitPort.Apply.STAGE), Kit.Variant.SECONDARY, Kit.Size.XS))
                         .gap(t.space(1));
             }
             rows.add(ui.row(title, ui.spacer(), buttons).gap(t.space(1)).align(Align.CENTER)
@@ -619,8 +619,8 @@ final class GitPanel {
                 .padding(Insets.all(t.space(6)))
                 : ui.column(rows).grow(1).scrollY().key("git-diff-" + d.path() + "-" + d.staged());
         var name = d.path().contains("/") ? d.path().substring(d.path().lastIndexOf('/') + 1) : d.path();
-        var whole = d.staged() ? k.button("Unstage File", new Unstage(List.of(d.path())), Kit.Variant.OUTLINE, Kit.Size.SM)
-                : k.button("Stage File", new Stage(List.of(d.path())), Kit.Variant.OUTLINE, Kit.Size.SM);
+        var whole = d.staged() ? k.button("Unstage File", new Unstage(List.of(d.path())), Kit.Variant.SECONDARY, Kit.Size.SM)
+                : k.button("Stage File", new Stage(List.of(d.path())), Kit.Variant.SECONDARY, Kit.Size.SM);
         var header = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
                         k.text(d.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1).grow(1),
                         k.badge(d.staged() ? "Staged" : "Not staged", Kit.Variant.SECONDARY),

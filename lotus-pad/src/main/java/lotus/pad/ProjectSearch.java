@@ -519,7 +519,7 @@ final class ProjectSearch {
                 k.segment("Word", o.wholeWord(), new Toggle(FindBar.Option.WHOLE_WORD)),
                 k.segment(".*", o.regex(), new Toggle(FindBar.Option.REGEX)));
         var replace = ui.row(k.input(s.replace(), "Replace", Replace::new, Kit.Size.SM).width(0).grow(1),
-                k.button("Replace All", new ReplaceAll(), Kit.Variant.OUTLINE, Kit.Size.SM))
+                k.button("Replace All", new ReplaceAll(), Kit.Variant.SECONDARY, Kit.Size.SM))
                 .gap(t.space(2)).align(Align.CENTER);
         int count = s.count();
         var line = switch (s.phase()) {
