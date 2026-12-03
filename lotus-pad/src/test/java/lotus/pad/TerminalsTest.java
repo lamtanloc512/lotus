@@ -267,4 +267,38 @@ class TerminalsTest {
         assertThat(app.state().terminals().height()).isEqualTo(h + 100);
         assertThat(app.state().terminals().grab()).isEmpty();
     }
+
+    /** The laid-out box of the shown terminal's grid. */
+    private static lotus.core.Rect gridBox(Headless<Pad.Model, Pad.Msg> app) {
+        var stack = new java.util.ArrayDeque<lotus.core.LayoutBox<Pad.Msg>>();
+        stack.push(app.laidOut().root());
+        while (!stack.isEmpty()) {
+            var box = stack.pop();
+            if (box.content() instanceof lotus.api.Node.Grid<Pad.Msg>) {
+                return box.bounds();
+            }
+            box.children().forEach(stack::push);
+        }
+        throw new AssertionError("no grid");
+    }
+
+    @Example
+    void thePanelStaysInsideAShortWindowAndItsEdgeFollowsThePointerOneForOne() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 0, 500))).settle();
+        app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, -400, 0, 100))).settle();
+        float tall = app.state().terminals().height();
+        app.resize(Size.of(1200, 420)).settle();
+        var grid = gridBox(app);
+        assertThat(grid.y() + grid.height()).as("the grid ends inside the window").isLessThanOrEqualTo(420f);
+        assertThat(grid.height()).isPositive();
+        // a drag starts from the height shown, not the height asked for, and moves with the pointer
+        var panel = gridBox(app);
+        var room = new lotus.api.Drag.Room(0, panel.y() - 40, 1200, panel.height() + 40);
+        float shownBefore = room.height();
+        app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 0, 300, room))).settle();
+        app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 30, 0, 330, room))).settle();
+        assertThat(app.state().terminals().height()).isEqualTo(Math.max(Terminals.MIN, Math.min(tall, shownBefore) - 30));
+    }
 }

@@ -320,7 +320,8 @@ public final class Style {
      * (padding included): {@code flex: 0 1 width} with a {@code min-width}. Nodes that shrink share the loss in
      * proportion to their widths; a fixed width without this never shrinks, and a row that cannot lose enough
      * overflows as ever. The node counts as {@code value} wide when an enclosing row works out its own minimum.
-     * Meant for panels the user sizes, which a small window must not squeeze out the content next to them.
+     * Meant for panels the user sizes, which a small window must not squeeze out the content next to them. In a
+     * column it does the same for a fixed {@link #height}, once the column's growers have given all their room.
      *
      * @throws IllegalArgumentException if negative, NaN or infinite
      */

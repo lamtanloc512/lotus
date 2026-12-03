@@ -121,4 +121,24 @@ class LayoutShrinkToTest {
         assertThat(tight.get(0).bounds().width() + tight.get(2).bounds().width()).isCloseTo(480f,
                 org.assertj.core.data.Offset.offset(0.1f));
     }
+
+    /** Law: in a column, a fixed height with a floor gives height back only once the growers have none left. */
+    @Property
+    void aColumnSqueezesAPanelOnlyAfterItsGrowers(@ForAll("windows") int window,
+                                                  @ForAll @net.jqwik.api.constraints.IntRange(min = 120, max = 900) int panel,
+                                                  @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 200) int fixed) {
+        var tree = ui.column(ui.row().height(fixed).key(0), ui.row().grow(1).key(1),
+                ui.row().height(panel).shrinkTo(120).key(2));
+        var kids = Layout.measure(tree, Size.of(400, window), Trees.TEXT).root().children();
+        float body = kids.get(1).bounds().height();
+        float shown = kids.get(2).bounds().height();
+        assertThat(kids.get(0).bounds().height()).isEqualTo((float) fixed);
+        assertThat(shown).isBetween(Math.min(panel, 120f) - EPS, panel + EPS);
+        if (shown < panel - EPS) {
+            assertThat(body).as("the grower gave its room first").isLessThan(EPS);
+        }
+        if (fixed + Math.min(panel, 120) <= window) {
+            assertThat(fixed + body + shown).as("the column fits").isLessThanOrEqualTo(window + EPS);
+        }
+    }
 }

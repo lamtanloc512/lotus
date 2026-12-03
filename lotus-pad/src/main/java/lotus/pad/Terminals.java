@@ -51,6 +51,8 @@ final class Terminals {
     static final float HEIGHT = 260;
     static final float MIN = 120;
     static final float MAX = 1200;
+    /** What a drag leaves above the panel: the title bar, the tabs and a few lines of the editor. */
+    static final float TOP_ROOM = 160;
 
     /** The rows a terminal keeps after they scroll off the top. */
     static final int SCROLLBACK = lotus.core.vt.Screen.DEFAULT_SCROLLBACK;
@@ -431,9 +433,12 @@ final class Terminals {
                 var done = tab.get().outbox(tab.get().outbox(), false);
                 yield flush(m.terminals(s.with(done)), env, done);
             }
-            case Resize(var drag) -> {
-                float base = s.grab().orElse(s.height());
-                float to = Math.max(MIN, Math.min(MAX, base - drag.dy()));
+            case Resize(var drag) -> { // 1:1 with the pointer, from the height shown, never above the window's top room
+                var room = drag.within();
+                float shown = room.height() > 0 ? Math.min(s.height(), room.height()) : s.height();
+                float base = s.grab().orElse(shown);
+                float most = room.height() > 0 ? Math.max(base, room.y() + room.height() - TOP_ROOM) : MAX;
+                float to = Math.max(MIN, Math.min(Math.min(MAX, most), base - drag.dy()));
                 var grab = drag.phase() == lotus.api.Drag.Phase.END ? Optional.<Float>empty() : Optional.of(base);
                 yield Next.of(m.terminals(new State(s.open(), s.tabs(), s.active(), s.nextId(), to, grab, s.tasks(), s.last())));
             }
@@ -654,7 +659,7 @@ final class Terminals {
                 .onMouse(mouse -> Optional.of(new Mouse(id, mouse)))
                 .autofocus().grow(1);
         var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(lotus.api.Axis.COLUMN, Resize::new);
-        var panel = ui.column(edge, k.separator(), bar, grid).height(s.height())
+        var panel = ui.column(edge, k.separator(), bar, grid).height(s.height()).shrinkTo(MIN)
                 .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
         return Optional.of(panel);
     }
