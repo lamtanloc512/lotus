@@ -198,6 +198,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().cursor(value));
         }
 
+        /** The text in this box selectable by dragging over it, and copied with ⌘C; see {@link Style#selectable}. */
+        public Box<M> selectable() {
+            return style(Style.empty().selectable(true));
+        }
+
         /** Keeps this box moving by itself while on screen; see {@link Style#cycle}. */
         public Box<M> cycle(Cycle value) {
             return style(Style.empty().cycle(value));
@@ -335,6 +340,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** The mouse pointer's shape over this text; see {@link Style#cursor}. */
         public Text<M> cursor(Cursor value) {
             return style(Style.empty().cursor(value));
+        }
+
+        /** This text selectable by dragging over it, and copied with ⌘C; see {@link Style#selectable}. */
+        public Text<M> selectable() {
+            return style(Style.empty().selectable(true));
         }
 
         /** This text on one line, never shrunk below its width in a row; see {@link Style#noWrap}. */
