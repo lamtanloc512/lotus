@@ -354,4 +354,14 @@ public final class Icons {
     public static final Icon PANEL_RIGHT = Icon.lucide("panel-right",
             "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
             "M15 3v18");
+
+    /** Lucide {@code chevrons-down-up}: collapse every group. */
+    public static final Icon CHEVRONS_DOWN_UP = Icon.lucide("chevrons-down-up",
+            "m7 20 5-5 5 5",
+            "m7 4 5 5 5-5");
+
+    /** Lucide {@code chevrons-up-down}: expand every group. */
+    public static final Icon CHEVRONS_UP_DOWN = Icon.lucide("chevrons-up-down",
+            "m7 15 5 5 5-5",
+            "m7 9 5-5 5 5");
 }
