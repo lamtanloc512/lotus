@@ -86,9 +86,21 @@ class KitTest {
     }
 
     @Example
-    void theCurrentSidebarItemIsOnTheAccentSurface() {
-        assertThat(light.sidebarItem("Inbox", true, "inbox").style().background()).contains(Theme.light().border());
+    void theCurrentSidebarItemIsOnTheSelectedSurface() {
+        assertThat(light.sidebarItem("Inbox", true, "inbox").style().background()).contains(Theme.light().selected());
         assertThat(light.sidebarItem("Inbox", false, "inbox").style().background()).isEmpty();
+    }
+
+    @Example
+    void everyLookDrawsItsRaisedControlsAndFieldsFromItsOwnTokens() {
+        for (var look : Look.bundled()) {
+            var t = look.theme();
+            var k = Kit.<String>of(t);
+            assertThat(k.sidebarItem("Inbox", true, "inbox").style().background()).contains(t.selected());
+            var field = k.input("", "name", s -> s, Kit.Size.DEFAULT);
+            assertThat(field.style().background()).contains(t.fieldBackground());
+            assertThat(field.style().border().orElseThrow().color()).isEqualTo(t.fieldBorder());
+        }
     }
 
     @Example

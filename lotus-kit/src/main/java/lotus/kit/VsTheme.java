@@ -113,8 +113,7 @@ public record VsTheme(String name, boolean dark, Map<String, Color> colors, Synt
             var parent = files.apply(path).orElseThrow(() -> new IncludeError("the theme includes " + path
                     + ", which could not be read"));
             var base = merged(parent, files, depth + 1);
-            out.name = base.name;
-            out.type = base.type;
+            out.type = base.type; // a file is its own theme: its name is not its base's
             out.colors.putAll(base.colors);
             out.tokens.addAll(base.tokens);
         }
@@ -172,6 +171,12 @@ public record VsTheme(String name, boolean dark, Map<String, Color> colors, Synt
         return Optional.empty();
     }
 
+    /** The page: the editor's background, opaque, over VS Code's own default page for this kind of theme. */
+    private Color page() {
+        var base = VsDefaults.of(dark).get("editor.background");
+        return Colors.over(colors.getOrDefault("editor.background", base), base);
+    }
+
     private Color pick(Color ground, String... keys) {
         return Colors.over(pick(keys).orElse(ground), ground);
     }
@@ -181,11 +186,10 @@ public record VsTheme(String name, boolean dark, Map<String, Color> colors, Synt
      * {@code docs/research/vscode-themes.md}; the fonts, radius and spacing are Lotuspad's own.
      */
     public Theme theme() {
-        var bg = pick(dark ? Color.hex(0x1E1E1E) : Color.WHITE, "editor.background");
+        var bg = page();
         var fg = pick(bg, "editor.foreground", "foreground");
         var muted = pick(bg, "sideBar.background", "titleBar.activeBackground", "activityBar.background");
         var card = pick(bg, "editorWidget.background", "menu.background", "dropdown.background");
-        var extreme = dark ? Color.WHITE : Color.BLACK;
         var quiet = quietInk(fg, bg);
         var mutedForeground = Colors.readable(quiet, fg, bg, muted, card);
         var accent = pick(bg, "list.hoverBackground");
@@ -235,7 +239,7 @@ public record VsTheme(String name, boolean dark, Map<String, Color> colors, Synt
 
     /** The syntax colours with the editor's own colours filled in from this theme's workbench keys. */
     SyntaxTheme editor() {
-        var bg = pick(dark ? Color.hex(0x1E1E1E) : Color.WHITE, "editor.background");
+        var bg = page();
         var fg = pick(bg, "editor.foreground", "foreground");
         return new SyntaxTheme(syntax.name(), syntax.rules(), Optional.of(fg), Optional.of(bg),
                 Optional.of(pick(bg, "editor.selectionBackground")),
