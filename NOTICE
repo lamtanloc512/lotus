@@ -1,0 +1,15 @@
+Lotus (lotus-ui) and Lotuspad
+Copyright 2026 lamtanloc512 and the Lotus contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product bundles third-party material under its own licence. The full texts are in:
+
+- lotus-kit/NOTICE: the Auvyx fonts (Recursive, Cascadia Code, Bricolage Grotesque; SIL Open Font
+  License 1.1), the Lucide icons (ISC and MIT) and Visual Studio Code's default colour themes (MIT).
+- lotus-pad/NOTICE: the Symbols file icon theme by Miguel Solorio (MIT).
+
+Lotuspad downloads some language servers at run time on the user's request (Eclipse JDT LS, EPL-2.0;
+Metals, Apache-2.0; JetBrains' Kotlin language server, Apache-2.0 source with a JetBrains binary licence;
+rust-analyzer, MIT or Apache-2.0; clangd, Apache-2.0 with LLVM exceptions). They are not part of this
+distribution.

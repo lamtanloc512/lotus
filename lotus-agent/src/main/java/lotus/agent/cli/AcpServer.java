@@ -21,7 +21,7 @@ import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 
 /**
- * The agent as an Agent Client Protocol server (ACP, version 1): an editor such as Zed starts it, speaks JSON-RPC on
+ * The agent as an Agent Client Protocol server (ACP, version 1): an editor starts it, speaks JSON-RPC on
  * its standard input and output, opens sessions in folders, sends prompts and answers the permission requests the
  * agent's mode calls for. Supported: {@code initialize}, {@code session/new}, {@code session/prompt},
  * {@code session/set_mode}, {@code session/cancel}; updates are message and thought chunks, tool calls with diffs, and

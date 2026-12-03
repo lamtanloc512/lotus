@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 import lotus.api.Platform;
 
 /**
- * The language servers Lotuspad can fetch and keep itself, where each comes from, and how to start it: what Zed does,
+ * The language servers Lotuspad can fetch and keep itself, where each comes from, and how to start it,
  * as pure data and pure readers of what the publishers print. Value (FP); the one effect, asking a publisher for a
  * page, is the {@link Fetch} the caller passes in.
  *

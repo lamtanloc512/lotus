@@ -691,7 +691,7 @@ final class Menus {
     }
 
     /**
-     * The editor's right-click menu: four groups, in the order Zed's has them. Where the language server's answer,
+     * The editor's right-click menu: four groups, in a fixed order. Where the language server's answer,
      * the selection or the repository is missing the items that need it stay, disabled, so the menu keeps its shape.
      */
     static List<MenuEntry<Pad.Msg>> text(Pad.Model m, boolean served) {

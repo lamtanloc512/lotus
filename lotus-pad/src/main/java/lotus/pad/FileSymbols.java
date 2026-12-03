@@ -11,7 +11,7 @@ import lotus.api.Image;
 
 /**
  * The pictures the folder panel and the tabs show for files and folders: the Symbols icon theme (github.com/
- * miguelsolorio/vscode-symbols, MIT, see {@code lotus-pad/NOTICE}), the one Zed offers as its "Symbols" extension.
+ * miguelsolorio/vscode-symbols, MIT, see {@code lotus-pad/NOTICE}).
  * Its SVGs use several colours, masks and strokes, which a {@link lotus.api.Icon} cannot hold, so they are bundled
  * drawn at 64 pixels, and {@code index.txt} carries the theme's own rules: which icon a file name, an extension or
  * a folder name gets.

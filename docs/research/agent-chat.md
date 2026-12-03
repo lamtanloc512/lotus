@@ -11,7 +11,6 @@ late 2025, so check a claim against the tool before building on it.
 
 | Tool | What its agent chat does well |
 |---|---|
-| Zed (agent panel) | Rendered Markdown with selectable text; tool calls as one-line rows that expand; code blocks with copy; a per-thread "files changed" bar with Review and Reject All; model and profile pickers in the composer; a token meter. |
 | Cursor (agent) | Collapsed tool groups ("Read 3 files"); inline diffs per edit with accept or reject; a checkpoint per message to go back to; a queue of messages while the agent runs; @-mention chips for files, folders, docs and the web. |
 | Claude Code (desktop and terminal) | A live status line: spinner, what it does now, elapsed time, tokens; thinking shown folded; a todo list the agent keeps up to date; edits shown as diffs; Esc to interrupt and messages queued while it works. |
 | OpenAI Codex app | Each task as a card with its status; a diff summary per task with "apply" or "create PR"; long command output folded; worktrees per task. |
@@ -43,7 +42,7 @@ changed, the composer chooses the model, and a side panel or footer counts conte
 4. **The model menu.** The composer's model chip asks the agent's service for its models (`AgentPort.models`, once
    per service, kept in `Chat.models`) and opens `ModelMenu`. OpenCode Zen lists about 28 models, so the first
    version (a two-line row per model, then four two-line effort rows) ran off the window. The menu is now a picker
-   in the manner of Zed's and Cursor's:
+   in the manner of Cursor's:
    - A search field, focused when the menu opens. All words must be in the id or the name, ignoring case. ↑ ↓ move,
      Enter picks, Escape closes. It is the pickers' shared `Picking.field`.
    - One line per model: the name, a Free tag when the id or the name says free, the context window muted at the

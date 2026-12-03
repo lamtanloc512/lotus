@@ -11,7 +11,6 @@ Ghi chú này không tải trang nào: nó viết từ những gì các công c�
 
 | Công cụ | Khung chat của agent làm tốt điều gì |
 |---|---|
-| Zed (agent panel) | Markdown được vẽ, chữ chọn được; lời gọi công cụ là một dòng mở ra được; khối code có nút chép; thanh "files changed" cho mỗi luồng với Review và Reject All; chọn model và profile ngay ô soạn; đồng hồ token. |
 | Cursor (agent) | Gộp các công cụ đã gập ("Read 3 files"); diff ngay trong dòng cho mỗi lần sửa, nhận hoặc bỏ; mỗi tin nhắn một checkpoint để quay lại; hàng đợi tin nhắn khi agent đang chạy; chip @-mention cho tệp, thư mục, tài liệu và web. |
 | Claude Code (desktop và terminal) | Dòng trạng thái sống: vòng quay, đang làm gì, thời gian đã trôi, token; phần suy nghĩ gập lại; danh sách việc agent tự cập nhật; sửa đổi hiện thành diff; Esc để ngắt và tin nhắn xếp hàng khi nó đang làm. |
 | Ứng dụng OpenAI Codex | Mỗi tác vụ là một thẻ có trạng thái; tóm tắt diff mỗi tác vụ với "apply" hoặc "create PR"; đầu ra lệnh dài được gập; worktree cho mỗi tác vụ. |
@@ -42,7 +41,7 @@ Ghi chú này không tải trang nào: nó viết từ những gì các công c�
    nút Copy.
 4. **Menu model.** Chip model trên ô soạn hỏi dịch vụ của agent danh sách model (`AgentPort.models`, mỗi dịch vụ
    một lần, giữ trong `Chat.models`) và mở `ModelMenu`. OpenCode Zen liệt kê khoảng 28 model, nên bản đầu (mỗi model
-   một hàng hai dòng, rồi bốn hàng nỗ lực hai dòng) tràn khỏi cửa sổ. Menu nay là một picker theo kiểu của Zed và
+   một hàng hai dòng, rồi bốn hàng nỗ lực hai dòng) tràn khỏi cửa sổ. Menu nay là một picker theo kiểu của
    Cursor:
    - Ô tìm kiếm có focus khi menu mở. Mọi từ phải có trong id hoặc tên, không phân biệt hoa thường. ↑ ↓ di chuyển,
      Enter chọn, Escape đóng. Đó là `Picking.field` dùng chung của các picker.

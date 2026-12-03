@@ -19,7 +19,7 @@ import lotus.kit.Theme;
 
 /**
  * Git blame and the diff against HEAD for the file in the editor (task 4.5). The caret's line shows who last changed
- * it and when, faintly after its text, as Zed and GitLens show it ({@link Ghost}); Show Commit for Line opens that
+ * it and when, faintly after its text, as GitLens shows it ({@link Ghost}); Show Commit for Line opens that
  * commit's change to the file, and Compare with HEAD the buffer against the file's text in HEAD.
  *
  * <p>The blame of a file is asked for once its text rests ({@link #REST}) and again when HEAD moves; it is the

@@ -195,9 +195,9 @@ Từ sau lần merge (2026-12-02, tất cả đã ở `main`, nằm ngoài các 
   Command-click nhảy theo tên.
 - Các control dùng chung một bảng kích thước trong `lotus.kit` (`Metrics`), các nút đều phẳng như Settings
   của Claude (primary màu đặc, secondary tonal, outline viền mảnh, ghost), và ô nhập khớp với nút cùng cỡ.
-- Icon: loại symbol dùng Codicons (`lotus.kit.SymbolIcons`); file và thư mục dùng icon theme Symbols (bộ
-  mà Zed cung cấp dưới dạng extension), đóng gói thành ảnh kèm luật của chính theme (`FileSymbols`).
-- Menu chuột phải của editor theo Zed: go to declaration, incoming và outgoing calls, format selection,
+- Icon: loại symbol dùng Codicons (`lotus.kit.SymbolIcons`); file và thư mục dùng icon theme Symbols,
+  đóng gói thành ảnh kèm luật của chính theme (`FileSymbols`).
+- Menu chuột phải của editor có: go to declaration, incoming và outgoing calls, format selection,
   add to agent thread, copy and trim, reveal và terminal cho file đang sửa, permalink tới dòng (GitHub,
   GitLab, Bitbucket) và lịch sử của file. `lotus-git` có thêm lệnh đọc remote và log của một file.
   `Position` giờ biết hướng của vùng chọn.

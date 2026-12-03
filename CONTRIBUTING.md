@@ -1,0 +1,60 @@
+# Contributing to Lotus and Lotuspad
+
+> Vietnamese reader copy: [CONTRIBUTING.vi.md](CONTRIBUTING.vi.md).
+
+Thank you for helping. Bug reports, ideas, documentation and code are all welcome.
+
+## Reporting a bug
+
+Open an issue with:
+
+- what you did, what you expected, and what happened;
+- your platform (macOS, Windows or Linux, and the CPU), and the Lotuspad version or commit;
+- Lotuspad's log if it failed to start: `~/Library/Logs/Lotuspad.log` on macOS,
+  `~/.local/state/lotuspad/lotuspad.log` for the AppImage, or the terminal you started it from.
+
+## Building and testing
+
+You need JDK 25 and Maven 3.9. On Linux, Skia also needs `libegl1`.
+
+```bash
+mvn -q verify
+```
+
+This runs every unit, property and headless UI test. The tests that start real language servers are skipped when
+those servers are missing, or always with `-Dlotus.skipRealServers=true`. Run one module's tests with `-pl`:
+
+```bash
+mvn -q -pl lotus-core -am verify
+```
+
+A change to what is drawn is not done until you have looked at it. Render pictures headlessly (see the
+[framework tour](docs/guide/framework.md)) or run Lotuspad (see the [README](README.md#install)), and look at the
+result.
+
+## How the code is written
+
+The rules live in [`CLAUDE.md`](CLAUDE.md) and in the design skills under [`.claude/skills`](.claude/skills). In
+short:
+
+1. **Java 25, no preview features.** Every Maven module is a JPMS module.
+2. **Functional core, OOP shell.** `update`, `view`, layout and diff are pure functions over immutable records and
+   sealed types. Native resources and the event loop are objects that close. Effects are `Cmd` values.
+3. **Every law has a property test** (jqwik), and core code does not merge without tests. Prefer a headless test
+   (`Headless`) that types and clicks over one that calls private methods.
+4. **Choose the paradigm first.** A new type, module or API starts with the `paradigm-choice` skill. Then follow
+   the skill for the task (`ui-architecture`, `java-api-design`, `java-types-generics`, `java-errors-concurrency`,
+   `fp-in-java`, `fp-algebraic-design`), and run its checklist when you review.
+5. **Bilingual docs.** `README.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SKILL.md` files and `docs/**/*.md` are in
+   English, and each has a Vietnamese copy beside it (`*.vi.md`). Change both in the same commit. If you cannot
+   write Vietnamese, say so in the pull request, and a maintainer will add the copy.
+
+## Sending a change
+
+1. Fork the repository and branch from the newest `main`.
+2. Keep each pull request to one subject, with tests and docs in the same change.
+3. Run `mvn -q verify` before you push.
+4. Describe what changed and why. Include screenshots for anything you can see.
+
+By sending a contribution, you agree that it is licensed under the [Apache License 2.0](LICENSE), like the rest of
+the project.

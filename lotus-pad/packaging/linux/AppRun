@@ -1,0 +1,25 @@
+#!/bin/bash
+# Starts Lotuspad from its AppImage: Lotuspad.AppImage [folder] [--dark | --light] [--syntax theme-file]
+# (the folder open last time when none is given, the desktop's light or dark look unless told, and
+# ~/.lotuspad/syntax-theme.json or .tmTheme for syntax colours when present).
+# The agent from a terminal: Lotuspad.AppImage agent [-C folder] [--mode m] [--yes] [--json] request…, or the
+# AppImage linked under the name lotus-agent:  ln -s ~/Applications/Lotuspad.AppImage ~/.local/bin/lotus-agent
+HERE="$(dirname "$(readlink -f "$0")")"
+case "$(basename "${ARGV0:-$0}")" in
+  lotus-agent*) exec "$HERE/usr/lib/lotuspad/bin/lotus-agent" "$@" ;;
+esac
+if [ "${1-}" = agent ]; then
+  shift
+  exec "$HERE/usr/lib/lotuspad/bin/lotus-agent" "$@"
+fi
+ARGS=("$@")
+if [[ " ${ARGS[*]-} " != *" --syntax "* ]]; then
+  for f in "$HOME/.lotuspad/syntax-theme.json" "$HOME/.lotuspad/syntax-theme.tmTheme"; do
+    if [ -f "$f" ]; then ARGS+=("--syntax" "$f"); break; fi
+  done
+fi
+if [ ! -t 2 ]; then # started from a desktop menu: keep messages for when something goes wrong
+  LOGS="${XDG_STATE_HOME:-$HOME/.local/state}/lotuspad"
+  mkdir -p "$LOGS" && exec >>"$LOGS/lotuspad.log" 2>&1
+fi
+exec "$HERE/usr/lib/lotuspad/bin/Lotuspad" "${ARGS[@]+"${ARGS[@]}"}"

@@ -1,0 +1,84 @@
+# Builds Lotuspad for every platform and, for a tag v*, publishes them as a GitHub release:
+#   Linux    Lotuspad-<version>-linux-x86_64.AppImage, Lotuspad-<version>-linux-aarch64.AppImage
+#   Windows  Lotuspad-<version>-windows-x64.zip
+#   macOS    Lotuspad-<version>-macos-arm64.zip, Lotuspad-<version>-macos-x64.zip
+# jpackage builds only for the machine it runs on, so Linux and Windows build on their own runners; the macOS apps are
+# put together on Linux from Temurin's macOS runtime and Skia's macOS library (lotus-pad/packaging/macos/build-app.sh).
+# Run by hand (Actions > Release > Run workflow) to get the files as build artifacts without a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, runner: ubuntu-24.04 }
+          - { name: linux-aarch64, runner: ubuntu-24.04-arm }
+          - { name: windows-x64, runner: windows-latest }
+          - { name: macos, runner: ubuntu-24.04 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Build the jars
+        run: mvn -B -q install -DskipTests
+
+      - name: AppImage
+        if: startsWith(matrix.name, 'linux-')
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1" # no FUSE on the runner
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/appimagetool" \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$(uname -m).AppImage"
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" lotus-pad/packaging/linux/build-appimage.sh dist
+
+      - name: Windows zip
+        if: matrix.name == 'windows-x64'
+        run: lotus-pad/packaging/windows/build-windows.sh dist
+
+      - name: macOS apps
+        if: matrix.name == 'macos'
+        run: |
+          lotus-pad/packaging/macos/build-app.sh arm64 dist
+          lotus-pad/packaging/macos/build-app.sh x64 dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lotuspad-${{ matrix.name }}
+          path: dist/Lotuspad-*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum Lotuspad-* > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

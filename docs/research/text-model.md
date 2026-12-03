@@ -53,7 +53,7 @@ because nothing in a rope ever changes.
 | Piece table (VS Code's piece tree) | It appends to one add-buffer that all versions share. That buffer is mutable state hidden in a value, so cross-thread reads would need care. A persistent piece table still needs a balanced tree over the pieces with line summaries, which makes it a rope whose leaves point into buffers. Its main win, opening a file without copying it, does not apply here: we decode UTF-8 into UTF-16 on load either way. |
 | Gap buffer (Emacs) | Mutable. Fast only near one point, so it fights several carets far apart. Old versions are full copies. |
 | Persistent array of lines | Line access is direct, but a minified 10 MB file is one line, and every edit to it copies 10 MB. Bounding that needs chunks inside lines, which is a rope again. |
-| A generic sum tree (Zed's `SumTree`) | The same idea, generalised over the summary type. One summary type is enough today. The display map (1.7) may want the generic tree; extracting it then changes no public type. |
+| A generic sum tree | The same idea, generalised over the summary type. One summary type is enough today. The display map (1.7) may want the generic tree; extracting it then changes no public type. |
 
 Task 1.1 shipped a String-backed `Rope` (one `String` and an `int[]` of line starts, O(n) per edit) as
 the **reference implementation**. Task 1.2 replaced the inside of the class and kept its public methods, the

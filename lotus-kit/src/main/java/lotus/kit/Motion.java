@@ -5,7 +5,7 @@ import lotus.motion.Spring;
 
 /**
  * The kit's motion, tuned in one place: how long things take to come and go, how far they travel, and how fast
- * the signs of work turn, breathe and sweep. Short and quiet, as in Zed, Linear or the Claude app: entrances of
+ * the signs of work turn, breathe and sweep. Short and quiet: entrances of
  * about 120 to 180 ms, no bounce, offsets of a few pixels, and nothing that delays input (the runtime moves only
  * the drawing; a box answers the pointer at its place from its first frame).
  *

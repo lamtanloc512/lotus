@@ -27,7 +27,7 @@ import lotus.api.Style;
 final class TreeSitterEngine implements Engine {
 
     /**
-     * Capture names (the nvim-treesitter and Zed vocabulary) to TextMate scopes; the longest dotted prefix
+     * Capture names (nvim-treesitter's vocabulary) to TextMate scopes; the longest dotted prefix
      * wins, so {@code function.method.call} falls back to {@code function.method}, then {@code function}.
      */
     static final Map<String, String> SCOPES = Map.ofEntries(

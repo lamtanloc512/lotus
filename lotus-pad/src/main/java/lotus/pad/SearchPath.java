@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
  * Where programs are found: the user's shell {@code PATH}, as a terminal has it, then this process's, then where
  * package and version managers put programs. An app started from the Dock gets neither the shell's {@code PATH}
  * nor what {@code ~/.zshrc} adds to it (nvm, fnm, volta, asdf, mise...), so it is read once from an interactive
- * login shell, as VS Code and Zed do. The pure parts ({@link #between}, {@link #known}) are separate from the
+ * login shell, as VS Code does. The pure parts ({@link #between}, {@link #known}) are separate from the
  * reading ({@link #ofLoginShell}).
  */
 final class SearchPath {

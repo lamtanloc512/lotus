@@ -1,0 +1,52 @@
+#!/bin/bash
+# Builds Lotuspad as a jpackage app image (its own trimmed Java 25 runtime, launchers Lotuspad and lotus-agent) for the
+# machine it runs on, from the built jars. Linux's AppImage and the Windows zip are made from it; macOS has its own
+# script (macos/build-app.sh). jpackage builds only for its own OS and CPU, so each release runs on its own runner.
+#   mvn -q install -DskipTests && lotus-pad/packaging/app-image.sh target/image
+# Prints the app image's folder.
+set -euo pipefail
+DEST=${1:?the folder to make the app image in}
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+VERSION=0.1.0
+JAVA_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) OS=windows; native() { cygpath -m "$1"; } ;;
+  Darwin) echo "use macos/build-app.sh on macOS" >&2; exit 2 ;;
+  *) OS=linux; native() { printf '%s' "$1"; } ;;
+esac
+# Git Bash runs a Windows path like C:\jdk\bin only once it is written the Unix way
+[ "$OS" = windows ] && [ -n "${JAVA_HOME-}" ] && JAVA_BIN="$(cygpath -u "$JAVA_HOME")/bin/"
+WORK="$(mktemp -d)"
+trap 'rm -rf -- "$WORK"' EXIT
+
+# Lotuspad and everything it needs at run time; the build machine's profile picked its own Skia library
+mkdir "$WORK/input"
+cp "$REPO/lotus-pad/target/lotus-pad-$VERSION-SNAPSHOT.jar" "$WORK/input/"
+(cd "$REPO" && mvn -q -pl lotus-pad dependency:copy-dependencies -DincludeScope=runtime \
+  -DoutputDirectory="$(native "$WORK/input")")
+
+# the agent from a terminal: lotus-agent [-C folder] [--mode m] [--yes] [--json] [--session file] request…, or
+# lotus-agent acp for editors (ACP); a console program on Windows
+cat > "$WORK/lotus-agent.properties" <<PROPS
+main-class=lotus.agent.cli.Cli
+java-options=--enable-native-access=ALL-UNNAMED -Djava.awt.headless=true
+win-console=true
+PROPS
+
+ICON="$HERE/linux/lotuspad.png"
+[ "$OS" = windows ] && ICON="$HERE/windows/Lotuspad.ico"
+mkdir -p "$DEST"
+rm -rf -- "${DEST:?}/Lotuspad"
+# the runtime is jpackage's default set of modules and keeps bin/java: managed language servers (JDT LS, Metals) run
+# on the Java Lotuspad runs on
+"${JAVA_BIN}jpackage" --type app-image --name Lotuspad --app-version "$VERSION" \
+  --vendor "The Lotus contributors" --copyright "Apache-2.0" \
+  --description "A coding-agent harness and code editor" \
+  --input "$(native "$WORK/input")" --main-jar "lotus-pad-$VERSION-SNAPSHOT.jar" --main-class lotus.pad.Lotuspad \
+  --java-options --enable-native-access=ALL-UNNAMED \
+  --add-launcher "lotus-agent=$(native "$WORK/lotus-agent.properties")" \
+  --jlink-options "--strip-debug --no-man-pages --no-header-files" \
+  --icon "$(native "$ICON")" --dest "$(native "$DEST")"
+cp "$REPO/LICENSE" "$REPO/NOTICE" "$DEST/Lotuspad/"
+echo "$DEST/Lotuspad"

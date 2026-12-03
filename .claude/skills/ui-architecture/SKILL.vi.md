@@ -1,8 +1,8 @@
 > Bản tiếng Việt để đọc. Agent dùng [SKILL.md](SKILL.md) (tiếng Anh). Sửa bản nào thì sửa cả bản kia.
 
-# Kiến trúc UI (học từ GPUI và Rune)
+# Kiến trúc UI
 
-> Bối cảnh và nguồn: [`docs/research/gpui-rune.vi.md`](../../../docs/research/gpui-rune.vi.md).
+> Các quyết định đằng sau: [`docs/research/runtime-model.vi.md`](../../../docs/research/runtime-model.vi.md).
 
 ## 1. View và handler
 

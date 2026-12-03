@@ -196,9 +196,9 @@ Since the merge (2026-12-02, all in `main`, outside the numbered tasks unless a 
   gives up items in a fixed order; Command-click follows a name.
 - Controls share one table of metrics in `lotus.kit` (`Metrics`), buttons lie flat as in Claude's
   settings (solid primary, tonal secondary, hairline outline, ghost), and inputs match buttons of the same size.
-- Icons: symbol kinds use Codicons (`lotus.kit.SymbolIcons`); files and folders use the Symbols icon theme
-  (the one Zed offers as an extension), bundled as pictures with the theme's own rules (`FileSymbols`).
-- The editor's right-click menu follows Zed's: go to declaration, incoming and outgoing calls, format
+- Icons: symbol kinds use Codicons (`lotus.kit.SymbolIcons`); files and folders use the Symbols icon theme,
+  bundled as pictures with the theme's own rules (`FileSymbols`).
+- The editor's right-click menu has: go to declaration, incoming and outgoing calls, format
   selection, add to agent thread, copy and trim, reveal and terminal for the edited file, a permalink to
   the line (GitHub, GitLab, Bitbucket) and the file's history. `lotus-git` gained reads of remotes and of a
   file's log. `Position` now knows a selection's direction.

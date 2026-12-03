@@ -162,8 +162,7 @@ and colours `K` and `V` as types. tree-sitter parsed both files with no error no
   ours.
 - **Query quality.** The queries in the grammar repositories are small (2 KB for Java). They do not mark
   field accesses or declarations. Richer ones exist in nvim-treesitter (Apache-2.0, with Neovim-only
-  predicates such as `#lua-match?` and `; inherits:`) and Helix (MPL-2.0). Zed's are GPL-3.0-or-later
-  (`crates/languages`), so we cannot copy them.
+  predicates such as `#lua-match?` and `; inherits:`).
 
 ### B. TextMate grammars in pure Java
 
