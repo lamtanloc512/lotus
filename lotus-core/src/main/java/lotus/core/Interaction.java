@@ -2454,7 +2454,12 @@ public final class Interaction {
         var styles = styles(state, measured);
         boolean blinkOn = Math.floorMod((long) Math.floor((now - state.motion().caretSince()) / BLINK), 2L) == 0;
         var editors = new java.util.IdentityHashMap<LayoutBox<?>, EditorView>();
+        var window = measured.root().bounds();
         for (var t : FocusTree.focusables(measured)) {
+            var at = t.box().bounds();
+            if (at.bottom() < window.y() || at.y() > window.bottom() || at.right() < window.x() || at.x() > window.right()) {
+                continue; // out of the window: nothing of it is drawn, so its lines are not worked out
+            }
             t.editor().ifPresent(ed -> {
                 var area = areaFor(state, t.id(), ed);
                 boolean focused = state.focus().map(Focus::id).equals(Optional.of(t.id()));
