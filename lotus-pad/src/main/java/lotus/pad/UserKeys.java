@@ -69,11 +69,12 @@ record UserKeys(Optional<Path> file, Keymap keys, List<String> problems, List<lo
     static final String TEMPLATE = """
             # Lotuspad's key map: your keys over the defaults. Saving this file applies it.
             # One rule a line: keys = command, where keys are strokes separated by spaces (mod is Command on
-            # macOS and Ctrl elsewhere; ctrl, alt, shift, cmd) and command is an id from the command palette's
+            # macOS and Ctrl elsewhere; ctrl, alt, shift, cmd; two strokes make a sequence) and command is an id from the command palette's
             # list (Show Commands). "= -" takes a default key away. Rules before any [context] are in [app].
             #
             # [app]
             # mod-shift-p = view.command-palette
+            # mod-k mod-f = code.format-selection
             # mod-b = -
             """;
 

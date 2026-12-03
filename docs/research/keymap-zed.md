@@ -49,7 +49,7 @@ Zed's commands Lotuspad has no equivalent of, or that are not cheap: Save All (�
 list of closed tabs in the model), Split Left and Up, panes by direction in a tree (Right and Down go to the next pane,
 Left and Up to the previous), Swap Pane, Pin Tab (⌘K ⇧↩), the model selector (⌘⌥/: a menu that opens from the keyboard
 needs a place), Hover (⌘K ⌘I), fold at level, recursive fold, Toggle Block Comments, Select Larger Syntax Node, Undo
-Selection, Organize Imports, Rewrap, Go to Next and Previous Change in the git sense, the git panel's push and pull
+Selection, Organize Imports, Rewrap, the git panel's push and pull
 chords, the debugger, collaboration, the extensions and everything of Zed's own UI. A key sequence that presses an
 editor key (Zed's ⌘K ⌘0, fold all) is not supported: a sequence runs a command.
 
@@ -67,6 +67,7 @@ editor key (Zed's ⌘K ⌘0, fold all) is not supported: a sequence runs a comma
 | `file.close-tab` | Close Tab | `pane::CloseActiveItem` | ⌘W | Ctrl+W, Ctrl+F4 | Ctrl+W, Ctrl+F4 | ⌘W | Ctrl+F4 as well on Linux and Windows. |
 | `file.rename` | Rename… | none | ⇧F2 | Shift+F2 | Shift+F2 | F2 | Zed binds F2 to renaming the symbol in the editor (`code.rename-symbol`). Zed's file rename is a key in its project panel; ⇧F2 here is ours. |
 | `file.reveal` | Reveal in Finder | `editor::RevealInFileManager` | ⌘K R | Ctrl+K R | Ctrl+K R | - | Zed's `editor::RevealInFileManager`. |
+| `edit.context-menu` | Open Context Menu at the Caret | `project_panel::OpenContextMenu` | ⇧F10 | Shift+F10 | Shift+F10 | - | Zed binds it in its project panel; here it opens the editor's menu hanging from the caret. |
 | `tab.close-others` | Close Other Tabs | `pane::CloseOtherItems` | ⌥⌘T | Ctrl+Alt+T | Ctrl+Alt+Shift+T | ⌥⌘T | On Windows Zed adds Shift. |
 | `tab.close-left` | Close Tabs to the Left | `pane::CloseItemsToTheLeft` | ⌘K E | Ctrl+K E | Ctrl+K E | - |  |
 | `tab.close-right` | Close Tabs to the Right | `pane::CloseItemsToTheRight` | ⌘K T | Ctrl+K T | Ctrl+K T | - |  |

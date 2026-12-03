@@ -51,7 +51,7 @@ class LayersMotionTest {
         var app = app(false);
         app.send(new Menus.ShowMenu(new Menus.Plus(), new Anchor(300, 300, 1300, 820))).settle();
         assertThat(lines(app, "layer", "key:menu")).singleElement()
-                .satisfies(l -> assertThat(l).endsWith("opacity=0 offset=0,-4 scale=0.97"));
+                .satisfies(l -> assertThat(l).matches(".*opacity=0 offset=-[0-9.]+,-[0-9.]+ scale=0\\.97")); // grows from its top-left corner
         app.advance(Duration.ofMillis(60));
         assertThat(lines(app, "layer", "key:menu")).singleElement().satisfies(l -> assertThat(l).doesNotContain("opacity=0 "));
         app.idle();

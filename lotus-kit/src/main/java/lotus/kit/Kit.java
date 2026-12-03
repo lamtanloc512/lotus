@@ -643,7 +643,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /** How tall {@link #menu} of {@code entries} is. */
     public float menuHeight(List<MenuEntry<M>> entries) {
-        float h = 2 * MENU_PADDING + 2;
+        float h = 2 * MENU_PADDING;
         for (var e : entries) {
             h += switch (e) {
                 case MenuEntry.Item<M> i -> itemHeight(!i.detail().isEmpty());
@@ -684,8 +684,11 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     public Node.Box<M> popover(lotus.api.Anchor at, float width, float height, Node<M> panel, M close) {
         var place = at.placement(width, height, theme.space(2));
         var grow = Motion.popFrom(place.originX(), place.originY(), place.width(), place.height());
-        return ui.column(ui.row(panel).width(place.width()).height(place.height()).enter(grow)
-                        .exit(Motion.leave(grow)))
+        var card = ui.row(panel).width(place.width());
+        if (place.height() < height) {
+            card = card.height(place.height()); // the panel scrolls inside the room there is
+        }
+        return ui.column(card.enter(grow).exit(Motion.leave(grow)))
                 .padding(Insets.of(place.top(), 0, 0, place.left())).onPress(close).onContextMenu(a -> close);
     }
 

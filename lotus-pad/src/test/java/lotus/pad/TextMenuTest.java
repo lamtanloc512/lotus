@@ -196,7 +196,7 @@ class TextMenuTest {
         port.declarations = List.of(new Lsp.Location(root.resolve("lib.py"), span(0, 4, 0, 9)));
         var app = pad(port).doubleClick("main.py").settle();
         app.key("down").key("right").settle();
-        app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 300, 1200, 800))).settle();
+        app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 20, 1200, 800))).settle();
         app.press("Go to Declaration").settle();
         assertThat(port.asks).containsExactly("declaration main.py 1:1");
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
@@ -222,7 +222,7 @@ class TextMenuTest {
     void declarationIsDisabledWithoutAServerForTheFile() {
         var port = new Scripted();
         var app = pad(port).doubleClick("notes.txt").settle();
-        app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 300, 1200, 800))).settle();
+        app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 20, 1200, 800))).settle();
         assertThat(app.state().menu().orElseThrow().target()).isEqualTo(new Menus.Text(false));
         assertThat(items(app.state(), false)).filteredOn(i -> i.label().equals("Go to Declaration"))
                 .singleElement().satisfies(i -> assertThat(i.enabled()).isFalse());
@@ -259,7 +259,7 @@ class TextMenuTest {
         var port = new Scripted();
         port.outgoing = List.of(call("greet", "lib.py", 0));
         var app = pad(port).doubleClick("main.py").settle();
-        app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 300, 1200, 800))).settle();
+        app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 20, 1200, 800))).settle();
         app.press("Show Outgoing Calls").settle();
         assertThat(port.asks).containsExactly("outgoing main.py 0:0");
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
@@ -324,7 +324,7 @@ class TextMenuTest {
     }
 
     private void openMenu(Headless<Pad.Model, Pad.Msg> app) {
-        app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 300, 1200, 800))).settle();
+        app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 20, 1200, 800))).settle();
     }
 
     @Example

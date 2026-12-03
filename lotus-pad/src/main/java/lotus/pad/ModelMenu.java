@@ -617,8 +617,7 @@ final class ModelMenu {
         var place = menu.at().placement(WIDTH, total, t.space(2));
         var close = new Menus.CloseMenu();
         var grow = lotus.kit.Motion.popFrom(place.originX(), place.originY(), place.width(), place.height());
-        var card = ui.row(panel.passThrough(false)).width(place.width()).height(place.height()).enter(grow)
-                .exit(lotus.kit.Motion.leave(grow));
+        var card = ui.row(panel.passThrough(false)).width(place.width()).enter(grow).exit(lotus.kit.Motion.leave(grow));
         var placed = ui.column(card).padding(Insets.of(place.top(), 0, 0, place.left())).passThrough(true);
         return ui.stack(ui.row().onPress(close).onContextMenu(a -> close), placed);
     }

@@ -344,7 +344,8 @@ final class SettingsView {
                 fonts));
         out.add(row(k, "Workbench font size", "The size of lists, tabs, menus and the conversation.", segments(k, uiSizes)));
         out.add(row(k, "Code size", "The size of code in editors and diffs.", segments(k, sizes)));
-        out.add(row(k, "Syntax colours", "The theme's own, or open a TextMate .tmTheme or VS Code theme .json and press ⇧⌘T to use it.",
+        out.add(row(k, "Syntax colours", "The theme's own, or open a TextMate .tmTheme or VS Code theme .json and press "
+                + PadCommands.keyLabel("view.syntax-from-theme", m.keymap(), lotus.api.Platform.current()).orElse("Use Tab's Theme") + " to use it.",
                 k.text(syntax, Type.SM).color(k.theme().mutedForeground())));
         return out;
     }

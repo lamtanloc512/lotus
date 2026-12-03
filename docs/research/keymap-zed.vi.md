@@ -66,6 +66,7 @@ giữ nguyên tiếng Anh vì là chú thích kỹ thuật ngắn.
 | `file.close-tab` | Close Tab | `pane::CloseActiveItem` | ⌘W | Ctrl+W, Ctrl+F4 | Ctrl+W, Ctrl+F4 | ⌘W | Ctrl+F4 as well on Linux and Windows. |
 | `file.rename` | Rename… | none | ⇧F2 | Shift+F2 | Shift+F2 | F2 | Zed binds F2 to renaming the symbol in the editor (`code.rename-symbol`). Zed's file rename is a key in its project panel; ⇧F2 here is ours. |
 | `file.reveal` | Reveal in Finder | `editor::RevealInFileManager` | ⌘K R | Ctrl+K R | Ctrl+K R | - | Zed's `editor::RevealInFileManager`. |
+| `edit.context-menu` | Open Context Menu at the Caret | `project_panel::OpenContextMenu` | ⇧F10 | Shift+F10 | Shift+F10 | - | Zed binds it in its project panel; here it opens the editor's menu hanging from the caret. |
 | `tab.close-others` | Close Other Tabs | `pane::CloseOtherItems` | ⌥⌘T | Ctrl+Alt+T | Ctrl+Alt+Shift+T | ⌥⌘T | On Windows Zed adds Shift. |
 | `tab.close-left` | Close Tabs to the Left | `pane::CloseItemsToTheLeft` | ⌘K E | Ctrl+K E | Ctrl+K E | - |  |
 | `tab.close-right` | Close Tabs to the Right | `pane::CloseItemsToTheRight` | ⌘K T | Ctrl+K T | Ctrl+K T | - |  |

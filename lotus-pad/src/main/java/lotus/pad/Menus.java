@@ -478,14 +478,14 @@ final class Menus {
             case Tab(var i) -> {
                 var d = m.docs().get(Math.clamp(i, 0, m.docs().size() - 1));
                 int n = m.docs().size();
-                out.add(item("Close", new Pad.Close(i)).shortcut("⌘W"));
-                out.add(item("Close Others", new CloseOthers(i)).enabled(n > 1).shortcut("⌥⌘T"));
+                out.add(command(m, "file.close-tab", "Close", new Pad.Close(i)));
+                out.add(command(m, "tab.close-others", "Close Others", new CloseOthers(i)).enabled(n > 1));
                 out.add(MenuEntry.separator());
-                out.add(item("Close Left", new CloseLeft(i)).enabled(i > 0));
-                out.add(item("Close Right", new CloseRight(i)).enabled(i < n - 1));
+                out.add(command(m, "tab.close-left", "Close Left", new CloseLeft(i)).enabled(i > 0));
+                out.add(command(m, "tab.close-right", "Close Right", new CloseRight(i)).enabled(i < n - 1));
                 out.add(MenuEntry.separator());
-                out.add(item("Close Clean", new CloseSaved()));
-                out.add(item("Close All", new CloseAll()));
+                out.add(command(m, "tab.close-clean", "Close Clean", new CloseSaved()));
+                out.add(command(m, "tab.close-all", "Close All", new CloseAll()));
                 out.add(MenuEntry.separator());
                 d.path().ifPresent(p -> {
                     out.add(item("Copy Path", new Copy(p.toString())).icon(Icons.COPY));

@@ -94,7 +94,7 @@ class SessionKeepTest {
     }
 
     private static void history(Headless<Pad.Model, Pad.Msg> app) {
-        app.send(new Menus.ShowMenu(new Menus.History(), new lotus.api.Anchor(500, 10, 528, 38, 28, 28))).settle();
+        app.send(new Menus.ShowMenu(new Menus.History(), new lotus.api.Anchor(500, 10, 1300, 820, 28, 28))).settle();
     }
 
     private List<String> files() throws IOException {
