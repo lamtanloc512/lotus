@@ -100,6 +100,9 @@ public final class TreeDump {
                 }
                 ed.assist().ghost().ifPresent(g -> out.append(" ghost=").append(g.at()).append(':')
                         .append(quote(g.text())));
+                if (ed.assist().minimap()) {
+                    out.append(" minimap");
+                }
                 if (ed.autofocus()) {
                     out.append(" autofocus");
                 }

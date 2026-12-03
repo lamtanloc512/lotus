@@ -123,6 +123,7 @@ final class PadCommands {
                 Command.send("view.next-tab", "Next Tab", "View", new Pad.Cycle(1)),
                 Command.send("view.previous-tab", "Previous Tab", "View", new Pad.Cycle(-1)),
                 Command.send("view.close-panel", "Close Panel", "View", new Pad.PanelClose()),
+                Command.send("view.minimap", "Toggle Minimap", "View", new Settings.ToggleMinimap()),
                 Command.send("view.syntax-from-theme", "Use Tab's Theme for Syntax Colours", "View", new Pad.UseSyntax()),
                 Command.when("tab.close-others", "Close Other Tabs", "Tab", m -> Optional.of(
                         m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())),

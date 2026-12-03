@@ -305,6 +305,8 @@ final class SettingsView {
                 new Settings.ToggleLineNumbers())));
         out.add(row(k, "Indent guides", "A faint line at each level of indent.", k.toggle(p.guides(),
                 new Settings.ToggleGuides())));
+        out.add(row(k, "Minimap", "A miniature of the file at the editor's right, to see and drag through it.",
+                k.toggle(p.minimap(), new Settings.ToggleMinimap())));
         out.add(row(k, "Close brackets and quotes", "Typing ( [ { or a quote adds the closing one.",
                 k.toggle(p.autoClose(), new Settings.ToggleAutoClose())));
         out.add(row(k, "Predict the rest of the line", "As you type, the model suggests how the line goes on; Tab "

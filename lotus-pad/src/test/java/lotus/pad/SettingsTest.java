@@ -53,7 +53,8 @@ class SettingsTest {
                 .flatMap(p -> Arbitraries.of(true, false).map(p::blame))
                 .flatMap(p -> Combinators.combine(Arbitraries.of(true, false), Arbitraries.of(true, false),
                         Arbitraries.of(true, false), Arbitraries.of(true, false), Arbitraries.of(true, false))
-                        .as(Prefs.Saving::new).map(p::saving));
+                        .as(Prefs.Saving::new).map(p::saving))
+                .flatMap(p -> Arbitraries.of(true, false).map(p::minimap));
     }
 
     @Property(tries = 300)
@@ -67,6 +68,27 @@ class SettingsTest {
         assertThat(Prefs.parse(Prefs.DEFAULT.print().lines().filter(l -> !l.startsWith("predict"))
                 .collect(java.util.stream.Collectors.joining("\n"))).predict()).isFalse();
         assertThat(Prefs.parse(Prefs.DEFAULT.predict(true).print()).predict()).isTrue();
+    }
+
+    @Example
+    void theMinimapIsShownUntilTurnedOffAndTheCommandTurnsIt() throws java.io.IOException {
+        assertThat(Prefs.DEFAULT.minimap()).isTrue();
+        assertThat(Prefs.parse(Prefs.DEFAULT.print().lines().filter(l -> !l.startsWith("minimap"))
+                .collect(java.util.stream.Collectors.joining("\n"))).minimap()).isTrue();
+        assertThat(Prefs.parse(Prefs.DEFAULT.minimap(false).print()).minimap()).isFalse();
+        var root = java.nio.file.Files.createTempDirectory("mm");
+        java.nio.file.Files.writeString(root.resolve("a.txt"), "alpha\n");
+        var app = lotus.core.Headless.start(Lotuspad.program(root, lotus.kit.Theme.light()),
+                lotus.core.Size.of(1200, 800), lotus.core.TextMeasurer.monospace(), lotus.api.Platform.MAC)
+                .send(new Harness.ShowView(Harness.View.EDITOR)).settle().doubleClick("a.txt").settle();
+        assertThat(app.dump()).contains("minimap");
+        app.send(new Palette.Show()).settle().send(new Palette.Pick(Command.Id.of("view.minimap"))).settle();
+        assertThat(app.state().prefs().minimap()).isFalse();
+        assertThat(app.dump()).doesNotContain("minimap");
+        app.send(new Settings.ToggleMinimap()).settle();
+        assertThat(app.dump()).contains("minimap");
+        java.nio.file.Files.delete(root.resolve("a.txt"));
+        java.nio.file.Files.delete(root);
     }
 
     @Example

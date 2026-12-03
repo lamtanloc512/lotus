@@ -518,7 +518,7 @@ final class PadView {
         if (m.found().isPresent()) {
             editor = editor.select(m.found().get(), m.token());
         }
-        editor = Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t).minimap(true).gutterMarks(Changes.bars(m.projects().changes(), d, t));
+        editor = Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t).minimap(m.prefs().minimap()).gutterMarks(Changes.bars(m.projects().changes(), d, t));
         return ui.column(editor.key(editorKey(m, m.panes().focusedLeaf().id(), d))).grow(1)
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
     }
@@ -554,7 +554,7 @@ final class PadView {
                 .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
                 .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
                 .indent(indent).syntax(Languages.of(d.name()).syntax(m.prefs().autoClose()))
-                .minimap(true).gutterMarks(Changes.bars(m.projects().changes(), d, t));
+                .minimap(m.prefs().minimap()).gutterMarks(Changes.bars(m.projects().changes(), d, t));
         return ui.column(editor.key(editorKey(m, leaf, d))).grow(1);
     }
 
