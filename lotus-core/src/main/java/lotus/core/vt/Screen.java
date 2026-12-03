@@ -33,7 +33,7 @@ import java.util.Set;
 public final class Screen {
 
     /** The scrollback a screen keeps unless told otherwise, in rows. */
-    public static final int DEFAULT_SCROLLBACK = 1000;
+    public static final int DEFAULT_SCROLLBACK = 10_000;
 
     /** DECSC state. */
     record Saved(int row, int col, boolean wrapPending, long pen, int charsets, boolean origin) {
@@ -59,6 +59,7 @@ public final class Screen {
     int ringHead;
     int ringSize;
     int limit;
+    long scrolledOff;
     Object ringOwner;
     Screen primary;
     boolean restoreCursor;
@@ -87,6 +88,7 @@ public final class Screen {
         ringHead = o.ringHead;
         ringSize = o.ringSize;
         limit = o.limit;
+        scrolledOff = o.scrolledOff;
         ringOwner = o.ringOwner;
         primary = o.primary;
         restoreCursor = o.restoreCursor;
@@ -196,6 +198,16 @@ public final class Screen {
         return ringSize;
     }
 
+    /**
+     * How many rows have ever gone into the scrollback, those it has since dropped included. It only grows (ED 3
+     * keeps it; a reset, which empties the scrollback, starts it again at 0), so {@code scrolledOff() - scrollbackSize() + i} names scrollback row {@code i} for
+     * as long as it is kept, wherever later output pushes it: a selection or a view held by that number stays on
+     * its text.
+     */
+    public long scrolledOff() {
+        return scrolledOff;
+    }
+
     /** Scrollback row {@code i}, 0 the oldest. */
     public Line scrollbackLine(int i) {
         Objects.checkIndex(i, ringSize);
@@ -264,7 +276,7 @@ public final class Screen {
         return o instanceof Screen s && cols == s.cols && rows == s.rows && row == s.row && col == s.col
                 && wrapPending == s.wrapPending && pen == s.pen && Objects.equals(saved, s.saved) && top == s.top
                 && bottom == s.bottom && modes == s.modes && cursorStyle == s.cursorStyle && charsets == s.charsets
-                && lastChar == s.lastChar && limit == s.limit && restoreCursor == s.restoreCursor
+                && lastChar == s.lastChar && limit == s.limit && scrolledOff == s.scrolledOff && restoreCursor == s.restoreCursor
                 && title.equals(s.title) && Arrays.equals(tabs, s.tabs) && Arrays.equals(lines, s.lines)
                 && ringSize == s.ringSize && sameScrollback(s) && Objects.equals(primary, s.primary);
     }

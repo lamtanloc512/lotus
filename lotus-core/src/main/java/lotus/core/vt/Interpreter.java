@@ -11,14 +11,6 @@ import java.util.List;
 final class Interpreter {
 
     private static final String GRAPHICS = " ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·";
-    private static final String[] LATIN = new String[256];
-
-    static {
-        for (int i = 0; i < LATIN.length; i++) {
-            LATIN[i] = String.valueOf((char) i);
-        }
-    }
-
     private static final int G0_GRAPHICS = 1, G1_GRAPHICS = 2, SHIFTED = 4;
 
     private Screen s;
@@ -99,23 +91,18 @@ final class Interpreter {
     private void printCp(int cp) {
         s.lastChar = cp;
         int width;
-        String str;
         if (cp < 0x7F) {
             int set = s.charsets;
             boolean graphics = (set & SHIFTED) != 0 ? (set & G1_GRAPHICS) != 0 : (set & G0_GRAPHICS) != 0;
             if (graphics && cp >= 0x5F) {
                 cp = GRAPHICS.charAt(cp - 0x5F);
-                str = Character.toString(cp);
-            } else {
-                str = LATIN[cp];
             }
             width = 1;
         } else {
             width = Widths.of(cp);
-            str = cp < 256 ? LATIN[cp] : Character.toString(cp);
         }
         if (width == 0) {
-            attachMark(str);
+            attachMark(cp);
             return;
         }
         boolean autowrap = mode(Mode.AUTOWRAP);
@@ -141,7 +128,7 @@ final class Interpreter {
         if (mode(Mode.INSERT)) {
             l.insertBlank(s.col, width, erase());
         }
-        l.put(s.col, str, width, s.pen);
+        l.put(s.col, cp, width, s.pen);
         s.col += width;
         if (s.col >= s.cols) {
             s.col = s.cols - 1;
@@ -149,13 +136,13 @@ final class Interpreter {
         }
     }
 
-    private void attachMark(String mark) {
+    private void attachMark(int mark) {
         int target = s.wrapPending ? s.col : s.col - 1;
         if (target < 0) {
             return;
         }
         Line l = lineW(s.row);
-        if ("".equals(l.text[target])) {
+        if (l.isTail(target)) {
             target--;
         }
         if (target >= 0) {
@@ -214,10 +201,12 @@ final class Interpreter {
         }
     }
 
-    private void pushScrollback(Line l) {
+    private void pushScrollback(Line row) {
         if (s.limit == 0) {
             return;
         }
+        s.scrolledOff++;
+        Line l = row.frozen();
         if (s.ringOwner != token || s.ring == null) {
             int cap = s.ring == null ? 0 : s.ring.length;
             var copy = new Line[cap];
@@ -342,7 +331,7 @@ final class Interpreter {
             s.bottom = s.rows - 1;
             for (int r = 0; r < s.rows; r++) {
                 var l = new Line(s.cols, token, 0);
-                Arrays.fill(l.text, "E");
+                l.fill('E');
                 s.lines[r] = l;
             }
             s.row = 0;

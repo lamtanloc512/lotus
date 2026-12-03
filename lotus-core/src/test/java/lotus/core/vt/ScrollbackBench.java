@@ -46,12 +46,12 @@ public final class ScrollbackBench {
             for (boolean colour : new boolean[] {false, true}) {
                 var data = stream(limit + 100, colour);
                 long before = used();
-                var term = Terminal.of(Screen.blank(cols, 50, limit)).feed(data);
+                var screen = Terminal.of(Screen.blank(cols, 50, limit)).feed(data).screen();
                 long after = used();
-                int kept = term.screen().scrollbackSize();
+                int kept = screen.scrollbackSize();
                 System.out.printf(Locale.ROOT, "%3d cols %-8s %6d rows kept: %6.0f bytes per row%n", cols,
                         colour ? "coloured" : "plain", kept, (after - before) / (double) kept);
-                if (term.screen().text().isEmpty()) {
+                if (screen.text().isEmpty()) {
                     throw new AssertionError();
                 }
             }
