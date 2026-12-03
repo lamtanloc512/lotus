@@ -143,7 +143,7 @@ class LibraryTabTest {
         assertThat(d.title()).isEqualTo("String.java \u2014 java.base");
         assertThat(app.state().found()).contains(new lotus.api.TextRange(19 + 19, 19 + 25));
         var dump = app.dump();
-        assertThat(dump).contains("String.java \u2014 java.base").contains("Read-only").contains("editor lines=3")
+        assertThat(dump).contains("String.java \u2014 java.base").contains("Read-only").contains("editor lines=4")
                 .contains("readOnly");
         assertThat(port.log).contains("open Main.java", "definition Main.java", "open String.java");
     }
