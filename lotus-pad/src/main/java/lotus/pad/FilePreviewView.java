@@ -26,7 +26,7 @@ final class FilePreviewView {
     }
 
     /** The longest name a tab shows; longer ones are cut. */
-    static final int NAME = 24;
+    static final int NAME = 20;
 
     /** {@code overview} (the panel as it was) under a strip of tabs, or a file's viewer in its place. */
     static Node.Box<Pad.Msg> panel(Pad.Model m, Kit<Pad.Msg> k, Node.Box<Pad.Msg> overview) {
@@ -44,7 +44,7 @@ final class FilePreviewView {
                 .background(t.background());
     }
 
-    /** The tabs: the overview, then a pill for each open file with its icon, its name and a close button. */
+    /** The tabs: the overview, then a pill for each open file with its icon, its name and a close button; many wrap. */
     private static Node<Pad.Msg> strip(FilePreview open, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
@@ -59,7 +59,8 @@ final class FilePreviewView {
                             new Harness.PreviewShow(tab.path()))
                     .onDoublePress(new Harness.PreviewEditor(tab.path(), 0)).key("tab-" + tab.path()));
         }
-        return ui.row(pills).gap(t.space(1)).align(Align.CENTER).height(t.space(11)).padding(Insets.symmetric(0, t.space(2)));
+        // tabs keep their names and wrap onto another line when there are many: the strip never clips the shown one
+        return ui.row(pills).wraps().gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(2), t.space(2)));
     }
 
     /** One file: its path and the ways to use it, then its text, its change, its picture or why there is none. */
@@ -131,7 +132,8 @@ final class FilePreviewView {
                     yield ui.column(ui.spacer(), ui.column(k.icon(Icons.FILE, 32).color(t.mutedForeground()),
                                             k.text(o.why(), Type.SM).color(t.mutedForeground()),
                                             k.text(PadView.size(o.size()), Type.XS).color(t.mutedForeground()),
-                                            k.button(finder, new Menus.Reveal(file), Kit.Variant.SECONDARY, Kit.Size.SM))
+                                            ui.row(ui.spacer(), k.button(finder, new Menus.Reveal(file), Kit.Variant.SECONDARY, Kit.Size.SM),
+                                                    ui.spacer()))
                                     .gap(t.space(2)).align(Align.CENTER),
                             ui.spacer()).align(Align.CENTER).padding(t.space(6)).grow(1);
                 }
