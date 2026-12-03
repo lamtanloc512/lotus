@@ -525,7 +525,7 @@ public final class Painter {
         var cells = g.cells();
         var m = lotus.core.Grids.metrics(g, text);
         var at = lotus.core.Grids.content(g, r);
-        var base = TextSpec.of(g.style()).singleLine();
+        var base = lotus.core.Grids.spec(g);
         int save = canvas.save();
         canvas.clipRect(rect(r));
         int ground = g.style().background().orElse(options.background()).argb();

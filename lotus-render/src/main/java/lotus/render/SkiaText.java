@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.api.Highlighter;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -388,6 +389,14 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     private final java.util.Map<String, String> concrete = new java.util.HashMap<>();
 
     /**
+     * Monospaced faces tried, in order, for {@code monospace} and {@code ui-monospace} where the system has no such
+     * alias (Core Text has none, so on macOS the name fell through to a proportional face).
+     */
+    private static final List<String> MONOSPACED = List.of(".AppleSystemUIFontMonospaced", "SF Mono", "Menlo",
+            "Monaco", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono",
+            "Courier New");
+
+    /**
      * {@code families} with generic names replaced by the face the system picks for them, as {@code fc-match}
      * would. Skia's paragraph shaper does not follow those aliases reliably: on Linux it took
      * {@code monospace} to a Japanese face with half-width Latin letters.
@@ -398,8 +407,11 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             if (GENERIC.contains(f)) {
                 var face = concrete.computeIfAbsent(f, g -> {
                     try (var tf = FontMgr.getDefault().matchFamilyStyle(g, FontStyle.NORMAL)) {
-                        return tf == null ? g : tf.getFamilyName();
+                        if (tf != null) {
+                            return tf.getFamilyName();
+                        }
                     }
+                    return g.endsWith("monospace") ? installedMonospace().orElse(g) : g;
                 });
                 out.add(face);
             } else {
@@ -407,6 +419,18 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             }
         }
         return out;
+    }
+
+    /** The first of {@link #MONOSPACED} the system has. */
+    private static Optional<String> installedMonospace() {
+        for (var family : MONOSPACED) {
+            try (var tf = FontMgr.getDefault().matchFamilyStyle(family, FontStyle.NORMAL)) {
+                if (tf != null && tf.isFixedPitch()) {
+                    return Optional.of(tf.getFamilyName());
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     /**
