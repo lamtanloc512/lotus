@@ -40,7 +40,7 @@ There is no Electron and no web view. Lotuspad is pure Java, drawn by Skia on th
   <img src="docs/images/lotuspad-agent-light.png" alt="The agent view in Light Modern" width="49%">
 </p>
 
-| | |
+| Area | What you get |
 |---|---|
 | 🤖 **Agent harness** | Plan, Ask, Edits and Auto modes, with approval cards and "always allow" rules per command, file glob, host or MCP tool. Checkpoints and rewind, with a three-way merge of your own edits. Review hunk by hunk. Also compaction, queued requests, sub-agents, slash commands, skills, hooks, MCP servers and `AGENTS.md`/`CLAUDE.md`. |
 | 🔌 **Bring your own model** | The Anthropic API; **Claude Code** with your Claude plan; **Codex** with your ChatGPT plan; any OpenAI-compatible service (OpenRouter, OpenCode Zen, DeepSeek, Groq, Ollama, LM Studio). A model menu with search, recent models and effort levels, and a ring that shows how full the context window is. |
@@ -141,7 +141,8 @@ try (var text = SkiaText.inter()) {
 ```java
 var app = Headless.start(COUNTER, Size.of(400, 300));
 app.press("+").frame();
-assertThat(app.dump()).contains("text \"Count: 1\"");   // the laid-out tree as text; Snapshot.png gives the pixels
+// the laid-out tree as text (Snapshot.png gives the pixels)
+assertThat(app.dump()).contains("text \"Count: 1\"");
 ```
 
 <p align="center">

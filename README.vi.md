@@ -40,7 +40,7 @@ Electron, không có web view. Lotuspad là Java thuần, Skia vẽ trên GPU, c
   <img src="docs/images/lotuspad-agent-light.png" alt="Màn hình agent với giao diện Light Modern" width="49%">
 </p>
 
-| | |
+| Phần | Có gì |
 |---|---|
 | 🤖 **Agent** | Bốn chế độ Plan, Ask, Edits và Auto, có thẻ xin phép và quy tắc "luôn cho phép" theo lệnh, mẫu file, host hoặc công cụ MCP. Điểm khôi phục và quay lui, gộp ba chiều với những gì bạn tự sửa. Duyệt từng đoạn thay đổi. Còn có nén hội thoại, xếp hàng yêu cầu, agent con, lệnh gạch chéo, skill, hook, máy chủ MCP và `AGENTS.md`/`CLAUDE.md`. |
 | 🔌 **Model của bạn** | API của Anthropic; **Claude Code** với gói Claude của bạn; **Codex** với gói ChatGPT của bạn; mọi dịch vụ tương thích OpenAI (OpenRouter, OpenCode Zen, DeepSeek, Groq, Ollama, LM Studio). Menu model có tìm kiếm, model dùng gần đây và mức effort, cùng một vòng tròn cho biết cửa sổ ngữ cảnh đã đầy bao nhiêu. |
@@ -141,7 +141,8 @@ try (var text = SkiaText.inter()) {
 ```java
 var app = Headless.start(COUNTER, Size.of(400, 300));
 app.press("+").frame();
-assertThat(app.dump()).contains("text \"Count: 1\"");   // cây đã dàn trang dưới dạng chữ; Snapshot.png cho ra điểm ảnh
+// cây đã dàn trang dưới dạng chữ (Snapshot.png cho ra điểm ảnh)
+assertThat(app.dump()).contains("text \"Count: 1\"");
 ```
 
 <p align="center">
