@@ -84,6 +84,12 @@ public final class Agents implements AutoCloseable {
     private final java.util.function.Supplier<ReActAgent> build;
     private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
     private final Set<String> stopping = ConcurrentHashMap.newKeySet();
+    /** What each running session's turn is read through; Stop cuts it when the agent does not end by itself. */
+    private final Map<String, reactor.core.publisher.Sinks.One<Boolean>> cuts = new ConcurrentHashMap<>();
+    /** Where each running session's events go, for what the model's retries say. */
+    private final Map<String, Consumer<AgentEvent>> live = new ConcurrentHashMap<>();
+    private final Set<String> cutOff = ConcurrentHashMap.newKeySet(); // sessions whose stream Stop had to cut
+    private final java.time.Duration stopGrace;
     /** How many times each session was forgotten: the model's memory of it is kept under a new name each time. */
     private final Map<String, Integer> generations = new ConcurrentHashMap<>();
     private volatile AgentOptions options;
@@ -100,6 +106,19 @@ public final class Agents implements AutoCloseable {
 
     /** An agent on {@code root} whose user's own instructions are read from {@code settingsFolder}. */
     Agents(Path root, Model model, AgentOptions options, Path settingsFolder) {
+        this(root, model, options, settingsFolder, Resilient.Backoff.DEFAULT, MODEL_SILENCE, STOP_GRACE);
+    }
+
+    /** The most a model's stream may be silent before the call counts as failed. */
+    static final java.time.Duration MODEL_SILENCE = java.time.Duration.ofMinutes(5);
+
+    /** How long Stop gives a run to end by itself before its stream is cut. */
+    static final java.time.Duration STOP_GRACE = java.time.Duration.ofSeconds(3);
+
+    /** As above, retrying the model as {@code backoff} says and cutting a run that does not stop within {@code grace}. */
+    Agents(Path root, Model model, AgentOptions options, Path settingsFolder, Resilient.Backoff backoff,
+           java.time.Duration silence, java.time.Duration grace) {
+        this.stopGrace = Objects.requireNonNull(grace, "grace");
         this.options = Objects.requireNonNull(options, "options");
         this.root = root.toAbsolutePath().normalize();
         this.tools = new ProjectTools(this.root);
@@ -112,7 +131,8 @@ public final class Agents implements AutoCloseable {
         var skills = new SkillFiles(settingsFolder, this.root);
         this.skills = skills;
         toolkit.registerTool(skills);
-        this.model = Objects.requireNonNull(model, "model");
+        this.model = new Resilient(Objects.requireNonNull(model, "model"), e -> live.values().forEach(c -> c.accept(e)),
+                backoff, silence);
         this.subagents = skills.agents();
         toolkit.registerTool(new Tasks());
         var permissions = PermissionContextState.builder().mode(PermissionMode.DEFAULT);
@@ -125,8 +145,9 @@ public final class Agents implements AutoCloseable {
                 + "\nHand a focused piece of work (a search across many files, a review) to a subagent with the task"
                 + " tool; it starts with no memory of this conversation, so say everything it needs. Subagents:\n"
                 + lotus.agent.Skills.agentListing(subagents);
-        Objects.requireNonNull(model, "model");
-        this.build = () -> ReActAgent.builder().name("lotus").sysPrompt(system).model(model).toolkit(toolkit)
+        var resilient = this.model;
+        this.build = () -> ReActAgent.builder().name("lotus").sysPrompt(system).model(resilient).toolkit(toolkit)
+                .modelExecutionConfig(io.agentscope.core.model.ExecutionConfig.builder().maxAttempts(1).build()) // Resilient retries
                 .permissionContext(permissions.build()).maxIters(options.maxSteps()).build();
         this.agent = build.get();
     }
@@ -157,7 +178,7 @@ public final class Agents implements AutoCloseable {
      * @param tokens the Console account's tokens, when {@code settings} use it
      */
     public static String ask(AgentSettings settings, java.util.function.Supplier<String> tokens, String prompt) {
-        var model = Models.of(settings, tokens);
+        var model = new Resilient(Models.of(settings, tokens), e -> { }, Resilient.Backoff.DEFAULT, MODEL_SILENCE);
         var msg = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(prompt).build()).build();
         var out = new StringBuilder();
         model.stream(List.of(msg), List.of(), io.agentscope.core.model.GenerateOptions.builder().build())
@@ -388,11 +409,29 @@ public final class Agents implements AutoCloseable {
                 .metadata(Map.of(Msg.METADATA_CONFIRM_RESULTS, results)).build();
     }
 
-    /** Stops session {@code sessionId}'s run; its stream ends soon after. Any thread. */
+    /**
+     * Stops session {@code sessionId}'s run: the agent is interrupted and its stream should end soon after. When it
+     * has not within the grace (a model call or a tool that does not give way), the stream is cut and the run ends
+     * anyway, with the model forgetting the session, whose memory a cut may leave half written. Any thread.
+     */
     public void stop(String sessionId) {
         stopping.add(sessionId);
         paused.remove(sessionId);
         agent.interrupt(USER, memory(sessionId));
+        var cut = cuts.get(sessionId);
+        if (cut != null) {
+            Thread.ofVirtual().name("agent-stop-watchdog").start(() -> {
+                try {
+                    Thread.sleep(stopGrace);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (cuts.get(sessionId) == cut) {
+                    cutOff.add(sessionId);
+                    cut.tryEmitValue(true);
+                }
+            });
+        }
     }
 
     /** Runs one turn, then keeps going on its own while the mode allows the calls it pauses on. */
@@ -403,10 +442,13 @@ public final class Agents implements AutoCloseable {
         agent.setPermissionMode(USER, key, permission(mode));
         stopping.remove(sessionId);
         tools.listen(key, emit);
+        var cut = reactor.core.publisher.Sinks.<Boolean>one();
+        cuts.put(sessionId, cut);
+        live.put(sessionId, emit);
         var next = msg;
         try {
             while (next != null) {
-                var asked = turn(next, ctx, emit);
+                var asked = turn(agent, next, ctx, emit, cut.asMono());
                 next = null;
                 if (asked != null && !stopping.contains(sessionId)) {
                     boolean all = asked.getToolCalls().stream().allMatch(t ->
@@ -426,18 +468,17 @@ public final class Agents implements AutoCloseable {
                     }
                 }
             }
+            told(sessionId, emit);
             emit.accept(new AgentEvent.Finished("", stopping.remove(sessionId)));
         } catch (RuntimeException e) {
             boolean stopped = stopping.remove(sessionId);
+            told(sessionId, emit);
             emit.accept(new AgentEvent.Finished(stopped ? "" : message(e), stopped));
         } finally {
+            cuts.remove(sessionId, cut);
+            live.remove(sessionId);
             tools.unlisten(key);
         }
-    }
-
-    /** One stream of the agent: its events as ours; the approval request it paused on, if any. */
-    private RequireUserConfirmEvent turn(Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit) {
-        return turn(agent, msg, ctx, emit);
     }
 
     /**
@@ -450,13 +491,26 @@ public final class Agents implements AutoCloseable {
         return new AgentEvent.Usage(u.getInputTokens(), u.getCachedTokens(), u.getOutputTokens(), 0);
     }
 
+    /**
+     * Says so when Stop had to cut {@code sessionId}'s stream, and has the model forget the session: what it
+     * remembers of a cut turn may be half written.
+     */
+    private void told(String sessionId, Consumer<AgentEvent> emit) {
+        if (cutOff.remove(sessionId)) {
+            forget(sessionId);
+            emit.accept(new AgentEvent.Note("The model did not stop when asked, so Lotuspad cut it off. It does not"
+                    + " remember this conversation any more."));
+        }
+    }
+
     /** One stream of {@code agent}: its events as ours; the approval request it paused on, if any. */
-    private static RequireUserConfirmEvent turn(ReActAgent agent, Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit) {
+    private static RequireUserConfirmEvent turn(ReActAgent agent, Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit,
+                                                reactor.core.publisher.Mono<Boolean> cut) {
         var inputs = new HashMap<String, StringBuilder>();
         var outputs = new HashMap<String, StringBuilder>();
         var names = new HashMap<String, String>();
         RequireUserConfirmEvent[] asked = {null};
-        agent.streamEvents(List.of(msg), ctx).doOnNext(e -> {
+        agent.streamEvents(List.of(msg), ctx).takeUntilOther(cut).doOnNext(e -> {
             switch (e) {
                 case TextBlockDeltaEvent t -> emit.accept(new AgentEvent.Text(t.getReplyId() + "/" + t.getBlockId(),
                         t.getDelta()));
@@ -536,7 +590,7 @@ public final class Agents implements AutoCloseable {
                 var subCtx = RuntimeContext.builder().userId(USER).sessionId(key).build();
                 Msg next = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(prompt).build()).build();
                 for (int round = 0; next != null && round < 20; round++) {
-                    var asked = turn(sub, next, subCtx, shown);
+                    var asked = turn(sub, next, subCtx, shown, reactor.core.publisher.Mono.never());
                     // what it may not do unasked is refused: a subagent cannot stop to ask
                     next = asked == null ? null : confirmations(asked.getToolCalls(), Map.of());
                 }
@@ -582,6 +636,7 @@ public final class Agents implements AutoCloseable {
                 + ". Paths are relative to it. Do the work you are given with the tools you have, then answer with"
                 + " the result in a short report: what you found or changed, with paths and lines.\n\n" + def.prompt();
         return ReActAgent.builder().name(def.name()).sysPrompt(system).model(model).toolkit(kit)
+                .modelExecutionConfig(io.agentscope.core.model.ExecutionConfig.builder().maxAttempts(1).build())
                 .permissionContext(permissions.build()).maxIters(Math.min(options.maxSteps(), 40)).build();
     }
 
