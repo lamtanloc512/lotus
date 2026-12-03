@@ -76,6 +76,18 @@ Ghi chú này không tải trang nào: nó viết từ những gì các công c�
    chip mỗi tệp mở diff của nó, và Review. Phần suy nghĩ gập thành một dòng ("Thinking" và vài chữ đầu), mở khi nó
    là việc mới nhất của agent đang làm.
 
+9. **Sub-agent.** Khi agent khởi động các sub-agent (công cụ multi-agent của Codex, Task của Claude Code), chúng hiện
+   tại chỗ agent khởi động chúng thành một thẻ Subagents: mỗi sub-agent một hàng với tên và vai trò, dòng đầu của
+   nhiệm vụ, việc nó đang làm ("Running mvn test", "Editing Foo.java", phần đầu câu trả lời khi đã xong), nó đã làm
+   bao lâu và một vòng quay chuyển dần thành dấu tích hoặc dấu chéo. Bấm một hàng mở một hộp thoại phủ gần hết cửa
+   sổ, theo dõi sub-agent đó khi nó làm: nhiệm vụ của nó, rồi cuộc hội thoại riêng của nó được vẽ như cuộc chính
+   (câu trả lời, phần suy nghĩ, thẻ công cụ mở và đóng được), cuộn tới mới nhất, đóng bằng Escape. Khung bên phải
+   liệt kê mọi sub-agent của phiên (sub-agent lồng thì thụt vào) và mở cùng hộp thoại đó; một lời gọi mà sub-agent
+   xin phép chờ dưới bản hội thoại như của chính agent, kèm tên ai đang hỏi; dòng trạng thái ghi "Waiting for 2
+   subagents" khi agent đang chờ chúng. Mô hình là một `Session` riêng của sub-agent, gấp bằng cùng bộ reducer, được
+   lưu trong tệp phiên (định dạng 4); các thread con của Codex được chuyển vào lượt chạy ngay khi lệnh spawn nêu tên
+   chúng, kèm những gì chúng đã nói trước đó, và lượt chạy chỉ kết thúc khi chúng đã xong (CLAUDE.md, "Sub-agents").
+
 Giữ từ trước: dòng trạng thái đang làm với vòng quay, bước hiện tại và đồng hồ; hàng đợi các yêu cầu gõ khi agent
 đang làm; Revert theo từng yêu cầu (checkpoint); xin phép kèm xem trước.
 
@@ -93,4 +105,7 @@ Giữ từ trước: dòng trạng thái đang làm với vòng quay, bước hi
 - **Sửa và thử lại.** Revert đưa yêu cầu về ô soạn; chưa có nút Retry một lần bấm.
 - **Chọn chữ.** Chưa tự cuộn khi kéo quá mép bản hội thoại, chưa Shift-click để nối dài, và Copy chưa có trong menu
   chuột phải cho chữ đã vẽ.
+- **Sub-agent chưa thấy trong một lượt thật.** Việc định tuyến của Codex dựa theo mã nguồn và schema của app server
+  và một server theo kịch bản; chưa chạy một lượt multi-agent thật (tốn token). Công cụ `task` riêng của AgentScope
+  vẫn hiện lời gọi thành thẻ `name › tool` chứ chưa phải sub-agent.
 - **Bảng.** Các cột chia đều bề ngang; chưa canh lề theo hàng `:---:`.

@@ -82,6 +82,18 @@ changed, the composer chooses the model, and a side panel or footer counts conte
    changed with `+a −r`, a chip per file that opens its diff, and Review. The thinking folds to a line ("Thinking"
    and its first words), open while it is the newest thing a working agent did.
 
+9. **Sub-agents.** When the agent starts sub-agents (Codex's multi-agent tools, Claude Code's Task), they show
+   where it started them as one Subagents card: a row each with its name and role, the first line of its task,
+   what it does now ("Running mvn test", "Editing Foo.java", the start of its answer once done), how long it has
+   worked and a spinner that eases into a check or a cross. A row opens a dialog over most of the window that
+   follows that sub-agent as it works: its task, then its own conversation drawn as the main one is (replies,
+   thinking, tool cards that open and close), scrolled to the newest, closed with Escape. The right panel lists
+   every sub-agent of the session (nested ones indented) and opens the same dialog; a call a sub-agent asks about
+   waits under the conversation like the agent's own, naming who asks; the status line says "Waiting for 2
+   subagents" while the agent waits on them. The model is a sub-agent's own `Session`, folded by the same reducer,
+   kept in the session file (format 4); Codex's child threads are routed into the turn from the moment their
+   spawn names them, with what they said before, and the turn ends only when they have (CLAUDE.md, "Sub-agents").
+
 Kept from before: the working status line with its spinner, current step and clock; the queue of requests typed
 while the agent works; Revert per request (checkpoints); approvals with previews.
 
@@ -99,4 +111,7 @@ while the agent works; Revert per request (checkpoints); approvals with previews
 - **Edit and retry.** Revert puts the request back in the composer; a one-press Retry is not there.
 - **Selection.** No auto-scroll while dragging past the transcript's edge, no Shift-click to extend, and Copy is
   not in a right-click menu for rendered text.
+- **Sub-agents not yet seen in a real turn.** The Codex routing follows the app server's source and schema and a
+  scripted server; a real multi-agent turn (which costs tokens) has not been run. AgentScope's own `task` tool still
+  shows its calls as `name › tool` cards rather than a sub-agent.
 - **Tables.** Columns share the width evenly; no alignment from the `:---:` row.
