@@ -1,0 +1,244 @@
+package lotus.agent.claude;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Predicate;
+import lotus.agent.AgentEvent;
+import lotus.agent.Permissions;
+import lotus.agent.Session;
+import lotus.agent.Todo;
+import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterTry;
+import net.jqwik.api.lifecycle.BeforeTry;
+
+/** Claude Code's process driven through its stream-json protocol: a stand-in {@code claude} in Python answers. */
+class ClaudeCodeTest {
+
+    Path dir;
+    Path root;
+    Path log;
+    ClaudeCode claude;
+
+    @BeforeTry
+    void fakeClaude() throws IOException {
+        dir = Files.createTempDirectory("claude-code");
+        root = Files.createDirectory(dir.resolve("project"));
+        log = dir.resolve("argv.log");
+        claude = new ClaudeCode(fake(dir, log), List.of());
+    }
+
+    /** A {@code claude} in {@code dir} that runs the stand-in, logging its command lines to {@code log}. */
+    static Path fake(Path dir, Path log) throws IOException {
+        var script = Path.of("src/test/resources/fake_claude.py").toAbsolutePath();
+        if (!Files.exists(script)) {
+            script = Path.of("../lotus-agent/src/test/resources/fake_claude.py").toAbsolutePath().normalize();
+        }
+        var exe = dir.resolve("claude");
+        Files.writeString(exe, "#!/bin/sh\nexec python3 -u \"" + script + "\" --log \"" + log + "\" \"$@\"\n");
+        Files.setPosixFilePermissions(exe, PosixFilePermissions.fromString("rwx------"));
+        return exe;
+    }
+
+    @AfterTry
+    void clean() throws IOException {
+        claude.close();
+        try (var files = Files.walk(dir)) {
+            for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(f);
+            }
+        }
+    }
+
+    private List<AgentEvent> run(String request, Session.Mode mode, Predicate<Permissions.Call> allowed) {
+        var events = new ArrayList<AgentEvent>();
+        claude.run(root, "s1", request, mode, "sonnet", "low", allowed, events::add);
+        return events;
+    }
+
+    private List<AgentEvent> answer(boolean yes, String call) {
+        var events = new ArrayList<AgentEvent>();
+        claude.answer("s1", Map.of(call, yes), events::add);
+        return events;
+    }
+
+    private List<List<String>> commandLines() throws IOException {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var out = new ArrayList<List<String>>();
+        for (var line : Files.readAllLines(log)) {
+            out.add(List.of(json.readValue(line, String[].class)));
+        }
+        return out;
+    }
+
+    @Example
+    void aReplyAndTheTokensItTook() {
+        var events = run("hello", Session.Mode.ASK, c -> false);
+        assertThat(events).containsSubsequence(new AgentEvent.Text("u1:0", "Hi there"), new AgentEvent.Usage(115, 0),
+                new AgentEvent.Usage(115, 7), new AgentEvent.Finished("", false));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    @Example
+    void oneProcessServesEveryTurnOfASession() throws IOException {
+        run("hello", Session.Mode.ASK, c -> false);
+        run("hello", Session.Mode.ASK, c -> false);
+        assertThat(commandLines()).hasSize(1);
+        var argv = commandLines().getFirst();
+        assertThat(argv).containsSubsequence("-p", "--input-format", "stream-json", "--output-format", "stream-json",
+                "--verbose", "--permission-prompts", "host", "--permission-mode", "default", "--model", "sonnet",
+                "--effort", "low");
+        assertThat(argv).doesNotContain("--bare", "--resume");
+    }
+
+    @Example
+    void aCommandWaitsForTheUsersYesThenRunsAndItsFileIsAChange() {
+        var events = run("run it", Session.Mode.ASK, c -> false);
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolCall call && call.call().equals("toolu_1")
+                && call.name().equals("execute"));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Approval("s1", List.of("toolu_1")));
+        assertThat(root.resolve("made.txt")).doesNotExist();
+
+        var after = answer(true, "toolu_1");
+        assertThat(root.resolve("made.txt")).exists();
+        assertThat(after).containsSubsequence(new AgentEvent.ToolResult("toolu_1", "ok", AgentEvent.Outcome.DONE),
+                new AgentEvent.FileChanged("made.txt", "", "made\n"), new AgentEvent.Text("u2:0", "done"));
+        assertThat(after.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    @Example
+    void aNoIsDeniedAndNothingRuns() {
+        run("run it", Session.Mode.ASK, c -> false);
+        var after = answer(false, "toolu_1");
+        assertThat(root.resolve("made.txt")).doesNotExist();
+        assertThat(after).contains(new AgentEvent.ToolResult("toolu_1", Control.DENIED, AgentEvent.Outcome.DENIED));
+        assertThat(after).noneMatch(e -> e instanceof AgentEvent.FileChanged);
+        assertThat(after.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    @Example
+    void theUsersRulesAnswerFirst() {
+        var events = run("run it", Session.Mode.ASK, c -> c.tool().equals("execute") && c.command().equals("touch made.txt"));
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
+        assertThat(root.resolve("made.txt")).exists();
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    @Example
+    void anEditOfAFileGitDoesNotKnowHasItsTextBefore() throws IOException {
+        Files.writeString(root.resolve("notes.txt"), "one\n");
+        var events = run("edit it", Session.Mode.ACCEPT_EDITS, c -> false);
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolCall call && call.name().equals("edit_file")
+                && call.path().equals("notes.txt"));
+        var after = answer(true, "toolu_2");
+        assertThat(after).contains(new AgentEvent.FileChanged("notes.txt", "one\n", "two\n"));
+    }
+
+    @Example
+    void anEditTheRulesAllowRunsUnasked() throws IOException {
+        Files.writeString(root.resolve("notes.txt"), "one\n");
+        var events = run("edit it", Session.Mode.ASK, c -> Permissions.allowed(List.of("edit:*.txt"), c));
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
+        assertThat(events).contains(new AgentEvent.FileChanged("notes.txt", "one\n", "two\n"));
+    }
+
+    @Example
+    void todoWriteIsThePlanNotACard() {
+        var events = run("todo", Session.Mode.ASK, c -> false);
+        assertThat(events).contains(new AgentEvent.Todos(List.of(new Todo("Read", Todo.State.DONE),
+                new Todo("Write", Todo.State.ACTIVE))));
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.ToolCall);
+    }
+
+    @Example
+    void leavingPlanModeIsRefusedAndThePlanIsTheReply() {
+        var events = run("plan", Session.Mode.PLAN, c -> true);
+        assertThat(events).contains(new AgentEvent.Text("u1:0", "1. Read\n2. Write"));
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval || e instanceof AgentEvent.ToolCall);
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    @Example
+    void anErrorResultIsAnErrorNotAReply() {
+        var events = run("broke", Session.Mode.ASK, c -> false);
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Text);
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("Claude Code: Credit balance is too low", false));
+    }
+
+    @Example
+    void aProcessThatDiesSaysWhyAndTheNextRequestResumes() throws IOException {
+        run("hello", Session.Mode.ASK, c -> false);
+        var events = run("die", Session.Mode.ASK, c -> false);
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("Claude Code ended: something broke", false));
+        run("hello", Session.Mode.ASK, c -> false);
+        var lines = commandLines();
+        assertThat(lines).hasSize(2);
+        assertThat(lines.get(1)).containsSubsequence("--resume", "sess-1");
+    }
+
+    @Example
+    void aStoppedSessionResumesWithAnotherModelOrMode() throws IOException {
+        run("run it", Session.Mode.ASK, c -> false);
+        claude.stop("s1");
+        var events = new ArrayList<AgentEvent>();
+        claude.run(root, "s1", "hello", Session.Mode.AUTO, "haiku", "", c -> false, events::add);
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        var second = commandLines().get(1);
+        assertThat(second).containsSubsequence("--permission-mode", "auto", "--model", "haiku", "--resume", "sess-1");
+        assertThat(second).doesNotContain("--effort");
+    }
+
+    @Example
+    void aForgottenSessionStartsAfresh() throws IOException {
+        run("hello", Session.Mode.ASK, c -> false);
+        claude.forget("s1");
+        run("hello", Session.Mode.ASK, c -> false);
+        assertThat(commandLines().get(1)).doesNotContain("--resume");
+    }
+
+    @Example
+    void anotherModeGoesToTheRunningProcess() throws IOException {
+        run("hello", Session.Mode.ASK, c -> false);
+        var events = run("hello", Session.Mode.ACCEPT_EDITS, c -> false);
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(commandLines()).hasSize(1);
+    }
+
+    @Example
+    void theModelsAreAskedOfClaudeCodeWithoutCallingOne() throws IOException {
+        var models = claude.models();
+        assertThat(models).extracting(lotus.agent.scope.Catalog.Entry::id)
+                .containsExactly("default", "sonnet", "claude-fable-5-1[1m]");
+        assertThat(models).extracting(lotus.agent.scope.Catalog.Entry::name)
+                .containsExactly("Default (recommended)", "Sonnet", "Fable");
+        assertThat(models.get(2).context()).isEqualTo(1_000_000);
+        assertThat(commandLines().getFirst()).contains("--no-session-persistence");
+    }
+
+    @Example
+    void theAccountInAFewWords() {
+        var in = "{\"loggedIn\":true,\"authMethod\":\"oauth_token\",\"apiProvider\":\"firstParty\"}";
+        var text = "Profile: credentials-file · user_oauth\nOrganization: Ann’s Org · 1181-uuid\nEmail: ann@example.com\n";
+        assertThat(ClaudeCode.account(in, text)).isEqualTo("Signed in as ann@example.com (Ann’s Org) with a Claude account");
+        assertThat(ClaudeCode.account("{\"loggedIn\":false}", "")).isEqualTo("Not signed in");
+        assertThat(ClaudeCode.account("not json", "")).isEqualTo("Could not read Claude Code's sign-in");
+        assertThat(ClaudeCode.account("{\"loggedIn\":true,\"authMethod\":\"api_key\",\"apiProvider\":\"bedrock\"}", ""))
+                .isEqualTo("Signed in with an API key through bedrock");
+    }
+
+    @Example
+    void onlyActionsAreAskedAbout() {
+        assertThat(ClaudeCode.refused("ExitPlanMode")).isPresent();
+        assertThat(ClaudeCode.refused("AskUserQuestion")).isPresent();
+        assertThat(ClaudeCode.refused("Bash")).isEmpty();
+        assertThat(claude.command(Session.Mode.PLAN, "", "", Optional.of("x"))).containsSubsequence(
+                "--permission-mode", "plan", "--resume", "x").doesNotContain("--model", "--effort", "--bare");
+    }
+}

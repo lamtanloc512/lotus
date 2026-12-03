@@ -1,0 +1,333 @@
+package lotus.agent.claude;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import lotus.agent.AgentEvent;
+import lotus.agent.Todo;
+
+/**
+ * What one line of Claude Code's {@code --output-format stream-json} means for the session: {@code system/init}
+ * (the session's id and model), {@code assistant} messages (text, thinking, tool calls and the context they
+ * read), {@code user} messages carrying tool results, {@code control_request}s asking the host, and the
+ * {@code result} that ends a turn. Claude Code's tools are named as Lotuspad's ({@code Bash} is
+ * {@code execute}, {@code Edit} is {@code edit_file}...), their inputs given the {@code path} relative to the
+ * folder that cards and the user's rules read, and {@code TodoWrite} becomes the plan. Pure: no I/O, never
+ * throws; a line that is not one of these, or a field it does not know, means nothing.
+ */
+public final class ClaudeEvents {
+
+    private ClaudeEvents() {
+    }
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** The longest tool output kept for a card. */
+    static final int MAX_OUTPUT = 20_000;
+
+    /** The model Claude Code names on a message it made itself, such as an API error, not the model's reply. */
+    static final String SYNTHETIC = "<synthetic>";
+
+    /** What a line says. */
+    public sealed interface Event permits Started, Agent, Edited, Asked, Cancelled, Request, Answered, Done, Failed {
+    }
+
+    /** Claude Code started (or resumed) session {@code session} on {@code model}: a restart resumes it. */
+    public record Started(String session, String model) implements Event {
+        public Started {
+            Objects.requireNonNull(session, "session");
+            Objects.requireNonNull(model, "model");
+        }
+    }
+
+    /** An event for the transcript as it is. */
+    public record Agent(AgentEvent event) implements Event {
+        public Agent {
+            Objects.requireNonNull(event, "event");
+        }
+    }
+
+    /**
+     * A file tool's result says what file {@code call} changed and its text before ({@code ""} for a file it
+     * made): the before of a file git does not know, which a look at the folder cannot give.
+     *
+     * @param path relative to the folder
+     */
+    public record Edited(String call, String path, String before) implements Event {
+        public Edited {
+            Objects.requireNonNull(call, "call");
+            Objects.requireNonNull(path, "path");
+            Objects.requireNonNull(before, "before");
+        }
+    }
+
+    /**
+     * Claude Code asks whether a tool may run.
+     *
+     * @param ask   the question, to answer with Claude Code's names
+     * @param call  the call as Lotuspad names it, for its card and the user's rules
+     */
+    public record Asked(Control.Ask ask, AgentEvent.ToolCall call) implements Event {
+        public Asked {
+            Objects.requireNonNull(ask, "ask");
+            Objects.requireNonNull(call, "call");
+        }
+    }
+
+    /** Claude Code withdrew question {@code request}. */
+    public record Cancelled(String request) implements Event {
+        public Cancelled {
+            Objects.requireNonNull(request, "request");
+        }
+    }
+
+    /** Claude Code asked something Lotuspad does not serve ({@code subtype}): it is to be refused. */
+    public record Request(String request, String subtype) implements Event {
+        public Request {
+            Objects.requireNonNull(request, "request");
+            Objects.requireNonNull(subtype, "subtype");
+        }
+    }
+
+    /** Claude Code answered the host's request {@code request}: its body as JSON text, or the error. */
+    public record Answered(String request, boolean ok, String body) implements Event {
+        public Answered {
+            Objects.requireNonNull(request, "request");
+            Objects.requireNonNull(body, "body");
+        }
+    }
+
+    /** The turn ended well, having written {@code output} tokens in all. */
+    public record Done(int output) implements Event {
+    }
+
+    /** The turn ended in an error, for {@code message}, having written {@code output} tokens. */
+    public record Failed(String message, int output) implements Event {
+        public Failed {
+            Objects.requireNonNull(message, "message");
+        }
+    }
+
+    /** Lotuspad's names for Claude Code's tools; others keep their own. */
+    static final Map<String, String> TOOLS = Map.ofEntries(Map.entry("Read", "read_file"),
+            Map.entry("Write", "write_file"), Map.entry("Edit", "edit_file"), Map.entry("MultiEdit", "multi_edit"),
+            Map.entry("NotebookEdit", "edit_file"), Map.entry("Bash", "execute"), Map.entry("Grep", "grep_files"),
+            Map.entry("Glob", "glob_files"), Map.entry("LS", "list_files"), Map.entry("WebFetch", "web_fetch"),
+            Map.entry("WebSearch", "web_search"), Map.entry("Task", "task"), Map.entry("Agent", "task"),
+            Map.entry("TodoWrite", "todo_write"));
+
+    /** The events {@code line} carries for a session working in {@code root}; none for a line that is none of them. */
+    public static List<Event> parse(String line, Path root) {
+        var tree = Control.tree(line);
+        if (tree.isEmpty()) {
+            return List.of();
+        }
+        var e = tree.get();
+        try {
+            return switch (e.path("type").asText()) {
+                case "system" -> e.path("subtype").asText().equals("init")
+                        ? List.of(new Started(e.path("session_id").asText(""), e.path("model").asText("")))
+                        : List.of(); // hooks, compaction, status
+                case "assistant" -> assistant(e, root);
+                case "user" -> results(e, root);
+                case "result" -> List.of(result(e));
+                case "control_request" -> request(e, root);
+                case "control_cancel_request" -> List.of(new Cancelled(e.path("request_id").asText("")));
+                case "control_response" -> {
+                    var r = e.path("response");
+                    boolean ok = r.path("subtype").asText().equals("success");
+                    yield List.of(new Answered(r.path("request_id").asText(""), ok,
+                            ok ? r.path("response").toString() : r.path("error").asText("")));
+                }
+                default -> List.of(); // stream_event, keep_alive, rate limits, and what later versions add
+            };
+        } catch (RuntimeException ex) { // a field of an unexpected shape: the line means nothing
+            return List.of();
+        }
+    }
+
+    private static List<Event> assistant(JsonNode e, Path root) {
+        var message = e.path("message");
+        if (message.path("model").asText().equals(SYNTHETIC)) {
+            return List.of(); // Claude Code's own words about an error; the result says it as an error
+        }
+        var id = e.path("uuid").asText(message.path("id").asText(""));
+        var out = new ArrayList<Event>();
+        int i = 0;
+        for (var block : message.path("content")) {
+            var at = id + ":" + i++;
+            switch (block.path("type").asText()) {
+                case "text" -> out.add(new Agent(new AgentEvent.Text(at, block.path("text").asText(""))));
+                case "thinking" -> out.add(new Agent(new AgentEvent.Thinking(at, block.path("thinking").asText(""))));
+                case "tool_use" -> {
+                    var name = block.path("name").asText("");
+                    if (name.equals("TodoWrite")) {
+                        out.add(new Agent(new AgentEvent.Todos(todos(block.path("input")))));
+                    } else if (name.equals("ExitPlanMode")) { // the plan, which Lotuspad shows as the reply
+                        out.add(new Agent(new AgentEvent.Text(at, block.path("input").path("plan").asText(""))));
+                    } else {
+                        out.add(new Agent(call(block.path("id").asText(""), name, block.path("input"), root)));
+                    }
+                }
+                default -> {
+                    // redacted thinking, server tools' blocks
+                }
+            }
+        }
+        var usage = message.path("usage");
+        if (usage.isObject()) {
+            out.add(new Agent(new AgentEvent.Usage(context(usage), 0)));
+        }
+        return out;
+    }
+
+    /** The tokens a call read: the conversation as sent, cached or not. */
+    static int context(JsonNode usage) {
+        return usage.path("input_tokens").asInt(0) + usage.path("cache_creation_input_tokens").asInt(0)
+                + usage.path("cache_read_input_tokens").asInt(0);
+    }
+
+    private static List<Event> results(JsonNode e, Path root) {
+        var out = new ArrayList<Event>();
+        for (var block : e.path("message").path("content")) {
+            if (!block.path("type").asText().equals("tool_result")) {
+                continue;
+            }
+            var text = text(block.path("content"));
+            if (text.length() > MAX_OUTPUT) {
+                text = text.substring(0, MAX_OUTPUT) + "\n…";
+            }
+            out.add(new Agent(new AgentEvent.ToolResult(block.path("tool_use_id").asText(""), text,
+                    block.path("is_error").asBoolean(false) ? AgentEvent.Outcome.FAILED : AgentEvent.Outcome.DONE)));
+        }
+        var done = e.path("tool_use_result");
+        var file = done.path("filePath").asText("");
+        if (out.size() == 1 && !file.isEmpty()) {
+            var call = ((AgentEvent.ToolResult) ((Agent) out.getFirst()).event()).call();
+            var original = done.path("originalFile");
+            var path = inside(root, file);
+            if (path.isPresent() && original.isTextual()) {
+                out.addFirst(new Edited(call, path.get(), original.asText()));
+            } else if (path.isPresent() && done.path("type").asText().equals("create")) {
+                out.addFirst(new Edited(call, path.get(), ""));
+            }
+        }
+        return out;
+    }
+
+    /** A tool result's content: a string, or blocks whose text is joined. */
+    private static String text(JsonNode content) {
+        if (content.isTextual()) {
+            return content.asText();
+        }
+        var parts = new ArrayList<String>();
+        for (var b : content) {
+            if (b.path("type").asText().equals("text")) {
+                parts.add(b.path("text").asText(""));
+            }
+        }
+        return String.join("\n", parts);
+    }
+
+    private static Event result(JsonNode e) {
+        int output = e.path("usage").path("output_tokens").asInt(0);
+        if (!e.path("is_error").asBoolean(false)) {
+            return new Done(output);
+        }
+        var errors = new ArrayList<String>();
+        for (var x : e.path("errors")) {
+            errors.add(x.asText(""));
+        }
+        var message = e.path("result").asText("").strip();
+        if (message.isEmpty()) {
+            message = String.join("; ", errors.stream().filter(x -> !x.isBlank()).toList());
+        }
+        if (message.isEmpty()) {
+            message = switch (e.path("subtype").asText("")) {
+                case "error_max_turns" -> "Claude Code stopped after its most turns";
+                case "error_max_budget_usd" -> "Claude Code stopped at its spending limit";
+                default -> "Claude Code failed";
+            };
+        }
+        return new Failed("Claude Code: " + message, output);
+    }
+
+    private static List<Event> request(JsonNode e, Path root) {
+        var id = e.path("request_id").asText("");
+        var body = e.path("request");
+        var ask = Control.ask(id, body);
+        if (ask.isPresent()) {
+            var a = ask.get();
+            return List.of(new Asked(a, call(a.call().isEmpty() ? a.request() : a.call(), a.tool(), body.path("input"),
+                    root)));
+        }
+        return id.isEmpty() ? List.of() : List.of(new Request(id, body.path("subtype").asText("")));
+    }
+
+    /**
+     * Claude Code's call {@code id} of {@code tool} with {@code input}, as Lotuspad names it: its tool's name, the
+     * input with {@code path} relative to {@code root} where it names a file, and that path.
+     */
+    static AgentEvent.ToolCall call(String id, String tool, JsonNode input, Path root) {
+        var name = TOOLS.getOrDefault(tool, mcp(tool));
+        var shown = input.isObject() ? ((ObjectNode) input).deepCopy() : JSON.createObjectNode();
+        var file = shown.path("file_path").asText(shown.path("notebook_path").asText(shown.path("path").asText("")));
+        var path = file.isEmpty() ? "" : relative(root, file);
+        if (!path.isEmpty()) {
+            shown.put("path", path);
+        }
+        return new AgentEvent.ToolCall(id, name, shown.toString(), path);
+    }
+
+    /** {@code mcp__server__tool} as {@code server.tool}; other names as they are. */
+    static String mcp(String tool) {
+        if (tool.startsWith("mcp__")) {
+            var rest = tool.substring("mcp__".length());
+            int cut = rest.indexOf("__");
+            if (cut > 0) {
+                return rest.substring(0, cut) + "." + rest.substring(cut + 2);
+            }
+        }
+        return tool;
+    }
+
+    /** {@code file} relative to {@code root} with {@code /}, when it is inside it; else as written. */
+    static String relative(Path root, String file) {
+        return inside(root, file).orElse(file);
+    }
+
+    /** {@code file} relative to {@code root} with {@code /}, if it is inside it. */
+    static java.util.Optional<String> inside(Path root, String file) {
+        try {
+            var dir = root.toAbsolutePath().normalize();
+            var f = dir.resolve(file).normalize();
+            return f.startsWith(dir) && !f.equals(dir) ? java.util.Optional.of(dir.relativize(f).toString().replace('\\', '/'))
+                    : java.util.Optional.empty();
+        } catch (InvalidPathException ex) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** TodoWrite's list: each item's text and status ({@code pending}, {@code in_progress}, {@code completed}). */
+    static List<Todo> todos(JsonNode input) {
+        var out = new ArrayList<Todo>();
+        for (var t : input.path("todos")) {
+            var text = t.path("content").asText("").strip();
+            if (text.isEmpty()) {
+                continue;
+            }
+            out.add(new Todo(text, switch (t.path("status").asText("")) {
+                case "completed" -> Todo.State.DONE;
+                case "in_progress" -> Todo.State.ACTIVE;
+                default -> Todo.State.PENDING;
+            }));
+        }
+        return out;
+    }
+}
