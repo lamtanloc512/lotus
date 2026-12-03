@@ -285,7 +285,7 @@ class CommandClickTest {
         }
         assertThat(said(app, "click:").size()).isLessThanOrEqualTo(1);
         assertThat(said(app, "edit:")).isEmpty();
-        assertThat(area(app).edit().text()).isEqualTo(text);
+        assertThat(area(app).edit().text().toString()).isEqualTo(text);
     }
 
     /** The same for the pointer resting over the text with the key held. */

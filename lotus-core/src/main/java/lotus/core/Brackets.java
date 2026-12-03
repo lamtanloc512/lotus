@@ -43,9 +43,15 @@ public final class Brackets {
      * bracket of {@code syntax}, has no partner within {@link #REACH} characters, or {@code index} is not in
      * {@code text}.
      */
-    public static OptionalInt partner(String text, int index, Syntax syntax) {
+    public static OptionalInt partner(CharSequence text, int index, Syntax syntax) {
         if (index < 0 || index >= text.length()) {
             return OptionalInt.empty();
+        }
+        if (!(text instanceof String)) { // read the reach once, not a character at a time
+            int from = Math.max(0, index - REACH);
+            var window = text.subSequence(from, Math.min(text.length(), index + REACH + 1)).toString();
+            var found = partner(window, index - from, syntax);
+            return found.isPresent() ? OptionalInt.of(found.getAsInt() + from) : found;
         }
         char c = text.charAt(index);
         boolean opens = syntax.isOpener(c);
@@ -78,7 +84,7 @@ public final class Brackets {
      * the one just after it; a bracket before the caret that has no partner within reach does not hide the one
      * after it. Nothing when neither has a partner.
      */
-    public static Optional<Match> at(String text, int caret, Syntax syntax) {
+    public static Optional<Match> at(CharSequence text, int caret, Syntax syntax) {
         for (int i : new int[] {caret - 1, caret}) {
             var partner = partner(text, i, syntax);
             if (partner.isPresent()) {

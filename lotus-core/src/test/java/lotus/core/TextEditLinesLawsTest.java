@@ -30,7 +30,7 @@ class TextEditLinesLawsTest {
 
     /** The lines the edit's selection touches, as the editor counts them: [first, last]. */
     static int[] touched(TextEdit e) {
-        var t = e.text();
+        var t = e.text().toString();
         int first = (int) t.substring(0, e.selectionStart()).chars().filter(c -> c == '\n').count();
         int end = e.hasSelection() && t.charAt(e.selectionEnd() - 1) == '\n' ? e.selectionEnd() - 1 : e.selectionEnd();
         int last = (int) t.substring(0, end).chars().filter(c -> c == '\n').count();
@@ -43,15 +43,15 @@ class TextEditLinesLawsTest {
      * case in which the round trip keeps the text but not the selection.
      */
     static boolean breakLost(TextEdit e, TextEdit moved) {
-        return e.hasSelection() && e.text().charAt(e.selectionEnd() - 1) == '\n'
-                && moved.selectionEnd() == moved.text().length();
+        return e.hasSelection() && e.text().toString().charAt(e.selectionEnd() - 1) == '\n'
+                && moved.selectionEnd() == moved.text().toString().length();
     }
 
     @Property(tries = 400)
     void moveDownThenUpReturnsTheOriginal(@ForAll("documents") String text, @ForAll int a, @ForAll int b) {
         var e = edit(text, a, b);
         var down = e.moveLines(true);
-        if (!down.text().equals(e.text())) {
+        if (!down.text().toString().equals(e.text().toString())) {
             Assumptions.assumeFalse(breakLost(e, down));
             assertThat(down.moveLines(false)).isEqualTo(e);
         }
@@ -61,7 +61,7 @@ class TextEditLinesLawsTest {
     void moveUpThenDownReturnsTheOriginal(@ForAll("documents") String text, @ForAll int a, @ForAll int b) {
         var e = edit(text, a, b);
         var up = e.moveLines(false);
-        if (!up.text().equals(e.text())) {
+        if (!up.text().toString().equals(e.text().toString())) {
             assertThat(up.moveLines(true)).isEqualTo(e);
         }
     }
@@ -71,8 +71,8 @@ class TextEditLinesLawsTest {
                                               @ForAll boolean down) {
         var e = edit(text, a, b);
         var moved = e.moveLines(down);
-        assertThat(moved.text().split("\n", -1)).hasSize(text.split("\n", -1).length);
-        assertThat(moved.text().split("\n", -1)).containsExactlyInAnyOrder(text.split("\n", -1));
+        assertThat(moved.text().toString().split("\n", -1)).hasSize(text.split("\n", -1).length);
+        assertThat(moved.text().toString().split("\n", -1)).containsExactlyInAnyOrder(text.split("\n", -1));
         if (!breakLost(e, moved)) {
             assertThat(moved.selected()).isEqualTo(e.selected());
         }
@@ -106,8 +106,8 @@ class TextEditLinesLawsTest {
             }
         }
         // up: the copy goes above; down: below. Both give the same sequence of lines.
-        assertThat(result.text().split("\n", -1)).containsExactlyElementsOf(expected);
-        assertThat(result.text().split("\n", -1)).hasSize(lines.size() + span[1] - span[0] + 1);
+        assertThat(result.text().toString().split("\n", -1)).containsExactlyElementsOf(expected);
+        assertThat(result.text().toString().split("\n", -1)).hasSize(lines.size() + span[1] - span[0] + 1);
     }
 
     @Property(tries = 400)
@@ -118,7 +118,7 @@ class TextEditLinesLawsTest {
         int n = span[1] - span[0] + 1;
         var result = e.deleteLines();
         if (n < count) {
-            assertThat(result.text().split("\n", -1)).hasSize(count - n);
+            assertThat(result.text().toString().split("\n", -1)).hasSize(count - n);
         }
         assertThat(result.hasSelection()).isFalse();
     }
@@ -134,7 +134,7 @@ class TextEditLinesLawsTest {
         var e = edit(text, a, a);
         var joined = e.joinLines();
         if (e.caret() < text.length() && text.indexOf('\n', e.caret()) >= 0) {
-            assertThat(joined.text().split("\n", -1)).hasSize(text.split("\n", -1).length - 1);
+            assertThat(joined.text().toString().split("\n", -1)).hasSize(text.split("\n", -1).length - 1);
         } else {
             assertThat(joined).isEqualTo(e);
         }
@@ -146,8 +146,8 @@ class TextEditLinesLawsTest {
         var e = edit(text, a, b);
         for (var next : List.of(e.moveLines(true), e.moveLines(false), e.duplicateLines(true),
                 e.duplicateLines(false), e.deleteLines(), e.joinLines())) {
-            assertThat(next.anchor()).isBetween(0, next.text().length());
-            assertThat(next.caret()).isBetween(0, next.text().length());
+            assertThat(next.anchor()).isBetween(0, next.text().toString().length());
+            assertThat(next.caret()).isBetween(0, next.text().toString().length());
         }
     }
 }

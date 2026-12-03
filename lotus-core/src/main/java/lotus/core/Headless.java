@@ -442,7 +442,7 @@ public final class Headless<S, M> {
     }
 
     private static String marked(TextEdit e) {
-        var shown = e.shown();
+        var shown = e.shown().toString();
         if (e.composing()) {
             var c = e.composition().orElseThrow();
             int end = c.start() + c.text().length();

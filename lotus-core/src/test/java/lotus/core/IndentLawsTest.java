@@ -67,7 +67,7 @@ class IndentLawsTest {
         // a selection over several lines: past the first line break after its start
         int to = Math.max(text.indexOf('\n', from) + 1, Math.max(a, b) % (text.length() + 1));
         var edit = TextEdit.multiline(text).select(from, to);
-        assertThat(edit.indent(unit).outdent(unit).text()).isEqualTo(text);
+        assertThat(edit.indent(unit).outdent(unit).text().toString()).isEqualTo(text);
     }
 
     @Property(tries = 200)
@@ -76,8 +76,8 @@ class IndentLawsTest {
         var lead = unit.unit().repeat(depth);
         var line = lead + "if (ready) " + opener;
         var edit = TextEdit.multiline(line).select(line.length(), line.length()).newline(unit);
-        assertThat(edit.text()).isEqualTo(line + "\n" + lead + unit.unit());
-        assertThat(edit.caret()).isEqualTo(edit.text().length());
+        assertThat(edit.text().toString()).isEqualTo(line + "\n" + lead + unit.unit());
+        assertThat(edit.caret()).isEqualTo(edit.text().toString().length());
     }
 
     @Provide
@@ -91,7 +91,7 @@ class IndentLawsTest {
         var text = lead + "run() {}";
         int at = text.length() - 1;
         var edit = TextEdit.multiline(text).select(at, at).newline(unit);
-        assertThat(edit.text()).isEqualTo(lead + "run() {\n" + lead + unit.unit() + "\n" + lead + "}");
+        assertThat(edit.text().toString()).isEqualTo(lead + "run() {\n" + lead + unit.unit() + "\n" + lead + "}");
         assertThat(edit.caret()).isEqualTo((lead + "run() {\n" + lead + unit.unit()).length());
     }
 
@@ -99,7 +99,7 @@ class IndentLawsTest {
     void enterElsewhereKeepsTheIndent(@ForAll("units") Indent unit, @ForAll @IntRange(max = 4) int depth) {
         var line = unit.unit().repeat(depth) + "call();";
         var edit = TextEdit.multiline(line).select(line.length(), line.length()).newline(unit);
-        assertThat(edit.text()).isEqualTo(line + "\n" + unit.unit().repeat(depth));
+        assertThat(edit.text().toString()).isEqualTo(line + "\n" + unit.unit().repeat(depth));
     }
 
     /** Enter after an opener, then the closer: the closer lines up with the opener's line. */
@@ -110,7 +110,7 @@ class IndentLawsTest {
         var line = lead + "x = " + "{([".charAt(which);
         var edit = TextEdit.multiline(line).select(line.length(), line.length()).newline(unit)
                 .type(String.valueOf(Indent.CLOSES.charAt(which)), unit);
-        assertThat(edit.text()).isEqualTo(line + "\n" + lead + Indent.CLOSES.charAt(which));
+        assertThat(edit.text().toString()).isEqualTo(line + "\n" + lead + Indent.CLOSES.charAt(which));
     }
 
     @Property(tries = 200)
@@ -139,8 +139,8 @@ class IndentLawsTest {
     @Example
     void backspaceOutsideAnIndentDeletesOneCharacter() {
         var edit = TextEdit.multiline("    ab").select(6, 6);
-        assertThat(edit.backspace(Indent.spaces(4)).text()).isEqualTo("    a");
-        assertThat(TextEdit.multiline("\t\tx").select(2, 2).backspace(Indent.TABS).text()).isEqualTo("\tx");
+        assertThat(edit.backspace(Indent.spaces(4)).text().toString()).isEqualTo("    a");
+        assertThat(TextEdit.multiline("\t\tx").select(2, 2).backspace(Indent.TABS).text().toString()).isEqualTo("\tx");
     }
 
     @Example
@@ -178,10 +178,10 @@ class IndentLawsTest {
         var line = lead + marker + " " + item;
         var edit = TextEdit.multiline(line).select(line.length(), line.length()).newlineInList();
         var next = marker.endsWith(".") ? (Integer.parseInt(marker.substring(0, marker.length() - 1)) + 1) + "." : marker;
-        assertThat(edit.text()).isEqualTo(line + "\n" + lead + next + " ");
+        assertThat(edit.text().toString()).isEqualTo(line + "\n" + lead + next + " ");
         var ended = edit.newlineInList();
-        assertThat(ended.text()).isEqualTo(line + "\n" + lead);
-        assertThat(ended.caret()).isEqualTo(ended.text().length());
+        assertThat(ended.text().toString()).isEqualTo(line + "\n" + lead);
+        assertThat(ended.caret()).isEqualTo(ended.text().toString().length());
     }
 
     @Provide
@@ -191,7 +191,7 @@ class IndentLawsTest {
 
     @Example
     void outsideAListANewLineKeepsTheIndentOnly() {
-        assertThat(TextEdit.multiline("  plain").select(7, 7).newlineInList().text()).isEqualTo("  plain\n  ");
-        assertThat(TextEdit.multiline("-not a list").select(11, 11).newlineInList().text()).isEqualTo("-not a list\n");
+        assertThat(TextEdit.multiline("  plain").select(7, 7).newlineInList().text().toString()).isEqualTo("  plain\n  ");
+        assertThat(TextEdit.multiline("-not a list").select(11, 11).newlineInList().text().toString()).isEqualTo("-not a list\n");
     }
 }

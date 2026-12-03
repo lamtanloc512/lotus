@@ -389,9 +389,9 @@ class EditorTest {
             app.frame();
         }
         var edit = app.interaction().area().orElseThrow().edit();
-        assertThat(edit.text()).isEqualTo(app.state().text());
-        assertThat(Graphemes.isBoundary(edit.text(), edit.caret())).isTrue();
-        assertThat(Graphemes.isBoundary(edit.text(), edit.anchor())).isTrue();
+        assertThat(edit.text().toString()).isEqualTo(app.state().text());
+        assertThat(Graphemes.isBoundary(edit.text().toString(), edit.caret())).isTrue();
+        assertThat(Graphemes.isBoundary(edit.text().toString(), edit.anchor())).isTrue();
         for (int i = 0; i < 200 && !app.interaction().area().orElseThrow().undo().isEmpty(); i++) {
             app.key("mod-z").frame();
         }
@@ -410,9 +410,9 @@ class EditorTest {
     void theCaretAlwaysStandsInTheTextAndInView(@ForAll("scripts") List<String> script) {
         var app = run(lines(30), script);
         var edit = app.interaction().area().orElseThrow().edit();
-        assertThat(edit.text()).isEqualTo(app.state().text());
-        assertThat(Graphemes.isBoundary(edit.text(), edit.caret())).isTrue();
-        assertThat(Graphemes.isBoundary(edit.text(), edit.anchor())).isTrue();
+        assertThat(edit.text().toString()).isEqualTo(app.state().text());
+        assertThat(Graphemes.isBoundary(edit.text().toString(), edit.caret())).isTrue();
+        assertThat(Graphemes.isBoundary(edit.text().toString(), edit.anchor())).isTrue();
         var view = app.overlay().editors().values().iterator().next();
         view.caret().ifPresent(c -> assertThat(c.y()).isBetween(view.box().bounds().y() - 0.01f,
                 view.box().bounds().bottom() - c.height() + 0.01f));

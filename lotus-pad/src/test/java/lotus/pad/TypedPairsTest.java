@@ -48,10 +48,10 @@ class TypedPairsTest {
         var edit = TextEdit.multiline(text);
         int caret = Math.floorMod(at, text.length() + 1);
         var next = edit.select(caret, caret).type(c, Indent.TABS, CODE);
-        assertThat(Graphemes.isBoundary(next.text(), next.caret())).as("caret").isTrue();
-        assertThat(Graphemes.isBoundary(next.text(), next.anchor())).as("anchor").isTrue();
-        Assume.that(next.text().length() > text.length()); // a closer at a line's start takes its indent off instead
-        assertThat(Code.typedOne(text, next.text(), CODE)).isTrue();
+        assertThat(Graphemes.isBoundary(next.text().toString(), next.caret())).as("caret").isTrue();
+        assertThat(Graphemes.isBoundary(next.text().toString(), next.anchor())).as("anchor").isTrue();
+        Assume.that(next.text().toString().length() > text.length()); // a closer at a line's start takes its indent off instead
+        assertThat(Code.typedOne(text, next.text().toString(), CODE)).isTrue();
     }
 
     @Provide

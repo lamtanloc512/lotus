@@ -29,7 +29,7 @@ class TextEditCommentTest {
     }
 
     static String shown(TextEdit e) {
-        var sb = new StringBuilder(e.text());
+        var sb = new StringBuilder(e.text().toString());
         if (e.hasSelection()) {
             sb.insert(e.selectionEnd(), '|').insert(e.selectionStart(), '|');
         } else {
@@ -90,7 +90,7 @@ class TextEditCommentTest {
     void theSelectionStaysOnTheSameText() {
         var e = at("x\n  one |two\n  three| four\ny");
         var commented = e.toggleComment(SLASHES);
-        assertThat(commented.text()).isEqualTo("x\n  // one two\n  // three four\ny");
+        assertThat(commented.text().toString()).isEqualTo("x\n  // one two\n  // three four\ny");
         assertThat(commented.selected()).isEqualTo("two\n  // three");
         assertThat(shown(commented)).isEqualTo("x\n  // one |two\n  // three| four\ny");
         assertThat(commented.toggleComment(SLASHES)).isEqualTo(e);
@@ -100,7 +100,7 @@ class TextEditCommentTest {
     void aBackwardsSelectionKeepsItsDirection() {
         var e = TextEdit.multiline("a\nb").select(3, 0);
         var c = e.toggleComment(SLASHES);
-        assertThat(c.text()).isEqualTo("// a\n// b");
+        assertThat(c.text().toString()).isEqualTo("// a\n// b");
         assertThat(c.anchor()).isGreaterThan(c.caret());
     }
 
@@ -190,16 +190,16 @@ class TextEditCommentTest {
     void theNumberOfLinesNeverChanges(@ForAll("documents") String text, @ForAll int a, @ForAll int b,
                                       @ForAll("comments") Comment how) {
         var next = edit(text, a, b).toggleComment(how);
-        assertThat(next.text().split("\n", -1)).hasSize(text.split("\n", -1).length);
-        assertThat(next.anchor()).isBetween(0, next.text().length());
-        assertThat(next.caret()).isBetween(0, next.text().length());
+        assertThat(next.text().toString().split("\n", -1)).hasSize(text.split("\n", -1).length);
+        assertThat(next.anchor()).isBetween(0, next.text().toString().length());
+        assertThat(next.caret()).isBetween(0, next.text().toString().length());
     }
 
     @Property(tries = 500)
     void blankLinesNeverChange(@ForAll("documents") String text, @ForAll int a, @ForAll int b,
                                @ForAll("comments") Comment how) {
         var before = text.split("\n", -1);
-        var after = edit(text, a, b).toggleComment(how).text().split("\n", -1);
+        var after = edit(text, a, b).toggleComment(how).text().toString().split("\n", -1);
         for (int i = 0; i < before.length; i++) {
             if (before[i].isBlank()) {
                 assertThat(after[i]).isEqualTo(before[i]);
@@ -213,7 +213,7 @@ class TextEditCommentTest {
         var e = edit(text, a, b);
         int[] span = TextEditLinesLawsTest.touched(e);
         var before = text.split("\n", -1);
-        var after = e.toggleComment(how).text().split("\n", -1);
+        var after = e.toggleComment(how).text().toString().split("\n", -1);
         for (int i = 0; i < before.length; i++) {
             if (i < span[0] || i > span[1]) {
                 assertThat(after[i]).isEqualTo(before[i]);
@@ -245,7 +245,7 @@ class TextEditCommentTest {
         var e = edit(text, a, b);
         var how = html ? HTML : new Comment.Block("/*", "*/");
         var once = e.toggleComment(how);
-        Assume.that(once.text().length() > text.length());
+        Assume.that(once.text().toString().length() > text.length());
         assertThat(once.toggleComment(how)).isEqualTo(e);
     }
 
@@ -270,7 +270,7 @@ class TextEditCommentTest {
         var e = edit(text, a, b);
         var once = e.toggleComment(HTML);
         Assume.that(!once.equals(e));
-        assertThat(count(once.text(), "-->") - count(once.text(), "<!--"))
+        assertThat(count(once.text().toString(), "-->") - count(once.text().toString(), "<!--"))
                 .as("closers minus openers").isEqualTo(count(text, "-->") - count(text, "<!--"));
     }
 
@@ -299,7 +299,7 @@ class TextEditCommentTest {
             }
         }
         Assume.that(anyText && !allCommented);
-        var after = e.toggleComment(new Comment.Line(token)).text().split("\n", -1);
+        var after = e.toggleComment(new Comment.Line(token)).text().toString().split("\n", -1);
         for (int i = span[0]; i <= span[1]; i++) {
             if (!lines[i].isBlank()) {
                 assertThat(after[i].stripLeading()).startsWith(token);
@@ -314,7 +314,7 @@ class TextEditCommentTest {
         var c = e.toggleComment(SLASHES);
         assertThat(c.selected().replace("// ", "")).isEqualTo(e.selected());
         if (!e.hasSelection() && e.caret() < text.length() && !c.equals(e)) {
-            assertThat(c.text().charAt(c.caret())).isEqualTo(text.charAt(e.caret()));
+            assertThat(c.text().toString().charAt(c.caret())).isEqualTo(text.charAt(e.caret()));
         }
     }
 }

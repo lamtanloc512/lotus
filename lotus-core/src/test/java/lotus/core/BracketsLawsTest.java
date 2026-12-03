@@ -220,7 +220,7 @@ class BracketsLawsTest {
         var e = TextEdit.multiline(text).select(caret, caret);
         caret = e.caret();
         var there = e.goToBracket(CODE);
-        assertThat(there.text()).isEqualTo(text);
+        assertThat(there.text().toString()).isEqualTo(text);
         assertThat(there.hasSelection()).isFalse();
         assertThat(Graphemes.isBoundary(text, there.caret())).as("caret %d in %s", there.caret(), text).isTrue();
         assertThat(Graphemes.isBoundary(text, there.anchor())).as("anchor").isTrue();

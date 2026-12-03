@@ -29,7 +29,7 @@ class TextEditPairsTest {
     }
 
     static String shown(TextEdit e) {
-        var sb = new StringBuilder(e.text());
+        var sb = new StringBuilder(e.text().toString());
         if (e.hasSelection()) {
             sb.insert(e.selectionEnd(), '|').insert(e.selectionStart(), '|');
         } else {
@@ -153,7 +153,7 @@ class TextEditPairsTest {
     void wrappingKeepsTheDirectionOfTheSelection() {
         var backwards = TextEdit.multiline("abcd").select(3, 1);
         var wrapped = backwards.type("(", TABS, CODE);
-        assertThat(wrapped.text()).isEqualTo("a(bc)d");
+        assertThat(wrapped.text().toString()).isEqualTo("a(bc)d");
         assertThat(wrapped.anchor()).isEqualTo(4);
         assertThat(wrapped.caret()).isEqualTo(2);
     }
@@ -210,7 +210,7 @@ class TextEditPairsTest {
     void backspaceKeepsTheSpaceIndentRule() {
         var spaces = Indent.spaces(4);
         var e = TextEdit.multiline("        x").select(8, 8);
-        assertThat(e.backspace(spaces, CODE).text()).isEqualTo("    x");
+        assertThat(e.backspace(spaces, CODE).text().toString()).isEqualTo("    x");
     }
 
     // ---- when it does nothing extra -----------------------------------------------------------
@@ -235,13 +235,13 @@ class TextEditPairsTest {
     @Example
     void whileAnInputMethodComposesTypingIsNotPaired() {
         var composing = at("|").compose("a", 1, -1, -1);
-        assertThat(composing.type("(", TABS, CODE).text()).isEqualTo(composing.type("(", TABS).text());
+        assertThat(composing.type("(", TABS, CODE).text().toString()).isEqualTo(composing.type("(", TABS).text().toString());
     }
 
     @Example
     void aCloserTypedOnItsOwnIndentedLineStillTakesTheIndentOff() {
         var e = TextEdit.multiline("{\n\t\n}").select(3, 3);
-        assertThat(e.type("}", TABS, CODE).text()).isEqualTo("{\n}\n}");
+        assertThat(e.type("}", TABS, CODE).text().toString()).isEqualTo("{\n}\n}");
     }
 
     // ---- laws ---------------------------------------------------------------------------------
@@ -257,8 +257,8 @@ class TextEditPairsTest {
 
     /** Caret and anchor stand between user-perceived characters. */
     static void onBoundaries(TextEdit e) {
-        assertThat(Graphemes.isBoundary(e.text(), e.caret())).as("caret %d in %s", e.caret(), e.text()).isTrue();
-        assertThat(Graphemes.isBoundary(e.text(), e.anchor())).as("anchor %d in %s", e.anchor(), e.text()).isTrue();
+        assertThat(Graphemes.isBoundary(e.text().toString(), e.caret())).as("caret %d in %s", e.caret(), e.text().toString()).isTrue();
+        assertThat(Graphemes.isBoundary(e.text().toString(), e.anchor())).as("anchor %d in %s", e.anchor(), e.text().toString()).isTrue();
     }
 
     @Provide
@@ -302,7 +302,7 @@ class TextEditPairsTest {
         Assume.that(paired.isPresent());
         var closer = CODE.closerOf(c);
         var done = paired.get().type("" + closer, TABS, CODE);
-        assertThat(done.text()).isEqualTo(e.insert("" + c + closer).text());
+        assertThat(done.text().toString()).isEqualTo(e.insert("" + c + closer).text().toString());
         assertThat(done.caret()).isEqualTo(e.caret() + 2);
     }
 
@@ -322,8 +322,8 @@ class TextEditPairsTest {
         var paired = e.pair(c, CODE);
         Assume.that(paired.isPresent());
         var p = paired.get();
-        assertThat(p.text().substring(0, e.caret())).isEqualTo(text.substring(0, e.caret()));
-        assertThat(p.text().substring(e.caret() + 2)).isEqualTo(text.substring(e.caret()));
+        assertThat(p.text().toString().substring(0, e.caret())).isEqualTo(text.substring(0, e.caret()));
+        assertThat(p.text().toString().substring(e.caret() + 2)).isEqualTo(text.substring(e.caret()));
         assertThat(p.hasSelection()).isFalse();
     }
 
@@ -335,9 +335,9 @@ class TextEditPairsTest {
         Assume.that(wrapped.isPresent());
         var w = wrapped.get();
         assertThat(w.selected()).isEqualTo(e.selected());
-        assertThat(w.text()).hasSize(text.length() + 2);
-        assertThat(w.text().charAt(w.selectionStart() - 1)).isEqualTo(c);
-        assertThat(w.text().charAt(w.selectionEnd())).isEqualTo(CODE.closerOf(c));
+        assertThat(w.text().toString()).hasSize(text.length() + 2);
+        assertThat(w.text().toString().charAt(w.selectionStart() - 1)).isEqualTo(c);
+        assertThat(w.text().toString().charAt(w.selectionEnd())).isEqualTo(CODE.closerOf(c));
         assertThat(w.anchor() < w.caret()).isEqualTo(e.anchor() < e.caret());
     }
 
@@ -347,7 +347,7 @@ class TextEditPairsTest {
         Assume.that(e.caret() < text.length());
         var over = e.overtype(text.charAt(e.caret()), CODE);
         Assume.that(over.isPresent());
-        assertThat(over.get().text()).isEqualTo(text);
+        assertThat(over.get().text().toString()).isEqualTo(text);
         assertThat(over.get().caret()).isEqualTo(e.caret() + 1);
     }
 
@@ -357,7 +357,7 @@ class TextEditPairsTest {
                                                                          @ForAll("typedChars") char c) {
         var e = edit(text, a, b);
         var next = e.type("" + c, TABS, CODE);
-        assertThat(next.text().length()).isLessThanOrEqualTo(text.length() + 2);
+        assertThat(next.text().toString().length()).isLessThanOrEqualTo(text.length() + 2);
         onBoundaries(next);
     }
 

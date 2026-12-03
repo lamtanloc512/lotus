@@ -52,7 +52,7 @@ class TextEditTest {
     }
 
     private static void assertValid(TextEdit e) {
-        var t = e.text();
+        var t = e.text().toString();
         assertThat(Graphemes.isBoundary(t, e.anchor())).as("anchor %s in %s", e.anchor(), t).isTrue();
         assertThat(Graphemes.isBoundary(t, e.caret())).as("caret %s in %s", e.caret(), t).isTrue();
         assertThat(t).doesNotContain("\n", "\r", "\t");
@@ -78,20 +78,20 @@ class TextEditTest {
         for (int i = 0; i < Graphemes.boundaries(typed).length - 1; i++) {
             e = e.delete(TextEdit.Direction.BACKWARD, TextEdit.Unit.CHARACTER);
         }
-        assertThat(e.text()).isEqualTo(start.text());
+        assertThat(e.text().toString()).isEqualTo(start.text().toString());
         assertThat(e.caret()).isEqualTo(start.caret());
     }
 
     @Property
     void movingNeverChangesTheText(@ForAll("texts") String text, @ForAll TextEdit.Direction d,
                                    @ForAll TextEdit.Unit u, @ForAll boolean extend) {
-        assertThat(TextEdit.of(text).move(d, u, extend).text()).isEqualTo(text);
+        assertThat(TextEdit.of(text).move(d, u, extend).text().toString()).isEqualTo(text);
     }
 
     @Property
     void selectAllThenTypingReplacesEverything(@ForAll("texts") String text, @ForAll("typed") String typed) {
         var e = TextEdit.of(text).selectAll().insert(typed);
-        assertThat(e.text()).isEqualTo(typed);
+        assertThat(e.text().toString()).isEqualTo(typed);
         assertThat(e.caret()).isEqualTo(typed.length());
     }
 
@@ -112,8 +112,8 @@ class TextEditTest {
                                          @ForAll("typed") String committed) {
         var e = TextEdit.of(text);
         var composed = e.compose(draft, draft.length(), -1, -1);
-        assertThat(composed.text()).isEqualTo(text); // uncommitted text is not the program's
-        assertThat(composed.shown()).isEqualTo(text + draft);
+        assertThat(composed.text().toString()).isEqualTo(text); // uncommitted text is not the program's
+        assertThat(composed.shown().toString()).isEqualTo(text + draft);
         assertThat(composed.commit(committed, -1, -1)).isEqualTo(e.insert(committed));
         assertThat(composed.compose("", 0, -1, -1)).isEqualTo(e);
     }
@@ -125,7 +125,7 @@ class TextEditTest {
         for (var op : ops) {
             e = op.apply(e);
         }
-        assertThat(e.adopt(e.text())).isSameAs(e);
+        assertThat(e.adopt(e.text().toString())).isSameAs(e);
         assertValid(e.adopt(text + "x"));
     }
 
@@ -137,31 +137,31 @@ class TextEditTest {
         e = e.move(TextEdit.Direction.BACKWARD, TextEdit.Unit.WORD, false)
                 .move(TextEdit.Direction.BACKWARD, TextEdit.Unit.WORD, false);
         assertThat(e.caret()).isEqualTo("xin ".length());
-        assertThat(e.delete(TextEdit.Direction.FORWARD, TextEdit.Unit.WORD).text()).isEqualTo("xin , thế giới");
+        assertThat(e.delete(TextEdit.Direction.FORWARD, TextEdit.Unit.WORD).text().toString()).isEqualTo("xin , thế giới");
         assertThat(e.move(TextEdit.Direction.FORWARD, TextEdit.Unit.LINE, true).selected()).isEqualTo("chào, thế giới");
-        assertThat(TextEdit.of("a😀").delete(TextEdit.Direction.BACKWARD, TextEdit.Unit.CHARACTER).text())
+        assertThat(TextEdit.of("a😀").delete(TextEdit.Direction.BACKWARD, TextEdit.Unit.CHARACTER).text().toString())
                 .isEqualTo("a");
-        assertThat(TextEdit.of("line\none\ttab\u0007").text()).isEqualTo("line one tab");
+        assertThat(TextEdit.of("line\none\ttab\u0007").text().toString()).isEqualTo("line one tab");
     }
 
     @Example
     void inputMethodsMayRewriteLettersAlreadyTyped() {
         // a Telex-style input method replaces "tieengs" letters it already committed
         var e = TextEdit.of("tieng").commit("tiếng", 0, 5);
-        assertThat(e.text()).isEqualTo("tiếng");
+        assertThat(e.text().toString()).isEqualTo("tiếng");
         assertThat(e.caret()).isEqualTo(5);
-        assertThat(TextEdit.of("ab").commit("c", 9, 12).text()).isEqualTo("abc"); // bad range: at the caret
+        assertThat(TextEdit.of("ab").commit("c", 9, 12).text().toString()).isEqualTo("abc"); // bad range: at the caret
     }
 
     /** Deleting what stood before a combining mark joins the mark to the character before: the caret steps past it. */
     @Example
     void anEditNeverLeavesTheCaretInsideACharacter() {
         var joined = new TextEdit("aaa\n\u0301b", 4, 4, java.util.Optional.empty(), true).backspace(lotus.api.Indent.TABS);
-        assertThat(joined.text()).isEqualTo("aaa\u0301b");
+        assertThat(joined.text().toString()).isEqualTo("aaa\u0301b");
         assertThat(joined.caret()).isEqualTo(4);
-        assertThat(Graphemes.isBoundary(joined.text(), joined.caret())).isTrue();
+        assertThat(Graphemes.isBoundary(joined.text().toString(), joined.caret())).isTrue();
         var cut = new TextEdit("ab\u0301", 0, 1, java.util.Optional.empty(), true).insert("x"); // plain text is untouched
-        assertThat(cut.text()).isEqualTo("xb\u0301");
+        assertThat(cut.text().toString()).isEqualTo("xb\u0301");
         assertThat(cut.caret()).isEqualTo(1);
     }
 

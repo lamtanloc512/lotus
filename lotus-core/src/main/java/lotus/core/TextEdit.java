@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.api.Rope;
 
 /**
  * The editing state of one single-line text input: its text, the selection, and an IME composition in
@@ -17,13 +18,16 @@ import java.util.Optional;
  * place of the text between {@code start} and {@code end}, but is not part of {@link #text()} until it is
  * committed: the program only sees committed text.
  *
- * @param text        the committed text, one line
+ * <p>The text is a {@link Rope}: an edit replaces the range it touches and shares the rest with the text
+ * before, so typing in a long document costs what the edit touched, and old versions are cheap to keep.
+ *
+ * @param text        the committed text
  * @param anchor      where the selection began
  * @param caret       where the selection ends
  * @param composition the composition in progress, if any
  * @param multiline   line breaks are text (a multi-line editor), not something to clean away
  */
-public record TextEdit(String text, int anchor, int caret, Optional<Composition> composition, boolean multiline) {
+public record TextEdit(Rope text, int anchor, int caret, Optional<Composition> composition, boolean multiline) {
 
     /**
      * Text an input method is composing, shown in place of {@code text[start, end)}.
@@ -61,7 +65,12 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
 
     /** A single-line edit. */
     public TextEdit(String text, int anchor, int caret, Optional<Composition> composition) {
-        this(text, anchor, caret, composition, false);
+        this(Rope.of(text), anchor, caret, composition, false);
+    }
+
+    /** An edit of {@code text}, a string. */
+    public TextEdit(String text, int anchor, int caret, Optional<Composition> composition, boolean multiline) {
+        this(Rope.of(text), anchor, caret, composition, multiline);
     }
 
     public TextEdit {
@@ -98,12 +107,17 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         return new TextEdit(clean, 0, 0, Optional.empty(), true);
     }
 
+    /** {@code text}, a rope (its line breaks already {@code \n}), as a multi-line document, the caret at its start. */
+    public static TextEdit multiline(Rope text) {
+        return new TextEdit(text, 0, 0, Optional.empty(), true);
+    }
+
     /** This edit's text with a selection from {@code anchor} to {@code caret} (clamped onto characters). */
     public TextEdit select(int anchor, int caret) {
         return with(text, Graphemes.floor(text, anchor), Graphemes.floor(text, caret), Optional.empty());
     }
 
-    private TextEdit with(String text, int anchor, int caret, Optional<Composition> composition) {
+    private TextEdit with(Rope text, int anchor, int caret, Optional<Composition> composition) {
         if (composition.isPresent()) { // the input method owns the caret while it composes
             return new TextEdit(text, anchor, caret, composition, multiline);
         }
@@ -115,7 +129,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
      * stood before a combining mark joins the mark to the character before, and the caret may not rest between
      * them.
      */
-    private static int settled(String text, int index) {
+    private static int settled(CharSequence text, int index) {
         if (index <= 0 || index >= text.length() || text.charAt(index) < 0x300) {
             return index; // nothing below U+0300 continues a character (lines break at \n only)
         }
@@ -139,7 +153,34 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
 
     /** The selected text, possibly empty. */
     public String selected() {
-        return text.substring(selectionStart(), selectionEnd());
+        return sub(selectionStart(), selectionEnd());
+    }
+
+    /** {@code text[from, to)} as a string. */
+    private String sub(int from, int to) {
+        return text.slice(from, to).toString();
+    }
+
+    /** {@code true} if {@code s} stands in the text at {@code at}. */
+    private boolean startsWith(String s, int at) {
+        if (at < 0 || at + s.length() > text.length()) {
+            return false;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            if (text.charAt(at + i) != s.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The parts one after another, as one rope: ropes are shared, strings copied. */
+    private static Rope join(CharSequence... parts) {
+        var out = Rope.empty();
+        for (var p : parts) {
+            out = out.concat(p instanceof Rope rope ? rope : Rope.of(p));
+        }
+        return out;
     }
 
     /** {@code true} while an input method is composing. */
@@ -148,8 +189,8 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
     }
 
     /** The text as shown: committed text with the composition in place. */
-    public String shown() {
-        return composition.map(c -> text.substring(0, c.start()) + c.text() + text.substring(c.end())).orElse(text);
+    public Rope shown() {
+        return composition.map(c -> text.replace(c.start(), c.end(), Rope.of(c.text()))).orElse(text);
     }
 
     /** Where the caret stands in {@link #shown()}. */
@@ -161,7 +202,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
     public TextEdit insert(String typed) {
         var s = normalize(typed);
         int from = selectionStart();
-        var t = text.substring(0, from) + s + text.substring(selectionEnd());
+        var t = text.replace(from, selectionEnd(), Rope.of(s));
         int at = Graphemes.floor(t, from + s.length());
         return with(t, at, at, Optional.empty());
     }
@@ -195,8 +236,8 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
     public TextEdit selectLine(int index) {
         int i = Math.clamp(index, 0, text.length());
         int start = lineStart(i);
-        int end = text.indexOf('\n', i);
-        return with(text, start, end < 0 ? text.length() : end + 1, Optional.empty());
+        int end = lineEnd(i);
+        return with(text, start, end < text.length() ? end + 1 : text.length(), Optional.empty());
     }
 
     /** Selects all the text. */
@@ -212,7 +253,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         int to = target(caret, direction, unit);
         int from = Math.min(caret, to);
         int end = Math.max(caret, to);
-        var t = text.substring(0, from) + text.substring(end);
+        var t = text.replace(from, end, Rope.empty());
         return with(t, from, from, Optional.empty());
     }
 
@@ -270,14 +311,21 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
      * does when a page sets a field's value.
      */
     public TextEdit adopt(String value) {
+        if (value.length() == text.length() && text.toString().equals(value)) {
+            return this;
+        }
+        return adopt(Rope.of(normalize(value)));
+    }
+
+    /** {@link #adopt(String)} for a rope, which is taken as it is (its line breaks are {@code \n} already). */
+    public TextEdit adopt(Rope value) {
         if (value.equals(text)) {
             return this;
         }
-        var clean = normalize(value);
-        if (clean.length() != text.length()) {
-            return with(clean, clean.length(), clean.length(), Optional.empty());
+        if (value.length() != text.length()) {
+            return with(value, value.length(), value.length(), Optional.empty());
         }
-        return with(clean, Graphemes.floor(clean, anchor), Graphemes.floor(clean, caret), Optional.empty());
+        return with(value, Graphemes.floor(value, anchor), Graphemes.floor(value, caret), Optional.empty());
     }
 
     private boolean validRange(int start, int end) {
@@ -296,12 +344,11 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
     }
 
     private int lineStart(int i) {
-        return text.lastIndexOf('\n', i - 1) + 1;
+        return text.lineStart(text.lineOf(Math.clamp(i, 0, text.length())));
     }
 
     private int lineEnd(int i) {
-        int n = text.indexOf('\n', i);
-        return n < 0 ? text.length() : n;
+        return text.lineEnd(text.lineOf(Math.clamp(i, 0, text.length())));
     }
 
     // ---- multi-line editing ---------------------------------------------------------------------
@@ -337,8 +384,8 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         while (end < from && (text.charAt(end) == ' ' || text.charAt(end) == '\t')) {
             end++;
         }
-        var leading = text.substring(start, end);
-        var before = text.substring(start, from).stripTrailing();
+        var leading = sub(start, end);
+        var before = sub(start, from).stripTrailing();
         boolean opens = !before.isEmpty() && indent.opens().indexOf(before.charAt(before.length() - 1)) >= 0;
         if (!opens) {
             return insert("\n" + leading);
@@ -352,7 +399,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         if (!closes) {
             return insert("\n" + inner);
         }
-        var t = text.substring(0, from) + "\n" + inner + "\n" + leading + text.substring(after);
+        var t = text.replace(from, after, Rope.of("\n" + inner + "\n" + leading));
         int at = from + 1 + inner.length();
         return with(t, at, at, Optional.empty());
     }
@@ -369,13 +416,13 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
     public TextEdit newlineInList() {
         int from = selectionStart();
         int start = lineStart(from);
-        var line = text.substring(start, lineEnd(from));
+        var line = sub(start, lineEnd(from));
         var m = ITEM.matcher(line);
         if (!m.matches() || from - start < m.end(5)) {
             return newline(lotus.api.Indent.TABS.opens(""));
         }
         if (m.group(6).isBlank() && !hasSelection()) { // an empty item: end the list
-            var t = text.substring(0, start) + m.group(1) + text.substring(lineEnd(from));
+            var t = text.replace(start, lineEnd(from), Rope.of(m.group(1)));
             int at = start + m.group(1).length();
             return with(t, at, at, Optional.empty());
         }
@@ -393,12 +440,12 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             return insert(typed);
         }
         int start = lineStart(caret);
-        var leading = text.substring(start, caret);
+        var leading = sub(start, caret);
         if (leading.isEmpty() || !leading.isBlank() || leading.indexOf('\n') >= 0) {
             return insert(typed);
         }
         var outer = dedent(leading, indent);
-        var t = text.substring(0, start) + outer + typed + text.substring(caret);
+        var t = text.replace(start, caret, Rope.of(outer + typed));
         int at = start + outer.length() + 1;
         return with(t, at, at, Optional.empty());
     }
@@ -441,7 +488,8 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         }
         int from = selectionStart();
         int to = selectionEnd();
-        var t = text.substring(0, from) + c + text.substring(from, to) + syntax.closerOf(c) + text.substring(to);
+        var t = join(text.slice(0, from), String.valueOf(c), text.slice(from, to), String.valueOf(syntax.closerOf(c)),
+                text.slice(to, text.length()));
         if (!Graphemes.isBoundary(t, from + 1) || !Graphemes.isBoundary(t, to + 1)) {
             return Optional.empty(); // the opener would join a mark that starts the selection
         }
@@ -468,7 +516,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         if (quote && caret > 0 && Character.isLetterOrDigit(Character.codePointBefore(text, caret))) {
             return Optional.empty();
         }
-        var t = text.substring(0, caret) + c + syntax.closerOf(c) + text.substring(caret);
+        var t = text.replace(caret, caret, Rope.of("" + c + syntax.closerOf(c)));
         return Optional.of(with(t, caret + 1, caret + 1, Optional.empty()));
     }
 
@@ -481,7 +529,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             char before = text.charAt(caret - 1);
             if ((syntax.isOpener(before) || syntax.isQuote(before)) && text.charAt(caret) == syntax.closerOf(before)
                     && Graphemes.previous(text, caret) == caret - 1 && Graphemes.next(text, caret) == caret + 1) {
-                var t = text.substring(0, caret - 1) + text.substring(caret + 1);
+                var t = text.replace(caret - 1, caret + 1, Rope.empty());
                 if (Graphemes.isBoundary(t, caret - 1)) {
                     return with(t, caret - 1, caret - 1, Optional.empty());
                 }
@@ -499,13 +547,13 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             return delete(Direction.BACKWARD, Unit.CHARACTER);
         }
         int start = lineStart(caret);
-        var leading = text.substring(start, caret);
+        var leading = sub(start, caret);
         if (leading.isEmpty() || leading.chars().anyMatch(c -> c != ' ')) {
             return delete(Direction.BACKWARD, Unit.CHARACTER);
         }
         int n = indent.columns();
         int keep = (leading.length() - 1) / n * n;
-        var t = text.substring(0, start + keep) + text.substring(caret);
+        var t = text.replace(start + keep, caret, Rope.empty());
         return with(t, start + keep, start + keep, Optional.empty());
     }
 
@@ -514,12 +562,11 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
      * otherwise inserts one level at the caret (replacing the selection), spaces up to the next level.
      */
     public TextEdit indent(lotus.api.Indent indent) {
-        if (!hasSelection() || text.indexOf('\n', selectionStart()) < 0
-                || text.indexOf('\n', selectionStart()) >= selectionEnd()) {
+        if (!hasSelection() || text.lineOf(selectionStart()) == text.lineOf(selectionEnd())) {
             if (indent.tabs()) {
                 return insert("\t");
             }
-            int column = Lines.expand(text.substring(lineStart(selectionStart()), selectionStart())).length();
+            int column = Lines.expand(sub(lineStart(selectionStart()), selectionStart())).length();
             int n = indent.columns();
             return insert(" ".repeat(n - column % n));
         }
@@ -562,8 +609,8 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             }
             int nend = lineEnd(to + 1);
             int next = nend - to - 1;
-            var t = text.substring(0, from) + text.substring(to + 1, nend) + "\n" + text.substring(from, to)
-                    + text.substring(nend);
+            var t = join(text.slice(0, from), text.slice(to + 1, nend), "\n", text.slice(from, to),
+                    text.slice(nend, text.length()));
             int through = nend < text.length() ? nend + 1 : text.length(); // after the block's own break
             return moved(t, p -> p == to + 1 && end > to ? through
                     : p >= from && p <= to ? p + next + 1
@@ -574,8 +621,8 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         }
         int ps = lineStart(from - 1);
         int block = to - from;
-        var t = text.substring(0, ps) + text.substring(from, to) + "\n" + text.substring(ps, from - 1)
-                + text.substring(to);
+        var t = join(text.slice(0, ps), text.slice(from, to), "\n", text.slice(ps, from - 1),
+                text.slice(to, text.length()));
         return moved(t, p -> p >= from && p <= end ? p - (from - ps) : p >= ps && p < from ? p + block + 1 : p);
     }
 
@@ -589,10 +636,10 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         int to = span[1];
         int block = to - from;
         if (down) {
-            var t = text.substring(0, to) + "\n" + text.substring(from, to) + text.substring(to);
+            var t = join(text.slice(0, to), "\n", text.slice(from, to), text.slice(to, text.length()));
             return moved(t, p -> p >= from && p <= to ? p + block + 1 : p);
         }
-        var t = text.substring(0, from) + text.substring(from, to) + "\n" + text.substring(from);
+        var t = join(text.slice(0, to), "\n", text.slice(from, text.length()));
         return with(t, anchor, caret, Optional.empty());
     }
 
@@ -604,16 +651,16 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         int[] span = span();
         int from = span[0];
         int to = span[1];
-        String t;
+        Rope t;
         int at;
         if (to < text.length()) {
-            t = text.substring(0, from) + text.substring(to + 1);
+            t = text.replace(from, to + 1, Rope.empty());
             at = from;
         } else if (from > 0) {
-            t = text.substring(0, from - 1);
+            t = text.slice(0, from - 1);
             at = from - 1;
         } else {
-            t = "";
+            t = Rope.empty();
             at = 0;
         }
         return with(t, at, at, Optional.empty());
@@ -634,7 +681,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         while (from < nend && (text.charAt(from) == ' ' || text.charAt(from) == '\t')) {
             from++;
         }
-        var t = text.substring(0, end) + (from < nend ? " " : "") + text.substring(from);
+        var t = text.replace(end, from, Rope.of(from < nend ? " " : ""));
         return with(t, end, end, Optional.empty());
     }
 
@@ -699,10 +746,10 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             return this;
         }
         var splices = new ArrayList<Splice>();
-        if (lines.stream().allMatch(l -> text.startsWith(token, l[1]))) {
+        if (lines.stream().allMatch(l -> startsWith(token, l[1]))) {
             for (var l : lines) {
                 int after = l[1] + token.length();
-                splices.add(new Splice(l[1], token.length() + (text.startsWith(" ", after) ? 1 : 0), ""));
+                splices.add(new Splice(l[1], token.length() + (startsWith(" ", after) ? 1 : 0), ""));
             }
         } else {
             int indent = lines.stream().mapToInt(l -> l[1] - l[0]).min().orElseThrow();
@@ -727,10 +774,11 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             return this;
         }
         int closeAt = last - close.length();
-        boolean wrapped = last - first >= open.length() + close.length() && text.startsWith(open, first)
-                && text.startsWith(close, closeAt);
+        boolean wrapped = last - first >= open.length() + close.length() && startsWith(open, first)
+                && startsWith(close, closeAt);
+        var inside = sub(first, last);
         if (wrapped) {
-            if (text.indexOf(close, first + open.length()) != closeAt) {
+            if (inside.indexOf(close, open.length()) + first != closeAt) {
                 return this; // more than one comment: taking off the ends would leave a stray closer and opener
             }
             int openEnd = first + open.length();
@@ -738,7 +786,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
             int from = closeAt - 1 >= through && text.charAt(closeAt - 1) == ' ' ? closeAt - 1 : closeAt;
             return spliced(List.of(new Splice(first, through - first, ""), new Splice(from, last - from, "")));
         }
-        if (text.substring(first, last).contains(close)) {
+        if (inside.contains(close)) {
             return this; // the closer inside would end the new comment early
         }
         return spliced(List.of(new Splice(first, 0, open + " "), new Splice(last, 0, " " + close, true)));
@@ -760,14 +808,14 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
      * at or after a splice moves with it; one inside text a splice removed goes to where the removal was.
      */
     private TextEdit spliced(List<Splice> splices) {
-        var out = new StringBuilder(text.length() + 16);
+        var out = Rope.empty();
         int from = 0;
         for (var s : splices) {
-            out.append(text, from, s.at()).append(s.added());
+            out = out.concat(text.slice(from, s.at())).concat(Rope.of(s.added()));
             from = s.at() + s.removed();
         }
-        out.append(text, from, text.length());
-        return with(out.toString(), carried(anchor, splices), carried(caret, splices), Optional.empty());
+        out = out.concat(text.slice(from, text.length()));
+        return with(out, carried(anchor, splices), carried(caret, splices), Optional.empty());
     }
 
     private static int carried(int position, List<Splice> splices) {
@@ -783,7 +831,7 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
     }
 
     /** The text with the same selection mapped through {@code f}: for line moves, where it went. */
-    private TextEdit moved(String t, java.util.function.IntUnaryOperator f) {
+    private TextEdit moved(Rope t, java.util.function.IntUnaryOperator f) {
         return with(t, f.applyAsInt(anchor), f.applyAsInt(caret), Optional.empty());
     }
 
@@ -801,14 +849,14 @@ public record TextEdit(String text, int anchor, int caret, Optional<Composition>
         int from = span[0];
         int to = span[1];
         var out = new StringBuilder();
-        var lines = text.substring(from, to).split("\n", -1);
+        var lines = sub(from, to).split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             if (i > 0) {
                 out.append('\n');
             }
             rewrite.accept(lines[i], out);
         }
-        var t = text.substring(0, from) + out + text.substring(to);
+        var t = text.replace(from, to, Rope.of(out));
         boolean forward = caret >= anchor;
         int a = from;
         int c = from + out.length();

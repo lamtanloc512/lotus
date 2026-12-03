@@ -266,7 +266,7 @@ final class Editors {
             return Optional.empty();
         }
         int end = lines.end(line);
-        int from = edit.shown().substring(at, end).isBlank() ? at : end;
+        int from = edit.shown().subSequence(at, end).toString().isBlank() ? at : end;
         return Optional.of(new Interaction.GhostText(left + x(lines, from, m, text),
                 b.y() + line * m.lineHeight() - area.scrollY(), g.get().text(), g.get().color()));
     }

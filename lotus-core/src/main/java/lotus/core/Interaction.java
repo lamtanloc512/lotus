@@ -1002,7 +1002,7 @@ public final class Interaction {
     private static <M> int indexAt(LayoutBox<M> box, Node.Input<M> field, TextEdit edit, Point at, TextMeasurer text) {
         var spec = TextSpec.of(field.style()).singleLine();
         float x = at.x() - box.bounds().x() + scroll(box, field, edit, text);
-        return text.indexAt(edit.text(), spec, x);
+        return text.indexAt(edit.text().toString(), spec, x);
     }
 
     // ---- keys -------------------------------------------------------------------------------
@@ -1189,7 +1189,7 @@ public final class Interaction {
     private static <M> State<M> withEdit(State<M> s, TextEdit next, TextEdit before, Node.Input<M> field,
                                          List<Effect<M>> out) {
         if (!next.text().equals(before.text())) {
-            out.add(new Send<>(field.change(next.text())));
+            out.add(new Send<>(field.change(next.text().toString())));
         }
         var f = s.focus().orElseThrow();
         return new State<>(s.pointer(), Optional.of(new Focus(f.id(), f.visible(), Optional.of(next))), s.selecting(),
@@ -1222,7 +1222,7 @@ public final class Interaction {
                 redo.add(edit);
                 var next = new Area(previous, undo, redo, Double.NEGATIVE_INFINITY, -1, area.scrollX(), area.scrollY(),
                         area.applied(), area.usedAt());
-                out.add(new Send<>(ed.change(previous.text())));
+                out.add(new Send<>(ed.change(previous.text().toString())));
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
             case EditKeys.Redo() -> {
@@ -1235,7 +1235,7 @@ public final class Interaction {
                 undo.add(edit);
                 var next = new Area(again, undo, redo, Double.NEGATIVE_INFINITY, -1, area.scrollX(), area.scrollY(),
                         area.applied(), area.usedAt());
-                out.add(new Send<>(ed.change(again.text())));
+                out.add(new Send<>(ed.change(again.text().toString())));
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
             case EditKeys.MoveLines(var n, var pages, var extend) -> {
@@ -1298,7 +1298,7 @@ public final class Interaction {
         double typedAt = before.typedAt();
         var redo = before.redo();
         if (!next.text().equals(before.edit().text())) {
-            out.add(new Send<>(ed.change(next.text())));
+            out.add(new Send<>(ed.change(next.text().toString())));
             boolean joins = typing && s.now() - typedAt < 1.0 && !undo.isEmpty();
             if (!joins) {
                 var more = new ArrayList<>(undo);
@@ -2071,7 +2071,7 @@ public final class Interaction {
     private static <M> Field field(LayoutBox<M> box, Node.Input<M> in, TextEdit edit, TextMeasurer text,
                                    boolean caretOn) {
         var spec = TextSpec.of(in.style()).singleLine();
-        var shown = edit.shown();
+        var shown = edit.shown().toString();
         var b = box.bounds();
         float scroll = scroll(box, in, edit, text);
         float caretX = text.caretX(shown, spec, edit.shownCaret());
@@ -2097,7 +2097,7 @@ public final class Interaction {
     /** How far to shift the text left so the caret is inside the field. */
     private static <M> float scroll(LayoutBox<M> box, Node.Input<M> in, TextEdit edit, TextMeasurer text) {
         var spec = TextSpec.of(in.style()).singleLine();
-        float caretX = text.caretX(edit.shown(), spec, edit.shownCaret());
+        float caretX = text.caretX(edit.shown().toString(), spec, edit.shownCaret());
         return Math.max(0, caretX + CARET_WIDTH - box.bounds().width());
     }
 }
