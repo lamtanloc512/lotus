@@ -181,8 +181,8 @@ Since the merge (2026-12-02, all in `main`, outside the numbered tasks unless a 
   working links; the minimap drags; pictures and other non-text files open in tabs (the viewer half of
   1.13); the macOS menu bar is complete when started from the Finder; the status bar keeps one line and
   gives up items in a fixed order; Command-click follows a name.
-- Controls share one table of metrics in `lotus.kit` (`Metrics`), primary and outline buttons and inputs
-  are raised (`Style.sheen`), and inputs match buttons of the same size.
+- Controls share one table of metrics in `lotus.kit` (`Metrics`), buttons lie flat as in Claude's
+  settings (solid primary, tonal secondary, hairline outline, ghost), and inputs match buttons of the same size.
 - Icons: symbol kinds use Codicons (`lotus.kit.SymbolIcons`); files and folders use the Symbols icon theme
   (the one Zed offers as an extension), bundled as pictures with the theme's own rules (`FileSymbols`).
 - The editor's right-click menu follows Zed's: go to declaration, incoming and outgoing calls, format

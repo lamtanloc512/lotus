@@ -180,8 +180,8 @@ Từ sau lần merge (2026-12-02, tất cả đã ở `main`, nằm ngoài các 
   hoạt động; minimap kéo được; ảnh và các file không phải văn bản mở trong tab (nửa xem file của 1.13);
   menu bar macOS đầy đủ khi mở từ Finder; status bar luôn một dòng và bỏ dần các mục theo thứ tự cố định;
   Command-click nhảy theo tên.
-- Các control dùng chung một bảng kích thước trong `lotus.kit` (`Metrics`), nút primary, nút outline và ô
-  nhập được làm nổi (`Style.sheen`), và ô nhập khớp với nút cùng cỡ.
+- Các control dùng chung một bảng kích thước trong `lotus.kit` (`Metrics`), các nút đều phẳng như Settings
+  của Claude (primary màu đặc, secondary tonal, outline viền mảnh, ghost), và ô nhập khớp với nút cùng cỡ.
 - Icon: loại symbol dùng Codicons (`lotus.kit.SymbolIcons`); file và thư mục dùng icon theme Symbols (bộ
   mà Zed cung cấp dưới dạng extension), đóng gói thành ảnh kèm luật của chính theme (`FileSymbols`).
 - Menu chuột phải của editor theo Zed: go to declaration, incoming và outgoing calls, format selection,

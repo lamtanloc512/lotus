@@ -47,9 +47,11 @@ final class SettingsView {
         for (int i = 0; i < content.size(); i++) {
             rows.add(content.get(i).key(i));
         }
-        var right = ui.column(header, ui.column(rows).gap(t.space(1)).padding(Insets.of(0, t.space(6), t.space(6),
-                        t.space(6))).grow(1).scrollY().key("settings-" + o.section()))
-                .grow(1);
+        var page = ui.column(rows).gap(t.space(1)).padding(Insets.of(0, t.space(6), t.space(6), t.space(6))).grow(1)
+                .scrollY().key("settings-" + o.section());
+        // the model's fields are saved together: their bar stays under the page, in view however far it scrolls
+        var right = (o.section() == Settings.Section.MODEL ? ui.column(header, page, k.separator(), saveBar(o, k))
+                : ui.column(header, page)).grow(1);
         var panel = ui.row(side, k.separatorVertical(), right).width(820).height(560).radius(t.radiusLg())
                 .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
                 .onKey("escape", new Harness.CloseDialog());
@@ -73,8 +75,7 @@ final class SettingsView {
         var t = k.theme();
         var label = ui.column(k.text(name, Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()),
                 k.text(about, Type.XS).color(t.mutedForeground())).gap(t.space(0.5f)).grow(1);
-        return ui.column(ui.row(label, control).gap(t.space(4)).align(Align.CENTER).padding(Insets.symmetric(t.space(3), 0)),
-                k.separator());
+        return ui.row(label, control).gap(t.space(6)).align(Align.CENTER).padding(Insets.symmetric(t.space(3), 0));
     }
 
     /** A setting whose control is wide: it goes under its label. */
@@ -82,8 +83,8 @@ final class SettingsView {
         var ui = k.ui();
         var t = k.theme();
         return ui.column(ui.column(k.text(name, Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()),
-                        k.text(about, Type.XS).color(t.mutedForeground())).gap(t.space(0.5f)), control, k.separator())
-                .gap(t.space(2.5f)).padding(Insets.of(t.space(3), 0, 0, 0));
+                        k.text(about, Type.XS).color(t.mutedForeground())).gap(t.space(0.5f)), control)
+                .gap(t.space(2.5f)).padding(Insets.symmetric(t.space(3), 0));
     }
 
     // ---- sections ------------------------------------------------------------------------------------
@@ -109,11 +110,9 @@ final class SettingsView {
             out.add(row(k, "Account", status + ". OpenAI's Codex command line runs the agent and signs in by itself,"
                             + " with your ChatGPT plan (codex login). Codex does not stop to ask: Ask and Plan only read,"
                             + " Edits may change the folder, Auto may also use the network.",
-                    k.button(in ? "Sign in again" : "Sign in to Codex", new Harness.SignInCodex(), Kit.Variant.OUTLINE,
+                    k.button(in ? "Sign in again" : "Sign in to Codex", new Harness.SignInCodex(), Kit.Variant.SECONDARY,
                             Kit.Size.SM)));
             out.add(block(k, "Model", "Empty for Codex's own default, or one of its models.", models(o, k)));
-            out.add(ui.row(ui.spacer(), k.button("Save model", new Settings.SaveModel()))
-                    .padding(Insets.of(t.space(4), 0, 0, 0)));
             return out;
         }
         var service = Services.of(d.provider(), d.baseUrl());
@@ -132,9 +131,9 @@ final class SettingsView {
         if (anthropic) {
             boolean in = d.auth() == AgentSettings.Auth.CONSOLE;
             var account = in
-                    ? ui.row(k.button("Sign in again", new Harness.SignIn(), Kit.Variant.OUTLINE, Kit.Size.SM),
+                    ? ui.row(k.button("Sign in again", new Harness.SignIn(), Kit.Variant.SECONDARY, Kit.Size.SM),
                             k.button("Sign out", new Harness.SignOut(), Kit.Variant.GHOST, Kit.Size.SM)).gap(t.space(2))
-                    : ui.row(k.button("Sign in", new Harness.SignIn(), Kit.Variant.OUTLINE, Kit.Size.SM));
+                    : ui.row(k.button("Sign in", new Harness.SignIn(), Kit.Variant.SECONDARY, Kit.Size.SM));
             out.add(row(k, "Account", in
                     ? "Signed in with your Anthropic Console account: the agent bills to its API usage, and the key"
                             + " below is not used."
@@ -157,8 +156,22 @@ final class SettingsView {
                                 + " such as a proxy."
                         : "Leave empty for Anthropic's own; set it for a proxy.",
                 k.input(d.baseUrl(), "default", Settings.BaseUrl::new, Kit.Size.DEFAULT)));
-        out.add(ui.row(ui.spacer(), k.button("Save model", new Settings.SaveModel())).padding(Insets.of(t.space(4), 0, 0, 0)));
         return out;
+    }
+
+    /**
+     * Under the model fields: what is not saved yet, and Discard and Save beside it, only while the fields differ
+     * from the saved settings; otherwise a quiet line saying they are saved. Save is the page's one primary button.
+     */
+    private static Node<Pad.Msg> saveBar(Settings.Open o, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var bar = o.changed()
+                ? ui.row(k.text("Unsaved changes", Type.XS).color(t.mutedForeground()), ui.spacer(),
+                        k.button("Discard", new Settings.DiscardModel(), Kit.Variant.GHOST, Kit.Size.SM),
+                        k.button("Save", new Settings.SaveModel(), Kit.Variant.PRIMARY, Kit.Size.SM))
+                : ui.row(k.text("Saved", Type.XS).color(t.mutedForeground()));
+        return bar.gap(t.space(2)).align(Align.CENTER).height(t.space(12)).padding(Insets.symmetric(0, t.space(6)));
     }
 
     /** The model's field and the service's list of models under it, narrowed by what is typed. */
@@ -169,7 +182,7 @@ final class SettingsView {
         var list = o.models();
         var field = ui.row(k.input(d.model(), d.provider() == AgentSettings.Provider.CODEX ? "Codex's default" : "model name", Settings.ModelName::new, Kit.Size.DEFAULT).grow(1),
                 k.button(list.loading() ? "Loading…" : list.entries().isEmpty() ? "Load models" : "Reload",
-                        new Settings.LoadModels(), Kit.Variant.OUTLINE, Kit.Size.DEFAULT)).gap(t.space(2))
+                        new Settings.LoadModels(), Kit.Variant.SECONDARY, Kit.Size.DEFAULT)).gap(t.space(2))
                 .align(Align.CENTER);
         if (list.entries().isEmpty()) {
             var chips = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -180,9 +193,15 @@ final class SettingsView {
             }
             var note = list.loading() ? "Asking " + d.host() + " for its models…"
                     : !list.error().isEmpty() ? "Could not list the models: " + list.error() : "";
-            return ui.column(field, ui.row(chips).gap(t.space(1.5f)),
-                    k.text(note, Type.XS).color(list.error().isEmpty() ? t.mutedForeground() : t.destructive()))
-                    .gap(t.space(2));
+            var parts = new ArrayList<Node.Keyed<Pad.Msg>>(List.of(field.key("field")));
+            if (!chips.isEmpty()) {
+                parts.add(ui.row(chips).gap(t.space(1.5f)).key("chips"));
+            }
+            if (!note.isEmpty()) {
+                parts.add(k.text(note, Type.XS).color(list.error().isEmpty() ? t.mutedForeground() : t.destructive())
+                        .key("note"));
+            }
+            return ui.column(parts).gap(t.space(2));
         }
         int usable = (int) list.entries().stream().filter(lotus.agent.scope.Catalog.Entry::usable).count();
         var shown = list.matching(d.model());
@@ -243,7 +262,7 @@ final class SettingsView {
         }
         var add = ui.row(k.input(o.pattern(), "mvn test  ·  git *  ·  edit:src/**  ·  fetch:*.python.org", Settings.PatternDraft::new, Kit.Size.DEFAULT).grow(1)
                         .onKey("enter", new Settings.AddPattern()),
-                k.button("Add", new Settings.AddPattern(), Kit.Variant.OUTLINE, Kit.Size.DEFAULT)).gap(t.space(2)).align(Align.CENTER);
+                k.button("Add", new Settings.AddPattern(), Kit.Variant.SECONDARY, Kit.Size.DEFAULT)).gap(t.space(2)).align(Align.CENTER);
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(row(k, "New sessions start in", "What the agent may do without asking.", modes));
         out.add(block(k, "Allowed without asking",
@@ -316,9 +335,9 @@ final class SettingsView {
         var buttons = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var a : r.actions()) {
             switch (a) {
-                case INSTALL -> buttons.add(k.button("Install", new Servers.Install(r.id()), Kit.Variant.OUTLINE, Kit.Size.SM)
+                case INSTALL -> buttons.add(k.button("Install", new Servers.Install(r.id()), Kit.Variant.SECONDARY, Kit.Size.SM)
                         .key("install"));
-                case UPDATE -> buttons.add(k.button("Update", new Servers.Install(r.id()), Kit.Variant.OUTLINE, Kit.Size.SM)
+                case UPDATE -> buttons.add(k.button("Update", new Servers.Install(r.id()), Kit.Variant.SECONDARY, Kit.Size.SM)
                         .key("update"));
                 case REMOVE -> buttons.add(k.button("Remove", new Servers.Remove(r.id()), Kit.Variant.GHOST, Kit.Size.SM)
                         .key("remove"));
@@ -406,7 +425,7 @@ final class SettingsView {
                 : (rules == 0 ? "Your keys over the defaults" : rules == 1 ? "1 rule over the defaults"
                 : rules + " rules over the defaults") + ", in " + UserKeys.shown(keys.file().get())
                 + ". Saving it applies them; the menu bar shows them after a restart.";
-        out.add(row(k, "Key map", about, k.button("Open", new UserKeys.Edit(), Kit.Variant.OUTLINE, Kit.Size.SM)));
+        out.add(row(k, "Key map", about, k.button("Open", new UserKeys.Edit(), Kit.Variant.SECONDARY, Kit.Size.SM)));
         for (var problem : keys.problems()) {
             out.add(k.text(problem, Type.XS).color(k.theme().destructive()));
         }

@@ -152,6 +152,14 @@ final class Settings {
             this(section, draft, pattern, steps, saved, models, "");
         }
 
+        /**
+         * Whether the model fields say something the saved settings do not: a new key typed, or another provider,
+         * model, address or way to sign in. Only then is there anything to save or discard.
+         */
+        boolean changed() {
+            return !draft.key().isBlank() || !draft.equals(ModelDraft.of(saved));
+        }
+
         /** With Codex's sign-in said to be {@code status}. */
         Open codex(String status) {
             return new Open(section, draft, pattern, steps, saved, models, status);
@@ -308,6 +316,10 @@ final class Settings {
     record SaveModel() implements Msg {
     }
 
+    /** Put the model fields back as saved. */
+    record DiscardModel() implements Msg {
+    }
+
     /** Settings were saved: a note for the user, or why not. */
     record Saved(Result<String> note) implements Msg {
     }
@@ -459,6 +471,7 @@ final class Settings {
             }
             case KeyDraft(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), text, o.draft().model(),
                     o.draft().baseUrl(), o.draft().auth()))));
+            case DiscardModel() -> Next.of(with(m, o.draft(ModelDraft.of(o.saved()))));
             case ModelName(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), o.draft().key(), text,
                     o.draft().baseUrl(), o.draft().auth()))));
             case BaseUrl(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), o.draft().key(),
