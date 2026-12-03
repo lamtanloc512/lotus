@@ -249,6 +249,19 @@ public final class Rope implements CharSequence {
     }
 
     /**
+     * How many characters this text and {@code other} start with in common. Parts the two share (an edit's
+     * result shares all but the edited path with what it was made from) are passed over unread.
+     */
+    public int commonPrefix(Rope other) {
+        return RopeTree.common(root, other.root, false);
+    }
+
+    /** How many characters this text and {@code other} end with in common; see {@link #commonPrefix}. */
+    public int commonSuffix(Rope other) {
+        return RopeTree.common(root, other.root, true);
+    }
+
+    /**
      * {@code true} if both hold the same code units. O(1) when the lengths, line counts or hashes differ;
      * otherwise the two trees are walked in step and subtrees they share are skipped, so two versions of one
      * text compare in about the time of what the edits between them touched, and two unrelated equal texts in

@@ -314,18 +314,26 @@ public record TextEdit(Rope text, int anchor, int caret, Optional<Composition> c
         if (value.length() == text.length() && text.toString().equals(value)) {
             return this;
         }
-        return adopt(Rope.of(normalize(value)));
+        var r = Rope.of(normalize(value));
+        if (r.length() != text.length()) {
+            return with(r, r.length(), r.length(), Optional.empty());
+        }
+        return with(r, Graphemes.floor(r, anchor), Graphemes.floor(r, caret), Optional.empty());
     }
 
-    /** {@link #adopt(String)} for a rope, which is taken as it is (its line breaks are {@code \n} already). */
+    /**
+     * {@link #adopt(String)} for a rope, which is taken as it is (its line breaks are {@code \n} already). The
+     * caret and the anchor follow the change: text the program put in before them moves them along, and one inside
+     * the replaced part goes to its new end.
+     */
     public TextEdit adopt(Rope value) {
         if (value.equals(text)) {
             return this;
         }
-        if (value.length() != text.length()) {
-            return with(value, value.length(), value.length(), Optional.empty());
-        }
-        return with(value, Graphemes.floor(value, anchor), Graphemes.floor(value, caret), Optional.empty());
+        var d = lotus.api.Delta.diff(text, value);
+        int a = Graphemes.floor(value, d.map(anchor, lotus.api.Delta.Bias.AFTER));
+        int c = Graphemes.floor(value, d.map(caret, lotus.api.Delta.Bias.AFTER));
+        return with(value, a, c, Optional.empty());
     }
 
     private boolean validRange(int start, int end) {

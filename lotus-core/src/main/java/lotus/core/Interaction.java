@@ -265,7 +265,7 @@ public final class Interaction {
         }
 
         /** A fresh editor on {@code text}: caret at the start, nothing to undo. */
-        static Area of(String text, double now) {
+        static Area of(lotus.api.Rope text, double now) {
             return new Area(TextEdit.multiline(text), List.of(), List.of(), Double.NEGATIVE_INFINITY, -1, 0, 0,
                     Optional.empty(), now);
         }
@@ -1198,6 +1198,11 @@ public final class Interaction {
 
     // ---- editors ----------------------------------------------------------------------------
 
+    /** The edit that turned {@code before} into {@code after}, as one replacement. */
+    private static lotus.api.Change changed(lotus.api.Rope before, lotus.api.Rope after) {
+        return lotus.api.Change.of(before, lotus.api.Delta.diff(before, after));
+    }
+
     /** The state of editor {@code ed} at {@code id}: kept, or fresh on its text. */
     private static <M> Area areaFor(State<M> s, NodeId id, Node.Editor<M> ed) {
         var area = s.areas().get(id);
@@ -1222,7 +1227,7 @@ public final class Interaction {
                 redo.add(edit);
                 var next = new Area(previous, undo, redo, Double.NEGATIVE_INFINITY, -1, area.scrollX(), area.scrollY(),
                         area.applied(), area.usedAt());
-                out.add(new Send<>(ed.change(previous.text().toString())));
+                out.add(new Send<>(ed.change(changed(edit.text(), previous.text()))));
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
             case EditKeys.Redo() -> {
@@ -1235,7 +1240,7 @@ public final class Interaction {
                 undo.add(edit);
                 var next = new Area(again, undo, redo, Double.NEGATIVE_INFINITY, -1, area.scrollX(), area.scrollY(),
                         area.applied(), area.usedAt());
-                out.add(new Send<>(ed.change(again.text().toString())));
+                out.add(new Send<>(ed.change(changed(edit.text(), again.text()))));
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
             case EditKeys.MoveLines(var n, var pages, var extend) -> {
@@ -1298,7 +1303,7 @@ public final class Interaction {
         double typedAt = before.typedAt();
         var redo = before.redo();
         if (!next.text().equals(before.edit().text())) {
-            out.add(new Send<>(ed.change(next.text().toString())));
+            out.add(new Send<>(ed.change(changed(before.edit().text(), next.text()))));
             boolean joins = typing && s.now() - typedAt < 1.0 && !undo.isEmpty();
             if (!joins) {
                 var more = new ArrayList<>(undo);

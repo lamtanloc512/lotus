@@ -367,9 +367,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
 
     @Override
     public String getSubstring(int start, int end) {
-        var shown = editing().map(lotus.core.TextEdit::shown).orElse("");
+        var shown = editing().map(lotus.core.TextEdit::shown).orElse(lotus.api.Rope.empty());
         int from = Math.clamp(start, 0, shown.length());
-        return shown.substring(from, Math.clamp(end, from, shown.length()));
+        return shown.slice(from, Math.clamp(end, from, shown.length())).toString();
     }
 
     private static Layer layer(Backend backend) {

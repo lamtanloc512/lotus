@@ -145,6 +145,27 @@ class DeltaLawsTest {
     }
 
     @Property
+    void commonEndsAreTheStringsOwn(@ForAll("edited") TextGen.Edited e, @ForAll("ropes") Rope other) {
+        var a = e.text();
+        for (var b : List.of(e.delta().apply(a), other, a)) {
+            String x = a.toString();
+            String y = b.toString();
+            int p = 0;
+            while (p < Math.min(x.length(), y.length()) && x.charAt(p) == y.charAt(p)) {
+                p++;
+            }
+            int q = 0;
+            while (q < Math.min(x.length(), y.length())
+                    && x.charAt(x.length() - 1 - q) == y.charAt(y.length() - 1 - q)) {
+                q++;
+            }
+            assertThat(a.commonPrefix(b)).isEqualTo(p);
+            assertThat(a.commonSuffix(b)).isEqualTo(q);
+            assertThat(Delta.diff(a, b).apply(a)).isEqualTo(b);
+        }
+    }
+
+    @Property
     void aChangeHoldsTheTextAfterItsDelta(@ForAll("edited") TextGen.Edited e) {
         var c = Change.of(e.text(), e.delta());
         assertThat(c.after()).isEqualTo(e.delta().apply(e.text()));

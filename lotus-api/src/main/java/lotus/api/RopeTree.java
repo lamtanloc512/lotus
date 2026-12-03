@@ -404,18 +404,104 @@ final class RopeTree {
         }
     }
 
-    /** A cursor over the subtrees of one tree in text order, from the whole tree down to single chunks. */
+    /**
+     * The length of the longest text both {@code a} and {@code b} start with ({@code reverse}: end with). Subtrees
+     * the two share are passed over unread, so after an edit it costs a walk down to the edit, not the text before it.
+     */
+    static int common(Node a, Node b, boolean reverse) {
+        if (a == b) {
+            return a.length();
+        }
+        var x = new Walk(a, reverse);
+        var y = new Walk(b, reverse);
+        int done = 0;
+        String sa = null;
+        String sb = null;
+        int ia = 0;
+        int ib = 0;
+        while (true) {
+            if (sa == null && sb == null) {
+                var na = x.peek();
+                var nb = y.peek();
+                if (na == null || nb == null) {
+                    return done;
+                }
+                if (na == nb) {
+                    done += na.length();
+                    x.skip();
+                    y.skip();
+                    continue;
+                }
+                boolean open = false;
+                if (na instanceof Branch && na.height() >= nb.height()) {
+                    x.open();
+                    open = true;
+                }
+                if (nb instanceof Branch && nb.height() >= na.height()) {
+                    y.open();
+                    open = true;
+                }
+                if (open) {
+                    continue;
+                }
+            }
+            if (sa == null) {
+                sa = x.nextLeaf();
+                ia = 0;
+            }
+            if (sb == null) {
+                sb = y.nextLeaf();
+                ib = 0;
+            }
+            if (sa == null || sb == null) {
+                return done;
+            }
+            int k = Math.min(sa.length() - ia, sb.length() - ib);
+            for (int j = 0; j < k; j++) {
+                char ca = reverse ? sa.charAt(sa.length() - 1 - ia - j) : sa.charAt(ia + j);
+                char cb = reverse ? sb.charAt(sb.length() - 1 - ib - j) : sb.charAt(ib + j);
+                if (ca != cb) {
+                    return done + j;
+                }
+            }
+            done += k;
+            ia += k;
+            ib += k;
+            if (ia == sa.length()) {
+                sa = null;
+            }
+            if (ib == sb.length()) {
+                sb = null;
+            }
+        }
+    }
+
+    /**
+     * A cursor over the subtrees of one tree in text order (or from the end, {@code reverse}), from the whole tree
+     * down to single chunks.
+     */
     private static final class Walk {
         private final Node[][] kids;
         private final int[] at;
+        private final boolean reverse;
         private int depth;
         int work;
 
         Walk(Node root) {
+            this(root, false);
+        }
+
+        Walk(Node root, boolean reverse) {
+            this.reverse = reverse;
             kids = new Node[root.height() + 2][];
             at = new int[kids.length];
             kids[0] = new Node[] {root};
             depth = 0;
+        }
+
+        private Node kid(int depth, int i) {
+            var k = kids[depth];
+            return k[reverse ? k.length - 1 - i : i];
         }
 
         /** The next subtree not yet read, or {@code null} at the end. */
@@ -423,7 +509,7 @@ final class RopeTree {
             while (depth >= 0 && at[depth] >= kids[depth].length) {
                 depth--;
             }
-            return depth < 0 ? null : kids[depth][at[depth]];
+            return depth < 0 ? null : kid(depth, at[depth]);
         }
 
         /** Passes over the subtree {@link #peek} returned, unread. */
@@ -433,7 +519,7 @@ final class RopeTree {
 
         /** Replaces the branch {@link #peek} returned by its children. */
         void open() {
-            var b = (Branch) kids[depth][at[depth]++];
+            var b = (Branch) kid(depth, at[depth]++);
             work++;
             depth++;
             kids[depth] = b.kids;

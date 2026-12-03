@@ -429,7 +429,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
      * @param style       font, size, line height and colour of the text
      * @param gutter      style of the line numbers (colour, background); line numbers are drawn when
      *                    {@code lineNumbers}
-     * @param onChange    the message for new text
+     * @param onChange    the message for an edit: the text before it and what it replaced
      * @param onCaret     the message for a caret that moved (for a status bar), if wanted
      * @param marks       ranges to highlight (find results), drawn in {@code markStyle}'s background
      * @param markStyle   how marks look
@@ -440,7 +440,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
      * @param syntax      the pairs of its language ({@link Syntax#NONE} for plain text)
      * @param <M>         the message type
      */
-    record Editor<M>(String text, Style style, Style gutter, Function<? super String, ? extends M> onChange,
+    record Editor<M>(Rope text, Style style, Style gutter, Function<? super Change, ? extends M> onChange,
                      java.util.Optional<Function<? super Position, ? extends M>> onCaret, List<TextRange> marks,
                      Style markStyle, Style matchStyle, java.util.Optional<Selection> select, boolean lineNumbers, boolean autofocus,
                      Highlighter highlighter, Indent indent, java.util.Optional<M> submit, boolean lists,
@@ -567,9 +567,9 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             Objects.requireNonNull(syntax, "syntax");
         }
 
-        /** The message for the text {@code text}. */
-        public M change(String text) {
-            return Objects.requireNonNull(onChange.apply(text), "onChange returned null");
+        /** The message for the edit {@code change}. */
+        public M change(Change change) {
+            return Objects.requireNonNull(onChange.apply(change), "onChange returned null");
         }
 
         /** This editor with {@code extra} combined over its text style. */

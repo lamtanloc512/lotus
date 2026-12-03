@@ -94,13 +94,23 @@ public final class Ui<M> {
     }
 
     /**
-     * A multi-line editor showing {@code text}, with line numbers; each edit sends
-     * {@code onChange.apply(newText)}. See {@link Node.Editor}.
+     * A multi-line editor showing {@code text}, with line numbers; each edit sends {@code onChange.apply(change)},
+     * the text before it and what it replaced. See {@link Node.Editor}.
      */
-    public Node.Editor<M> editor(String text, Function<? super String, ? extends M> onChange) {
+    public Node.Editor<M> editor(Rope text, Function<? super Change, ? extends M> onChange) {
         return new Node.Editor<>(text, Style.empty(), Style.empty(), onChange, java.util.Optional.empty(),
                 List.of(), Style.empty(), Style.empty(), java.util.Optional.empty(), true, false, Highlighter.NONE, Indent.TABS,
                 java.util.Optional.empty(), false, Node.Editor.Assist.none(), Syntax.NONE);
+    }
+
+    /**
+     * {@link #editor(Rope, Function)} for a text kept as a string: each edit sends
+     * {@code onChange.apply(newText)}. {@code \r\n} and {@code \r} are read as {@code \n}.
+     */
+    public Node.Editor<M> editor(String text, Function<? super String, ? extends M> onChange) {
+        Objects.requireNonNull(onChange, "onChange");
+        var lines = text.indexOf('\r') < 0 ? text : text.replace("\r\n", "\n").replace('\r', '\n');
+        return editor(Rope.of(lines), c -> onChange.apply(c.after().toString()));
     }
 
     /** A grid of character cells showing {@code cells}: a terminal's screen. See {@link Node.Grid}. */

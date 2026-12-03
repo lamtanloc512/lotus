@@ -79,8 +79,10 @@ public final class Highlights {
         if (a instanceof String x && b instanceof String y) {
             return Arrays.mismatch(x.toCharArray(), y.toCharArray());
         }
-        if (a.equals(b)) { // two versions of a rope compare by what they share
-            return -1;
+        if (a instanceof lotus.api.Rope x && b instanceof lotus.api.Rope y) {
+            // two versions of a rope pass over what they share: the cost is the walk down to the edit
+            int p = x.commonPrefix(y);
+            return p == x.length() && p == y.length() ? -1 : p;
         }
         int n = Math.min(a.length(), b.length());
         for (int i = 0; i < n; i++) {

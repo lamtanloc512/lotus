@@ -92,15 +92,8 @@ public record Delta(int lengthBefore, List<Replace> replacements) {
      */
     public static Delta diff(Rope before, Rope after) {
         int max = Math.min(before.length(), after.length());
-        int prefix = 0;
-        while (prefix < max && before.charAt(prefix) == after.charAt(prefix)) {
-            prefix++;
-        }
-        int suffix = 0;
-        while (suffix < max - prefix
-                && before.charAt(before.length() - 1 - suffix) == after.charAt(after.length() - 1 - suffix)) {
-            suffix++;
-        }
+        int prefix = Math.min(before.commonPrefix(after), max);
+        int suffix = Math.min(before.commonSuffix(after), max - prefix);
         return replace(before.length(), prefix, before.length() - suffix,
                 after.slice(prefix, after.length() - suffix));
     }

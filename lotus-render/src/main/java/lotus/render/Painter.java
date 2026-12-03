@@ -149,9 +149,10 @@ public final class Painter {
         if (view == null) { // a still picture without the runtime: the first lines, unscrolled
             var spec = lotus.core.TextSpec.of(ed.style()).singleLine();
             float line = text.measure("X", spec, UNBOUNDED).height();
-            var lines = ed.text().split("\n", -1);
-            for (int i = 0; i < lines.length && i * line < r.height(); i++) {
-                text.draw(canvas, lotus.core.Lines.expand(lines[i]), spec, ink, r.x(), r.y() + i * line, UNBOUNDED);
+            var rope = ed.text();
+            for (int i = 0; i < rope.lineCount() && i * line < r.height(); i++) {
+                var row = rope.slice(rope.lineStart(i), rope.lineEnd(i)).toString();
+                text.draw(canvas, lotus.core.Lines.expand(row), spec, ink, r.x(), r.y() + i * line, UNBOUNDED);
             }
             canvas.restoreToCount(save);
             return;
