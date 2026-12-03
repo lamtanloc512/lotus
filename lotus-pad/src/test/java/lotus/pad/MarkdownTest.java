@@ -126,7 +126,68 @@ class MarkdownTest {
                 new Item(0, "\u2022", List.of(text("two"))),
                 new Item(1, "\u2022", List.of(text("inner"))),
                 new Item(0, "1.", List.of(text("first"))),
-                new Paragraph(List.of(text("quoted"))));
+                new Markdown.Quote(List.of(new Paragraph(List.of(text("quoted"))))));
+    }
+
+    @Example
+    void aQuoteHoldsBlocksAndQuotesNest() {
+        assertThat(Markdown.read("> # Note\n> - one\n> > deeper\nlazy\n\nafter")).containsExactly(
+                new Markdown.Quote(List.of(new Heading(1, List.of(text("Note"))),
+                        new Item(0, "\u2022", List.of(text("one"))),
+                        new Markdown.Quote(List.of(new Paragraph(List.of(text("deeper lazy"))))))),
+                new Paragraph(List.of(text("after"))));
+    }
+
+    @Example
+    void aPipeTableHasAHeaderAndRowsAsWideAsIt() {
+        var blocks = Markdown.read("Files:\n| File | Lines |\n|:-----|------:|\n| `a|b` | **3** |\n| c |\n| d | 4 | extra |\n\nend");
+        assertThat(blocks).hasSize(3);
+        var table = (Markdown.Table) blocks.get(1);
+        assertThat(table.header()).extracting(c -> Markdown.shown(c.spans())).containsExactly("File", "Lines");
+        assertThat(table.rows()).hasSize(3).allSatisfy(r -> assertThat(r).hasSize(2));
+        assertThat(table.rows().getFirst().getFirst().spans()).containsExactly(code("a|b"));
+        assertThat(table.rows().getFirst().get(1).spans()).containsExactly(strong("3"));
+        assertThat(table.rows().get(1).get(1).spans()).isEmpty();
+    }
+
+    @Property
+    void aFenceKeepsItsCodeExactly(@ForAll("code") String code, @ForAll("plain") String before) {
+        var blocks = Markdown.read(before + "\n\n```java\n" + code + "\n```\n\n" + before);
+        assertThat(blocks).contains(new Fence("java", code));
+    }
+
+    @Property
+    void everyPrefixOfAReplyReadsAndAStreamingFenceIsCodeAlready(@ForAll("code") String code, @ForAll("plain") String text) {
+        var reply = text + "\n\n```\n" + code + "\n```";
+        for (int n = 0; n <= reply.length(); n++) {
+            int end = n;
+            assertThatCode(() -> Markdown.read(reply.substring(0, end))).doesNotThrowAnyException();
+        }
+        assertThat(Markdown.read(reply.substring(0, text.length() + 6 + code.length()))).contains(new Fence("", code));
+        assertThat(Markdown.read(reply)).contains(new Fence("", code));
+    }
+
+    @Property(tries = 300)
+    void theCachedReadingIsTheReading(@ForAll("markdownish") String text) {
+        assertThat(Markdown.cached(text)).isEqualTo(Markdown.read(text));
+        assertThat(Markdown.cached(text)).isEqualTo(Markdown.read(text));
+    }
+
+    @Property
+    void tableRowsAreAsWideAsTheHeader(@ForAll("plain") String a, @ForAll("plain") String b,
+                                        @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 4) int cells) {
+        var row = "|" + (" " + b + " |").repeat(cells);
+        var table = (Markdown.Table) Markdown.read("| " + a + " | " + b + " |\n|---|---|\n" + row).getFirst();
+        assertThat(table.rows()).hasSize(1);
+        assertThat(table.rows().getFirst()).hasSize(2);
+    }
+
+    @Provide
+    Arbitrary<String> code() {
+        var line = Arbitraries.strings().withChars("abc xyz{}();=*_#>-|[]`\\\t").ofMaxLength(20)
+                .filter(l -> !l.strip().startsWith("```"));
+        return line.list().ofMinSize(1).ofMaxSize(6).map(l -> String.join("\n", l))
+                .filter(c -> !c.isBlank() && c.equals(c.stripTrailing()) && !c.startsWith(" ") && !c.startsWith("\t"));
     }
 
     @Example

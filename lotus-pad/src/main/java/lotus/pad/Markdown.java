@@ -13,8 +13,10 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>Blocks: paragraphs (a newline inside one is a space, two spaces or a backslash before it a line break,
  *       and so is {@code <br>}), fenced code ({@code ```} or {@code ~~~}, with the language of its info
- *       string; one never closed runs to the end), rules, {@code #} headings, list items (bullets and
- *       numbers, indented, with continuation lines) and quotes (read as paragraphs).</li>
+ *       string; one never closed runs to the end, so a reply still streaming in shows its code as code), rules,
+ *       {@code #} headings, list items (bullets and numbers, indented, with continuation lines), quotes (the
+ *       blocks inside them read again) and pipe tables (a header row, a {@code |---|} row under it, then the body
+ *       rows, each cut or padded to the header's width).</li>
  *   <li>Runs: strong ({@code **} {@code __}), emphasis ({@code *} {@code _}, the latter not inside a word),
  *       inline code, links {@code [text](address "title")} and autolinks {@code <https://...>}, images
  *       (their alternative text), backslash escapes and a few HTML entities. A link is its text with an
@@ -28,7 +30,7 @@ final class Markdown {
     }
 
     /** A block of a document. */
-    sealed interface Block permits Paragraph, Heading, Item, Fence, Rule {
+    sealed interface Block permits Paragraph, Heading, Item, Fence, Rule, Quote, Table {
     }
 
     /** Running text. */
@@ -58,6 +60,28 @@ final class Markdown {
 
     /** A thematic break. */
     record Rule() implements Block {
+    }
+
+    /** A block quote: the blocks it holds. */
+    record Quote(List<Block> blocks) implements Block {
+        Quote {
+            blocks = List.copyOf(blocks);
+        }
+    }
+
+    /** One cell of a table: its runs. */
+    record Cell(List<Span> spans) {
+        Cell {
+            spans = List.copyOf(spans);
+        }
+    }
+
+    /** A pipe table: the header's cells, and each body row with as many cells as the header. */
+    record Table(List<Cell> header, List<List<Cell>> rows) implements Block {
+        Table {
+            header = List.copyOf(header);
+            rows = rows.stream().map(List::copyOf).toList();
+        }
     }
 
     /** A piece of a paragraph. */
@@ -105,9 +129,20 @@ final class Markdown {
                 case Item i -> i.marker() + " " + shown(i.spans());
                 case Fence f -> f.text();
                 case Rule _ -> "";
+                case Quote q -> shownBlocks(q.blocks());
+                case Table t -> {
+                    var rows = new ArrayList<String>();
+                    rows.add(shownCells(t.header()));
+                    t.rows().forEach(r -> rows.add(shownCells(r)));
+                    yield String.join("\n", rows);
+                }
             });
         }
         return String.join("\n", lines);
+    }
+
+    private static String shownCells(List<Cell> cells) {
+        return String.join(" | ", cells.stream().map(c -> shown(c.spans())).toList());
     }
 
     // ---- blocks ---------------------------------------------------------------------------------
@@ -117,10 +152,52 @@ final class Markdown {
     private static final Pattern HEADING = Pattern.compile("^ {0,3}(#{1,6})(?:\\s+(.*?))?(?:\\s+#+)?\\s*$");
     private static final Pattern ITEM = Pattern.compile("^(\\s*)([-*+]|\\d{1,9}[.)])\\s+(.*)$");
     private static final Pattern QUOTE = Pattern.compile("^ {0,3}>\\s?(.*)$");
+    private static final Pattern TABLE_RULE = Pattern.compile("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$");
+
+    /** Quotes inside quotes inside quotes stop being read as quotes at this depth. */
+    private static final int QUOTES = 8;
+
+    /** The most texts {@link #cached} keeps, and the most characters among them. */
+    private static final int CACHED = 512, CACHED_CHARS = 4_000_000;
+
+    /** Texts read lately and their blocks, the least lately used first. Guarded by itself. */
+    private static final java.util.LinkedHashMap<String, List<Block>> READ = new java.util.LinkedHashMap<>(64, 0.75f, true);
+    private static int readChars;
+
+    /**
+     * {@link #read}, remembered for the texts read lately: a conversation draws every reply each frame, and a reply
+     * that does not change is not read again. Bounded in texts and characters; the same answer as {@link #read}.
+     */
+    static List<Block> cached(String text) {
+        synchronized (READ) {
+            var known = READ.get(text);
+            if (known != null) {
+                return known;
+            }
+        }
+        var blocks = read(text);
+        if (text.length() > CACHED_CHARS / 8) {
+            return blocks;
+        }
+        synchronized (READ) {
+            if (READ.put(text, blocks) == null) {
+                readChars += text.length();
+            }
+            var it = READ.entrySet().iterator();
+            while ((READ.size() > CACHED || readChars > CACHED_CHARS) && it.hasNext()) {
+                readChars -= it.next().getKey().length();
+                it.remove();
+            }
+        }
+        return blocks;
+    }
 
     /** The blocks of {@code text}. Never throws. */
     static List<Block> read(String text) {
-        var lines = text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
+        return read(text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1), 0);
+    }
+
+    private static List<Block> read(String[] lines, int depth) {
         var out = new ArrayList<Block>();
         int i = 0;
         while (i < lines.length) {
@@ -145,6 +222,37 @@ final class Markdown {
                 i++;
                 continue;
             }
+            if (depth < QUOTES && QUOTE.matcher(line).matches()) {
+                var inner = new ArrayList<String>();
+                while (i < lines.length && !lines[i].isBlank()) {
+                    var q = QUOTE.matcher(lines[i]);
+                    if (q.matches()) {
+                        inner.add(q.group(1));
+                    } else if (startsBlock(lines, i)) {
+                        break;
+                    } else {
+                        inner.add(lines[i]); // a lazy line goes on the quote's paragraph
+                    }
+                    i++;
+                }
+                out.add(new Quote(read(inner.toArray(String[]::new), depth + 1)));
+                continue;
+            }
+            if (tableAt(lines, i)) {
+                var header = cells(lines[i]);
+                var rows = new ArrayList<List<Cell>>();
+                i += 2;
+                while (i < lines.length && !lines[i].isBlank() && lines[i].contains("|")) {
+                    var row = new ArrayList<>(cells(lines[i]));
+                    while (row.size() < header.size()) {
+                        row.add(new Cell(List.of()));
+                    }
+                    rows.add(row.subList(0, header.size()));
+                    i++;
+                }
+                out.add(new Table(header, rows));
+                continue;
+            }
             var item = ITEM.matcher(line);
             if (item.matches()) {
                 var body = new StringBuilder(item.group(3));
@@ -155,9 +263,7 @@ final class Markdown {
                 i = next;
                 continue;
             }
-            var body = new StringBuilder();
-            var quote = QUOTE.matcher(line);
-            body.append(quote.matches() ? quote.group(1) : line);
+            var body = new StringBuilder(line);
             int next = continuation(lines, i + 1, body);
             out.add(new Paragraph(inline(body.toString(), 0)));
             i = next;
@@ -165,18 +271,56 @@ final class Markdown {
         return List.copyOf(out);
     }
 
-    /** Whether {@code line} begins a block of its own, so it cannot continue a paragraph or an item. */
-    private static boolean startsBlock(String line) {
+    /** Whether {@code lines[i]} begins a block of its own, so it cannot continue a paragraph or an item. */
+    private static boolean startsBlock(String[] lines, int i) {
+        var line = lines[i];
         return line.isBlank() || FENCE.matcher(line).matches() || RULE.matcher(line).matches()
-                || HEADING.matcher(line).matches() || ITEM.matcher(line).matches();
+                || HEADING.matcher(line).matches() || ITEM.matcher(line).matches() || QUOTE.matcher(line).matches()
+                || tableAt(lines, i);
+    }
+
+    /** Whether a table starts at {@code lines[i]}: a row with a pipe, and under it a row of dashes with pipes. */
+    private static boolean tableAt(String[] lines, int i) {
+        return i + 1 < lines.length && lines[i].contains("|") && lines[i + 1].contains("|")
+                && lines[i + 1].contains("-") && TABLE_RULE.matcher(lines[i + 1]).matches();
+    }
+
+    /** The cells of a table row: split at pipes that are not escaped or in code, the outer pipes dropped. */
+    private static List<Cell> cells(String row) {
+        var text = row.strip();
+        if (text.startsWith("|")) {
+            text = text.substring(1);
+        }
+        if (text.endsWith("|") && !text.endsWith("\\|")) {
+            text = text.substring(0, text.length() - 1);
+        }
+        var out = new ArrayList<Cell>();
+        var cell = new StringBuilder();
+        boolean code = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < text.length() && text.charAt(i + 1) == '|') {
+                cell.append('|');
+                i++;
+            } else if (c == '`') {
+                code = !code;
+                cell.append(c);
+            } else if (c == '|' && !code) {
+                out.add(new Cell(inline(cell.toString().strip(), 0)));
+                cell.setLength(0);
+            } else {
+                cell.append(c);
+            }
+        }
+        out.add(new Cell(inline(cell.toString().strip(), 0)));
+        return out;
     }
 
     /** Appends the lines from {@code from} that continue the text in {@code body}; returns where they end. */
     private static int continuation(String[] lines, int from, StringBuilder body) {
         int i = from;
-        while (i < lines.length && !startsBlock(lines[i])) {
-            var quote = QUOTE.matcher(lines[i]);
-            body.append('\n').append(quote.matches() ? quote.group(1) : lines[i]);
+        while (i < lines.length && !startsBlock(lines, i)) {
+            body.append('\n').append(lines[i]);
             i++;
         }
         return i;

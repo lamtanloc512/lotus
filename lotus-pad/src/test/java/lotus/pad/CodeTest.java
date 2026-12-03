@@ -1242,7 +1242,7 @@ class CodeTest {
         var app = open(hoverPad(port, Pad.Shell.NONE, 3));
         var dump = app.dump();
         assertThat(dump).contains("text \"example-support\"").contains("text \"void com.example.Handler.setCommand(String command)\"")
-                .contains("text \"both\"").contains("text \"code\"");
+                .contains("text \"both \"").contains("text \"code\""); // a word carries the space after it
         var shown = dump.lines().filter(l -> l.contains("text \"")).toList();
         assertThat(shown).isNotEmpty().noneMatch(l -> l.contains("file:") || l.contains("*") || l.contains("`")
                 || l.contains("]("));
