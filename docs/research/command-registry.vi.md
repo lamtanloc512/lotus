@@ -300,3 +300,15 @@ từ key map sẽ làm đổi những gì chúng hiện (xem các câu hỏi m�
 8. Palette không liệt kê các lệnh `Press` (Undo, Redo, Cut, Copy, Paste, Select All), vì chưa có gì cho
    chương trình bấm một phím cho ô sẽ có focus khi lớp của chính nó đóng. Một `Cmd` hoặc `Effect` bấm phím
    sau khung hình kế tiếp, trong `lotus.api` và `lotus.core`, sẽ cho phép liệt kê chúng.
+
+## Cập nhật (2026-12-03): chuỗi phím, phím theo nền tảng và ngữ cảnh
+
+Thiết kế ở trên vẫn đúng, với các thay đổi sau ([keymap-zed.vi.md](keymap-zed.vi.md) có bảng):
+
+- `keys` trả về mọi binding trong một ngữ cảnh, một nét hay một chuỗi (`Box.onKey("mod-k mod-s", ...)`); runtime chờ phần
+  còn lại (`lotus.core.Chords`). `problems` vẫn báo xung đột giữa một binding và phần đầu của binding khác trong một ngữ cảnh.
+- Bảng phím mặc định được dựng cho một nền tảng, `PadCommands.keys(platform)`, từ một bảng duy nhất `ZedKeys`; `Command.Press`
+  có một nét cho mỗi nền tảng (rỗng khi editor không có phím).
+- Phím có ngữ cảnh là các hộp: `app`, `agent`, `terminal`, `git`. Một mục menu chỉ cần binding một nét trên macOS, nền tảng
+  duy nhất có thanh menu. `Keymap.shown` và `shownAnywhere` cho phím để viết cạnh một lệnh: binding một nét đầu tiên, nếu
+  không thì chuỗi đầu tiên, như `⌘K ⌘S`.
