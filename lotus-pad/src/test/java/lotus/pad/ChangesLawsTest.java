@@ -84,7 +84,7 @@ class ChangesLawsTest {
         if (lines(text).isEmpty()) {
             assertThat(marks).isEmpty();
         } else {
-            assertThat(marks).containsExactly(new Gutter.Mark(0, lines(text).size(), Gutter.Kind.ADDED));
+            assertThat(marks).containsExactly(new Gutter.Mark(0, lines(text).size(), 0, 0));
         }
     }
 
@@ -94,14 +94,13 @@ class ChangesLawsTest {
         if (lines(base).isEmpty()) {
             assertThat(marks).isEmpty();
         } else {
-            assertThat(marks).containsExactly(new Gutter.Mark(0, 0, Gutter.Kind.REMOVED));
+            assertThat(marks).containsExactly(new Gutter.Mark(0, 0, 0, lines(base).size()));
         }
     }
 
     @Example
     void changedAddedAndRemovedLines() {
         assertThat(Changes.marks("a\nb\nc\nd\ne\n", "a\nB\nc\ne\nf\n")).containsExactly(
-                new Gutter.Mark(1, 2, Gutter.Kind.MODIFIED), new Gutter.Mark(3, 3, Gutter.Kind.REMOVED),
-                new Gutter.Mark(4, 5, Gutter.Kind.ADDED));
+                new Gutter.Mark(1, 2, 1, 2), new Gutter.Mark(3, 3, 3, 4), new Gutter.Mark(4, 5, 5, 5));
     }
 }

@@ -543,7 +543,7 @@ final class Changes {
         if (file instanceof New && newToGit(s, d.path().orElseThrow())) {
             var t = d.text();
             int lines = t.length() == 0 ? 0 : t.lineCount() - (t.charAt(t.length() - 1) == '\n' ? 1 : 0);
-            return lines == 0 ? List.of() : List.of(new Gutter.Mark(0, lines, Gutter.Kind.ADDED));
+            return lines == 0 ? List.of() : List.of(new Gutter.Mark(0, lines, 0, 0));
         }
         return List.of();
     }

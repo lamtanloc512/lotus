@@ -16,7 +16,8 @@ import java.util.Objects;
  * <p>Laws ({@code GutterLawsTest}): marks are ordered, each inside the buffer, with at least one unmarked line
  * between two of them; a mark covers exactly the added lines of a change; following an edit keeps the marks
  * above it, moves those below it by the lines it added or removed, marks every line it wrote, and keeps the
- * laws above; following an edit that changes nothing changes nothing.
+ * laws above; following an edit that changes nothing changes nothing; putting each mark's base lines back over its
+ * own lines gives the base, for the marks of a diff and after following any edit.
  */
 public final class Gutter {
 
@@ -34,15 +35,22 @@ public final class Gutter {
     }
 
     /**
-     * Lines {@code from} to {@code to} (excluded) of the buffer; for {@link Kind#REMOVED}, {@code from == to}: the
-     * removed lines were just above line {@code from}.
+     * Lines {@code from} to {@code to} (excluded) of the buffer, which stand where lines {@code baseFrom} to
+     * {@code baseTo} (excluded) of the base stood: a hunk, both sides. A {@link Kind#REMOVED} mark has no buffer
+     * lines ({@code from == to}: the removed lines were just above line {@code from}); an {@link Kind#ADDED} one
+     * has no base lines. Putting {@code baseFrom..baseTo} of the base back over {@code from..to} undoes it.
      */
-    public record Mark(int from, int to, Kind kind) {
+    public record Mark(int from, int to, int baseFrom, int baseTo) {
         public Mark {
-            Objects.requireNonNull(kind, "kind");
-            if (from < 0 || to < from || (kind == Kind.REMOVED) != (from == to)) {
-                throw new IllegalArgumentException("not a mark: " + from + ".." + to + " " + kind);
+            if (from < 0 || to < from || baseFrom < 0 || baseTo < baseFrom || (from == to && baseFrom == baseTo)) {
+                throw new IllegalArgumentException("not a mark: " + from + ".." + to + " for " + baseFrom + ".."
+                        + baseTo);
             }
+        }
+
+        /** What happened: lines removed, added, or some replaced by others. */
+        public Kind kind() {
+            return from == to ? Kind.REMOVED : baseFrom == baseTo ? Kind.ADDED : Kind.MODIFIED;
         }
     }
 
@@ -55,12 +63,14 @@ public final class Gutter {
         var out = new ArrayList<Mark>();
         for (var h : patch.hunks()) {
             int line = h.newFrom();
+            int base = h.oldFrom();
             int removed = 0;
             int added = 0;
             for (var l : h.lines()) {
                 if (l.kind() == Patch.Kind.SAME) {
-                    run(out, line, removed, added);
+                    run(out, line, base, removed, added);
                     line += added + 1;
+                    base += removed + 1;
                     removed = 0;
                     added = 0;
                 } else if (l.kind() == Patch.Kind.REMOVED) {
@@ -69,16 +79,16 @@ public final class Gutter {
                     added++;
                 }
             }
-            run(out, line, removed, added);
+            run(out, line, base, removed, added);
         }
         return List.copyOf(out);
     }
 
-    private static void run(List<Mark> out, int line, int removed, int added) {
+    private static void run(List<Mark> out, int line, int base, int removed, int added) {
         if (removed == 0 && added == 0) {
             return;
         }
-        out.add(new Mark(line, line + added, added == 0 ? Kind.REMOVED : removed == 0 ? Kind.ADDED : Kind.MODIFIED));
+        out.add(new Mark(line, line + added, base, base + removed));
     }
 
     /**
@@ -111,9 +121,10 @@ public final class Gutter {
 
     /**
      * {@code marks} after {@code edit}: marks clear of it stay, moved down or up by the lines it added or removed
-     * below it; marks it touches merge with the lines it wrote into one mark, {@link Kind#ADDED} if all of it is
-     * still lines the base never had, a {@link Kind#REMOVED} point if it wrote nothing, and {@link Kind#MODIFIED}
-     * otherwise. Deleting added lines leaves no mark. The next diff makes the marks exact again.
+     * below it; marks it touches merge with the lines it wrote into one mark, which stands for the base lines they
+     * and the lines between them stood for: {@link Kind#ADDED} if those are none, a {@link Kind#REMOVED} point if it
+     * wrote nothing, and {@link Kind#MODIFIED} otherwise. Deleting added lines leaves no mark. The next diff makes
+     * the marks exact again.
      */
     public static List<Mark> follow(List<Mark> marks, Edit edit) {
         if (edit.from() == edit.to() && edit.lines() == 0) {
@@ -122,9 +133,7 @@ public final class Gutter {
         int delta = edit.lines() - (edit.to() - edit.from());
         var out = new ArrayList<Mark>();
         int start = edit.from();
-        int end = edit.from() + edit.lines();
-        boolean allAdded = true;
-        int covered = 0;
+        int before = edit.to();
         int insertAt = -1;
         for (var m : marks) {
             if (m.to() < edit.from()) {
@@ -133,22 +142,32 @@ public final class Gutter {
                 if (insertAt < 0) {
                     insertAt = out.size();
                 }
-                out.add(new Mark(m.from() + delta, m.to() + delta, m.kind()));
+                out.add(new Mark(m.from() + delta, m.to() + delta, m.baseFrom(), m.baseTo()));
             } else {
                 start = Math.min(start, m.from());
-                end = Math.max(end, m.to() + delta);
-                allAdded &= m.kind() == Kind.ADDED;
-                if (m.kind() == Kind.ADDED) {
-                    covered += Math.max(0, Math.min(m.to(), edit.to()) - Math.max(m.from(), edit.from()));
-                }
+                before = Math.max(before, m.to());
             }
         }
-        boolean onlyAdded = allAdded && covered == edit.to() - edit.from();
-        Mark merged = start == end ? (onlyAdded ? null : new Mark(start, start, Kind.REMOVED))
-                : new Mark(start, end, onlyAdded ? Kind.ADDED : Kind.MODIFIED);
-        if (merged != null) {
-            out.add(insertAt < 0 ? out.size() : insertAt, merged);
+        int baseFrom = baseAt(marks, start, false);
+        int baseTo = baseAt(marks, before, true);
+        int end = before + delta;
+        if (start < end || baseFrom < baseTo) {
+            out.add(insertAt < 0 ? out.size() : insertAt, new Mark(start, end, baseFrom, baseTo));
         }
         return List.copyOf(out);
+    }
+
+    /**
+     * The base line that buffer line {@code line} stands at, for a line no mark covers or the edge of a mark: after
+     * the marks that end before it (with {@code after}, also those that end at it, a removal there included).
+     */
+    private static int baseAt(List<Mark> marks, int line, boolean after) {
+        int base = line;
+        for (var m : marks) {
+            if (m.to() < line || m.to() == line && (after || m.from() < line)) {
+                base = m.baseTo() + line - m.to();
+            }
+        }
+        return base;
     }
 }
