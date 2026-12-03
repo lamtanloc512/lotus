@@ -2207,6 +2207,9 @@ public final class Interaction {
                 editors.put(t.box(), Editors.view(t.id(), t.box(), ed, area, focused, blinkOn, text));
             });
         }
+        for (var g : state.motion().stage().ghosts()) { // an editor leaving shows the lines it showed
+            ghostEditors(state, g.box(), new ArrayList<>(g.id().steps()), editors, text);
+        }
         var layers = layers(state, measured);
         var shades = Stage.shades(state.motion().stage(), now, measured);
         var target = state.focus().flatMap(f -> FocusTree.find(measured, f.id()));
@@ -2221,6 +2224,22 @@ public final class Interaction {
         var field = target.get().input().flatMap(in -> focus.edit()
                 .map(e -> field(target.get().box(), in, e, text, caretOn)));
         return new Overlay(measured, ring, field, bars, styles, editors, layers, shades);
+    }
+
+    /** The editors inside a box that is leaving, drawn from their kept state, unfocused. */
+    private static <M> void ghostEditors(State<M> state, LayoutBox<?> box, List<Object> steps,
+                                         Map<LayoutBox<?>, EditorView> editors, TextMeasurer text) {
+        if (box.content() instanceof Node.Editor<?> ed) {
+            var id = new NodeId(steps);
+            var area = state.areas().get(id);
+            editors.put(box, Editors.view(id, box, ed, area != null ? area : Area.of(ed.text(), state.now()), false,
+                    false, text));
+        }
+        for (int i = 0; i < box.children().size(); i++) {
+            steps.add(Scrolling.step(box.children().get(i), i));
+            ghostEditors(state, box.children().get(i), steps, editors, text);
+            steps.removeLast();
+        }
     }
 
     /** How each box is drawn beyond its style this frame: its opacity (a transition's, else its style's with hover). */

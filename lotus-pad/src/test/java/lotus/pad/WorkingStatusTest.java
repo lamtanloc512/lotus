@@ -198,7 +198,7 @@ class WorkingStatusTest {
     }
 
     /** A model that is set up but never asked anything here. */
-    static final class IdleAgent implements AgentPort {
+    static class IdleAgent implements AgentPort {
         @Override
         public void run(Path folder, String session, String request, Session.Mode mode,
                         java.util.function.Consumer<AgentEvent> emit) {

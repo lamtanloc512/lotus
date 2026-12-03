@@ -634,6 +634,6 @@ final class GitPanel {
                 .onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90))
                 .onPress(new Harness.CloseDialog());
-        return ui.stack(scrim, ui.stack(panel).align(Align.CENTER).padding(Insets.all(t.space(6))));
+        return k.modal(scrim, panel);
     }
 }
