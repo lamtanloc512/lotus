@@ -445,7 +445,9 @@ final class ReferencesView {
                         field, list)
                 .gap(t.space(2)).width(width).padding(t.space(2)).radius(t.radiusMd()).border(1, t.border())
                 .background(t.card()).shadow(k.shadowLg()).clip();
-        return k.popover(at, width, height, panel, new Menus.CloseMenu());
+        var room = at.placement(width, height, t.space(2)).height();
+        return k.popover(at, width, height, room < height ? ui.column(panel).scrollY().height(room) : panel,
+                new Menus.CloseMenu());
     }
 
     /** The menu entries of a place in a list. */
