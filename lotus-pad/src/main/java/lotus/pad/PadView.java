@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
@@ -215,19 +216,7 @@ final class PadView {
     private static Node<Msg> toolbar(Model m, Kit<Msg> k, Chrome chrome) {
         var ui = k.ui();
         var t = k.theme();
-        var indices = java.util.stream.IntStream.range(0, m.docs().size()).boxed().toList();
-        var tabs = ui.row(ui.each(indices, i -> m.docs().get(i).id(), i -> {
-            var d = m.docs().get(i);
-            boolean shown = i == m.active();
-            Node<Msg> close = d.pinned() ? k.slot(k.icon(Icons.PIN, k.metrics(Kit.Size.XS).icon()).color(t.mutedForeground()))
-                    : d.dirty()
-                    ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(new Pad.Close(i))
-                    : k.iconButton(Icons.X, new Pad.Close(i), Kit.Size.XS);
-            // the preview tab, in italics: the next file opened with one click takes its place
-            return k.tab(fileGlyph(k, d.name(), 15), d.name(), shown, d.preview(), close, new Pad.Show(i))
-                    .onDoublePress(new Pad.Keep(i))
-                    .onContextMenu(a -> new Menus.ShowMenu(new Menus.Tab(i), a));
-        })).gap(t.space(1)).align(Align.CENTER);
+        var tabs = tabStrip(m, k, Optional.empty());
         // room for the window buttons the system draws over a bar that replaces its title bar
         var buttons = ui.row().width(chrome == Chrome.MAC ? lotus.desktop.WindowOptions.Titlebar.INSET : 0);
         var left = ui.row(buttons, k.iconButton(Icons.PANEL_LEFT, new Pad.ToggleSidebar(), Kit.Size.SM),
@@ -237,7 +226,7 @@ final class PadView {
         boolean agent = m.harness().view() == Harness.View.AGENT;
         var views = k.segmented(k.segment("Agent", agent, new Harness.ShowView(Harness.View.AGENT)),
                 k.segment("Editor", !agent, new Harness.ShowView(Harness.View.EDITOR)));
-        Node<Msg> middle = agent ? sessionTabs(m, k) : tabs;
+        Node<Msg> middle = agent ? sessionTabs(m, k) : m.panes().split() ? ui.row() : tabs; // panes have their own
         var right = k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM);
         var row = ui.row(left.gap(t.space(0.5f)).align(Align.CENTER), ui.row().width(t.space(2)), views,
                         ui.row().width(t.space(2)), middle,
@@ -249,6 +238,32 @@ final class PadView {
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
                 .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)));
         return row.dragWindow();
+    }
+
+    /**
+     * The tabs as pills: every tab in the title bar, or those of pane {@code in} above it when the editor is
+     * split. A pane that is not focused takes the focus with whatever its pills send.
+     */
+    private static Node<Msg> tabStrip(Model m, Kit<Msg> k, Optional<Panes.Leaf> in) {
+        var ui = k.ui();
+        var t = k.theme();
+        var indices = java.util.stream.IntStream.range(0, m.docs().size()).boxed()
+                .filter(i -> in.isEmpty() || in.get().tabs().contains(m.docs().get(i).id())).toList();
+        boolean focused = in.isEmpty() || in.get().id() == m.panes().focusedLeaf().id();
+        java.util.function.UnaryOperator<Msg> via = msg -> focused ? msg : new Panes.In(in.get().id(), msg);
+        return ui.row(ui.each(indices, i -> m.docs().get(i).id(), i -> {
+            var d = m.docs().get(i);
+            boolean shown = focused ? i == m.active() : d.id() == in.get().shown();
+            Node<Msg> close = d.pinned() ? k.slot(k.icon(Icons.PIN, k.metrics(Kit.Size.XS).icon()).color(t.mutedForeground()))
+                    : d.dirty()
+                    ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(via.apply(new Pad.Close(i)))
+                    : k.iconButton(Icons.X, via.apply(new Pad.Close(i)), Kit.Size.XS);
+            // the preview tab, in italics: the next file opened with one click takes its place
+            Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(in.get().id(), d.id());
+            return k.tab(fileGlyph(k, d.name(), 15), d.name(), shown, d.preview(), close, show)
+                    .onDoublePress(via.apply(new Pad.Keep(i)))
+                    .onContextMenu(a -> via.apply(new Menus.ShowMenu(new Menus.Tab(i), a)));
+        })).gap(t.space(1)).align(Align.CENTER);
     }
 
     /** The sessions open as tabs: a pill each, the shown one raised, with a close button. */
@@ -355,6 +370,45 @@ final class PadView {
     // ---- the editor ------------------------------------------------------------------------------
 
     private static Node<Msg> body(Model m, Kit<Msg> k) {
+        return m.panes().split() ? pane(m, m.panes().root(), k) : shown(m, k);
+    }
+
+    /** A node of the pane tree: a split's two sides with a divider between, or a pane with its tabs above. */
+    private static Node<Msg> pane(Model m, Panes.Pane p, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        return switch (p) {
+            case Panes.Split s -> {
+                boolean row = s.axis() == lotus.api.Axis.ROW;
+                var first = ui.column(pane(m, s.first(), k)).grow(s.ratio());
+                var second = ui.column(pane(m, s.second(), k)).grow(1 - s.ratio());
+                first = row ? first.width(0) : first.height(0);
+                second = row ? second.width(0) : second.height(0);
+                var divider = (row ? ui.row().width(1) : ui.row().height(1)).background(t.border());
+                var grip = (row ? ui.row(ui.spacer(), divider, ui.spacer()).width(Pad.SPLITTER)
+                        : ui.column(ui.spacer(), divider, ui.spacer()).height(Pad.SPLITTER))
+                        .onDrag(s.axis(), d -> new Panes.Resize(s.id(), s.axis(), d));
+                yield (row ? ui.row(first, grip, second) : ui.column(first, grip, second)).grow(1);
+            }
+            case Panes.Leaf l -> {
+                boolean focused = l.id() == m.panes().focusedLeaf().id();
+                var strip = ui.row(tabStrip(m, k, Optional.of(l)), ui.spacer(),
+                                k.iconButton(Icons.X, new Panes.In(l.id(), new Panes.ClosePane()), Kit.Size.XS))
+                        .gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)))
+                        .background(focused ? t.background() : t.muted().withAlpha(0.5));
+                var tab = m.docs().stream().filter(d -> d.id() == l.shown()).findFirst();
+                Node<Msg> inside = focused ? shown(m, k) : tab.map(d -> switch (d) {
+                    case Pad.Doc doc -> beside(m, l.id(), doc, k);
+                    case Pad.Picture pic -> picture(pic, k);
+                    case Pad.Other o -> other(o, k);
+                }).orElseGet(() -> empty(k));
+                yield ui.column(strip, k.separator(), inside).grow(1).key("pane-" + l.id());
+            }
+        };
+    }
+
+    /** The active tab's body: its text in the editor, its picture, or what Lotuspad says of a file it cannot show. */
+    private static Node<Msg> shown(Model m, Kit<Msg> k) {
         return m.tab().map(tab -> switch (tab) {
             case Pad.Doc d -> editor(m, d, k);
             case Pad.Picture p -> picture(p, k);
@@ -463,8 +517,43 @@ final class PadView {
             editor = editor.select(m.found().get(), m.token());
         }
         editor = Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t).minimap(true).gutterMarks(Changes.bars(m.projects().changes(), d, t));
-        return ui.column(editor.key("doc-" + d.id())).grow(1)
+        return ui.column(editor.key(editorKey(m, m.panes().focusedLeaf().id(), d))).grow(1)
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
+    }
+
+    /** An editor's key: by document, and by pane too when the editor is split, so each pane keeps its caret. */
+    private static String editorKey(Model m, int leaf, Pad.Doc d) {
+        return m.panes().split() ? "doc-" + leaf + "-" + d.id() : "doc-" + d.id();
+    }
+
+    /**
+     * The text of a pane that is not focused: the same look as the focused one's, without the language server's
+     * help; typing or a click in it focuses the pane first ({@link Panes.In}).
+     */
+    private static Node<Msg> beside(Model m, int leaf, Pad.Doc d, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var syntax = m.syntax().orElseGet(() -> lotus.kit.SyntaxTheme.of(t));
+        var ink = syntax.foreground().orElse(t.foreground());
+        var editorStyle = Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f)
+                .color(ink);
+        var gutter = Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground());
+        if (syntax.background().isPresent()) {
+            var page = syntax.background().get();
+            editorStyle = editorStyle.background(page);
+            gutter = gutter.background(page).color(ink.withAlpha(0.45));
+        }
+        var indent = d.indent().opens(Languages.of(d.name()).opens());
+        if (m.prefs().guides()) {
+            indent = indent.guides(syntax.guides().orElse(syntax.background().isPresent() ? ink.withAlpha(0.15) : t.border()));
+        }
+        var editor = ui.editor(d.text(), text -> (Msg) new Panes.In(leaf, new Pad.Edit(text)))
+                .onCaret(at -> new Panes.In(leaf, new Pad.Caret(at))).grow(1)
+                .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
+                .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
+                .indent(indent).syntax(Languages.of(d.name()).syntax(m.prefs().autoClose()))
+                .minimap(true).gutterMarks(Changes.bars(m.projects().changes(), d, t));
+        return ui.column(editor.key(editorKey(m, leaf, d))).grow(1);
     }
 
     private static Node<Msg> hint(Kit<Msg> k, String keystroke, String what) {

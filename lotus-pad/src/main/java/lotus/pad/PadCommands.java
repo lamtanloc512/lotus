@@ -35,7 +35,9 @@ final class PadCommands {
                     item("find.match-case"), item("find.whole-word"), item("find.regex"), item("find.in-selection"),
                     separator(), item("go.line"), item("go.symbol-in-file"), item("go.symbol-in-project")),
             menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), item("view.terminal"), separator(),
-                    item("view.next-tab"), item("view.previous-tab"), separator(), item("view.syntax-from-theme")),
+                    item("view.next-tab"), item("view.previous-tab"), separator(), item("view.split-right"),
+                    item("view.split-down"), item("view.next-pane"), item("view.previous-pane"), item("view.close-pane"),
+                    separator(), item("view.syntax-from-theme")),
             menu("Terminal", item("terminal.new"), separator(), item("task.run"), item("task.rerun")));
 
     /**
@@ -106,6 +108,11 @@ final class PadCommands {
                 Command.send("find.in-selection", "In Selection", "Find", new FindBar.Switch(FindBar.Option.IN_SELECTION)),
                 Command.send("view.folder-panel", "Folder Panel", "View", new Pad.ToggleSidebar()),
                 Command.send("view.terminal", "Terminal", "View", new Terminals.Toggle()),
+                Command.send("view.split-right", "Split Right", "View", new Panes.SplitPane(lotus.api.Axis.ROW)),
+                Command.send("view.split-down", "Split Down", "View", new Panes.SplitPane(lotus.api.Axis.COLUMN)),
+                Command.send("view.next-pane", "Focus Next Pane", "View", new Panes.FocusNext(1)),
+                Command.send("view.previous-pane", "Focus Previous Pane", "View", new Panes.FocusNext(-1)),
+                Command.send("view.close-pane", "Close Pane", "View", new Panes.ClosePane()),
                 Command.send("terminal.new", "New Terminal", "Terminal", new Terminals.NewShell(Optional.empty())),
                 Command.send("task.run", "Run Task…", "Terminal", new Tasks.Show()),
                 Command.send("find.in-files", "Find in Files…", "Find", new ProjectSearch.Show()),
@@ -207,6 +214,11 @@ final class PadCommands {
                 Keymap.bind(APP, "ctrl-shift-minus", "code.forward"),
                 Keymap.bind(APP, "shift-alt-f", "code.format"),
                 Keymap.bind(APP, "mod-alt-b", "view.right-panel"),
+                Keymap.bind(APP, "mod-backslash", "view.split-right"), // VS Code's
+                Keymap.bind(APP, "mod-shift-backslash", "view.split-down"),
+                Keymap.bind(APP, "ctrl-alt-right", "view.next-pane"),
+                Keymap.bind(APP, "ctrl-alt-left", "view.previous-pane"),
+                Keymap.bind(APP, "ctrl-alt-backslash", "view.close-pane"),
                 Keymap.bind(APP, "mod-alt-t", "tab.close-others"),
                 Keymap.bind(APP, "f2", "file.rename"),
                 Keymap.bind(APP, "mod-shift-m", "code.problems"),

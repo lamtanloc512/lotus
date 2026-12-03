@@ -82,7 +82,7 @@ public final class Lotuspad {
             begin = begin.combine(HotExit.restore(env, dir));
         }
         return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
-                (m, msg) -> Pad.update(m, msg, env));
+                (m, msg) -> Panes.step(m, msg, env));
     }
 
     public static void main(String[] args) {

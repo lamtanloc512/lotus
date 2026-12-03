@@ -1342,7 +1342,8 @@ public final class Interaction {
             var then = before.areas().get(t.id());
             boolean focused = after.focus().map(Focus::id).equals(Optional.of(t.id()));
             boolean gotFocus = focused && !focusedBefore.equals(Optional.of(t.id()));
-            boolean moved = then == null || !then.edit().text().equals(now.edit().text())
+            // an editor that appears tells its caret only when it has the focus: one beside it says nothing yet
+            boolean moved = then == null ? focused : !then.edit().text().equals(now.edit().text())
                     || then.edit().caret() != now.edit().caret() || then.edit().anchor() != now.edit().anchor();
             if (moved || gotFocus) {
                 var ed = t.editor().get();

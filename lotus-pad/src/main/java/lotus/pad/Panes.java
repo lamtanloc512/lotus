@@ -1,0 +1,430 @@
+package lotus.pad;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.UnaryOperator;
+import lotus.api.Axis;
+import lotus.api.Drag;
+import lotus.api.Next;
+
+/**
+ * Split panes (task 2.7): the editor area as a tree of panes, each a {@link Leaf} that shows some of the open
+ * tabs, split in two along an axis by a {@link Split}. Value type, pure.
+ *
+ * <p>The model's tab list stays the one list of open tabs and its active tab is the focused pane's; a pane holds
+ * the ids of the tabs it shows, in the tab list's order. After each message {@link #sync} brings the tree in line
+ * with the tabs: closed tabs leave every pane, a pane that loses its last tab goes and its neighbour takes its
+ * room, a tab made active joins the focused pane, and a tab in no pane joins it too. One tab can be in two panes
+ * (Split Right shows the same file beside itself); the runtime keeps each pane's caret and scroll apart, since
+ * each pane's editor has its own key.
+ *
+ * @param root    the tree
+ * @param focused the id of the focused leaf
+ */
+record Panes(Pane root, int focused) {
+
+    Panes {
+        Objects.requireNonNull(root, "root");
+    }
+
+    /** One pane, showing nothing yet. */
+    static final Panes ONE = new Panes(new Leaf(0, List.of(), -1), 0);
+
+    /** A node of the tree. */
+    sealed interface Pane permits Leaf, Split {
+        int id();
+    }
+
+    /**
+     * A pane: the tabs it holds, by document id, and the one it shows ({@code -1} for none).
+     */
+    record Leaf(int id, List<Integer> tabs, int shown) implements Pane {
+        Leaf {
+            tabs = List.copyOf(tabs);
+        }
+    }
+
+    /**
+     * Two panes side by side ({@link Axis#ROW}) or one over the other ({@link Axis#COLUMN}); {@code ratio} is the
+     * first's share of the room, from {@link #MIN} to {@code 1 - MIN}.
+     */
+    record Split(int id, Axis axis, float ratio, Pane first, Pane second) implements Pane {
+        Split {
+            Objects.requireNonNull(axis, "axis");
+            Objects.requireNonNull(first, "first");
+            Objects.requireNonNull(second, "second");
+            ratio = Float.isNaN(ratio) ? 0.5f : Math.max(MIN, Math.min(1 - MIN, ratio));
+        }
+    }
+
+    /** The least share of a split a pane keeps. */
+    static final float MIN = 0.1f;
+
+    // ---- reading --------------------------------------------------------------------------------------
+
+    /** The leaves, first to last (left to right, top to bottom). */
+    List<Leaf> leaves() {
+        var out = new ArrayList<Leaf>();
+        collect(root, out);
+        return out;
+    }
+
+    private static void collect(Pane p, List<Leaf> out) {
+        switch (p) {
+            case Leaf l -> out.add(l);
+            case Split s -> {
+                collect(s.first(), out);
+                collect(s.second(), out);
+            }
+        }
+    }
+
+    Optional<Leaf> leaf(int id) {
+        return leaves().stream().filter(l -> l.id() == id).findFirst();
+    }
+
+    /** The focused leaf (the first when the focus names none). */
+    Leaf focusedLeaf() {
+        return leaf(focused).orElse(leaves().getFirst());
+    }
+
+    /** More than one pane. */
+    boolean split() {
+        return root instanceof Split;
+    }
+
+    /** The leaves that hold document {@code doc}. */
+    List<Leaf> holding(int doc) {
+        return leaves().stream().filter(l -> l.tabs().contains(doc)).toList();
+    }
+
+    private int nextId() {
+        return maxId(root) + 1;
+    }
+
+    private static int maxId(Pane p) {
+        return switch (p) {
+            case Leaf l -> l.id();
+            case Split s -> Math.max(s.id(), Math.max(maxId(s.first()), maxId(s.second())));
+        };
+    }
+
+    // ---- changes --------------------------------------------------------------------------------------
+
+    /** The focused pane split along {@code axis}: a new pane after it shows its tab and takes the focus. */
+    Panes splitFocused(Axis axis) {
+        var at = focusedLeaf();
+        int split = nextId();
+        var fresh = new Leaf(split + 1, at.shown() < 0 ? List.of() : List.of(at.shown()), at.shown());
+        return new Panes(replace(root, at.id(), l -> new Split(split, axis, 0.5f, l, fresh)), fresh.id());
+    }
+
+    /** The focus on leaf {@code id}, if there is one. */
+    Panes focus(int id) {
+        return leaf(id).isPresent() ? new Panes(root, id) : this;
+    }
+
+    /** The leaf after the focused one, the first after the last. */
+    Panes focusNext(int delta) {
+        var all = leaves();
+        int i = all.indexOf(focusedLeaf());
+        return new Panes(root, all.get(Math.floorMod(i + delta, all.size())).id());
+    }
+
+    /** Split {@code id} giving its first pane {@code ratio} of the room. */
+    Panes resize(int id, float ratio) {
+        return new Panes(map(root, p -> p instanceof Split s && s.id() == id
+                ? new Split(s.id(), s.axis(), ratio, s.first(), s.second()) : p), focused);
+    }
+
+    /** Leaf {@code leaf} showing document {@code doc}, which it gains if it lacks it. */
+    Panes show(int leaf, int doc) {
+        return new Panes(replace(root, leaf, l -> new Leaf(l.id(), l.tabs().contains(doc) ? l.tabs()
+                : append(l.tabs(), doc), doc)), focused);
+    }
+
+    /**
+     * Document {@code doc} taken out of the focused pane alone, which then shows the tab beside it; the pane
+     * goes if it held nothing else.
+     */
+    Panes drop(int doc) {
+        var at = focusedLeaf();
+        if (!at.tabs().contains(doc)) {
+            return this;
+        }
+        var rest = at.tabs().stream().filter(t -> t != doc).toList();
+        int shown = at.shown() != doc ? at.shown() : neighbour(at.tabs(), doc, rest);
+        var next = new Panes(replace(root, at.id(), l -> new Leaf(l.id(), rest, shown)), focused);
+        return rest.isEmpty() ? next.collapse() : next;
+    }
+
+    // ---- keeping in line with the tabs ------------------------------------------------------------------
+
+    /** The panes after {@link #sync}, and the document the focused pane shows ({@code -1}: none). */
+    record Synced(Panes panes, int active) {
+    }
+
+    /**
+     * The panes brought in line with the open documents {@code open} (in tab order) when the active one is
+     * {@code active} ({@code -1}: none). Pure; idempotent; every open document ends in a pane, every pane holds
+     * only open documents and shows one it holds, no pane is empty but a lone one, and the focused pane shows
+     * the active document, unless the focused pane's own tab was closed and the active one is another pane's:
+     * then it shows its neighbour, which becomes the active one.
+     */
+    Synced sync(List<Integer> open, int active) {
+        if (open.isEmpty()) {
+            return new Synced(new Panes(new Leaf(focusedLeaf().id(), List.of(), -1), focusedLeaf().id()), -1);
+        }
+        var openSet = new LinkedHashSet<>(open);
+        var before = focusedLeaf();
+        // the focused pane's tab closed while the model made one of the other panes' tabs active; a tab new to
+        // every pane (a preview tab replaced in its place) is the active one as the model says
+        boolean fresh = leaves().stream().noneMatch(l -> l.tabs().contains(active));
+        boolean lost = before.shown() >= 0 && !openSet.contains(before.shown()) && !fresh;
+        // closed tabs leave every pane; a pane whose shown tab closed shows its neighbour
+        var trimmed = new Panes(map(root, p -> {
+            if (!(p instanceof Leaf l)) {
+                return p;
+            }
+            var rest = open.stream().filter(l.tabs()::contains).toList();
+            int shown = rest.contains(l.shown()) ? l.shown() : neighbour(l.tabs(), l.shown(), rest);
+            return new Leaf(l.id(), rest, shown);
+        }), focused).collapse();
+        // the active document: the focused pane's neighbour when its own tab closed, else it joins the pane
+        int want = lost && !trimmed.focusedLeaf().tabs().isEmpty() ? trimmed.focusedLeaf().shown()
+                : openSet.contains(active) ? active : open.getFirst();
+        var shown = trimmed.show(trimmed.focusedLeaf().id(), want);
+        // tabs in no pane join the focused one
+        var held = new LinkedHashSet<Integer>();
+        shown.leaves().forEach(l -> held.addAll(l.tabs()));
+        var loose = open.stream().filter(d -> !held.contains(d)).toList();
+        var all = loose.isEmpty() ? shown : new Panes(replace(shown.root(), shown.focusedLeaf().id(), l ->
+                new Leaf(l.id(), open.stream().filter(d -> l.tabs().contains(d) || loose.contains(d)).toList(),
+                        l.shown())), shown.focused());
+        // each pane's tabs in the tab list's order
+        var ordered = new Panes(map(all.root(), p -> p instanceof Leaf l
+                ? new Leaf(l.id(), open.stream().filter(l.tabs()::contains).toList(), l.shown()) : p),
+                all.focusedLeaf().id());
+        return new Synced(ordered, ordered.focusedLeaf().shown());
+    }
+
+    /** Empty leaves gone, their split's other side in its place, the focus kept or moved to the nearest leaf. */
+    private Panes collapse() {
+        if (!(root instanceof Split)) {
+            return this;
+        }
+        var kept = prune(root);
+        var tree = kept.orElse(new Leaf(focused, List.of(), -1));
+        var next = new Panes(tree, focused);
+        if (next.leaf(focused).isPresent()) {
+            return next;
+        }
+        // the focused leaf went: the leaf that took its room, else the first
+        var lost = nearest(root, focused);
+        return new Panes(tree, lost.filter(id -> next.leaf(id).isPresent()).orElse(next.leaves().getFirst().id()));
+    }
+
+    private static Optional<Pane> prune(Pane p) {
+        return switch (p) {
+            case Leaf l -> l.tabs().isEmpty() ? Optional.empty() : Optional.of(l);
+            case Split s -> {
+                var a = prune(s.first());
+                var b = prune(s.second());
+                yield a.isPresent() && b.isPresent()
+                        ? Optional.of(new Split(s.id(), s.axis(), s.ratio(), a.get(), b.get()))
+                        : a.isPresent() ? a : b;
+            }
+        };
+    }
+
+    /** The first non-empty leaf of the side that is left when leaf {@code id} goes. */
+    private static Optional<Integer> nearest(Pane p, int id) {
+        if (!(p instanceof Split s)) {
+            return Optional.empty();
+        }
+        if (s.first() instanceof Leaf l && l.id() == id) {
+            return firstHeld(s.second());
+        }
+        if (s.second() instanceof Leaf l && l.id() == id) {
+            return lastHeld(s.first());
+        }
+        return nearest(s.first(), id).or(() -> nearest(s.second(), id));
+    }
+
+    private static Optional<Integer> firstHeld(Pane p) {
+        var out = new ArrayList<Leaf>();
+        collect(p, out);
+        return out.stream().filter(l -> !l.tabs().isEmpty()).map(Leaf::id).findFirst();
+    }
+
+    private static Optional<Integer> lastHeld(Pane p) {
+        var out = new ArrayList<Leaf>();
+        collect(p, out);
+        return out.reversed().stream().filter(l -> !l.tabs().isEmpty()).map(Leaf::id).findFirst();
+    }
+
+    /** The tab that takes {@code gone}'s place in {@code before}: the next one still in {@code rest}, else the one before. */
+    private static int neighbour(List<Integer> before, int gone, List<Integer> rest) {
+        if (rest.isEmpty()) {
+            return -1;
+        }
+        int at = before.indexOf(gone);
+        if (at < 0) {
+            return rest.getFirst();
+        }
+        for (int i = at + 1; i < before.size(); i++) {
+            if (rest.contains(before.get(i))) {
+                return before.get(i);
+            }
+        }
+        for (int i = at - 1; i >= 0; i--) {
+            if (rest.contains(before.get(i))) {
+                return before.get(i);
+            }
+        }
+        return rest.getFirst();
+    }
+
+    private static List<Integer> append(List<Integer> list, int x) {
+        var out = new ArrayList<>(list);
+        out.add(x);
+        return out;
+    }
+
+    private static Pane replace(Pane p, int leaf, java.util.function.Function<Leaf, Pane> with) {
+        return map(p, q -> q instanceof Leaf l && l.id() == leaf ? with.apply(l) : q);
+    }
+
+    /** {@code f} applied to every node, the children first. */
+    private static Pane map(Pane p, UnaryOperator<Pane> f) {
+        return switch (p) {
+            case Leaf l -> f.apply(l);
+            case Split s -> f.apply(new Split(s.id(), s.axis(), s.ratio(), map(s.first(), f), map(s.second(), f)));
+        };
+    }
+
+    // ---- in Lotuspad ------------------------------------------------------------------------------------
+
+    sealed interface Msg extends Pad.Msg permits SplitPane, Focus, FocusNext, ShowIn, Resize, In, ClosePane {
+    }
+
+    /** Split the focused pane: {@link Axis#ROW} puts the new pane to the right, {@link Axis#COLUMN} below. */
+    record SplitPane(Axis axis) implements Msg {
+    }
+
+    /** Focus pane {@code leaf}. */
+    record Focus(int leaf) implements Msg {
+    }
+
+    /** Focus the next pane ({@code delta} 1) or the one before (-1). */
+    record FocusNext(int delta) implements Msg {
+    }
+
+    /** Pane {@code leaf} shows document {@code doc}, and takes the focus. */
+    record ShowIn(int leaf, int doc) implements Msg {
+    }
+
+    /** The divider of split {@code split} dragged. */
+    record Resize(int split, Axis axis, Drag drag) implements Msg {
+    }
+
+    /** A message from the editor of pane {@code leaf}, which is not focused: the pane takes the focus first. */
+    record In(int leaf, Pad.Msg msg) implements Msg {
+    }
+
+    /** Close the focused pane: its tabs that no other pane shows close as Close All would close them. */
+    record ClosePane() implements Msg {
+    }
+
+    static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
+        var p = m.panes();
+        return switch (msg) {
+            case SplitPane(var axis) -> m.tab().isEmpty() ? Next.of(m) : Next.of(m.panes(p.splitFocused(axis)));
+            case Focus(var leaf) -> Next.of(focused(m, p.focus(leaf)));
+            case FocusNext(var delta) -> Next.of(focused(m, p.focusNext(delta)));
+            case ShowIn(var leaf, var doc) -> Next.of(focused(m, p.focus(leaf).show(leaf, doc)));
+            case Resize(var split, var axis, var drag) -> Next.of(m.panes(p.resize(split, drag.fraction(axis))));
+            case In(var leaf, var inner) -> Pad.update(focused(m, p.focus(leaf)), inner, env);
+            case ClosePane() -> {
+                if (!p.split()) {
+                    yield Pad.update(m, new Menus.CloseAll(), env);
+                }
+                var at = p.focusedLeaf();
+                var only = at.tabs().stream().filter(d -> p.holding(d).size() == 1).toList();
+                if (m.texts().stream().anyMatch(t -> only.contains(t.id()) && t.dirty())) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Unsaved changes in this pane",
+                            "Save or close its unsaved files first.");
+                }
+                var left = new Panes(replace(p.root(), at.id(), l -> new Leaf(l.id(), List.of(), -1)), p.focused())
+                        .collapse();
+                var docs = m.docs().stream().filter(t -> !only.contains(t.id())).toList();
+                yield Next.of(m.docs(docs, indexOf(docs, left.focusedLeaf().shown())).panes(left));
+            }
+        };
+    }
+
+    /**
+     * A tab closed from the focused pane when another pane also shows it: it leaves this pane alone and stays
+     * open. Empty when the close is the model's to make.
+     */
+    static Optional<Pad.Model> closeHere(Pad.Model m, int index) {
+        if (index < 0 || index >= m.docs().size()) {
+            return Optional.empty();
+        }
+        int doc = m.docs().get(index).id();
+        var p = m.panes();
+        if (!p.focusedLeaf().tabs().contains(doc) || p.holding(doc).size() < 2) {
+            return Optional.empty();
+        }
+        return Optional.of(focused(m, p.drop(doc)));
+    }
+
+    /** {@code m} with {@code p}, its active tab the one {@code p}'s focused pane shows. */
+    static Pad.Model focused(Pad.Model m, Panes p) {
+        int index = indexOf(m.docs(), p.focusedLeaf().shown());
+        return (index >= 0 && index != m.active() ? m.docs(m.docs(), index) : m).panes(p);
+    }
+
+    private static int indexOf(List<Pad.Tab> docs, int id) {
+        for (int i = 0; i < docs.size(); i++) {
+            if (docs.get(i).id() == id) {
+                return i;
+            }
+        }
+        return docs.isEmpty() ? -1 : 0;
+    }
+
+    /**
+     * Lotuspad's update with the panes: a tab closed in one pane while another shows it only leaves this one,
+     * ⌃Tab cycles through the focused pane's tabs, and after every message the panes are brought in line.
+     */
+    static Next<Pad.Model, Pad.Msg> step(Pad.Model m, Pad.Msg msg, Pad.Env env) {
+        Optional<Pad.Model> here = switch (msg) {
+            case Pad.Close(var i) -> closeHere(m, i);
+            case Pad.CloseActive() -> closeHere(m, m.active());
+            case Pad.Cycle(var delta) when m.panes().split() && m.tab().isPresent() -> {
+                var tabs = m.panes().focusedLeaf().tabs();
+                int at = tabs.indexOf(m.tab().get().id());
+                yield tabs.isEmpty() ? Optional.of(m) : Optional.of(focused(m, m.panes().show(
+                        m.panes().focusedLeaf().id(), tabs.get(Math.floorMod(at + delta, tabs.size())))));
+            }
+            default -> Optional.empty();
+        };
+        var next = here.map(Next::<Pad.Model, Pad.Msg>of).orElseGet(() -> Pad.update(m, msg, env));
+        var settled = settle(next.state());
+        return settled == next.state() ? next : new Next<>(settled, next.cmd());
+    }
+
+    /** {@code m} after a message: the panes in line with its tabs, and its active tab the focused pane's. */
+    static Pad.Model settle(Pad.Model m) {
+        var open = m.docs().stream().map(Pad.Tab::id).toList();
+        int active = m.tab().map(Pad.Tab::id).orElse(-1);
+        var synced = m.panes().sync(open, active);
+        var next = synced.panes().equals(m.panes()) ? m : m.panes(synced.panes());
+        int index = indexOf(next.docs(), synced.active());
+        return synced.active() >= 0 && index != next.active() ? next.docs(next.docs(), index) : next;
+    }
+}

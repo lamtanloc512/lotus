@@ -103,6 +103,11 @@ class PadCommandsTest {
                         lotus.api.Menu.item("Folder Panel", "mod-b"), lotus.api.Menu.item("Terminal", "ctrl-backquote"),
                         lotus.api.Menu.separator(),
                         lotus.api.Menu.item("Next Tab", "ctrl-tab"), lotus.api.Menu.item("Previous Tab", "ctrl-shift-tab"),
+                        lotus.api.Menu.separator(), lotus.api.Menu.item("Split Right", "mod-backslash"),
+                        lotus.api.Menu.item("Split Down", "mod-shift-backslash"),
+                        lotus.api.Menu.item("Focus Next Pane", "ctrl-alt-right"),
+                        lotus.api.Menu.item("Focus Previous Pane", "ctrl-alt-left"),
+                        lotus.api.Menu.item("Close Pane", "ctrl-alt-backslash"),
                         lotus.api.Menu.separator(), lotus.api.Menu.item("Use Tab's Theme for Syntax Colours", "mod-shift-t")),
                 lotus.api.Menu.of("Terminal", lotus.api.Menu.item("New Terminal", "ctrl-shift-backquote"),
                         lotus.api.Menu.separator(), lotus.api.Menu.item("Run Task…", "alt-shift-t"),
@@ -193,6 +198,11 @@ class PadCommandsTest {
         box.add(Map.entry("ctrl-shift-minus", new Code.Forward()));
         box.add(Map.entry("shift-alt-f", new Code.Format()));
         box.add(Map.entry("mod-alt-b", new Harness.ToggleRight()));
+        box.add(Map.entry("mod-backslash", new Panes.SplitPane(lotus.api.Axis.ROW)));
+        box.add(Map.entry("mod-shift-backslash", new Panes.SplitPane(lotus.api.Axis.COLUMN)));
+        box.add(Map.entry("ctrl-alt-right", new Panes.FocusNext(1)));
+        box.add(Map.entry("ctrl-alt-left", new Panes.FocusNext(-1)));
+        box.add(Map.entry("ctrl-alt-backslash", new Panes.ClosePane()));
         box.add(Map.entry("mod-alt-t", m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose()));
         box.add(Map.entry("f2", m.doc().flatMap(Pad.Doc::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose())));
         box.add(Map.entry("mod-shift-m", new Code.ShowProblems()));

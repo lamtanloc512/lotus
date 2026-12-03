@@ -13,8 +13,32 @@ import java.util.Objects;
  * @param dy    the distance moved down since the start
  * @param x     the pointer's distance from the window's left edge now
  * @param y     the pointer's distance from the window's top edge now
+ * @param within the box of the dragged node's parent, from the window's top-left corner, as laid out when the
+ *               drag started ({@link Room#NONE} when unknown): a splitter between two panes reads where the
+ *               pointer is in it as a fraction
  */
-public record Drag(Phase phase, float dx, float dy, float x, float y) {
+public record Drag(Phase phase, float dx, float dy, float x, float y, Room within) {
+
+    /** A box in logical pixels from the window's top-left corner. Value type. */
+    public record Room(float x, float y, float width, float height) {
+        /** No box known. */
+        public static final Room NONE = new Room(0, 0, 0, 0);
+
+        /**
+         * Where {@code px} lies across this box along {@code axis} ({@link Axis#ROW}: left to right), from 0 to 1;
+         * 0.5 for a box with no size.
+         */
+        public float fraction(Axis axis, float px) {
+            float start = axis == Axis.ROW ? x : y;
+            float size = axis == Axis.ROW ? width : height;
+            return size <= 0 ? 0.5f : Math.max(0, Math.min(1, (px - start) / size));
+        }
+    }
+
+    /** A drag whose parent's box is not known. */
+    public Drag(Phase phase, float dx, float dy, float x, float y) {
+        this(phase, dx, dy, x, y, Room.NONE);
+    }
 
     /** Where the drag is. */
     public enum Phase {
@@ -28,5 +52,11 @@ public record Drag(Phase phase, float dx, float dy, float x, float y) {
 
     public Drag {
         Objects.requireNonNull(phase, "phase");
+        Objects.requireNonNull(within, "within");
+    }
+
+    /** Where the pointer is across the parent's box along {@code axis}, from 0 to 1 (see {@link Room#fraction}). */
+    public float fraction(Axis axis) {
+        return within.fraction(axis, axis == Axis.ROW ? x : y);
     }
 }

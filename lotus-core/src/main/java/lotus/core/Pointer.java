@@ -83,11 +83,13 @@ public final class Pointer {
      * @param drag   its drag handler
      * @param origin where the button went down
      * @param cursor the cursor shape shown
+     * @param within the box of the dragged node's parent when the drag started
      * @param <M>    the message type
      */
-    public record Dragging<M>(LayoutBox<M> target, lotus.api.Handler.OnDrag<M> drag, Point origin, Cursor cursor)
-            implements State<M> {
+    public record Dragging<M>(LayoutBox<M> target, lotus.api.Handler.OnDrag<M> drag, Point origin, Cursor cursor,
+                              lotus.api.Drag.Room within) implements State<M> {
         public Dragging {
+            Objects.requireNonNull(within, "within");
             Objects.requireNonNull(target, "target");
             Objects.requireNonNull(drag, "drag");
             Objects.requireNonNull(origin, "origin");
@@ -103,8 +105,10 @@ public final class Pointer {
             if (box.content() instanceof lotus.api.Node.Box<M> b) {
                 for (var h : b.handlers()) {
                     if (h instanceof lotus.api.Handler.OnDrag<M> d) {
+                        var parent = i > 0 ? path.get(i - 1).bounds() : box.bounds();
                         return Optional.of(new Dragging<>(box, d, at, d.axis() == lotus.api.Axis.COLUMN
-                                ? Cursor.RESIZE_ROW : Cursor.RESIZE_COLUMN));
+                                ? Cursor.RESIZE_ROW : Cursor.RESIZE_COLUMN, new lotus.api.Drag.Room(parent.x(),
+                                parent.y(), parent.width(), parent.height())));
                     }
                 }
             }
@@ -249,7 +253,7 @@ public final class Pointer {
             case Move(var at) -> {
                 if (state instanceof Dragging<M> d) { // the cursor keeps its resize shape for the whole drag
                     var moved = new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, at.x() - d.origin().x(), at.y() - d.origin().y(),
-                            at.x(), at.y());
+                            at.x(), at.y(), d.within());
                     yield new Step<>(d, List.of(new Send<>(d.drag().message(moved))));
                 }
                 var cursor = cursorAt(measured, at);
@@ -264,7 +268,8 @@ public final class Pointer {
                 var drag = draggableAt(measured, at);
                 if (drag.isPresent()) {
                     var d = drag.get();
-                    var started = d.drag().message(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, at.x(), at.y()));
+                    var started = d.drag().message(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, at.x(), at.y(),
+                            d.within()));
                     var effects = new java.util.ArrayList<Effect<M>>();
                     effects.add(new Send<>(started));
                     if (d.cursor() != state.cursor()) {
@@ -277,7 +282,7 @@ public final class Pointer {
             }
             case Up(var at) when state instanceof Dragging<M> d -> {
                 var ended = new lotus.api.Drag(lotus.api.Drag.Phase.END, at.x() - d.origin().x(), at.y() - d.origin().y(),
-                        at.x(), at.y());
+                        at.x(), at.y(), d.within());
                 var cursor = cursorAt(measured, at);
                 var effects = new java.util.ArrayList<Effect<M>>();
                 effects.add(new Send<>(d.drag().message(ended)));

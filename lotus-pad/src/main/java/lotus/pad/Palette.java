@@ -202,7 +202,7 @@ final class Palette {
     private static Next<Pad.Model, Pad.Msg> run(Pad.Model m, Command.Id id, Pad.Env env) {
         var closed = with(m, m.code().palette().ran(id));
         return PadCommands.REGISTRY.find(id).flatMap(c -> c.message(closed))
-                .map(message -> Pad.update(closed, message, env)).orElse(Next.of(m));
+                .map(message -> Panes.step(closed, message, env)).orElse(Next.of(m));
     }
 
     // ---- view --------------------------------------------------------------------------------
