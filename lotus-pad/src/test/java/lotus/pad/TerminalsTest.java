@@ -427,4 +427,34 @@ class TerminalsTest {
         assertThat(app.state().docs()).anyMatch(t -> t.path().filter(p -> p.endsWith("Main.java")).isPresent());
         assertThat(shown(app).selection()).isEmpty(); // a link click selects nothing
     }
+
+    @Example
+    void aProgramWritesTheClipboardOnlyWhenSettingsAllowIt() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        out(app, id, "\u001b]52;c;aGVsbG8=\u0007");
+        assertThat(copied).isEmpty(); // off by default
+        app.send(new Settings.SetTerminal(app.state().prefs().terminal().clipboard(true))).settle();
+        out(app, id, "\u001b]52;c;d29ybGQ=\u0007");
+        assertThat(copied).containsExactly("world");
+    }
+
+    @Example
+    void optionAsMetaSendsEscapeFirstAndTheScrollbackSettingReachesNewTerminals() {
+        var app = pad();
+        app.send(new Settings.SetTerminal(new TermPrefs(1_000, true, false))).settle();
+        app.key("ctrl-backquote").settle();
+        var tab = shown(app);
+        assertThat(Terminals.key(tab, lotus.api.Keystroke.parse("alt-b"), Platform.MAC, true))
+                .contains(new Terminals.Input(tab.id(), "\u001bb"));
+        assertThat(Terminals.key(tab, lotus.api.Keystroke.parse("alt-b"), Platform.MAC, false))
+                .isNotEqualTo(Optional.of(new Terminals.Input(tab.id(), "\u001bb")));
+        var lines = new StringBuilder();
+        for (int i = 0; i < 1500; i++) {
+            lines.append(i).append("\r\n");
+        }
+        out(app, tab.id(), lines.toString());
+        assertThat(shown(app).term().screen().scrollbackSize()).isEqualTo(1_000);
+    }
 }

@@ -494,6 +494,20 @@ final class SettingsView {
                 k.toggle(p.minimap(), new Settings.ToggleMinimap())));
         out.add(row(k, "Wrap lines", "Long lines go on in rows below at the editor's width, instead of to the right.",
                 k.toggle(p.wrap(), new Settings.ToggleWrap())));
+        var term = p.terminal();
+        var sizes = new ArrayList<Node<Pad.Msg>>();
+        for (int rows : TermPrefs.SCROLLBACKS) {
+            sizes.add(k.segment(String.format(java.util.Locale.ROOT, "%,d", rows), term.scrollback() == rows,
+                    new Settings.SetTerminal(term.scrollback(rows))));
+        }
+        out.add(row(k, "Terminal scrollback", "The lines a new terminal keeps after they scroll off the top.",
+                k.segmented(sizes.get(0), sizes.get(1), sizes.get(2))));
+        out.add(row(k, "Option as Meta in terminals", "Option with a key sends Escape and the key, for Emacs and "
+                + "the shell's word keys. Off, Option types characters, as in Terminal.", k.toggle(term.optionAsMeta(),
+                new Settings.SetTerminal(term.optionAsMeta(!term.optionAsMeta())))));
+        out.add(row(k, "Let terminal programs copy", "A program in a terminal may put text on the clipboard (OSC "
+                + "52), as tmux and vim do over ssh.", k.toggle(term.clipboard(),
+                new Settings.SetTerminal(term.clipboard(!term.clipboard())))));
         out.add(row(k, "Close brackets and quotes", "Typing ( [ { or a quote adds the closing one.",
                 k.toggle(p.autoClose(), new Settings.ToggleAutoClose())));
         out.add(row(k, "Predict the rest of the line", "As you type, the model suggests how the line goes on; Tab "

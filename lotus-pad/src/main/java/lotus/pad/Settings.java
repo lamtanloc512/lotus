@@ -260,6 +260,10 @@ final class Settings {
     record ToggleGuides() implements Msg {
     }
 
+    /** The terminal panel's settings become {@code terminal}. */
+    record SetTerminal(TermPrefs terminal) implements Msg {
+    }
+
     /** Show or hide the code editors' minimap. */
     record ToggleMinimap() implements Msg {
     }
@@ -405,6 +409,9 @@ final class Settings {
         if (msg instanceof ToggleWrap()) { // the same
             return keep(m, m.prefs().wrap(!m.prefs().wrap()), env, false);
         }
+        if (msg instanceof SetTerminal(var t)) { // the same
+            return keep(m, m.prefs().terminal(t), env, false);
+        }
         if (msg instanceof ThemeRead(var file, var look, var chosen)) {
             return look.fold(l -> chosen ? imported(m, file, l, env) : Next.<Pad.Model, Pad.Msg>of(
                             m.prefs().theme().equals(new ThemeChoice.Imported(file)) ? m.imported(Optional.of(l)) : m),
@@ -475,6 +482,7 @@ final class Settings {
             case ToggleLineNumbers() -> keep(m, p.lineNumbers(!p.lineNumbers()), env, false);
             case ToggleGuides() -> keep(m, p.guides(!p.guides()), env, false);
             case ToggleMinimap() -> keep(m, p.minimap(!p.minimap()), env, false); // answered above
+            case SetTerminal(var t) -> keep(m, p.terminal(t), env, false); // answered above
             case ToggleWrap() -> keep(m, p.wrap(!p.wrap()), env, false); // answered above
             case ToggleAutoClose() -> keep(m, p.autoClose(!p.autoClose()), env, false);
             case TogglePredict() -> keep(m, p.predict(!p.predict()), env, false);

@@ -54,9 +54,6 @@ final class Terminals {
     /** What a drag leaves above the panel: the title bar, the tabs and a few lines of the editor. */
     static final float TOP_ROOM = 160;
 
-    /** The rows a terminal keeps after they scroll off the top. */
-    static final int SCROLLBACK = lotus.core.vt.Screen.DEFAULT_SCROLLBACK;
-
     /** A tab's first size, until the panel's layout tells the real one. */
     static final int COLUMNS = 80;
     static final int ROWS = 24;
@@ -582,7 +579,8 @@ final class Terminals {
         var consoles = env.consoles();
         var launch = Launch.terminal(command, folder, new WindowSize(COLUMNS, ROWS))
                 .withEnvironment(environment(System.getenv()));
-        Cmd<Pad.Msg> run = Cmd.stream(emit -> consoles.run(Tab.pid(id), launch, SCROLLBACK,
+        int scrollback = m.prefs().terminal().scrollback();
+        Cmd<Pad.Msg> run = Cmd.stream(emit -> consoles.run(Tab.pid(id), launch, scrollback,
                 e -> emit.accept(new Event(id, e)), f -> emit.accept(new Shown(id, f))), r -> new Gone(id, r));
         return Next.of(m.terminals(new State(true, tabs, id, id + 1, s.height(), s.grab(), s.tasks(), s.last())), run);
     }
@@ -615,7 +613,19 @@ final class Terminals {
             next = next.scrolled(0, tab.wheel());
         }
         var model = m.terminals(m.terminals().with(next));
-        return frame.replies().isEmpty() ? Next.of(model) : send(model, env, tab.id(), frame.replies(), false);
+        Cmd<Pad.Msg> copy = Cmd.none();
+        if (m.prefs().terminal().clipboard()
+                && term.screen().clipboardWrites() > tab.term().screen().clipboardWrites()) {
+            var text = term.screen().clipboard(); // OSC 52, allowed in Settings: what tmux and vim copy over ssh
+            var shell = env.shell();
+            copy = Cmd.perform(() -> {
+                shell.copy(text);
+                return true;
+            }, Copied::new);
+        }
+        var replied = frame.replies().isEmpty() ? Next.<Pad.Model, Pad.Msg>of(model)
+                : send(model, env, tab.id(), frame.replies(), false);
+        return Next.of(replied.state(), replied.cmd().combine(copy));
     }
 
     /**
@@ -723,6 +733,11 @@ final class Terminals {
 
     /** What a key in tab {@code tab} sends its program, if the terminal takes the key. */
     static Optional<Pad.Msg> key(Tab tab, Keystroke k, Platform platform) {
+        return key(tab, k, platform, ALT_SENDS_ESCAPE);
+    }
+
+    /** What a key sends, with Option (Alt) as Meta when {@code meta} (Escape, then the key). */
+    static Optional<Pad.Msg> key(Tab tab, Keystroke k, Platform platform, boolean meta) {
         if (platform != Platform.MAC && k.has(Modifier.CONTROL) && k.has(Modifier.SHIFT)) {
             return Optional.empty(); // Ctrl+Shift is the app's on Windows and Linux (copy, paste, the palette)
         }
@@ -730,7 +745,7 @@ final class Terminals {
             int page = Math.max(1, tab.term().screen().rows() - 1);
             return Optional.of(new Scroll(tab.id(), k.key() == KeyCode.PAGE_UP ? page : -page));
         }
-        return TermKeys.key(k, tab.term().screen().modes(), ALT_SENDS_ESCAPE)
+        return TermKeys.key(k, tab.term().screen().modes(), meta)
                 .map(text -> (Pad.Msg) new Input(tab.id(), text));
     }
 
@@ -771,7 +786,7 @@ final class Terminals {
         var grid = ui.grid(cells)
                 .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.3f)
                         .background(colours.background()).padding(Insets.symmetric(t.space(1), t.space(3))))
-                .onKey(key -> key(tab, key, platform))
+                .onKey(key -> key(tab, key, platform, m.prefs().terminal().optionAsMeta()))
                 .onText(text -> new Typed(id, text))
                 .onPaste(text -> new Pasted(id, text))
                 .onResize((columns, rows) -> new Sized(id, columns, rows))
