@@ -19,6 +19,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.time.Duration;
+import java.util.function.BooleanSupplier;
+import lotus.agent.Patience;
+import lotus.core.Report;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -37,21 +41,39 @@ import lotus.agent.Session;
  * reports them as the sub-agent's ({@link AgentEvent.Within}); a sub-agent's question is the user's like any, and the
  * turn ends only when its own thread and every sub-agent it set to work have finished.
  *
+ * <p>A backend that goes wrong ends the turn instead of hanging it. A process that dies mid-turn ends it with a notice
+ * saying so (and why, from its standard error); a silent one is shown as waiting and given up after
+ * {@link Patience#limit()}; Stop interrupts the turn and, when Codex does not end it within {@link #STOP_GRACE}, ends
+ * the app server (or, with other sessions running on it, forgets the thread). No wait on the backend is longer than
+ * its limit and none holds a lock another call needs: Stop and the answers never wait for a process to start.
+ *
  * <p>Engine (OOP): owns the process and a reader thread that routes its answers, notifications and requests;
- * thread-safe. A process that ends is started again by the next request, with new threads.
+ * thread-safe. A process that ends is started again by the next request, which resumes each session's thread
+ * ({@code thread/resume}) and says so when Codex cannot.
  */
 public final class CodexServer implements AutoCloseable {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final JsonNode ENDED = JSON.createObjectNode().put("method", "lotus/ended");
-    private static final long ANSWER_SECONDS = 60;
+
+    /** How long Codex has to answer a request such as {@code turn/start}. */
+    static final Duration ANSWER = Duration.ofSeconds(60);
+
+    /** How long an interrupted turn has to end before it is given up on. */
+    public static final Duration STOP_GRACE = Duration.ofSeconds(5);
+
+    /** How long the questions that only describe sub-agents are waited for. */
+    private static final Duration QUICK = Duration.ofSeconds(3);
 
     private final Codex codex;
-    private final java.time.Duration quiet;
-    private final Object lock = new Object();
-    private Proc proc;
+    private final Duration quiet;
+    private final Patience patience;
+    private final Duration answerLimit;
+    private final Duration grace;
+    private final Object startLock = new Object();
+    private volatile Proc proc;
 
-    private final Map<String, String> threads = new ConcurrentHashMap<>(); // session → thread
+    private final Map<String, String> threads = new ConcurrentHashMap<>(); // session → thread, kept across processes
     private final Map<String, Turn> turns = new ConcurrentHashMap<>(); // session → its running turn
     private final Map<Path, String> known = new ConcurrentHashMap<>(); // the last text of each file seen
 
@@ -63,11 +85,33 @@ public final class CodexServer implements AutoCloseable {
         final Map<Long, CompletableFuture<JsonNode>> waiting = new ConcurrentHashMap<>();
         final Map<String, LinkedBlockingQueue<JsonNode>> inboxes = new ConcurrentHashMap<>(); // by thread
         final Map<String, String> parents = new ConcurrentHashMap<>(); // a sub-agent's thread → the thread that started it
+        final java.util.Set<String> busy = ConcurrentHashMap.newKeySet(); // threads with a turn in progress
+        final java.util.Set<String> loaded = ConcurrentHashMap.newKeySet(); // threads this process knows
+        final StringBuilder err = new StringBuilder(); // the end of its standard error
         volatile boolean alive = true;
 
         Proc(Process process) {
             this.process = process;
             this.out = process.getOutputStream();
+        }
+
+        /** Why the process ended, for a notice: {@code stopped unexpectedly (exit 1: the last line it said)}. */
+        String endedWhy() {
+            try {
+                process.waitFor(2, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            var exit = process.isAlive() ? "" : "exit " + process.exitValue();
+            String last;
+            synchronized (err) {
+                last = err.toString().lines().filter(l -> !l.isBlank()).reduce((a, b) -> b).orElse("").strip();
+            }
+            if (last.length() > 200) {
+                last = last.substring(0, 200) + "…";
+            }
+            var detail = String.join(": ", java.util.stream.Stream.of(exit, last).filter(x -> !x.isEmpty()).toList());
+            return "Codex's app server stopped unexpectedly" + (detail.isEmpty() ? "" : " (" + detail + ")");
         }
 
         LinkedBlockingQueue<JsonNode> inbox(String thread) {
@@ -103,21 +147,43 @@ public final class CodexServer implements AutoCloseable {
             out.flush();
         }
 
+        /** {@link #call(String, JsonNode, Duration, BooleanSupplier)} with the usual limit, which nothing cancels. */
         JsonNode call(String method, JsonNode params) throws IOException {
+            return call(method, params, ANSWER, () -> false);
+        }
+
+        /**
+         * Asks {@code method} and waits for the answer: at most {@code limit}, and no longer once the process is gone
+         * or {@code cancelled} says so ({@link Stopped}).
+         */
+        JsonNode call(String method, JsonNode params, Duration limit, BooleanSupplier cancelled) throws IOException {
             long id = ids.incrementAndGet();
             var answer = new CompletableFuture<JsonNode>();
             waiting.put(id, answer);
-            var msg = JSON.createObjectNode().put("jsonrpc", "2.0").put("id", id).put("method", method);
-            msg.set("params", params);
-            send(msg);
             try {
-                var reply = answer.get(ANSWER_SECONDS, TimeUnit.SECONDS);
-                if (reply.has("error")) {
-                    throw new IOException(method + ": " + reply.path("error").path("message").asText("failed"));
+                if (!alive) { // the reader finished before the call was filed: nobody would complete it
+                    throw new IOException("Codex's app server ended");
                 }
-                return reply.path("result");
-            } catch (java.util.concurrent.TimeoutException e) {
-                throw new IOException("Codex did not answer " + method);
+                var msg = JSON.createObjectNode().put("jsonrpc", "2.0").put("id", id).put("method", method);
+                msg.set("params", params);
+                send(msg);
+                long deadline = System.nanoTime() + limit.toNanos();
+                while (true) {
+                    try {
+                        var reply = answer.get(100, TimeUnit.MILLISECONDS);
+                        if (reply.has("error")) {
+                            throw new IOException(method + ": " + reply.path("error").path("message").asText("failed"));
+                        }
+                        return reply.path("result");
+                    } catch (java.util.concurrent.TimeoutException e) {
+                        if (cancelled.getAsBoolean()) {
+                            throw new Stopped();
+                        }
+                        if (System.nanoTime() - deadline > 0) {
+                            throw new IOException("Codex did not answer " + method + " within " + Math.max(1, limit.toSeconds()) + " s");
+                        }
+                    }
+                }
             } catch (java.util.concurrent.ExecutionException e) {
                 throw new IOException("Codex's app server ended");
             } catch (InterruptedException e) {
@@ -140,10 +206,21 @@ public final class CodexServer implements AutoCloseable {
         }
     }
 
+    /** The user stopped the turn while a call was waited for. */
+    private static final class Stopped extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        Stopped() {
+            super("stopped");
+        }
+    }
+
     /** A turn in progress: where it runs and what waits for an answer. */
     private static final class Turn {
         final Path root;
-        final String thread;
+        volatile String thread = "";
+        volatile Proc proc;
+        volatile boolean stopped;
         volatile String id = "";
         final Predicate<Permissions.Call> allowed;
         final Map<String, JsonNode> asking = new LinkedHashMap<>(); // call → the request to answer
@@ -157,16 +234,15 @@ public final class CodexServer implements AutoCloseable {
         final java.util.Set<String> tasked = new java.util.HashSet<>(); // sub-agents whose task is known
         boolean ended; // the turn's own thread finished; its sub-agents still work
 
-        Turn(Path root, String thread, Predicate<Permissions.Call> allowed) {
+        Turn(Path root, Predicate<Permissions.Call> allowed) {
             this.root = root;
-            this.thread = thread;
             this.allowed = allowed;
         }
     }
 
     /** Running {@code codex}'s app server. */
     public CodexServer(Codex codex) {
-        this(codex, java.time.Duration.ofSeconds(30));
+        this(codex, Duration.ofSeconds(30));
     }
 
     /**
@@ -174,28 +250,56 @@ public final class CodexServer implements AutoCloseable {
      * sub-agents still counted as working asked whether they are ({@code thread/read}), so a child whose end never
      * comes cannot hold the run open.
      */
-    CodexServer(Codex codex, java.time.Duration quiet) {
-        this.codex = Objects.requireNonNull(codex, "codex");
-        this.quiet = Objects.requireNonNull(quiet, "quiet");
+    CodexServer(Codex codex, Duration quiet) {
+        this(codex, quiet, Patience.DEFAULT, ANSWER, STOP_GRACE);
     }
 
-    /** The running process, started (and initialized) if there is none. */
+    /**
+     * As above, with {@code patience} for a silent backend, {@code answer} for each request it must answer, and
+     * {@code grace} for an interrupted turn to end.
+     */
+    CodexServer(Codex codex, Duration quiet, Patience patience, Duration answer, Duration grace) {
+        this.codex = Objects.requireNonNull(codex, "codex");
+        this.quiet = Objects.requireNonNull(quiet, "quiet");
+        this.patience = Objects.requireNonNull(patience, "patience");
+        this.answerLimit = Objects.requireNonNull(answer, "answer");
+        this.grace = Objects.requireNonNull(grace, "grace");
+    }
+
+    /**
+     * The running process, started (and initialized) if there is none. Only a start waits on the lock, so a call that
+     * only needs the running process (Stop, an answer) never waits for one.
+     */
     private Proc proc() throws IOException {
-        synchronized (lock) {
-            if (proc != null && proc.alive) {
-                return proc;
+        return proc(() -> false);
+    }
+
+    /** {@link #proc()}, giving up on a process still starting once {@code cancelled} says so ({@link Stopped}). */
+    private Proc proc(BooleanSupplier cancelled) throws IOException {
+        var running = proc;
+        if (running != null && running.alive) {
+            return running;
+        }
+        synchronized (startLock) {
+            running = proc;
+            if (running != null && running.alive) {
+                return running;
             }
-            threads.clear(); // a new process knows none of the old threads
             var p = new Proc(codex.appServer());
             Thread.ofVirtual().name("codex-app-server").start(() -> read(p));
+            Thread.ofVirtual().name("codex-app-server-err").start(() -> errors(p));
             var init = JSON.createObjectNode();
             init.putObject("clientInfo").put("name", "lotuspad").put("title", "Lotuspad").put("version", "0.1");
             try {
-                p.call("initialize", init);
+                p.call("initialize", init, answerLimit, cancelled);
                 p.send(JSON.createObjectNode().put("jsonrpc", "2.0").put("method", "initialized"));
-            } catch (IOException e) {
-                p.process.destroy();
+            } catch (Stopped e) {
+                p.process.destroyForcibly();
                 throw e;
+            } catch (IOException e) {
+                var why = p.alive ? e.getMessage() : p.endedWhy();
+                p.process.destroyForcibly();
+                throw new IOException(why, e);
             }
             proc = p;
             return p;
@@ -212,41 +316,83 @@ public final class CodexServer implements AutoCloseable {
         }
     }
 
-    /** Routes each message of {@code p}: answers to their callers, the rest to their thread's inbox. */
-    private static void read(Proc p) {
-        try (var in = new BufferedReader(new InputStreamReader(p.process.getInputStream(), StandardCharsets.UTF_8))) {
+    /** Keeps the end of {@code p}'s standard error, to say why it ended. */
+    private static void errors(Proc p) {
+        try (var in = new BufferedReader(new InputStreamReader(p.process.getErrorStream(), StandardCharsets.UTF_8))) {
             String line;
             while ((line = in.readLine()) != null) {
-                JsonNode msg;
-                try {
-                    msg = JSON.readTree(line);
-                } catch (IOException e) {
-                    continue; // not a message
-                }
-                if (!msg.has("method")) {
-                    var answer = p.waiting.get(msg.path("id").asLong(-1));
-                    if (answer != null) {
-                        answer.complete(msg);
+                synchronized (p.err) {
+                    p.err.append(line).append('\n');
+                    if (p.err.length() > 2_000) {
+                        p.err.delete(0, p.err.length() - 2_000);
                     }
-                    continue;
-                }
-                var thread = AppServerEvents.thread(msg);
-                if (!thread.isEmpty()) {
-                    p.inbox(p.root(thread)).add(msg);
-                    AppServerEvents.spawned(msg).forEach(p::adopt);
-                } else if (msg.has("id")) { // a request for no thread we know: refuse it
-                    var error = JSON.createObjectNode().put("jsonrpc", "2.0");
-                    error.set("id", msg.path("id"));
-                    error.putObject("error").put("code", -32601).put("message", "not supported by Lotuspad");
-                    p.send(error);
                 }
             }
         } catch (IOException e) {
             // the process went away
+        }
+    }
+
+    /**
+     * Routes each message of {@code p}: answers to their callers, the rest to their thread's inbox. A message that
+     * cannot be read is skipped; a reader that fails otherwise ends the process, so no turn waits for a dead reader.
+     */
+    private static void read(Proc p) {
+        try (var in = new BufferedReader(new InputStreamReader(p.process.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                try {
+                    route(p, line);
+                } catch (IOException e) {
+                    throw e;
+                } catch (RuntimeException e) {
+                    Report.line("Codex's app server: a message could not be handled: " + e);
+                }
+            }
+        } catch (IOException e) {
+            // the process went away
+        } catch (Throwable e) {
+            Report.line("Codex's app server reader died: " + e);
+            p.process.destroyForcibly();
         } finally {
             p.alive = false;
             p.waiting.values().forEach(f -> f.completeExceptionally(new IOException("ended")));
             p.inboxes.values().forEach(q -> q.add(ENDED));
+        }
+    }
+
+    private static void route(Proc p, String line) throws IOException {
+        JsonNode msg;
+        try {
+            msg = JSON.readTree(line);
+        } catch (IOException e) {
+            return; // not a message
+        }
+        if (msg == null) {
+            return;
+        }
+        if (!msg.has("method")) {
+            var answer = p.waiting.get(msg.path("id").asLong(-1));
+            if (answer != null) {
+                answer.complete(msg);
+            }
+            return;
+        }
+        var thread = AppServerEvents.thread(msg);
+        var method = msg.path("method").asText();
+        if (!thread.isEmpty()) {
+            if (method.equals("turn/started")) {
+                p.busy.add(thread);
+            } else if (method.equals("turn/completed")) {
+                p.busy.remove(thread);
+            }
+            p.inbox(p.root(thread)).add(msg);
+            AppServerEvents.spawned(msg).forEach(p::adopt);
+        } else if (msg.has("id")) { // a request for no thread we know: refuse it
+            var error = JSON.createObjectNode().put("jsonrpc", "2.0");
+            error.set("id", msg.path("id"));
+            error.putObject("error").put("code", -32601).put("message", "not supported by Lotuspad");
+            p.send(error);
         }
     }
 
@@ -283,29 +429,46 @@ public final class CodexServer implements AutoCloseable {
      */
     public void run(Path root, String session, String request, Session.Mode mode, String model, String effort,
                     Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit) {
+        run(root, session, request, mode, model, effort, allowed, emit, true);
+    }
+
+    /**
+     * {@link #run} unless the app server cannot be started (an older Codex has none): then nothing is reported and
+     * the result is {@code false}, so the caller can run Codex another way. Stop reaches the turn even while the
+     * process is still starting.
+     */
+    public boolean runIfAvailable(Path root, String session, String request, Session.Mode mode, String model,
+                                  String effort, Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit) {
+        return run(root, session, request, mode, model, effort, allowed, emit, false);
+    }
+
+    private boolean run(Path root, String session, String request, Session.Mode mode, String model, String effort,
+                        Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit, boolean reportStart) {
         var dir = root.toAbsolutePath().normalize();
-        Turn turn;
+        var turn = new Turn(dir, allowed);
+        turns.put(session, turn); // from here on Stop reaches it, even while its thread is being made
         try {
-            var p = proc();
-            var thread = threads.get(session);
-            if (thread == null) {
-                var params = JSON.createObjectNode().put("cwd", dir.toString()).put("approvalPolicy", approvals(mode))
-                        .put("sandbox", switch (mode) {
-                            case PLAN, ASK -> "read-only";
-                            case ACCEPT_EDITS, AUTO -> "workspace-write";
-                        });
-                if (!model.isBlank() && !model.equals(Codex.DEFAULT)) {
-                    params.put("model", model);
+            Proc p;
+            String thread;
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    p = proc(() -> turn.stopped);
+                } catch (IOException e) {
+                    if (!reportStart && !(e instanceof Stopped)) {
+                        turns.remove(session, turn);
+                        return false;
+                    }
+                    throw e;
                 }
-                thread = p.call("thread/start", params).path("thread").path("id").asText();
-                if (thread.isEmpty()) {
-                    throw new IOException("Codex started no thread");
+                turn.proc = p;
+                thread = open(p, turn, session, dir, mode, model, emit);
+                if (attempt > 0 || !stillBusy(p, turn, thread)) {
+                    break;
                 }
-                threads.put(session, thread);
+                abandon(session, turn, p, thread); // an interrupted turn Codex never ended: a new process or thread
             }
-            turn = new Turn(dir, thread, allowed);
+            turn.thread = thread;
             p.inbox(thread).clear(); // what an earlier, stopped turn left
-            turns.put(session, turn);
             var params = JSON.createObjectNode().put("threadId", thread).put("cwd", dir.toString())
                     .put("approvalPolicy", approvals(mode)).put("effort", effort);
             params.set("sandboxPolicy", sandboxPolicy(mode));
@@ -320,15 +483,87 @@ public final class CodexServer implements AutoCloseable {
                     input.addObject().put("type", "localImage").put("path", file.toString());
                 }
             }
-            turn.id = p.call("turn/start", params).path("turn").path("id").asText("");
+            turn.id = p.call("turn/start", params, answerLimit, () -> turn.stopped).path("turn").path("id").asText("");
+            p.busy.add(thread);
+        } catch (Stopped e) {
+            turns.remove(session, turn);
+            emit.accept(new AgentEvent.Finished("", true));
+            return true;
         } catch (IOException e) {
-            turns.remove(session);
+            turns.remove(session, turn);
             emit.accept(new AgentEvent.Finished(e.getMessage() != null && e.getMessage().contains("401")
                     ? "Codex is not signed in: use Sign in to Codex in Settings, or run codex login"
                     : "Codex: " + e.getMessage(), false));
-            return;
+            return true;
         }
         pump(session, turn, emit);
+        return true;
+    }
+
+    /** Whether {@code thread} still has a turn Codex was asked to interrupt: waited for a little, as long as the grace. */
+    private boolean stillBusy(Proc p, Turn turn, String thread) throws IOException {
+        long deadline = System.nanoTime() + grace.toNanos();
+        while (p.alive && p.busy.contains(thread)) {
+            if (turn.stopped) {
+                throw new Stopped();
+            }
+            if (System.nanoTime() - deadline > 0) {
+                return true;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted", e);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@code session}'s thread on {@code p}: the one it had, resumed when this process does not know it (the
+     * process was started again), or a new one; a thread Codex cannot resume is replaced and the session told.
+     */
+    private String open(Proc p, Turn turn, String session, Path dir, Session.Mode mode, String model,
+                        Consumer<AgentEvent> emit) throws IOException {
+        var thread = threads.get(session);
+        String lost = null;
+        var params = JSON.createObjectNode().put("cwd", dir.toString()).put("approvalPolicy", approvals(mode))
+                .put("sandbox", switch (mode) {
+                    case PLAN, ASK -> "read-only";
+                    case ACCEPT_EDITS, AUTO -> "workspace-write";
+                });
+        if (!model.isBlank() && !model.equals(Codex.DEFAULT)) {
+            params.put("model", model);
+        }
+        if (thread != null && !p.loaded.contains(thread)) {
+            try {
+                p.call("thread/resume", params.deepCopy().put("threadId", thread), answerLimit, () -> turn.stopped);
+                p.loaded.add(thread);
+            } catch (Stopped e) {
+                throw e;
+            } catch (IOException e) {
+                if (!p.alive) {
+                    throw e;
+                }
+                lost = e.getMessage();
+                thread = null;
+                threads.remove(session);
+            }
+        }
+        if (thread == null) {
+            thread = p.call("thread/start", params, answerLimit, () -> turn.stopped).path("thread").path("id").asText();
+            if (thread.isEmpty()) {
+                throw new IOException("Codex started no thread");
+            }
+            threads.put(session, thread);
+            p.loaded.add(thread);
+            if (lost != null) {
+                emit.accept(new AgentEvent.Note("Codex could not pick the earlier conversation up again (" + lost
+                        + "), so this request starts a new thread: Codex does not remember what came before."));
+            }
+        }
+        return thread;
     }
 
     /**
@@ -337,10 +572,7 @@ public final class CodexServer implements AutoCloseable {
      */
     public void answer(String session, Map<String, Boolean> allowed, Consumer<AgentEvent> emit) {
         var turn = turns.get(session);
-        Proc p;
-        synchronized (lock) {
-            p = proc;
-        }
+        var p = turn == null ? null : turn.proc;
         if (turn == null || p == null) {
             emit.accept(new AgentEvent.Finished("", false));
             return;
@@ -355,39 +587,78 @@ public final class CodexServer implements AutoCloseable {
         pump(session, turn, emit);
     }
 
-    /** Interrupts {@code session}'s turn, if one is going; what it asked is cancelled. */
+    /**
+     * Interrupts {@code session}'s turn, if one is going; what it asked is cancelled. The turn the caller waits in
+     * ends at once. When Codex has not ended its own turn after {@link #STOP_GRACE}, the app server is ended if no
+     * other session works on it, else the session's thread is forgotten, so the next request is never held up by it.
+     */
     public void stop(String session) {
         var turn = turns.get(session);
-        Proc p;
-        synchronized (lock) {
-            p = proc;
-        }
-        if (turn == null || p == null || !p.alive) {
+        if (turn == null) {
             return;
+        }
+        turn.stopped = true;
+        var p = turn.proc;
+        var thread = turn.thread;
+        if (p == null || !p.alive || thread.isEmpty()) {
+            return; // the call or the pump waiting sees `stopped`
         }
         synchronized (turn) {
             turn.asking.values().forEach(r -> p.reply(r, "cancel"));
             turn.asking.clear();
         }
         var interrupts = new LinkedHashMap<String, String>();
-        interrupts.put(turn.thread, turn.id);
-        turn.childTurns.forEach((thread, id) -> {
-            if (turn.running.contains(thread)) {
-                interrupts.put(thread, id); // its sub-agents stop with it
+        interrupts.put(thread, turn.id);
+        turn.childTurns.forEach((child, id) -> {
+            if (turn.running.contains(child)) {
+                interrupts.put(child, id); // its sub-agents stop with it
             }
         });
-        interrupts.forEach((thread, id) -> {
-            var params = JSON.createObjectNode().put("threadId", thread).put("turnId", id);
+        interrupts.forEach((target, id) -> {
+            var params = JSON.createObjectNode().put("threadId", target).put("turnId", id);
             Thread.ofVirtual().start(() -> {
                 try {
-                    p.call("turn/interrupt", params);
+                    p.call("turn/interrupt", params, grace, () -> false);
                 } catch (IOException e) {
-                    // the turn ended meanwhile
+                    // the turn ended meanwhile, or Codex ignores the interrupt: the watchdog below deals with that
                 }
             });
         });
-        p.inbox(turn.thread).add(JSON.createObjectNode().put("method", "lotus/stopped")
-                .set("params", JSON.createObjectNode().put("threadId", turn.thread)));
+        p.inbox(thread).add(JSON.createObjectNode().put("method", "lotus/stopped")
+                .set("params", JSON.createObjectNode().put("threadId", thread)));
+        watch(session, turn, p, thread);
+    }
+
+    /**
+     * Gives up on the turn Codex does not end on {@code thread}: the process is ended when nothing else works on it,
+     * else the session's thread is forgotten.
+     */
+    private void abandon(String session, Turn turn, Proc p, String thread) {
+        turns.remove(session, turn);
+        boolean alone = p.busy.stream().allMatch(t -> p.root(t).equals(thread));
+        if (alone) {
+            Report.line("Codex did not end an interrupted turn in " + Math.max(1, grace.toSeconds()) + " s: ending its app server");
+            p.process.destroyForcibly();
+        } else {
+            Report.line("Codex did not end an interrupted turn in " + Math.max(1, grace.toSeconds()) + " s: forgetting its thread");
+            threads.remove(session, thread);
+            p.busy.remove(thread);
+        }
+    }
+
+    /** After the grace, ends {@code thread}'s turn if Codex still runs it and no later turn took the session. */
+    private void watch(String session, Turn turn, Proc p, String thread) {
+        Thread.ofVirtual().name("codex-stop-watchdog").start(() -> {
+            try {
+                Thread.sleep(grace);
+            } catch (InterruptedException e) {
+                return;
+            }
+            var now = turns.get(session);
+            if (p.alive && p.busy.contains(thread) && (now == null || now == turn)) {
+                abandon(session, turn, p, thread);
+            }
+        });
     }
 
     /** Forgets {@code session}'s thread: its next request starts a new one. */
@@ -398,28 +669,65 @@ public final class CodexServer implements AutoCloseable {
 
     /** Reads {@code turn}'s messages until it ends or waits for an answer. */
     private void pump(String session, Turn turn, Consumer<AgentEvent> emit) {
-        Proc p;
-        synchronized (lock) {
-            p = proc;
-        }
+        var p = turn.proc;
         var inbox = p.inbox(turn.thread);
+        long heard = System.nanoTime(); // the last message
+        long asked = heard; // the last look at the sub-agents
+        boolean shown = false;
         try {
             while (true) {
-                var msg = turn.ended ? inbox.poll(quiet.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS) : inbox.take();
-                if (msg == null) { // the turn's thread is done and its sub-agents are silent: ask if they still work
-                    if (idle(p, session, turn, emit)) {
-                        return;
+                var wait = turn.ended ? Duration.ofMillis(Math.min(patience.tick().toMillis(), quiet.toMillis()))
+                        : patience.tick();
+                var msg = inbox.poll(wait.toMillis(), TimeUnit.MILLISECONDS);
+                long now = System.nanoTime();
+                if (msg == null && turn.stopped) {
+                    turns.remove(session, turn);
+                    emit.accept(new AgentEvent.Finished("", true));
+                    return;
+                }
+                if (msg == null && !p.alive) {
+                    msg = ENDED; // the reader's mark may have gone to an inbox made after it ended
+                }
+                if (msg == null) {
+                    var silent = Duration.ofNanos(now - heard);
+                    if (turn.ended && Duration.ofNanos(now - Math.max(heard, asked)).compareTo(quiet) >= 0) {
+                        asked = now; // the turn's thread is done and its sub-agents are silent: ask if they still work
+                        if (idle(p, session, turn, emit)) {
+                            return;
+                        }
+                    }
+                    switch (patience.judge(silent)) {
+                        case FINE -> {
+                        }
+                        case WAITING -> {
+                            emit.accept(new AgentEvent.Status(Patience.waiting("Codex", silent)));
+                            shown = true;
+                        }
+                        case GIVE_UP -> {
+                            if (shown) {
+                                emit.accept(new AgentEvent.Status(""));
+                            }
+                            emit.accept(new AgentEvent.Finished(patience.gaveUp("Codex"), false));
+                            abandonInterrupted(session, turn, p);
+                            return;
+                        }
                     }
                     continue;
                 }
+                heard = now;
+                if (shown) {
+                    emit.accept(new AgentEvent.Status(""));
+                    shown = false;
+                }
                 var method = msg.path("method").asText();
                 if (msg == ENDED) {
-                    turns.remove(session);
-                    emit.accept(new AgentEvent.Finished("Codex's app server ended", false));
+                    turns.remove(session, turn);
+                    emit.accept(turn.stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(
+                            p.endedWhy() + ". Send your request again to carry on.", false));
                     return;
                 }
                 if (method.equals("lotus/stopped")) {
-                    turns.remove(session);
+                    turns.remove(session, turn);
                     emit.accept(new AgentEvent.Finished("", true));
                     return;
                 }
@@ -446,6 +754,33 @@ public final class CodexServer implements AutoCloseable {
             Thread.currentThread().interrupt();
             emit.accept(new AgentEvent.Finished("", true));
         }
+    }
+
+    /** A turn given up for its silence: Codex is asked to stop it, and if it still runs later, it is abandoned. */
+    private void abandonInterrupted(String session, Turn turn, Proc p) {
+        turn.stopped = true;
+        turns.remove(session, turn);
+        if (!p.alive || turn.thread.isEmpty()) {
+            return;
+        }
+        var thread = turn.thread;
+        var params = JSON.createObjectNode().put("threadId", thread).put("turnId", turn.id);
+        Thread.ofVirtual().start(() -> {
+            try {
+                p.call("turn/interrupt", params, grace, () -> false);
+            } catch (IOException e) {
+                // a process that does not answer is ended below
+            }
+            try {
+                Thread.sleep(grace);
+            } catch (InterruptedException e) {
+                return;
+            }
+            var now = turns.get(session);
+            if (p.alive && p.busy.contains(thread) && now == null) {
+                abandon(session, turn, p, thread);
+            }
+        });
     }
 
     /**
@@ -590,15 +925,18 @@ public final class CodexServer implements AutoCloseable {
 
     /**
      * Asks each sub-agent counted as working whether its thread still is: one that is not (idle, unloaded, failed,
-     * gone) is done; {@code true} when the run is over then.
+     * gone) is done; {@code true} when the run is over then. An answer that does not come leaves it as it was.
      */
     private boolean idle(Proc p, String session, Turn turn, Consumer<AgentEvent> emit) {
         for (var agent : List.copyOf(turn.running)) {
             String status;
             try {
-                status = p.call("thread/read", JSON.createObjectNode().put("threadId", agent).put("includeTurns", false))
-                        .path("thread").path("status").path("type").asText("");
+                status = p.call("thread/read", JSON.createObjectNode().put("threadId", agent).put("includeTurns", false),
+                        quick(), () -> turn.stopped).path("thread").path("status").path("type").asText("");
             } catch (IOException e) {
+                if (!p.alive || turn.stopped) {
+                    continue;
+                }
                 status = "";
             }
             if (!status.equals("active")) {
@@ -609,18 +947,25 @@ public final class CodexServer implements AutoCloseable {
         return over(session, turn, emit);
     }
 
-    /** Reads sub-agent {@code agent}'s thread for its nickname, role and model (and its task when none was said). */
-    private static void describe(Proc p, Turn turn, String agent, Consumer<AgentEvent> emit) {
+    private Duration quick() {
+        return answerLimit.compareTo(QUICK) < 0 ? answerLimit : QUICK;
+    }
+
+    /**
+     * Reads sub-agent {@code agent}'s thread for its nickname, role and model (and its task when none was said). It
+     * waits a few seconds at most and gives way to Stop at once.
+     */
+    private void describe(Proc p, Turn turn, String agent, Consumer<AgentEvent> emit) {
         try {
-            var thread = p.call("thread/read", JSON.createObjectNode().put("threadId", agent).put("includeTurns", false))
-                    .path("thread");
+            var thread = p.call("thread/read", JSON.createObjectNode().put("threadId", agent).put("includeTurns", false),
+                    quick(), () -> turn.stopped).path("thread");
             var d = AppServerEvents.described(thread, !turn.tasked.contains(agent));
             if (!(d.name() + d.role() + d.task() + d.model()).isEmpty()) {
                 emit.accept(new AgentEvent.SubAgent(agent, d.name(), d.role(), d.task(), d.model(),
                         lotus.agent.Session.AgentState.RUNNING, ""));
             }
         } catch (IOException e) {
-            // an older Codex, or the thread is gone: the agent keeps the name it has
+            // an older Codex, or the thread is gone, or it is slow: the agent keeps the name it has
         }
     }
 
@@ -641,11 +986,10 @@ public final class CodexServer implements AutoCloseable {
     /** Ends the process. */
     @Override
     public void close() {
-        synchronized (lock) {
-            if (proc != null) {
-                proc.process.destroy();
-                proc = null;
-            }
+        var p = proc;
+        proc = null;
+        if (p != null) {
+            p.process.destroy();
         }
     }
 }

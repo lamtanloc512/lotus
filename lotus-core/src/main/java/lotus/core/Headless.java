@@ -3,6 +3,7 @@ package lotus.core;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.api.Fault;
 import lotus.api.Keystroke;
 import lotus.api.Node;
 import lotus.api.Platform;
@@ -30,6 +31,11 @@ import lotus.api.Result;
  * <p>Commands run synchronously on the calling thread ({@link Loop#inline}), so scripts are deterministic.
  * A command that throws produces a {@link Result.Err} carrying the exception's message.
  *
+ * <p>Faults ({@link Fault}: an {@code update}, view, layout, input step or command that throws) are survived as
+ * a window survives them: the state before stays, the last good tree stays. By default the host then throws them
+ * at the test, so a bug fails it; {@link #lenient()} keeps them in {@link #faults()} instead and tells the
+ * program as a window does, once per {@link FaultLog} on the virtual clock.
+ *
  * <p>Engine (OOP): owns mutable state. Not thread-safe; use it from one thread.
  *
  * @param <S> the state type
@@ -46,6 +52,10 @@ public final class Headless<S, M> {
     private Interaction.State<M> input;
     private String clipboard = "";
     private lotus.api.Cursor cursor = lotus.api.Cursor.ARROW;
+    private boolean lenient;
+    private FaultLog faultLog = FaultLog.EMPTY;
+    private final java.util.List<Fault> faults = new java.util.ArrayList<>();
+    private Interaction.Overlay lastOverlay;
 
     private Headless(Program<S, M> program, Size viewport, TextMeasurer text, Platform platform,
                      boolean reduceMotion) {
@@ -54,6 +64,41 @@ public final class Headless<S, M> {
         this.text = text;
         this.platform = Objects.requireNonNull(platform, "platform");
         feed(new Interaction.Refresh());
+        takeFaults();
+    }
+
+    /**
+     * Survives faults instead of throwing them: they are kept in {@link #faults()} and told to the program as a
+     * window tells them. Faults already waiting are taken this way too.
+     */
+    public Headless<S, M> lenient() {
+        lenient = true;
+        takeFaults();
+        return this;
+    }
+
+    /** The faults survived so far, oldest first (only kept when {@link #lenient()}). */
+    public java.util.List<Fault> faults() {
+        return java.util.List.copyOf(faults);
+    }
+
+    /** Takes the loop's faults: kept and told when lenient, else thrown. */
+    private void takeFaults() {
+        for (var fault : loop.faults()) {
+            if (!lenient) {
+                throw new IllegalStateException(fault.summary() + "\n" + fault.trace());
+            }
+            survived(fault);
+        }
+    }
+
+    private void survived(Fault fault) {
+        faults.add(fault);
+        var noted = faultLog.note(fault, input.now());
+        faultLog = noted.log();
+        if (noted.tell()) {
+            loop.tell(fault);
+        }
     }
 
     /** Starts {@code program} in {@code viewport} with the {@link TextMeasurer#monospace()} measurer. */
@@ -201,7 +246,15 @@ public final class Headless<S, M> {
 
     /** The frame as a window would draw it now: the placed tree, focus ring, caret, selection, transitions. */
     public Interaction.Overlay overlay() {
-        return Interaction.overlay(input, loop.measured(), text, platform);
+        try {
+            lastOverlay = Interaction.overlay(input, loop.measured(), text, platform);
+        } catch (RuntimeException | Error e) {
+            if (!lenient || lastOverlay == null) {
+                throw e;
+            }
+            survived(Fault.of(Fault.Phase.DRAW, "overlay", e));
+        }
+        return lastOverlay;
     }
 
     /** Moves the pointer to ({@code x}, {@code y}) without pressing: hover styles follow it. */
@@ -433,6 +486,7 @@ public final class Headless<S, M> {
         if (loop.frame()) {
             feed(new Interaction.Refresh());
         }
+        takeFaults();
         return this;
     }
 
@@ -453,7 +507,16 @@ public final class Headless<S, M> {
     }
 
     private void feed(Interaction.Event event) {
-        var step = Interaction.step(input, event, loop.measured(), text, platform);
+        Interaction.Step<M> step;
+        try {
+            step = Interaction.step(input, event, loop.measured(), text, platform);
+        } catch (RuntimeException | Error e) { // the machine's state before the event stays
+            if (!lenient) {
+                throw e;
+            }
+            survived(Fault.of(Fault.Phase.INPUT, Fault.nameOf(event), e));
+            return;
+        }
         input = step.state();
         for (var effect : step.effects()) {
             switch (effect) {

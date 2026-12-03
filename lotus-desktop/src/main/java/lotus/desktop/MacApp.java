@@ -37,6 +37,35 @@ final class MacApp {
         }
     }
 
+    /** The run loop mode AppKit tracks a menu or a window drag in. */
+    private static final String TRACKING = "NSEventTrackingRunLoopMode";
+
+    private static boolean warned;
+
+    /**
+     * Why AppKit must not be touched now, or empty. {@code setMainMenu:} from a thread that is not the main one
+     * raises an {@code NSInternalInconsistencyException} ("setting the main menu on a non-main thread"), which
+     * aborts the JVM (the crash of 2026-12-02 20:22: Lotuspad started without {@code -XstartOnFirstThread}); while a
+     * menu is being tracked the bar is the user's, and is put back when the window next takes focus.
+     */
+    static java.util.Optional<String> blocked(boolean mainThread, boolean tracking) {
+        if (!mainThread) {
+            return java.util.Optional.of("not on the main thread (start the JVM with -XstartOnFirstThread)");
+        }
+        return tracking ? java.util.Optional.of("a menu is being tracked") : java.util.Optional.empty();
+    }
+
+    /** Whether AppKit may be changed now; says why not, once, when it may not. */
+    private static boolean mayChangeAppKit() {
+        var why = blocked(Objc.onMainThread(),
+                TRACKING.equals(Objc.text(Objc.send(Objc.send(Objc.cls("NSRunLoop"), "currentRunLoop"), "currentMode"))));
+        if (why.isPresent() && !warned) {
+            warned = true;
+            lotus.core.Report.line("macOS menu bar left alone: " + why.get());
+        }
+        return why.isEmpty();
+    }
+
     /** What the menu bar should hold, once {@link #keepMenus} has been told. */
     private record Spec(String appName, List<Menu> menus) {
     }
@@ -72,6 +101,10 @@ final class MacApp {
         }
         press = onCommand;
         spec = new Spec(appName, List.copyOf(menus));
+        if (!Objc.onMainThread()) { // nothing of AppKit's may be touched from here, not even the class or the observer
+            mayChangeAppKit();
+            return;
+        }
         if (target.equals(MemorySegment.NULL)) {
             try {
                 var chosen = MethodHandles.lookup().findStatic(MacApp.class, "chosen", MethodType.methodType(void.class,
@@ -93,7 +126,7 @@ final class MacApp {
 
     /** Installs the menu bar unless it is ours already. Main thread only; needs {@link #keepMenus} first. */
     static void ensureMenus() {
-        if (spec == null || menusInstalled()) {
+        if (spec == null || !mayChangeAppKit() || menusInstalled()) {
             return;
         }
         var app = Objc.send(Objc.cls("NSApplication"), "sharedApplication");
@@ -168,7 +201,7 @@ final class MacApp {
      * minimize it as the user's "double-click a window's title bar" setting says.
      */
     static void titlebarPress(int clicks) {
-        if (Platform.current() != Platform.MAC) {
+        if (Platform.current() != Platform.MAC || !Objc.onMainThread()) {
             return;
         }
         var app = Objc.send(Objc.cls("NSApplication"), "sharedApplication");

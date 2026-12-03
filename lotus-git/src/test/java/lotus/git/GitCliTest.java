@@ -102,6 +102,20 @@ class GitCliTest {
     }
 
     @Test
+    void anIgnoredFolderIsOneEntryWhateverItHolds(@TempDir Path tmp) throws IOException {
+        var repo = Repos.init(tmp.resolve("repo"));
+        write(repo.resolve(".gitignore"), "node_modules\n");
+        write(repo.resolve("a.txt"), "a\n");
+        for (int i = 0; i < 300; i++) {
+            write(repo.resolve("node_modules/pkg" + i % 20 + "/f" + i + ".js"), "x\n");
+        }
+
+        var entries = engine.status(repo, true).entries();
+        assertThat(entries).filteredOn(e -> e instanceof Ignored).containsExactly(new Ignored("node_modules/")); // listing what is in it would walk it, on every status
+        assertThat(Git.Args.STATUS_WITH_IGNORED).contains("--ignored=matching").doesNotContain("--ignored");
+    }
+
+    @Test
     void everyKindOfChange(@TempDir Path tmp) throws IOException {
         var repo = Repos.init(tmp.resolve("repo"));
         write(repo.resolve(".gitignore"), "*.log\nbuild/\n");
@@ -128,7 +142,7 @@ class GitCliTest {
                 new Untracked("fresh.txt"),
                 new Untracked("fresh dir/"));
 
-        var withIgnored = Git.status(git(repo, "status", "--porcelain=v2", "-z", "--branch", "--ignored"));
+        var withIgnored = Git.status(git(repo, "status", "--porcelain=v2", "-z", "--branch", "--ignored=matching"));
         assertThat(withIgnored.entries()).contains(new Ignored("noise.log"), new Ignored("build/"));
         assertThat(engine.status(repo, true)).isEqualTo(withIgnored);
         assertThat(engine.status(repo, false)).isEqualTo(engine.status(repo));

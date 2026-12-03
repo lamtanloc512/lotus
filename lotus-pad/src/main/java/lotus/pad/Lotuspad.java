@@ -104,10 +104,13 @@ public final class Lotuspad {
             begin = begin.combine(Workspace.restore(env, dir));
         }
         return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
-                (m, msg) -> Workspace.follow(Panes.step(m, msg, env), env));
+                (m, msg) -> Workspace.follow(Panes.step(m, msg, env), env)).withFaults(Diagnostics.Faulted::new);
     }
 
     public static void main(String[] args) {
+        lotus.core.Report.catchUncaught();
+        lotus.core.Report.line("Lotuspad starts: Java " + Runtime.version() + ", " + System.getProperty("os.name") + " "
+                + System.getProperty("os.version") + ", " + (Runtime.getRuntime().maxMemory() >> 20) + " MB heap");
         var flags = List.of(args);
         int at = flags.indexOf("--syntax");
         java.util.Optional<lotus.kit.SyntaxTheme> syntax = java.util.Optional.empty();
@@ -145,7 +148,10 @@ public final class Lotuspad {
         var prefs = loadPrefs();
         var launch = prefs.look(theme, launchImport(prefs)).theme(); // what the window is first drawn in
         var keys = loadKeys();
-        var path = SearchPath.ofLoginShell(); // where servers, git, ant, codex and claude are, as a terminal finds them
+        // where servers, git, ant, codex and claude are, as a terminal finds them; a shell whose setup hangs makes
+        // the window wait three seconds at most, then the PATH the last launch kept is used
+        var path = SearchPath.startup(Path.of(System.getProperty("user.home"), ".lotuspad", "search-path"),
+                SearchPath::printedByLoginShell, java.time.Duration.ofSeconds(3));
         var languages = new LspClients(path);
         Runtime.getRuntime().addShutdownHook(new Thread(languages::close, "lotuspad-lsp-shutdown"));
         Pad.Watcher watcher;

@@ -54,6 +54,21 @@ interface LanguagePort {
     /** Where the thing at {@code at} is defined. */
     List<Lsp.Location> definition(Path file, Lsp.Pos at) throws Exception;
 
+    /**
+     * Whether the thing at {@code at} has a definition, asked by the pointer with the command key held: a passive
+     * question, superseded by the next one and quiet when it fails, and nothing is copied out of a library to say so.
+     */
+    default boolean defines(Path file, Lsp.Pos at) throws Exception {
+        return !definition(file, at).isEmpty();
+    }
+
+    /**
+     * Cancels the questions the user asked for that are still waiting (Escape): each one's command ends with
+     * {@link LspPolicy#CANCELLED}. Does not block.
+     */
+    default void cancel() {
+    }
+
     /** Where the thing at {@code at} is declared (a header's declaration, where definition is the body). */
     default List<Lsp.Location> declaration(Path file, Lsp.Pos at) throws Exception {
         return List.of();

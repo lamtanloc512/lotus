@@ -94,9 +94,26 @@ final class SearchPath {
 
     /** The folders to search, reading the login shell's {@code PATH}; slow (up to seconds): call it once. */
     static List<Path> ofLoginShell() {
-        var dirs = new LinkedHashSet<String>();
+        return merged(printedByLoginShell());
+    }
+
+    /** What an interactive login shell prints as its {@code PATH}, if it prints it. Slow: it runs the user's shell setup. */
+    static Optional<String> printedByLoginShell() {
         var shell = Optional.ofNullable(System.getenv("SHELL")).orElse("/bin/zsh");
-        var printed = shell(shell, "-i", "-l").or(() -> shell(shell, "-l"));
+        return shell(shell, "-i", "-l").or(() -> shell(shell, "-l"));
+    }
+
+    /**
+     * The folders to search without waiting for a shell: this process's {@code PATH} and where package and version
+     * managers put programs. Reads a few folders; never runs a program.
+     */
+    static List<Path> immediate() {
+        return merged(Optional.empty());
+    }
+
+    /** {@code printed} (a shell's {@code PATH}), then this process's {@code PATH}, then {@link #known} places. */
+    private static List<Path> merged(Optional<String> printed) {
+        var dirs = new LinkedHashSet<String>();
         printed.ifPresent(p -> dirs.addAll(List.of(p.split(File.pathSeparator))));
         dirs.addAll(List.of(Optional.ofNullable(System.getenv("PATH")).orElse("").split(File.pathSeparator)));
         var home = System.getProperty("user.home");
@@ -118,6 +135,80 @@ final class SearchPath {
             }
         }
         return out;
+    }
+
+    /** {@code dirs} as the lines of the file that keeps them between launches. */
+    static String print(List<Path> dirs) {
+        return dirs.stream().map(Path::toString).filter(d -> !d.contains("\n"))
+                .collect(java.util.stream.Collectors.joining("\n", "", "\n"));
+    }
+
+    /** The folders {@code text} lists, one a line; lines that are blank or not a path are left out. */
+    static List<Path> parse(String text) {
+        var out = new ArrayList<Path>();
+        for (var line : text.split("\n")) {
+            if (!line.isBlank()) {
+                try {
+                    out.add(Path.of(line));
+                } catch (RuntimeException e) {
+                    // not a path on this system
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The folders to search at launch: what the login shell prints if it prints it within {@code wait}, else what
+     * the last launch kept in {@code cache}, else {@link #immediate}. The shell took 1.3 s here and can take 20 s
+     * when its setup hangs, and the window waited for it; now it waits at most {@code wait}, and an answer that
+     * comes later is kept for the next launch (a changed {@code PATH} is then seen one launch late).
+     *
+     * @param cache  where the last answer is kept
+     * @param asking asks the login shell for its {@code PATH}; runs on another thread
+     * @param wait   how long the caller waits for the shell
+     */
+    static List<Path> startup(Path cache, java.util.function.Supplier<Optional<String>> asking, java.time.Duration wait) {
+        var kept = Optional.<List<Path>>empty();
+        try {
+            kept = Optional.of(parse(Files.readString(cache))).filter(l -> !l.isEmpty());
+        } catch (IOException | RuntimeException e) {
+            // none kept yet
+        }
+        var before = kept;
+        var answer = new java.util.concurrent.CompletableFuture<Optional<List<Path>>>();
+        Thread.ofPlatform().daemon().name("lotuspad-login-path").start(() -> {
+            var printed = asking.get();
+            var fresh = printed.map(p -> merged(Optional.of(p))); // a shell that said nothing must not replace what was kept
+            fresh.filter(f -> !before.equals(Optional.of(f))).ifPresent(f -> keep(cache, f));
+            answer.complete(fresh);
+        });
+        try {
+            var fresh = answer.get(wait.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (fresh.isPresent()) {
+                return fresh.get();
+            }
+        } catch (java.util.concurrent.TimeoutException e) {
+            lotus.core.Report.line("the login shell did not print its PATH within " + wait.toMillis()
+                    + " ms; starting with " + (before.isPresent() ? "the one kept last time" : "the usual places"));
+        } catch (java.util.concurrent.ExecutionException e) {
+            lotus.core.Report.line("could not read the login shell's PATH: " + e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return kept.orElseGet(SearchPath::immediate);
+    }
+
+    private static void keep(Path cache, List<Path> dirs) {
+        try {
+            Files.createDirectories(cache.getParent());
+            var part = cache.resolveSibling(cache.getFileName() + ".part");
+            Files.writeString(part, print(dirs));
+            Files.move(part, cache, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            lotus.core.Report.line("could not keep the search path in " + cache + ": " + e.getMessage());
+        }
     }
 
     /** The {@code PATH} that {@code shell flags -c} prints, if it prints it within ten seconds. */

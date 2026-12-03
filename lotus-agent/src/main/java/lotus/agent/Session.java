@@ -112,10 +112,15 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     /**
      * A tool call: what it was, its state, and its output once done.
      *
-     * @param path the file it concerns, relative to the folder, or {@code ""}
+     * @param path   the file it concerns, relative to the folder, or {@code ""}
+     * @param output what it printed, kept to {@link OutputCap#LIMIT} characters (head and tail) however much it was
      */
     public record Tool(String call, String name, String input, String path, ToolState state, String output)
             implements Item {
+
+        public Tool {
+            output = OutputCap.of(output);
+        }
 
         Tool with(ToolState s, String out) {
             return new Tool(call, name, input, path, s, out);
@@ -341,6 +346,9 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     public static Session apply(Session s, AgentEvent event) {
         Objects.requireNonNull(s, "s");
         Objects.requireNonNull(event, "event");
+        if (event instanceof AgentEvent.Status) {
+            return s; // what the backend is doing now is shown while it lasts, never kept
+        }
         var items = new ArrayList<>(s.items());
         var phase = s.phase();
         var reply = s.reply();
@@ -461,6 +469,8 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                     var seen = changes.containsKey(path) ? changes.get(path).accepted() : first;
                     changes.put(path, new FileChange(path, first, after, seen));
                 }
+            }
+            case AgentEvent.Status _ -> {
             }
             case AgentEvent.Finished(var error, var stopped) -> {
                 for (int i = 0; i < items.size(); i++) {

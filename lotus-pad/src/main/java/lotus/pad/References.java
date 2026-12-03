@@ -749,7 +749,7 @@ final class References {
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
         return switch (msg) {
             case Found(var query, var origin, var choice, var result) -> result.fold(loaded -> found(m, query, origin,
-                    choice, loaded), e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list the " + plural(query.noun()), e));
+                    choice, loaded), e -> Code.failed(m, "Could not list the " + plural(query.noun()), e));
             case Refresh(var tab) -> find(m, tab).filter(r -> r.view().query().refreshable()).map(r -> {
                 var q = r.view().query();
                 var root = m.root();

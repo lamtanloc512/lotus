@@ -44,11 +44,14 @@ public sealed interface AgentEvent {
         }
     }
 
-    /** A tool finished: its output, and whether it failed or the user denied it. */
+    /**
+     * A tool finished: its output (kept to {@link OutputCap#LIMIT} characters, so a command that printed megabytes
+     * never travels as one message), and whether it failed or the user denied it.
+     */
     record ToolResult(String call, String output, Outcome outcome) implements AgentEvent {
         public ToolResult {
             Objects.requireNonNull(call, "call");
-            Objects.requireNonNull(output, "output");
+            output = OutputCap.of(Objects.requireNonNull(output, "output"));
             Objects.requireNonNull(outcome, "outcome");
         }
     }
@@ -108,6 +111,17 @@ public sealed interface AgentEvent {
     /** Something the harness says beside the agent, such as an MCP server that could not start. */
     record Note(String text) implements AgentEvent {
         public Note {
+            Objects.requireNonNull(text, "text");
+        }
+    }
+
+    /**
+     * What the backend is doing that the transcript does not show, for the status line while it lasts: a silent
+     * backend ("Waiting for Codex, 45 s"), a request being tried again ("Rate limited, retrying in 8 s"). {@code ""}
+     * says it is working as usual again. The session keeps none of it.
+     */
+    record Status(String text) implements AgentEvent {
+        public Status {
             Objects.requireNonNull(text, "text");
         }
     }

@@ -52,6 +52,53 @@ class SkiaTextCacheTest {
         }
     }
 
+    /**
+     * A list longer than the paragraphs kept, measured as layout does (with no limit, then in the width it got): a
+     * text as wide as its lines or wider is not shaped again, and its size is the one measured in that width.
+     */
+    @Example
+    void aTextThatFitsItsWidthIsShapedOnce() {
+        try (var text = SkiaText.inter(); var fresh = SkiaText.inter()) {
+            for (int frame = 0; frame < 2; frame++) {
+                for (int i = 0; i < 3000; i++) {
+                    var row = "src/pkg/File" + i + ".java 12:5";
+                    float natural = text.measure(row, BODY, Float.POSITIVE_INFINITY).width();
+                    text.measure(row, BODY, natural);
+                    text.measure(row, BODY, natural + 40);
+                }
+            }
+            assertThat(text.shaped()).isEqualTo(3000);
+            for (int i = 0; i < 3000; i += 300) {
+                var row = "src/pkg/File" + i + ".java 12:5";
+                float natural = fresh.measure(row, BODY, Float.POSITIVE_INFINITY).width();
+                assertThat(text.measure(row, BODY, natural + 40)).isEqualTo(measuredAlone(row, natural + 40));
+                assertThat(text.measure(row, BODY, natural)).isEqualTo(measuredAlone(row, natural));
+            }
+        }
+    }
+
+    private static lotus.core.Size measuredAlone(String row, float width) {
+        try (var alone = SkiaText.inter()) {
+            return alone.measure(row, BODY, width);
+        }
+    }
+
+    /** Long texts measured and drawn keep the paragraphs and glyph runs within their bounds in characters. */
+    @Example
+    void longTextsKeepTheCachesWithinTheirCharacters() {
+        try (var text = SkiaText.inter(); var surface = Surface.makeRaster(ImageInfo.makeN32Premul(400, 400))) {
+            for (int i = 0; i < 40; i++) {
+                var output = ("output " + i + " line\n").repeat(20_000);
+                text.measure(output, BODY, 380);
+                text.draw(surface.getCanvas(), output, BODY, 0xFF000000, 0, 0, 380);
+            }
+            var held = text.held();
+            assertThat(held[1]).as("characters of the paragraphs kept").isLessThanOrEqualTo(4_000_000);
+            assertThat(held[3]).as("characters of the glyph runs kept").isLessThanOrEqualTo(4_000_000);
+            assertThat(held[0]).as("paragraphs kept").isLessThan(40);
+        }
+    }
+
     /** A paragraph whose top is above the window still shows its lines that are on it, as drawn in full. */
     @Example
     void aTextPartlyOnScreenDrawsAsInFull() {

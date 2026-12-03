@@ -198,9 +198,9 @@ public final class Codex {
         return answers;
     }
 
-    /** A long-lived {@code codex app-server} for {@link CodexServer}, its errors discarded. */
+    /** A long-lived {@code codex app-server} for {@link CodexServer}, which reads its standard error. */
     Process appServer() throws IOException {
-        return process(List.of(codex.toString(), "app-server")).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        return process(List.of(codex.toString(), "app-server")).start();
     }
 
     /** Signs Codex out. */
@@ -363,19 +363,10 @@ public final class Codex {
         }
     }
 
-    /** {@code rel} as the last commit has it, or {@code ""} outside git. */
+    /** {@code rel} as the last commit has it, or {@code ""} outside git (or when git takes longer than ten seconds). */
     static String committed(Path root, String rel) {
-        try {
-            var p = new ProcessBuilder("git", "show", "HEAD:" + rel).directory(root.toFile())
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            return p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0 ? out : "";
-        } catch (IOException e) {
-            return "";
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return "";
-        }
+        return lotus.agent.scope.FolderSnapshot.run(List.of("git", "show", "HEAD:" + rel), root, Duration.ofSeconds(10))
+                .orElse("");
     }
 
     static String read(Path file) {

@@ -9,6 +9,7 @@ stream-json and control protocol from a script chosen by the request's words, in
   plan     ExitPlanMode with a plan, asked; the host is expected to refuse it
   broke    Claude Code's own error message and an error result (a spent credit balance)
   die      ends the process without a result
+  stall    says one thing and then nothing, whatever it is sent
 
 `auth status [--text]` says Ann is signed in. `--log FILE` (before Claude Code's arguments) appends each command line to FILE; `--resume ID` is the session's id.
 """
@@ -157,6 +158,10 @@ def turn(text):
     elif "die" in text:
         sys.stderr.write("something broke\n")
         sys.exit(3)
+    elif "stall" in text:
+        assistant([{"type": "text", "text": "thinking"}])
+        import time
+        time.sleep(3600)
     else:
         assistant([{"type": "text", "text": "?"}])
         result()

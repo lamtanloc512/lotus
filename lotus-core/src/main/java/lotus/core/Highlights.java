@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import lotus.api.Highlighter;
 
 /**
@@ -23,15 +22,37 @@ public final class Highlights {
     /** How many editors' line states are remembered. */
     static final int EDITORS = 32;
 
+    /**
+     * How many characters the texts of the remembered editors may hold between them: a memo keeps its text, and an
+     * editor that closed keeps it until it is dropped.
+     */
+    static final long CHARS = 16_000_000;
+
     private record Memo(Highlighter highlighter, CharSequence text, int[] states, int known) {
     }
 
-    private static final Map<Object, Memo> MEMO = new LinkedHashMap<>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Object, Memo> eldest) {
-            return size() > EDITORS;
+    private static final LinkedHashMap<Object, Memo> MEMO = new LinkedHashMap<>(16, 0.75f, true);
+
+    /** Keeps {@code memo} for {@code editor}, dropping the least recently used past {@link #EDITORS} or {@link #CHARS}. */
+    private static void keep(Object editor, Memo memo) {
+        MEMO.put(editor, memo);
+        long chars = 0;
+        for (var m : MEMO.values()) {
+            chars += m.text().length();
         }
-    };
+        var it = MEMO.values().iterator();
+        while ((MEMO.size() > EDITORS || chars > CHARS) && MEMO.size() > 1) {
+            chars -= it.next().text().length();
+            it.remove();
+        }
+    }
+
+    /** The editors remembered and the characters of their texts. For tests. */
+    static long[] held() {
+        synchronized (MEMO) {
+            return new long[] {MEMO.size(), MEMO.values().stream().mapToLong(m -> m.text().length()).sum()};
+        }
+    }
 
     /**
      * The tokens of lines {@code first..last} of {@code text}, highlighting from where {@code editor}'s
@@ -61,17 +82,32 @@ public final class Highlights {
             states = Arrays.copyOf(states, last + 1);
         }
         for (int i = known; i < last; i++) {
-            states[i + 1] = h.line(text.line(i), states[i]).end();
+            states[i + 1] = line(h, text, i, states[i]).end();
         }
         known = Math.max(known, last);
         var out = new ArrayList<Highlighter.Line>(last - first + 1);
         for (int i = first; i <= last; i++) {
-            out.add(h.line(text.line(i), states[i]));
+            out.add(line(h, text, i, states[i]));
         }
         synchronized (MEMO) {
-            MEMO.put(editor, new Memo(h, text.text(), states, known));
+            keep(editor, new Memo(h, text.text(), states, known));
         }
         return out;
+    }
+
+    /**
+     * Lines longer than this many characters are not coloured, and the state at their start goes on past them, as
+     * VS Code stops tokenizing a line after 20,000 characters: lexing a minified file's one line of 300,000
+     * characters took longer than a frame, and was done again for every frame it showed in.
+     */
+    public static final int LONG_LINE = 20_000;
+
+    /** Line {@code i}'s tokens from {@code state}, or none for a line longer than {@link #LONG_LINE}. */
+    private static Highlighter.Line line(Highlighter h, Lines text, int i, int state) {
+        if (text.end(i) - text.start(i) > LONG_LINE) {
+            return new Highlighter.Line(List.of(), state);
+        }
+        return h.line(text.line(i), state);
     }
 
     /** Where {@code a} and {@code b} first differ, or -1 if they are the same text. */
@@ -98,7 +134,7 @@ public final class Highlights {
         var out = new ArrayList<Highlighter.Line>(text.count());
         int state = Highlighter.START;
         for (int i = 0; i < text.count(); i++) {
-            var line = h.line(text.line(i), state);
+            var line = line(h, text, i, state);
             out.add(line);
             state = line.end();
         }

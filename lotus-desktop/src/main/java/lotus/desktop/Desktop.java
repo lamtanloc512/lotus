@@ -52,6 +52,7 @@ public final class Desktop {
         Objects.requireNonNull(program, "program");
         Objects.requireNonNull(options, "options");
         Objects.requireNonNull(text, "text");
+        lotus.core.Report.catchUncaught();
         var backend = Backend.current();
         App.start(() -> Host.open(program, options, text, backend, closeRequest));
     }

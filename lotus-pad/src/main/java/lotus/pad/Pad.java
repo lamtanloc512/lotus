@@ -672,7 +672,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
             Servers.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1159,6 +1159,7 @@ public final class Pad {
             case HotExit.Msg h -> HotExit.background(h);
             case UserKeys.Msg u -> UserKeys.background(u);
             case Encodings.Msg e -> Encodings.background(e);
+            case Diagnostics.Msg d -> Diagnostics.background(d);
             case Panes.Msg _ -> false;
             case Workspace.Msg w -> Workspace.background(w);
             case References.Msg r -> References.background(r);
@@ -1246,9 +1247,12 @@ public final class Pad {
             case Palette.Msg x -> Palette.update(m, x, env);
             case ModelMenu.Msg x -> ModelMenu.update(m, x, env);
             case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));
-            case OpenFolder() -> Next.of(m, Cmd.perform(env.chooseFolder(), FolderChosen::new));
+            case OpenFolder() -> {
+                var choose = env.chooseFolder();
+                yield Next.of(m, Cmd.perform(() -> choose.call().filter(java.nio.file.Files::isDirectory), FolderChosen::new)); // the stat here: on a slow mount it must not stall the window
+            }
             case FolderChosen(var chosen) -> chosen.fold(
-                    folder -> folder.filter(java.nio.file.Files::isDirectory).map(f -> {
+                    folder -> folder.map(f -> {
                         var root = f.toAbsolutePath().normalize();
                         var there = Workspace.switched(m, root, env); // this window kept, the folder's own brought back
                         return Projects.joined(Next.of(there.state().notice(""), Cmd.batch(there.cmd(), start(root), Cmd.perform(() -> {
@@ -1368,6 +1372,7 @@ public final class Pad {
             case Saves.Msg x -> Saves.update(m, x, env);
             case HotExit.Msg x -> HotExit.update(m, x, env);
             case UserKeys.Msg x -> UserKeys.update(m, x, env);
+            case Diagnostics.Msg x -> Diagnostics.update(m, x, env);
             case Encodings.Msg x -> Encodings.update(m, x, env);
             case Panes.Msg x -> Panes.update(m, x, env);
             case Workspace.Msg x -> Workspace.update(m, x, env);

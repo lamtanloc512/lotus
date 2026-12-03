@@ -58,8 +58,13 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     /** Families tried in order after the requested one. */
     private static final List<String> FALLBACKS = List.of("Inter", "Helvetica Neue", "Segoe UI", "DejaVu Sans",
             "Liberation Sans", "Arial");
-    /** The most shaped paragraphs kept. */
+    /** The most shaped paragraphs kept, and of glyph runs to draw. */
     private static final int MAX_PARAGRAPHS = 512;
+    /**
+     * The most characters the kept paragraphs may hold between them, and the kept glyph runs: a paragraph's native
+     * memory grows with its text, and one tool output shown whole is hundreds of thousands of characters.
+     */
+    private static final long MAX_PARAGRAPH_CHARS = 4_000_000;
     /** The most measured sizes kept: layout measures every text of the tree each frame, so it needs them all. */
     private static final int MAX_SIZES = 65_536;
     /** The most characters of text the kept sizes may hold between them. */
@@ -76,6 +81,9 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     private final Sizes sizes = new Sizes();
     private int shaped;
     private int inked;
+    private long shapes;
+    private long paragraphChars;
+    private long inkChars;
     private final LinkedHashMap<InkKey, List<Ink>> inks = new LinkedHashMap<>(64, 0.75f, true);
     private final java.util.HashMap<Face, Typeface> typefaces = new java.util.HashMap<>();
     private final Shaper shaper = Shaper.make(FontMgr.getDefault());
@@ -177,6 +185,15 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         if (known != null) {
             return known;
         }
+        if (Float.isFinite(maxWidth)) {
+            // as wide as its lines or wider, a text breaks as it does with no limit: laid out again at the width it
+            // returns, it breaks the same lines (see measureParagraph)
+            var natural = sizes.get(new SizeKey(text, spec, Float.POSITIVE_INFINITY));
+            if (natural != null && natural.width() <= maxWidth) {
+                sizes.put(key, natural);
+                return natural;
+            }
+        }
         var size = measureParagraph(text, spec, maxWidth);
         sizes.put(key, size);
         return size;
@@ -221,6 +238,31 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     /** Paragraphs shaped so far: a measure of the work the caches save. For tests. */
     int shaped() {
         return shaped;
+    }
+
+    /**
+     * What this object has shaped since it was made: a frame that shapes nothing new leaves it unchanged.
+     *
+     * @param paragraphs paragraphs built (each shapes its whole text)
+     * @param inks       paragraphs broken into glyph runs to draw
+     * @param shapes     calls to the shaper (one per run of one colour on one line, or per width asked of one)
+     */
+    public record Work(long paragraphs, long inks, long shapes) {
+
+        /** The work done since {@code before}. */
+        public Work since(Work before) {
+            return new Work(paragraphs - before.paragraphs, inks - before.inks, shapes - before.shapes);
+        }
+    }
+
+    /** The work done so far. */
+    public Work work() {
+        return new Work(shaped, inked, shapes);
+    }
+
+    /** What the caches hold: paragraphs and their characters, glyph runs and theirs, sizes. For tests. */
+    long[] held() {
+        return new long[] {cache.size(), paragraphChars, inks.size(), inkChars, sizes.map.size()};
     }
 
     /** Paragraphs shaped into glyph runs to draw so far. For tests. */
@@ -466,10 +508,13 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             ink = shapeLines(p, key, width);
             inked++;
             inks.put(new InkKey(key, width), ink);
-            if (inks.size() > MAX_PARAGRAPHS) {
-                var eldest = inks.entrySet().iterator().next();
+            inkChars += key.text().length();
+            var it = inks.entrySet().iterator();
+            while ((inks.size() > MAX_PARAGRAPHS || inkChars > MAX_PARAGRAPH_CHARS) && inks.size() > 1) {
+                var eldest = it.next();
                 eldest.getValue().forEach(i -> i.blob().close());
-                inks.remove(eldest.getKey());
+                inkChars -= eldest.getKey().key().text().length();
+                it.remove();
             }
         }
         float onPixel = snapY(canvas, y);
@@ -533,23 +578,68 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         return List.copyOf(out);
     }
 
-    /** The end of the longest grapheme-whole prefix of {@code [start, stop)} that fits in {@code room} with "…". */
+    /**
+     * The end of the longest grapheme-whole prefix of {@code [start, stop)} that fits in {@code room} with "…".
+     * Prefixes twice as long each time until one does not fit, then halving between the last two: the shaping
+     * grows with what fits, not with the line, so a line of 300,000 characters cut to a label costs what the label
+     * costs.
+     */
     private int ellipsize(String text, int start, int stop, Key key, List<Segment> segments, float room) {
         float ellipsis = advance("…", segmentAt(segments, start), key.spec());
         var graphemes = java.text.BreakIterator.getCharacterInstance();
-        graphemes.setText(text.substring(start, stop));
-        int best = start;
-        for (int b = graphemes.next(); b != java.text.BreakIterator.DONE; b = graphemes.next()) {
-            int end = start + b;
-            if (rangeAdvance(text, start, end, key, segments) + ellipsis > room) {
-                break;
+        graphemes.setText(new java.text.StringCharacterIterator(text, start, stop, start));
+        java.util.function.IntPredicate fits = end -> rangeAdvance(text, start, end, key, segments) + ellipsis <= room;
+        int fit = start;
+        int over = -1;
+        for (int step = ELLIPSIS_STEP; over < 0 && fit < stop; step *= 2) {
+            int probe = atOrAfter(graphemes, Math.min(stop, fit + step), stop);
+            if (fits.test(probe)) {
+                fit = probe;
+            } else {
+                over = probe;
             }
-            best = end;
         }
-        while (best > start && Character.isWhitespace(text.charAt(best - 1))) {
-            best--;
+        while (over > fit) {
+            int mid = atOrAfter(graphemes, fit + Math.max(1, (over - fit) / 2), stop);
+            if (mid >= over) {
+                mid = graphemes.preceding(over);
+            }
+            if (mid <= fit) {
+                break; // no boundary between them
+            }
+            if (fits.test(mid)) {
+                fit = mid;
+            } else {
+                over = mid;
+            }
         }
-        return best;
+        while (fit > start && Character.isWhitespace(text.charAt(fit - 1))) {
+            fit--;
+        }
+        return fit;
+    }
+
+    /** Where a line of {@code text} in {@code spec} is cut to fit {@code room} with "…". For tests. */
+    int cut(String text, TextSpec spec, float room) {
+        var key = new Key(text, spec, 0xFF000000, List.of());
+        return ellipsize(text, 0, text.length(), key, segments(key), room);
+    }
+
+    /** The width of {@code text} shaped in one line in {@code spec}, without "…". For tests. */
+    float advance(String text, TextSpec spec) {
+        var key = new Key(text, spec, 0xFF000000, List.of());
+        return rangeAdvance(text, 0, text.length(), key, segments(key));
+    }
+
+    /** The characters of the first prefix {@link #ellipsize} tries. */
+    private static final int ELLIPSIS_STEP = 32;
+
+    /** The first grapheme boundary at or after {@code i}, at most {@code stop}. */
+    private static int atOrAfter(java.text.BreakIterator graphemes, int i, int stop) {
+        if (i >= stop) {
+            return stop;
+        }
+        return graphemes.isBoundary(i) ? i : graphemes.following(i);
     }
 
     private float rangeAdvance(String text, int start, int end, Key key, List<Segment> segments) {
@@ -626,6 +716,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         if (s.isEmpty()) {
             return x;
         }
+        shapes++;
         float spacing = spec.letterSpacing();
         float[] pen = {x};
         try (var font = new Font(typeface(spec, seg.weight(), seg.italic()), spec.fontSize())) {
@@ -753,10 +844,16 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
                 var p = builder.build();
                 shaped++;
                 cache.put(key, p);
-                if (cache.size() > MAX_PARAGRAPHS) {
-                    var eldest = cache.entrySet().iterator().next();
+                paragraphChars += text.length();
+                var it = cache.entrySet().iterator();
+                while ((cache.size() > MAX_PARAGRAPHS || paragraphChars > MAX_PARAGRAPH_CHARS) && cache.size() > 1) {
+                    var eldest = it.next();
+                    if (eldest.getValue() == p) {
+                        break; // the one just made, which the caller is about to lay out
+                    }
                     eldest.getValue().close();
-                    cache.remove(eldest.getKey());
+                    paragraphChars -= eldest.getKey().text().length();
+                    it.remove();
                 }
                 return p;
             }
@@ -894,6 +991,8 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         closed = true;
         cache.values().forEach(Paragraph::close);
         cache.clear();
+        paragraphChars = 0;
+        inkChars = 0;
         sizes.clear();
         inks.values().forEach(list -> list.forEach(i -> i.blob().close()));
         inks.clear();

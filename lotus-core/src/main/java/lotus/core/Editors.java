@@ -150,34 +150,120 @@ final class Editors {
      * @param base  where the line starts in the text
      * @param from  where the row begins in the expanded line
      * @param shown the row's text, expanded
+     * @param tabs  whether the line has a tab: without one, indices in the line and the expanded line are the same
      */
-    record Segment(String raw, int base, int from, String shown) {
+    record Segment(String raw, int base, int from, String shown, boolean tabs) {
         /** The index in {@code shown} of text offset {@code i}. */
         int at(int i) {
-            return Lines.expandedIndex(raw, Math.clamp(i - base, 0, raw.length())) - from;
+            return expanded(i - base) - from;
         }
 
         /** The text offset of index {@code k} of {@code shown}. */
         int offset(int k) {
-            return base + Lines.rawIndex(raw, from + k);
+            return base + (tabs ? Lines.rawIndex(raw, from + k) : Math.clamp(from + k, 0, raw.length()));
+        }
+
+        /** The index in the expanded line of index {@code i} of the line: the same when it has no tab. */
+        int expanded(int i) {
+            int at = Math.clamp(i, 0, raw.length());
+            return tabs ? Lines.expandedIndex(raw, at) : at;
+        }
+
+        /** Whether the row is laid out in cells rather than shaped whole ({@link #LONG_ROW}). */
+        boolean inCells() {
+            return shown.length() > LONG_ROW;
         }
     }
 
+    /**
+     * Rows longer than this many characters (a minified file's line, with wrapping off) are laid out in cells of
+     * the font's advance and drawn only where the editor shows them, as VS Code stops rendering a line after 10,000
+     * characters: shaping all of such a row to place a caret or draw the part on screen cost seconds a frame. The
+     * cells are exact for a monospaced font; a character drawn wider than its cell (a wide CJK one) pushes what
+     * follows it on the row a little to the right of its caret positions.
+     */
+    static final int LONG_ROW = 1000;
+
+    /** Characters drawn on each side of the shown part of a long row, so a glyph cut by the edge still shows. */
+    private static final int LONG_ROW_MARGIN = 8;
+
+    /** A line and its expansion, kept from the last call: a frame asks for the same line's rows again and again. */
+    private record Expanded(CharSequence text, int line, String raw, String full, boolean tabs) {
+    }
+
+    private static volatile Expanded lastLine;
+
     static Segment segment(DisplayMap map, DisplayMap.Row row) {
         var lines = map.lines();
-        var raw = lines.line(row.line());
+        var known = lastLine;
+        if (known == null || known.text() != lines.text() || known.line() != row.line()) {
+            var raw = lines.line(row.line());
+            boolean tabs = raw.indexOf('\t') >= 0;
+            known = new Expanded(lines.text(), row.line(), raw, tabs ? Lines.expand(raw) : raw, tabs);
+            lastLine = known;
+        }
+        var raw = known.raw();
         int base = lines.start(row.line());
-        var full = Lines.expand(raw);
-        int e0 = Lines.expandedIndex(raw, row.start() - base);
-        int e1 = Lines.expandedIndex(raw, row.end() - base);
-        return new Segment(raw, base, e0, full.substring(e0, e1));
+        int e0 = known.tabs() ? Lines.expandedIndex(raw, row.start() - base) : row.start() - base;
+        int e1 = known.tabs() ? Lines.expandedIndex(raw, row.end() - base) : row.end() - base;
+        return new Segment(raw, base, e0, known.full().substring(e0, e1), known.tabs());
+    }
+
+    /** The width of one cell of a long row: the font's own advance, unrounded. */
+    private static float cell(Metrics m, TextMeasurer text) {
+        return text.caretX("0000000000", m.spec(), 10) / 10;
+    }
+
+    /** The x of index {@code k} of the row's text, from the row's start. */
+    static float caretX(Segment seg, int k, Metrics m, TextMeasurer text) {
+        return seg.inCells() ? k * cell(m, text) : text.caretX(seg.shown(), m.spec(), k);
+    }
+
+    /** The index of the row's text nearest to {@code x}, from the row's start. */
+    static int indexOf(Segment seg, float x, Metrics m, TextMeasurer text) {
+        if (!seg.inCells()) {
+            return text.indexAt(seg.shown(), m.spec(), x);
+        }
+        int k = Math.clamp(Math.round(x / cell(m, text)), 0, seg.shown().length());
+        return k > 0 && k < seg.shown().length() && Character.isLowSurrogate(seg.shown().charAt(k)) ? k - 1 : k;
     }
 
     /** The x of offset {@code i} on row {@code row}, unscrolled (0 at the row's start), clamped to the row. */
     static float x(DisplayMap map, int row, int i, Metrics m, TextMeasurer text) {
         var r = map.row(row);
         var seg = segment(map, r);
-        return text.caretX(seg.shown(), m.spec(), seg.at(Math.clamp(i, r.start(), r.end())));
+        return caretX(seg, seg.at(Math.clamp(i, r.start(), r.end())), m, text);
+    }
+
+    /**
+     * The syntax colours of a row, in indices of its text: the tokens of its line that reach into it (found by
+     * halving, since a line's tokens are in order), cut to it.
+     */
+    static List<lotus.api.Highlighter.Token> rowRuns(List<lotus.api.Highlighter.Token> line, Segment seg) {
+        int rawFrom = seg.offset(0) - seg.base();
+        int lo = 0;
+        int hi = line.size();
+        while (lo < hi) { // the first token that ends after the row's start
+            int mid = (lo + hi) >>> 1;
+            if (line.get(mid).end() <= rawFrom) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        var runs = new ArrayList<lotus.api.Highlighter.Token>();
+        for (int i = lo; i < line.size(); i++) {
+            var t = line.get(i);
+            int a = Math.max(0, seg.expanded(t.start()) - seg.from());
+            if (a >= seg.shown().length()) {
+                break;
+            }
+            int z = Math.min(seg.shown().length(), seg.expanded(t.end()) - seg.from());
+            if (z > a) {
+                runs.add(new lotus.api.Highlighter.Token(a, z, t.style()));
+            }
+        }
+        return runs;
     }
 
     /** The x of offset {@code i} on the row it is drawn on. */
@@ -195,7 +281,7 @@ final class Editors {
         int row = rowAt(map, area, m, box, p);
         var r = map.row(row);
         var seg = segment(map, r);
-        int at = seg.offset(text.indexAt(seg.shown(), m.spec(), p.x() - box.x() - m.textLeft() + area.scrollX()));
+        int at = seg.offset(indexOf(seg, p.x() - box.x() - m.textLeft() + area.scrollX(), m, text));
         if (at >= r.end() && r.end() < map.lines().end(r.line())) {
             return map.offset(row, Integer.MAX_VALUE / 2); // the row's end belongs to the next row
         }
@@ -217,8 +303,8 @@ final class Editors {
         }
         var r = map.row(row);
         var seg = segment(map, r);
-        int nearest = Math.clamp(seg.offset(text.indexAt(seg.shown(), m.spec(), x)), r.start(), r.end());
-        float edge = text.caretX(seg.shown(), m.spec(), seg.at(nearest));
+        int nearest = Math.clamp(seg.offset(indexOf(seg, x, m, text)), r.start(), r.end());
+        float edge = caretX(seg, seg.at(nearest), m, text);
         if (x >= edge) {
             return nearest < r.end() ? java.util.OptionalInt.of(nearest) : java.util.OptionalInt.empty();
         }
@@ -333,24 +419,35 @@ final class Editors {
         for (int i = first; i <= last; i++) {
             var r = map.row(i);
             var seg = segment(map, r);
-            var runs = new ArrayList<lotus.api.Highlighter.Token>();
-            if (!colours.isEmpty()) {
-                for (var t : colours.get(r.line() - firstLine).tokens()) { // into indices of the row's text
-                    int s0 = Math.min(t.start(), seg.raw().length());
-                    int e0 = Math.min(t.end(), seg.raw().length());
-                    int a = Math.max(0, Lines.expandedIndex(seg.raw(), s0) - seg.from());
-                    int z = Math.min(seg.shown().length(), Lines.expandedIndex(seg.raw(), e0) - seg.from());
-                    if (z > a) {
-                        runs.add(new lotus.api.Highlighter.Token(a, z, t.style()));
-                    }
-                }
-            }
+            var runs = colours.isEmpty() ? List.<lotus.api.Highlighter.Token>of()
+                    : rowRuns(colours.get(r.line() - firstLine).tokens(), seg);
             boolean firstRow = r.first(lines);
             var fold = !m.folding() || !firstRow ? Interaction.FoldMark.NONE
                     : closed.contains(r.line()) ? Interaction.FoldMark.FOLDED
                     : Folds.foldable(lines, r.line()) ? Interaction.FoldMark.OPEN : Interaction.FoldMark.NONE;
             float y = b.y() + i * m.lineHeight() - area.scrollY();
-            rows.add(new Interaction.Row(r.line() + 1, seg.shown(), y, runs, !firstRow, fold));
+            if (seg.inCells()) { // only the part on screen, from its column
+                float cell = cell(m, text);
+                int c0 = Math.max(0, (int) Math.floor(area.scrollX() / cell) - LONG_ROW_MARGIN);
+                int c1 = Math.min(seg.shown().length(), (int) Math.ceil((area.scrollX() + b.width()) / cell)
+                        + LONG_ROW_MARGIN);
+                if (c0 > 0 && c0 < seg.shown().length() && Character.isLowSurrogate(seg.shown().charAt(c0))) {
+                    c0--;
+                }
+                c1 = Math.max(c0, c1);
+                var cut = new ArrayList<lotus.api.Highlighter.Token>();
+                for (var t : runs) {
+                    int a = Math.max(t.start(), c0);
+                    int z = Math.min(t.end(), c1);
+                    if (z > a) {
+                        cut.add(new lotus.api.Highlighter.Token(a - c0, z - c0, t.style()));
+                    }
+                }
+                rows.add(new Interaction.Row(r.line() + 1, seg.shown().substring(c0, c1), y, cut, !firstRow, fold,
+                        c0 * cell));
+            } else {
+                rows.add(new Interaction.Row(r.line() + 1, seg.shown(), y, runs, !firstRow, fold, 0));
+            }
             if (closed.contains(r.line()) && r.end() == lines.end(r.line())) { // a folded line ends in a marker
                 ellipses.add(ellipsis(b, m, area, map, i, text));
             }
@@ -467,7 +564,7 @@ final class Editors {
         var seg = segment(map, map.row(row));
         float left = b.x() + m.textLeft() - area.scrollX();
         float y = b.y() + row * m.lineHeight() - area.scrollY();
-        float x0 = left + text.caretX(seg.shown(), m.spec(), seg.shown().length()) + m.advance() / 2;
+        float x0 = left + caretX(seg, seg.shown().length(), m, text) + m.advance() / 2;
         return new Rect(x0, y + m.lineHeight() * 0.2f, 3 * m.advance(), m.lineHeight() * 0.6f);
     }
 
@@ -588,8 +685,10 @@ final class Editors {
             var seg = segment(map, row);
             var raw = seg.shown();
             float y = a.y() + i * MINI_LINE - scroll;
-            var tokens = colours.isEmpty() ? List.<lotus.api.Highlighter.Token>of()
-                    : colours.get(row.line() - firstLine).tokens();
+            var runs = colours.isEmpty() ? List.<lotus.api.Highlighter.Token>of()
+                    : rowRuns(colours.get(row.line() - firstLine).tokens(),
+                            new Segment(seg.raw(), seg.base(), seg.from(),
+                                    seg.shown().substring(0, Math.min(seg.shown().length(), maxCols)), seg.tabs()));
             int col = 0;
             while (col < raw.length() && col < maxCols) { // one block per run of non-blank characters
                 while (col < raw.length() && Character.isWhitespace(raw.charAt(col))) {
@@ -600,10 +699,8 @@ final class Editors {
                     col++;
                 }
                 if (col > start && start < maxCols) { // a word that starts past the strip's edge shows nothing
-                    int at = start + seg.from();
-                    var colour = tokens.stream().filter(t -> Lines.expandedIndex(seg.raw(),
-                                    Math.min(t.start(), seg.raw().length())) <= at
-                                    && at < Lines.expandedIndex(seg.raw(), Math.min(t.end(), seg.raw().length())))
+                    int at = start;
+                    var colour = runs.stream().filter(t -> t.start() <= at && at < t.end())
                             .flatMap(t -> t.style().color().stream()).findFirst();
                     blocks.add(new Interaction.Block(new Rect(a.x() + 4 + start * MINI_CHAR, y,
                             (Math.min(col, maxCols) - start) * MINI_CHAR, MINI_LINE * 0.75f), colour));

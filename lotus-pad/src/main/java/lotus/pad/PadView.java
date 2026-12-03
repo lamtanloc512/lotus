@@ -136,14 +136,24 @@ final class PadView {
 
     // ---- folder panel ----------------------------------------------------------------------------
 
-    record Row(Path path, boolean folder, int depth) {
+    /**
+     * One row of the folder panel: an entry of {@code path}'s folder, or when {@code hidden} is more than 0 the
+     * note that {@code hidden} entries of the folder {@code path} are not shown.
+     */
+    record Row(Path path, boolean folder, int depth, int hidden) {
     }
+
+    /**
+     * The most entries one folder shows in the panel. The panel builds, lays out and hit-tests a node tree for
+     * every row, so a folder of 5,000 files cost 63 ms a frame and one of 60,000 would freeze the window; quick open
+     * reaches the rest.
+     */
+    static final int FOLDER_ROWS = 1_000;
 
     private static Node<Msg> sidebar(Model m, Kit<Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var rows = new ArrayList<Row>();
-        walk(m, m.root(), 0, rows);
+        var rows = rows(m);
         var current = m.tab().flatMap(Pad.Tab::path).orElse(null);
         var name = m.root().getFileName() == null ? m.root().toString() : m.root().getFileName().toString();
         var header = ui.row(k.text(name.toUpperCase(Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
@@ -155,7 +165,7 @@ final class PadView {
         if (m.projects().search().shown()) {
             return ui.column(header, ProjectSearch.view(m, k)).width(m.prefs().sidebar());
         }
-        var tree = ui.column(ui.each(rows, r -> r.path().toString(), r -> {
+        var tree = ui.column(ui.each(rows, r -> r.hidden() > 0 ? r.path() + "\u2026" : r.path().toString(), r -> {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
             var guides = new ArrayList<Node.Keyed<Msg>>();
             for (int level = 0; level < r.depth(); level++) {
@@ -163,6 +173,11 @@ final class PadView {
                         .width(t.space(3.5f)).padding(Insets.of(0, 0, 0, 7)).key(level));
             }
             var indent = ui.row(guides);
+            if (r.hidden() > 0) {
+                return ui.row(indent, k.text(String.format(Locale.ROOT, "%,d more, find them with quick open", r.hidden()),
+                        Type.XS).color(t.mutedForeground()).maxLines(1)).gap(t.space(1.5f)).align(Align.CENTER)
+                        .height(k.metrics(Kit.Size.DEFAULT).height()).padding(Insets.symmetric(0, t.space(2)));
+            }
             boolean open = m.expanded().contains(r.path());
             Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
                     : ui.row().width(14);
@@ -237,12 +252,23 @@ final class PadView {
         };
     }
 
+    /** The rows of the panel: the root's entries, each open folder's below it, no folder showing more than {@link #FOLDER_ROWS}. */
+    static List<Row> rows(Model m) {
+        var out = new ArrayList<Row>();
+        walk(m, m.root(), 0, out);
+        return out;
+    }
+
     private static void walk(Model m, Path folder, int depth, List<Row> out) {
-        for (var e : m.listings().getOrDefault(folder, List.of())) {
-            out.add(new Row(e.path(), e.folder(), depth));
+        var entries = m.listings().getOrDefault(folder, List.of());
+        for (var e : entries.subList(0, Math.min(entries.size(), FOLDER_ROWS))) {
+            out.add(new Row(e.path(), e.folder(), depth, 0));
             if (e.folder() && m.expanded().contains(e.path())) {
                 walk(m, e.path(), depth + 1, out);
             }
+        }
+        if (entries.size() > FOLDER_ROWS) {
+            out.add(new Row(folder, false, depth, entries.size() - FOLDER_ROWS));
         }
     }
 
