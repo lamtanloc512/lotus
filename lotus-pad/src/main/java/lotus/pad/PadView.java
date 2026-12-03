@@ -71,7 +71,7 @@ final class PadView {
         if (m.harness().layout().right()) { // the right-hand panel: the conversation beside code, or the session's facts
             // its width is the one the user chose and no more: a panel that grew into free room would follow the
             // splitter at half speed, since the content grows into the same room
-            var panel = (agent ? HarnessView.right(m, k) : HarnessView.beside(m, k)).width(m.prefs().panel())
+            var panel = (agent ? HarnessView.right(m, k) : HarnessView.beside(m, k)).width(panelWidth(m, agent))
                     .grow(0).shrinkTo(Prefs.PANEL_MIN).radius(t.radiusXl()).border(1, t.border())
                     .background(t.background()).shadow(k.shadowXs()).clip();
             var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Harness.ResizeRight::new);
@@ -99,6 +99,13 @@ final class PadView {
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
         return keys(stacked(layers), m);
+    }
+
+    /** The right-hand panel's width: the user's, or the viewer's while the Agent view's panel shows a file. */
+    static int panelWidth(Model m, boolean agent) {
+        var layout = m.harness().layout();
+        return FilePreview.width(m.prefs().panel(), layout.chat().viewing(),
+                agent && layout.chat().preview(m.harness().session().id()).viewing());
     }
 
     /**

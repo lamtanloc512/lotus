@@ -132,6 +132,8 @@ Ghi chú này không tải trang nào: nó viết từ những gì các công c�
    ![Chuỗi mới nhất đang chạy: dòng sống với đồng hồ](../images/agent-steps-live.png)
    ![Cùng cảnh ở giao diện tối](../images/agent-steps-live-dark.png)
 
+12. **Tệp mở trong bảng (2026-12-04).** Bản hội thoại nên ở lại trước mắt khi xem một tệp; Lotuspad trước đây rời chế độ Agent sang Editor ở mỗi lần bấm tệp. Giờ bấm vào một tệp trong chế độ Agent (liên kết trong câu trả lời, Open file hay Open diff của một hàng công cụ, chip tệp của một lượt, một hàng Changes) hiện nó ở bảng bên phải, dưới một dải tab: Overview, rồi mỗi tệp đang mở một tab (`FilePreview`, tối đa 8, tệp được hiện lâu nhất đóng trước, mỗi phiên có bộ riêng). Trình xem là một trình soạn thảo chỉ đọc với màu của giao diện và các dòng phiên đã đổi ở lề; tệp phiên đã đổi có nút chuyển File | Diff (Diff là các hunk của hộp thoại diff, có chấp nhận và từ chối). Liên kết có `:12` cuộn tới và đánh dấu dòng trong 1,6 giây. Ảnh, tệp không hiện được và tệp đã mất đều tự nói ra. Copy path, Open in Editor (và nhấp đúp vào tab, hay ⌘-click) sang chế độ Editor ở đúng dòng. Tệp được đọc lại khi một công cụ hoặc một lượt kết thúc và giữ độ cuộn; tệp đang mở ở Editor hiện văn bản chưa lưu. Escape trả bàn phím về ô soạn, ⌘W và Close File Preview đóng tệp đang hiện. Bảng rộng ra cho tệp (600 px, tối đa 1400) trong khi bản hội thoại giữ nền 360 px, và độ rộng riêng này được nhớ tách khỏi độ rộng của overview. Luật trong `FilePreviewLawsTest`, luồng trong `FilePreviewTest`, luật hover và thanh chia trong `HoverLawTest` và `PanelWidthLawsTest`.
+
 Giữ từ trước: dòng trạng thái đang làm với vòng quay, bước hiện tại và đồng hồ; hàng đợi các yêu cầu gõ khi agent
 đang làm (giờ bằng ⌘↩); Revert theo từng yêu cầu (checkpoint); xin phép kèm xem trước.
 
@@ -157,3 +159,4 @@ Giữ từ trước: dòng trạng thái đang làm với vòng quay, bước hi
   cùng một yêu cầu riêng.
 - **Lần lái đã gửi không sửa được.** Ứng dụng của Claude cho sửa hoặc bỏ một tin đang chờ; ở đây một lần lái đang
   chờ bước kế chỉ lấy lại được bằng Stop.
+- **Tác giả chưa thấy trình xem trong cửa sổ thật.** Trình xem được kiểm tra headless và qua ảnh PNG; cảm giác kéo bảng rộng hơn và dùng Escape trong cửa sổ thật thì chưa.

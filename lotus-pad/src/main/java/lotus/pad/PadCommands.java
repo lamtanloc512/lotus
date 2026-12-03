@@ -74,7 +74,8 @@ final class PadCommands {
                 Command.send("file.save-encoding", "Save with Encoding…", "File",
                         new Encodings.Show(Pad.Panel.SAVE_ENCODING)),
                 Command.send("file.save-as", "Save As…", "File", new Pad.SaveAsShow()),
-                Command.send("file.close-tab", "Close Tab", "File", new Pad.CloseActive()),
+                Command.when("file.close-tab", "Close Tab", "File", m -> Optional.of(previewing(m)
+                        ? new Harness.ClosePreview() : new Pad.CloseActive())), // in the Agent view, the file open in its panel
                 Command.when("file.rename", "Rename…", "File", m -> Optional.of(
                         m.tab().flatMap(Pad.Tab::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose()))),
                 Command.when("file.reveal", Menus.finder(), "File", m -> m.doc().flatMap(Pad.Doc::path)
@@ -82,6 +83,8 @@ final class PadCommands {
                 Command.when("file.open-terminal", "Open in Terminal", "File", m -> m.doc().flatMap(Pad.Doc::path)
                         .map(p -> new Menus.OpenTerminal(p.getParent()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
+                Command.when("agent.close-preview", "Close File Preview", "Agent", m -> previewing(m)
+                        ? Optional.of(new Harness.ClosePreview()) : Optional.empty()),
                 Command.send("agent.compact", "Compact Conversation", "Agent", new Harness.Compact()),
                 Command.send("agent.new-worktree-session", "New Session in a Worktree", "Agent",
                         new Harness.NewWorktreeSession()),
@@ -249,6 +252,12 @@ final class PadCommands {
                     ? Optional.of(new Panes.Focus(m.panes().leaves().get(at).id())) : Optional.empty()));
         }
         return out;
+    }
+
+    /** Whether the Agent view's panel shows a file: Close Tab and Close File Preview close it. */
+    private static boolean previewing(Model m) {
+        return m.harness().view() == Harness.View.AGENT
+                && m.harness().layout().chat().preview(m.harness().session().id()).viewing();
     }
 
     private static boolean asking(Model m) {

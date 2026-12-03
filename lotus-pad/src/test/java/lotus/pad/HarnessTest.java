@@ -181,11 +181,12 @@ class HarnessTest {
         app.send(new Harness.ToggleRight()).settle(); // the changes are in the right panel
         assertThat(app.dump()).contains("text \"Changes\"").contains("text \"+1\"");
 
-        app.press("Greeting.java").settle(); // the changed file
-        assertThat(app.state().harness().dialog()).contains(new Harness.DiffView("Greeting.java"));
-        assertThat(app.dump()).contains("text \"Open in Editor\"").contains("    String text = \\\"new\\\";");
-        app.key("escape").settle();
+        app.press("Greeting.java").settle(); // the changed file: its diff, in the panel
         assertThat(app.state().harness().dialog()).isEmpty();
+        var open = app.state().harness().layout().chat().preview(s.id());
+        assertThat(open.shown()).contains("Greeting.java");
+        assertThat(open.current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
+        assertThat(app.dump()).contains("text \"Open in Editor\"").contains("    String text = \\\"new\\\";");
     }
 
     /**
@@ -223,6 +224,7 @@ class HarnessTest {
         app.type("Say new").key("enter").settle().press("Allow").settle();
         var id = app.state().harness().session().id();
         app.send(new Harness.OpenDiff("Greeting.java")).settle();
+        assertThat(app.state().harness().dialog()).isEmpty();
         assertThat(app.dump()).contains("text \"Accept\"").contains("text \"Reject\"").contains("text \"Accept all\"");
         app.press("Accept").settle();
         assertThat(app.state().harness().session().changes().get("Greeting.java").reviewed()).isTrue();
@@ -444,11 +446,14 @@ class HarnessTest {
     }
 
     @Example
-    void aFileTheAgentReadOpensInADialogThenInTheEditor() {
+    void aFileTheAgentReadOpensInThePanelThenInTheEditor() {
         var app = harness(new Scripted());
         app.send(new Harness.OpenFile("Greeting.java")).settle();
-        assertThat(app.state().harness().dialog())
-                .contains(new Harness.FileView("Greeting.java", "class Greeting {\n    String text = \"old\";\n}\n"));
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+        assertThat(app.state().harness().layout().chat().preview(app.state().harness().session().id()).shown())
+                .contains("Greeting.java");
+        assertThat(app.dump()).contains("text \"Greeting.java\"").contains("readOnly");
         app.press("Open in Editor").settle();
         assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("Greeting.java");

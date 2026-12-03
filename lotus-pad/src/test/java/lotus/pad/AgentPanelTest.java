@@ -119,7 +119,9 @@ class AgentPanelTest {
         var app = session(Theme.dark(), 0, 3, Size.of(1500, 900));
         app.send(new Harness.ToggleRight()).settle();
         app.press("src/Thing1.java").settle();
-        assertThat(app.state().harness().dialog()).containsInstanceOf(Harness.DiffView.class);
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(app.state().harness().layout().chat().preview(app.state().harness().session().id()).current()
+                .orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
     }
 
     @Example

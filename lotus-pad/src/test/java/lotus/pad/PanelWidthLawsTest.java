@@ -138,6 +138,51 @@ class PanelWidthLawsTest {
         }
     }
 
+    // ---- the panel while it shows a file -------------------------------------------------------------
+
+    private static Headless<Model, Msg> viewing(int window, int sidebar, int panel) {
+        var app = start(window, sidebar, panel, true, false);
+        return app.send(new Harness.OpenFile("A.java")).settle();
+    }
+
+    @Property(tries = 60)
+    void aPanelThatShowsAFileLeavesTheContentItsBasisAndStaysInTheWindow(@ForAll("windows") int window,
+                                                                         @ForAll @IntRange(min = Prefs.SIDEBAR_MIN, max = Prefs.SIDEBAR_MAX) int sidebar,
+                                                                         @ForAll @IntRange(min = Prefs.PANEL_MIN, max = Prefs.PANEL_MAX) int panel) {
+        var app = viewing(window, sidebar, panel);
+        assertThat(content(app).getFirst().bounds().width()).isGreaterThanOrEqualTo(PadView.CONTENT_BASIS - 0.5f);
+        var viewer = shrinking(app).getLast().bounds();
+        assertThat(viewer.x() + viewer.width()).isLessThanOrEqualTo(window + 0.5f);
+        assertThat(viewer.width()).isBetween(Prefs.PANEL_MIN - 0.5f, FilePreview.FILE_DEFAULT + 0.5f);
+        assertThat(app.state().prefs().panel()).as("the overview's width is not touched").isEqualTo(panel);
+    }
+
+    @Property(tries = 30)
+    void aWindowWithRoomGivesAFileItsOwnWidthWhateverTheOverviewHas(@ForAll @IntRange(min = 1800, max = 2400) int window,
+                                                                    @ForAll @IntRange(min = Prefs.PANEL_MIN, max = Prefs.PANEL_MAX) int panel) {
+        var app = viewing(window, 260, panel);
+        assertThat(shrinking(app).getLast().bounds().width()).isEqualTo((float) FilePreview.FILE_DEFAULT);
+        app.press("Overview").settle();
+        assertThat(shrinking(app).getLast().bounds().width()).isEqualTo((float) panel);
+    }
+
+    @Property(tries = 40)
+    void aDragWhileAFileShowsNeverAsksForMoreThanTheWindowLeavesAndMovesOnlyTheViewersWidth(
+            @ForAll @IntRange(min = 900, max = 2200) int window, @ForAll @IntRange(min = -3000, max = 3000) int dx) {
+        var app = viewing(window, 260, 400);
+        var room = shrinking(app).getLast().bounds();
+        var row = new Drag.Room(room.x() - 360 - Pad.SPLITTER, 0, 360 + Pad.SPLITTER + room.width(), 700);
+        float at = room.x() - Pad.SPLITTER / 2;
+        app.send(new Harness.ResizeRight(new Drag(Drag.Phase.START, 0, 0, at, 300, row)));
+        app.send(new Harness.ResizeRight(new Drag(Drag.Phase.MOVE, dx, 0, at + dx, 300, row))).settle();
+        assertThat(app.state().prefs().panel()).isEqualTo(400);
+        if (app.state().harness().layout().right()) {
+            int width = app.state().harness().layout().chat().viewing();
+            assertThat(width).isBetween(Prefs.PANEL_MIN, FilePreview.FILE_MAX);
+            assertThat((float) width).isLessThanOrEqualTo(Math.max(Prefs.PANEL_MIN, row.width() - PadView.CONTENT_BASIS - Pad.SPLITTER));
+        }
+    }
+
     // ---- what a drag may ask for ------------------------------------------------------------------
 
     @Property
