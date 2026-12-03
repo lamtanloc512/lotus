@@ -64,6 +64,11 @@ interface SessionStore {
         }
 
         @Override
+        public long now() {
+            return 0; // no clock in a model that keeps nothing: relative times count from the newest session
+        }
+
+        @Override
         public void delete(String file) {
         }
     };

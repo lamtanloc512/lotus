@@ -777,7 +777,7 @@ class HarnessTest {
         var first = app.state().harness().sessions().getFirst().id();
         app.send(new Harness.CloseTab(first)).settle();
         assertThat(app.state().harness().layout().tabs()).doesNotContain(first);
-        app.send(new Menus.ShowMenu(new Menus.History(), new lotus.api.Anchor(500, 10, 528, 38, 28, 28))).settle();
+        app.send(new Menus.ShowMenu(new Menus.History(), new lotus.api.Anchor(500, 10, 1300, 820, 28, 28))).settle();
         app.press("first").settle();
         assertThat(app.state().harness().layout().tabs()).contains(first);
         assertThat(app.state().harness().session().title()).isEqualTo("first");
