@@ -186,6 +186,27 @@ class SessionCodecLawsTest {
         assertThat(SessionCodec.decode(text.toString())).isNotNull();
     }
 
+    /**
+     * The session list reads only a file's head. A long session has more items than the head has lines, and its
+     * summary is read all the same (it used to be "a count of 54 does not fit the text").
+     */
+    @Property(tries = 100)
+    void aLongSessionsSummaryNeedsOnlyTheHead(@ForAll("saved") SavedSession s,
+                                              @ForAll @net.jqwik.api.constraints.IntRange(min = 12, max = 400) int more) {
+        var items = new java.util.ArrayList<>(s.session().items());
+        for (int i = 0; i < more; i++) {
+            items.add(new Session.User("request " + i));
+        }
+        var before = s.session();
+        var longer = new SavedSession(new Session(before.id(), before.title(), items, before.phase(), before.reply(),
+                before.changes(), before.mode(), before.usage()), s.root(), s.saved());
+        var text = SessionCodec.encode(longer);
+        var head = String.join("\n", List.of(text.split("\n", -1)).subList(0, 11)) + "\n";
+        assertThat(SessionCodec.summary(head)).isEqualTo(Result.ok(longer.summary()));
+        assertThat(SessionCodec.decode(text)).isInstanceOf(Result.Ok.class);
+        assertThat(SessionCodec.decode(head)).isInstanceOf(Result.Err.class); // the whole file is still checked
+    }
+
     /** A newer format is refused by name, whatever follows. */
     @Property(tries = 200)
     void aNewerVersionIsRefused(@ForAll("saved") SavedSession s, @ForAll @net.jqwik.api.constraints.IntRange(min = 5, max = 99) int v) {
