@@ -991,7 +991,9 @@ final class Harness {
                     yield Next.of(m.harness(h.layout(h.layout().base(m.prefs().panel()))));
                 }
                 // narrower than the least width the panel closes; the same drag can open it again
-                var fit = Prefs.fit(h.layout().base() - drag.dx(), Prefs.PANEL_MIN, Prefs.PANEL_MAX);
+                int most = Prefs.most(Prefs.PANEL_MAX, Prefs.PANEL_MIN, drag.within().width(),
+                        PadView.CONTENT_BASIS + Pad.SPLITTER); // the text keeps its room
+                var fit = Prefs.fit(h.layout().base() - drag.dx(), Prefs.PANEL_MIN, most);
                 var next = fit.isPresent()
                         ? m.prefs(m.prefs().panel(fit.getAsInt())).harness(h.layout(h.layout().right(true)))
                         : m.harness(h.layout(h.layout().right(false)));

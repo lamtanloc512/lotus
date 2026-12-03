@@ -10,11 +10,9 @@ import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Cmd;
 import lotus.api.Color;
-import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
-import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
@@ -431,9 +429,7 @@ final class Symbols {
             parts.add(k.text(shown + ":" + (s.at().span().start().line() + 1), Type.XS).color(t.mutedForeground())
                     .maxLines(1).key("path"));
         }
-        var row = k.item(Kit.Size.DEFAULT, false, new ArrayList<Node<Pad.Msg>>(parts))
-                .onPress(new Pick(s));
-        return chosen ? row.background(t.accent()) : row;
+        return k.item(Kit.Size.DEFAULT, chosen, new ArrayList<Node<Pad.Msg>>(parts)).onPress(new Pick(s));
     }
 
     /** The icon of a kind: the symbol icons editors use (Codicons). */

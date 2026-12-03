@@ -234,18 +234,60 @@ final class Languages {
 
     /** The highlighter for {@code language} in {@code syntax}: the same instance every time. */
     static Highlighter highlighter(Language language, SyntaxTheme syntax) {
-        return MADE.computeIfAbsent(List.of(language, syntax), k -> {
-            var p = Palette.of(syntax, language.scope());
-            var keywords = KEYWORDS.getOrDefault(language.keywords(), Set.of());
-            return switch (language.lexer()) {
-                case "c" -> clike(keywords, p, language.keywords().equals("java"));
-                case "hash" -> hash(keywords, p);
-                case "json" -> json(p);
-                case "md" -> markdown(p);
-                case "xml" -> xml(p);
-                default -> Highlighter.NONE;
-            };
-        });
+        return MADE.computeIfAbsent(List.of(language, syntax), k -> lexer(language, Palette.of(syntax, language.scope())));
+    }
+
+    private static Highlighter lexer(Language language, Palette p) {
+        var keywords = KEYWORDS.getOrDefault(language.keywords(), Set.of());
+        return switch (language.lexer()) {
+            case "c" -> clike(keywords, p, language.keywords().equals("java"));
+            case "hash" -> hash(keywords, p);
+            case "json" -> json(p);
+            case "md" -> markdown(p);
+            case "xml" -> xml(p);
+            default -> Highlighter.NONE;
+        };
+    }
+
+    /** What the lexer names, not how it looks: each kind of token has a colour of its own, its ordinal in red. */
+    private static final Palette KINDS = new Palette(java.util.Arrays.stream(Kind.values()).collect(
+            java.util.stream.Collectors.toUnmodifiableMap(k -> k,
+                    k -> Style.empty().color(lotus.api.Color.rgb(k.ordinal() + 1, 0, 0)))));
+
+    /** The kinds of token the language's lexer finds are not names: words, strings, numbers, comments, markup. */
+    private static final Set<Kind> NAMES = java.util.EnumSet.of(Kind.TYPE, Kind.ANNOTATION, Kind.TAG, Kind.ATTRIBUTE);
+
+    /**
+     * Whether the character at {@code index} of {@code text} is part of a name that something can be defined as: a
+     * variable, a function, a type, an annotation, a tag. It is not when the lexer of {@code language} takes it for a
+     * keyword, a literal (a number, {@code true}, {@code null}), a string, a comment or any other markup. This reads
+     * the lexer's kinds, not its colours, so a theme that colours keywords as names does not change it.
+     */
+    static boolean names(Language language, CharSequence text, int index) {
+        if (index < 0 || index >= text.length()) {
+            return false;
+        }
+        var kinds = MADE.computeIfAbsent(List.of(language, "kinds"), k -> lexer(language, KINDS));
+        int lineStart = 0;
+        int state = Highlighter.START;
+        while (true) {
+            int lineEnd = lineStart;
+            while (lineEnd < text.length() && text.charAt(lineEnd) != '\n') {
+                lineEnd++;
+            }
+            var line = kinds.line(text.subSequence(lineStart, lineEnd).toString(), state);
+            if (index <= lineEnd) {
+                for (var t : line.tokens()) {
+                    if (t.start() + lineStart <= index && index < t.end() + lineStart) {
+                        int ordinal = t.style().color().map(lotus.api.Color::red).orElse(0) - 1;
+                        return ordinal >= 0 && NAMES.contains(Kind.values()[ordinal]);
+                    }
+                }
+                return true; // between tokens: a plain name, which the lexers leave alone
+            }
+            state = line.end();
+            lineStart = lineEnd + 1;
+        }
     }
 
     // ---- lexers ----------------------------------------------------------------------------------

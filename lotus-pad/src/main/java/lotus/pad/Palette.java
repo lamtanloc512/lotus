@@ -10,7 +10,6 @@ import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Platform;
-import lotus.api.Style;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 
@@ -247,10 +246,6 @@ final class Palette {
             parts.add(k.text("recently used", Type.XS).color(t.mutedForeground()).maxLines(1).key("recent"));
         }
         keys(keymap, c.id(), platform).ifPresent(label -> parts.add(k.kbd(label).key("keys")));
-        var row = ui.row(parts).gap(t.space(2)).align(Align.CENTER).height(t.space(8))
-                .padding(Insets.symmetric(0, t.space(2))).radius(t.radiusMd())
-                .hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed()))
-                .onPress(new Pick(c.id()));
-        return chosen ? row.background(t.accent()) : row;
+        return k.item(Kit.Size.DEFAULT, chosen, new ArrayList<Node<Pad.Msg>>(parts)).onPress(new Pick(c.id()));
     }
 }

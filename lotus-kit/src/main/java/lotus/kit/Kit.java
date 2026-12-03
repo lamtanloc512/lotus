@@ -135,6 +135,13 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         return button(label, onPress, variant, Size.DEFAULT);
     }
 
+    /** {@code from} a fraction {@code part} of the way to {@code to}, both opaque. */
+    private static Color toward(Color from, Color to, double part) {
+        return Color.rgb((int) Math.round(from.red() + (to.red() - from.red()) * part),
+                (int) Math.round(from.green() + (to.green() - from.green()) * part),
+                (int) Math.round(from.blue() + (to.blue() - from.blue()) * part));
+    }
+
     /** What a variant looks like: its fill, its ink, and the fills under the pointer and under a press. */
     private record Look(Color fill, Color ink, Color hover, Color pressed) {
     }
@@ -156,13 +163,14 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         // shadcn's hover:bg-primary/90, hover:bg-secondary/80, hover:bg-accent, hover:bg-destructive/90
         var hover = switch (variant) {
             case PRIMARY -> theme.primary().withAlpha(0.9);
-            case SECONDARY -> theme.secondary().withAlpha(0.8);
-            case OUTLINE, GHOST -> theme.accent();
+            case SECONDARY -> toward(theme.secondary(), theme.secondaryForeground(), 0.08); // the pale fill needs a step the eye sees
+            case OUTLINE -> theme.accent();
+            case GHOST -> hover();
             case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.3 : 0.18);
         };
         var pressed = switch (variant) { // a step past hover: the button answers the press
             case PRIMARY -> theme.primary().withAlpha(0.8);
-            case SECONDARY -> theme.secondary().withAlpha(0.65);
+            case SECONDARY -> toward(theme.secondary(), theme.secondaryForeground(), 0.16);
             case OUTLINE, GHOST -> pressed();
             case DESTRUCTIVE -> theme.destructive().withAlpha(theme.darkMode() ? 0.4 : 0.26);
         };
@@ -236,7 +244,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         var m = metrics(size);
         return ui.row(ui.spacer(), icon(icon, m.icon()), ui.spacer())
                 .align(Align.CENTER).width(m.height()).height(m.height()).radius(m.radius())
-                .hover(Style.empty().background(theme.accent())).active(Style.empty().background(pressed()))
+                .hover(Style.empty().background(hover())).active(Style.empty().background(pressed()))
                 .transition(COLORS);
     }
 
@@ -249,14 +257,42 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         var m = metrics(size);
         var row = box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height())
                 .padding(Insets.symmetric(0, m.padding())).radius(m.radius())
-                .hover(Style.empty().background(shown ? theme.border() : theme.accent()))
-                .active(Style.empty().background(pressed())).transition(COLORS);
+                .hover(Style.empty().background(shown ? hoverShown() : hover()))
+                .active(Style.empty().background(shown ? pressedShown() : pressed())).transition(COLORS);
         return shown ? row.background(theme.border()) : row;
     }
 
-    /** The background of a quiet control (ghost button, icon button, list row) while it is pressed. */
+    /**
+     * The background of a quiet control (ghost button, icon button, list row, tab) under the pointer: a veil
+     * of the text's colour, not a flat grey, so it shows on the page, on a card and on the window's own grey
+     * alike (the theme's accent is the same grey as the window, which hid it there).
+     */
+    public Color hover() {
+        return theme.darkMode() ? Color.rgba(255, 255, 255, 18) : Color.rgba(0, 0, 0, 14);
+    }
+
+    /**
+     * {@code box} made quiet to press: the veil of {@link #hover} under the pointer and a step more when pressed,
+     * eased by {@link #COLORS}. For what is clickable but not a button (a fact in the status bar, a link): give it
+     * a radius and a height first, so the veil has a shape.
+     */
+    public Node.Box<M> quiet(Node.Box<M> box) {
+        return box.hover(Style.empty().background(hover())).active(Style.empty().background(pressed())).transition(COLORS);
+    }
+
+    /** The background of a quiet control while it is pressed: a step past {@link #hover}. */
     public Color pressed() {
-        return theme.darkMode() ? Color.rgba(255, 255, 255, 36) : Color.rgba(0, 0, 0, 22);
+        return theme.darkMode() ? Color.rgba(255, 255, 255, 36) : Color.rgba(0, 0, 0, 26);
+    }
+
+    /** The background of a raised (shown, current) quiet control under the pointer: a step past its border-coloured rest. */
+    public Color hoverShown() {
+        return theme.darkMode() ? Color.rgba(255, 255, 255, 40) : Color.rgba(0, 0, 0, 38);
+    }
+
+    /** The background of a raised quiet control while it is pressed. */
+    public Color pressedShown() {
+        return theme.darkMode() ? Color.rgba(255, 255, 255, 52) : Color.rgba(0, 0, 0, 50);
     }
 
     /**
@@ -277,12 +313,14 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         var pill = ui.row(label(label, m).fontWeight(chosen ? FontWeight.MEDIUM : FontWeight.REGULAR)
                         .color(chosen ? theme.foreground() : theme.mutedForeground()))
                 .align(Align.CENTER).padding(Insets.symmetric(0, m.padding() - inset))
-                .radius(Math.max(0, m.radius() - inset))
-                .hover(Style.empty().background(chosen ? theme.background() : theme.accent()))
-                .active(Style.empty().background(chosen ? theme.background() : pressed())).transition(COLORS)
-                .onPress(onPress);
-        return ui.row(chosen ? pill.background(theme.background()).shadow(shadowXs()) : pill)
+                .radius(Math.max(0, m.radius() - inset));
+        // the press area is the whole segment, so the hover is on it; the chosen one is the answer already, and
+        // keeps its raised look under the pointer
+        var area = ui.row(chosen ? pill.background(theme.background()).shadow(shadowXs()) : pill)
                 .padding(Insets.all(inset)).height(m.height()).radius(m.radius()).onPress(onPress);
+        return chosen ? area.hover(Style.empty())
+                : area.hover(Style.empty().background(hover())).active(Style.empty().background(pressed()))
+                        .transition(COLORS);
     }
 
     /** The space between a segmented control's track and its raised pill. */
@@ -392,8 +430,8 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         var pill = ui.row(lead, italic ? title.style(Style.empty().italic(true)) : title, trail).gap(m.gap())
                 .align(Align.CENTER).height(m.height())
                 .padding(Insets.of(0, (m.height() - metrics(Size.XS).height()) / 2, 0, m.padding())).radius(m.radius())
-                .hover(Style.empty().background(shown ? theme.border() : theme.accent()))
-                .active(Style.empty().background(pressed())).transition(COLORS).onPress(onPress);
+                .hover(Style.empty().background(shown ? hoverShown() : hover()))
+                .active(Style.empty().background(shown ? pressedShown() : pressed())).transition(COLORS).onPress(onPress);
         return shown ? pill.background(theme.border()) : pill;
     }
 
@@ -566,9 +604,9 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         var m = metrics(Size.DEFAULT);
         var row = box(Axis.ROW, parts).gap(m.gap()).align(Align.CENTER).height(m.height())
                 .padding(Insets.symmetric(0, m.padding())).radius(m.radius())
-                .hover(Style.empty().background(theme.accent())).active(Style.empty().background(pressed()))
-                .transition(COLORS).onPress(onPress);
-        return current ? row.background(theme.accent()) : row;
+                .hover(Style.empty().background(current ? hoverShown() : hover()))
+                .active(Style.empty().background(current ? pressedShown() : pressed())).transition(COLORS).onPress(onPress);
+        return current ? row.background(theme.border()) : row;
     }
 
     // ---- menus -----------------------------------------------------------------------------------
@@ -676,7 +714,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                     yield row;
                 }
                 row = row.hover(Style.empty().background(item.danger() ? theme.destructive().withAlpha(0.1)
-                        : theme.accent())).active(Style.empty().background(item.danger() ? theme.destructive().withAlpha(0.2)
+                        : hover())).active(Style.empty().background(item.danger() ? theme.destructive().withAlpha(0.2)
                         : pressed())).onPress(item.message());
                 yield item.keys().isPresent() ? row.pressKeys(item.keys().get()) : row;
             }

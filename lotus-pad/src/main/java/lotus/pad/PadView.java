@@ -39,7 +39,11 @@ final class PadView {
         return view(m, ui, t, Chrome.PLAIN);
     }
 
-    /** The width the content panel starts from before it grows into the room the side panels leave. */
+    /**
+     * The width the content panel starts from before it grows into the room the side panels leave. It never gives
+     * any back: the sidebar and the right panel shrink (to {@link Prefs#SIDEBAR_MIN} and {@link Prefs#PANEL_MIN})
+     * when the window is too narrow, and a drag leaves it this much room, so the editor is never squeezed to a sliver.
+     */
     static final float CONTENT_BASIS = 360;
 
     static Node<Msg> view(Model m, Ui<Msg> ui, Theme system, Chrome chrome) {
@@ -62,14 +66,17 @@ final class PadView {
         var content = ui.column(main).grow(1).width(CONTENT_BASIS).radius(t.radiusXl()).border(1, t.border())
                 .background(t.background()).shadow(k.shadowXs()).clip();
         if (m.harness().layout().right()) { // the right-hand panel: the conversation beside code, or the session's facts
+            // its width is the one the user chose and no more: a panel that grew into free room would follow the
+            // splitter at half speed, since the content grows into the same room
             var panel = (agent ? HarnessView.right(m, k) : HarnessView.beside(m, k)).width(m.prefs().panel())
-                    .radius(t.radiusXl()).border(1, t.border()).background(t.background()).shadow(k.shadowXs()).clip();
+                    .grow(0).shrinkTo(Prefs.PANEL_MIN).radius(t.radiusXl()).border(1, t.border())
+                    .background(t.background()).shadow(k.shadowXs()).clip();
             var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Harness.ResizeRight::new);
             content = ui.row(content, splitter, panel).grow(1);
         }
         Node.Box<Msg> below;
         if (m.sidebar()) {
-            var side = agent ? HarnessView.sidebar(m, k) : sidebar(m, k);
+            var side = shrinking(agent ? HarnessView.sidebar(m, k) : sidebar(m, k), Prefs.SIDEBAR_MIN);
             var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Pad.ResizeSidebar::new);
             below = ui.row(side, splitter, content).padding(Insets.of(0, t.space(2), t.space(2), 0));
         } else {
@@ -89,6 +96,14 @@ final class PadView {
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
         return keys(stacked(layers), m);
+    }
+
+    /**
+     * {@code panel} (a box of the width the user chose) made to give width back down to {@code floor} when the
+     * window is too narrow for it and the content, which keeps its basis: the panels are the ones that give way.
+     */
+    private static Node<Msg> shrinking(Node<Msg> panel, float floor) {
+        return panel instanceof Node.Box<Msg> box ? box.shrinkTo(floor) : panel;
     }
 
     /** The app's shortcuts, on the window's root so they work with nothing focused. */
@@ -142,7 +157,7 @@ final class PadView {
             Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
                     : ui.row().width(14);
             var label = r.path().getFileName().toString();
-            var kind = r.folder() ? folderGlyph(k, label, open, 16) : fileGlyph(k, label, 16);
+            var kind = r.folder() ? folderGlyph(k, label, open, GLYPH) : fileGlyph(k, label, GLYPH);
             // one click shows a file in the preview tab; a double click keeps it open
             Msg press = r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false);
             Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
@@ -172,6 +187,13 @@ final class PadView {
         }
         return new Node.Box<>(item.axis(), children, item.style(), item.handlers());
     }
+
+    /**
+     * The side of a file or folder picture in a tab, a tree row and a changed file's row: one size, so the same
+     * icon is the same size and the same sharpness wherever it is. The pictures are 64 pixels square, so 16 is a
+     * whole fraction of them at the usual scales (4 to 1 at 1x, 2 to 1 at 2x).
+     */
+    static final float GLYPH = 16;
 
     /**
      * The picture of the file {@code name}, {@code side} wide: its icon in the Symbols theme ({@link FileSymbols}),
@@ -237,7 +259,8 @@ final class PadView {
                         k.iconButton(Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
                         agent ? k.iconMenuButton(Icons.HISTORY, at -> new Menus.ShowMenu(new Menus.History(), at),
                                 Kit.Size.SM) : ui.row(),
-                        ui.spacer(), m.harness().layout().right() ? right.background(t.accent()) : right,
+                        ui.spacer(), m.harness().layout().right()
+                                ? right.background(t.border()).hover(Style.empty().background(k.hoverShown())) : right,
                         ui.row().width(t.space(1)))
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
                 .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)));
@@ -265,9 +288,9 @@ final class PadView {
                     : k.iconButton(Icons.X, via.apply(new Pad.Close(i)), Kit.Size.XS);
             // the preview tab, in italics: the next file opened with one click takes its place
             Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(in.get().id(), d.id());
-            Node<Msg> lead = d.readOnly() ? ui.row(fileGlyph(k, d.name(), 15),
+            Node<Msg> lead = d.readOnly() ? ui.row(fileGlyph(k, d.name(), GLYPH),
                     k.icon(Icons.LOCK, 11).color(t.mutedForeground())).gap(t.space(0.5f)).align(Align.CENTER)
-                    : fileGlyph(k, d.name(), 15);
+                    : fileGlyph(k, d.name(), GLYPH);
             return k.tab(lead, d.title(), shown, d.preview(), close, show)
                     .onDoublePress(via.apply(new Pad.Keep(i)))
                     .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(leaf, d.id(), drag))
@@ -635,6 +658,11 @@ final class PadView {
         return rank > 0 ? box.giveUp(rank).clip() : box;
     }
 
+    /** A status item that reacts to the pointer and a click: a rounded veil of the status bar's height. */
+    private static Node.Box<Msg> pressable(Kit<Msg> k, Node.Box<Msg> item, Msg onPress) {
+        return k.quiet(item.height(k.theme().space(5)).radius(k.theme().radiusSm()).onPress(onPress));
+    }
+
     /** One fact on one line, which keeps its end if it is the file's name and is cut. */
     private static Node.Box<Msg> fact(Kit<Msg> k, String label, lotus.api.Color tone, int rank, boolean name) {
         var text = k.text(label, Type.XS).color(tone);
@@ -649,12 +677,12 @@ final class PadView {
         var server = Code.serverState(m, d);
         parts.add(fact(k, at, t.mutedForeground(), 0, false));
         parts.add(fact(k, language(d), t.mutedForeground(), LANGUAGE, false));
-        parts.add(item(k, k.text(Disk.shortLabel(d.encoding()), Type.XS).color(t.mutedForeground()).noWrap(), ENCODING)
-                .onPress(new Encodings.Show(d.dirty() || d.path().isEmpty() ? Pad.Panel.SAVE_ENCODING
+        parts.add(pressable(k, item(k, k.text(Disk.shortLabel(d.encoding()), Type.XS).color(t.mutedForeground()).noWrap(),
+                ENCODING), new Encodings.Show(d.dirty() || d.path().isEmpty() ? Pad.Panel.SAVE_ENCODING
                         : Pad.Panel.REOPEN_ENCODING)));
         parts.add(fact(k, d.eol().label(), t.mutedForeground(), ENDS, false));
-        parts.add(item(k, k.text(d.indent().label(), Type.XS).color(t.mutedForeground()).noWrap(), INDENT)
-                .onPress(new Pad.CycleIndent()));
+        parts.add(pressable(k, item(k, k.text(d.indent().label(), Type.XS).color(t.mutedForeground()).noWrap(), INDENT),
+                new Pad.CycleIndent()));
         if (d.dirty()) {
             parts.add(fact(k, "Edited", t.warning(), EDITED, false));
         } else if (d.readOnly()) {

@@ -50,6 +50,8 @@ class CodeTest {
         /** How many times the other uses were asked for. */
         int highlightsAsked;
         boolean failing;
+        /** Definition finds nothing: the name is a stranger to the server. */
+        boolean undefined;
 
         @Override
         public Optional<String> language(Path file) {
@@ -110,6 +112,9 @@ class CodeTest {
             definitions.add(file.getFileName() + " " + at.line() + ":" + at.character());
             if (failing) {
                 throw new IOException("server gone");
+            }
+            if (undefined) {
+                return List.of();
             }
             return List.of(new Lsp.Location(root.resolve("lib.py"),
                     new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9))));
@@ -1367,31 +1372,108 @@ class CodeTest {
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
     }
 
+    private static final java.time.Duration PROBE = Code.LINK_REST.plusMillis(50);
+
     @Example
     void theNameUnderThePointerIsTheLinkWhileTheKeyIsHeldAndOnlyWhereAServerAnswers() throws IOException {
-        var app = hoverPad(new Scripted(), Pad.Shell.NONE, 3);
+        var port = new Scripted();
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
         var at = spot(app, 1, 2);
         app.hover(at[0], at[1]).settle();
         assertThat(app.state().code().link()).as("no key, no link").isEmpty();
         app.holdCommand().settle();
+        assertThat(app.state().code().link()).as("not before the server has said so").isEmpty();
+        assertThat(port.definitions).as("not asked before the pointer rests").isEmpty();
+        app.settle().advance(PROBE).settle();
         var doc = app.state().doc().orElseThrow();
+        assertThat(port.definitions).containsExactly("hover.py 1:0");
         assertThat(app.state().code().link()).contains(new Code.Link(doc.id(), new lotus.api.TextRange(10, 15)));
         assertThat(app.overlay().editors().values().iterator().next().links()).hasSize(1);
         assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
         var next = spot(app, 1, 8); // "os"
-        app.hover(next[0], next[1]).settle();
+        app.hover(next[0], next[1]).settle().advance(PROBE).settle();
         assertThat(app.state().code().link()).contains(new Code.Link(doc.id(), new lotus.api.TextRange(18, 20)));
         var space = spot(app, 1, 5);
         app.hover(space[0], space[1]).settle();
         assertThat(app.state().code().link()).as("a space is no name").isEmpty();
         assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
         app.hover(at[0], at[1]).settle();
+        assertThat(app.state().code().link()).as("answered before: shown at once").isNotEmpty();
+        assertThat(port.definitions).as("and not asked again for the same text").hasSize(2);
         assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
         app.release().settle();
         assertThat(app.state().code().link()).isEmpty();
         assertThat(app.overlay().editors().values().iterator().next().links()).isEmpty();
         assertThat(app.cursor()).as("the key is up: the I-beam, with the pointer where it was")
                 .isEqualTo(lotus.api.Cursor.TEXT);
+    }
+
+    @Example
+    void aKeywordIsNeverALinkAndTheServerIsNotAskedAboutIt() throws IOException {
+        var port = new Scripted();
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        var at = spot(app, 0, 2); // "import"
+        app.hover(at[0], at[1]).holdCommand().settle().advance(PROBE).settle();
+        assertThat(app.state().code().link()).isEmpty();
+        assertThat(app.overlay().editors().values().iterator().next().links()).isEmpty();
+        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
+        assertThat(port.definitions).isEmpty();
+        app.release().click(at[0], at[1]).holdCommand().click(at[0], at[1]).settle();
+        assertThat(port.definitions).as("a command-click on a keyword is a plain click").isEmpty();
+    }
+
+    @Example
+    void commentsStringsNumbersAndLiteralsAreNotLinksEither() throws IOException {
+        Files.writeString(root.resolve("words.py"), "# a comment here\nname = 'quoted words'\nn = 42 + 1\nok = True\n");
+        var port = new Scripted();
+        var app = pad(port).doubleClick("words.py").settle();
+        for (var spot : new int[][] {{0, 4}, {1, 10}, {2, 5}, {3, 7}}) { // comment, string, number, True
+            var at = spot(app, spot[0], spot[1]);
+            app.hover(at[0], at[1]).holdCommand().settle().advance(PROBE).settle();
+            assertThat(app.state().code().link()).as("%s", java.util.Arrays.toString(spot)).isEmpty();
+            app.release().settle();
+        }
+        assertThat(port.definitions).isEmpty();
+        var name = spot(app, 1, 1); // "name"
+        app.hover(name[0], name[1]).holdCommand().settle().advance(PROBE).settle();
+        assertThat(app.state().code().link()).as("a plain name still is").isNotEmpty();
+    }
+
+    @Example
+    void aNameTheServerHasNoDefinitionForIsNotALinkAndAFailureIsNotAnAnswer() throws IOException {
+        var port = new Scripted();
+        port.undefined = true;
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        var at = spot(app, 1, 2);
+        app.hover(at[0], at[1]).holdCommand().settle().advance(PROBE).settle();
+        assertThat(port.definitions).hasSize(1);
+        assertThat(app.state().code().link()).isEmpty();
+        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
+        var other = spot(app, 1, 8);
+        app.hover(other[0], other[1]).hover(at[0], at[1]).settle();
+        assertThat(port.definitions).as("what the server said is kept for the same text").hasSize(1);
+        port.undefined = false;
+        port.failing = true;
+        app.hover(other[0], other[1]).settle().advance(PROBE).settle();
+        assertThat(app.state().code().link()).as("a failing server: no link").isEmpty();
+        port.failing = false;
+        app.hover(at[0], at[1]).hover(other[0], other[1]).settle().advance(PROBE).settle();
+        assertThat(app.state().code().link()).as("a failure is no answer: asked again").isNotEmpty();
+    }
+
+    @Example
+    void anEditForgetsWhatTheServerSaid() throws IOException {
+        var port = new Scripted();
+        port.undefined = true;
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        var at = spot(app, 1, 2);
+        app.hover(at[0], at[1]).holdCommand().settle().advance(PROBE).settle();
+        assertThat(app.state().code().link()).isEmpty();
+        port.undefined = false;
+        app.release().click(at[0], at[1]).type("x").settle();
+        app.hover(at[0], at[1]).holdCommand().settle().advance(PROBE).settle();
+        assertThat(port.definitions).as("asked again for the new text").hasSize(2);
+        assertThat(app.state().code().link()).isNotEmpty();
     }
 
     @Example

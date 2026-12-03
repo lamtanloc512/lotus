@@ -134,6 +134,19 @@ record Panes(Pane root, int focused) {
         return new Panes(root, all.get(Math.floorMod(i + delta, all.size())).id());
     }
 
+    /** The least width (or height) a pane keeps when its divider is dragged, in logical pixels. */
+    static final float PANE_MIN = 160;
+
+    /**
+     * {@code ratio} kept in the range that leaves each side of a split {@code size} pixels across at least
+     * {@link #PANE_MIN}, or half each when it has less than twice that; {@code size <= 0} (not known) keeps
+     * a twentieth of it on each side. So a divider dragged to the edge stops short of it.
+     */
+    static float clampRatio(float ratio, float size) {
+        float least = size <= 0 ? 0.05f : Math.min(PANE_MIN / size, 0.5f);
+        return Math.clamp(ratio, least, 1 - least);
+    }
+
     /** Split {@code id} giving its first pane {@code ratio} of the room. */
     Panes resize(int id, float ratio) {
         return new Panes(map(root, p -> p instanceof Split s && s.id() == id
@@ -427,7 +440,10 @@ record Panes(Pane root, int focused) {
             case Focus(var leaf) -> Next.of(focused(m, p.focus(leaf)));
             case FocusNext(var delta) -> Next.of(focused(m, p.focusNext(delta)));
             case ShowIn(var leaf, var doc) -> Next.of(focused(m, p.focus(leaf).show(leaf, doc)));
-            case Resize(var split, var axis, var drag) -> Next.of(m.panes(p.resize(split, drag.fraction(axis))));
+            case Resize(var split, var axis, var drag) -> {
+                float size = axis == Axis.ROW ? drag.within().width() : drag.within().height();
+                yield Next.of(m.panes(p.resize(split, clampRatio(drag.fraction(axis), size))));
+            }
             case DragTab(var from, var doc, var drag) -> {
                 if (drag.phase() != Drag.Phase.END) {
                     yield Next.of(m);

@@ -317,10 +317,13 @@ class PanesTest {
         assertThat(app.state().panes().focusedLeaf().tabs()).containsExactly(b);
         assertThat(app.state().tab().orElseThrow().id()).isEqualTo(b);
 
-        // dragging the divider gives the left pane a quarter of the room
+        // dragging the divider gives the left pane a quarter of the room, or half of a room too small to give less
         var split = (Panes.Split) app.state().panes().root();
         app.send(new Panes.Resize(split.id(), Axis.ROW, new Drag(Drag.Phase.MOVE, 0, 0, 150, 0,
                 new Drag.Room(100, 0, 200, 600)))).settle();
+        assertThat(((Panes.Split) app.state().panes().root()).ratio()).as("each pane keeps its least").isEqualTo(0.5f);
+        app.send(new Panes.Resize(split.id(), Axis.ROW, new Drag(Drag.Phase.MOVE, 0, 0, 300, 0,
+                new Drag.Room(100, 0, 800, 600)))).settle();
         assertThat(((Panes.Split) app.state().panes().root()).ratio()).isEqualTo(0.25f);
 
         // closing the pane closes b, which no other pane shows, and the left pane takes the room
@@ -340,5 +343,22 @@ class PanesTest {
         app.key("ctrl-alt-backslash").settle();
         assertThat(app.state().panes().split()).isTrue();
         assertThat(app.dump()).contains("Unsaved changes in this pane");
+    }
+
+    @net.jqwik.api.Property
+    void aDraggedDividerKeepsBothPanesTheirLeastOrHalfEach(
+            @net.jqwik.api.ForAll @net.jqwik.api.constraints.FloatRange(min = -2, max = 3) float ratio,
+            @net.jqwik.api.ForAll @net.jqwik.api.constraints.FloatRange(min = 0, max = 3000) float size) {
+        float r = Panes.clampRatio(ratio, size);
+        if (size > 0) {
+            float least = Math.min(Panes.PANE_MIN, size / 2);
+            assertThat(r * size).isGreaterThanOrEqualTo(least - 0.01f);
+            assertThat((1 - r) * size).isGreaterThanOrEqualTo(least - 0.01f);
+        }
+        assertThat(r).isBetween(0f, 1f);
+        assertThat(Panes.clampRatio(r, size)).as("clamping twice is clamping once").isEqualTo(r);
+        if (ratio >= 0.5f && ratio <= 1) {
+            assertThat(r).as("monotone").isGreaterThanOrEqualTo(Panes.clampRatio(0.5f, size));
+        }
     }
 }

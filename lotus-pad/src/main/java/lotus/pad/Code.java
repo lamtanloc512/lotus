@@ -42,17 +42,17 @@ final class Code {
      * @param highlights the other uses of the symbol at the caret, when the servers said (document highlight)
      * @param renaming   what the rename bar is renaming, while it is open
      * @param symbols    the symbol picker: what it lists and which row is chosen
-     * @param link       the name shown as a link while the command key is held over it, in the document it is in
+     * @param links      the names the command key is held over: the one shown as a link, the one being asked about
      * @param palette    the command palette: whether it is open and the commands run from it
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, Listing refs,
                  List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
-                 Optional<Renaming> renaming, Symbols.Picker symbols, Optional<Link> link, Palette.State palette,
+                 Optional<Renaming> renaming, Symbols.Picker symbols, Links links, Palette.State palette,
                  Optional<InlineEdit.Pending> inline, Optional<Predict.Shown> predict) {
 
         State {
-            Objects.requireNonNull(link, "link");
+            Objects.requireNonNull(links, "links");
             problems = Map.copyOf(problems);
             Objects.requireNonNull(popup, "popup");
             Objects.requireNonNull(caretAt, "caretAt");
@@ -71,62 +71,62 @@ final class Code {
         /** With the predicted rest of the line {@code p}, or none. */
         State predict(Optional<Predict.Shown> p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, link, palette, inline, p);
+                    renaming, symbols, links, palette, inline, p);
         }
 
         /** With the inline assist {@code i} under way, or none. */
         State inline(Optional<InlineEdit.Pending> i) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, link, palette, i, predict);
+                    renaming, symbols, links, palette, i, predict);
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
                 Optional.empty(), 0, Places.NONE, List.of(), List.of(), Optional.empty(), Optional.empty(),
-                Symbols.Picker.IDLE, Optional.empty(), Palette.State.CLOSED, Optional.empty(), Optional.empty());
+                Symbols.Picker.IDLE, Links.NONE, Palette.State.CLOSED, Optional.empty(), Optional.empty());
 
         State refs(Listing r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
         State highlights(Optional<Highlights> h) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, links, palette, inline, predict);
         }
 
         State symbols(Symbols.Picker p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, p, link, palette, inline, predict);
+                    renaming, p, links, palette, inline, predict);
         }
 
         State palette(Palette.State p) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, p, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, p, inline, predict);
         }
 
         State renaming(Optional<Renaming> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, links, palette, inline, predict);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -136,27 +136,32 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
         State statuses(Map<String, String> all) {
-            return new State(problems, popup, caretAt, all, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, all, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
         /** With no problems listed: the servers that found them are gone. */
         State problemsCleared() {
-            return new State(Map.of(), popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(Map.of(), popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict);
         }
 
-        State link(Optional<Link> l) {
+        State links(Links l) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
                     renaming, symbols, l, palette, inline, predict);
+        }
+
+        /** The name shown as a link: one a server has said has a definition. */
+        Optional<Link> link() {
+            return links.shown();
         }
 
         /** The problems of {@code file}, worst first, then in order. */
@@ -172,6 +177,65 @@ final class Code {
      * @param range the name
      */
     record Link(int doc, TextRange range) {
+    }
+
+    /**
+     * What holding the command key over names has found. A name is a link only once the server has said it has a
+     * definition: {@code asking} is the name whose answer is awaited, {@code known} what servers said already.
+     *
+     * @param shown  the name shown as a link, if the server said it has a definition
+     * @param asking the name the pointer is on while its answer is awaited
+     * @param known  the answers for the document's current text
+     */
+    record Links(Optional<Link> shown, Optional<Link> asking, Answers known) {
+        static final Links NONE = new Links(Optional.empty(), Optional.empty(), Answers.NONE);
+
+        Links {
+            Objects.requireNonNull(shown, "shown");
+            Objects.requireNonNull(asking, "asking");
+            Objects.requireNonNull(known, "known");
+        }
+    }
+
+    /**
+     * What a server said of the names of one version of one document: for the start of each name whether it has a
+     * definition. The version is the text's identity, so any edit forgets them. Holds at most {@link #LIMIT}.
+     *
+     * @param doc   the document's id
+     * @param text  the text the answers are about
+     * @param found for each name's start, whether a definition was found
+     */
+    record Answers(int doc, lotus.api.Rope text, Map<Integer, Boolean> found) {
+        static final int LIMIT = 256;
+        static final Answers NONE = new Answers(-1, lotus.api.Rope.empty(), Map.of());
+
+        Answers {
+            found = Map.copyOf(found);
+        }
+
+        /** What was said of the name starting at {@code start} in {@code d}'s current text, if anything. */
+        Optional<Boolean> of(Pad.Doc d, int start) {
+            return doc == d.id() && text == d.text() ? Optional.ofNullable(found.get(start)) : Optional.empty();
+        }
+
+        /** These answers with {@code has} for the name at {@code start} of {@code d}, dropping all if the text is another. */
+        Answers with(Pad.Doc d, int start, boolean has) {
+            var map = new HashMap<Integer, Boolean>(doc == d.id() && text == d.text() && found.size() < LIMIT
+                    ? found : Map.<Integer, Boolean>of());
+            map.put(start, has);
+            return new Answers(d.id(), d.text(), map);
+        }
+    }
+
+    /** How long the pointer rests on a name, key held, before the server is asked whether it has a definition. */
+    static final java.time.Duration LINK_REST = java.time.Duration.ofMillis(120);
+
+    /** {@link #LINK_REST} passed on {@code link} of the document with {@code text}: ask, if the pointer is still on it. */
+    record LinkDue(Link link, lotus.api.Rope text) implements Msg {
+    }
+
+    /** The server answered whether {@code link} of the document with {@code text} has a definition; a failure is no answer. */
+    record LinkProbed(Link link, lotus.api.Rope text, Result<List<Lsp.Location>> places) implements Msg {
     }
 
     /** A place found by Find References, and the text of its line (a call's: the name of the function). */
@@ -321,7 +385,7 @@ final class Code {
             TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, Referenced, ShowCalls, Called, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
             ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, LinkOver,
-            CommandClicked, InstallServer, Recheck, RestartServers, Restarted, EditServerSettings, ServerSettingsReady {
+            CommandClicked, LinkDue, LinkProbed, InstallServer, Recheck, RestartServers, Restarted, EditServerSettings, ServerSettingsReady {
     }
 
     /** Install the missing server for {@code language} with {@code line}, in a terminal tab. */
@@ -803,7 +867,9 @@ final class Code {
                 yield Next.of(said.isEmpty() && h.get().problems().isEmpty() ? m.code(c.popup(Optional.empty()))
                         : m.code(c.popup(Optional.of(h.get().withAnswer(said)))));
             }
-            case LinkOver(var index, var _) -> Next.of(linked(m, index, env));
+            case LinkOver(var index, var _) -> linked(m, index, env);
+            case LinkDue(var link, var text) -> probe(m, link, text, env);
+            case LinkProbed(var link, var text, var places) -> probed(m, link, text, places);
             case CommandClicked(var index, var _) -> commandClicked(m, index, env);
             case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
             case Defined(var places) -> jumpTo(m, "definition", places, env);
@@ -1091,17 +1157,81 @@ final class Code {
         List<Lsp.Location> run(Path file, Lsp.Pos at) throws Exception;
     }
 
-    /** The name at character {@code index} of the shown document as the link under the pointer; none off a name or without a server. */
-    private static Pad.Model linked(Pad.Model m, int index, Pad.Env env) {
-        var link = m.doc().filter(d -> served(d, env))
-                .flatMap(d -> Lsp.wordAt(d.text(), index).map(range -> new Link(d.id(), range)));
-        return link.equals(m.code().link()) ? m : m.code(m.code().link(link));
+    /**
+     * The name at character {@code index} of the shown document, if it is one a server could have a definition for:
+     * a word that the language's lexer does not take for a keyword, a comment, a string, a number or another
+     * literal (the lexer's own scopes decide, see {@link Languages#names}), in a file a server serves.
+     */
+    private static Optional<Link> nameAt(Pad.Doc d, int index, Pad.Env env) {
+        if (!served(d, env)) {
+            return Optional.empty();
+        }
+        return Lsp.wordAt(d.text(), index).filter(w -> Languages.names(Languages.of(d.name()), d.text(), w.start()))
+                .map(w -> new Link(d.id(), w));
+    }
+
+    /**
+     * The pointer, with the command key held, is over character {@code index}, or off the text. A name becomes a link
+     * only when a server has said it has a definition: a name not asked about yet is asked about after
+     * {@link #LINK_REST} (the answer is kept for the text it was about), and nothing is shown meanwhile.
+     */
+    private static Next<Pad.Model, Pad.Msg> linked(Pad.Model m, int index, Pad.Env env) {
+        var c = m.code();
+        var doc = m.doc();
+        var name = doc.flatMap(d -> nameAt(d, index, env));
+        if (name.isEmpty()) {
+            return Next.of(c.links().shown().isEmpty() && c.links().asking().isEmpty() ? m
+                    : m.code(c.links(new Links(Optional.empty(), Optional.empty(), c.links().known()))));
+        }
+        var link = name.get();
+        var said = c.links().known().of(doc.get(), link.range().start());
+        if (said.isPresent()) {
+            var shown = said.get() ? name : Optional.<Link>empty();
+            return shown.equals(c.links().shown()) && c.links().asking().isEmpty() ? Next.of(m)
+                    : Next.of(m.code(c.links(new Links(shown, Optional.empty(), c.links().known()))));
+        }
+        if (c.links().asking().equals(name)) {
+            return Next.of(m);
+        }
+        return Next.of(m.code(c.links(new Links(Optional.empty(), name, c.links().known()))),
+                Cmd.after(LINK_REST, new LinkDue(link, doc.get().text())));
+    }
+
+    /** {@link #LINK_REST} passed: ask the server for the definition of {@code link}, if the pointer is still on it and the text is the same. */
+    private static Next<Pad.Model, Pad.Msg> probe(Pad.Model m, Link link, lotus.api.Rope text, Pad.Env env) {
+        var d = m.doc().filter(x -> x.id() == link.doc() && x.text() == text && served(x, env));
+        if (d.isEmpty() || !m.code().links().asking().equals(Optional.of(link))) {
+            return Next.of(m);
+        }
+        var file = d.get().path().get();
+        var at = Lsp.pos(text, link.range().start());
+        return Next.of(m, Cmd.perform(() -> env.languages().definition(file, at), r -> new LinkProbed(link, text, r)));
+    }
+
+    /** The server said whether {@code link} has a definition: remember it, and show the link if the pointer is still there. */
+    private static Next<Pad.Model, Pad.Msg> probed(Pad.Model m, Link link, lotus.api.Rope text,
+                                                    Result<List<Lsp.Location>> places) {
+        var d = m.doc().filter(x -> x.id() == link.doc() && x.text() == text);
+        var c = m.code();
+        if (d.isEmpty()) {
+            return Next.of(m);
+        }
+        boolean waiting = c.links().asking().equals(Optional.of(link));
+        var answer = places.fold(list -> Optional.of(!list.isEmpty()), _ -> Optional.<Boolean>empty());
+        if (answer.isEmpty()) { // no answer is not "no definition": the name is asked about again next time
+            return Next.of(waiting ? m.code(c.links(new Links(c.links().shown(), Optional.empty(), c.links().known())))
+                    : m);
+        }
+        boolean has = answer.get();
+        var known = c.links().known().with(d.get(), link.range().start(), has);
+        var shown = waiting ? (has ? Optional.of(link) : Optional.<Link>empty()) : c.links().shown();
+        return Next.of(m.code(c.links(new Links(shown, waiting ? Optional.empty() : c.links().asking(), known))));
     }
 
     /** A command-click: on a name in a file a server serves it is Go to Definition at the caret; anywhere else nothing more. */
     private static Next<Pad.Model, Pad.Msg> commandClicked(Pad.Model m, int index, Pad.Env env) {
         var d = m.doc();
-        if (d.isEmpty() || !served(d.get(), env) || Lsp.wordAt(d.get().text(), index).isEmpty()) {
+        if (d.isEmpty() || nameAt(d.get(), index, env).isEmpty()) {
             return Next.of(m);
         }
         return update(m, new Define(), env);
@@ -1789,11 +1919,12 @@ final class Code {
                 }
             }
         }
-        return ui.row(k.icon(lotus.kit.Icons.X, 12).color(errors > 0 ? t.destructive() : t.mutedForeground()),
+        return k.quiet(ui.row(k.icon(lotus.kit.Icons.X, 12).color(errors > 0 ? t.destructive() : t.mutedForeground()),
                         k.text(String.valueOf(errors), lotus.kit.Type.XS).color(t.mutedForeground()).noWrap(),
                         k.icon(lotus.kit.Icons.WARNING, 12).color(warnings > 0 ? t.warning() : t.mutedForeground()),
                         k.text(String.valueOf(warnings), lotus.kit.Type.XS).color(t.mutedForeground()).noWrap())
-                .gap(t.space(1)).align(lotus.api.Align.CENTER).onPress(new ShowProblems());
+                .gap(t.space(1)).align(lotus.api.Align.CENTER).height(t.space(5)).radius(t.radiusSm())
+                .padding(lotus.api.Insets.symmetric(0, t.space(1))).onPress(new ShowProblems()));
     }
 
     /** What the language server for this file says it is doing ({@code ""} when there is none). */
@@ -1888,13 +2019,13 @@ final class Code {
                 for (int i = first; i < first + n; i++) {
                     var c = shown.get(i);
                     boolean chosen = i == list.selected();
-                    var row = k.item(lotus.kit.Kit.Size.DEFAULT, false, java.util.List.of(k.icon(kindIcon(c.kind()), 14).color(kindColor(c.kind(), t)),
+                    var row = k.item(lotus.kit.Kit.Size.DEFAULT, chosen, java.util.List.of(k.icon(kindIcon(c.kind()), 14).color(kindColor(c.kind(), t)),
                                     k.text(c.label(), lotus.kit.Type.SM).fontFamily(t.fonts().mono()).color(t.foreground())
                                             .maxLines(1).grow(1),
                                     k.text(c.detail(), lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)
                                             .maxWidth(180)))
                             .onPress(new AcceptAt(i));
-                    rows.add((chosen ? row.background(t.accent()) : row).key(c.label() + "#" + i));
+                    rows.add(row.key(c.label() + "#" + i));
                 }
                 float width = 420;
                 float height = n * k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + 10;
@@ -1996,11 +2127,11 @@ final class Code {
         var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
         for (int i = first; i < first + n; i++) {
             var a = list.all().get(i);
-            var row = k.item(lotus.kit.Kit.Size.DEFAULT, false, java.util.List.of(k.icon(a.quickFix() ? lotus.kit.Icons.ZAP : lotus.kit.Icons.SPARKLES, 14)
+            var row = k.item(lotus.kit.Kit.Size.DEFAULT, i == list.selected(), java.util.List.of(k.icon(a.quickFix() ? lotus.kit.Icons.ZAP : lotus.kit.Icons.SPARKLES, 14)
                                     .color(a.quickFix() ? t.warning() : t.mutedForeground()),
                             k.text(a.title(), lotus.kit.Type.SM).color(t.foreground()).maxLines(1).grow(1)))
                     .onPress(new ActionPickAt(i));
-            rows.add((i == list.selected() ? row.background(t.accent()) : row).key(a.title() + "#" + i));
+            rows.add(row.key(a.title() + "#" + i));
         }
         float width = 420;
         float height = n * k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + 10;
@@ -2141,7 +2272,7 @@ final class Code {
             }
             if (style.link().isPresent()) {
                 node = ui.row(node).radius(t.radiusSm()).onPress(new OpenLink(style.link().get()))
-                        .cursor(lotus.api.Cursor.HAND).hover(lotus.api.Style.empty().background(t.accent()));
+                        .cursor(lotus.api.Cursor.HAND).hover(lotus.api.Style.empty().background(k.hover()));
             }
             parts.add(node.key(parts.size()));
         }
