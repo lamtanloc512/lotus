@@ -32,6 +32,11 @@ import lotus.agent.Session;
  * Lotuspad shows as an approval card, as for its own agent. A request is a turn; {@link #run} reads the thread's
  * messages until the turn ends or asks, {@link #answer} replies and reads on, {@link #stop} interrupts the turn.
  *
+ * <p>Sub-agents run on threads of their own. The reader routes each such thread's messages to the inbox of the thread
+ * at the top ({@code Proc.adopt}, from the spawn, and with what the child said before it was known), so the turn
+ * reports them as the sub-agent's ({@link AgentEvent.Within}); a sub-agent's question is the user's like any, and the
+ * turn ends only when its own thread and every sub-agent it set to work have finished.
+ *
  * <p>Engine (OOP): owns the process and a reader thread that routes its answers, notifications and requests;
  * thread-safe. A process that ends is started again by the next request, with new threads.
  */
@@ -56,6 +61,7 @@ public final class CodexServer implements AutoCloseable {
         final AtomicLong ids = new AtomicLong();
         final Map<Long, CompletableFuture<JsonNode>> waiting = new ConcurrentHashMap<>();
         final Map<String, LinkedBlockingQueue<JsonNode>> inboxes = new ConcurrentHashMap<>(); // by thread
+        final Map<String, String> parents = new ConcurrentHashMap<>(); // a sub-agent's thread → the thread that started it
         volatile boolean alive = true;
 
         Proc(Process process) {
@@ -65,6 +71,30 @@ public final class CodexServer implements AutoCloseable {
 
         LinkedBlockingQueue<JsonNode> inbox(String thread) {
             return inboxes.computeIfAbsent(thread, t -> new LinkedBlockingQueue<>());
+        }
+
+        /** The thread at the top of {@code thread}'s sub-agents: the one a turn reads. */
+        String root(String thread) {
+            var t = thread;
+            for (int i = 0; i < 64 && parents.containsKey(t); i++) {
+                t = parents.get(t);
+            }
+            return t;
+        }
+
+        /**
+         * A sub-agent's thread learned: its messages go to its root's inbox from now on, and what it said before it was
+         * known (a child often speaks before its parent's spawn ends) follows there, in order. Reader thread only.
+         */
+        void adopt(AppServerEvents.Spawn spawn) {
+            if (parents.containsKey(spawn.child()) || root(spawn.parent()).equals(spawn.child())) {
+                return;
+            }
+            parents.put(spawn.child(), spawn.parent());
+            var said = inboxes.remove(spawn.child());
+            if (said != null) {
+                inbox(root(spawn.child())).addAll(said);
+            }
         }
 
         synchronized void send(JsonNode msg) throws IOException {
@@ -120,6 +150,11 @@ public final class CodexServer implements AutoCloseable {
         final Map<String, Map<String, String>> before = new HashMap<>(); // patch → each file's text before
         final Map<String, lotus.agent.scope.FolderSnapshot> commands = new HashMap<>(); // the folder before each
         final java.util.Set<String> shown = new java.util.HashSet<>(); // calls already on a card
+        final java.util.Set<String> running = ConcurrentHashMap.newKeySet(); // sub-agents' threads at work
+        final Map<String, String> childTurns = new ConcurrentHashMap<>(); // a sub-agent's thread → its turn
+        final java.util.Set<String> described = new java.util.HashSet<>(); // sub-agents whose thread was read
+        final java.util.Set<String> tasked = new java.util.HashSet<>(); // sub-agents whose task is known
+        boolean ended; // the turn's own thread finished; its sub-agents still work
 
         Turn(Path root, String thread, Predicate<Permissions.Call> allowed) {
             this.root = root;
@@ -184,9 +219,10 @@ public final class CodexServer implements AutoCloseable {
                     }
                     continue;
                 }
-                var thread = msg.path("params").path("threadId").asText("");
+                var thread = AppServerEvents.thread(msg);
                 if (!thread.isEmpty()) {
-                    p.inbox(thread).add(msg);
+                    p.inbox(p.root(thread)).add(msg);
+                    AppServerEvents.spawned(msg).forEach(p::adopt);
                 } else if (msg.has("id")) { // a request for no thread we know: refuse it
                     var error = JSON.createObjectNode().put("jsonrpc", "2.0");
                     error.set("id", msg.path("id"));
@@ -322,13 +358,22 @@ public final class CodexServer implements AutoCloseable {
             turn.asking.values().forEach(r -> p.reply(r, "cancel"));
             turn.asking.clear();
         }
-        var params = JSON.createObjectNode().put("threadId", turn.thread).put("turnId", turn.id);
-        Thread.ofVirtual().start(() -> {
-            try {
-                p.call("turn/interrupt", params);
-            } catch (IOException e) {
-                // the turn ended meanwhile
+        var interrupts = new LinkedHashMap<String, String>();
+        interrupts.put(turn.thread, turn.id);
+        turn.childTurns.forEach((thread, id) -> {
+            if (turn.running.contains(thread)) {
+                interrupts.put(thread, id); // its sub-agents stop with it
             }
+        });
+        interrupts.forEach((thread, id) -> {
+            var params = JSON.createObjectNode().put("threadId", thread).put("turnId", id);
+            Thread.ofVirtual().start(() -> {
+                try {
+                    p.call("turn/interrupt", params);
+                } catch (IOException e) {
+                    // the turn ended meanwhile
+                }
+            });
         });
         p.inbox(turn.thread).add(JSON.createObjectNode().put("method", "lotus/stopped")
                 .set("params", JSON.createObjectNode().put("threadId", turn.thread)));
@@ -361,12 +406,21 @@ public final class CodexServer implements AutoCloseable {
                     emit.accept(new AgentEvent.Finished("", true));
                     return;
                 }
-                if (method.equals("turn/completed") && !turn.id.isEmpty()
+                var from = AppServerEvents.thread(msg);
+                var agent = from.isEmpty() || from.equals(turn.thread) ? "" : from; // a sub-agent's thread, or the turn's
+                if (agent.isEmpty() && method.equals("turn/completed") && !turn.id.isEmpty()
                         && !msg.path("params").path("turn").path("id").asText(turn.id).equals(turn.id)) {
                     continue; // an earlier turn's end
                 }
-                for (var e : AppServerEvents.read(msg, turn.thread)) {
-                    if (handle(p, session, turn, e, emit)) {
+                if (!agent.isEmpty() && method.equals("turn/started")) { // a sub-agent set to work, maybe again
+                    turn.childTurns.put(agent, msg.path("params").path("turn").path("id").asText(""));
+                    if (handle(p, session, turn, "", new AppServerEvents.Agent(
+                            AgentEvent.SubAgent.state(agent, lotus.agent.Session.AgentState.RUNNING)), emit)) {
+                        return;
+                    }
+                }
+                for (var e : AppServerEvents.read(msg, agent.isEmpty() ? turn.thread : agent)) {
+                    if (handle(p, session, turn, agent, e, emit)) {
                         return;
                     }
                 }
@@ -377,8 +431,14 @@ public final class CodexServer implements AutoCloseable {
         }
     }
 
-    /** Acts on one event; {@code true} when the run ends here (finished, or waiting for an answer). */
-    private boolean handle(Proc p, String session, Turn turn, AppServerEvents.Event e, Consumer<AgentEvent> emit) {
+    /**
+     * Acts on one event of the turn's thread ({@code agent} empty) or of sub-agent {@code agent}'s, whose events are
+     * reported as its own ({@link AgentEvent.Within}); {@code true} when the run ends here (finished, or waiting for
+     * an answer).
+     */
+    private boolean handle(Proc p, String session, Turn turn, String agent, AppServerEvents.Event e,
+                           Consumer<AgentEvent> emit) {
+        Consumer<AgentEvent> out = agent.isEmpty() ? emit : event -> emit.accept(new AgentEvent.Within(agent, event));
         switch (e) {
             case AppServerEvents.Agent(var event) -> {
                 if (event instanceof AgentEvent.ToolCall call) {
@@ -387,14 +447,28 @@ public final class CodexServer implements AutoCloseable {
                     }
                     turn.inputs.put(call.call(), call.input());
                 }
-                emit.accept(event);
+                out.accept(event);
                 if (event instanceof AgentEvent.ToolResult result) {
                     var before = turn.commands.remove(result.call());
                     if (before != null) {
                         for (var f : before.since().files()) { // what the command changed
                             known.put(turn.root.resolve(f.path()).normalize(), f.after());
-                            emit.accept(f);
+                            out.accept(f);
                         }
+                    }
+                }
+                if (event instanceof AgentEvent.SubAgent sub) {
+                    if (!sub.task().isEmpty()) {
+                        turn.tasked.add(sub.id());
+                    }
+                    if (sub.state() == lotus.agent.Session.AgentState.RUNNING) {
+                        turn.running.add(sub.id());
+                        if (turn.described.add(sub.id())) {
+                            describe(p, turn, sub.id(), emit);
+                        }
+                    } else {
+                        turn.running.remove(sub.id());
+                        return over(session, turn, emit);
                     }
                 }
                 return false;
@@ -416,16 +490,16 @@ public final class CodexServer implements AutoCloseable {
                     var input = patchInput(turn.root, changes);
                     turn.inputs.put(call, input);
                     var first = changes.isEmpty() ? "" : relative(turn.root, turn.root.resolve(changes.getFirst().path()));
-                    emit.accept(new AgentEvent.ToolCall(call, changes.size() == 1
+                    out.accept(new AgentEvent.ToolCall(call, changes.size() == 1
                             && changes.getFirst().kind() == CodexEvents.Kind.ADD ? "write_file" : "edit_file", input, first));
                 }
                 return false;
             }
             case AppServerEvents.Changed(var call, var changes, var outcome) -> {
                 if (turn.shown.add(call)) {
-                    emit.accept(new AgentEvent.ToolCall(call, "edit_file", patchInput(turn.root, changes), ""));
+                    out.accept(new AgentEvent.ToolCall(call, "edit_file", patchInput(turn.root, changes), ""));
                 }
-                emit.accept(new AgentEvent.ToolResult(call, switch (outcome) {
+                out.accept(new AgentEvent.ToolResult(call, switch (outcome) {
                     case DONE -> "Done";
                     case DENIED -> "The user said no.";
                     case FAILED -> "The patch did not apply";
@@ -439,7 +513,7 @@ public final class CodexServer implements AutoCloseable {
                                 : c.kind() == CodexEvents.Kind.ADD ? "" : known.computeIfAbsent(file, f -> Codex.committed(turn.root, rel));
                         var after = c.kind() == CodexEvents.Kind.DELETE ? "" : Codex.read(file);
                         known.put(file, after);
-                        emit.accept(new AgentEvent.FileChanged(rel, before, after));
+                        out.accept(new AgentEvent.FileChanged(rel, before, after));
                     }
                 }
                 return false;
@@ -452,7 +526,7 @@ public final class CodexServer implements AutoCloseable {
                 }
                 if (turn.shown.add(call)) {
                     turn.inputs.put(call, input);
-                    emit.accept(new AgentEvent.ToolCall(call, tool, input, Permissions.Call.of(tool, input).path()));
+                    out.accept(new AgentEvent.ToolCall(call, tool, input, Permissions.Call.of(tool, input).path()));
                 }
                 synchronized (turn) {
                     turn.asking.put(call, request);
@@ -461,16 +535,54 @@ public final class CodexServer implements AutoCloseable {
                 return true;
             }
             case AppServerEvents.Done() -> {
-                turns.remove(session);
-                emit.accept(new AgentEvent.Finished("", false));
-                return true;
+                if (!agent.isEmpty()) { // a sub-agent's turn: the run goes on
+                    out.accept(new AgentEvent.Finished("", false));
+                    turn.running.remove(agent);
+                    return over(session, turn, emit);
+                }
+                turn.ended = true;
+                return over(session, turn, emit);
             }
             case AppServerEvents.Failed(var message, var stopped) -> {
+                var why = stopped ? "" : message.contains("401")
+                        ? "Codex is not signed in: use Sign in to Codex in Settings, or run codex login" : message;
+                if (!agent.isEmpty()) {
+                    out.accept(new AgentEvent.Finished(why, stopped));
+                    turn.running.remove(agent);
+                    return over(session, turn, emit);
+                }
                 turns.remove(session);
-                emit.accept(new AgentEvent.Finished(stopped ? "" : message.contains("401")
-                        ? "Codex is not signed in: use Sign in to Codex in Settings, or run codex login" : message, stopped));
+                emit.accept(new AgentEvent.Finished(why, stopped));
                 return true;
             }
+        }
+    }
+
+    /**
+     * Whether the run is over: the turn's own thread finished and none of its sub-agents still works (it waits for
+     * them, so what they do is still seen, and a sub-agent's end never ends the run).
+     */
+    private boolean over(String session, Turn turn, Consumer<AgentEvent> emit) {
+        if (!turn.ended || !turn.running.isEmpty()) {
+            return false;
+        }
+        turns.remove(session);
+        emit.accept(new AgentEvent.Finished("", false));
+        return true;
+    }
+
+    /** Reads sub-agent {@code agent}'s thread for its nickname, role and model (and its task when none was said). */
+    private static void describe(Proc p, Turn turn, String agent, Consumer<AgentEvent> emit) {
+        try {
+            var thread = p.call("thread/read", JSON.createObjectNode().put("threadId", agent).put("includeTurns", false))
+                    .path("thread");
+            var d = AppServerEvents.described(thread, !turn.tasked.contains(agent));
+            if (!(d.name() + d.role() + d.task() + d.model()).isEmpty()) {
+                emit.accept(new AgentEvent.SubAgent(agent, d.name(), d.role(), d.task(), d.model(),
+                        lotus.agent.Session.AgentState.RUNNING, ""));
+            }
+        } catch (IOException e) {
+            // an older Codex, or the thread is gone: the agent keeps the name it has
         }
     }
 

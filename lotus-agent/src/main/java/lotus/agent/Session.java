@@ -578,9 +578,15 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         return new SubAgent(id, "", "", "", "", AgentState.RUNNING, 0, start(id, mode).working());
     }
 
-    /** {@code a} after {@code e}: fields it names replace the known ones, and its own session follows the state. */
+    /**
+     * {@code a} after {@code e}: fields it names replace the known ones, and its own session follows the state; a
+     * sub-agent that finished or failed and is then closed stays finished or failed.
+     */
     private static SubAgent update(SubAgent a, AgentEvent.SubAgent e) {
         var child = a.session();
+        if (e.state() == AgentState.STOPPED && (a.state() == AgentState.DONE || a.state() == AgentState.FAILED)) {
+            e = new AgentEvent.SubAgent(e.id(), e.name(), e.role(), e.task(), e.model(), a.state(), ""); // closed once done
+        }
         if (e.state() == AgentState.RUNNING) {
             child = child.busy() ? child : child.working();
         } else if (child.busy()) {
