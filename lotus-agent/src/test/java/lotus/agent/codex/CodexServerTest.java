@@ -71,6 +71,48 @@ class CodexServerTest {
         assertThat(after.getLast()).isEqualTo(new AgentEvent.Finished("", false));
     }
 
+    /** {@code request} run on a thread of its own, its events gathered as they come, once a command is running. */
+    private Thread running(String request, List<AgentEvent> events) throws InterruptedException {
+        var t = Thread.ofVirtual().start(() -> server.run(root, "s1", request, Session.Mode.AUTO, "", "low", c -> true,
+                events::add));
+        long deadline = System.nanoTime() + 10_000_000_000L;
+        while (events.stream().noneMatch(e -> e instanceof AgentEvent.ToolCall) && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        return t;
+    }
+
+    /** A steer goes in with turn/steer, and is read once Codex puts it in the thread; with no turn it is refused. */
+    @Example
+    void aSteerReachesTheRunningTurn() throws Exception {
+        var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+        var t = running("steer me", events);
+        var s = folded("steer me", List.of()).steer("add a test");
+        var id = s.waiting().getFirst().id();
+        assertThat(server.steer("s1", id, "add a test")).isTrue();
+        t.join(10_000);
+        assertThat(events).containsSubsequence(new AgentEvent.Steered(id),
+                new AgentEvent.Text("m1", "heard: add a test"), new AgentEvent.Finished("", false));
+        for (var e : events) {
+            s = Session.apply(s, e);
+        }
+        assertThat(s.items()).contains(new Session.Steer(id, "add a test", true));
+        assertThat(s.waiting()).isEmpty();
+        assertThat(server.steer("s1", "steer-9", "too late")).isFalse();
+    }
+
+    /** A compact turn cannot be steered: the steer is refused and the turn goes on without it. */
+    @Example
+    void aTurnThatCannotBeSteeredRefusesTheSteer() throws Exception {
+        var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+        var t = running("steer compact", events);
+        assertThat(server.steer("s1", "steer-3", "add a test")).isFalse();
+        t.join(10_000);
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Steered);
+        assertThat(events).contains(new AgentEvent.Text("m1", "heard nothing"));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
     private static Session folded(String request, List<AgentEvent> events) {
         var s = Session.start("s1", Session.Mode.ASK).ask(request);
         for (var e : events) {

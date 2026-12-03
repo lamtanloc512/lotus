@@ -4,7 +4,8 @@ A turn whose text has "run" runs `touch made.txt` after asking; "edit" asks befo
 sub-agent on thread th2 that speaks before its spawn ends, runs `mvn test` (with "ask", first asks to run
 `make clean`), and finishes after the turn's own thread did (with "silent", never says it finished); "die" ends the whole process
 abruptly with a line on stderr; "stall" says one thing and then nothing, and ignores an interrupt; "hang" never answers
-`turn/start`; anything else answers "hello". With FAKE_CODEX_STATE set to a folder, every method it gets is appended
+`turn/start`; "steer" runs `sleep 1` and waits for a `turn/steer` (with "compact", refusing it as a compact turn), then
+answers what it heard; anything else answers "hello". A `turn/steer` naming another turn, or none running, is refused. With FAKE_CODEX_STATE set to a folder, every method it gets is appended
 to `fake.log` there and threads are kept in `threads` there, so a process started again can resume them. The approvals it asks
 for are answered by the client on the same input.
 """
@@ -73,6 +74,23 @@ def ask(method, turn, thread=THREAD, **params):
             return "interrupted"
 
 
+def steered(msg, turn, compact=False):
+    """Answers a turn/steer for `turn`: taken (the input goes into the thread as a userMessage item), or refused."""
+    params = msg["params"]
+    if compact:
+        send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32600, "message": "turn cannot be steered",
+              "data": {"codexErrorInfo": {"activeTurnNotSteerable": {"turnKind": "compact"}}}}})
+        return None
+    if params.get("expectedTurnId") != turn:
+        send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32600, "message":
+              "expected active turn id `%s` but found `%s`" % (params.get("expectedTurnId"), turn)}})
+        return None
+    send({"jsonrpc": "2.0", "id": msg["id"], "result": {"turnId": turn}})
+    note("item/started", turnId=turn, item={"id": "u-" + params.get("clientUserMessageId", ""), "type": "userMessage",
+                                            "clientId": params.get("clientUserMessageId"), "content": params["input"]})
+    return params["input"][0]["text"]
+
+
 def finish(turn, status="completed"):
     note("thread/tokenUsage/updated", turnId=turn, tokenUsage={
         "last": {"inputTokens": 8, "cachedInputTokens": 2, "outputTokens": 3, "reasoningOutputTokens": 0, "totalTokens": 13},
@@ -101,6 +119,8 @@ while True:
             send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32600, "message": "no rollout found"}})
     elif method == "turn/interrupt":
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
+    elif method == "turn/steer":
+        send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32600, "message": "no active turn to steer"}})
     elif method == "thread/read":
         described(msg)
     elif method == "turn/start":
@@ -163,6 +183,30 @@ while True:
                 "last": {"inputTokens": 50, "cachedInputTokens": 0, "outputTokens": 5, "reasoningOutputTokens": 0,
                          "totalTokens": 55}, "total": {}, "modelContextWindow": 1000})
             note("turn/completed", threadId=child, turn={"id": "t9", "status": "completed", "items": []})
+            continue
+        if "steer" in text:
+            item = {"id": "c1", "type": "commandExecution", "command": "sleep 1", "cwd": cwd,
+                    "status": "inProgress", "commandActions": []}
+            note("item/started", turnId=turn, item=item)
+            heard = ""
+            while True:
+                other = read()
+                if other.get("method") == "turn/steer":
+                    heard = steered(other, turn, compact="compact" in text) or ""
+                    if heard or "compact" in text:
+                        break
+                elif other.get("method") == "turn/interrupt":
+                    send({"jsonrpc": "2.0", "id": other["id"], "result": {}})
+                    heard = None
+                    break
+            if heard is None:
+                finish(turn, "interrupted")
+                continue
+            item.update(status="completed", exitCode=0, aggregatedOutput="")
+            note("item/completed", turnId=turn, item=item)
+            note("item/agentMessage/delta", turnId=turn, itemId="m%d" % turns,
+                 delta=("heard: " + heard) if heard else "heard nothing")
+            finish(turn)
             continue
         if "run" in text:
             item = {"id": "c1", "type": "commandExecution", "command": "touch made.txt", "cwd": cwd,
