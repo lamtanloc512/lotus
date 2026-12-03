@@ -416,7 +416,7 @@ final class HarnessView {
                 .or(() -> Optional.ofNullable(chat.took().get(s.id())).map(n -> "Last turn took " + clock(n)))
                 .orElse("—");
         var facts = new java.util.LinkedHashMap<String, String>();
-        facts.put("Model", modelName(h.model()) + "  ·  " + h.effort().label() + " effort");
+        facts.put("Model", shownModel(h) + "  ·  " + h.effort().label() + " effort");
         facts.put("Runs on", chat.backend().isEmpty() ? "—" : chat.backend());
         facts.put("Mode", modeName(s.mode()));
         facts.put("Turns", turns + (turns == 1 ? " request" : " requests") + "  ·  " + tools + (tools == 1 ? " tool call" : " tool calls"));
@@ -1004,7 +1004,7 @@ final class HarnessView {
                         k.text(modeName(s.mode()), Type.XS).color(t.foreground()).maxLines(1),
                         k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.ModePick(), a));
-        var model = k.item(Kit.Size.DEFAULT, false, List.of(k.text(modelName(h.model()), Type.XS).color(t.foreground()).maxLines(1),
+        var model = k.item(Kit.Size.DEFAULT, false, List.of(k.text(shownModel(h), Type.XS).color(t.foreground()).maxLines(1),
                         k.text(h.effort().label(), Type.XS).color(t.mutedForeground()).maxLines(1),
                         k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
                 .onPressAt(Harness.ShowModels::new);
@@ -1096,6 +1096,12 @@ final class HarnessView {
             case PLAN -> Icons.LIST;
             case AUTO -> Icons.ZAP;
         };
+    }
+
+    /** The harness's model as its service names it in its list, else as {@link #modelName} writes it. */
+    static String shownModel(Harness.State h) {
+        return h.layout().chat().models().entries().stream().filter(e -> e.id().equals(h.model()) && !e.name().isBlank())
+                .findFirst().map(lotus.agent.scope.Catalog.Entry::name).orElseGet(() -> modelName(h.model()));
     }
 
     /** {@code claude-sonnet-5-5} as "Sonnet 5.5"; other names as they are. */

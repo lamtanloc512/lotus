@@ -256,6 +256,8 @@ class AgentChatTest {
         assertThat(port.configured).extracting(AgentSettings::model).containsExactly("gpt-b");
         assertThat(app.state().harness().model()).isEqualTo("gpt-b");
         assertThat(HarnessView.contextWindow(app.state().harness())).isEqualTo(200_000);
+        assertThat(app.state().menu()).isEmpty();
+        assertThat(app.dump()).contains("text \"GPT B\""); // the chip names it as the service does
     }
 
     @Example
