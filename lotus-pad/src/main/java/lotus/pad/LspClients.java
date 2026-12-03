@@ -95,6 +95,10 @@ import org.eclipse.lsp4j.services.LanguageServer;
  * folder, started when the first file of its language opens, found on the login shell's {@code PATH} (an
  * app started from the Dock gets a short one). Documents are sent whole on each change.
  *
+ * <p>A place a server names that is not in the project (a class in the JDK or in a jar, a crate in {@code ~/.cargo})
+ * becomes a read-only copy on disk, so tabs, history and the model stay on paths ({@link Library}); the servers are
+ * always asked about the original URI.
+ *
  * <p>An engine (OOP): thread-safe; every method may block; {@link #close} stops the servers.
  */
 final class LspClients implements LanguagePort, AutoCloseable {
@@ -161,6 +165,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
     /** Each {@code servers.json} read, with its time of change: read again when it changes. */
     private final Map<Path, Map.Entry<java.nio.file.attribute.FileTime, ServerConfig>> configs =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private final LibraryStore library;
     private final BlockingQueue<Lsp.Event> events = new LinkedBlockingQueue<>();
     /** Compound changes are guarded by this; the map is concurrent so {@link #running} reads it without the lock. */
     private final Map<String, CompletableFuture<Server>> servers = new java.util.concurrent.ConcurrentHashMap<>();
@@ -178,8 +183,29 @@ final class LspClients implements LanguagePort, AutoCloseable {
     private final Map<Path, List<org.eclipse.lsp4j.Diagnostic>> published = new HashMap<>(); // guarded by this
 
     /** A running server. */
-    private record Server(String language, Process process, LanguageServer remote, boolean incrementalOnly,
-                          ServerCapabilities capabilities) {
+    private record Server(String language, Path root, Process process, LanguageServer remote, boolean incrementalOnly,
+                          ServerCapabilities capabilities, ClassFiles classFiles) {
+    }
+
+    /** What a server shows of a place that is not a file: its text (jdtls: attached source, else its decompiled view). */
+    @FunctionalInterface
+    interface ClassFiles {
+
+        /** A server that cannot. */
+        ClassFiles NONE = uri -> {
+            throw new IOException("the language server cannot show " + uri);
+        };
+
+        /** The text of the place {@code uri}. Blocks. */
+        String read(String uri) throws Exception;
+    }
+
+    /** jdtls: the standard server and the request it adds for a class file's text ({@code jdt://} places). */
+    interface JdtServer extends LanguageServer {
+
+        /** The source of a class, as attached to its jar or as jdtls decompiles it. */
+        @org.eclipse.lsp4j.jsonrpc.services.JsonRequest("java/classFileContents")
+        CompletableFuture<String> classFileContents(TextDocumentIdentifier uri);
     }
 
     /** What a server knows of a document: the last update sent, and its version. */
@@ -209,6 +235,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
     LspClients(List<Path> path, Path home) {
         this.path = List.copyOf(path);
         this.home = home.toAbsolutePath().normalize();
+        this.library = new LibraryStore(this.home);
     }
 
     /** Servers found where the user's login shell looks, and where package managers put them. */
@@ -221,9 +248,15 @@ final class LspClients implements LanguagePort, AutoCloseable {
      * made it: for tests, which speak to a scripted one.
      */
     void attach(Path root, String language, LanguageServer remote, ServerCapabilities capabilities) {
+        attach(root, language, remote, capabilities, ClassFiles.NONE);
+    }
+
+    /** As above, with the server able to show the text of places that are not files. */
+    void attach(Path root, String language, LanguageServer remote, ServerCapabilities capabilities,
+                ClassFiles classFiles) {
         synchronized (this) {
             servers.put(language + "@" + root, CompletableFuture.completedFuture(
-                    new Server(language, null, remote, false, capabilities)));
+                    new Server(language, root, null, remote, false, capabilities, classFiles)));
         }
     }
 
@@ -416,6 +449,12 @@ final class LspClients implements LanguagePort, AutoCloseable {
             var before = d.text;
             d.text = text;
             d.agent = false; // the editor has it now
+            if (library.originalOf(file).isPresent()) {
+                // a library copy: the server has the place under its own URI and nothing of ours to follow
+                d.open = true;
+                d.language = spec.get().id();
+                return;
+            }
             var uri = uri(file);
             var remote = server.get().remote().getTextDocumentService();
             if (!d.open) {
@@ -453,6 +492,9 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 return;
             }
             d.seq = seq;
+            if (library.originalOf(file).isPresent()) {
+                return;
+            }
             server.get().remote().getTextDocumentService().didSave(new DidSaveTextDocumentParams(
                     new TextDocumentIdentifier(uri(file))));
         }
@@ -468,6 +510,9 @@ final class LspClients implements LanguagePort, AutoCloseable {
             }
             docs.remove(file);
             published.remove(file);
+            if (library.originalOf(file).isPresent()) {
+                return; // never opened with the server
+            }
             server.get().remote().getTextDocumentService().didClose(new DidCloseTextDocumentParams(
                     new TextDocumentIdentifier(uri(file))));
         }
@@ -648,7 +693,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         if (server.isEmpty()) {
             return List.of();
         }
-        return locations(server.get().remote().getTextDocumentService()
+        return locations(server.get(), server.get().remote().getTextDocumentService()
                 .definition(new DefinitionParams(new TextDocumentIdentifier(uri(file)), position(at)))
                 .get(TIMEOUT_S, TimeUnit.SECONDS));
     }
@@ -702,7 +747,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         if (server.isEmpty() || !provides(server.get().capabilities().getDeclarationProvider())) {
             return List.of();
         }
-        return locations(server.get().remote().getTextDocumentService()
+        return locations(server.get(), server.get().remote().getTextDocumentService()
                 .declaration(new org.eclipse.lsp4j.DeclarationParams(new TextDocumentIdentifier(uri(file)), position(at)))
                 .get(TIMEOUT_S, TimeUnit.SECONDS));
     }
@@ -718,7 +763,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         if (server.isEmpty()) {
             return List.of();
         }
-        return locations(server.get().remote().getTextDocumentService()
+        return locations(server.get(), server.get().remote().getTextDocumentService()
                 .implementation(new ImplementationParams(new TextDocumentIdentifier(uri(file)), position(at)))
                 .get(TIMEOUT_S, TimeUnit.SECONDS));
     }
@@ -729,27 +774,105 @@ final class LspClients implements LanguagePort, AutoCloseable {
         if (server.isEmpty()) {
             return List.of();
         }
-        return locations(server.get().remote().getTextDocumentService()
+        return locations(server.get(), server.get().remote().getTextDocumentService()
                 .typeDefinition(new TypeDefinitionParams(new TextDocumentIdentifier(uri(file)), position(at)))
                 .get(TIMEOUT_S, TimeUnit.SECONDS));
     }
 
-    /** The places a server answered with, as locations or as links (their selection). */
-    private static List<Lsp.Location> locations(Either<List<? extends Location>, List<? extends LocationLink>> result) {
-        var out = new ArrayList<Lsp.Location>();
-        if (result == null) {
-            return out;
-        }
-        if (result.isLeft()) {
+    /**
+     * The places a server answered with, as locations or as links (their selection). A place outside the project
+     * is a copy on disk ({@link #place}).
+     */
+    private List<Lsp.Location> locations(Server server,
+                                         Either<List<? extends Location>, List<? extends LocationLink>> result)
+            throws IOException {
+        var found = new ArrayList<Map.Entry<String, Range>>();
+        if (result != null && result.isLeft()) {
             for (var l : result.getLeft()) {
-                out.add(new Lsp.Location(Path.of(URI.create(l.getUri())), span(l.getRange())));
+                found.add(Map.entry(l.getUri(), l.getRange()));
             }
-        } else {
+        } else if (result != null) {
             for (var l : result.getRight()) {
-                out.add(new Lsp.Location(Path.of(URI.create(l.getTargetUri())), span(l.getTargetSelectionRange())));
+                found.add(Map.entry(l.getTargetUri(), l.getTargetSelectionRange()));
             }
+        }
+        return places(server, found);
+    }
+
+    /** {@code found} (a URI and a range each) as locations; a place that cannot be shown is left out unless none can. */
+    private List<Lsp.Location> places(Server server, List<Map.Entry<String, Range>> found) throws IOException {
+        var out = new ArrayList<Lsp.Location>();
+        IOException failure = null;
+        for (var f : found) {
+            try {
+                out.add(new Lsp.Location(place(server, f.getKey()), span(f.getValue())));
+            } catch (IOException e) {
+                failure = failure == null ? e : failure;
+            }
+        }
+        if (out.isEmpty() && failure != null) {
+            throw failure;
         }
         return out;
+    }
+
+    /**
+     * The file that shows the place {@code uri}, which {@code server} named: the file itself when it is in a project; else,
+     * for a class in the JDK or a jar ({@code jdt://}) and for a file outside the projects (a crate in
+     * {@code ~/.cargo}, the standard library, {@code node_modules} outside the folder), a read-only copy kept by
+     * {@link LibraryStore}.
+     *
+     * @throws IOException when the place cannot be turned into a file: the server cannot show it, or the copy cannot be written
+     */
+    private Path place(Server server, String uri) throws IOException {
+        var file = file(uri);
+        if (file.isPresent() && (inProject(file.get(), server) || !Files.isRegularFile(file.get()))) {
+            return file.get();
+        }
+        if (file.isEmpty() && !Library.foreign(uri)) {
+            throw new IOException("cannot open " + uri);
+        }
+        var language = server.language();
+        var kept = library.find(language, uri);
+        if (kept.isPresent()) {
+            return kept.get();
+        }
+        try {
+            return library.keep(language, uri, file.isPresent() ? new String(Files.readAllBytes(file.get()),
+                    StandardCharsets.UTF_8) : server.classFiles().read(uri));
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("cannot show " + uri + ": " + (e.getMessage() == null ? e : e.getMessage()), e);
+        }
+    }
+
+    /** Whether {@code file} is in the folder of one of the projects the servers run in, spelled any way (links). */
+    private boolean inProject(Path file, Server server) {
+        var roots = new ArrayList<Path>();
+        roots.add(server.root());
+        for (var f : servers.values()) {
+            var other = f.getNow(null);
+            if (other != null) {
+                roots.add(other.root());
+            }
+        }
+        for (var root : roots) {
+            if (file.startsWith(root)) {
+                return true;
+            }
+        }
+        try {
+            var real = file.toRealPath();
+            for (var root : roots) {
+                if (real.startsWith(root.toRealPath())) {
+                    return true;
+                }
+            }
+        } catch (IOException e) {
+            // not on disk, or a root that is gone: not in the project
+        }
+        return false;
     }
 
     @Override
@@ -761,13 +884,13 @@ final class LspClients implements LanguagePort, AutoCloseable {
         var params = new org.eclipse.lsp4j.ReferenceParams(new TextDocumentIdentifier(uri(file)), position(at),
                 new org.eclipse.lsp4j.ReferenceContext(true));
         var found = server.get().remote().getTextDocumentService().references(params).get(TIMEOUT_S, TimeUnit.SECONDS);
-        var out = new ArrayList<Lsp.Location>();
+        var list = new ArrayList<Map.Entry<String, Range>>();
         if (found != null) {
             for (var l : found) {
-                out.add(new Lsp.Location(Path.of(URI.create(l.getUri())), span(l.getRange())));
+                list.add(Map.entry(l.getUri(), l.getRange()));
             }
         }
-        return out;
+        return places(server.get(), list);
     }
 
     @Override
@@ -795,22 +918,27 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 var found = text.callHierarchyIncomingCalls(new org.eclipse.lsp4j.CallHierarchyIncomingCallsParams(item))
                         .get(TIMEOUT_S, TimeUnit.SECONDS);
                 for (var call : found == null ? List.<org.eclipse.lsp4j.CallHierarchyIncomingCall>of() : found) {
-                    out.add(call(call.getFrom()));
+                    out.addAll(call(server.get(), call.getFrom()));
                 }
             } else {
                 var found = text.callHierarchyOutgoingCalls(new org.eclipse.lsp4j.CallHierarchyOutgoingCallsParams(item))
                         .get(TIMEOUT_S, TimeUnit.SECONDS);
                 for (var call : found == null ? List.<org.eclipse.lsp4j.CallHierarchyOutgoingCall>of() : found) {
-                    out.add(call(call.getTo()));
+                    out.addAll(call(server.get(), call.getTo()));
                 }
             }
         }
         return out;
     }
 
-    private static Lsp.Call call(org.eclipse.lsp4j.CallHierarchyItem item) {
-        return new Lsp.Call(item.getName(), new Lsp.Location(Path.of(URI.create(item.getUri())),
-                span(item.getSelectionRange())));
+    /** The call a hierarchy item is, if its place can be shown; a library's items are copies like any place. */
+    private List<Lsp.Call> call(Server server, org.eclipse.lsp4j.CallHierarchyItem item) {
+        try {
+            return List.of(new Lsp.Call(item.getName(), new Lsp.Location(place(server, item.getUri()),
+                    span(item.getSelectionRange()))));
+        } catch (IOException e) {
+            return List.of();
+        }
     }
 
     // ---- symbols -----------------------------------------------------------------------------------
@@ -990,7 +1118,8 @@ final class LspClients implements LanguagePort, AutoCloseable {
     private static Optional<Path> file(String uri) {
         try {
             var u = URI.create(uri);
-            return "file".equals(u.getScheme()) ? Optional.of(Path.of(u)) : Optional.empty();
+            return "file".equalsIgnoreCase(u.getScheme()) ? Optional.of(Path.of(u).toAbsolutePath().normalize())
+                    : Optional.empty();
         } catch (IllegalArgumentException | java.nio.file.FileSystemNotFoundException e) {
             return Optional.empty();
         }
@@ -1392,9 +1521,12 @@ final class LspClients implements LanguagePort, AutoCloseable {
         builder.environment().put("PATH", String.join(File.pathSeparator, path.stream().map(Path::toString).toList()));
         builder.redirectError(ProcessBuilder.Redirect.DISCARD);
         var process = builder.start();
-        var launcher = LSPLauncher.createClientLauncher(new Client(spec.id(), config), process.getInputStream(), process.getOutputStream());
+        var launcher = new LSPLauncher.Builder<JdtServer>().setLocalService(new Client(spec.id(), config))
+                .setRemoteInterface(JdtServer.class).setInput(process.getInputStream())
+                .setOutput(process.getOutputStream()).create();
         launcher.startListening();
         var remote = launcher.getRemoteProxy();
+        boolean jdt = spec.id().equals("java");
         var init = new InitializeParams();
         init.setProcessId((int) ProcessHandle.current().pid());
         init.setRootUri(uri(root));
@@ -1402,14 +1534,38 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 : root.getFileName().toString())));
         init.setClientInfo(new org.eclipse.lsp4j.ClientInfo("Lotuspad"));
         init.setCapabilities(capabilities());
-        config.of(spec.id()).init().ifPresent(o -> init.setInitializationOptions(com.google.gson.JsonParser.parseString(o)));
+        var options = jdt ? Optional.of(withClassFileContents(config.of(spec.id()).init())) : config.of(spec.id()).init();
+        options.ifPresent(o -> init.setInitializationOptions(com.google.gson.JsonParser.parseString(o)));
         var offered = remote.initialize(init).get(TIMEOUT_S * 6, TimeUnit.SECONDS);
         remote.initialized(new InitializedParams());
         config.section(spec.id(), "").ifPresent(settings -> remote.getWorkspaceService().didChangeConfiguration(
                 new org.eclipse.lsp4j.DidChangeConfigurationParams(settings)));
         events.add(Lsp.Status.ready(spec.id(), name));
-        return new Server(spec.id(), process, remote, false,
-                offered == null || offered.getCapabilities() == null ? new ServerCapabilities() : offered.getCapabilities());
+        ClassFiles classFiles = jdt ? uri -> remote.classFileContents(new TextDocumentIdentifier(uri))
+                .get(TIMEOUT_S, TimeUnit.SECONDS) : ClassFiles.NONE;
+        return new Server(spec.id(), root, process, remote, false,
+                offered == null || offered.getCapabilities() == null ? new ServerCapabilities() : offered.getCapabilities(),
+                classFiles);
+    }
+
+    /**
+     * jdtls's initialization options ({@code user}'s, when the user set any) with {@code
+     * extendedClientCapabilities.classFileContentsSupport} on: the client can ask for the text of a class in the JDK or in
+     * a jar ({@code java/classFileContents}), so jdtls names such places with {@code jdt://} addresses.
+     *
+     * @throws IllegalArgumentException when {@code user} is not a JSON object
+     */
+    static String withClassFileContents(Optional<String> user) {
+        var root = user.map(u -> com.google.gson.JsonParser.parseString(u)).orElseGet(com.google.gson.JsonObject::new);
+        if (!root.isJsonObject()) {
+            throw new IllegalArgumentException("the initialization options of the java server must be a JSON object");
+        }
+        var options = root.getAsJsonObject();
+        var extended = options.has("extendedClientCapabilities") && options.get("extendedClientCapabilities").isJsonObject()
+                ? options.getAsJsonObject("extendedClientCapabilities") : new com.google.gson.JsonObject();
+        extended.addProperty("classFileContentsSupport", true);
+        options.add("extendedClientCapabilities", extended);
+        return options.toString();
     }
 
     static ClientCapabilities capabilities() {
@@ -1501,8 +1657,12 @@ final class LspClients implements LanguagePort, AutoCloseable {
         @Override
         public void publishDiagnostics(PublishDiagnosticsParams params) {
             var out = new ArrayList<Lsp.Diagnostic>();
+            var named = file(params.getUri());
+            if (named.isEmpty()) {
+                return; // a place that is not a file (a class in a jar) has no tab to underline
+            }
+            var file = named.get();
             synchronized (LspClients.this) {
-                var file = Path.of(URI.create(params.getUri()));
                 published.put(file, List.copyOf(params.getDiagnostics()));
                 publishes.merge(file, 1L, Long::sum);
                 LspClients.this.notifyAll();
@@ -1520,7 +1680,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 out.add(new Lsp.Diagnostic(span(d.getRange()), severity, d.getMessage(),
                         d.getSource() == null ? "" : d.getSource()));
             }
-            events.add(new Lsp.Diagnostics(Path.of(URI.create(params.getUri())), out));
+            events.add(new Lsp.Diagnostics(file, out));
         }
 
         @Override
@@ -1653,7 +1813,12 @@ final class LspClients implements LanguagePort, AutoCloseable {
 
     // ---- conversions -------------------------------------------------------------------------------
 
-    private static String uri(Path p) {
+    /** What the servers call {@code p}: the place a library copy was made from, else its {@code file:} URI. */
+    private String uri(Path p) {
+        return library.originalOf(p).orElseGet(() -> fileUri(p));
+    }
+
+    private static String fileUri(Path p) {
         return p.toAbsolutePath().normalize().toUri().toString();
     }
 

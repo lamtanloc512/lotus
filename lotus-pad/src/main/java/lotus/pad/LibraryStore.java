@@ -45,6 +45,16 @@ final class LibraryStore {
         return file;
     }
 
+    /** The copy of the place {@code uri} of {@code server}'s language, if one was made. */
+    Optional<Path> find(String server, String uri) {
+        var file = Library.pathOf(sources, server, uri);
+        if (!Files.isRegularFile(file)) {
+            return Optional.empty();
+        }
+        origins.put(file, uri);
+        return Optional.of(file);
+    }
+
     /** The place {@code file} is a copy of; none for a file that is not a copy {@link #keep} made. */
     Optional<String> originalOf(Path file) {
         if (!Library.holds(file)) {
