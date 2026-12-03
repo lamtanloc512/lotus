@@ -209,6 +209,7 @@ public final class Painter {
         fill.setColor(ink);
         view.composition().ifPresent(u -> canvas.drawRect(rect(u), fill));
         view.caret().ifPresent(c -> canvas.drawRect(rect(c), fill));
+        view.carets().forEach(c -> canvas.drawRect(rect(c), fill));
         canvas.restoreToCount(save);
     }
 

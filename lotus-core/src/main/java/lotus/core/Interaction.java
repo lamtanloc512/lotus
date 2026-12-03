@@ -245,20 +245,47 @@ public final class Interaction {
      * @param applied  the token of the last {@link lotus.api.Selection} applied
      * @param usedAt   when it was last on screen
      * @param grab     while the button is held on the minimap: how far below the band's top the pointer holds it
+     * @param extra    the selections beside {@code edit}'s own, the primary (task 1.6): carets added with ⌘D,
+     *                 ⌥⌘↑ ⌥⌘↓, an Option-click or a column drag; empty for one selection
+     * @param box      while a column selection is dragged (Shift and Option held at the press): where it began
      */
     public record Area(TextEdit edit, History history, int goal,
-                       float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab) {
+                       float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab,
+                       List<Selections.Range> extra, Optional<Integer> box) {
         public Area {
             Objects.requireNonNull(edit, "edit");
             Objects.requireNonNull(history, "history");
             Objects.requireNonNull(applied, "applied");
             Objects.requireNonNull(grab, "grab");
+            extra = List.copyOf(extra);
+            Objects.requireNonNull(box, "box");
         }
 
-        /** An area that holds nothing on the minimap. */
+        /** An area with one selection. */
+        Area(TextEdit edit, History history, int goal,
+             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab) {
+            this(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, List.of(), Optional.empty());
+        }
+
+        /** An area with one selection that holds nothing on the minimap. */
         Area(TextEdit edit, History history, int goal,
              float scrollX, float scrollY, Optional<Object> applied, double usedAt) {
             this(edit, history, goal, scrollX, scrollY, applied, usedAt, Optional.empty());
+        }
+
+        /** These selections: {@code edit}'s own, the primary, and {@code extra}. */
+        Area selections(TextEdit edit, List<Selections.Range> extra) {
+            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box);
+        }
+
+        /** One selection again: the primary. */
+        Area single() {
+            return extra.isEmpty() && box.isEmpty() ? this
+                    : new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, List.of(), Optional.empty());
+        }
+
+        Area boxFrom(Optional<Integer> box) {
+            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box);
         }
 
         /** A fresh editor on {@code text}: caret at the start, nothing to undo. */
@@ -268,15 +295,15 @@ public final class Interaction {
         }
 
         Area with(TextEdit edit) {
-            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab);
+            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box);
         }
 
         Area scrolled(float x, float y) {
-            return new Area(edit, history, goal, x, y, applied, usedAt, grab);
+            return new Area(edit, history, goal, x, y, applied, usedAt, grab, extra, box);
         }
 
         Area grabbing(Optional<Float> grab) {
-            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab);
+            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box);
         }
     }
 
@@ -490,9 +517,9 @@ public final class Interaction {
                 focusedGrid(state, measured).get().on().paste().ifPresent(f -> out.add(new Send<>(f.apply(t))));
                 yield state;
             }
-            case Compose(var t, var cursor, var start, var end) -> edit(state, measured, text, out, false,
-                    e -> e.compose(t, cursor, start, end));
-            case Paste(var t) -> edit(state, measured, text, out, false, e -> e.insert(t));
+            case Compose(var t, var cursor, var start, var end) -> edit(single(state), measured, text, out, false,
+                    e -> e.compose(t, cursor, start, end)); // an input method composes at one place
+            case Paste(var t) -> paste(state, measured, text, out, t);
             case Refresh() -> refresh(state, laidOut, measured, text);
             case Held(var modifiers) -> state.withReach(state.reach().held(modifiers));
             case Tick(var now) -> hover(state.withMotion(new Motion(Math.max(now, state.now()), state.motion().colors(),
@@ -721,14 +748,27 @@ public final class Interaction {
                     var lines = Lines.of(area.edit().shown());
                     var m = Editors.metrics(editor.get(), lines.count(), text);
                     int index = Editors.indexAt(lines, area, m, target.box().bounds(), at, text);
-                    var placed = area.edit().placeCaret(index, false);
-                    if (count == 2) {
-                        placed = placed.selectWord(index);
-                    } else if (count == 3) {
-                        placed = placed.selectLine(index);
-                    }
+                    var held = s.reach().held();
                     var areas = new HashMap<>(s.areas());
-                    areas.put(target.id(), area.with(placed));
+                    if (count == 1 && held.equals(java.util.Set.of(Modifier.ALT))
+                            && s.focus().map(f -> f.id().equals(target.id())).orElse(false)) {
+                        // Option-click: one more caret (task 1.6)
+                        var all = Multi.selections(area.edit(), area.extra()).add(Selections.Range.caret(index));
+                        var r = Multi.split(area.edit().text(), all, true);
+                        areas.put(target.id(), area.selections(r.primary(), r.extra()));
+                    } else if (count == 1 && held.equals(java.util.Set.of(Modifier.ALT, Modifier.SHIFT))) {
+                        // Shift-Option press: a column selection, dragged from here
+                        areas.put(target.id(), area.single().with(area.edit().placeCaret(index, false))
+                                .boxFrom(Optional.of(index)));
+                    } else {
+                        var placed = area.edit().placeCaret(index, false);
+                        if (count == 2) {
+                            placed = placed.selectWord(index);
+                        } else if (count == 3) {
+                            placed = placed.selectLine(index);
+                        }
+                        areas.put(target.id(), area.single().with(placed));
+                    }
                     s = s.withAreas(areas);
                     focus = Optional.of(new Focus(target.id(), true, Optional.empty()));
                     selecting = count == 1;
@@ -802,7 +842,14 @@ public final class Interaction {
                         var box = target.get().box().bounds();
                         int index = Editors.indexAt(lines, area, m, box, at, text);
                         var areas = new HashMap<>(s.areas());
-                        areas.put(f.id(), Editors.reveal(area.with(area.edit().placeCaret(index, true)), m, box, text));
+                        if (area.box().isPresent()) { // a column selection
+                            var r = Multi.split(area.edit().text(),
+                                    Multi.column(area.edit().text(), area.box().get(), index), true);
+                            areas.put(f.id(), Editors.reveal(area.selections(r.primary(), r.extra()), m, box, text));
+                        } else {
+                            areas.put(f.id(), Editors.reveal(area.with(area.edit().placeCaret(index, true)), m, box,
+                                    text));
+                        }
                         s = s.withAreas(areas);
                     }
                     if (target.isPresent() && target.get().input().isPresent() && f.edit().isPresent()) {
@@ -822,7 +869,7 @@ public final class Interaction {
                         var m = Editors.metrics(target.editor().get(), lines.count(), text);
                         int index = Editors.indexAt(lines, area, m, target.box().bounds(), at, text);
                         var areas = new HashMap<>(s.areas());
-                        areas.put(target.id(), area.with(area.edit().placeCaret(index, false)));
+                        areas.put(target.id(), area.single().with(area.edit().placeCaret(index, false)));
                         s = s.withAreas(areas);
                         focus = Optional.of(new Focus(target.id(), true, Optional.empty()));
                     } else {
@@ -835,6 +882,13 @@ public final class Interaction {
                 selecting = false;
             }
             case Pointer.Up(var at) -> {
+                var areasNow = s.areas();
+                var dragged = focus.map(f -> areasNow.get(f.id())).filter(a -> a.box().isPresent());
+                if (dragged.isPresent()) { // the column selection is made
+                    var areas = new HashMap<>(s.areas());
+                    areas.put(focus.get().id(), dragged.get().boxFrom(Optional.empty()));
+                    s = s.withAreas(areas);
+                }
                 if (selecting && focus.isPresent()) {
                     FocusTree.find(measured, focus.get().id()).filter(t -> t.grid().isPresent())
                             .ifPresent(t -> gridMouse(t, at, text, Cells.Mouse.Release::new, out));
@@ -1025,6 +1079,9 @@ public final class Interaction {
                     return state;
                 }
             }
+            if (k.key() == KeyCode.ESCAPE && k.modifiers().isEmpty() && !area.get().extra().isEmpty()) {
+                return put(state, target.get().id(), area.get().single()); // back to one selection
+            }
             boolean enter = k.key() == KeyCode.ENTER;
             if (enter && ed.submit().isPresent() && k.modifiers().isEmpty()) { // a chat box: Enter sends
                 out.add(new Send<>(ed.submit().get()));
@@ -1128,7 +1185,8 @@ public final class Interaction {
             }
             case EditKeys.MoveLines _, EditKeys.Newline _, EditKeys.Indent _, EditKeys.Outdent _, EditKeys.Undo _,
                  EditKeys.Redo _, EditKeys.MoveLine _, EditKeys.DuplicateLines _, EditKeys.DeleteLines _,
-                 EditKeys.JoinLines _, EditKeys.GoToBracket _, EditKeys.ToggleComment _ -> edit; // single-line fields never get these
+                 EditKeys.JoinLines _, EditKeys.GoToBracket _, EditKeys.ToggleComment _, EditKeys.AddNextMatch _,
+                 EditKeys.SelectAllMatches _, EditKeys.AddCaret _ -> edit; // single-line fields never get these
         };
         return withEdit(s, next, edit, field, out);
     }
@@ -1171,8 +1229,13 @@ public final class Interaction {
         var editor = s.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         if (area.isPresent() && editor.isPresent() && editor.get().editor().isPresent()) {
             var before = area.get();
-            var next = inEditor.apply(before.edit(), editor.get().editor().get());
-            return areaEdited(s, before, next, typing, editor.get(), editor.get().editor().get(), text, out);
+            var ed = editor.get().editor().get();
+            if (!before.extra().isEmpty()) { // typed, pasted or committed at every selection
+                var result = Multi.apply(before.edit(), before.extra(), e -> inEditor.apply(e, ed));
+                return areaEdited(s, before, result.primary(), result.extra(), typing, editor.get(), ed, text, out);
+            }
+            var next = inEditor.apply(before.edit(), ed);
+            return areaEdited(s, before, next, typing, editor.get(), ed, text, out);
         }
         var focus = s.focus();
         var edit = focus.flatMap(Focus::edit);
@@ -1181,6 +1244,35 @@ public final class Interaction {
             return s;
         }
         return withEdit(s, change.apply(edit.get()), edit.get(), field.get(), out);
+    }
+
+    /** The focused editor with one selection, its primary. */
+    private static <M> State<M> single(State<M> s) {
+        var area = s.area();
+        return area.isEmpty() || area.get().extra().isEmpty() ? s
+                : put(s, s.focus().orElseThrow().id(), area.get().single());
+    }
+
+    /**
+     * {@code t} pasted at every selection; with as many lines as there are selections, a line at each (the
+     * selections Copy joined come back where they were).
+     */
+    private static <M> State<M> paste(State<M> s, Measured<M> measured, TextMeasurer text, List<Effect<M>> out,
+                                      String t) {
+        var area = s.area();
+        if (area.isPresent() && !area.get().extra().isEmpty()) {
+            var parts = t.split("\n", -1);
+            int count = Multi.selections(area.get().edit(), area.get().extra()).ranges().size();
+            if (parts.length == count) {
+                var editor = s.focus().flatMap(f -> FocusTree.find(measured, f.id()));
+                if (editor.isPresent() && editor.get().editor().isPresent()) {
+                    var result = Multi.apply(area.get().edit(), area.get().extra(), (i, e) -> e.insert(parts[i]));
+                    return areaEdited(s, area.get(), result.primary(), result.extra(), false, editor.get(),
+                            editor.get().editor().get(), text, out);
+                }
+            }
+        }
+        return edit(s, measured, text, out, false, e -> e.insert(t));
     }
 
     private static <M> State<M> withEdit(State<M> s, TextEdit next, TextEdit before, Node.Input<M> field,
@@ -1209,10 +1301,51 @@ public final class Interaction {
     /** One editing command on the focused editor. */
     private static <M> State<M> applyArea(State<M> s, EditKeys.Command command, Area area, Node.Editor<M> ed,
                                           FocusTree.Target<M> target, TextMeasurer text, List<Effect<M>> out) {
-        var edit = area.edit();
         var box = target.box().bounds();
+        var m = Editors.metrics(ed, Lines.of(area.edit().text()).count(), text);
+        switch (command) { // the selections (task 1.6)
+            case EditKeys.AddNextMatch() -> {
+                var match = Multi.nextMatch(area.edit(), area.extra());
+                if (match.isEmpty()) {
+                    return s;
+                }
+                var all = Multi.selections(area.edit(), area.extra()).add(match.get());
+                return selected(s, area, Multi.split(area.edit().text(), all, true), target, m, text);
+            }
+            case EditKeys.SelectAllMatches() -> {
+                var matches = Multi.allMatches(area.edit());
+                if (matches.isEmpty()) {
+                    return s;
+                }
+                int primary = 0;
+                for (int i = 0; i < matches.size(); i++) {
+                    if (matches.get(i).start() <= area.edit().caret() && area.edit().caret() <= matches.get(i).end()) {
+                        primary = i;
+                    }
+                }
+                return selected(s, area, Multi.split(area.edit().text(), Selections.of(matches, primary), true),
+                        target, m, text);
+            }
+            case EditKeys.AddCaret(var down) -> {
+                var caret = Multi.caretBeside(area.edit(), area.extra(), down);
+                if (caret.isEmpty()) {
+                    return s;
+                }
+                var all = Multi.selections(area.edit(), area.extra()).add(caret.get());
+                return selected(s, area, Multi.split(area.edit().text(), all, true), target, m, text);
+            }
+            default -> {
+            }
+        }
+        if (!area.extra().isEmpty()) {
+            var multi = applyMulti(s, command, area, ed, target, m, text, out);
+            if (multi.isPresent()) {
+                return multi.get();
+            }
+            area = area.single(); // the commands for one selection act on the primary
+        }
+        var edit = area.edit();
         var lines = Lines.of(edit.text());
-        var m = Editors.metrics(ed, lines.count(), text);
         switch (command) {
             case EditKeys.Undo() -> {
                 var undone = area.history().undo(edit);
@@ -1283,6 +1416,59 @@ public final class Interaction {
         return areaEdited(s, area, next, typing, target, ed, text, out);
     }
 
+    /** The focused editor's selections became {@code result}, its text unchanged. */
+    private static <M> State<M> selected(State<M> s, Area area, Multi.Result result, FocusTree.Target<M> target,
+                                         Editors.Metrics m, TextMeasurer text) {
+        var next = area.selections(result.primary(), result.extra());
+        return put(s, target.id(), Editors.reveal(next, m, target.box().bounds(), text));
+    }
+
+    /**
+     * {@code command} at every selection of an editor that has several, if it is one that acts at each: moves,
+     * deletions, line breaks, indents, Copy, Cut and Paste. Empty for the rest, which act on the primary alone.
+     */
+    private static <M> Optional<State<M>> applyMulti(State<M> s, EditKeys.Command command, Area area,
+                                                     Node.Editor<M> ed, FocusTree.Target<M> target, Editors.Metrics m,
+                                                     TextMeasurer text, List<Effect<M>> out) {
+        var edit = area.edit();
+        var box = target.box().bounds();
+        java.util.function.UnaryOperator<TextEdit> op = switch (command) {
+            case EditKeys.Move(var direction, var unit, var extend) -> e -> e.move(direction, unit, extend);
+            case EditKeys.MoveLines(var n, var pages, var extend) -> e -> e.moveVertically(
+                    pages ? n * Editors.page(m, box) : n, Lines.of(e.text()).column(e.caret()), extend);
+            case EditKeys.Delete(var direction, var unit) ->
+                    direction == TextEdit.Direction.BACKWARD && unit == TextEdit.Unit.CHARACTER
+                            ? e -> e.backspace(ed.indent(), ed.syntax()) : e -> e.delete(direction, unit);
+            case EditKeys.Newline() -> ed.lists() ? TextEdit::newlineInList : e -> e.newline(ed.indent());
+            case EditKeys.Indent() -> e -> e.indent(ed.indent());
+            case EditKeys.Outdent() -> e -> e.outdent(ed.indent());
+            case EditKeys.Cut() -> e -> e.hasSelection() ? e.insert("") : e;
+            default -> null;
+        };
+        switch (command) {
+            case EditKeys.Copy() -> {
+                out.add(new Copy<>(String.join("\n", Multi.selected(edit, area.extra()))));
+                return Optional.of(s);
+            }
+            case EditKeys.Paste() -> {
+                out.add(new RequestPaste<>());
+                return Optional.of(s);
+            }
+            case EditKeys.Cut() -> out.add(new Copy<>(String.join("\n", Multi.selected(edit, area.extra()))));
+            default -> {
+            }
+        }
+        if (op == null) {
+            return Optional.empty();
+        }
+        var result = Multi.apply(edit, area.extra(), op);
+        if (result.primary().text().equals(edit.text())) {
+            return Optional.of(selected(s, area, result, target, m, text));
+        }
+        boolean typing = command instanceof EditKeys.Delete(var _, var unit) && unit == TextEdit.Unit.CHARACTER;
+        return Optional.of(areaEdited(s, area, result.primary(), result.extra(), typing, target, ed, text, out));
+    }
+
     /**
      * The focused editor's edit became {@code next}: record undo (typing within a second is one step),
      * tell the program about new text, and keep the caret in view.
@@ -1290,6 +1476,13 @@ public final class Interaction {
     private static <M> State<M> areaEdited(State<M> s, Area before, TextEdit next, boolean typing,
                                            FocusTree.Target<M> target, Node.Editor<M> ed, TextMeasurer text,
                                            List<Effect<M>> out) {
+        return areaEdited(s, before, next, List.of(), typing, target, ed, text, out);
+    }
+
+    /** As above, with {@code extra} the selections beside the primary after the edit. */
+    private static <M> State<M> areaEdited(State<M> s, Area before, TextEdit next, List<Selections.Range> extra,
+                                           boolean typing, FocusTree.Target<M> target, Node.Editor<M> ed,
+                                           TextMeasurer text, List<Effect<M>> out) {
         var history = before.history();
         if (!next.text().equals(before.edit().text())) {
             var change = changed(before.edit().text(), next.text());
@@ -1297,7 +1490,7 @@ public final class Interaction {
             history = history.record(before.edit(), change.delta(), next, typing, s.now());
         }
         var area = new Area(next, history, -1, before.scrollX(), before.scrollY(), before.applied(),
-                before.usedAt());
+                before.usedAt(), Optional.empty(), extra, Optional.empty());
         var m = Editors.metrics(ed, Lines.of(next.shown()).count(), text);
         return put(s, target.id(), Editors.reveal(area, m, target.box().bounds(), text));
     }
@@ -1386,7 +1579,8 @@ public final class Interaction {
                 area = area.with(adopted);
             }
             area = new Area(area.edit(), area.history(), s.areas().containsKey(t.id())
-                    ? s.areas().get(t.id()).goal() : -1, area.scrollX(), area.scrollY(), area.applied(), s.now());
+                    ? s.areas().get(t.id()).goal() : -1, area.scrollX(), area.scrollY(), area.applied(), s.now(),
+                    Optional.empty(), area.extra(), area.box());
             var lines = Lines.of(area.edit().shown());
             var m = Editors.metrics(ed, lines.count(), text);
             var box = t.box().bounds();
@@ -1662,15 +1856,17 @@ public final class Interaction {
      * @param minimap     the file in miniature at the right, when the editor shows one
      * @param bars        the gutter's diff bars ({@link lotus.api.GutterMark}), inside the gutter at its right edge,
      *                    for the visible lines; none without line numbers
+     * @param carets      the carets of the selections beside the primary (task 1.6), blinking with {@code caret}
      * @param ghost       the text shown but not held ({@link lotus.api.Ghost}), where it is drawn, when its line is visible
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
                              List<Row> rows, List<Rect> selection, List<Rect> marks, List<Rect> brackets,
-                             Optional<Rect> caret,
+                             Optional<Rect> caret, List<Rect> carets,
                              Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
                              List<Rect> links, Optional<Minimap> minimap, List<Bar> bars, Optional<GhostText> ghost) {
         public EditorView {
             Objects.requireNonNull(ghost, "ghost");
+            carets = List.copyOf(carets);
             bars = List.copyOf(bars);
             links = List.copyOf(links);
             squiggles = List.copyOf(squiggles);

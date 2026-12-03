@@ -191,8 +191,24 @@ tiên. `replace` và `type` dựng một `Delta` với một thay thế cho mỗ
 `map` dời con trỏ với `AFTER` và giữ hai đầu của vùng chọn bên trong phần nó chọn. Luật trong
 `SelectionsLawsTest`: dạng chuẩn đã sắp xếp, tách rời, luỹ đẳng và không phụ thuộc thứ tự đưa vào, và phủ đúng
 phần đã phủ; vùng chính chứa vùng chính được đưa vào; gõ ở mọi vùng bằng gõ ở từng vùng, từ cuối lên; gõ dời
-con trỏ như ánh xạ qua delta của nó; ánh xạ qua thay đổi rỗng không đổi gì. Editor vẫn giữ một vùng chọn; 1.6
-đưa `Selections` vào `TextEdit` và thêm các lệnh.
+con trỏ như ánh xạ qua delta của nó; ánh xạ qua thay đổi rỗng không đổi gì.
+
+**Nhiều con trỏ (1.6).** Đã làm (2026-12-03). `TextEdit` giữ một vùng chọn, vùng chính; trạng thái runtime của
+editor (`Interaction.Area`) giữ các vùng còn lại bên cạnh (`extra`), nên mọi lệnh viết cho một vùng chọn vẫn
+giữ nguyên. Hàm thuần `lotus.core.Multi` chạy lệnh đó ở từng vùng chọn trên cùng một văn bản và gộp các thay
+đổi thành một `Delta` (một bước undo): thay đổi của mỗi kết quả được tìm bằng `Multi.located`, hàm đặt một thay
+đổi mơ hồ (xoá một ký tự trong một dãy ký tự giống nhau) theo vị trí con trỏ sau nó, nên hai con trỏ trong `aa`
+xoá đúng ký tự của mình; thay đổi chồng lên thay đổi trước bị bỏ, và hai vùng chọn trên một dòng cùng đổi dòng
+đó như nhau thì chỉ đổi một lần. Phím trong editor: ⌘D (Ctrl+D) chọn từ ở con trỏ, rồi từng chỗ tiếp theo có
+văn bản đang chọn, quay vòng; ⇧⌘L (Ctrl+Shift+L) chọn mọi chỗ; ⌥⌘↑ ⌥⌘↓ (Ctrl+Alt+↑ ↓) thêm con trỏ phía trên
+hoặc dưới ở cột của con trỏ chính; Option-click thêm con trỏ, kéo với Shift-Option chọn theo cột
+(`Multi.column`, theo cột hiển thị, dòng ngắn có con trỏ ở cuối); Escape và một cú click thường giữ lại vùng
+chính. Gõ, dán, di chuyển (mỗi con trỏ giữ cột riêng khi ↑ ↓), xoá, Enter, Tab và Shift-Tab tác động ở mọi vùng
+chọn; Copy nối các đoạn đã chọn bằng dấu xuống dòng, và dán một đoạn có số dòng bằng số vùng chọn thì đặt mỗi
+dòng vào một chỗ; undo, các lệnh theo dòng, Go to Bracket và comment chỉ tác động lên vùng chính, và bộ gõ chỉ
+soạn ở vùng chính. Lotuspad liệt kê bốn lệnh trong palette. Luật trong `MultiLawsTest`: với một
+vùng chọn thì đúng là lệnh đó; gõ ở nhiều chỗ là `Selections.type`; các vùng chọn sau mọi lệnh ở dạng chuẩn và
+nằm trong văn bản; thay đổi tìm được biến văn bản trước thành văn bản sau. `MultiCursorTest` thử phím và chuột.
 
 **Display map (1.7).** Display map đổi dòng văn bản thành hàng trên màn hình, cho wrap và fold. Nó là hàm
 thuần của rope, các fold, bề rộng wrap và cỡ tab. Delta cho biết các dòng bị chạm: từ

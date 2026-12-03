@@ -37,7 +37,8 @@ public final class EditKeys {
 
     /** What a key does to a text field. */
     public sealed interface Command permits Move, Delete, SelectAll, Copy, Cut, Paste, MoveLines, Newline, Indent,
-            Outdent, Undo, Redo, MoveLine, DuplicateLines, DeleteLines, JoinLines, GoToBracket, ToggleComment {
+            Outdent, Undo, Redo, MoveLine, DuplicateLines, DeleteLines, JoinLines, GoToBracket, ToggleComment,
+            AddNextMatch, SelectAllMatches, AddCaret {
     }
 
     /** Moves the caret {@code lines} lines down (negative: up), or that many pages when {@code pages}. */
@@ -78,6 +79,18 @@ public final class EditKeys {
 
     /** Comments out the selected lines, or takes the comment off. */
     public record ToggleComment() implements Command {
+    }
+
+    /** Selects the next place the selected text (or the word at the caret) stands too: ⌘D (Ctrl+D). */
+    public record AddNextMatch() implements Command {
+    }
+
+    /** Selects every place the selected text (or the word at the caret) stands: ⇧⌘L (Ctrl+Shift+L). */
+    public record SelectAllMatches() implements Command {
+    }
+
+    /** Adds a caret on the line below the selections, or above them when not {@code down}: ⌥⌘↓ ⌥⌘↑ (Ctrl+Alt). */
+    public record AddCaret(boolean down) implements Command {
     }
 
     /** Moves the caret to the partner of the bracket it touches. */
@@ -121,7 +134,9 @@ public final class EditKeys {
      * The command {@code keystroke} stands for in a text field on {@code platform}; a {@code multiline} editor
      * adds line moves (↑ ↓ keep the column), pages, the document's edges (⌘↑ ⌘↓, Ctrl+Home/End), Enter,
      * Tab and Shift-Tab, undo (⌘Z, ⇧⌘Z; Ctrl+Z, Ctrl+Y), and the line commands: ⌥↑ ⌥↓ (Alt) move the lines,
-     * ⇧⌥↑ ⇧⌥↓ duplicate them, ⇧⌘K (Ctrl+Shift+K) deletes them, and on macOS Ctrl+J joins with the next line, ⌃M (Ctrl+Shift+\\ elsewhere) goes to the partner of the bracket at the caret, and ⌘/ (Ctrl+/) toggles the comment on the selected lines.
+     * ⇧⌥↑ ⇧⌥↓ duplicate them, ⇧⌘K (Ctrl+Shift+K) deletes them, and on macOS Ctrl+J joins with the next line, ⌃M (Ctrl+Shift+\\ elsewhere) goes to the partner of the bracket at the caret, ⌘/ (Ctrl+/) toggles the comment on the selected lines,
+     * and the selections (task 1.6): ⌘D (Ctrl+D) adds the next match, ⇧⌘L (Ctrl+Shift+L) selects every match, ⌥⌘↑ ⌥⌘↓
+     * (Ctrl+Alt+↑ ↓) add a caret above or below.
      */
     public static Optional<Command> of(Keystroke keystroke, Platform platform, boolean multiline) {
         if (multiline) {
@@ -141,11 +156,14 @@ public final class EditKeys {
         boolean cmd = m.equals(Set.of(platform.command()));
         boolean mac = platform == Platform.MAC;
         boolean alt = m.equals(Set.of(Modifier.ALT));
+        boolean cmdAlt = m.equals(Set.of(platform.command(), Modifier.ALT));
         return switch (k.key()) {
-            case UP -> none ? new MoveLines(-1, false, shift)
+            case UP -> cmdAlt && !shift ? new AddCaret(false)
+                    : none ? new MoveLines(-1, false, shift)
                     : cmd && mac ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift)
                     : alt ? (shift ? new DuplicateLines(false) : new MoveLine(false)) : null;
-            case DOWN -> none ? new MoveLines(1, false, shift)
+            case DOWN -> cmdAlt && !shift ? new AddCaret(true)
+                    : none ? new MoveLines(1, false, shift)
                     : cmd && mac ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift)
                     : alt ? (shift ? new DuplicateLines(true) : new MoveLine(true)) : null;
             case HOME -> cmd && !mac ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift) : null;
@@ -161,6 +179,8 @@ public final class EditKeys {
             case BACKSLASH -> !mac && shift && m.equals(Set.of(Modifier.CONTROL)) ? new GoToBracket() : null;
             case J -> mac && !shift && m.equals(Set.of(Modifier.CONTROL)) ? new JoinLines() : null;
             case K -> shift && cmd ? new DeleteLines() : null;
+            case D -> cmd && !shift ? new AddNextMatch() : null;
+            case L -> cmd && shift ? new SelectAllMatches() : null;
             case N -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(1, false, shift) : null;
             case P -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(-1, false, shift) : null;
             default -> null;

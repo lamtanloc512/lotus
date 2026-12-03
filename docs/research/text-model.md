@@ -193,7 +193,24 @@ does. `replace` and `type` build one `Delta` with a replacement per selection an
 `SelectionsLawsTest`: the normal form is sorted, apart, idempotent and independent of the order given, and
 covers what was covered; the primary holds the given primary; typing at every selection is typing at each,
 last first; typing moves carets as mapping through its delta does; mapping through no change changes nothing.
-The editor still keeps one selection; 1.6 puts `Selections` in `TextEdit` and adds the commands.
+
+**Multi-cursor (1.6).** Built (2026-12-03). `TextEdit` keeps one selection, the primary; the editor's runtime
+state (`Interaction.Area`) holds the others beside it (`extra`), so every command written for one selection
+stays as it was. The pure `lotus.core.Multi` runs such a command at each selection on the same text and joins
+the changes into one `Delta` (one undo step): each result's change is found with `Multi.located`, which places
+an ambiguous change (a character deleted from a run of the same character) by the caret after it, so two
+carets in `aa` delete their own; a change that would overlap the one before it is left out, and two selections
+on one line making the same change to it make it once. Keys in an editor: ⌘D (Ctrl+D) selects the word at the
+caret, then each next place the selected text stands, wrapping around; ⇧⌘L (Ctrl+Shift+L) selects every place;
+⌥⌘↑ ⌥⌘↓ (Ctrl+Alt+↑ ↓) add a caret above or below in the primary caret's column; Option-click adds a caret,
+Shift-Option drag selects a column (`Multi.column`, display columns, short lines get a caret at their end);
+Escape and a plain click leave the primary. Typing, pasting, moves (each caret keeps its own column on ↑ ↓),
+deletions, Enter, Tab and Shift-Tab act at every selection; Copy joins the selected texts with line breaks and
+a paste with as many lines as there are selections puts a line at each; undo, the line commands, Go to Bracket
+and comments act on the primary alone, and an input method composes at the primary. Lotuspad lists the four
+commands in its palette. Laws in `MultiLawsTest`: with one selection it is the edit itself;
+typing at several is `Selections.type`; the selections after any edit are in normal form inside the text; a
+located change turns the text before into the text after. `MultiCursorTest` drives the keys and the mouse.
 
 **The display map (1.7).** The display map turns text lines into screen rows, for wrap and fold. It is a
 pure function of the rope, the folds, the wrap width and the tab size. The delta gives the touched lines:

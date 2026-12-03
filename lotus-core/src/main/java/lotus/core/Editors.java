@@ -190,6 +190,21 @@ final class Editors {
         if (edit.hasSelection() && !edit.composing()) {
             spans(lines, edit.selectionStart(), edit.selectionEnd(), first, last, m, b, area, text, selection, true);
         }
+        var carets = new ArrayList<Rect>();
+        for (var r : area.extra()) { // the other selections (task 1.6)
+            if (r.end() > edit.shown().length()) {
+                continue;
+            }
+            if (!r.empty()) {
+                spans(lines, r.start(), r.end(), first, last, m, b, area, text, selection, true);
+            } else if (focused && caretOn) {
+                int line = lines.lineOf(r.head());
+                if (line >= first && line <= last) {
+                    carets.add(new Rect(left + x(lines, r.head(), m, text),
+                            b.y() + line * m.lineHeight() - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight()));
+                }
+            }
+        }
         var marks = new ArrayList<Rect>();
         for (var r : ed.marks()) {
             if (r.end() <= edit.shown().length()) {
@@ -245,7 +260,7 @@ final class Editors {
         ed.assist().links().shown().filter(r -> r.end() <= edit.shown().length() && r.end() > r.start())
                 .ifPresent(r -> spans(lines, r.start(), r.end(), first, last, m, b, area, text, links, false));
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
-                brackets, caret, composition, guides, waves, links, minimap(id, ed, lines, area, m, b),
+                brackets, caret, carets, composition, guides, waves, links, minimap(id, ed, lines, area, m, b),
                 bars(ed, lines, first, last, m, b, area), ghost(ed, edit, lines, first, last, m, b, left, area, text));
     }
 
