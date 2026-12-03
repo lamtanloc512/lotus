@@ -119,4 +119,15 @@ class FolderSnapshotTest {
         assertThat(FolderSnapshot.Changes.named("Exit code 0\n" + changes.note()))
                 .containsExactlyInAnyOrder("logo.png", "empty.txt");
     }
+
+    /** A command that never ends is killed at its limit and gives nothing, and one that prints is read whole. */
+    @Example
+    void aHungCommandIsKilledAtItsLimitAndCannotHoldTheCallerUp() {
+        long t0 = System.nanoTime();
+        assertThat(FolderSnapshot.run(List.of("sleep", "30"), root, java.time.Duration.ofMillis(300))).isEmpty();
+        assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(5_000);
+        assertThat(FolderSnapshot.run(List.of("sh", "-c", "printf 'a%.0s' $(seq 1 100000)"), root,
+                java.time.Duration.ofSeconds(10))).hasValueSatisfying(t -> assertThat(t).hasSize(100_000));
+        assertThat(FolderSnapshot.run(List.of("sh", "-c", "exit 1"), root, java.time.Duration.ofSeconds(10))).isEmpty();
+    }
 }

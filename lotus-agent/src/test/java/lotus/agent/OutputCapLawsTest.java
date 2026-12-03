@@ -116,4 +116,10 @@ class OutputCapLawsTest {
         Session back = SessionCodec.decode(SessionCodec.encode(new SavedSession(s, "/p", 1L))).fold(x -> x.session(), e -> null);
         assertThat(back).isEqualTo(s);
     }
+
+    @Example
+    void anEventCarriesNoMoreThanTheLimitEither() {
+        var e = new AgentEvent.ToolResult("c", "x\n".repeat(1_000_000), AgentEvent.Outcome.DONE);
+        assertThat(e.output().length()).isLessThanOrEqualTo(OutputCap.LIMIT);
+    }
 }
