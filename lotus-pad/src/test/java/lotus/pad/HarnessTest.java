@@ -490,7 +490,7 @@ class HarnessTest {
             }
         };
         var app = harness(agent);
-        app.clickOn("Medium").settle().clickOn("Extra high").settle();
+        app.clickOn("Medium").settle().clickOn("Max").settle();
         assertThat(app.state().harness().effort()).isEqualTo(lotus.agent.scope.AgentSettings.Effort.EXTRA);
         assertThat(saved).extracting(lotus.agent.scope.AgentSettings::effort)
                 .containsExactly(lotus.agent.scope.AgentSettings.Effort.EXTRA);

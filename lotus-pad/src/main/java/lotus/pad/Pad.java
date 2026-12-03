@@ -579,7 +579,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
             Servers.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1019,10 +1019,11 @@ public final class Pad {
         return switch (msg) {
             case Listed _, Indexed _, Opened _, Reloaded _, Changed _, Watched _, WatchEnded _, Saved _, Caret _,
                  Remembered _, Quitting _, Harness.Event _, Harness.Ended _, Harness.FileLoaded _, Harness.KeySaved _, Harness.SignedIn _, Harness.SignedOut _, Harness.CodexReady _,
-                 Harness.Done _, Harness.Kept _, Harness.StoredListed _, Harness.ModelsListed _, Harness.Second _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
+                 Harness.Done _, Harness.Configured _, Harness.Kept _, Harness.StoredListed _, Harness.ModelsListed _, Harness.Second _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
                  Code.Highlighted _, Code.Called _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
                  Code.EditWritten _, Code.Commanded _, Code.Recheck _, Code.Restarted _, Code.ServerSettingsReady _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Tasks.Found _ -> true;
+            case ModelMenu.Msg x -> ModelMenu.background(x);
             case Terminals.Msg t -> Terminals.background(t);
             case Servers.Msg s -> Servers.background(s);
             case ProjectSearch.Msg s -> ProjectSearch.background(s);
@@ -1111,6 +1112,7 @@ public final class Pad {
             case Predict.Msg x -> Predict.update(m, x, env);
             case Symbols.Msg x -> Symbols.update(m, x, env);
             case Palette.Msg x -> Palette.update(m, x, env);
+            case ModelMenu.Msg x -> ModelMenu.update(m, x, env);
             case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));
             case OpenFolder() -> Next.of(m, Cmd.perform(env.chooseFolder(), FolderChosen::new));
             case FolderChosen(var chosen) -> chosen.fold(

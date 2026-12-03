@@ -169,7 +169,14 @@ class HoverLawTest {
         assertNoBare("text menu", app);
         app.send(new Menus.CloseMenu()).send(new Palette.Show()).settle();
         assertNoBare("palette", app);
-        app.send(new Palette.Close()).send(new Settings.Show(Settings.Section.MODEL)).settle();
+        var zen = new ModelMenu.Backend("OpenCode Zen", lotus.agent.scope.AgentSettings.Provider.OPENAI,
+                "https://opencode.ai/zen/v1");
+        var router = new ModelMenu.Backend("OpenRouter", lotus.agent.scope.AgentSettings.Provider.OPENAI,
+                "https://openrouter.ai/api/v1");
+        app.send(new Palette.Close()).send(new Menus.ShowMenu(new Menus.ModelPick(new ModelMenu.Open("", 0,
+                List.of(router, zen), zen, zen)), new lotus.api.Anchor(900, 700, 1300, 800, 100, 28))).settle();
+        assertNoBare("model menu", app);
+        app.send(new Menus.CloseMenu()).send(new Settings.Show(Settings.Section.MODEL)).settle();
         assertNoBare("settings", app);
         everyStateWasClean();
     }
