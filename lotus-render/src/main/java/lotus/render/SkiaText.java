@@ -439,7 +439,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             return y; // turned or skewed: no pixel row to snap to
         }
         double device = m[4] * y + m[5];
-        return (float) ((Math.round(device) - m[5]) / m[4]);
+        return (Math.round(device) - m[5]) / m[4];
     }
 
     /** Draws the paragraph itself, hinted: what {@link #paint} must match but for the hinting. */
