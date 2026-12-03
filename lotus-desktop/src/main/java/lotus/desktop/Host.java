@@ -17,7 +17,6 @@ import io.github.humbleui.jwm.EventWindowResize;
 import io.github.humbleui.jwm.EventWindowScreenChange;
 import io.github.humbleui.jwm.Layer;
 import io.github.humbleui.jwm.MouseButton;
-import io.github.humbleui.jwm.MouseCursor;
 import io.github.humbleui.jwm.TextInputClient;
 import io.github.humbleui.jwm.Window;
 import io.github.humbleui.jwm.skija.EventFrameSkija;
@@ -266,25 +265,30 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     }
 
     private void feed(Interaction.Event event) {
+        boolean sent = false;
         if (!(event instanceof Interaction.Tick)) {
-            input = Interaction.step(input, new Interaction.Tick(now()), loop.measured(), text, platform).state();
+            sent = perform(new Interaction.Tick(now())); // time passes before the event: what it says (a hover, the pointer's shape) is done too
         }
+        var before = input;
+        sent |= perform(event);
+        boolean changed = sent || !input.equals(before);
+        if (changed && !(event instanceof Interaction.Refresh) && !(event instanceof Interaction.Tick)) {
+            window.requestFrame();
+        }
+    }
+
+    /** Steps the interaction machine with {@code event} and does what it asks; whether it sent the program a message. */
+    private boolean perform(Interaction.Event event) {
         var step = Interaction.step(input, event, loop.measured(), text, platform);
-        boolean changed = !step.state().equals(input);
+        boolean sent = false;
         input = step.state();
         for (var effect : step.effects()) {
             switch (effect) {
                 case Interaction.Send<M>(var message) -> {
                     loop.send(message);
-                    changed = true;
+                    sent = true;
                 }
-                case Interaction.SetCursor<M>(var cursor) -> window.setMouseCursor(switch (cursor) {
-                    case HAND -> MouseCursor.POINTING_HAND;
-                    case TEXT -> MouseCursor.IBEAM;
-                    case RESIZE_COLUMN -> MouseCursor.RESIZE_WE;
-                    case RESIZE_ROW -> MouseCursor.RESIZE_NS;
-                    case ARROW -> MouseCursor.ARROW;
-                });
+                case Interaction.SetCursor<M>(var cursor) -> window.setMouseCursor(JwmInput.mouseCursor(cursor));
                 case Interaction.Copy<M>(var copied) -> Clipboard.set(ClipboardEntry.makePlainText(copied));
                 case Interaction.RequestPaste<M>() -> {
                     var entry = Clipboard.get(ClipboardFormat.TEXT);
@@ -302,9 +306,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 }
             }
         }
-        if (changed && !(event instanceof Interaction.Refresh) && !(event instanceof Interaction.Tick)) {
-            window.requestFrame();
-        }
+        return sent;
     }
 
     private Point logical(int x, int y) {

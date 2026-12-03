@@ -63,4 +63,14 @@ class JwmInputTest {
         assertThat(JwmInput.held(Key.A, false, KeyModifier.CONTROL._mask)).containsExactly(Modifier.CONTROL);
         assertThat(JwmInput.held(Key.SHIFT, false, KeyModifier.CONTROL._mask)).containsExactly(Modifier.CONTROL);
     }
+
+    @Example
+    void everyPointerShapeHasItsOwnSystemPointer() {
+        var shown = java.util.EnumSet.noneOf(io.github.humbleui.jwm.MouseCursor.class);
+        for (var shape : lotus.api.Cursor.values()) {
+            assertThat(shown.add(JwmInput.mouseCursor(shape))).as(shape + " is not another shape's pointer").isTrue();
+        }
+        assertThat(JwmInput.mouseCursor(lotus.api.Cursor.HAND)).isEqualTo(io.github.humbleui.jwm.MouseCursor.POINTING_HAND);
+        assertThat(JwmInput.mouseCursor(lotus.api.Cursor.TEXT)).isEqualTo(io.github.humbleui.jwm.MouseCursor.IBEAM);
+    }
 }

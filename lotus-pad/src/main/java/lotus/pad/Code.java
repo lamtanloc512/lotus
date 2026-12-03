@@ -2137,7 +2137,7 @@ final class Code {
             }
             if (style.link().isPresent()) {
                 node = ui.row(node).radius(t.radiusSm()).onPress(new OpenLink(style.link().get()))
-                        .hover(lotus.api.Style.empty().background(t.accent()));
+                        .cursor(lotus.api.Cursor.HAND).hover(lotus.api.Style.empty().background(t.accent()));
             }
             parts.add(node.key(parts.size()));
         }

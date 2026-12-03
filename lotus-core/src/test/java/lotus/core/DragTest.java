@@ -63,8 +63,8 @@ class DragTest {
 
     @Property(tries = 50)
     void theSplitterShowsAResizeCursor(@ForAll @IntRange(min = 200, max = 205) int x) {
-        assertThat(Pointer.cursorAt(splitter(), Point.of(x, 100))).isEqualTo(Pointer.Cursor.RESIZE_COLUMN);
-        assertThat(Pointer.cursorAt(splitter(), Point.of(100, 100))).isEqualTo(Pointer.Cursor.ARROW);
+        assertThat(Cursors.at(splitter(), Point.of(x, 100), _ -> false)).isEqualTo(lotus.api.Cursor.RESIZE_COLUMN);
+        assertThat(Cursors.at(splitter(), Point.of(100, 100), _ -> false)).isEqualTo(lotus.api.Cursor.ARROW);
     }
 
     /** Law: the fraction is where the pointer is across the parent, kept between 0 and 1. */

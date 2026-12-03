@@ -234,7 +234,7 @@ class InteractionTest {
         var field = FocusTree.focusables(app.measured()).getFirst().box().bounds().center();
         var step = Interaction.step(Interaction.<Forms.Msg>initial(),
                 new Interaction.PointerInput(new Pointer.Move(field)), app.measured(), Trees.TEXT, MAC);
-        assertThat(step.effects()).containsExactly(new Interaction.SetCursor<>(Pointer.Cursor.TEXT));
+        assertThat(step.effects()).containsExactly(new Interaction.SetCursor<>(lotus.api.Cursor.TEXT));
     }
 
     @Example

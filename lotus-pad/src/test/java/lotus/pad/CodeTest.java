@@ -1377,18 +1377,51 @@ class CodeTest {
         var doc = app.state().doc().orElseThrow();
         assertThat(app.state().code().link()).contains(new Code.Link(doc.id(), new lotus.api.TextRange(10, 15)));
         assertThat(app.overlay().editors().values().iterator().next().links()).hasSize(1);
-        assertThat(app.cursor()).isEqualTo(lotus.core.Pointer.Cursor.HAND);
+        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
         var next = spot(app, 1, 8); // "os"
         app.hover(next[0], next[1]).settle();
         assertThat(app.state().code().link()).contains(new Code.Link(doc.id(), new lotus.api.TextRange(18, 20)));
         var space = spot(app, 1, 5);
         app.hover(space[0], space[1]).settle();
         assertThat(app.state().code().link()).as("a space is no name").isEmpty();
-        assertThat(app.cursor()).isEqualTo(lotus.core.Pointer.Cursor.TEXT);
+        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
         app.hover(at[0], at[1]).settle();
+        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
         app.release().settle();
         assertThat(app.state().code().link()).isEmpty();
         assertThat(app.overlay().editors().values().iterator().next().links()).isEmpty();
+        assertThat(app.cursor()).as("the key is up: the I-beam, with the pointer where it was")
+                .isEqualTo(lotus.api.Cursor.TEXT);
+    }
+
+    @Example
+    void theEditorsTextIsAnIBeamItsLineNumbersAnArrowAndTheSidebarSplitterResizes() throws IOException {
+        var app = hoverPad(new Scripted(), Pad.Shell.NONE, 3);
+        var at = spot(app, 1, 2);
+        app.hover(at[0], at[1]).settle();
+        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
+        var editor = app.overlay().editors().values().iterator().next();
+        app.hover(editor.left() / 2, at[1]).settle();
+        assertThat(app.cursor()).as("over the line numbers").isEqualTo(lotus.api.Cursor.ARROW);
+        var splitter = find(app.measured().root(), b -> b.handlers().stream().anyMatch(h -> h instanceof lotus.api.Handler.OnDrag<Pad.Msg> d
+                && d.axis() == lotus.api.Axis.ROW) && b.style().width().isPresent()
+                && b.style().width().getAsDouble() == Pad.SPLITTER).orElseThrow(() -> new AssertionError("no splitter:\n" + app.dump()));
+        var middle = centreOf(splitter.bounds());
+        app.hover(middle[0], middle[1]).settle();
+        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.RESIZE_COLUMN);
+    }
+
+    @Example
+    void aLinkInTheCardIsAHandAndTheRestOfTheCardIsAnArrow() throws IOException {
+        var app = withLink("See [lib](" + root.resolve("lib.py").toUri() + "#2) for more words in the card", Pad.Shell.NONE);
+        var link = find(app.measured().root(), b -> b.handlers().stream().anyMatch(h -> h instanceof lotus.api.Handler.OnPress<Pad.Msg> p
+                && p.message() instanceof Code.OpenLink)).orElseThrow(() -> new AssertionError("no link on screen:\n" + app.dump()));
+        var on = centreOf(link.bounds());
+        app.hover(on[0], on[1]).settle();
+        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
+        var card = card(app).bounds();
+        app.hover(card.x() + card.width() - 2, card.y() + card.height() - 2).settle();
+        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.ARROW);
     }
 
     @Example
@@ -1398,6 +1431,6 @@ class CodeTest {
         var at = spot(app, 0, 2);
         app.hover(at[0], at[1]).holdCommand().settle();
         assertThat(app.state().code().link()).isEmpty();
-        assertThat(app.cursor()).isEqualTo(lotus.core.Pointer.Cursor.TEXT);
+        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
     }
 }
