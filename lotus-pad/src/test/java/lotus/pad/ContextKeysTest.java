@@ -79,9 +79,15 @@ class ContextKeysTest {
         assertThat(app.dump()).doesNotContain("Input[");
         app.key("ctrl-backquote").settle();
         var clear = PadCommands.KEYS.first(ZedKeys.TERMINAL, Command.Id.of("terminal.clear")).orElseThrow().toString();
-        assertThat(app.dump()).contains("onKey(" + clear + ")=Input[id=");
+        assertThat(app.dump()).contains("onKey(" + clear + ")=Clear[id=");
+        var pid = Terminals.Tab.pid(app.state().terminals().active());
+        port.emit(pid, new lotus.process.ProcessEvent.Output(pid,
+                "line\r\n".repeat(80).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        app.settle();
+        assertThat(app.state().terminals().shown().orElseThrow().term().screen().scrollbackSize()).isPositive();
         app.key(clear).settle();
-        assertThat(port.written.toString()).contains("\f"); // a form feed, as Ctrl+L: the shell clears the screen
+        assertThat(app.state().terminals().shown().orElseThrow().term().screen().scrollbackSize()).isZero();
+        assertThat(port.written.toString()).isEmpty(); // the program is not told
     }
 
     @Example

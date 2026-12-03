@@ -108,6 +108,7 @@ class WorkspaceTest {
     private Optional<Path> chosen = Optional.empty();
     private boolean pausing;
     private HotExit.Backups unsaved = HotExit.Backups.NONE;
+    private LanguagePort language = LanguagePort.NONE;
 
     @BeforeTry
     void folders() throws IOException {
@@ -136,7 +137,7 @@ class WorkspaceTest {
         now += 100_000;
         long at = now;
         var env = new Pad.Env(quits::incrementAndGet, () -> chosen, p -> { }, new Quick(pausing), p -> { }, Pad.Watcher.NONE,
-                Pad.Shell.NONE, List::of, LanguagePort.NONE, new SessionFiles(sessions, at, () -> at),
+                Pad.Shell.NONE, List::of, language, new SessionFiles(sessions, at, () -> at),
                 lotus.git.GitPort.NONE, port, unsaved, store);
         return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN, prefs,
                         UserKeys.NONE, fresh), Size.of(1400, 900), TextMeasurer.monospace(), Platform.MAC)
@@ -219,6 +220,27 @@ class WorkspaceTest {
         assertThat(b2.caret().index()).isEqualTo(b.caret().index());
         assertThat(editors(again).getFirst().rows().getFirst().number()).isEqualTo(firstLine);
         assertThat(editors(again)).hasSize(2);
+    }
+
+    /** A results tab is a search's answer, not a file: it is left out of what is kept, even when it is the shown tab. */
+    @Example
+    void aResultsTabIsNotKeptAndDoesNotBreakTheQuit() throws IOException {
+        var fx = new ReferencesFixture(root).write(3, 2);
+        language = fx.port;
+        var app = launch();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        app.send(new Pad.Open(root.resolve("a.txt"))).settle();
+        fx.searched(app);
+        assertThat(app.state().tab().orElseThrow()).isInstanceOf(Pad.Results.class);
+        var files = app.state().docs().stream().filter(t -> t instanceof Pad.Doc).map(Pad.Tab::name).toList();
+        assertThat(Workspace.of(app.state(), SessionStore.NONE).files()).hasSize(files.size());
+        app.send(new Pad.Quit()).settle();
+        assertThat(store.kept).containsKey(root);
+
+        var again = launch();
+        assertThat(again.state().docs()).noneMatch(t -> t instanceof Pad.Results);
+        assertThat(names(again)).containsExactlyElementsOf(files);
+        assertThat(again.state().tab()).isPresent();
     }
 
     @Example

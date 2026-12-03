@@ -176,7 +176,7 @@ final class PadCommands {
                 Command.when("agent.reject", "Deny", "Agent", m -> asking(m) ? Optional.of(new Harness.Answer(false))
                         : Optional.empty()),
                 Command.when("terminal.clear", "Clear Terminal", "Terminal", m -> m.terminals().open()
-                        ? m.terminals().shown().map(t -> new Terminals.Input(t.id(), "\f")) : Optional.empty()),
+                        ? m.terminals().shown().map(t -> new Terminals.Clear(t.id())) : Optional.empty()),
                 Command.when("code.next-problem", "Go to Next Problem", "Code", m -> Hops.problem(m, true)),
                 Command.when("code.previous-problem", "Go to Previous Problem", "Code", m -> Hops.problem(m, false)),
                 Command.when("code.next-change", "Go to Next Change", "Code", m -> Hops.change(m, true)),

@@ -797,9 +797,6 @@ final class Terminals {
         var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(lotus.api.Axis.COLUMN, Resize::new);
         var panel = ui.column(edge, k.separator(), bar, grid).height(s.height()).shrinkTo(MIN)
                 .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
-        if (platform == Platform.MAC) { // Ctrl+K elsewhere is the shell's own (kill to the line's end)
-            panel = panel.onKey("mod-k", new Clear(id));
-        }
         return Optional.of(panel);
     }
 

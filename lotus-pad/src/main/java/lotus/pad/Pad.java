@@ -601,7 +601,7 @@ public final class Pad {
             var list = new ArrayList<>(docs);
             list.replaceAll(x -> x.id() == t.id() ? t : x);
             return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
-                    found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported);
+                    found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live);
         }
 
         /** The model with the tab of {@code d}'s id holding {@code d}, active or not; nothing else changes. */
