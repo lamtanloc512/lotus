@@ -275,10 +275,12 @@ final class Harness {
      * @param base   the panel's width when a resize began
      * @param roots  the folder each session works in
      * @param queued the requests typed while each session was busy, sent one by one as its turns end
+     * @param elapsed the whole seconds since each busy session's request was sent, counted by {@link Second}
      */
     record Layout(List<String> tabs, boolean right, RightTab tab, int base, Map<String, java.nio.file.Path> roots,
-                  Map<String, List<String>> queued) {
+                  Map<String, List<String>> queued, Map<String, Integer> elapsed) {
         Layout {
+            elapsed = Map.copyOf(elapsed);
             tabs = List.copyOf(tabs);
             Objects.requireNonNull(tab, "tab");
             roots = Map.copyOf(roots);
@@ -293,7 +295,19 @@ final class Harness {
 
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, RightTab tab, int base) {
-            this(tabs, right, tab, base, Map.of(), Map.of());
+            this(tabs, right, tab, base, Map.of(), Map.of(), Map.of());
+        }
+
+        /** How long session {@code id} has been working, in whole seconds, if it is. */
+        Optional<Integer> elapsed(String id) {
+            return Optional.ofNullable(elapsed.get(id));
+        }
+
+        /** Session {@code id} working for {@code seconds}, or not working when empty. */
+        Layout elapsed(String id, Optional<Integer> seconds) {
+            var map = new HashMap<>(elapsed);
+            seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
+            return new Layout(tabs, right, tab, base, roots, queued, map);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -308,7 +322,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, tab, base, map, queued);
+            return new Layout(tabs, right, tab, base, map, queued, elapsed);
         }
 
         Layout opened(String id) {
@@ -317,25 +331,25 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, tab, base, roots, queued);
+            return new Layout(list, right, tab, base, roots, queued, elapsed);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, tab, base, roots, queued);
+            return new Layout(list, right, tab, base, roots, queued, elapsed);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, tab, base, roots, queued);
+            return new Layout(tabs, on, tab, base, roots, queued, elapsed);
         }
 
         Layout tab(RightTab t) {
-            return new Layout(tabs, true, t, base, roots, queued);
+            return new Layout(tabs, true, t, base, roots, queued, elapsed);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, tab, b, roots, queued);
+            return new Layout(tabs, right, tab, b, roots, queued, elapsed);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -347,7 +361,7 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, tab, base, roots, map);
+            return new Layout(tabs, right, tab, base, roots, map, elapsed);
         }
     }
 
@@ -410,6 +424,17 @@ final class Harness {
     /** Stop the agent's run. */
     record Stop() implements Msg {
     }
+
+    /**
+     * Session {@code id} has been working {@code seconds} whole seconds: its status line's clock. Each one counted
+     * asks for the next a second later while the session is busy; one the session's count does not expect is
+     * dropped, so a request sent again soon after the last ended still runs one clock.
+     */
+    record Second(String id, int seconds) implements Msg {
+    }
+
+    /** How often a working session's clock ticks. */
+    static final java.time.Duration SECOND = java.time.Duration.ofSeconds(1);
 
     /** Start a new session. */
     record NewSession() implements Msg {
@@ -606,6 +631,18 @@ final class Harness {
         var port = env.agent();
         return switch (msg) {
             case ShowView(var v) -> Next.of(m.harness(h.view(v)));
+            case Second(var id, var seconds) -> {
+                boolean busy = h.byId(id).map(Session::busy).orElse(false);
+                if (!busy) { // the clock stops with the agent
+                    yield h.layout().elapsed(id).isEmpty() ? Next.of(m)
+                            : Next.of(m.harness(h.layout(h.layout().elapsed(id, Optional.empty()))));
+                }
+                if (!h.layout().elapsed(id).equals(Optional.of(seconds - 1))) {
+                    yield Next.of(m);
+                }
+                yield Next.of(m.harness(h.layout(h.layout().elapsed(id, Optional.of(seconds)))),
+                        Cmd.after(SECOND, new Second(id, seconds + 1)));
+            }
             case Draft(var text) -> {
                 var next = m.harness(h.draft(text));
                 // the first "/" reads the custom commands again, so a file just written is offered
@@ -1057,9 +1094,10 @@ final class Harness {
         var forgot = h.library().reopened().contains(id);
         var message = forgot ? lotus.agent.Replay.message(s, request) : request;
         var library = forgot ? h.library().remembered(id) : h.library();
-        return keep(Next.of(m.harness(h.put(started).layout(h.layout().rooted(id, root)).library(library)),
-                Cmd.<Pad.Msg>stream(emit -> port.run(root, id, message, mode, e -> emit.accept(new Event(id, e))),
-                        r -> new Ended(id, r))), id, env);
+        return keep(Next.of(m.harness(h.put(started).layout(h.layout().rooted(id, root).elapsed(id, Optional.of(0)))
+                        .library(library)),
+                Cmd.batch(Cmd.<Pad.Msg>stream(emit -> port.run(root, id, message, mode, e -> emit.accept(new Event(id, e))),
+                        r -> new Ended(id, r)), Cmd.after(SECOND, new Second(id, 1)))), id, env);
     }
 
     /**

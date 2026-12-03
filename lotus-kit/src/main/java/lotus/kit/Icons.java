@@ -115,6 +115,10 @@ public final class Icons {
     public static final Icon CIRCLE = Icon.lucide("circle",
             "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0");
 
+    /** Lucide {@code loader-circle}: three quarters of a ring, which {@link Kit#spinner} turns. */
+    public static final Icon LOADER_CIRCLE = Icon.lucide("loader-circle",
+            "M21 12a9 9 0 1 1-6.219-8.56");
+
     /** Lucide {@code dot}. */
     public static final Icon DOT = Icon.lucide("dot",
             "M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0");
