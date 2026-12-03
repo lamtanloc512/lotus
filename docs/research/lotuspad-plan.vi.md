@@ -154,6 +154,19 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 7.4 | Hệ extension | L | O | 2.3, 5.2 | todo |
 | 7.5 | Accessibility (`lotus.platform`) | L | O | | todo |
 
+## E8. Chat agent theo kiểu Claude, có steering
+
+Thêm ngày 2026-12-03 từ trải nghiệm dùng app của chủ dự án. Lấy app desktop của Claude làm mẫu: transcript
+đọc như văn xuôi, một loạt lời gọi tool gập thành một dòng ("Ran 4 commands, read README.md"), và tin
+nhắn gửi trong lúc agent đang làm sẽ tới agent ở bước kế tiếp thay vì đợi hết lượt.
+
+| ID | Task | Cỡ | Model | Cần | Trạng thái |
+|---|---|---|---|---|---|
+| 8.1 | Steering: tin nhắn gửi lúc agent đang làm tới model ở bước kế tiếp, trên cả ba backend (Codex `turn/steer`, stdin của Claude Code, một hook của AgentScope trước mỗi bước suy luận); composer gửi bằng Enter và xếp hàng bằng ⌘↩ | L | O | 3.7 | `task/steering` |
+| 8.2 | Transcript dạng văn xuôi: một loạt tool gập thành một dòng tóm tắt, mở ra thành mỗi lời gọi một dòng, dòng đang chạy ("Writing Showcase.java 3m 0s") nằm trên nhóm đang chạy, yêu cầu của người dùng là bong bóng | M | S | | `task/chat-steps` |
+| 8.3 | Câu hỏi agent đặt ra hiện thành thẻ có lựa chọn trong transcript (AskUserQuestion của Claude Code, yêu cầu nhập của Codex) | M | S | 8.2 | todo |
+| 8.4 | Thao tác dưới tin nhắn khi rê chuột (copy, thời gian) | S | S | 8.2 | todo. Cần hover của một box làm hiện các con của nó (`agent-chat.vi.md`, "Còn lại") |
+
 ## Tổng hợp và đường găng
 
 28 task gán O, 43 task gán S và 7 task gán H.
@@ -298,3 +311,17 @@ này vào `main`.
   - Chưa thử Option-Return (quick fix) có tới cửa sổ macOS dưới dạng phím hay không.
   - Join Lines chỉ có phím trên macOS (câu hỏi mở số 2 của `command-registry.md`); lệnh dòng và phím ngoặc
     nằm trong `EditKeys`, ngoài registry.
+
+E8, bắt đầu 2026-12-03:
+
+- 8.1 trên `task/steering`, tách từ `stab/agents` tại `e80e824`, không phải từ `main`. Nhánh đó viết lại
+  cách mỗi backend chạy và kết thúc một lượt (`CodexServer`, `ClaudeCode`, `Agents`, `Resilient`), đúng
+  chỗ steering phải sửa, và có sẵn các backend giả mà test cần. Vì vậy `task/steering` merge sau
+  `task/stability` và `stab/agents`.
+- 8.2 trên `task/chat-steps`, tách từ `main`. Nó đổi cách `HarnessView` vẽ transcript. 8.1 thêm rất ít ở
+  đó (một yêu cầu steer đang chờ gửi), nên hai nhánh gặp nhau ở `HarnessView.transcript`.
+- Đã kiểm trước khi bắt đầu: schema app server của codex-cli 0.173.0 có `turn/steer` (`threadId`,
+  `expectedTurnId`, `input`) và từ chối nó với lượt review và compact. AgentScope 2.0.5 có hook
+  `PreReasoningEvent`. Claude Code 2.1.307 chạy với `--input-format stream-json`, nên ghi được thêm một
+  tin nhắn người dùng khi lượt đang chạy; tin đó tới model giữa lượt hay chỉ sau khi có kết quả thì chưa
+  kiểm, và 8.1 phải tìm ra.

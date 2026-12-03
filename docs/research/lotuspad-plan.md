@@ -154,6 +154,19 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 7.4 | Extension system | L | O | 2.3, 5.2 | todo |
 | 7.5 | Accessibility (`lotus.platform`) | L | O | | todo |
 
+## E8. Agent chat in Claude's manner, with steering
+
+Added 2026-12-03 from the owner's use of the app. Claude's desktop app is the model: the transcript reads
+as prose, a run of tool calls folds into one line ("Ran 4 commands, read README.md"), and a message sent
+while the agent works reaches it at the next step instead of waiting for the turn to end.
+
+| ID | Task | Size | Model | Needs | Status |
+|---|---|---|---|---|---|
+| 8.1 | Steering: a message sent while the agent works reaches the model at its next step, on all three backends (Codex `turn/steer`, Claude Code's stdin, an AgentScope hook before each reasoning step); the composer sends with Enter and queues with ⌘↩ | L | O | 3.7 | `task/steering` |
+| 8.2 | The transcript as prose: tool runs folded into one summary line that opens to one row per call, the live line ("Writing Showcase.java 3m 0s") on the running group, requests as bubbles | M | S | | `task/chat-steps` |
+| 8.3 | Questions the agent asks as a card with choices in the transcript (Claude Code's AskUserQuestion, Codex's request for user input) | M | S | 8.2 | todo |
+| 8.4 | Actions under a message on hover (copy, time) | S | S | 8.2 | todo. Needs a box's hover to show its children (`agent-chat.md`, "What is left") |
+
 ## Totals and the critical path
 
 28 tasks are marked O, 43 S and 7 H.
@@ -300,3 +313,17 @@ branches and worktrees are gone. New work should be cut from `integrate/sonnet-b
   - Whether Option-Return (quick fix) reaches a macOS window as a key was not tried.
   - Join Lines has a key only on macOS (open question 2 of `command-registry.md`); the line commands and
     bracket keys live in `EditKeys`, outside the registry.
+
+E8, started 2026-12-03:
+
+- 8.1 on `task/steering`, cut from `stab/agents` at `e80e824`, not from `main`. That branch rewrites how
+  each backend runs and ends a turn (`CodexServer`, `ClaudeCode`, `Agents`, `Resilient`), which is where
+  steering goes, and it brings the fake backends the tests need. So `task/steering` merges after
+  `task/stability` and `stab/agents`.
+- 8.2 on `task/chat-steps`, cut from `main`. It changes how `HarnessView` draws the transcript. 8.1 adds
+  little there (a steered request waiting for delivery), so the two meet in `HarnessView.transcript`.
+- Checked before starting: codex-cli 0.173.0's app server schema has `turn/steer` (`threadId`,
+  `expectedTurnId`, `input`) and refuses it for review and compact turns. AgentScope 2.0.5 has
+  `PreReasoningEvent` hooks. Claude Code 2.1.307 runs with `--input-format stream-json`, so a second user
+  message can be written while a turn runs; whether it reaches the model mid-turn or only after the result
+  was not checked, and 8.1 must find out.
