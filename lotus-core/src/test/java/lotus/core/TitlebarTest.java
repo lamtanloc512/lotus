@@ -36,7 +36,8 @@ class TitlebarTest {
                 Trees.TEXT, Platform.MAC).state();
         assertThat(focused.focus()).isPresent();
         var step = press(focused, Point.of(x, y), m);
-        assertThat(step.effects()).containsExactly(new Interaction.MoveWindow<>(1));
+        assertThat(step.effects()).filteredOn(e -> !(e instanceof Interaction.SetCursor<String>))
+                .containsExactly(new Interaction.MoveWindow<>(1));
         assertThat(step.state().focus()).isEqualTo(focused.focus());
     }
 

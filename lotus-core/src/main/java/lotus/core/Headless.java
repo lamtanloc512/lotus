@@ -45,7 +45,7 @@ public final class Headless<S, M> {
     private final Platform platform;
     private Interaction.State<M> input;
     private String clipboard = "";
-    private Pointer.Cursor cursor = Pointer.Cursor.ARROW;
+    private lotus.api.Cursor cursor = lotus.api.Cursor.ARROW;
 
     private Headless(Program<S, M> program, Size viewport, TextMeasurer text, Platform platform,
                      boolean reduceMotion) {
@@ -189,7 +189,7 @@ public final class Headless<S, M> {
     }
 
     /** The pointer's shape as the last cursor effect set it: what a window would show now. */
-    public Pointer.Cursor cursor() {
+    public lotus.api.Cursor cursor() {
         return cursor;
     }
 

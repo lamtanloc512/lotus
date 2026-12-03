@@ -191,16 +191,20 @@ public final class Interaction {
      * @param held  the modifier keys down now, as the host last reported them ({@link Held})
      * @param press a command press waiting for its release: the editor and the index of the character under it
      * @param over  where the last {@code onOver} message said the pointer is
-     * @param hand  the pointing hand is the pointer shown
+     * @param link  the pointer is over the link the program shows in that editor: the pointing hand
+     * @param shown the mouse pointer's shape the host was last told to show
      */
-    public record Reach(java.util.Set<Modifier> held, Optional<Click> press, Optional<Over> over, boolean hand) {
-        /** No key held, nothing pressed or reported. */
-        public static final Reach NONE = new Reach(java.util.Set.of(), Optional.empty(), Optional.empty(), false);
+    public record Reach(java.util.Set<Modifier> held, Optional<Click> press, Optional<Over> over, boolean link,
+                        lotus.api.Cursor shown) {
+        /** No key held, nothing pressed or reported, the arrow shown. */
+        public static final Reach NONE = new Reach(java.util.Set.of(), Optional.empty(), Optional.empty(), false,
+                lotus.api.Cursor.ARROW);
 
         public Reach {
             held = java.util.Set.copyOf(held);
             Objects.requireNonNull(press, "press");
             Objects.requireNonNull(over, "over");
+            Objects.requireNonNull(shown, "shown");
         }
 
         /** The command key alone is held: Command on macOS, Control elsewhere. */
@@ -209,11 +213,15 @@ public final class Interaction {
         }
 
         Reach held(java.util.Set<Modifier> held) {
-            return new Reach(held, press, over, hand);
+            return new Reach(held, press, over, link, shown);
         }
 
         Reach press(Optional<Click> press) {
-            return new Reach(held, press, over, hand);
+            return new Reach(held, press, over, link, shown);
+        }
+
+        Reach shown(lotus.api.Cursor shown) {
+            return new Reach(held, press, over, link, shown);
         }
     }
 
@@ -449,7 +457,7 @@ public final class Interaction {
     }
 
     /** Show {@code cursor}. */
-    public record SetCursor<M>(Pointer.Cursor cursor) implements Effect<M> {
+    public record SetCursor<M>(lotus.api.Cursor cursor) implements Effect<M> {
     }
 
     /** Put {@code text} on the clipboard. */
@@ -557,6 +565,7 @@ public final class Interaction {
         next = sync(next, state, laidOut);
         caret(state, next, placed(next, laidOut), text, out);
         next = links(next, placed(next, laidOut), text, platform, out);
+        next = showCursor(next, placed(next, laidOut), text, out);
         if (event instanceof Refresh) {
             resizeGrids(placed(next, laidOut), text, out);
         }
@@ -715,7 +724,6 @@ public final class Interaction {
         for (var effect : press.effects()) {
             switch (effect) {
                 case Pointer.Send<M>(var message) -> out.add(new Send<>(message));
-                case Pointer.SetCursor<M>(var cursor) -> out.add(new SetCursor<>(cursor));
                 case Pointer.PressKeys<M>(var keystroke) -> keys.add(keystroke);
             }
         }
@@ -1015,15 +1023,15 @@ public final class Interaction {
 
     /**
      * With the command key held alone, tells an editor that asked where the pointer is over its text (each new
-     * character, then {@link Node.Editor.Links#LINK_OFF}) and shows the pointing hand while the pointer is over the
-     * link the program shows. Runs after every event, so a key event, a mouse event, a wheel or a new frame all
+     * character, then {@link Node.Editor.Links#LINK_OFF}) and notes whether the pointer is over the link the program
+     * shows, which {@link #cursor} makes the pointing hand. Runs after every event, so a key event, a mouse event, a wheel or a new frame all
      * update it; nothing polls.
      */
     private static <M> State<M> links(State<M> s, Measured<M> placed, TextMeasurer text, Platform platform,
                                       List<Effect<M>> out) {
         var reach = s.reach();
         boolean command = reach.command(platform);
-        if (!command && reach.over().isEmpty() && !reach.hand()) {
+        if (!command && reach.over().isEmpty() && !reach.link()) {
             return s;
         }
         var at = s.hover().filter(_ -> command);
@@ -1043,15 +1051,56 @@ public final class Interaction {
                     Objects.requireNonNull(f.apply(sp.index(), sp.anchor()), "onOver returned null")))
                     .ifPresent(m -> out.add(new Send<>(m)));
         }
-        boolean hand = spot.isPresent() && target.get().editor().get().assist().links().shown()
+        boolean link = spot.isPresent() && target.get().editor().get().assist().links().shown()
                 .filter(r -> r.start() <= spot.get().index() && spot.get().index() < r.end()).isPresent();
-        if (hand) {
-            out.removeIf(x -> x instanceof SetCursor<M>); // the pointer's own shape would flicker under the hand
+        return s.withReach(new Reach(reach.held(), reach.press(), over, link, reach.shown()));
+    }
+
+    /**
+     * The mouse pointer's shape in {@code s} over the frame {@code placed}: a pure function of the two. A drag keeps
+     * the shape it began with; so does a selection dragged with the button held in a text field; with the pointer
+     * outside the window it is the arrow; over the link the command key makes in an editor it is the pointing hand;
+     * else {@link Cursors} reads it off the frame at the pointer.
+     *
+     * @param s      the interaction state
+     * @param placed the frame as it stands on screen ({@link #placed})
+     * @param text   measures text, to tell an editor's text from its line numbers
+     */
+    public static <M> lotus.api.Cursor cursor(State<M> s, Measured<M> placed, TextMeasurer text) {
+        if (s.pointer() instanceof Pointer.Dragging<M> d) {
+            return Pointer.shape(d.drag());
         }
-        if (hand != reach.hand() && (hand || out.stream().noneMatch(x -> x instanceof SetCursor<M>))) {
-            out.add(new SetCursor<>(hand ? Pointer.Cursor.HAND : s.pointer().cursor()));
+        if (s.selecting()) {
+            return lotus.api.Cursor.TEXT;
         }
-        return s.withReach(new Reach(reach.held(), reach.press(), over, hand));
+        if (s.hover().isEmpty()) {
+            return lotus.api.Cursor.ARROW;
+        }
+        if (s.reach().link()) {
+            return lotus.api.Cursor.HAND;
+        }
+        return Cursors.at(placed, s.hover().get(), at -> onText(s, placed, text, at));
+    }
+
+    /** Whether {@code at} is on the text of the editor under it: not on its line numbers or its minimap. */
+    private static <M> boolean onText(State<M> s, Measured<M> placed, TextMeasurer text, Point at) {
+        return FocusTree.at(placed, at).flatMap(t -> t.editor().map(ed -> {
+            var area = s.areas().get(t.id());
+            int lines = area != null ? Lines.of(area.edit().shown()).count() : ed.text().lineCount();
+            var box = t.box().bounds();
+            return at.x() >= box.x() + Editors.metrics(ed, lines, text).textLeft()
+                    && Editors.miniArea(ed, box).filter(m -> m.contains(at)).isEmpty();
+        })).orElse(false);
+    }
+
+    /** Tells the host the shape {@link #cursor} gives when it is not the one it was told last: on every event, so a frame that changes under a still pointer is covered too. */
+    private static <M> State<M> showCursor(State<M> s, Measured<M> placed, TextMeasurer text, List<Effect<M>> out) {
+        var wanted = cursor(s, placed, text);
+        if (wanted == s.reach().shown()) {
+            return s;
+        }
+        out.add(new SetCursor<>(wanted));
+        return s.withReach(s.reach().shown(wanted));
     }
 
     /** The editor whose minimap the button is held on, with its state. */

@@ -17,7 +17,6 @@ import io.github.humbleui.jwm.EventWindowResize;
 import io.github.humbleui.jwm.EventWindowScreenChange;
 import io.github.humbleui.jwm.Layer;
 import io.github.humbleui.jwm.MouseButton;
-import io.github.humbleui.jwm.MouseCursor;
 import io.github.humbleui.jwm.TextInputClient;
 import io.github.humbleui.jwm.Window;
 import io.github.humbleui.jwm.skija.EventFrameSkija;
@@ -278,13 +277,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                     loop.send(message);
                     changed = true;
                 }
-                case Interaction.SetCursor<M>(var cursor) -> window.setMouseCursor(switch (cursor) {
-                    case HAND -> MouseCursor.POINTING_HAND;
-                    case TEXT -> MouseCursor.IBEAM;
-                    case RESIZE_COLUMN -> MouseCursor.RESIZE_WE;
-                    case RESIZE_ROW -> MouseCursor.RESIZE_NS;
-                    case ARROW -> MouseCursor.ARROW;
-                });
+                case Interaction.SetCursor<M>(var cursor) -> window.setMouseCursor(JwmInput.mouseCursor(cursor));
                 case Interaction.Copy<M>(var copied) -> Clipboard.set(ClipboardEntry.makePlainText(copied));
                 case Interaction.RequestPaste<M>() -> {
                     var entry = Clipboard.get(ClipboardFormat.TEXT);

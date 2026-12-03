@@ -106,41 +106,6 @@ class PointerTest {
         assertThat(sent(effects)).isEmpty();
     }
 
-    @Property
-    void theCursorIsAnIBeamOverFieldsAndAHandOverPressables(@ForAll("trees") Node<String> tree,
-                                               @ForAll("viewports") Size viewport,
-                                               @ForAll("events") List<Pointer.Event> before,
-                                               @ForAll("points") Point p) {
-        var measured = Layout.measure(tree, viewport, Trees.TEXT);
-        var events = new ArrayList<>(before);
-        events.add(new Pointer.Move(p));
-        Pointer.State<String> state = Pointer.initial();
-        for (var e : events) {
-            state = Pointer.step(state, e, measured).state();
-        }
-        var path = HitTest.path(measured, p);
-        var expected = !path.isEmpty() && path.getLast().content() instanceof Node.Input<String> ? Pointer.Cursor.TEXT
-                : HitTest.pressableAt(measured, p).isPresent() ? Pointer.Cursor.HAND : Pointer.Cursor.ARROW;
-        assertThat(state.cursor()).isEqualTo(expected);
-    }
-
-    @Property
-    void theCursorIsSetOnlyWhenItChanges(@ForAll("trees") Node<String> tree, @ForAll("viewports") Size viewport,
-                                         @ForAll("events") List<Pointer.Event> events) {
-        var measured = Layout.measure(tree, viewport, Trees.TEXT);
-        Pointer.State<String> state = Pointer.initial();
-        for (var e : events) {
-            var step = Pointer.step(state, e, measured);
-            var set = step.effects().stream().filter(Pointer.SetCursor.class::isInstance).toList();
-            if (step.state().cursor() == state.cursor()) {
-                assertThat(set).isEmpty();
-            } else {
-                assertThat(set).containsExactly(new Pointer.SetCursor<>(step.state().cursor()));
-            }
-            state = step.state();
-        }
-    }
-
     @Example
     void pressingOneButtonAndReleasingOnAnotherSendsNothing() {
         var app = Headless.start(Counter.PROGRAM, Size.of(400, 300));

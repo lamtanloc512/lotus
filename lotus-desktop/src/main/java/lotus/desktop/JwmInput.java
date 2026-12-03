@@ -8,6 +8,7 @@ import io.github.humbleui.jwm.EventKey;
 import io.github.humbleui.jwm.EventMouseButton;
 import io.github.humbleui.jwm.EventMouseMove;
 import io.github.humbleui.jwm.EventWindowFocusOut;
+import io.github.humbleui.jwm.MouseCursor;
 import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
@@ -17,7 +18,10 @@ import lotus.api.Modifier;
 import lotus.core.Interaction;
 import lotus.core.Point;
 
-/** Translates JWM's input events into lotus ones: keys and modifier masks, wheel and trackpad scrolls. Pure. */
+/**
+ * Translates JWM's input events into lotus ones (keys and modifier masks, wheel and trackpad scrolls) and lotus
+ * pointer shapes into JWM's. Pure.
+ */
 final class JwmInput {
 
     private JwmInput() {
@@ -71,6 +75,20 @@ final class JwmInput {
             }
         }
         return out;
+    }
+
+    /** The system pointer for {@code cursor}. */
+    static MouseCursor mouseCursor(lotus.api.Cursor cursor) {
+        return switch (cursor) {
+            case ARROW -> MouseCursor.ARROW;
+            case TEXT -> MouseCursor.IBEAM;
+            case HAND -> MouseCursor.POINTING_HAND;
+            case RESIZE_COLUMN -> MouseCursor.RESIZE_WE;
+            case RESIZE_ROW -> MouseCursor.RESIZE_NS;
+            case NOT_ALLOWED -> MouseCursor.NOT_ALLOWED;
+            case CROSSHAIR -> MouseCursor.CROSSHAIR;
+            case WAIT -> MouseCursor.WAIT;
+        };
     }
 
     static EnumSet<Modifier> modifiers(int mask) {
