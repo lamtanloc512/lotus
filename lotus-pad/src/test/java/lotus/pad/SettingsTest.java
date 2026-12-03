@@ -214,6 +214,11 @@ class SettingsTest {
         assertThat(port.options.allowedCommands()).isEmpty();
 
         app.send(new Settings.Pick(Settings.Section.MODEL)).settle();
+        assertThat(app.dump()).contains("text \"Saved\"").doesNotContain("text \"Discard\"");
+        app.send(new Settings.ModelName("claude-haiku-5-5")).settle();
+        assertThat(app.dump()).contains("text \"Unsaved changes\"").contains("text \"Discard\"");
+        app.press("Discard").settle();
+        assertThat(app.dump()).contains("text \"Saved\"").doesNotContain("text \"Unsaved changes\"");
         app.send(new Settings.KeyDraft("sk-ant-api03-secret-key-9876")).send(new Settings.ModelName("claude-opus-5-5"))
                 .send(new Settings.SaveModel()).settle();
         assertThat(port.settings.apiKey()).isEqualTo("sk-ant-api03-secret-key-9876");
@@ -316,6 +321,29 @@ class SettingsTest {
         app.press("gpt-6.2-sol").settle().send(new Settings.SaveModel()).settle();
         assertThat(port.settings.provider()).isEqualTo(AgentSettings.Provider.CODEX);
         assertThat(port.settings.model()).isEqualTo("gpt-6.2-sol");
+    }
+
+    @Provide
+    Arbitrary<AgentSettings> savedSettings() {
+        var provider = Arbitraries.of(AgentSettings.Provider.class);
+        var model = Arbitraries.of("claude-opus-5-5", "gpt-6.2-sol", "", "llama");
+        var url = Arbitraries.of("", "https://openrouter.ai/api/v1", "http://localhost:11434/v1");
+        return Combinators.combine(provider, model, url).as((p, m, u) -> new AgentSettings(p, "sk-saved", m, u));
+    }
+
+    /** Law: the model fields have nothing to save as saved, and again after Discard; any edit has something. */
+    @Property
+    void onlyAnEditLeavesSomethingToSave(@ForAll("savedSettings") AgentSettings saved,
+                                         @ForAll("savedSettings") AgentSettings other) {
+        var open = new Settings.Open(Settings.Section.MODEL, Settings.ModelDraft.of(saved), "", "", saved,
+                Settings.Models.NONE);
+        assertThat(open.changed()).isFalse();
+        var edited = open.draft(Settings.ModelDraft.of(other));
+        assertThat(edited.changed()).isEqualTo(!Settings.ModelDraft.of(other).equals(Settings.ModelDraft.of(saved)));
+        var keyed = open.draft(new Settings.ModelDraft(saved.provider(), "sk-new", saved.model(), saved.baseUrl(),
+                saved.auth()));
+        assertThat(keyed.changed()).isTrue();
+        assertThat(keyed.draft(Settings.ModelDraft.of(keyed.saved())).changed()).isFalse(); // what Discard does
     }
 
     @Example
