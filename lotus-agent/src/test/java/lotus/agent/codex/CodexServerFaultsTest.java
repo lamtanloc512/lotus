@@ -34,7 +34,7 @@ class CodexServerFaultsTest {
             Files.write(script, in.readAllBytes());
         }
         var codex = dir.resolve("codex");
-        Files.writeString(codex, "#!/bin/sh\nexec python3 -u \"" + script + "\"\n");
+        Files.writeString(codex, "#!/bin/sh\nFAKE_CODEX_STATE=\"" + dir + "\" exec python3 -u \"" + script + "\"\n");
         Files.setPosixFilePermissions(codex, PosixFilePermissions.fromString("rwx------"));
         server = new CodexServer(new Codex(codex), Duration.ofSeconds(30),
                 new Patience(Duration.ofMillis(50), Duration.ofMillis(200), Duration.ofMillis(1500)),
