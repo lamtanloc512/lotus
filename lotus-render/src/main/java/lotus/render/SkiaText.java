@@ -75,6 +75,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     private final Sizes sizes = new Sizes();
     private int shaped;
     private int inked;
+    private long shapes;
     private final LinkedHashMap<InkKey, List<Ink>> inks = new LinkedHashMap<>(64, 0.75f, true);
     private final java.util.HashMap<Face, Typeface> typefaces = new java.util.HashMap<>();
     private final Shaper shaper = Shaper.make(FontMgr.getDefault());
@@ -220,6 +221,26 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     /** Paragraphs shaped so far: a measure of the work the caches save. For tests. */
     int shaped() {
         return shaped;
+    }
+
+    /**
+     * What this object has shaped since it was made: a frame that shapes nothing new leaves it unchanged.
+     *
+     * @param paragraphs paragraphs built (each shapes its whole text)
+     * @param inks       paragraphs broken into glyph runs to draw
+     * @param shapes     calls to the shaper (one per run of one colour on one line, or per width asked of one)
+     */
+    public record Work(long paragraphs, long inks, long shapes) {
+
+        /** The work done since {@code before}. */
+        public Work since(Work before) {
+            return new Work(paragraphs - before.paragraphs, inks - before.inks, shapes - before.shapes);
+        }
+    }
+
+    /** The work done so far. */
+    public Work work() {
+        return new Work(shaped, inked, shapes);
     }
 
     /** Paragraphs shaped into glyph runs to draw so far. For tests. */
@@ -602,6 +623,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         if (s.isEmpty()) {
             return x;
         }
+        shapes++;
         float spacing = spec.letterSpacing();
         float[] pen = {x};
         try (var font = new Font(typeface(spec, seg.weight(), seg.italic()), spec.fontSize())) {

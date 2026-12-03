@@ -43,7 +43,7 @@ import lotus.render.SkiaText;
  * <p>Run from the repository's root:
  * <pre>
  * mvn -q test-compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt -Dmdep.includeScope=test -pl lotus-pad -am
- * java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/test-classes:lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.FrameBench [agent] [editor] [folder] [idle]
+ * java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/test-classes:lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.FrameBench [agent] [editor] [folder] [idle] [resize] [big] [minified] [transcript] [refs] [review] [tabs]
  * </pre>
  */
 final class FrameBench {
@@ -56,7 +56,8 @@ final class FrameBench {
     }
 
     public static void main(String[] args) throws IOException {
-        var which = args.length == 0 ? List.of("agent", "editor", "folder", "idle", "resize") : List.of(args);
+        var which = args.length == 0 ? List.of("agent", "editor", "folder", "idle", "resize", "big", "minified",
+                "transcript", "refs", "review", "tabs") : List.of(args);
         System.out.printf(Locale.ROOT, "machine: %s, %s %s, %d cores, Java %s%n", cpu(), System.getProperty("os.name"),
                 System.getProperty("os.version"), Runtime.getRuntime().availableProcessors(),
                 System.getProperty("java.version"));
@@ -80,6 +81,27 @@ final class FrameBench {
             }
             if (which.contains("resize")) {
                 resize(theme, skia);
+            }
+            if (which.contains("big")) {
+                big(theme, skia);
+            }
+            if (which.contains("minified")) {
+                minified(theme, skia, false);
+            }
+            if (which.contains("minified") || which.contains("wrapped")) {
+                minified(theme, skia, true);
+            }
+            if (which.contains("transcript")) {
+                heavyTranscript(theme, skia);
+            }
+            if (which.contains("refs")) {
+                refs(theme, skia);
+            }
+            if (which.contains("review")) {
+                review(theme, skia);
+            }
+            if (which.contains("tabs")) {
+                tabs(theme, skia);
             }
         }
     }
@@ -283,6 +305,245 @@ final class FrameBench {
                 rig.input.focus().map(f -> f.id().toString()).orElse("none"), rig.idleFrames(10));
     }
 
+    /** A file of {@code lines} lines of Java. */
+    static String java(int lines) {
+        var out = new StringBuilder();
+        for (int i = 0; i < lines; i++) {
+            out.append(CODE[i % CODE.length].replace("N", String.valueOf(i))).append('\n');
+        }
+        return out.toString();
+    }
+
+    /** One frame that opens {@code file}: its contents read beforehand, as the command would. */
+    private static Sample open(Rig rig, Path file) throws IOException {
+        rig.queue.add(new Pad.Opened(file, lotus.api.Result.ok(Disk.read(file)), true));
+        rig.now += VSYNC;
+        return rig.frame();
+    }
+
+    private static void typeAndScroll(Rig rig, String name, int keys, float wheel) {
+        var typing = new Stats(name + ": typing");
+        for (int i = 0; i < keys; i++) {
+            rig.now += VSYNC * 6;
+            rig.feed(Interaction.TextInput.of(i % 10 == 9 ? " " : "x"));
+            typing.add(rig.frame());
+        }
+        typing.print();
+        var scroll = new Stats(name + ": scroll");
+        for (int i = 0; i < 240; i++) {
+            rig.now += VSYNC;
+            rig.feed(new Interaction.Wheel(Point.of(600, 400), (i / 30) % 2 == 0 ? wheel : 0,
+                    (i / 30) % 2 == 0 ? 60 : -60));
+            scroll.add(rig.frame());
+        }
+        scroll.print();
+    }
+
+    /** A 30,000-line Java file: opening it, typing, scrolling. */
+    private static void big(Theme theme, SkiaText skia) throws IOException {
+        var root = Files.createTempDirectory("bench-big");
+        var file = Files.writeString(root.resolve("Big.java"), java(30_000));
+        var rig = Rig.start(root, theme, skia, h -> h.send(new Harness.ShowView(Harness.View.EDITOR)));
+        rig.warm(5);
+        var open = new Stats("java 30k lines: open");
+        open.add(open(rig, file));
+        open.print();
+        rig.warm(5);
+        typeAndScroll(rig, "java 30k lines", 200, 0);
+    }
+
+    /** A file of one line of 300,000 characters (minified JavaScript), with long lines wrapped or not. */
+    private static void minified(Theme theme, SkiaText skia, boolean wrap) throws IOException {
+        var root = Files.createTempDirectory("bench-min");
+        var line = new StringBuilder();
+        for (int i = 0; line.length() < 300_000; i++) {
+            line.append("function f").append(i).append("(a,b){return a.map(x=>x*").append(i).append(")+b.length};");
+        }
+        var file = Files.writeString(root.resolve("app.min.js"), line.append('\n'));
+        var rig = Rig.start(root, theme, skia, h -> {
+            h.send(new Harness.ShowView(Harness.View.EDITOR));
+            if (wrap != h.state().prefs().wrap()) {
+                h.send(new Settings.ToggleWrap());
+            }
+        });
+        rig.warm(5);
+        var name = "minified 300k" + (wrap ? " wrapped" : "");
+        var open = new Stats(name + ": open");
+        open.add(open(rig, file));
+        open.print();
+        rig.warm(5);
+        typeAndScroll(rig, name, 60, 120);
+    }
+
+    /**
+     * 300 items: replies, tool cards with 20,000-line outputs (some open, one shown whole), a file written of
+     * 20,000 lines, sub-agents with their own conversations, and a reply streaming at the end.
+     */
+    static Session heavy(int n) {
+        var big = lines("out ", 20_000);
+        var base = transcript(n, Session.Phase.RUNNING);
+        var items = new ArrayList<Session.Item>();
+        int i = 0;
+        for (var item : base.items()) {
+            if (item instanceof Session.Tool tool && tool.name().equals("execute")) {
+                var state = i % 3 == 0 ? Session.ToolState.FAILED : Session.ToolState.DONE;
+                items.add(new Session.Tool(tool.call(), tool.name(), tool.input(), tool.path(), state, big));
+            } else if (item instanceof Session.Tool tool && tool.name().equals("read_file") && i % 4 == 0) {
+                items.add(new Session.Tool(tool.call(), "write_file", "{\"path\":\"src/Gen" + i + ".java\","
+                        + "\"content\":" + json(lines("gen ", 20_000)) + "}", "src/Gen" + i + ".java",
+                        Session.ToolState.DONE, "Wrote it"));
+            } else if (item instanceof Session.Thought && i % 5 == 0) {
+                var inner = transcript(40, Session.Phase.IDLE);
+                items.add(new Session.SubAgent("agent" + i, "explorer" + i, "explore", "Find the callers of step " + i,
+                        "bench", i % 2 == 0 ? Session.AgentState.RUNNING : Session.AgentState.DONE, 12, inner));
+            } else {
+                items.add(item);
+            }
+            i++;
+        }
+        return new Session("s1", "Bench", items, Session.Phase.RUNNING, "", Map.of(), Session.Mode.ASK,
+                Session.Usage.NONE);
+    }
+
+    private static void heavyTranscript(Theme theme, SkiaText skia) throws IOException {
+        var root = Files.createTempDirectory("bench-heavy");
+        var rig = Rig.start(root, theme, skia, h -> { });
+        var session = heavy(300);
+        var put = new Stats("heavy 300: first frame");
+        long t = System.nanoTime();
+        rig.state = rig.state.harness(rig.state.harness().put(session));
+        rig.queue.add(new Harness.Event("s1", new AgentEvent.Text("stream", "")));
+        rig.now += VSYNC;
+        put.add(rig.frame());
+        put.print();
+        System.out.printf(Locale.ROOT, "  first frame %.1f ms%n", (System.nanoTime() - t) / 1e6);
+        rig.warm(20);
+        rig.queue.add(new Harness.Unclip(Chat.card("s1", "x0")));
+        rig.warm(5);
+        var rest = new Stats("heavy 300: rest");
+        for (int k = 0; k < 60; k++) {
+            rig.now += 0.5;
+            rest.add(rig.frame());
+        }
+        rest.print();
+        var scroll = new Stats("heavy 300: scroll");
+        for (int k = 0; k < 240; k++) {
+            rig.now += VSYNC;
+            rig.feed(new Interaction.Wheel(Point.of(500, 400), 0, (k / 30) % 2 == 0 ? -400 : 400));
+            scroll.add(rig.frame());
+        }
+        scroll.print();
+        var stream = new Stats("heavy 300: stream");
+        double due = rig.now;
+        int deltas = 0;
+        for (int k = 0; k < 240; k++) {
+            rig.now += VSYNC;
+            while (due <= rig.now) {
+                rig.queue.add(new Harness.Event("s1", new AgentEvent.Text("stream", DELTAS[deltas % DELTAS.length])));
+                deltas++;
+                due += 1.0 / 80;
+            }
+            stream.add(rig.frame());
+        }
+        stream.print();
+        var dialog = new Stats("heavy 300: sub-agent dialog");
+        rig.queue.add(new Harness.OpenAgent("s1", "agent0"));
+        rig.now += VSYNC;
+        dialog.add(rig.frame());
+        for (int k = 0; k < 30; k++) {
+            rig.now += VSYNC;
+            rig.feed(new Interaction.Wheel(Point.of(600, 400), 0, -200));
+            dialog.add(rig.frame());
+        }
+        dialog.print();
+    }
+
+    /** The references list with 2,000 places in a 30,000-line file. */
+    private static void refs(Theme theme, SkiaText skia) throws IOException {
+        var root = Files.createTempDirectory("bench-refs");
+        var file = Files.writeString(root.resolve("Big.java"), java(30_000));
+        var rig = Rig.start(root, theme, skia, h -> h.send(new Harness.ShowView(Harness.View.EDITOR))
+                .send(new Pad.Open(file, true)));
+        rig.warm(5);
+        var rows = new ArrayList<Code.Ref>();
+        for (int i = 0; i < 2000; i++) {
+            var at = new Lsp.Pos(i * 15, 8);
+            rows.add(new Code.Ref(new Lsp.Location(file, new Lsp.Span(at, at)),
+                    "        return values.size() > " + i + " ? values.get(" + i + ") : fallback;"));
+        }
+        var show = new Stats("refs 2000: show");
+        rig.state = rig.state.code(rig.state.code().refs(new Code.Places("References to valueN", rows)))
+                .panel(Pad.Panel.REFERENCES);
+        rig.queue.add(new Harness.ChooseMode(rig.state.harness().session().mode()));
+        rig.now += VSYNC;
+        show.add(rig.frame());
+        show.print();
+        rig.warm(5);
+        typeAndScroll(rig, "refs 2000", 100, 0);
+        var list = new Stats("refs 2000: scroll list");
+        for (int i = 0; i < 120; i++) {
+            rig.now += VSYNC;
+            rig.feed(new Interaction.Wheel(Point.of(600, 120), 0, (i / 30) % 2 == 0 ? 60 : -60));
+            list.add(rig.frame());
+        }
+        list.print();
+    }
+
+    /** The review dialog over a session that changed 80 files of 400 lines each. */
+    private static void review(Theme theme, SkiaText skia) throws IOException {
+        var root = Files.createTempDirectory("bench-review");
+        var changes = new java.util.LinkedHashMap<String, lotus.agent.FileChange>();
+        for (int f = 0; f < 80; f++) {
+            var before = java(400);
+            var after = before.replace("fallback;", "fallback; // checked").replace("static int value1", "int v1");
+            var path = "src/pkg" + f / 10 + "/File" + f + ".java";
+            changes.put(path, new lotus.agent.FileChange(path, before, after, before));
+        }
+        var rig = Rig.start(root, theme, skia, h -> { });
+        var s = transcript(40, Session.Phase.IDLE);
+        s = new Session(s.id(), s.title(), s.items(), s.phase(), s.reply(), changes, s.mode(), s.usage());
+        rig.state = rig.state.harness(rig.state.harness().put(s));
+        rig.warm(10);
+        var open = new Stats("review 80 files: open");
+        rig.queue.add(new Review.Show());
+        rig.now += VSYNC;
+        open.add(rig.frame());
+        open.print();
+        rig.warm(5);
+        var scroll = new Stats("review 80 files: scroll");
+        for (int i = 0; i < 240; i++) {
+            rig.now += VSYNC;
+            rig.feed(new Interaction.Wheel(Point.of(600, 400), 0, (i / 30) % 2 == 0 ? -300 : 300));
+            scroll.add(rig.frame());
+        }
+        scroll.print();
+    }
+
+    /** Sixty files open in tabs: switching between them, typing in one. */
+    private static void tabs(Theme theme, SkiaText skia) throws IOException {
+        var root = Files.createTempDirectory("bench-tabs");
+        var files = new ArrayList<Path>();
+        for (int f = 0; f < 60; f++) {
+            files.add(Files.writeString(root.resolve("File" + f + ".java"), java(2000)));
+        }
+        var rig = Rig.start(root, theme, skia, h -> {
+            h.send(new Harness.ShowView(Harness.View.EDITOR));
+            for (var file : files) {
+                h.send(new Pad.Open(file, true)).settle();
+            }
+        });
+        rig.warm(5);
+        System.out.printf(Locale.ROOT, "tabs: %d open%n", rig.state.docs().size());
+        var show = new Stats("tabs 60: switch");
+        for (int i = 0; i < 120; i++) {
+            rig.now += VSYNC * 6;
+            rig.queue.add(new Pad.Show(i * 7 % rig.state.docs().size()));
+            show.add(rig.frame());
+        }
+        show.print();
+        typeAndScroll(rig, "tabs 60", 100, 0);
+    }
+
     // ---- the transcript -------------------------------------------------------------------------
 
     private static final String[] DELTAS = {"The ", "cha", "nge ", "keeps ", "the ", "old ", "beha", "viour; ",
@@ -351,7 +612,7 @@ final class FrameBench {
 
     /** One stage's times of one frame, in nanoseconds, with what it did. */
     record Sample(long input, long update, long view, long layout, long interaction, long paint, int messages,
-                  int measures) {
+                  int measures, SkiaText.Work work) {
         long total() {
             return input + update + view + layout + interaction + paint;
         }
@@ -436,6 +697,7 @@ final class FrameBench {
             long t2 = t1;
             long t3 = t1;
             int before = text.calls;
+            var work = skia.work();
             if (messages > 0) {
                 var node = program.render(state);
                 views++;
@@ -463,7 +725,8 @@ final class FrameBench {
             long t5 = System.nanoTime();
             Interaction.nextFrameAt(input, measured, Platform.MAC);
             long t6 = System.nanoTime();
-            return new Sample(fed, t1 - t0, t2 - t1, t3 - t2, (t4 - t3) + (t6 - t5), t5 - t4, messages, measures);
+            return new Sample(fed, t1 - t0, t2 - t1, t3 - t2, (t4 - t3) + (t6 - t5), t5 - t4, messages, measures,
+                    skia.work().since(work));
         }
 
         /** The frames a host would draw in {@code seconds} with no input, following {@code nextFrameAt}. */
@@ -536,15 +799,23 @@ final class FrameBench {
         }
 
         void print() {
-            System.out.printf(Locale.ROOT, "%-34s total %s | input %s update %s view %s layout %s interaction %s"
-                            + " paint %s%n", name, q(Sample::total), q(Sample::input), q(Sample::update), q(Sample::view),
-                    q(Sample::layout), q(Sample::interaction), q(Sample::paint));
+            System.out.printf(Locale.ROOT, "%-34s total %s max %.2f | input %s update %s view %s layout %s"
+                            + " interaction %s paint %s | shaped per frame: paragraphs %s inks %s shapes %s%n", name,
+                    q(Sample::total), samples.stream().mapToLong(Sample::total).max().orElse(0) / 1e6, q(Sample::input),
+                    q(Sample::update), q(Sample::view), q(Sample::layout), q(Sample::interaction), q(Sample::paint),
+                    n(s -> s.work().paragraphs()), n(s -> s.work().inks()), n(s -> s.work().shapes()));
         }
 
         private String q(java.util.function.ToLongFunction<Sample> f) {
             long[] v = samples.stream().mapToLong(f).sorted().toArray();
             return String.format(Locale.ROOT, "%.2f/%.2f", v[v.length / 2] / 1e6,
                     v[Math.min(v.length - 1, (int) Math.ceil(v.length * 0.95) - 1)] / 1e6);
+        }
+
+        /** Median and largest of a count. */
+        private String n(java.util.function.ToLongFunction<Sample> f) {
+            long[] v = samples.stream().mapToLong(f).sorted().toArray();
+            return v[v.length / 2] + "/" + v[v.length - 1];
         }
     }
 
