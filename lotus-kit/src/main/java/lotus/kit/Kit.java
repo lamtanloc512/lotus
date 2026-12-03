@@ -688,9 +688,15 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     private static final float MENU_PADDING = 4;
 
-    /** A menu item's height: a control of the default size, or a half as tall again with a second line. */
+    /**
+     * The size of a menu's rows: the tab's ({@link Size#SM}), so a menu's text is as large as the tab strip's and the
+     * folder tree's, as in a native menu, not a step larger.
+     */
+    public static final Size MENU_SIZE = Size.SM;
+
+    /** A menu item's height: a control of {@link #MENU_SIZE}, or a half as tall again with a second line. */
     private float itemHeight(boolean detailed) {
-        float h = metrics(Size.DEFAULT).height();
+        float h = metrics(MENU_SIZE).height();
         return detailed ? h * 13 / 8 : h;
     }
 
@@ -701,7 +707,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                     .color(theme.mutedForeground())).align(Align.CENTER).height(metrics(Size.SM).height())
                     .padding(Insets.symmetric(0, metrics(Size.SM).padding()));
             case MenuEntry.Item<M> item -> {
-                var m = metrics(Size.DEFAULT);
+                var m = metrics(MENU_SIZE);
                 var tone = !item.enabled() ? theme.mutedForeground()
                         : item.danger() ? theme.destructive() : theme.foreground();
                 var parts = new ArrayList<Node<M>>();
