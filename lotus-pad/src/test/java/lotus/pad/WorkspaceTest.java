@@ -55,11 +55,22 @@ class WorkspaceTest {
         }
     }
 
-    /** Answers every request with a line and ends the turn. */
+    /** Answers every request with a line and ends the turn, or stops to ask when {@code pause}. */
     private static final class Quick implements AgentPort {
+        final boolean pause;
+
+        Quick(boolean pause) {
+            this.pause = pause;
+        }
+
         @Override
         public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
             emit.accept(new AgentEvent.Text("b1", "Done: " + request));
+            if (pause) {
+                emit.accept(new AgentEvent.ToolCall("c1", "edit_file", "{\"path\":\"a.txt\"}", "a.txt"));
+                emit.accept(new AgentEvent.Approval("r1", List.of("c1")));
+                return;
+            }
             emit.accept(new AgentEvent.Finished("", false));
         }
 
@@ -95,6 +106,8 @@ class WorkspaceTest {
     private long now = 1_700_000_000_000L;
     private lotus.process.ProcessPort port = lotus.process.ProcessPort.NONE;
     private Optional<Path> chosen = Optional.empty();
+    private boolean pausing;
+    private HotExit.Backups unsaved = HotExit.Backups.NONE;
 
     @BeforeTry
     void folders() throws IOException {
@@ -122,9 +135,9 @@ class WorkspaceTest {
     private Headless<Pad.Model, Pad.Msg> launch(boolean fresh, Prefs prefs) {
         now += 100_000;
         long at = now;
-        var env = new Pad.Env(quits::incrementAndGet, () -> chosen, p -> { }, new Quick(), p -> { }, Pad.Watcher.NONE,
+        var env = new Pad.Env(quits::incrementAndGet, () -> chosen, p -> { }, new Quick(pausing), p -> { }, Pad.Watcher.NONE,
                 Pad.Shell.NONE, List::of, LanguagePort.NONE, new SessionFiles(sessions, at, () -> at),
-                lotus.git.GitPort.NONE, port, HotExit.Backups.NONE, store);
+                lotus.git.GitPort.NONE, port, unsaved, store);
         return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN, prefs,
                         UserKeys.NONE, fresh), Size.of(1400, 900), TextMeasurer.monospace(), Platform.MAC)
                 .settle();
@@ -363,5 +376,57 @@ class WorkspaceTest {
                 walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
             }
         }
+    }
+
+    @Example
+    void aSessionThatWasWaitingComesBackIdleWithItsNotice() {
+        pausing = true;
+        var app = launch();
+        app.type("Say hello").key("enter").settle(); // never answered
+        assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.ASKING);
+        app.send(new Pad.Quit()).settle();
+        pausing = false;
+        var again = launch();
+        var s = again.state().harness().session();
+        assertThat(s.phase()).isEqualTo(Session.Phase.IDLE);
+        assertThat(s.items().getLast()).isEqualTo(new Session.Notice(Session.INTERRUPTED, true));
+        assertThat(again.state().harness().sessions()).hasSize(1);
+    }
+
+    @Example
+    void aLibraryTabAndAPictureComeBackAsWhatTheyAre() throws IOException {
+        var source = Files.createDirectories(root.resolve(".lotuspad/sources/jdt/java.base/abc"));
+        Files.writeString(source.resolve("String.java"), "package java.lang;\npublic final class String {}\n");
+        Files.write(root.resolve("dot.png"), java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="));
+        var app = launch();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        app.send(new Pad.Open(source.resolve("String.java"))).settle();
+        app.send(new Pad.Open(root.resolve("dot.png"))).settle();
+        assertThat(app.state().docs().get(1)).isInstanceOf(Pad.Picture.class);
+        app.send(new Pad.Quit()).settle();
+
+        var again = launch();
+        assertThat(again.state().docs()).hasSize(2);
+        assertThat(again.state().docs().get(0).readOnly()).isTrue();
+        assertThat(again.state().docs().get(1)).isInstanceOf(Pad.Picture.class);
+        assertThat(again.state().tab().orElseThrow().name()).isEqualTo("dot.png");
+    }
+
+    @Example
+    void unsavedFilesKeptAtQuitComeBackInTheWorkspacesOrder() {
+        unsaved = new HotExitTest.Memory();
+        var app = worked();
+        app.send(new Pad.Show(1)).settle();
+        app.send(Pad.Edit.of("changed in b\n")).settle();
+        app.send(new Pad.Quit()).settle();
+
+        var again = launch();
+        assertThat(names(again)).containsExactly("a.txt", "b.txt", "c.txt");
+        var b = again.state().docs().get(1).asText().orElseThrow();
+        assertThat(b.text().toString()).isEqualTo("changed in b\n");
+        assertThat(b.dirty()).isTrue();
+        assertThat(again.state().docs().get(0).dirty()).isFalse();
+        assertThat(again.state().panes().split()).isTrue();
     }
 }
