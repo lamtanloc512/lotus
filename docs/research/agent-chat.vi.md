@@ -31,7 +31,8 @@ Ghi chú này không tải trang nào: nó viết từ những gì các công c�
    (`path:12` hoặc `#L12` cho dòng). Câu trả lời đang chảy về giữ nguyên các nút: khối được khóa theo vị trí, và một
    rào chưa đóng đã là code. `Markdown.cached` nhớ những gì vừa đọc (có giới hạn số văn bản và số ký tự), nên bản
    hội thoại dài không phải đọc lại mọi câu trả lời mỗi khung hình. Thẻ hover dùng cùng bộ đọc và cách vẽ.
-2. **Thẻ công cụ gập được.** Đầu thẻ (mũi tên, biểu tượng, việc đã làm, `+a −r`, trạng thái) mở và đóng thẻ. Thẻ
+2. **Thẻ công cụ gập được.** (Từ mục 10, thẻ là chi tiết của một hàng trong nhóm các bước; lời gọi `name › tool` của
+   sub-agent vẫn có thẻ riêng.) Đầu thẻ (mũi tên, biểu tượng, việc đã làm, `+a −r`, trạng thái) mở và đóng thẻ. Thẻ
    mở khi công cụ đang chạy, đang chờ trả lời hoặc thất bại, và đóng khi xong êm, cho đến khi người dùng lật nó
    (`Chat.flipped`: lần bấm lật nó khỏi mặc định). Khi mở, thẻ cho thấy lệnh và đầu ra, chỗ sửa dạng diff, hoặc đầu
    ra bằng phông code, cắt còn 12 dòng (12 dòng cuối với một lệnh) kèm "Show all N lines", và các nút nhẹ: Copy
@@ -87,6 +88,38 @@ Ghi chú này không tải trang nào: nó viết từ những gì các công c�
    subagents" khi agent đang chờ chúng. Mô hình là một `Session` riêng của sub-agent, gấp bằng cùng bộ reducer, được
    lưu trong tệp phiên (định dạng 4); các thread con của Codex được chuyển vào lượt chạy ngay khi lệnh spawn nêu tên
    chúng, kèm những gì chúng đã nói trước đó, và lượt chạy chỉ kết thúc khi chúng đã xong (CLAUDE.md, "Sub-agents").
+
+10. **Các bước như văn xuôi (task 8.2).** Bản hội thoại đọc như ứng dụng desktop của Claude: yêu cầu là một bong bóng
+   bên phải, câu trả lời là Markdown được vẽ và không có thẻ, còn các lời gọi công cụ nằm giữa chúng gập thành một
+   dòng chữ mờ ("Ran 4 commands, read README.md" kèm mũi tên). `Steps` thuần cắt các mục của phiên thành các phần, một
+   phép chia (không mất, không đổi thứ tự): `Group` là một chuỗi lời gọi công cụ cùng phần suy nghĩ, checkpoint và
+   lời gọi `todo_write` nằm giữa chúng (nó bắt đầu bằng một lời gọi, và call id của công cụ đầu tiên là khóa của nó);
+   `Agents` là các sub-agent liên tiếp (thẻ của chúng, như trước); mọi mục khác (yêu cầu, câu trả lời, thông báo, kế
+   hoạch, bản tóm tắt, và lời gọi do sub-agent thực hiện, tên dạng `name › tool`) kết thúc chuỗi và đứng riêng. Một
+   yêu cầu gửi giữa lượt là một bức tường như vậy, nên nó tách chuỗi thành hai nhóm. Dòng chảy về chỉ thêm vào phần mới
+   nhất và không bao giờ đổi khóa của phần đứng trước, nên không có gì bị đổi khóa hay mở lại khi lượt chạy tiếp tục.
+   Dòng chữ là `Steps.summary`: các loại được đếm theo thứ tự xuất hiện lần đầu (`Ran 4 commands`, `read README.md`
+   hoặc `read 3 files`, `edited Pad.java and 2 more`, `searched 2 patterns`, `fetched github.com`, `used diagnostics 2
+   times`), viết hoa chữ đầu, rồi `1 failed` màu lỗi và `1 not run` màu mờ. Khi agent đang làm trong nhóm mới nhất (phiên
+   đang chạy và nhóm là phần cuối, `HarnessView.lives`) dòng đó là dòng sống: vòng quay, việc đang làm (`doing`,
+   `running`, kèm dấu chấm lửng) và đồng hồ; nó trở thành bản tóm tắt khi có gì đó theo sau hoặc lượt kết thúc. Dòng
+   đang làm riêng vẫn còn cho khoảng giữa các nhóm (mô hình nghĩ trước lời gọi đầu tiên, viết câu trả lời sau một chuỗi)
+   và cho hộp thoại của sub-agent khi phần mới nhất của nó không phải một nhóm. Nhóm đóng cho đến khi người dùng bấm,
+   trừ khi có lời gọi đang chờ trả lời hoặc thất bại (`Steps.openByDefault`); khi mở, mỗi lời gọi một hàng (mũi tên, biểu
+   tượng, việc đã làm, `+a −r`, trạng thái; một lệnh thì ghi lệnh đã chạy), và bấm một hàng mở chi tiết của lời gọi như
+   thân thẻ trước đây (lệnh và đầu ra, diff, Open file, Open diff), tự mở với lời gọi thất bại
+   (`Steps.rowOpenByDefault`). Cả hai lần bấm là khóa của `Chat.flipped`, `Chat.steps(session, firstCall)` và
+   `Chat.card(session, call)`. Lời gọi của sub-agent hiện dưới dạng `name › tool` giữ thẻ của nó. Bong bóng là một hàng
+   chia 3 : 7 mà bên lớn giữ bong bóng sát mép phải, nên rộng tối đa 70% và không rộng hơn chữ của nó; Copy và Revert
+   vẫn nằm dưới nó khi agent rảnh. Các luật trong `StepsLawsTest` (các phần theo thứ tự chính là các mục; một nhóm
+   không chứa yêu cầu, câu trả lời, thông báo, kế hoạch hay bản tóm tắt; thêm một mục chỉ đổi phần mới nhất và giữ khóa
+   của nó; dòng tóm tắt nêu mỗi loại một lần theo thứ tự xuất hiện lần đầu và đếm lỗi; một nhóm mở đúng khi có lời gọi
+   đang chờ hoặc thất bại) và các view trong `StepsViewTest`; ảnh sinh từ `StepsShotsTest` (`-Dlotus.shots=<thư mục>`).
+
+   ![Một lượt: câu trả lời giữa các chuỗi bước, một chuỗi mở với một lời gọi thất bại](../images/agent-steps.png)
+   ![Cùng cảnh ở giao diện tối](../images/agent-steps-dark.png)
+   ![Chuỗi mới nhất đang chạy: dòng sống với đồng hồ](../images/agent-steps-live.png)
+   ![Cùng cảnh ở giao diện tối](../images/agent-steps-live-dark.png)
 
 Giữ từ trước: dòng trạng thái đang làm với vòng quay, bước hiện tại và đồng hồ; hàng đợi các yêu cầu gõ khi agent
 đang làm; Revert theo từng yêu cầu (checkpoint); xin phép kèm xem trước.
