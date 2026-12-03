@@ -306,6 +306,31 @@ public final class Screen {
         return Interpreter.resize(this, cols, rows);
     }
 
+    /**
+     * The screen cleared as ⌘K clears a terminal: the scrollback and the rows above the cursor's are gone, and the
+     * cursor's row (the prompt) and those below it move to the top. The program is not told; the rest stays.
+     */
+    public Screen cleared() {
+        var out = new Screen(this);
+        int from = primary == null ? row : 0;
+        var lines = new Line[rows];
+        var empty = new Line(cols, null, 0);
+        for (int r = 0; r < rows; r++) {
+            lines[r] = from + r < rows ? this.lines[from + r] : empty;
+        }
+        out.lines = lines;
+        out.row = row - from;
+        out.ring = null;
+        out.ringHead = 0;
+        out.ringSize = 0;
+        out.ringOwner = null;
+        if (out.saved != null) {
+            out.saved = new Saved(Math.max(0, out.saved.row() - from), out.saved.col(), out.saved.wrapPending(),
+                    out.saved.pen(), out.saved.charsets(), out.saved.origin());
+        }
+        return out;
+    }
+
     /** A screen and the bytes (as a string of ASCII) a program is waiting for, such as a cursor position report. */
     public record Applied(Screen screen, String reply) {
     }

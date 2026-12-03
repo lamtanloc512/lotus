@@ -196,6 +196,24 @@ public final class TermFeed implements AutoCloseable {
         }
     }
 
+    /** Replaces the screen with {@code change}'s and publishes at once (⌘K's clear, which the program never sees). */
+    public void change(java.util.function.UnaryOperator<Screen> change) {
+        lock.lock();
+        try {
+            if (closed) {
+                return;
+            }
+            var next = change.apply(term.screen());
+            if (next != term.screen()) {
+                term = new Terminal(term.parser(), next, "", List.of());
+                dirty = true;
+            }
+            send();
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** Publishes what has been parsed and not published, now. */
     public void flush() {
         lock.lock();

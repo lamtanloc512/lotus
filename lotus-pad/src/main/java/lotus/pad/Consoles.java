@@ -82,6 +82,14 @@ final class Consoles {
         }
     }
 
+    /** Clears {@code id}'s screen as ⌘K does ({@link Screen#cleared()}); nothing if it is not running. */
+    void clear(ProcessId id) {
+        var feed = feeds.get(id);
+        if (feed != null) {
+            feed.change(Screen::cleared);
+        }
+    }
+
     /** Resizes {@code id}'s screen and pseudo-terminal; nothing if it is not running. */
     void resize(ProcessId id, int columns, int rows) {
         var feed = feeds.get(id);

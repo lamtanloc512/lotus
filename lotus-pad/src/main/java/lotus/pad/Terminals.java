@@ -227,7 +227,11 @@ final class Terminals {
     // ---- messages ---------------------------------------------------------------------------------
 
     sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Shown, Gone, Input,
-            Typed, Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize {
+            Typed, Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear {
+    }
+
+    /** Clear tab {@code id}'s screen and scrollback, keeping the prompt (⌘K); the program is not told. */
+    record Clear(int id) implements Msg {
     }
 
     /** Show or hide the panel; shown with no tab, it starts a shell. */
@@ -324,6 +328,42 @@ final class Terminals {
     static final Map<String, String> ENVIRONMENT = Map.of("TERM", "xterm-256color", "COLORTERM", "truecolor",
             "TERM_PROGRAM", "Lotuspad");
 
+    /**
+     * What a terminal's program finds in its environment over {@code inherited}: {@link #ENVIRONMENT}, and a UTF-8
+     * locale when none is set (an app opened from the Finder has no {@code LANG}, and programs would then print
+     * accents as {@code ?}). Pure.
+     */
+    static Map<String, String> environment(Map<String, String> inherited) {
+        var out = new java.util.HashMap<>(ENVIRONMENT);
+        boolean locale = java.util.stream.Stream.of("LC_ALL", "LC_CTYPE", "LANG")
+                .anyMatch(k -> inherited.getOrDefault(k, "").strip().length() > 0);
+        if (!locale) {
+            out.put("LANG", "en_US.UTF-8");
+        }
+        return Map.copyOf(out);
+    }
+
+    /**
+     * The folder a program last said it is in (OSC 7, {@code file://host/path}, percent-encoded), as a path. Pure; a
+     * malformed or foreign address gives none.
+     */
+    static Optional<Path> folder(String cwd) {
+        if (!cwd.startsWith("file://")) {
+            return Optional.empty();
+        }
+        int slash = cwd.indexOf('/', "file://".length());
+        if (slash < 0) {
+            return Optional.empty();
+        }
+        try {
+            var path = java.net.URLDecoder.decode(cwd.substring(slash).replace("+", "%2B"),
+                    StandardCharsets.UTF_8);
+            return Optional.of(Path.of(path));
+        } catch (IllegalArgumentException e) { // a bad escape, or a path this system cannot name
+            return Optional.empty();
+        }
+    }
+
     /** The name a command shows: its program's file name. */
     static String name(List<String> command) {
         var first = command.isEmpty() ? "terminal" : command.getFirst();
@@ -346,13 +386,29 @@ final class Terminals {
                 }
                 yield Next.of(m.terminals(s.open(true)));
             }
-            case NewShell(var folder) -> {
+            case NewShell(var folder) -> { // in the shown terminal's folder when its shell says where it is
                 var command = shell(System.getenv(), Platform.current());
-                yield start(m, env, name(command), folder.orElse(m.root()), command, true);
+                var here = folder.or(() -> s.shown().flatMap(t -> folder(t.term().screen().cwd())));
+                yield start(m, env, name(command), here.orElse(m.root()), command, true);
             }
             case Run(var title, var folder, var command) -> start(m, env, title, folder, command, false);
             case Pick(var id) -> s.tab(id).isEmpty() ? Next.of(m)
-                    : Next.of(m.terminals(new State(true, s.tabs(), id, s.nextId(), s.height(), s.grab(), s.tasks(), s.last())));
+                    : Next.of(m.terminals(new State(true, s.tabs(), id, s.nextId(), s.height(), s.grab(), s.tasks(),
+                    s.last()).with(s.tab(id).get().unseen(false))));
+            case Clear(var id) -> {
+                var tab = s.tab(id);
+                if (tab.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var consoles = env.consoles();
+                var cleared = tab.get().term(new Terminal(tab.get().term().parser(),
+                        tab.get().term().screen().cleared(), "", List.of())).selection(Optional.empty());
+                yield Next.of(m.terminals(s.with(cleared.scrolled(0, 0))), tab.get().running()
+                        ? Cmd.perform(() -> {
+                            consoles.clear(Tab.pid(id));
+                            return true;
+                        }, r -> new Wrote(-1, r)) : Cmd.none());
+            }
             case Close(var id) -> {
                 var tab = s.tab(id);
                 if (tab.isEmpty()) {
@@ -471,7 +527,8 @@ final class Terminals {
         var tabs = new ArrayList<>(s.tabs());
         tabs.add(tab);
         var consoles = env.consoles();
-        var launch = Launch.terminal(command, folder, new WindowSize(COLUMNS, ROWS)).withEnvironment(ENVIRONMENT);
+        var launch = Launch.terminal(command, folder, new WindowSize(COLUMNS, ROWS))
+                .withEnvironment(environment(System.getenv()));
         Cmd<Pad.Msg> run = Cmd.stream(emit -> consoles.run(Tab.pid(id), launch, SCROLLBACK,
                 e -> emit.accept(new Event(id, e)), f -> emit.accept(new Shown(id, f))), r -> new Gone(id, r));
         return Next.of(m.terminals(new State(true, tabs, id, id + 1, s.height(), s.grab(), s.tasks(), s.last())), run);
@@ -493,7 +550,9 @@ final class Terminals {
     private static Next<Pad.Model, Pad.Msg> shown(Pad.Model m, Pad.Env env, Tab tab, lotus.core.vt.TermFeed.Frame frame) {
         var term = frame.terminal();
         long pushed = term.screen().scrolledOff() - tab.term().screen().scrolledOff();
-        var next = tab.term(term);
+        var s = m.terminals();
+        boolean seen = s.open() && s.active() == tab.id();
+        var next = tab.term(term).unseen(tab.unseen() || !seen);
         if (!term.screen().title().isBlank()) {
             next = next.title(term.screen().title());
         }
@@ -629,16 +688,17 @@ final class Terminals {
         var pills = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var tab : s.tabs()) {
             boolean shown = tab.id() == s.active();
-            Node<Pad.Msg> lead = tab.running() ? k.tabIcon(Icons.TERMINAL, shown)
-                    : k.tabDot(((Ended) tab.status()).exit().success() ? t.success() : t.destructive());
+            Node<Pad.Msg> lead = !tab.running()
+                    ? k.tabDot(((Ended) tab.status()).exit().success() ? t.success() : t.destructive())
+                    : tab.unseen() && !shown ? k.tabDot(t.info()) : k.tabIcon(Icons.TERMINAL, shown);
             var title = tab.title().length() > 24 ? tab.title().substring(0, 23) + "…" : tab.title();
             pills.add(k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Close(tab.id()), Kit.Size.XS),
                     new Pick(tab.id())).key("terminal-" + tab.id()));
         }
         var tab = s.shown().get();
         var note = switch (tab.status()) {
-            case Running _ -> tab.scroll() > 0 ? k.text(tab.scroll() + " lines back", Type.XS)
-                    .color(t.mutedForeground()) : ui.row();
+            case Running _ -> tab.scroll() > 0 ? HarnessView.quiet(k, Icons.ARROW_DOWN, tab.scroll() + " lines back",
+                    new Scroll(tab.id(), -tab.scroll())) : ui.row();
             case Ended(var exit) -> k.text(ended(exit), Type.XS).color(exit.success() ? t.mutedForeground()
                     : t.destructive());
         };
@@ -661,6 +721,9 @@ final class Terminals {
         var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(lotus.api.Axis.COLUMN, Resize::new);
         var panel = ui.column(edge, k.separator(), bar, grid).height(s.height()).shrinkTo(MIN)
                 .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
+        if (platform == Platform.MAC) { // Ctrl+K elsewhere is the shell's own (kill to the line's end)
+            panel = panel.onKey("mod-k", new Clear(id));
+        }
         return Optional.of(panel);
     }
 

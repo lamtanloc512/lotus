@@ -301,4 +301,76 @@ class TerminalsTest {
         app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 30, 0, 330, room))).settle();
         assertThat(app.state().terminals().height()).isEqualTo(Math.max(Terminals.MIN, Math.min(tall, shownBefore) - 30));
     }
+
+    @Example
+    void aUtf8LocaleIsSetOnlyWhenNoneIs() {
+        assertThat(Terminals.environment(java.util.Map.of())).containsEntry("LANG", "en_US.UTF-8")
+                .containsEntry("TERM", "xterm-256color").containsEntry("COLORTERM", "truecolor")
+                .containsEntry("TERM_PROGRAM", "Lotuspad");
+        assertThat(Terminals.environment(java.util.Map.of("LANG", "vi_VN.UTF-8"))).doesNotContainKey("LANG");
+        assertThat(Terminals.environment(java.util.Map.of("LC_ALL", "C.UTF-8"))).doesNotContainKey("LANG");
+    }
+
+    @Example
+    void aNewShellOpensWhereTheShownOneSaysItIs() {
+        assertThat(Terminals.folder("file://mac.local/Users/me/My%20Dir")).contains(Path.of("/Users/me/My Dir"));
+        assertThat(Terminals.folder("file:///tmp/a+b")).contains(Path.of("/tmp/a+b"));
+        assertThat(Terminals.folder("http://x/y")).isEmpty();
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        out(app, id, "\u001b]7;file://host" + root.toAbsolutePath() + "/sub\u0007$ ");
+        app.send(new Terminals.NewShell(Optional.empty())).settle();
+        assertThat(port.launches.getLast().directory()).isEqualTo(root.toAbsolutePath().resolve("sub"));
+    }
+
+    @Example
+    void aTabThatPrintsWhileHiddenShowsADotUntilPicked() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int first = shown(app).id();
+        app.send(new Terminals.NewShell(Optional.empty())).settle();
+        int second = shown(app).id();
+        out(app, first, "build done\r\n");
+        assertThat(app.state().terminals().tab(first).orElseThrow().unseen()).isTrue();
+        assertThat(app.state().terminals().tab(second).orElseThrow().unseen()).isFalse();
+        app.send(new Terminals.Pick(first)).settle();
+        assertThat(app.state().terminals().tab(first).orElseThrow().unseen()).isFalse();
+    }
+
+    @Example
+    void commandKClearsTheScrollbackAndKeepsThePrompt() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        var lines = new StringBuilder();
+        for (int i = 0; i < 80; i++) {
+            lines.append("line ").append(i).append("\r\n");
+        }
+        out(app, id, lines + "$ ls");
+        app.send(new Terminals.Clear(id)).settle();
+        var screen = shown(app).term().screen();
+        assertThat(screen.scrollbackSize()).isZero();
+        assertThat(screen.text()).isEqualTo("$ ls");
+        assertThat(screen.cursor().row()).isZero();
+        assertThat(port.written.toString()).isEmpty(); // the program is not told
+    }
+
+    @Example
+    void scrolledBackAButtonGoesToTheNewestOutput() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        var lines = new StringBuilder();
+        for (int i = 0; i < 80; i++) {
+            lines.append("line ").append(i).append("\r\n");
+        }
+        out(app, id, lines.toString());
+        app.send(new Terminals.Scroll(id, 10)).settle();
+        assertThat(app.dump()).contains("10 lines back");
+        out(app, id, "more\r\n"); // output below keeps the rows in view
+        assertThat(shown(app).scroll()).isEqualTo(11);
+        app.clickOn("11 lines back").settle();
+        assertThat(shown(app).scroll()).isZero();
+    }
 }
