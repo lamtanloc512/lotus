@@ -336,11 +336,27 @@ public final class Interaction {
      * @param clock       now, in seconds; hosts advance it with {@link Tick}
      * @param colors      the colours in motion (or at rest after a transition), by node and part
      * @param caretSince  when the caret last moved: it shows solid for a moment, then blinks
-     * @param reduce      reduced motion: every transition and smooth scroll jumps to its end
+     * @param reduce      reduced motion: every transition and smooth scroll jumps to its end, nothing enters
+     *                    or leaves, and every {@link lotus.api.Cycle} holds its resting value
+     * @param opacities   the opacities in motion (or at rest after a transition), by node
+     * @param stage       the boxes entering, on screen and leaving
      */
-    public record Motion(double clock, Map<PaintKey, ColorTrack> colors, double caretSince, boolean reduce) {
+    public record Motion(double clock, Map<PaintKey, ColorTrack> colors, double caretSince, boolean reduce,
+                         Map<NodeId, Track> opacities, Stage stage) {
         public Motion {
             colors = Map.copyOf(colors);
+            opacities = Map.copyOf(opacities);
+            Objects.requireNonNull(stage, "stage");
+        }
+
+        /** Nothing fading or on stage yet. */
+        public Motion(double clock, Map<PaintKey, ColorTrack> colors, double caretSince, boolean reduce) {
+            this(clock, colors, caretSince, reduce, Map.of(), Stage.EMPTY);
+        }
+
+        /** The same motion with the clock at {@code now}. */
+        Motion at(double now) {
+            return new Motion(now, colors, caretSince, reduce, opacities, stage);
         }
     }
 
@@ -536,8 +552,7 @@ public final class Interaction {
             case Paste(var t) -> paste(state, measured, text, out, t);
             case Refresh() -> refresh(state, laidOut, measured, text);
             case Held(var modifiers) -> state.withReach(state.reach().held(modifiers));
-            case Tick(var now) -> hover(state.withMotion(new Motion(Math.max(now, state.now()), state.motion().colors(),
-                    state.motion().caretSince(), state.motion().reduce())), measured, text, out);
+            case Tick(var now) -> hover(state.withMotion(state.motion().at(Math.max(now, state.now()))), measured, text, out);
         };
         next = sync(next, state, laidOut);
         caret(state, next, placed(next, laidOut), text, out);
@@ -1929,7 +1944,8 @@ public final class Interaction {
      * @param editors    each editor on screen as it must be drawn, by placed node, compared by identity
      */
     public record Overlay(Measured<?> placed, Optional<Ring> ring, Optional<Field> field, List<Scrollbar> scrollbars,
-                          Map<LayoutBox<?>, Style> styles, Map<LayoutBox<?>, EditorView> editors) {
+                          Map<LayoutBox<?>, Style> styles, Map<LayoutBox<?>, EditorView> editors,
+                          Map<LayoutBox<?>, Stage.Layer> layers, Map<LayoutBox<?>, List<Stage.Shade>> shades) {
 
         public Overlay {
             Objects.requireNonNull(placed, "placed");
@@ -1938,6 +1954,16 @@ public final class Interaction {
             scrollbars = List.copyOf(scrollbars);
             styles = java.util.Collections.unmodifiableMap(new java.util.IdentityHashMap<>(styles));
             editors = java.util.Collections.unmodifiableMap(new java.util.IdentityHashMap<>(editors));
+            layers = java.util.Collections.unmodifiableMap(new java.util.IdentityHashMap<>(layers));
+            var copied = new java.util.IdentityHashMap<LayoutBox<?>, List<Stage.Shade>>();
+            shades.forEach((box, list) -> copied.put(box, List.copyOf(list)));
+            shades = java.util.Collections.unmodifiableMap(copied);
+        }
+
+        /** A frame with nothing fading, moving or leaving. */
+        public Overlay(Measured<?> placed, Optional<Ring> ring, Optional<Field> field, List<Scrollbar> scrollbars,
+                       Map<LayoutBox<?>, Style> styles, Map<LayoutBox<?>, EditorView> editors) {
+            this(placed, ring, field, scrollbars, styles, editors, Map.of(), Map.of());
         }
 
         /** {@code measured} as it is, with nothing over it. */
@@ -1949,6 +1975,26 @@ public final class Interaction {
         public Style styleOf(LayoutBox<?> box, Style own) {
             var extra = styles.get(box);
             return extra == null ? own : own.combine(extra);
+        }
+
+        /**
+         * How to draw {@code box} and everything in it this frame: the runtime's layer (fading, entering, turning,
+         * pulsing, shimmering), else its style's opacity.
+         */
+        public Stage.Layer layerOf(LayoutBox<?> box) {
+            var layer = layers.get(box);
+            if (layer != null) {
+                return layer;
+            }
+            if (box.content() instanceof Node.Box<?> b && b.style().opacity().isPresent()) {
+                return new Stage.Layer((float) b.style().opacity().getAsDouble(), 0, 0, 1, 0, Optional.empty());
+            }
+            return Stage.Layer.NONE;
+        }
+
+        /** The boxes leaving that are drawn inside {@code box}, after its children. */
+        public List<Stage.Shade> shadesIn(LayoutBox<?> box) {
+            return shades.getOrDefault(box, List.of());
         }
     }
 
@@ -2161,9 +2207,14 @@ public final class Interaction {
                 editors.put(t.box(), Editors.view(t.id(), t.box(), ed, area, focused, blinkOn, text));
             });
         }
+        for (var g : state.motion().stage().ghosts()) { // an editor leaving shows the lines it showed
+            ghostEditors(state, g.box(), new ArrayList<>(g.id().steps()), editors, text);
+        }
+        var layers = layers(state, measured);
+        var shades = Stage.shades(state.motion().stage(), now, measured);
         var target = state.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         if (target.isEmpty()) {
-            return new Overlay(measured, Optional.empty(), Optional.empty(), bars, styles, editors);
+            return new Overlay(measured, Optional.empty(), Optional.empty(), bars, styles, editors, layers, shades);
         }
         var focus = state.focus().get();
         // editors draw no ring; nor does a node a layer covers (a dialog over the page)
@@ -2172,17 +2223,48 @@ public final class Interaction {
         boolean caretOn = Math.floorMod((long) Math.floor((now - state.motion().caretSince()) / BLINK), 2L) == 0;
         var field = target.get().input().flatMap(in -> focus.edit()
                 .map(e -> field(target.get().box(), in, e, text, caretOn)));
-        return new Overlay(measured, ring, field, bars, styles, editors);
+        return new Overlay(measured, ring, field, bars, styles, editors, layers, shades);
+    }
+
+    /** The editors inside a box that is leaving, drawn from their kept state, unfocused. */
+    private static <M> void ghostEditors(State<M> state, LayoutBox<?> box, List<Object> steps,
+                                         Map<LayoutBox<?>, EditorView> editors, TextMeasurer text) {
+        if (box.content() instanceof Node.Editor<?> ed) {
+            var id = new NodeId(steps);
+            var area = state.areas().get(id);
+            editors.put(box, Editors.view(id, box, ed, area != null ? area : Area.of(ed.text(), state.now()), false,
+                    false, text));
+        }
+        for (int i = 0; i < box.children().size(); i++) {
+            steps.add(Scrolling.step(box.children().get(i), i));
+            ghostEditors(state, box.children().get(i), steps, editors, text);
+            steps.removeLast();
+        }
+    }
+
+    /** How each box is drawn beyond its style this frame: its opacity (a transition's, else its style's with hover). */
+    private static <M> Map<LayoutBox<?>, Stage.Layer> layers(State<M> state, Measured<M> placed) {
+        var motion = state.motion();
+        double now = motion.clock();
+        var hovered = hovered(state, placed);
+        return Stage.layers(motion.stage(), now, motion.reduce(), placed, (id, box, b) -> {
+            var track = motion.opacities().get(id);
+            if (track != null) {
+                return (float) Math.clamp(track.settled(now, Stage.SETTLED) ? track.to() : track.value(now), 0, 1);
+            }
+            return (float) presented(b.style(), hovered.contains(id), pressed(state, box)).opacity().orElse(1);
+        });
     }
 
     /**
-     * When the picture next changes by itself, in clock seconds: now while anything moves, else the next
-     * caret blink or scrollbar fade; empty when nothing will change until the next event. Hosts draw a frame
-     * then, and sleep until then otherwise.
+     * When the picture next changes by itself, in clock seconds: now while anything moves or a box that
+     * {@linkplain lotus.api.Cycle cycles} is visible (inside the window and its clipping boxes, not under an opaque
+     * box drawn after it), else the next caret blink or scrollbar fade; empty when nothing will change until the
+     * next event. Hosts draw a frame then, and sleep until then otherwise.
      */
     public static <M> java.util.OptionalDouble nextFrameAt(State<M> state, Measured<M> laidOut, Platform platform) {
         double now = state.now();
-        if (moving(state, laidOut, platform)) {
+        if (moving(state, laidOut, platform) || Stage.cycling(placed(state, laidOut), state.motion().reduce())) {
             return java.util.OptionalDouble.of(now);
         }
         double next = Double.POSITIVE_INFINITY;
@@ -2205,8 +2287,9 @@ public final class Interaction {
     }
 
     /**
-     * {@code true} while something is in motion: a smooth scroll, a colour transition, or (on macOS) a
-     * scrollbar fading. The caret's blink does not count: it never ends.
+     * {@code true} while something is in motion that comes to rest: a smooth scroll, a colour or opacity
+     * transition, a box entering or leaving, or (on macOS) a scrollbar fading. The caret's blink and a
+     * {@link lotus.api.Cycle} do not count: they never end.
      */
     public static <M> boolean moving(State<M> state, Measured<M> laidOut, Platform platform) {
         double now = state.now();
@@ -2229,7 +2312,12 @@ public final class Interaction {
                 return true;
             }
         }
-        return false;
+        for (var track : state.motion().opacities().values()) {
+            if (!track.settled(now, Stage.SETTLED)) {
+                return true;
+            }
+        }
+        return Stage.moving(state.motion().stage(), now);
     }
 
     // ---- motion -----------------------------------------------------------------------------
@@ -2268,6 +2356,7 @@ public final class Interaction {
         var placed = placed(next.withScroll(scroll), laidOut);
         var hovered = hovered(next, placed);
         var colors = new HashMap<PaintKey, ColorTrack>();
+        var opacities = new HashMap<NodeId, Track>();
         walk(placed.root(), NodeId.ROOT, (id, box) -> {
             if (!(box.content() instanceof Node.Box<M> b) || b.style().transition().isEmpty()) {
                 return;
@@ -2280,10 +2369,17 @@ public final class Interaction {
                 var old = next.motion().colors().get(key);
                 colors.put(key, old == null || reduce ? ColorTrack.at(goal) : old.retarget(now, goal, spring));
             }
+            double fade = style.opacity().orElse(1);
+            var old = next.motion().opacities().get(id);
+            if (old != null || Stage.fades(b.style())) { // most boxes never fade: they keep no track
+                opacities.put(id, old == null || reduce ? Track.at(fade)
+                        : old.to() == fade ? old : old.with(now, spring).retarget(now, fade));
+            }
         });
+        var stage = Stage.sync(next.motion().stage(), now, reduce, laidOut, placed);
         boolean caretMoved = !next.focus().equals(before.focus()) || !next.area().equals(before.area());
         double caretSince = caretMoved ? now : next.motion().caretSince();
-        return next.withScroll(scroll).withMotion(new Motion(now, colors, caretSince, reduce));
+        return next.withScroll(scroll).withMotion(new Motion(now, colors, caretSince, reduce, opacities, stage));
     }
 
     /** The ids of the boxes under the pointer. */

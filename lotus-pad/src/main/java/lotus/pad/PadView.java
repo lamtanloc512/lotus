@@ -71,13 +71,15 @@ final class PadView {
         }
         var root = ui.column(toolbar(m, k, chrome), below.grow(1));
         root = root.background(shell(t));
-        var layers = new ArrayList<Node<Msg>>();
-        layers.add(root);
-        m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, t)));
-        Code.layer(m, k).ifPresent(layers::add);
-        Toasts.layer(m, k).ifPresent(layers::add);
-        Menus.layer(m, k).ifPresent(layers::add);
-        Palette.layer(m, k).ifPresent(layers::add);
+        // each layer keyed by what it is: one that opens or closes never takes another's identity, so what comes
+        // in enters and what goes out leaves
+        var layers = new ArrayList<Node.Keyed<Msg>>();
+        layers.add(root.key("page"));
+        m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, t).key("dialog")));
+        Code.layer(m, k).ifPresent(l -> layers.add(l.key("code")));
+        Toasts.layer(m, k).ifPresent(l -> layers.add(l.key("toasts")));
+        Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
+        Palette.layer(m, k).ifPresent(l -> layers.add(l.key("palette")));
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
         return keys(stacked(layers), m);
@@ -97,12 +99,8 @@ final class PadView {
     }
 
     /** {@code layers} stacked, the first at the bottom. */
-    private static Node.Box<Msg> stacked(List<Node<Msg>> layers) {
-        var keyed = new ArrayList<Node.Keyed<Msg>>();
-        for (int i = 0; i < layers.size(); i++) {
-            keyed.add(layers.get(i).key("layer-" + i));
-        }
-        return new Node.Box<>(lotus.api.Axis.STACK, List.copyOf(keyed), Style.empty(), List.of());
+    private static Node.Box<Msg> stacked(List<Node.Keyed<Msg>> layers) {
+        return new Node.Box<>(lotus.api.Axis.STACK, List.copyOf(layers), Style.empty(), List.of());
     }
 
     // ---- folder panel ----------------------------------------------------------------------------
@@ -287,8 +285,8 @@ final class PadView {
             var s = h.sessions().get(index);
             boolean shown = index == h.current();
             Node<Msg> lead = switch (s.phase()) {
-                case RUNNING -> k.tabDot(t.info());
-                case ASKING -> k.tabDot(t.warning());
+                case RUNNING -> k.tabSpinner();
+                case ASKING -> k.pulse(k.tabDot(t.warning()));
                 case IDLE -> k.tabIcon(Icons.SPARKLES, shown);
             };
             var title = s.title().length() > 28 ? s.title().substring(0, 27) + "…" : s.title();
@@ -365,8 +363,9 @@ final class PadView {
         if (bar == null) {
             return ui.column();
         }
-        return ui.column(ui.column(bar).padding(Insets.symmetric(t.space(2), t.space(3))).background(t.card()),
-                k.separator());
+        // a bar that opens fades in and drops into place; it closes at once, since the editor takes its room back
+        return ui.column(ui.column(ui.column(bar).padding(Insets.symmetric(t.space(2), t.space(3))).background(t.card()),
+                k.separator()).enter(lotus.kit.Motion.drop()).key(m.panel().name()));
     }
 
     // ---- the editor ------------------------------------------------------------------------------

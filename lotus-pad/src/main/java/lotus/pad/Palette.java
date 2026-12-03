@@ -227,7 +227,7 @@ final class Palette {
                         (i, chosen) -> row(rows.get(i), chosen, recent.contains(rows.get(i).id()), platform, m.keymap(), k));
         var card = ui.column(field, body).gap(t.space(2)).width(WIDTH).padding(Insets.all(t.space(2)))
                 .radius(t.radiusLg()).border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip()
-                .passThrough(false);
+                .passThrough(false).enter(lotus.kit.Motion.pop()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.pop()));
         var placed = ui.column(ui.row(card)).align(Align.CENTER).padding(Insets.of(t.space(16), 0, 0, 0))
                 .passThrough(true);
         var scrim = ui.row().onPress(new Close());

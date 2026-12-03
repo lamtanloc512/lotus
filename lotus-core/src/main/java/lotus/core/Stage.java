@@ -1,0 +1,476 @@
+package lotus.core;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import lotus.api.Color;
+import lotus.api.Cycle;
+import lotus.api.Node;
+import lotus.api.Offstage;
+import lotus.api.Style;
+import lotus.motion.Track;
+
+/**
+ * Boxes coming onto the screen and leaving it ({@link Style#enter}, {@link Style#exit}), and the motion that goes
+ * on by itself ({@link Cycle}): the runtime's half of them, kept in {@link Interaction.Motion}.
+ *
+ * <p>Each box that says how it enters or leaves has a {@link Presence} while it is on screen: a progress from 0
+ * (off stage) to 1 (at its place) on the {@link Offstage}'s spring. A box whose node is gone and that says how it
+ * leaves becomes a {@link Ghost}: the box as it was last laid out, drawn with its progress heading to 0, until it
+ * arrives; it is not in the tree, so it takes no room and no input. A ghost whose node comes back enters again
+ * from where the ghost was.
+ *
+ * <p>Laws (see {@code StageLawsTest}): an entering box's opacity, offset and scale are always between their off-stage
+ * and resting values and reach the resting values in finite time; with reduced motion every box is at rest, there
+ * are no ghosts, and every cycle holds its resting value; {@link #turn}, {@link #pulse} and {@link #sweep} are
+ * periodic in the clock.
+ *
+ * <p>Value type; the functions are pure.
+ *
+ * @param mounted the first frame has been seen: nothing enters on it
+ * @param present the boxes on screen that enter or leave, by node
+ * @param ghosts  the boxes leaving, oldest first
+ */
+public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> ghosts) {
+
+    /** Before the first frame. */
+    public static final Stage EMPTY = new Stage(false, Map.of(), List.of());
+
+    /** How close to its end a progress counts as arrived. */
+    static final double SETTLED = 1e-3;
+
+    public Stage {
+        present = Map.copyOf(present);
+        ghosts = List.copyOf(ghosts);
+    }
+
+    /**
+     * A box on screen that enters or leaves.
+     *
+     * @param progress from 0, off stage, to 1, at its place
+     * @param box      the box as laid out (unscrolled) at the last frame: what a ghost draws
+     * @param shift    how far scrolling moved it down on screen at the last frame
+     */
+    public record Presence(Track progress, LayoutBox<?> box, float shift) {
+        public Presence {
+            Objects.requireNonNull(progress, "progress");
+            Objects.requireNonNull(box, "box");
+        }
+    }
+
+    /**
+     * A box whose node is gone, drawn while it leaves.
+     *
+     * @param id       where its node was
+     * @param box      the box as last laid out
+     * @param progress heading to 0
+     * @param to       where it goes
+     * @param shift    how far scrolling moved it down on screen when it left
+     */
+    public record Ghost(NodeId id, LayoutBox<?> box, Track progress, Offstage to, float shift) {
+        public Ghost {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(box, "box");
+            Objects.requireNonNull(progress, "progress");
+            Objects.requireNonNull(to, "to");
+        }
+    }
+
+    /**
+     * How a box is drawn this frame beyond its style: the painter draws it and everything in it as one layer at
+     * {@code opacity}, moved by ({@code dx}, {@code dy}), scaled by {@code scale} and turned clockwise by
+     * {@code turn} degrees about its centre, with {@code shimmer}'s light over what it drew.
+     *
+     * @param opacity 0 to 1
+     * @param dx      logical pixels right
+     * @param dy      logical pixels down
+     * @param scale   a multiple of its size
+     * @param turn    degrees clockwise, 0 to 360
+     * @param shimmer the light sweeping across it, if it shimmers this frame
+     */
+    public record Layer(float opacity, float dx, float dy, float scale, float turn, Optional<Sweep> shimmer) {
+        /** Drawn as it is. */
+        public static final Layer NONE = new Layer(1, 0, 0, 1, 0, Optional.empty());
+
+        public Layer {
+            Objects.requireNonNull(shimmer, "shimmer");
+        }
+
+        /** {@code true} if it draws the box as it is. */
+        public boolean plain() {
+            return equals(NONE);
+        }
+    }
+
+    /**
+     * A shimmer's band this frame.
+     *
+     * @param light the colour at its middle
+     * @param band  its width, in logical pixels
+     * @param at    where its middle is, in window coordinates
+     */
+    public record Sweep(Color light, float band, float at) {
+        public Sweep {
+            Objects.requireNonNull(light, "light");
+        }
+    }
+
+    /**
+     * A ghost as drawn this frame: its box and how.
+     *
+     * @param box   what to draw
+     * @param layer how
+     */
+    public record Shade(LayoutBox<?> box, Layer layer) {
+        public Shade {
+            Objects.requireNonNull(box, "box");
+            Objects.requireNonNull(layer, "layer");
+        }
+    }
+
+    // ---- presence -------------------------------------------------------------------------------------
+
+    /**
+     * The stage after a frame: boxes new on screen start entering (none on the first frame, none with
+     * {@code reduce}), boxes gone that say how they leave become ghosts, ghosts that arrived are forgotten.
+     *
+     * @param laidOut the tree as laid out
+     * @param placed  the same tree as placed on screen ({@link Interaction#placed})
+     */
+    static <M> Stage sync(Stage before, double now, boolean reduce, Measured<M> laidOut, Measured<M> placed) {
+        var present = new HashMap<NodeId, Presence>();
+        var returning = new HashMap<NodeId, Ghost>();
+        for (var g : before.ghosts()) {
+            returning.put(g.id(), g);
+        }
+        walk(laidOut.root(), placed.root(), new ArrayList<>(), (steps, laid, at) -> {
+            if (!(laid.content() instanceof Node.Box<?> b)) {
+                return;
+            }
+            var enter = b.style().enter();
+            var exit = b.style().exit();
+            if (enter.isEmpty() && exit.isEmpty()) {
+                return;
+            }
+            var id = new NodeId(steps);
+            var old = before.present().get(id);
+            Track progress;
+            if (reduce || !before.mounted()) {
+                progress = Track.at(1);
+            } else if (old != null) {
+                progress = old.progress();
+            } else if (returning.containsKey(id)) {
+                var spring = enter.orElseGet(exit::get).spring();
+                progress = returning.get(id).progress().with(now, spring).retarget(now, 1);
+            } else if (enter.isPresent()) {
+                progress = new Track(0, 1, 0, now, enter.get().spring());
+            } else {
+                progress = Track.at(1);
+            }
+            present.put(id, new Presence(progress, laid, at.bounds().y() - laid.bounds().y()));
+        });
+        var ghosts = new ArrayList<Ghost>();
+        if (!reduce) {
+            for (var g : before.ghosts()) {
+                if (!present.containsKey(g.id()) && !g.progress().settled(now, SETTLED)) {
+                    ghosts.add(g);
+                }
+            }
+            var gone = new ArrayList<Ghost>();
+            before.present().forEach((id, old) -> {
+                if (present.containsKey(id) || !(old.box().content() instanceof Node.Box<?> b)) {
+                    return;
+                }
+                b.style().exit().ifPresent(to -> gone.add(new Ghost(id, old.box(),
+                        old.progress().with(now, to.spring()).retarget(now, 0), to, old.shift())));
+            });
+            for (var g : gone) { // a box inside another that leaves goes with it, drawn once
+                if (gone.stream().noneMatch(o -> o != g && inside(g.id(), o.id()))) {
+                    ghosts.add(g);
+                }
+            }
+        }
+        return new Stage(true, present, ghosts);
+    }
+
+    /** {@code true} while something enters or leaves. */
+    static boolean moving(Stage stage, double now) {
+        for (var p : stage.present().values()) {
+            if (!p.progress().settled(now, SETTLED)) {
+                return true;
+            }
+        }
+        for (var g : stage.ghosts()) {
+            if (!g.progress().settled(now, SETTLED)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** {@code progress} at {@code now}, kept between 0 and 1 so a spring's overshoot never passes either end. */
+    static double progress(Track progress, double now) {
+        return progress.settled(now, SETTLED) ? progress.to() : Math.clamp(progress.value(now), 0, 1);
+    }
+
+    /**
+     * How a box looks {@code p} of the way from {@code away} (0) to its place (1), with {@code opacity} its own: the
+     * opacity, offset and scale are each between their off-stage and resting values.
+     */
+    static Layer look(Offstage away, double p, float opacity) {
+        return new Layer(opacity * mix(away.opacity(), 1, p), mix(away.dx(), 0, p), mix(away.dy(), 0, p),
+                mix(away.scale(), 1, p), 0, Optional.empty());
+    }
+
+    private static float mix(float from, float to, double p) {
+        return (float) (from + (to - from) * p);
+    }
+
+    /** {@code inner} is strictly inside {@code outer}. */
+    private static boolean inside(NodeId inner, NodeId outer) {
+        var a = inner.steps();
+        var b = outer.steps();
+        return a.size() > b.size() && a.subList(0, b.size()).equals(b);
+    }
+
+    // ---- cycles ---------------------------------------------------------------------------------------
+
+    /** How far a spin has turned at {@code now}, in degrees from 0 to 360; 0 with {@code reduce}. */
+    public static float turn(Cycle.Spin spin, double now, boolean reduce) {
+        return reduce ? 0 : (float) (360 * phase(now, spin.period()));
+    }
+
+    /** A pulse's opacity at {@code now}: its high value at each period's start; its middle with {@code reduce}. */
+    public static float pulse(Cycle.Pulse pulse, double now, boolean reduce) {
+        if (reduce) {
+            return pulse.middle();
+        }
+        double half = (pulse.high() - pulse.low()) / 2.0;
+        return (float) Math.clamp(pulse.middle() + half * Math.cos(2 * Math.PI * phase(now, pulse.period())),
+                pulse.low(), pulse.high());
+    }
+
+    /**
+     * Where a shimmer's band is at {@code now} across {@code bounds}: its middle goes from one band left of the box to
+     * one band right of it in each period, so it enters and leaves softly; none with {@code reduce}.
+     */
+    public static Optional<Sweep> sweep(Cycle.Shimmer shimmer, double now, boolean reduce, Rect bounds) {
+        if (reduce) {
+            return Optional.empty();
+        }
+        float travel = bounds.width() + 2 * shimmer.band();
+        float from = bounds.x() - shimmer.band();
+        float at = Math.clamp((float) (from + travel * phase(now, shimmer.period())), from, bounds.right() + shimmer.band());
+        return Optional.of(new Sweep(shimmer.light(), shimmer.band(), at));
+    }
+
+    /** How far into its period the clock is, 0 (inclusive) to 1 (exclusive). */
+    static double phase(double now, double period) {
+        double cycles = now / period;
+        double f = cycles - Math.floor(cycles);
+        return f >= 1 ? 0 : f;
+    }
+
+    // ---- the frame ------------------------------------------------------------------------------------
+
+    /** The opacity a box rests at by its style (and a transition's track), as {@link #layers} asks it. */
+    @FunctionalInterface
+    interface Base {
+        float opacity(NodeId id, LayoutBox<?> box, Node.Box<?> node);
+    }
+
+    /**
+     * How each box of {@code placed} is drawn this frame beyond its style, for the boxes drawn other than as they
+     * are: faded, entering, turning, pulsing or shimmering.
+     */
+    static <M> Map<LayoutBox<?>, Layer> layers(Stage stage, double now, boolean reduce, Measured<M> placed, Base base) {
+        var out = new IdentityHashMap<LayoutBox<?>, Layer>();
+        walk(placed.root(), placed.root(), new ArrayList<>(), (steps, box, _) -> {
+            if (!(box.content() instanceof Node.Box<?> b)) {
+                return;
+            }
+            var st = b.style();
+            boolean stages = st.enter().isPresent() || st.exit().isPresent();
+            if (!stages && st.cycle().isEmpty() && !fades(st)) {
+                return;
+            }
+            var id = new NodeId(steps);
+            float opacity = base.opacity(id, box, b);
+            var layer = new Layer(opacity, 0, 0, 1, 0, Optional.empty());
+            var p = stages ? stage.present().get(id) : null;
+            if (p != null) {
+                var away = st.enter().orElseGet(() -> st.exit().get());
+                layer = look(away, progress(p.progress(), now), opacity);
+            }
+            if (st.cycle().isPresent()) {
+                layer = switch (st.cycle().get()) {
+                    case Cycle.Spin spin -> new Layer(layer.opacity(), layer.dx(), layer.dy(), layer.scale(),
+                            turn(spin, now, reduce), Optional.empty());
+                    case Cycle.Pulse pulse -> new Layer(layer.opacity() * pulse(pulse, now, reduce), layer.dx(),
+                            layer.dy(), layer.scale(), 0, Optional.empty());
+                    case Cycle.Shimmer shimmer -> new Layer(layer.opacity(), layer.dx(), layer.dy(), layer.scale(), 0,
+                            sweep(shimmer, now, reduce, box.bounds()));
+                };
+            }
+            if (!layer.plain()) {
+                out.put(box, layer);
+            }
+        });
+        return out;
+    }
+
+    /** {@code true} if a box's opacity is set, or may be while hovered or pressed. */
+    static boolean fades(Style st) {
+        return st.opacity().isPresent() || st.hover().map(h -> h.opacity().isPresent()).orElse(false)
+                || st.active().map(a -> a.opacity().isPresent()).orElse(false);
+    }
+
+    /**
+     * The ghosts as drawn this frame, by the box of {@code placed} they are drawn in: the nearest box around where
+     * their node was that is still there (drawn after its children, so over their former siblings).
+     */
+    static <M> Map<LayoutBox<?>, List<Shade>> shades(Stage stage, double now, Measured<M> placed) {
+        var out = new IdentityHashMap<LayoutBox<?>, List<Shade>>();
+        for (var g : stage.ghosts()) {
+            LayoutBox<?> host = placed.root();
+            for (var step : g.id().steps().subList(0, g.id().steps().size() - 1)) {
+                LayoutBox<?> next = null;
+                for (int i = 0; i < host.children().size(); i++) {
+                    if (Scrolling.step(host.children().get(i), i).equals(step)) {
+                        next = host.children().get(i);
+                        break;
+                    }
+                }
+                if (next == null) {
+                    break;
+                }
+                host = next;
+            }
+            float own = g.box().content() instanceof Node.Box<?> b ? (float) b.style().opacity().orElse(1) : 1;
+            var look = look(g.to(), progress(g.progress(), now), own);
+            var layer = new Layer(look.opacity(), look.dx(), look.dy() + g.shift(), look.scale(), 0, Optional.empty());
+            out.computeIfAbsent(host, _ -> new ArrayList<>()).add(new Shade(g.box(), layer));
+        }
+        return out;
+    }
+
+    /**
+     * {@code true} while a box that cycles is on screen: inside the window and every box that clips it, not
+     * invisible, and not under an opaque box drawn after it. With {@code reduce} nothing cycles.
+     */
+    static <M> boolean cycling(Measured<M> placed, boolean reduce) {
+        if (reduce) {
+            return false;
+        }
+        var root = placed.root();
+        return cycling(root, root, root.bounds());
+    }
+
+    private static boolean cycling(LayoutBox<?> root, LayoutBox<?> box, Rect clip) {
+        Style st = box.content() instanceof Node.Box<?> b ? b.style() : null;
+        if (st != null && st.opacity().orElse(1) <= 0) {
+            return false;
+        }
+        var seen = intersect(box.bounds(), clip);
+        if (st != null && st.cycle().isPresent() && seen.width() > 0 && seen.height() > 0
+                && !covered(root, box, seen.center())) {
+            return true;
+        }
+        var inner = st != null && (st.scrollY().isPresent() || st.clip().orElse(false)) ? seen : clip;
+        for (var child : box.children()) {
+            if (cycling(root, child, inner)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Rect intersect(Rect a, Rect b) {
+        float x = Math.max(a.x(), b.x());
+        float y = Math.max(a.y(), b.y());
+        return new Rect(x, y, Math.max(0, Math.min(a.right(), b.right()) - x), Math.max(0, Math.min(a.bottom(), b.bottom()) - y));
+    }
+
+    /** Whether a box drawn after {@code target} (not inside it) with an opaque background covers {@code p}. */
+    private static boolean covered(LayoutBox<?> root, LayoutBox<?> target, Point p) {
+        return covered(root, target, p, new boolean[1], root.bounds());
+    }
+
+    private static boolean covered(LayoutBox<?> box, LayoutBox<?> target, Point p, boolean[] after, Rect clip) {
+        if (box == target) {
+            after[0] = true;
+            return false;
+        }
+        Style st = box.content() instanceof Node.Box<?> b ? b.style() : null;
+        if (after[0] && st != null && clip.contains(p) && box.bounds().contains(p)
+                && st.background().map(c -> c.argb() >>> 24 == 0xFF).orElse(false)) {
+            return true;
+        }
+        var inner = st != null && (st.scrollY().isPresent() || st.clip().orElse(false)) ? intersect(box.bounds(), clip) : clip;
+        for (var child : box.children()) {
+            if (covered(child, target, p, after, inner)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Lines for {@link Headless#dump}: each box of {@code overlay} drawn other than as it is, then each ghost. */
+    static String describe(Interaction.Overlay overlay, Stage stage) {
+        var out = new StringBuilder();
+        var root = overlay.placed().root();
+        walk(root, root, new ArrayList<>(), (steps, box, _) -> {
+            var layer = overlay.layers().get(box);
+            if (layer != null) {
+                out.append("layer ").append(new NodeId(steps)).append(describe(layer)).append('\n');
+            }
+        });
+        var shades = new IdentityHashMap<LayoutBox<?>, Layer>();
+        overlay.shades().values().forEach(list -> list.forEach(s -> shades.put(s.box(), s.layer())));
+        for (var g : stage.ghosts()) {
+            var layer = shades.get(g.box());
+            if (layer != null) {
+                out.append("ghost ").append(g.id()).append(describe(layer)).append('\n');
+            }
+        }
+        return out.toString();
+    }
+
+    private static String describe(Layer layer) {
+        var out = new StringBuilder();
+        if (layer.opacity() != 1) {
+            out.append(" opacity=").append(TreeDump.num(layer.opacity()));
+        }
+        if (layer.dx() != 0 || layer.dy() != 0) {
+            out.append(" offset=").append(TreeDump.num(layer.dx())).append(',').append(TreeDump.num(layer.dy()));
+        }
+        if (layer.scale() != 1) {
+            out.append(" scale=").append(TreeDump.num(layer.scale()));
+        }
+        if (layer.turn() != 0) {
+            out.append(" turn=").append(TreeDump.num(layer.turn()));
+        }
+        layer.shimmer().ifPresent(s -> out.append(" shimmer=").append(TreeDump.num(s.at())));
+        return out.toString();
+    }
+
+    /** Visits each laid-out box with its placed twin and its path, in paint order; {@code steps} is reused. */
+    private interface Visit {
+        void at(List<Object> steps, LayoutBox<?> laid, LayoutBox<?> placed);
+    }
+
+    private static void walk(LayoutBox<?> laid, LayoutBox<?> placed, List<Object> steps, Visit f) {
+        f.at(steps, laid, placed);
+        var children = laid.children();
+        var twins = placed.children();
+        for (int i = 0; i < children.size() && i < twins.size(); i++) {
+            steps.add(Scrolling.step(children.get(i), i));
+            walk(children.get(i), twins.get(i), steps, f);
+            steps.removeLast();
+        }
+    }
+}

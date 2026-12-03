@@ -340,6 +340,41 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         return dot(metrics(Size.SM).icon() / 2, color);
     }
 
+    /** A {@link #spinner} of a tab icon's size in the info colour: a tab whose work goes on. */
+    public Node.Box<M> tabSpinner() {
+        return spinner(metrics(Size.SM).icon(), theme.info());
+    }
+
+    // ---- signs of work ----------------------------------------------------------------------------
+
+    /**
+     * A spinner {@code size} pixels square: a three-quarter ring in {@code color} turning once per
+     * {@link Motion#SPIN}, as shadcn's spinner. The runtime turns it while it is on screen; with reduced motion it
+     * stands still.
+     */
+    public Node.Box<M> spinner(float size, Color color) {
+        return ui.row(ui.icon(Icons.LOADER_CIRCLE).size(size).color(color)).align(Align.CENTER).size(size, size)
+                .cycle(new lotus.api.Cycle.Spin(Motion.SPIN));
+    }
+
+    /**
+     * {@code content} with a soft band of the foreground colour sweeping across what it draws, once per
+     * {@link Motion#SHIMMER}: a muted label that says work goes on ("Working…"). Not drawn with reduced motion.
+     */
+    public Node.Box<M> shimmer(Node<M> content) {
+        return ui.row(content).align(Align.CENTER)
+                .cycle(new lotus.api.Cycle.Shimmer(theme.foreground(), Motion.SHIMMER_BAND, Motion.SHIMMER));
+    }
+
+    /**
+     * {@code content} breathing between {@link Motion#PULSE_LOW} and full strength once per {@link Motion#PULSE}: a
+     * mark that waits for the user. It holds the middle with reduced motion.
+     */
+    public Node.Box<M> pulse(Node<M> content) {
+        return ui.row(content).align(Align.CENTER)
+                .cycle(new lotus.api.Cycle.Pulse(Motion.PULSE_LOW, 1, Motion.PULSE));
+    }
+
     /** A square of an {@link Size#XS} control's side with {@code content} in the middle: a tab's pin or edit mark. */
     public Node.Box<M> slot(Node<M> content) {
         float side = metrics(Size.XS).height();
@@ -585,12 +620,23 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /**
      * {@code panel}, {@code width} by {@code height}, floating at {@code at} as a layer for {@link Ui#stack}; a
-     * click or a right click outside it sends {@code close}.
+     * click or a right click outside it sends {@code close}. It comes in and goes out as {@link Motion#pop}; key the
+     * layer by what it is, so a popover that takes another's place is not taken for it.
      */
     public Node.Box<M> popover(lotus.api.Anchor at, float width, float height, Node<M> panel, M close) {
         var place = at.place(width, height, theme.space(2));
-        return ui.column(ui.row(panel)).padding(Insets.of(place[1], 0, 0, place[0])).onPress(close)
-                .onContextMenu(a -> close);
+        return ui.column(ui.row(panel).enter(Motion.pop()).exit(Motion.leave(Motion.pop())))
+                .padding(Insets.of(place[1], 0, 0, place[0])).onPress(close).onContextMenu(a -> close);
+    }
+
+    /**
+     * A dialog as a layer for {@link Ui#stack}: {@code scrim} (the dimmed page, which may close it) fading in and out,
+     * and {@code panel} in the middle, coming in as {@link Motion#dialog} and leaving the same way, quicker.
+     */
+    public Node.Box<M> modal(Node.Box<M> scrim, Node.Box<M> panel) {
+        return ui.stack(scrim.enter(lotus.api.Offstage.fade(Motion.ENTER)).exit(Motion.fadeOut()),
+                ui.stack(panel.enter(Motion.dialog()).exit(Motion.leave(Motion.dialog()))).align(Align.CENTER)
+                        .padding(Insets.all(theme.space(6))));
     }
 
     private static final float MENU_PADDING = 4;
@@ -649,7 +695,8 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /**
      * A notification card, as Sonner and shadcn/ui draw toasts: an icon in the tone's colour, a title, a
-     * message, an optional action button, and a close button sending {@code close}.
+     * message, an optional action button, and a close button sending {@code close}. It slides in from the right
+     * ({@link Motion#slide}) and goes out the same way, quicker; key each card by its notification.
      *
      * @param action the action's label and message, if it has one
      */
@@ -679,7 +726,8 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                         iconButton(Icons.X, close, Size.XS))
                 .gap(theme.space(3)).width(TOAST_WIDTH).padding(Insets.of(theme.space(3), theme.space(2), theme.space(3),
                         theme.space(3.5f))).radius(theme.radiusLg()).border(1, theme.border()).background(theme.card())
-                .shadow(shadowLg()).passThrough(false); // the card itself takes the pointer
+                .shadow(shadowLg()).passThrough(false) // the card itself takes the pointer
+                .enter(Motion.slide()).exit(Motion.leave(Motion.slide()));
     }
 
     /**

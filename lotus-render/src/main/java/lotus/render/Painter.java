@@ -14,6 +14,7 @@ import lotus.core.Interaction;
 import lotus.core.LayoutBox;
 import lotus.core.Measured;
 import lotus.core.Rect;
+import lotus.core.Stage;
 import lotus.core.TextSpec;
 
 /**
@@ -32,6 +33,11 @@ import lotus.core.TextSpec;
  * composition underlined, selection, caret, scrolled to keep the caret in view), and a focus ring is drawn
  * last: a 3 px halo in {@link RenderOptions#accent()} at half strength around a 1 px accent line, the
  * shadcn {@code focus-visible} look.
+ *
+ * <p>A box the overlay draws as a {@link Stage.Layer} (fading, entering, leaving, turning, pulsing, shimmering) is
+ * moved, scaled and turned about its centre, then drawn with everything in it as one layer blended at its opacity; a
+ * shimmer's band of light is drawn over that layer's pixels only, so it lights the glyphs of a label and not the
+ * background around them. Boxes leaving the screen are drawn after the children of the nearest box still there.
  *
  * <p>A scrolling box clips its children to its rounded bounds; the overlay's scrollbar thumbs are drawn as
  * thin pills in the text colour at low strength, over the content and under the focus ring.
@@ -71,6 +77,66 @@ public final class Painter {
 
     private static void paint(LayoutBox<?> box, Canvas canvas, SkiaText text, RenderOptions options,
                               Interaction.Overlay overlay, Paint fill) {
+        paint(box, overlay.layerOf(box), canvas, text, options, overlay, fill);
+    }
+
+    /** How far past its bounds a box's layer reaches, for its shadow. */
+    private static final float LAYER_ROOM = 40;
+
+    /**
+     * Draws {@code box} as {@code layer} says: moved, scaled and turned about its centre, then as one layer blended at
+     * the layer's opacity, with a shimmer's band of light over what it drew.
+     */
+    private static void paint(LayoutBox<?> box, Stage.Layer layer, Canvas canvas, SkiaText text,
+                              RenderOptions options, Interaction.Overlay overlay, Paint fill) {
+        if (layer.plain()) {
+            paintBoxAndChildren(box, canvas, text, options, overlay, fill);
+            return;
+        }
+        if (layer.opacity() <= 0) {
+            return;
+        }
+        var r = box.bounds();
+        int save = canvas.save();
+        if (layer.dx() != 0 || layer.dy() != 0) {
+            canvas.translate(layer.dx(), layer.dy());
+        }
+        if (layer.scale() != 1 || layer.turn() != 0) {
+            float cx = r.x() + r.width() / 2;
+            float cy = r.y() + r.height() / 2;
+            canvas.translate(cx, cy);
+            canvas.rotate(layer.turn());
+            canvas.scale(layer.scale(), layer.scale());
+            canvas.translate(-cx, -cy);
+        }
+        var room = io.github.humbleui.types.Rect.makeXYWH(r.x() - LAYER_ROOM, r.y() - LAYER_ROOM,
+                r.width() + 2 * LAYER_ROOM, r.height() + 2 * LAYER_ROOM);
+        if (layer.opacity() < 1) {
+            canvas.saveLayerAlpha(room, Math.round(layer.opacity() * 255));
+        }
+        if (layer.shimmer().isPresent()) {
+            canvas.saveLayer(room, null);
+        }
+        paintBoxAndChildren(box, canvas, text, options, overlay, fill);
+        layer.shimmer().ifPresent(sweep -> shimmer(sweep, r, canvas));
+        canvas.restoreToCount(save);
+    }
+
+    /** A band of light across {@code r}, soft at both edges, only over what is already drawn in the layer. */
+    private static void shimmer(Stage.Sweep sweep, Rect r, Canvas canvas) {
+        int light = sweep.light().argb();
+        int clear = light & 0x00FFFFFF;
+        float half = sweep.band() / 2;
+        try (var shader = io.github.humbleui.skija.Shader.makeLinearGradient(sweep.at() - half, r.y(), sweep.at() + half,
+                r.y(), new int[] {clear, light, clear});
+             var band = new Paint().setAntiAlias(true).setShader(shader)
+                     .setBlendMode(io.github.humbleui.skija.BlendMode.SRC_ATOP)) {
+            canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(r.x(), r.y(), r.width(), r.height()), band);
+        }
+    }
+
+    private static void paintBoxAndChildren(LayoutBox<?> box, Canvas canvas, SkiaText text, RenderOptions options,
+                                            Interaction.Overlay overlay, Paint fill) {
         var r = box.bounds();
         switch (box.content()) {
             case Node.Box<?> b -> paintBox(overlay.styleOf(box, b.style()), r, canvas, fill);
@@ -95,9 +161,13 @@ public final class Painter {
         for (var child : box.children()) {
             paint(child, canvas, text, options, overlay, fill);
         }
+        for (var shade : overlay.shadesIn(box)) { // boxes leaving, over what took their place
+            paint(shade.box(), shade.layer(), canvas, text, options, overlay, fill);
+        }
         if (save >= 0) {
             canvas.restoreToCount(save);
-        }        if (boxStyle != null) {
+        }
+        if (boxStyle != null) {
             border(boxStyle, r, canvas); // over the children, as CSS keeps children inside the border
         }
     }

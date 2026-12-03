@@ -1,0 +1,98 @@
+package lotus.kit;
+
+import lotus.api.Offstage;
+import lotus.motion.Spring;
+
+/**
+ * The kit's motion, tuned in one place: how long things take to come and go, how far they travel, and how fast
+ * the signs of work turn, breathe and sweep. Short and quiet, as in Zed, Linear or the Claude app: entrances of
+ * about 120 to 180 ms, no bounce, offsets of a few pixels, and nothing that delays input (the runtime moves only
+ * the drawing; a box answers the pointer at its place from its first frame).
+ *
+ * <p>A {@link Spring}'s duration is its perceived period: a smooth spring of 0.16 s is 95% of the way after about
+ * 120 ms. Values only; the runtime animates them.
+ */
+public final class Motion {
+
+    private Motion() {
+    }
+
+    /** Menus, popovers, hover cards and completion lists coming in: about 120 ms. */
+    public static final Spring QUICK = new Spring(0.16, 0);
+
+    /** Transcript items, dialogs and notifications coming in: about 160 ms. */
+    public static final Spring ENTER = new Spring(0.22, 0);
+
+    /** Anything leaving: quicker than it came, about 90 ms. */
+    public static final Spring LEAVE = new Spring(0.12, 0);
+
+    /** How far a new transcript item rises into its place, in logical pixels. */
+    public static final float RISE = 6;
+
+    /** How far a menu or popover drops into its place from its anchor's side, in logical pixels. */
+    public static final float DROP = 4;
+
+    /** How far a notification slides in from the right edge, in logical pixels. */
+    public static final float SLIDE = 16;
+
+    /** The size a menu, popover or dialog starts from, as a multiple of its own. */
+    public static final float POP_SCALE = 0.97f;
+
+    /** The size a button that takes another's place (send to stop) starts from. */
+    public static final float SWAP_SCALE = 0.8f;
+
+    /** Seconds per turn of a spinner. */
+    public static final double SPIN = 0.9;
+
+    /** Seconds per breath of a pulsing mark. */
+    public static final double PULSE = 1.6;
+
+    /** The faintest a pulsing mark gets; it is strongest at 1. */
+    public static final float PULSE_LOW = 0.35f;
+
+    /** Seconds per sweep of a shimmer across a label. */
+    public static final double SHIMMER = 1.8;
+
+    /** How wide a shimmer's band of light is, in logical pixels. */
+    public static final float SHIMMER_BAND = 56;
+
+    /** A transcript item: fades in and rises {@link #RISE} pixels into place. */
+    public static Offstage rise() {
+        return Offstage.fade(ENTER).shifted(0, RISE);
+    }
+
+    /** A menu or popover: fades in, a touch smaller and {@link #DROP} pixels above its place. */
+    public static Offstage pop() {
+        return Offstage.fade(QUICK).shifted(0, -DROP).scaled(POP_SCALE);
+    }
+
+    /** A bar opening at the top of a pane (find, go to file): fades in, {@link #DROP} pixels above its place. */
+    public static Offstage drop() {
+        return Offstage.fade(QUICK).shifted(0, -DROP);
+    }
+
+    /** A dialog: fades in from a touch smaller. */
+    public static Offstage dialog() {
+        return Offstage.fade(ENTER).scaled(POP_SCALE);
+    }
+
+    /** A notification: fades in from {@link #SLIDE} pixels to the right. */
+    public static Offstage slide() {
+        return Offstage.fade(ENTER).shifted(SLIDE, 0);
+    }
+
+    /** A button taking another's place: grows in from {@link #SWAP_SCALE} as it fades in. */
+    public static Offstage swap() {
+        return Offstage.fade(QUICK).scaled(SWAP_SCALE);
+    }
+
+    /** Leaving: fades out on {@link #LEAVE}, staying where it is. */
+    public static Offstage fadeOut() {
+        return Offstage.fade(LEAVE);
+    }
+
+    /** Leaving like {@code away}, on {@link #LEAVE}: the way it came, quicker. */
+    public static Offstage leave(Offstage away) {
+        return new Offstage(away.opacity(), away.dx(), away.dy(), away.scale(), LEAVE);
+    }
+}

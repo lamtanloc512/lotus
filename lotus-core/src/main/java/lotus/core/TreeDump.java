@@ -187,6 +187,14 @@ public final class TreeDump {
         s.shadow().ifPresent(sh -> out.append(" shadow=").append(num(sh.x())).append(',').append(num(sh.y()))
                 .append(',').append(num(sh.blur())).append(',').append(num(sh.spread())).append(' ')
                 .append(hex(sh.color())));
+        s.opacity().ifPresent(o -> out.append(" opacity=").append(num((float) o)));
+        s.enter().ifPresent(e -> out.append(" enter"));
+        s.exit().ifPresent(e -> out.append(" exit"));
+        s.cycle().ifPresent(c -> out.append(switch (c) {
+            case lotus.api.Cycle.Spin _ -> " spin";
+            case lotus.api.Cycle.Pulse _ -> " pulse";
+            case lotus.api.Cycle.Shimmer _ -> " shimmer";
+        }));
     }
 
     private static String insets(Insets i) {

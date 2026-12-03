@@ -1929,7 +1929,8 @@ final class Code {
         float width = Math.min(CARD_WIDTH, hover.at().width() - 2 * margin);
         var panel = ui.column(parts).gap(t.space(2)).width(width).maxHeight(CARD_HEIGHT).scrollY()
                 .padding(lotus.api.Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border())
-                .background(t.card()).shadow(k.shadowLg()).passThrough(false).onHoverChange(CardOver::new);
+                .background(t.card()).shadow(k.shadowLg()).passThrough(false).onHoverChange(CardOver::new)
+                .enter(lotus.kit.Motion.pop()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.pop()));
         var at = hover.at();
         var guess = Math.min(CARD_HEIGHT, 40 + 22 * hover.text().lines().count() + 24 * hover.problems().size());
         var place = at.place(width, guess, margin);
@@ -1955,7 +1956,8 @@ final class Code {
         }
         float width = 480;
         var panel = ui.column(parts).gap(t.space(2)).width(width).padding(lotus.api.Insets.all(t.space(3)))
-                .radius(t.radiusMd()).border(1, t.border()).background(t.card()).shadow(k.shadowLg());
+                .radius(t.radiusMd()).border(1, t.border()).background(t.card()).shadow(k.shadowLg())
+                .enter(lotus.kit.Motion.pop()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.pop()));
         var place = shown.at().place(width, Math.min(320, 40 + 22 * doc.lines().count()), t.space(2));
         // the pointer goes through it, as over a hover card
         return ui.column(ui.row(panel)).padding(lotus.api.Insets.of(place[1], 0, 0, place[0])).passThrough(true);

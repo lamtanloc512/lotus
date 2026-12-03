@@ -138,43 +138,144 @@ final class HarnessView {
         var t = k.theme();
         var h = m.harness();
         var s = h.session();
-        var parts = new ArrayList<Node<Pad.Msg>>();
+        // each part keyed by what it is, never by its place: a new item is new to the runtime (it enters) and an
+        // item that grows (a reply streaming in) or a status line that moves down stays the same node
+        var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
         if (!h.ready()) {
-            parts.add(setup(h, k));
+            keyed.add(setup(h, k).key("setup"));
         }
         if (s.items().isEmpty()) {
             var root = h.layout().root(s.id(), m.root());
         var folder = root.getFileName() == null ? root.toString() : root.getFileName().toString();
-            parts.add(ui.column(k.heading("What should the agent do in " + folder + "?", Type.XL),
+            keyed.add(ui.column(k.heading("What should the agent do in " + folder + "?", Type.XL),
                     k.muted("It reads the folder, edits files and runs commands there. You review every change as a"
                             + " diff, and approve edits and commands as the mode below says."))
-                    .gap(t.space(2)).padding(Insets.of(t.space(16), 0, 0, 0)));
+                    .gap(t.space(2)).padding(Insets.of(t.space(16), 0, 0, 0)).key("empty"));
         }
         if (h.library().reopened().contains(s.id()) && !s.items().isEmpty()) {
-            parts.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()));
+            keyed.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()).key("reopened"));
         }
         for (int i = 0; i < s.items().size(); i++) {
             var item = s.items().get(i);
             if (item instanceof Session.Checkpoint || item instanceof Session.Tool tool && tool.name().equals("todo_write")) {
                 continue; // kept for rewinding; the plan shows as its own card
             }
-            parts.add(item instanceof Session.User(var text) ? request(text, s, i, k) : item(item, s, k));
+            keyed.add(entering(item instanceof Session.User(var text) ? request(text, s, i, k) : item(item, s, k), k)
+                    .key(s.id() + ":" + i));
         }
         if (s.phase() == Session.Phase.ASKING) {
-            parts.add(approval(s, k));
+            keyed.add(entering(approval(s, k), k).key("asking"));
         } else if (s.phase() == Session.Phase.RUNNING) {
-            parts.add(ui.row(k.dot(8, t.info()), k.text("Working…", Type.SM).color(t.mutedForeground()))
-                    .gap(t.space(2)).align(Align.CENTER));
-        }
-        var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
-        for (int i = 0; i < parts.size(); i++) {
-            keyed.add(parts.get(i).key(s.id() + ":" + i));
+            keyed.add(entering(working(s, h.layout().elapsed(s.id()), k), k).key("working"));
         }
         var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6))))
                 .align(Align.CENTER).grow(1).scrollY(lotus.api.ScrollAnchor.END);
         // what went wrong or finished shows as a notification in the corner, not as a line here
         return ui.column(header(m, k).key("header"), transcript.key("transcript-" + s.id()), composer(m, k).key("composer"))
                 .grow(1);
+    }
+
+    // ---- the working status --------------------------------------------------------------------
+
+    /** {@code part} coming into the transcript: it fades in and rises a few pixels into place. */
+    private static Node.Box<Pad.Msg> entering(Node<Pad.Msg> part, Kit<Pad.Msg> k) {
+        var box = part instanceof Node.Box<Pad.Msg> b ? b : k.ui().column(part);
+        return box.enter(lotus.kit.Motion.rise());
+    }
+
+    /**
+     * The line that ends the transcript while the agent works: a spinner, what it is doing now in a shimmering
+     * label, and how long ago the request went out (counted in the model by {@link Harness.Second}).
+     */
+    static Node<Pad.Msg> working(Session s, Optional<Integer> elapsed, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var label = k.shimmer(k.text(doing(s) + "…", Type.SM).color(t.mutedForeground()).maxLines(1)).giveUp(1).clip();
+        Node<Pad.Msg> time = elapsed.<Node<Pad.Msg>>map(n -> k.text(clock(n), Type.XS).color(t.mutedForeground())
+                .fontFamily(t.fonts().mono()).noWrap()).orElseGet(ui::row);
+        return ui.row(k.spinner(14, t.mutedForeground()), label, time).gap(t.space(2)).align(Align.CENTER);
+    }
+
+    /**
+     * What a working session is doing now, from its transcript: the tool it runs and on what, else thinking,
+     * writing the answer, or waiting for the model (after the request, or after a tool's result). Pure.
+     */
+    static String doing(Session s) {
+        var items = s.items();
+        for (int i = items.size() - 1; i >= 0; i--) {
+            if (items.get(i) instanceof Session.User) {
+                break;
+            }
+            if (items.get(i) instanceof Session.Tool tool && tool.state() == Session.ToolState.RUNNING) {
+                return running(tool);
+            }
+        }
+        for (int i = items.size() - 1; i >= 0; i--) {
+            switch (items.get(i)) {
+                case Session.Checkpoint _, Session.Plan _ -> {
+                }
+                case Session.Thought _ -> {
+                    return "Thinking";
+                }
+                case Session.Reply _ -> {
+                    return "Writing the answer";
+                }
+                default -> {
+                    return "Waiting for the model";
+                }
+            }
+        }
+        return "Waiting for the model";
+    }
+
+    /** What a running tool is doing, as the status line says it. */
+    static String running(Session.Tool tool) {
+        var input = tool.input();
+        return switch (tool.name()) {
+            case "read_file" -> "Reading " + tool.path();
+            case "list_files" -> "Listing " + (tool.path().isEmpty() ? "the folder" : tool.path());
+            case "glob_files" -> "Finding files matching " + arg(input, "pattern");
+            case "grep_files" -> "Searching for " + arg(input, "pattern");
+            case "write_file" -> "Writing " + tool.path();
+            case "edit_file", "multi_edit" -> "Editing " + tool.path();
+            case "execute" -> "Running " + cut(shown(input, "command").strip().lines().findFirst().orElse("a command"));
+            case "web_fetch" -> arg(input, "url").isBlank() ? "Fetching a page" : "Fetching " + host(arg(input, "url"));
+            case "todo_write" -> "Planning";
+            default -> "Using " + tool.name();
+        };
+    }
+
+    private static String cut(String text) {
+        return text.length() > 60 ? text.substring(0, 59) + "…" : text;
+    }
+
+    /** {@code seconds} as the status line's clock: {@code 9s}, {@code 1m 05s}, {@code 1h 02m}. */
+    static String clock(int seconds) {
+        if (seconds < 60) {
+            return seconds + "s";
+        }
+        if (seconds < 3600) {
+            return seconds / 60 + "m " + String.format(Locale.ROOT, "%02ds", seconds % 60);
+        }
+        return seconds / 3600 + "h " + String.format(Locale.ROOT, "%02dm", seconds / 60 % 60);
+    }
+
+    /**
+     * A tool card's state mark, keyed by the state, so a change is a new mark: the old one fades out as the new one
+     * grows in (a spinner easing into its check or cross).
+     */
+    private static Node<Pad.Msg> toolState(Session.Tool tool, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        Node<Pad.Msg> mark = switch (tool.state()) {
+            case RUNNING -> k.spinner(14, t.info());
+            case ASKING -> k.text("Needs your OK", Type.XS).color(t.warning());
+            case DONE -> k.icon(Icons.CHECK, 14).color(t.success());
+            case FAILED -> k.icon(Icons.X, 14).color(t.destructive());
+            case DENIED -> k.text("Not run", Type.XS).color(t.mutedForeground());
+        };
+        return ui.row(List.of(ui.row(mark).align(Align.CENTER).enter(lotus.kit.Motion.swap())
+                .exit(lotus.kit.Motion.fadeOut()).key(tool.state().name()))).align(Align.CENTER);
     }
 
     /** What a session read back from disk says above its transcript: the model's side is not restored yet. */
@@ -521,13 +622,7 @@ final class HarnessView {
     private static Node<Pad.Msg> toolCard(Session.Tool tool, Session s, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var state = switch (tool.state()) {
-            case RUNNING -> k.text("Running", Type.XS).color(t.info());
-            case ASKING -> k.text("Needs your OK", Type.XS).color(t.warning());
-            case DONE -> k.icon(Icons.CHECK, 14).color(t.success());
-            case FAILED -> k.text("Failed", Type.XS).color(t.destructive());
-            case DENIED -> k.text("Not run", Type.XS).color(t.mutedForeground());
-        };
+        var state = toolState(tool, k);
         var head = ui.row(k.icon(icon(tool), 15), k.text(summary(tool), Type.SM).color(t.foreground()).maxLines(1).grow(1),
                         badge(tool, s, k), state)
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
@@ -682,10 +777,13 @@ final class HarnessView {
                         k.icon(Icons.ring(used), 16).color(used > 0.8 ? t.warning() : t.mutedForeground()))))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.Usage(), a));
         boolean empty = h.draft().isBlank();
-        var send = s.busy()
+        var button = s.busy()
                 ? k.iconButton(Icons.SQUARE, new Harness.Stop(), Kit.Size.DEFAULT, Kit.Variant.PRIMARY)
                 : k.iconButton(Icons.ARROW_UP, new Harness.Send(), Kit.Size.DEFAULT,
                         empty ? Kit.Variant.SECONDARY : Kit.Variant.PRIMARY);
+        // send and stop are two buttons in one place: keyed apart, one grows in as the other fades out
+        var send = ui.row(List.of(button.enter(lotus.kit.Motion.swap()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.swap()))
+                .key(s.busy() ? "stop" : "send")));
         var tools = ui.row(plus, mode, ui.spacer(), model, ring, send).gap(t.space(1)).align(Align.CENTER);
         // the box's corners are concentric with the send button in its corner: radius = button + inset
         float inset = t.space(2.5f);
@@ -890,7 +988,7 @@ final class HarnessView {
                 .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
                 .onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90)).onPress(new Harness.CloseDialog());
-        return ui.stack(scrim, ui.stack(panel).align(Align.CENTER).padding(Insets.all(t.space(6))));
+        return k.modal(scrim, panel);
     }
 
     /** Asking whether to rewind: what goes, which files go back, and what happens to the user's own edits. */
@@ -947,7 +1045,7 @@ final class HarnessView {
                 .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
                 .onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90)).onPress(new Harness.CloseDialog());
-        return ui.stack(scrim, ui.stack(panel).align(Align.CENTER).padding(Insets.all(t.space(6))));
+        return k.modal(scrim, panel);
     }
 
     /**
