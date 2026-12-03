@@ -272,6 +272,29 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         return right;
     }
 
+    /**
+     * The lines the paragraph breaks, laid out as {@link #draw} lays it out (half a pixel wider than the box): their
+     * starts from Skia's line metrics. Asked only for text being selected, so it is not cached beyond the paragraph.
+     */
+    @Override
+    public List<Integer> lineStarts(String text, TextSpec spec, float maxWidth) {
+        if (text.isEmpty()) {
+            return List.of(0);
+        }
+        var p = paragraph(text, spec, 0xFF000000);
+        p.layout(Float.isFinite(maxWidth) ? maxWidth + WIDTH_SLACK : UNBOUNDED_LAYOUT);
+        var lines = p.getLineMetrics();
+        var starts = new ArrayList<Integer>(Math.max(1, lines.length));
+        starts.add(0);
+        for (var line : lines) {
+            int start = Math.min((int) line.getStartIndex(), text.length());
+            if (start > starts.getLast()) {
+                starts.add(start);
+            }
+        }
+        return List.copyOf(starts);
+    }
+
     /** Draws {@code text} wrapped to {@code width}, its top-left corner at ({@code x}, {@code y}). */
     void draw(Canvas canvas, String text, TextSpec spec, int argb, float x, float y, float width) {
         if (text.isEmpty() || outside(canvas, text, spec, x, y, width + WIDTH_SLACK)) {
