@@ -18,7 +18,9 @@ import lotus.agent.Todo;
  * read), {@code user} messages carrying tool results, {@code control_request}s asking the host, and the
  * {@code result} that ends a turn. Claude Code's tools are named as Lotuspad's ({@code Bash} is
  * {@code execute}, {@code Edit} is {@code edit_file}...), their inputs given the {@code path} relative to the
- * folder that cards and the user's rules read, and {@code TodoWrite} becomes the plan. Pure: no I/O, never
+ * folder that cards and the user's rules read, and {@code TodoWrite} becomes the plan. A {@code Task} call starts a
+ * sub-agent ({@link AgentEvent.SubAgent}), the messages from inside it (they name a {@code parent_tool_use_id}) are
+ * its own ({@link AgentEvent.Within}), and its call's result ends it. Pure: no I/O, never
  * throws; a line that is not one of these, or a field it does not know, means nothing.
  */
 public final class ClaudeEvents {
@@ -137,8 +139,8 @@ public final class ClaudeEvents {
                 case "system" -> e.path("subtype").asText().equals("init")
                         ? List.of(new Started(e.path("session_id").asText(""), e.path("model").asText("")))
                         : List.of(); // hooks, compaction, status
-                case "assistant" -> assistant(e, root);
-                case "user" -> results(e, root);
+                case "assistant" -> within(e, assistant(e, root));
+                case "user" -> within(e, results(e, root));
                 case "result" -> List.of(result(e));
                 case "control_request" -> request(e, root);
                 case "control_cancel_request" -> List.of(new Cancelled(e.path("request_id").asText("")));
@@ -174,6 +176,8 @@ public final class ClaudeEvents {
                         out.add(new Agent(new AgentEvent.Todos(todos(block.path("input")))));
                     } else if (name.equals("ExitPlanMode")) { // the plan, which Lotuspad shows as the reply
                         out.add(new Agent(new AgentEvent.Text(at, block.path("input").path("plan").asText(""))));
+                    } else if (TASKS.contains(name)) {
+                        out.add(new Agent(task(block.path("id").asText(""), block.path("input"))));
                     } else {
                         out.add(new Agent(call(block.path("id").asText(""), name, block.path("input"), root)));
                     }
@@ -184,10 +188,33 @@ public final class ClaudeEvents {
             }
         }
         var usage = message.path("usage");
-        if (usage.isObject() && !e.hasNonNull("parent_tool_use_id")) {
+        if (usage.isObject()) { // a sub-agent's is its own window (within, below)
             out.add(new Agent(new AgentEvent.Usage(context(usage), usage.path("cache_read_input_tokens").asInt(0), 0, 0)));
         }
         return out;
+    }
+
+    /** Claude Code's tools that run a sub-agent. */
+    static final java.util.Set<String> TASKS = java.util.Set.of("Task", "Agent");
+
+    /** A Task call as the sub-agent it starts: its description, kind, prompt and model. */
+    static AgentEvent.SubAgent task(String id, JsonNode input) {
+        return new AgentEvent.SubAgent(id, input.path("description").asText("").strip(),
+                input.path("subagent_type").asText("").strip(), input.path("prompt").asText("").strip(),
+                input.path("model").asText(""), lotus.agent.Session.AgentState.RUNNING, "");
+    }
+
+    /**
+     * {@code events} of a message from inside sub-agent {@code parent_tool_use_id}, if it names one, as that
+     * sub-agent's ({@link AgentEvent.Within}); the rest of the line's meaning (an edit's text before) stays as it is.
+     */
+    private static List<Event> within(JsonNode line, List<Event> events) {
+        var parent = line.path("parent_tool_use_id");
+        if (!parent.isTextual() || parent.asText().isEmpty()) {
+            return events;
+        }
+        return events.stream().map(x -> x instanceof Agent(var event)
+                ? (Event) new Agent(new AgentEvent.Within(parent.asText(), event)) : x).toList();
     }
 
     /**

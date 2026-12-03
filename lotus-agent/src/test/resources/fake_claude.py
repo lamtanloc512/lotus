@@ -5,6 +5,7 @@ stream-json and control protocol from a script chosen by the request's words, in
   run it   Bash `touch made.txt`, asked of the host; made only when allowed
   edit it  Edit notes.txt (`one` -> `two`), asked; the result carries the file's text before
   todo     a TodoWrite plan
+  task it  a Task sub-agent whose Bash `touch sub.txt` is asked of the host, then its answer and the reply
   plan     ExitPlanMode with a plan, asked; the host is expected to refuse it
   broke    Claude Code's own error message and an error result (a spent credit balance)
   die      ends the process without a result
@@ -51,8 +52,8 @@ def init():
         started = True
 
 
-def assistant(blocks, n=1):
-    out({"type": "assistant", "uuid": "u%d" % n, "session_id": session,
+def assistant(blocks, n=1, parent=None):
+    out({"type": "assistant", "uuid": "u%d" % n, "session_id": session, "parent_tool_use_id": parent,
          "message": {"id": "msg_%d" % n, "model": model, "role": "assistant", "content": blocks,
                      "usage": {"input_tokens": 10, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 100,
                                "output_tokens": 2}}})
@@ -81,8 +82,8 @@ def ask(tool, tool_use, inp):
                  "response": {"subtype": "success", "request_id": msg["request_id"], "response": {}}})
 
 
-def tool_result(tool_use, text, error=False, extra=None):
-    o = {"type": "user", "session_id": session,
+def tool_result(tool_use, text, error=False, extra=None, parent=None):
+    o = {"type": "user", "session_id": session, "parent_tool_use_id": parent,
          "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use, "content": text,
                                                   "is_error": error}]}}
     if extra:
@@ -118,6 +119,21 @@ def turn(text):
                         {"filePath": path, "oldString": "one", "newString": "two", "originalFile": before})
         else:
             tool_result("toolu_2", answer.get("message", "denied"), True)
+        result()
+    elif "task it" in text:
+        assistant([{"type": "tool_use", "id": "toolu_t", "name": "Task", "input": {
+            "description": "Find tests", "subagent_type": "Explore", "prompt": "Find the tests and make sub.txt"}}])
+        inp = {"command": "touch sub.txt"}
+        assistant([{"type": "tool_use", "id": "toolu_s1", "name": "Bash", "input": inp}], 2, "toolu_t")
+        answer = ask("Bash", "toolu_s1", inp)
+        if answer.get("behavior") == "allow":
+            open("sub.txt", "w").write("sub\n")
+            tool_result("toolu_s1", "ok", parent="toolu_t")
+        else:
+            tool_result("toolu_s1", answer.get("message", "denied"), True, parent="toolu_t")
+        assistant([{"type": "text", "text": "Found 3 tests."}], 3, "toolu_t")
+        tool_result("toolu_t", "Found 3 tests.")
+        assistant([{"type": "text", "text": "The helper found 3 tests."}], 4)
         result()
     elif "todo" in text:
         assistant([{"type": "tool_use", "id": "toolu_3", "name": "TodoWrite", "input": {"todos": [

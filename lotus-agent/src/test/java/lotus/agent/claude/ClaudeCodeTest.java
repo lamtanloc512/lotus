@@ -149,6 +149,44 @@ class ClaudeCodeTest {
         assertThat(events).contains(new AgentEvent.FileChanged("notes.txt", "one\n", "two\n"));
     }
 
+    /**
+     * A Task is a sub-agent, not a card: what it does is its own, its command is asked of the user and counts as the
+     * session's change, and its call's result ends it.
+     */
+    @Example
+    void aTaskIsASubAgentWhoseWorkIsItsOwn() {
+        var events = run("task it", Session.Mode.ASK, c -> false);
+        assertThat(events.getFirst()).isEqualTo(new AgentEvent.SubAgent("toolu_t", "Find tests", "Explore",
+                "Find the tests and make sub.txt", "", Session.AgentState.RUNNING, ""));
+        assertThat(events).contains(new AgentEvent.Within("toolu_t",
+                new AgentEvent.ToolCall("toolu_s1", "execute", "{\"command\":\"touch sub.txt\"}", "")));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Approval("s1", List.of("toolu_s1")));
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.ToolCall);
+        var s = Session.start("s1", Session.Mode.ASK).ask("task it");
+        for (var e : events) {
+            s = Session.apply(s, e);
+        }
+        assertThat(s.asking()).extracting(Session.Tool::call).containsExactly("toolu_s1");
+
+        var after = answer(true, "toolu_s1");
+        assertThat(after).containsSubsequence(
+                new AgentEvent.Within("toolu_t", new AgentEvent.ToolResult("toolu_s1", "ok", AgentEvent.Outcome.DONE)),
+                new AgentEvent.Within("toolu_t", new AgentEvent.FileChanged("sub.txt", "", "sub\n")),
+                new AgentEvent.Within("toolu_t", new AgentEvent.Text("u3:0", "Found 3 tests.")),
+                new AgentEvent.ToolResult("toolu_t", "Found 3 tests.", AgentEvent.Outcome.DONE),
+                new AgentEvent.Text("u4:0", "The helper found 3 tests."),
+                new AgentEvent.Finished("", false));
+        s = s.answered();
+        for (var e : after) {
+            s = Session.apply(s, e);
+        }
+        var t = s.agent("toolu_t").orElseThrow();
+        assertThat(t.state()).isEqualTo(Session.AgentState.DONE);
+        assertThat(t.session().items()).contains(new Session.Reply("u3:0", "Found 3 tests."));
+        assertThat(s.changes()).containsKey("sub.txt");
+        assertThat(s.usage().context()).isEqualTo(115);
+    }
+
     @Example
     void todoWriteIsThePlanNotACard() {
         var events = run("todo", Session.Mode.ASK, c -> false);
