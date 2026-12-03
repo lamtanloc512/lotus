@@ -60,13 +60,27 @@ public sealed interface Handler<M> {
             return strokes(keystroke, platform);
         }
 
+        private static final java.util.Map<String, java.util.List<Keystroke>> READ =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
+        /** The strokes {@code keystroke} spells on {@code platform}, read once: a key press looks at every binding. */
         private static java.util.List<Keystroke> strokes(String keystroke, Platform platform) {
+            var key = platform.ordinal() + keystroke;
+            var known = READ.get(key);
+            if (known != null) {
+                return known;
+            }
             var words = keystroke.strip().split("\\s+");
             var out = new java.util.ArrayList<Keystroke>(words.length);
             for (var word : words) {
                 out.add(Keystroke.parse(word, platform));
             }
-            return java.util.List.copyOf(out);
+            var read = java.util.List.copyOf(out);
+            if (READ.size() >= 4096) {
+                READ.clear(); // bounded: a program binds a few hundred distinct keys
+            }
+            READ.put(key, read);
+            return read;
         }
     }
 
