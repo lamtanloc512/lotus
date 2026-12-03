@@ -172,18 +172,31 @@ interface LanguagePort {
      * @param language the protocol's language id
      * @param server   the server Lotuspad would start first ({@code "pyright-langserver"})
      * @param install  a command line for the user's shell that installs it, where there is one for this platform
+     * @param managed  whether Lotuspad can fetch and keep the server itself (see {@link ServerManager})
+     * @param auto     whether it should do so now, without asking: a built-in server, not turned off, and automatic
+     *                 installs not turned off
      */
-    record Missing(String language, String server, Optional<String> install) {
+    record Missing(String language, String server, Optional<String> install, boolean managed, boolean auto) {
         public Missing {
             java.util.Objects.requireNonNull(language, "language");
             java.util.Objects.requireNonNull(server, "server");
             java.util.Objects.requireNonNull(install, "install");
+        }
+
+        /** A server Lotuspad cannot install itself. */
+        public Missing(String language, String server, Optional<String> install) {
+            this(language, server, install, false, false);
         }
     }
 
     /** What is missing to serve {@code file}, if a server could but none is installed. Quick: no process runs. */
     default Optional<Missing> missing(Path file) {
         return Optional.empty();
+    }
+
+    /** What installs and chooses the servers: what is installed, fetching, removing. Nothing by default. */
+    default ServerManager servers() {
+        return ServerManager.NONE;
     }
 
     /**

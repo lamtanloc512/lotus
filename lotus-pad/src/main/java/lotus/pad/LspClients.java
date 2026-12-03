@@ -101,7 +101,7 @@ import org.eclipse.lsp4j.services.LanguageServer;
  *
  * <p>An engine (OOP): thread-safe; every method may block; {@link #close} stops the servers.
  */
-final class LspClients implements LanguagePort, AutoCloseable {
+final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
 
     /**
      * A language and the servers that can serve it, in order of preference.
@@ -162,6 +162,8 @@ final class LspClients implements LanguagePort, AutoCloseable {
 
     private final List<Path> path;
     private final Path home;
+    /** The servers Lotuspad downloaded itself: used when none is on the search path, or when the user chose them. */
+    private final ManagedServers managed;
     /** Each {@code servers.json} read, with its time of change: read again when it changes. */
     private final Map<Path, Map.Entry<java.nio.file.attribute.FileTime, ServerConfig>> configs =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -233,9 +235,16 @@ final class LspClients implements LanguagePort, AutoCloseable {
      * {@code .lotuspad/servers.json}.
      */
     LspClients(List<Path> path, Path home) {
+        this(path, home, new ManagedServers(home, new HttpTransport(), ManagedServers.Runner.system(),
+                ServerSources.Target.current(), ManagedServers.ownJava()));
+    }
+
+    /** As above, with the servers Lotuspad keeps itself through {@code managed}: for tests, which fake the network. */
+    LspClients(List<Path> path, Path home, ManagedServers managed) {
         this.path = List.copyOf(path);
         this.home = home.toAbsolutePath().normalize();
         this.library = new LibraryStore(this.home);
+        this.managed = managed;
     }
 
     /** Servers found where the user's login shell looks, and where package managers put them. */
@@ -313,13 +322,19 @@ final class LspClients implements LanguagePort, AutoCloseable {
         if (spec.isEmpty()) {
             return Optional.empty();
         }
-        var entry = config(folderOf(file)).of(spec.get().id());
+        var config = config(folderOf(file));
+        var entry = config.of(spec.get().id());
         if (entry.off() || command(spec.get(), entry).isPresent()) {
             return Optional.empty();
         }
         var server = entry.command().orElse(spec.get().commands().getFirst()).getFirst();
+        var source = ServerSources.of(spec.get().id());
+        boolean builtIn = source.isPresent() && ServerSources.BUILT_IN.contains(spec.get().id());
         return Optional.of(new Missing(spec.get().id(), Path.of(server).getFileName().toString(),
-                entry.command().isPresent() ? Optional.empty() : spec.get().install(Platform.current())));
+                entry.command().isPresent() ? Optional.empty() : spec.get().install(Platform.current()),
+                source.isPresent() && entry.command().isEmpty(),
+                builtIn && entry.command().isEmpty() && entry.origin() != ServerConfig.Source.PATH
+                        && config.installsByItself()));
     }
 
     private static Path folderOf(Path file) {
@@ -340,15 +355,20 @@ final class LspClients implements LanguagePort, AutoCloseable {
         if (entry.off()) {
             return Optional.empty();
         }
-        for (var c : entry.command().map(List::of).orElse(spec.commands())) {
-            var found = find(c.getFirst());
-            if (found.isPresent()) {
-                var full = new ArrayList<>(c);
-                full.set(0, found.get().toString());
-                return Optional.of(full);
+        if (entry.command().isPresent() || entry.origin() != ServerConfig.Source.MANAGED) {
+            for (var c : entry.command().map(List::of).orElse(spec.commands())) {
+                var found = find(c.getFirst());
+                if (found.isPresent()) {
+                    var full = new ArrayList<>(c);
+                    full.set(0, found.get().toString());
+                    return Optional.of(full);
+                }
             }
         }
-        return Optional.empty();
+        if (entry.command().isPresent() || entry.origin() == ServerConfig.Source.PATH) {
+            return Optional.empty();
+        }
+        return managed.command(spec.id());
     }
 
     /**
@@ -1808,6 +1828,105 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 s.process().destroy();
             }
         }
+    }
+
+    // ---- installing servers ------------------------------------------------------------------------
+
+    @Override
+    public ServerManager servers() {
+        return this;
+    }
+
+    /** The user's {@code servers.json}. */
+    private Path userFile() {
+        return home.resolve(".lotuspad").resolve(ServerConfig.FILE);
+    }
+
+    @Override
+    public Inventory scan() {
+        var config = read(userFile());
+        var order = new java.util.LinkedHashSet<String>(ServerSources.BUILT_IN);
+        ServerSources.ALL.forEach(x -> order.add(x.id()));
+        SPECS.forEach(x -> order.add(x.id()));
+        var out = new java.util.LinkedHashMap<String, Entry>();
+        for (var id : order) {
+            var spec = SPECS.stream().filter(x -> x.id().equals(id)).findFirst();
+            if (spec.isEmpty()) {
+                continue;
+            }
+            var entry = config.of(id);
+            Optional<Path> onPath = Optional.empty();
+            for (var c : entry.command().map(List::of).orElse(spec.get().commands())) {
+                onPath = find(c.getFirst());
+                if (onPath.isPresent()) {
+                    break;
+                }
+            }
+            boolean can = ServerSources.of(id).isPresent();
+            out.put(id, new Entry(onPath, can ? managed.installed(id) : Optional.empty(), entry.origin(), can,
+                    ServerSources.BUILT_IN.contains(id)));
+        }
+        return new Inventory(out, config.installsByItself());
+    }
+
+    @Override
+    public String latest(String language) throws IOException {
+        return managed.latest(language);
+    }
+
+    @Override
+    public String install(String language, Consumer<Managed.Progress> progress) throws IOException {
+        var version = managed.install(language, progress);
+        synchronized (this) {
+            missing.remove(language);
+        }
+        return version;
+    }
+
+    @Override
+    public void remove(String language) throws IOException {
+        managed.remove(language);
+    }
+
+    @Override
+    public void choose(String language, ServerConfig.Source source) throws IOException {
+        rewrite(c -> c.withSource(language, source));
+    }
+
+    @Override
+    public void autoInstall(boolean on) throws IOException {
+        rewrite(c -> c.withAutoInstall(on));
+    }
+
+    /**
+     * Writes the user's {@code servers.json} as {@code change} makes it from what is there; refuses a file it cannot read
+     * whole, so the user's own edits are never replaced by a guess. The file is written beside itself and moved in.
+     */
+    private synchronized void rewrite(java.util.function.UnaryOperator<ServerConfig> change) throws IOException {
+        var file = userFile();
+        var config = ServerConfig.EMPTY;
+        if (Files.isRegularFile(file)) {
+            var text = Files.readString(file);
+            var read = ServerConfig.parse(text);
+            if (!text.isBlank() && !read.problems().isEmpty()) {
+                throw new IOException(file + " has problems, fix them first: " + String.join("; ", read.problems()));
+            }
+            config = read.config();
+        }
+        Files.createDirectories(file.getParent());
+        var temp = Files.createTempFile(file.getParent(), "servers", ".tmp");
+        try {
+            Files.writeString(temp, change.apply(config).render() + "\n");
+            try {
+                Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+        configs.remove(file);
     }
 
     // ---- conversions -------------------------------------------------------------------------------
