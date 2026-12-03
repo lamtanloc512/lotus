@@ -234,7 +234,7 @@ class LayoutPropertiesTest {
     @Property
     void unboundedSizeOfABoxIsItsChildrenPlusGapsAndPadding(@ForAll("trees") Node<String> tree) {
         if (!(tree instanceof Node.Box<String> b) || b.style().width().isPresent()
-                || b.style().height().isPresent() || b.style().maxWidth().isPresent()) {
+                || b.style().height().isPresent() || b.style().maxWidth().isPresent() || growsFromAWidth(b)) {
             return;
         }
         var size = Layout.intrinsic(b, Trees.TEXT);
@@ -253,6 +253,21 @@ class LayoutPropertiesTest {
     }
 
     // ---- helpers -------------------------------------------------------------------------------
+
+    /**
+     * Whether a box under {@code node} grows from a set width (CSS {@code width: 0; flex-grow: 1}). Its height
+     * follows the width its row hands it, which a box measured on its own (with no room to grow into) and the
+     * same box measured inside its parent (at the width the parent settled on) do not share: the sum law does not
+     * hold for it, as in CSS.
+     */
+    private static boolean growsFromAWidth(Node<String> node) {
+        var inner = node instanceof Node.Keyed<String>(var _, var n) ? n : node;
+        var style = style(inner);
+        if (style.width().isPresent() && style.grow().orElse(0) > 0) {
+            return true;
+        }
+        return inner instanceof Node.Box<String> box && box.children().stream().anyMatch(c -> growsFromAWidth(c));
+    }
 
     static List<LayoutBox<String>> boxes(LayoutBox<String> root) {
         var out = new ArrayList<LayoutBox<String>>();

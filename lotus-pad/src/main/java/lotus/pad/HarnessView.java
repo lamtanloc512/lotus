@@ -125,7 +125,7 @@ final class HarnessView {
         var t = k.theme();
         var n = c.counts();
         var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
-        return k.item(Kit.Size.DEFAULT, false, List.of(PadView.fileGlyph(k, name, 14),
+        return k.item(Kit.Size.DEFAULT, false, List.of(PadView.fileGlyph(k, name, PadView.GLYPH),
                         k.text(c.path(), Type.SM).color(t.foreground()).maxLines(1).grow(1),
                         k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS).color(t.destructive())))
                 .onPress(new Harness.OpenDiff(c.path()));
@@ -362,7 +362,7 @@ final class HarnessView {
                     changes.key("changes"));
         }
         var grip = ui.column(ui.spacer(), ui.row().height(1).background(t.border()), ui.spacer()).height(Pad.SPLITTER)
-                .hover(Style.empty().background(t.accent())).transition(Kit.COLORS)
+                .hover(Style.empty().background(k.hover())).transition(Kit.COLORS)
                 .onDrag(lotus.api.Axis.COLUMN, Harness.SplitPanel::new);
         return ui.column(ui.column(top).grow(chat.split()).height(0).key("top"), grip.key("grip"),
                 ui.column(changes.scrollY()).grow(1 - chat.split()).height(0).key("changes"));
@@ -807,7 +807,7 @@ final class HarnessView {
                         k.text(summary(tool), Type.SM).color(t.foreground()).maxLines(1).grow(1),
                         badge(tool, s, k), toolState(tool, k))
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
-                .hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed()))
+                .hover(Style.empty().background(k.hover())).active(Style.empty().background(k.pressed()))
                 .transition(Kit.COLORS).onPress(new Harness.Flip(key));
         var card = ui.column(head).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
         if (!open) {

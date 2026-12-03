@@ -588,7 +588,7 @@ final class Review {
                             Kit.Size.XS),
                     k.button("Accept", new Harness.AcceptHunk(d.session(), c.path(), -1), Kit.Variant.GHOST,
                             Kit.Size.XS)).gap(t.space(1));
-            var head = ui.row(PadView.fileGlyph(k, name, 14),
+            var head = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
                             k.text(c.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1)
                                     .grow(1),
                             k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS)
@@ -622,7 +622,7 @@ final class Review {
                     var row = ui.row(HarnessView.diffLine(line, k).grow(1));
                     if (number > 0) {
                         row = row.onPress(new Comment(c.path(), number, gone, line.text()))
-                                .hover(Style.empty().background(t.accent())).transition(Kit.COLORS);
+                                .hover(Style.empty().background(k.hover())).transition(Kit.COLORS);
                     }
                     rows.add(row.key("l" + i++));
                     if (number > 0) {
@@ -660,7 +660,7 @@ final class Review {
                         k.iconButton(Icons.X, new RemoveNote(index), Kit.Size.XS))
                 .gap(t.space(2)).align(Align.START).padding(Insets.symmetric(t.space(2), t.space(3)))
                 .radius(t.radiusMd()).border(1, t.border()).background(t.card())
-                .hover(Style.empty().background(t.accent())).transition(Kit.COLORS)
+                .hover(Style.empty().background(k.hover())).transition(Kit.COLORS)
                 .onPress(new Comment(n.path(), n.line(), n.removed(), n.quote()));
         return ui.row(card.grow(1)).padding(Insets.of(t.space(1), t.space(3), t.space(2), t.space(12)));
     }

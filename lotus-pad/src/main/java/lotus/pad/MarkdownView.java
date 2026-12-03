@@ -212,7 +212,7 @@ final class MarkdownView {
             }
             if (style.link().isPresent()) {
                 node = ui.row(node).radius(t.radiusSm()).onPress(look.link().apply(style.link().get()))
-                        .cursor(lotus.api.Cursor.HAND).hover(Style.empty().background(t.accent()))
+                        .cursor(lotus.api.Cursor.HAND).hover(Style.empty().background(k.hover()))
                         .transition(Kit.COLORS);
             }
             parts.add(node.key(parts.size()));
