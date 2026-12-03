@@ -77,6 +77,7 @@ public final class ClaudeCode implements AutoCloseable {
     private final Map<String, Proc> procs = new ConcurrentHashMap<>(); // Lotuspad session → its process
     private final Map<String, String> ids = new ConcurrentHashMap<>(); // Lotuspad session → Claude Code's session
     private final AtomicLong requests = new AtomicLong();
+    private final Set<String> starting = ConcurrentHashMap.newKeySet(); // sessions whose request is being written
 
     /** One session's process, and the turn it works on. */
     private static final class Proc {
@@ -89,6 +90,8 @@ public final class ClaudeCode implements AutoCloseable {
         final String effort;
         volatile Session.Mode mode;
         volatile boolean stopped;
+        boolean working; // a turn runs: its request is written and its end not read (guarded by this)
+        final Map<String, String> steers = new LinkedHashMap<>(); // uuid → steer id, written and not taken in yet
         volatile Thread errors = Thread.ofVirtual().unstarted(() -> { });
         // the turn
         volatile Predicate<Permissions.Call> allowed = c -> false;
@@ -324,6 +327,7 @@ public final class ClaudeCode implements AutoCloseable {
                     Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit) {
         var dir = real(root);
         Proc p;
+        starting.add(session);
         try {
             p = proc(dir, session, mode, model, effort);
             p.allowed = allowed;
@@ -333,11 +337,15 @@ public final class ClaudeCode implements AutoCloseable {
                 p.edited.clear();
                 p.asking.clear();
                 p.denied.clear();
+                p.steers.clear();
+                p.send(Control.user(request));
+                p.working = true;
             }
-            p.send(Control.user(request));
         } catch (IOException e) {
             emit.accept(new AgentEvent.Finished("Could not start Claude Code: " + e.getMessage(), false));
             return;
+        } finally {
+            starting.remove(session);
         }
         pump(session, p, emit);
     }
@@ -437,8 +445,46 @@ public final class ClaudeCode implements AutoCloseable {
     }
 
     /**
-     * Stops {@code session}'s turn: the turn being read ends at once, Claude Code is asked to interrupt and its process
-     * ended (killed after three seconds if it does not go); the next request resumes the conversation.
+     * Sends {@code text} into {@code session}'s running turn as steer {@code id}: a user message on Claude Code's input,
+     * which it takes in at the model's next step, saying so with a {@code command_lifecycle} line that the turn reports
+     * as {@link AgentEvent.Steered}. Claude Code runs a message it has not taken in when the turn ends as a turn of its
+     * own, so the run goes on into it rather than end with the steer unread. {@code false} when no turn runs; a request
+     * still being written is waited for a little.
+     */
+    public boolean steer(String session, String id, String text) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        while (true) {
+            var p = procs.get(session);
+            if (p != null) {
+                synchronized (p) {
+                    if (p.working && !p.stopped) {
+                        var uuid = java.util.UUID.randomUUID().toString();
+                        try {
+                            p.send(Control.user(text, uuid));
+                        } catch (IOException e) {
+                            return false;
+                        }
+                        p.steers.put(uuid, id);
+                        return true;
+                    }
+                }
+            }
+            if (!starting.contains(session) || System.nanoTime() - deadline > 0) {
+                return false;
+            }
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Stops {@code session}'s turn: the turn being read ends at once, Claude Code is asked to drop the steers it has not
+     * taken in and to interrupt, and its process is ended (killed after three seconds if it does not go); the next
+     * request resumes the conversation.
      */
     public void stop(String session) {
         var p = procs.remove(session);
@@ -446,9 +492,17 @@ public final class ClaudeCode implements AutoCloseable {
             return;
         }
         p.stopped = true;
+        List<String> unread;
+        synchronized (p) {
+            p.working = false;
+            unread = List.copyOf(p.steers.keySet());
+        }
         p.lines.add(Optional.empty()); // a turn being read ends now
         Thread.ofVirtual().name("claude-code-stop").start(() -> {
             try {
+                for (var uuid : unread) { // else Claude Code would run them after the interrupt
+                    p.send(Control.cancel("cancel-" + requests.incrementAndGet(), uuid));
+                }
                 p.send(Control.interrupt("stop-" + requests.incrementAndGet()));
                 p.out.close();
             } catch (IOException e) {
@@ -509,6 +563,7 @@ public final class ClaudeCode implements AutoCloseable {
                                 emit.accept(new AgentEvent.Status(""));
                             }
                             stop(session); // the next request resumes the conversation in a new process
+                            idle(p);
                             emit.accept(new AgentEvent.Finished(patience.gaveUp("Claude Code"), false));
                             return;
                         }
@@ -522,6 +577,7 @@ public final class ClaudeCode implements AutoCloseable {
                 }
                 if (line.isEmpty()) {
                     procs.remove(session, p);
+                    idle(p);
                     emit.accept(p.stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(p.endedWhy()
                             + ". Send your request again to carry on.", false));
                     return;
@@ -534,7 +590,31 @@ public final class ClaudeCode implements AutoCloseable {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            idle(p);
             emit.accept(new AgentEvent.Finished("", true));
+        }
+    }
+
+    /** {@code p} with no turn running: a steer from now on is refused. */
+    private static void idle(Proc p) {
+        synchronized (p) {
+            p.working = false;
+            p.steers.clear();
+        }
+    }
+
+    /**
+     * Whether a turn of {@code p} that just ended goes on: Claude Code runs the steers it was given and has not taken in
+     * yet as a turn of their own, which the run reads as its continuation; else the turn is over and steers are refused.
+     */
+    private static boolean goesOn(Proc p) {
+        synchronized (p) {
+            if (!p.stopped && !p.steers.isEmpty()) {
+                return true;
+            }
+            p.working = false;
+            p.steers.clear();
+            return false;
         }
     }
 
@@ -634,16 +714,32 @@ public final class ClaudeCode implements AutoCloseable {
                 case ClaudeEvents.Request(var request, var subtype) ->
                         p.send(Control.refuse(request, "Lotuspad does not serve " + subtype));
                 case ClaudeEvents.Answered _ -> {
-                    // the mode was set, or an interrupt taken
+                    // the mode was set, an interrupt taken, a steer dropped
+                }
+                case ClaudeEvents.Queued(var command, var state) -> {
+                    String steer;
+                    synchronized (p) {
+                        steer = state.equals("started") || state.equals("cancelled") ? p.steers.remove(command) : null;
+                    }
+                    if (steer != null && state.equals("started")) {
+                        emit.accept(new AgentEvent.Steered(steer));
+                    }
                 }
                 case ClaudeEvents.Done(var output, var window) -> {
                     emit.accept(new AgentEvent.Usage(0, 0, output, window));
+                    if (goesOn(p)) {
+                        return false;
+                    }
                     emit.accept(new AgentEvent.Finished("", p.stopped));
                     return true;
                 }
                 case ClaudeEvents.Failed(var message, var output) -> {
                     if (output > 0) {
                         emit.accept(new AgentEvent.Usage(0, 0, output, 0));
+                    }
+                    if (goesOn(p)) {
+                        emit.accept(new AgentEvent.Note(message)); // the steers' own turn follows
+                        return false;
                     }
                     emit.accept(p.stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(message, false));
                     return true;

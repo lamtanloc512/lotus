@@ -37,7 +37,7 @@ public final class ClaudeEvents {
     static final String SYNTHETIC = "<synthetic>";
 
     /** What a line says. */
-    public sealed interface Event permits Started, Agent, Edited, Asked, Cancelled, Request, Answered, Done, Failed {
+    public sealed interface Event permits Started, Agent, Edited, Asked, Cancelled, Request, Answered, Queued, Done, Failed {
     }
 
     /** Claude Code started (or resumed) session {@code session} on {@code model}: a restart resumes it. */
@@ -106,6 +106,18 @@ public final class ClaudeEvents {
     }
 
     /**
+     * Where a user message written with a {@code uuid} ({@link Control#user(String, String)}) is, from a
+     * {@code command_lifecycle} line: {@code queued} when read, {@code started} when the model takes it in (at its next
+     * step inside a running turn, or as a turn of its own after one ended), {@code cancelled}, {@code completed}.
+     */
+    public record Queued(String command, String state) implements Event {
+        public Queued {
+            Objects.requireNonNull(command, "command");
+            Objects.requireNonNull(state, "state");
+        }
+    }
+
+    /**
      * The turn ended well, having written {@code output} tokens in all; {@code window} is the context window of
      * the model that read most in the turn, as the result's {@code modelUsage} says ({@code 0}: it did not).
      */
@@ -144,6 +156,8 @@ public final class ClaudeEvents {
                 case "result" -> List.of(result(e));
                 case "control_request" -> request(e, root);
                 case "control_cancel_request" -> List.of(new Cancelled(e.path("request_id").asText("")));
+                case "command_lifecycle" -> List.of(new Queued(e.path("command_uuid").asText(""),
+                        e.path("state").asText("")));
                 case "control_response" -> {
                     var r = e.path("response");
                     boolean ok = r.path("subtype").asText().equals("success");

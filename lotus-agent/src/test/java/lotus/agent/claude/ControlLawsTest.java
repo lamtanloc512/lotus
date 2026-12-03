@@ -53,6 +53,33 @@ class ControlLawsTest {
         assertThat(r.path("response").path("updatedInput")).isEqualTo(JSON.readTree(ask.input()));
     }
 
+    /** A steer is a user line carrying its uuid; the lifecycle Claude Code writes for that uuid reads back. */
+    @Property
+    void aSteerAndItsLifecycleReadBack(@ForAll String text, @ForAll("uuids") String uuid,
+                                       @ForAll("states") String state) throws Exception {
+        var line = JSON.readTree(Control.user(text, uuid));
+        assertThat(line.path("type").asText()).isEqualTo("user");
+        assertThat(line.path("uuid").asText()).isEqualTo(uuid);
+        assertThat(line.path("message").path("content").asText()).isEqualTo(text);
+        var lifecycle = JSON.createObjectNode().put("type", "command_lifecycle").put("command_uuid", uuid)
+                .put("state", state).put("uuid", "x").toString();
+        assertThat(ClaudeEvents.parse(lifecycle, java.nio.file.Path.of("/w")))
+                .containsExactly(new ClaudeEvents.Queued(uuid, state));
+        var cancel = JSON.readTree(Control.cancel("r1", uuid));
+        assertThat(cancel.path("request").path("subtype").asText()).isEqualTo("cancel_async_message");
+        assertThat(cancel.path("request").path("message_uuid").asText()).isEqualTo(uuid);
+    }
+
+    @Provide
+    Arbitrary<String> uuids() {
+        return Arbitraries.create(() -> java.util.UUID.randomUUID().toString());
+    }
+
+    @Provide
+    Arbitrary<String> states() {
+        return Arbitraries.of("queued", "started", "cancelled", "completed");
+    }
+
     @Property
     void textIsNeverAQuestionUnlessItIsOne(@ForAll String line) {
         assertThat(Control.readAsk(line).isEmpty() || line.contains("can_use_tool")).isTrue();

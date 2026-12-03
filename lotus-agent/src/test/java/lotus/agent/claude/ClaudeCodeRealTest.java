@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test;
 /**
  * One tiny request to the real Claude Code, signed in as the user is: opt-in ({@code -Dlotus.realClaude=true}),
  * since it spends the account's quota. The lines Claude Code wrote are kept in {@code target/claude-real.jsonl}.
+ * With {@code -Dlotus.claudeBaseUrl=http://...} Claude Code talks to that address instead of Anthropic's (a stand-in
+ * model server), with a dummy key.
  */
 class ClaudeCodeRealTest {
 
@@ -29,7 +31,7 @@ class ClaudeCodeRealTest {
         var dir = Files.createTempDirectory("claude-real");
         var lines = Path.of("target/claude-real.jsonl").toAbsolutePath();
         var tee = dir.resolve("claude");
-        Files.writeString(tee, "#!/bin/sh\n\"" + found.get() + "\" \"$@\" | tee \"" + lines + "\"\n");
+        Files.writeString(tee, "#!/bin/sh\n" + base() + "\"" + found.get() + "\" \"$@\" | tee \"" + lines + "\"\n");
         Files.setPosixFilePermissions(tee, PosixFilePermissions.fromString("rwx------"));
         var root = Files.createDirectory(dir.resolve("project"));
         try (var claude = new ClaudeCode(tee, List.of(found.get().getParent()))) {
@@ -44,6 +46,59 @@ class ClaudeCodeRealTest {
             } else {
                 assertThat(events).noneMatch(e -> e instanceof AgentEvent.Text);
             }
+        } finally {
+            try (var files = Files.walk(dir)) {
+                for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(f);
+                }
+            }
+        }
+    }
+
+    /** The environment a stand-in model server needs, as shell assignments; nothing when Anthropic's is used. */
+    private static String base() {
+        var url = System.getProperty("lotus.claudeBaseUrl", "");
+        return url.isEmpty() ? "" : "export ANTHROPIC_BASE_URL='" + url + "' ANTHROPIC_API_KEY=sk-ant-stand-in\n";
+    }
+
+    /**
+     * A steer written while the real Claude Code runs the first of three {@code sleep 3} commands reaches the model
+     * at its next step: Claude Code says it took it in ({@link AgentEvent.Steered}) before the turn ends, and the
+     * answer carries the code word it asked for.
+     */
+    @Test
+    void aSteerReachesTheModelMidTurn() throws Exception {
+        assumeTrue(Boolean.getBoolean("lotus.realClaude"), "set -Dlotus.realClaude=true to run");
+        var home = Path.of(System.getProperty("user.home"));
+        var found = ClaudeCode.find(List.of(home.resolve(".local/bin"), Path.of("/opt/homebrew/bin"),
+                Path.of("/usr/local/bin")));
+        assumeTrue(found.isPresent(), "claude is not installed");
+        var dir = Files.createTempDirectory("claude-real");
+        var lines = Path.of("target/claude-real-steer.jsonl").toAbsolutePath();
+        var tee = dir.resolve("claude");
+        Files.writeString(tee, "#!/bin/sh\n" + base() + "\"" + found.get() + "\" \"$@\" | tee \"" + lines + "\"\n");
+        Files.setPosixFilePermissions(tee, PosixFilePermissions.fromString("rwx------"));
+        var root = Files.createDirectory(dir.resolve("project"));
+        try (var claude = new ClaudeCode(tee, List.of(found.get().getParent()))) {
+            var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+            var t = Thread.ofVirtual().start(() -> claude.run(root, "real", "Use the Bash tool to run the command"
+                    + " `sleep 3` three times, as three separate tool calls, one after the other. Then reply with one short"
+                    + " sentence.", Session.Mode.ASK, "haiku", "low", c -> true, events::add));
+            long deadline = System.nanoTime() + 120_000_000_000L;
+            while (events.stream().noneMatch(e -> e instanceof AgentEvent.ToolCall) && t.isAlive()
+                    && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+            }
+            assertThat(claude.steer("real", "steer-1", "In your final sentence, say the code word PERIWINKLE.")).isTrue();
+            t.join(180_000);
+            events.forEach(e -> System.out.println("[claude-real] " + e));
+            int steered = events.indexOf(new AgentEvent.Steered("steer-1"));
+            int calls = (int) events.stream().filter(e -> e instanceof AgentEvent.ToolCall).count();
+            assertThat(steered).isPositive();
+            assertThat(events.subList(steered, events.size())).anyMatch(e -> e instanceof AgentEvent.ToolCall);
+            assertThat(calls).isGreaterThanOrEqualTo(2);
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.Text x && x.delta().contains("PERIWINKLE"));
+            assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
         } finally {
             try (var files = Files.walk(dir)) {
                 for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
