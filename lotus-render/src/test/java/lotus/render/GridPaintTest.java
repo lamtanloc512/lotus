@@ -65,4 +65,47 @@ class GridPaintTest {
             assertThat(image.getRGB(gx, cy) & 0xFFFFFF).isEqualTo(0x1E1E24);
         }
     }
+
+    @Example
+    void boxLinesMeetAcrossRowsAndARowDrawnBeforeIsNotShapedAgain() throws IOException {
+        var palette = new TermCells.Palette(Color.hex(0xFFFFFF), GROUND, java.util.Collections.nCopies(16,
+                Color.hex(0x808080)), CURSOR, Color.hex(0x264F78));
+        var screen = Terminal.of(10, 4).feed("│ab\r\n│cd\r\n\u001b[?25l".getBytes(StandardCharsets.UTF_8)).screen();
+        var cells = TermCells.of(screen, palette, 0, Optional.empty(), true);
+        try (var text = SkiaText.of("Menlo, DejaVu Sans Mono")) {
+            var grid = UI.grid(cells).style(Style.empty().background(GROUND).fontSize(14).lineHeight(1.5f));
+            var measured = Layout.measure(UI.column(grid), Size.of(200, 100), text);
+            var image = ImageIO.read(new ByteArrayInputStream(Snapshot.png(measured, text,
+                    new RenderOptions(GROUND, Color.hex(0xFFFFFF), 1))));
+            var m = Grids.metrics(grid, text);
+            int x = Math.round(m.width() / 2);
+            for (int y = 0; y < Math.round(2 * m.height()); y++) { // no gap where the rows meet, however tall
+                int px = x;
+                boolean lit = false;
+                for (int dx = -1; dx <= 1; dx++) {
+                    lit |= (image.getRGB(px + dx, y) & 0xFF) > 0x80;
+                }
+                assertThat(lit).as("the line at y %d", y).isTrue();
+            }
+            int before = text.cellsShaped();
+            Snapshot.png(measured, text, new RenderOptions(GROUND, Color.hex(0xFFFFFF), 1));
+            assertThat(text.cellsShaped()).isEqualTo(before);
+        }
+    }
+
+    @Example
+    void boxDrawingNamesGiveTheirArms() {
+        // two bits per arm: up, right, down, left; 1 light, 2 heavy, 3 double; bit 8 an arc
+        assertThat(BoxGlyphs.arms("BOX DRAWINGS LIGHT HORIZONTAL")).isEqualTo(1 << 2 | 1 << 6);
+        assertThat(BoxGlyphs.arms("BOX DRAWINGS DOWN LIGHT AND RIGHT HEAVY")).isEqualTo(2 << 2 | 1 << 4);
+        assertThat(BoxGlyphs.arms("BOX DRAWINGS UP HEAVY AND DOWN HORIZONTAL LIGHT"))
+                .isEqualTo(2 | 1 << 2 | 1 << 4 | 1 << 6);
+        assertThat(BoxGlyphs.arms("BOX DRAWINGS DOUBLE DOWN AND LEFT")).isEqualTo(3 << 4 | 3 << 6);
+        assertThat(BoxGlyphs.arms("BOX DRAWINGS LIGHT ARC DOWN AND RIGHT")).isEqualTo(1 << 2 | 1 << 4 | 1 << 8);
+        assertThat(BoxGlyphs.arms("BOX DRAWINGS LIGHT TRIPLE DASH HORIZONTAL")).isEqualTo(-1);
+        for (int cp = 0x2500; cp <= 0x257F; cp++) {
+            String name = Character.getName(cp);
+            assertThat(BoxGlyphs.draws(cp)).as(name).isEqualTo(!name.contains("DASH") && !name.contains("DIAGONAL"));
+        }
+    }
 }
