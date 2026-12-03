@@ -100,8 +100,17 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     }
 
     private SkiaText(String family, List<FontFace> faces) {
-        this(family, faces, FontHinting.NONE);
+        this(family, faces, DRAWN);
     }
+
+    /**
+     * The hinting of drawn glyphs. On macOS Core Text rasterises them, and asks for no hinting by turning its font
+     * smoothing off, which leaves strokes a third lighter and soft beside native text; with slight hinting it
+     * smooths them as every Mac app does, and the glyphs keep their places and advances (sub-pixel positions do
+     * not change). Elsewhere the outlines are left as drawn.
+     */
+    static final FontHinting DRAWN = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("mac")
+            ? FontHinting.SLIGHT : FontHinting.NONE;
 
     /** With {@code hinting} for drawn glyphs: tests compare {@link FontHinting#SLIGHT} with the paragraph. */
     SkiaText(String family, List<FontFace> faces, FontHinting hinting) {
@@ -409,12 +418,28 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
                 inks.remove(eldest.getKey());
             }
         }
+        float onPixel = snapY(canvas, y);
         try (var paint = new Paint()) {
             for (var i : ink) {
                 paint.setColor(i.argb());
-                canvas.drawTextBlob(i.blob(), x, y, paint);
+                canvas.drawTextBlob(i.blob(), x, onPixel, paint);
             }
         }
+    }
+
+    /**
+     * {@code y} moved to the nearest whole pixel of the device, when the canvas only scales and moves: baselines
+     * between two pixel rows are drawn soft, smeared over both (a line height of 1.6 puts most of an editor's lines
+     * there). Across a line the glyphs keep their sub-pixel places, as macOS draws them.
+     */
+    static float snapY(Canvas canvas, float y) {
+        var m = canvas.getLocalToDeviceAsMatrix33().getMat();
+        // [scaleX skewX transX; skewY scaleY transY; persp0 persp1 persp2]
+        if (m[1] != 0 || m[3] != 0 || m[6] != 0 || m[7] != 0 || m[4] == 0) {
+            return y; // turned or skewed: no pixel row to snap to
+        }
+        double device = m[4] * y + m[5];
+        return (float) ((Math.round(device) - m[5]) / m[4]);
     }
 
     /** Draws the paragraph itself, hinted: what {@link #paint} must match but for the hinting. */
