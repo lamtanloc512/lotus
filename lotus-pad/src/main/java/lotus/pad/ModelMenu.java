@@ -172,16 +172,44 @@ final class ModelMenu {
         return size == 0 ? 0 : Math.floorMod(selected + delta, size);
     }
 
-    /** The efforts a model of {@code provider} takes: OpenAI's reasoning has no level above high; the others all four. */
+    /** The efforts a model of {@code provider} takes when its list does not say: OpenAI's reasoning has no level above high. */
     static List<AgentSettings.Effort> efforts(AgentSettings.Provider provider) {
         return provider == AgentSettings.Provider.OPENAI
                 ? List.of(AgentSettings.Effort.LOW, AgentSettings.Effort.MEDIUM, AgentSettings.Effort.HIGH)
-                : List.of(AgentSettings.Effort.values());
+                : List.of(AgentSettings.Effort.LOW, AgentSettings.Effort.MEDIUM, AgentSettings.Effort.HIGH,
+                        AgentSettings.Effort.EXTRA);
+    }
+
+    /** The efforts {@code entry} takes: what its list says, else what {@code provider}'s models take. */
+    static List<AgentSettings.Effort> efforts(Catalog.Entry entry, AgentSettings.Provider provider) {
+        return entry.efforts().isEmpty() ? efforts(provider) : entry.efforts();
+    }
+
+    /**
+     * The effort to run among {@code supported}: {@code wanted} if the model takes it, else the highest it takes
+     * below it, else its lowest, so a change of model never leaves an effort the model refuses.
+     */
+    static AgentSettings.Effort fit(AgentSettings.Effort wanted, List<AgentSettings.Effort> supported) {
+        if (supported.isEmpty() || supported.contains(wanted)) {
+            return wanted;
+        }
+        return supported.stream().filter(e -> e.compareTo(wanted) < 0).max(java.util.Comparator.naturalOrder())
+                .orElseGet(() -> supported.stream().min(java.util.Comparator.naturalOrder()).orElse(wanted));
+    }
+
+    /** The efforts the running model takes, as the list of its service says. */
+    static List<AgentSettings.Effort> efforts(Pad.Model m, Open open) {
+        var h = m.harness();
+        var listed = h.layout().chat().models();
+        return listed.host().equals(open.current().host())
+                ? listed.entries().stream().filter(e -> e.id().equals(h.model())).findFirst()
+                        .map(e -> efforts(e, open.current().provider())).orElseGet(() -> efforts(open.current().provider()))
+                : efforts(open.current().provider());
     }
 
     /** What the menu calls {@code e}, in a word. */
     static String effortLabel(AgentSettings.Effort e) {
-        return e == AgentSettings.Effort.EXTRA ? "Max" : e.label();
+        return e == AgentSettings.Effort.EXTRA ? "X-High" : e.label();
     }
 
     /**
@@ -456,7 +484,8 @@ final class ModelMenu {
             }
             case Close() -> Next.of(m);
             case Pick(var entry, var backend) -> {
-                var next = use(backend.apply(port.settings()), entry).withEffort(h.effort());
+                var chosen = backend.apply(port.settings());
+                var next = use(chosen, entry).withEffort(fit(h.effort(), efforts(entry, chosen.provider())));
                 var recent = remember(m.prefs().recentModels(), entry.id());
                 var prefs = m.prefs().recentModels(recent);
                 var configured = Harness.configure(m.prefs(prefs), port, next);
@@ -520,10 +549,12 @@ final class ModelMenu {
         float window = menu.at().height();
         float cap = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, window * WINDOW_SHARE));
         boolean several = open.backends().size() > 1;
-        var efforts = efforts(open.current().provider());
+        var efforts = efforts(m, open);
+        boolean stacked = efforts.size() > 4; // too many for one row beside the label: the label goes above
         int children = several ? 5 : 4;
-        float footer = k.metrics(Kit.Size.XS).height();
-        float fixed = 2 * pad + (children - 1) * gap + (several ? row : 0) + row + 1 + row + footer;
+        float footer = row;
+        float effortHeight = stacked ? head + t.space(1) + row : row;
+        float fixed = 2 * pad + (children - 1) * gap + (several ? row : 0) + row + 1 + effortHeight + footer;
         float room = Math.max(row, cap - fixed);
         int visible = Math.max(2, (int) ((room - notesHeight) / row) - 2);
         int first = from(lines, lineOf(lines, selected), visible);
@@ -569,11 +600,16 @@ final class ModelMenu {
         for (var e : efforts) {
             segments.add(k.segment(effortLabel(e), e == h.effort(), new SetEffort(e), Kit.Size.SM));
         }
-        parts.add(ui.row(k.text("Effort", Type.XS).color(t.mutedForeground()).noWrap(), ui.spacer(),
-                k.segmented(segments)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(1)))
+        var label = k.text("Effort", Type.XS).color(t.mutedForeground()).noWrap();
+        parts.add((stacked ? ui.column(ui.row(label).height(head).align(Align.CENTER).padding(Insets.symmetric(0, t.space(1))),
+                        ui.row(k.segmented(segments)).padding(Insets.symmetric(0, t.space(1))).gap(t.space(1)))
+                .gap(t.space(1))
+                : ui.row(label, ui.spacer(), k.segmented(segments)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(1))))
                 .key("effort"));
-        parts.add(ui.row(HarnessView.quiet(k, Icons.SETTINGS, "Other services and keys…",
-                new Settings.Show(Settings.Section.MODEL))).key("settings"));
+        parts.add(k.item(Kit.Size.SM, false, List.of(k.icon(Icons.SETTINGS, 14).color(t.mutedForeground()),
+                        k.text("Other services and keys…", Type.SM).color(t.mutedForeground()).maxLines(1).grow(1),
+                        k.icon(Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground())))
+                .onPress(new Settings.Show(Settings.Section.MODEL)).key("settings"));
 
         var panel = ui.column(parts).gap(gap).width(WIDTH).height(total).padding(Insets.all(pad)).radius(t.radiusLg())
                 .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();

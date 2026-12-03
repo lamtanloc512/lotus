@@ -109,11 +109,7 @@ public final class AppServerEvents {
                 }
                 yield List.of(new Agent(new AgentEvent.Todos(todos)));
             }
-            case "thread/tokenUsage/updated" -> {
-                var last = params.path("tokenUsage").path("last");
-                yield List.of(new Agent(new AgentEvent.Usage(last.path("inputTokens").asInt()
-                        + last.path("cachedInputTokens").asInt(), last.path("outputTokens").asInt())));
-            }
+            case "thread/tokenUsage/updated" -> List.of(new Agent(usage(params.path("tokenUsage"))));
             case "turn/completed" -> {
                 var turn = params.path("turn");
                 yield switch (turn.path("status").asText("completed")) {
@@ -139,6 +135,26 @@ public final class AppServerEvents {
         var out = new ArrayList<String>();
         array.forEach(n -> out.add(n.asText()));
         return out;
+    }
+
+    /**
+     * The usage a {@code thread/tokenUsage/updated} carries. {@code last} is the newest model call and
+     * {@code total} the thread's sum over every call, so only {@code last} says what is in the window. Its
+     * {@code inputTokens} already include the {@code cachedInputTokens} (Codex's own non-cached input is
+     * input minus cached), so adding them again counts the cache twice; Codex measures the window as that call's
+     * {@code totalTokens}: what it read plus what it wrote, which the next call reads back.
+     */
+    static AgentEvent.Usage usage(JsonNode tokenUsage) {
+        var last = tokenUsage.path("last");
+        long input = last.path("inputTokens").asLong(0);
+        long output = last.path("outputTokens").asLong(0);
+        long total = last.path("totalTokens").asLong(0);
+        return new AgentEvent.Usage(clamp(total > 0 ? total : input + output), clamp(last.path("cachedInputTokens").asLong(0)),
+                clamp(output), clamp(tokenUsage.path("modelContextWindow").asLong(0)));
+    }
+
+    private static int clamp(long n) {
+        return Math.clamp(n, 0, Integer.MAX_VALUE);
     }
 
     private static List<Event> started(JsonNode item) {

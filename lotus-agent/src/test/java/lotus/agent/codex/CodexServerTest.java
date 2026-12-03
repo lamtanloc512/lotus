@@ -67,7 +67,7 @@ class CodexServerTest {
         assertThat(root.resolve("made.txt")).exists();
         assertThat(after).contains(new AgentEvent.ToolResult("c1", "ok", AgentEvent.Outcome.DONE),
                 new AgentEvent.FileChanged("made.txt", "", "made\n"), new AgentEvent.Text("m1", "hello"),
-                new AgentEvent.Usage(10, 3));
+                new AgentEvent.Usage(13, 2, 3, 1000));
         assertThat(after.getLast()).isEqualTo(new AgentEvent.Finished("", false));
     }
 

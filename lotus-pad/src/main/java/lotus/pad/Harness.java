@@ -763,7 +763,7 @@ final class Harness {
             case Event(var id, var event) -> {
                 Next<Pad.Model, Pad.Msg> next = Next.of(h.byId(id).map(s -> m.harness(h.put(Session.apply(s, event)))).orElse(m));
                 if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped
-                        && h.byId(id).map(s -> s.usage().context() >= COMPACT_AT * HarnessView.contextWindow(h))
+                        && h.byId(id).map(s -> ContextUse.of(s.usage(), h.model(), h.layout().chat().models().entries()).due())
                         .orElse(false)) {
                     var compacting = compact(next.state(), id, env); // full: sum it up before the next request
                     yield keep(Next.of(compacting.state(), Cmd.batch(next.cmd(), compacting.cmd())), id, env);

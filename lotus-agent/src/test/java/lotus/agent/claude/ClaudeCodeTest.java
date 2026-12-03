@@ -81,8 +81,8 @@ class ClaudeCodeTest {
     @Example
     void aReplyAndTheTokensItTook() {
         var events = run("hello", Session.Mode.ASK, c -> false);
-        assertThat(events).containsSubsequence(new AgentEvent.Text("u1:0", "Hi there"), new AgentEvent.Usage(115, 0),
-                new AgentEvent.Usage(115, 7), new AgentEvent.Finished("", false));
+        assertThat(events).containsSubsequence(new AgentEvent.Text("u1:0", "Hi there"), new AgentEvent.Usage(115, 100, 0, 0),
+                new AgentEvent.Usage(0, 0, 7, 0), new AgentEvent.Finished("", false));
         assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
     }
 

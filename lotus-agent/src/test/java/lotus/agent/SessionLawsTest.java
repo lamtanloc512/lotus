@@ -93,18 +93,44 @@ class SessionLawsTest {
         assertThat(s.ask("another").title()).isEqualTo("Fix the failing test in Parser");
     }
 
-    /** The context in use is the last call's; what the model wrote adds up over the session. */
+    /**
+     * The context in use is the last call that counted one (a call that counted none leaves it), the window the
+     * last one reported, and what the model wrote adds up over the session.
+     */
     @Property(tries = 300)
-    void usageKeepsTheLastContextAndSumsTheOutput(
+    void usageKeepsTheLastCountAndWindowAndSumsTheOutput(
             @ForAll @Size(min = 1, max = 20) List<@net.jqwik.api.constraints.IntRange(max = 200_000) Integer> contexts,
-            @ForAll @Size(min = 1, max = 20) List<@net.jqwik.api.constraints.IntRange(max = 30_000) Integer> outputs) {
+            @ForAll @Size(min = 1, max = 20) List<@net.jqwik.api.constraints.IntRange(max = 30_000) Integer> outputs,
+            @ForAll @Size(min = 1, max = 20) List<@net.jqwik.api.constraints.IntRange(max = 1_000_000) Integer> windows) {
         var s = Session.start("s1", Session.Mode.ASK);
-        int n = Math.min(contexts.size(), outputs.size());
+        int n = Math.min(contexts.size(), Math.min(outputs.size(), windows.size()));
         int written = 0;
+        int context = 0;
+        int window = 0;
         for (int i = 0; i < n; i++) {
-            s = Session.apply(s, new AgentEvent.Usage(contexts.get(i), outputs.get(i)));
+            int cached = contexts.get(i) / 2;
+            s = Session.apply(s, new AgentEvent.Usage(contexts.get(i), cached, outputs.get(i), windows.get(i)));
             written += outputs.get(i);
+            context = contexts.get(i) > 0 ? contexts.get(i) : context;
+            window = windows.get(i) > 0 ? windows.get(i) : window;
         }
-        assertThat(s.usage()).isEqualTo(new Session.Usage(contexts.get(n - 1), written));
+        assertThat(s.usage().context()).isEqualTo(context);
+        assertThat(s.usage().output()).isEqualTo(written);
+        assertThat(s.usage().window()).isEqualTo(window);
+        assertThat(s.usage().cached()).isBetween(0, s.usage().context());
+    }
+
+    /** Compacting empties the context and keeps what was written and the window. */
+    @Example
+    void compactingEmptiesTheContextButKeepsTheWindow() {
+        var s = Session.apply(Session.start("s1", Session.Mode.ASK), new AgentEvent.Usage(900, 400, 50, 1000));
+        assertThat(s.compacted("sum").usage()).isEqualTo(new Session.Usage(0, 0, 50, 1000));
+    }
+
+    /** Cached tokens are part of the context, never more than it, and never negative. */
+    @Property
+    void cachedIsPartOfTheContext(@ForAll int context, @ForAll int cached) {
+        var u = new AgentEvent.Usage(context, cached, 0, 0);
+        assertThat(u.cached()).isBetween(0, u.context());
     }
 }

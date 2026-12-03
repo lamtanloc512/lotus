@@ -197,9 +197,12 @@ class ModelMenuTest {
     void effortsAreTheLevelsTheBackendHas() {
         assertThat(ModelMenu.efforts(AgentSettings.Provider.OPENAI)).containsExactly(AgentSettings.Effort.LOW,
                 AgentSettings.Effort.MEDIUM, AgentSettings.Effort.HIGH);
-        assertThat(ModelMenu.efforts(AgentSettings.Provider.ANTHROPIC)).containsExactly(AgentSettings.Effort.values());
-        assertThat(ModelMenu.efforts(AgentSettings.Provider.CODEX)).containsExactly(AgentSettings.Effort.values());
-        assertThat(ModelMenu.effortLabel(AgentSettings.Effort.EXTRA)).isEqualTo("Max");
+        var four = new AgentSettings.Effort[] {AgentSettings.Effort.LOW, AgentSettings.Effort.MEDIUM,
+                AgentSettings.Effort.HIGH, AgentSettings.Effort.EXTRA};
+        assertThat(ModelMenu.efforts(AgentSettings.Provider.ANTHROPIC)).containsExactly(four);
+        assertThat(ModelMenu.efforts(AgentSettings.Provider.CODEX)).containsExactly(four);
+        assertThat(ModelMenu.effortLabel(AgentSettings.Effort.EXTRA)).isEqualTo("X-High");
+        assertThat(ModelMenu.effortLabel(AgentSettings.Effort.MAX)).isEqualTo("Max");
     }
 
     @Example
@@ -525,7 +528,7 @@ class ModelMenuTest {
         assertThat(shows(app, "Low")).isTrue();
         assertThat(shows(app, "Medium")).isTrue();
         assertThat(shows(app, "High")).isTrue();
-        assertThat(shows(app, "Max")).isFalse(); // OpenAI-compatible reasoning has no level above high
+        assertThat(shows(app, "X-High")).isFalse(); // OpenAI-compatible reasoning has no level above high
         app.clickOn("High").settle();
         assertThat(port.configured.getLast().effort()).isEqualTo(AgentSettings.Effort.HIGH);
         assertThat(app.state().harness().effort()).isEqualTo(AgentSettings.Effort.HIGH);
@@ -533,9 +536,32 @@ class ModelMenuTest {
         port.settings = new AgentSettings(AgentSettings.Provider.ANTHROPIC, "k", "claude-sonnet-5-5", "");
         var claude = app(port, Theme.light(), 900);
         claude.clickOn("Sonnet 5.5").settle();
-        assertThat(shows(claude, "Max")).isTrue();
-        claude.clickOn("Max").settle();
+        assertThat(shows(claude, "X-High")).isTrue();
+        claude.clickOn("X-High").settle();
         assertThat(port.configured.getLast().effort()).isEqualTo(AgentSettings.Effort.EXTRA);
+    }
+
+    /**
+     * A model that lists six efforts shows all six, each inside the menu and none cut; the one the model refuses
+     * is replaced by the highest it takes below when another model is picked.
+     */
+    @Example
+    void theEffortsAModelListsAreAllShownInsideTheMenuAndFitTheNextModel() {
+        var all = List.of(AgentSettings.Effort.values());
+        var port = new Fake();
+        port.catalog = List.of(new Catalog.Entry("gpt-a", "GPT A", 0, Catalog.Api.CHAT, "", all),
+                new Catalog.Entry("gpt-b", "GPT B", 0, Catalog.Api.CHAT, "",
+                        List.of(AgentSettings.Effort.LOW, AgentSettings.Effort.MEDIUM, AgentSettings.Effort.HIGH)));
+        port.settings = port.settings.withEffort(AgentSettings.Effort.ULTRA);
+        var app = app(port, Theme.light(), 900);
+        app.clickOn("gpt-a").settle();
+        float edge = where(app, "Search models…").x() + ModelMenu.WIDTH;
+        for (var label : List.of("Low", "Medium", "High", "X-High", "Max", "Ultra")) {
+            assertThat(where(app, label).right()).as(label).isLessThan(edge - 4);
+        }
+        app.clickOn("GPT B").settle();
+        assertThat(port.configured.getLast().model()).isEqualTo("gpt-b");
+        assertThat(port.configured.getLast().effort()).isEqualTo(AgentSettings.Effort.HIGH);
     }
 
     @Example

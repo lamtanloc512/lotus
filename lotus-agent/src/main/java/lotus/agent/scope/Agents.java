@@ -440,6 +440,16 @@ public final class Agents implements AutoCloseable {
         return turn(agent, msg, ctx, emit);
     }
 
+    /**
+     * What one model call read and wrote. AgentScope's {@code inputTokens} already hold the cached and the
+     * cache-written tokens (its Anthropic parser adds them to {@code input_tokens}, and OpenAI-compatible
+     * {@code prompt_tokens} include them), so {@code cachedTokens} and {@code cacheCreationTokens} are parts of
+     * it, not more. No window comes with the call.
+     */
+    static AgentEvent.Usage usage(io.agentscope.core.model.ChatUsage u) {
+        return new AgentEvent.Usage(u.getInputTokens(), u.getCachedTokens(), u.getOutputTokens(), 0);
+    }
+
     /** One stream of {@code agent}: its events as ours; the approval request it paused on, if any. */
     private static RequireUserConfirmEvent turn(ReActAgent agent, Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit) {
         var inputs = new HashMap<String, StringBuilder>();
@@ -466,9 +476,7 @@ public final class Agents implements AutoCloseable {
                 case ToolResultEndEvent t -> emit.accept(new AgentEvent.ToolResult(t.getToolCallId(),
                         unquote(outputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString()),
                         outcome(t.getState())));
-                case io.agentscope.core.event.ModelCallEndEvent m when m.getUsage() != null -> emit.accept(
-                        new AgentEvent.Usage(m.getUsage().getInputTokens() + m.getUsage().getCachedTokens()
-                                + m.getUsage().getCacheCreationTokens(), m.getUsage().getOutputTokens()));
+                case io.agentscope.core.event.ModelCallEndEvent m when m.getUsage() != null -> emit.accept(usage(m.getUsage()));
                 case RequireUserConfirmEvent r -> asked[0] = r;
                 default -> {
                 }

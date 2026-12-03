@@ -89,10 +89,20 @@ public sealed interface AgentEvent {
     }
 
     /**
-     * A call to the model ended: {@code context} tokens read (the conversation, system prompt and tools, cached
-     * or not) and {@code output} written.
+     * A call to the model ended. {@code context} is the tokens in the model's window after the call as the
+     * backend counts them (what it read, cached or not, counted once; Codex adds what it wrote), {@code cached}
+     * the part of that the provider served from its cache, {@code output} the tokens written by this call or, for
+     * a backend that only reports a turn's total, by the turn, and {@code window} the size of the window the
+     * backend says the model has. {@code 0} for {@code context} says the call measured none (the session keeps
+     * the last count), and {@code 0} for {@code window} that the backend did not say.
      */
-    record Usage(int context, int output) implements AgentEvent {
+    record Usage(int context, int cached, int output, int window) implements AgentEvent {
+        public Usage {
+            context = Math.max(0, context);
+            cached = Math.clamp(cached, 0, context);
+            output = Math.max(0, output);
+            window = Math.max(0, window);
+        }
     }
 
     /** Something the harness says beside the agent, such as an MCP server that could not start. */

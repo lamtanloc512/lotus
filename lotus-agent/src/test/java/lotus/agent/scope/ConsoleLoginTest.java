@@ -100,10 +100,10 @@ class ConsoleLoginTest {
         assertThat(asked).hasValue(0);
     }
 
-    /** Claude's effort names: Extra high is {@code xhigh}. */
+    /** The command lines' effort names: Extra high is {@code xhigh}, then {@code max} and {@code ultra} (Codex's newest models). */
     @Example
     void effortsNameClaudesLevels() {
         assertThat(java.util.Arrays.stream(AgentSettings.Effort.values()).map(e -> e.claude))
-                .containsExactly("low", "medium", "high", "xhigh");
+                .containsExactly("low", "medium", "high", "xhigh", "max", "ultra");
     }
 }

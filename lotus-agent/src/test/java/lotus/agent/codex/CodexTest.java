@@ -43,7 +43,7 @@ class CodexTest {
                 + "\"command\":\"ls\",\"aggregated_output\":\"a\\n\",\"exit_code\":2,\"status\":\"failed\"}}"))
                 .containsExactly(new CodexEvents.Agent(new AgentEvent.ToolResult("c1", "a\n", AgentEvent.Outcome.FAILED)));
         assertThat(CodexEvents.parse("{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":100,"
-                + "\"cached_input_tokens\":20,\"output_tokens\":7}}")).containsExactly(new CodexEvents.Done(120, 7));
+                + "\"cached_input_tokens\":20,\"output_tokens\":7}}")).containsExactly(new CodexEvents.Done(7));
         assertThat(CodexEvents.parse("{\"type\":\"turn.failed\",\"error\":{\"message\":\"401\"}}"))
                 .containsExactly(new CodexEvents.Failed("401"));
         assertThat(CodexEvents.parse("{\"type\":\"error\",\"message\":\"Reconnecting... 1/5\"}")).isEmpty();
@@ -79,7 +79,7 @@ class CodexTest {
                 new AgentEvent.ToolResult("c1", "old", AgentEvent.Outcome.DONE),
                 new AgentEvent.ToolCall("f1-0", "edit_file", "{\"path\":\"a.txt\"}", "a.txt"),
                 new AgentEvent.FileChanged("a.txt", "", "new\n"), // no git here: the file was not known before
-                new AgentEvent.Usage(10, 3));
+                new AgentEvent.Usage(0, 0, 3, 0));
         assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
         assertThat(Files.readString(dir.resolve("prompt"))).isEqualTo("change a");
     }

@@ -304,9 +304,9 @@ final class HarnessView {
         var s = h.session();
         var root = h.layout().root(s.id(), m.root());
         var folder = root.getFileName() == null ? root.toString() : root.getFileName().toString();
-        double used = s.usage().context() / (double) contextWindow(h);
+        var use = ContextUse.of(h);
         var usage = k.item(Kit.Size.SM, false, List.of(ui.stack(k.icon(Icons.ring(1), 14).color(t.border()),
-                        k.icon(Icons.ring(used), 14).color(used > 0.8 ? t.warning() : t.mutedForeground())),
+                        k.icon(Icons.ring(use.fraction()), 14).color(Menus.levelColor(use.level(), t))),
                 k.text(tokens(s.usage().context()), Type.XS).color(t.mutedForeground())))
                 .onPress(new Harness.ShowRight());
         return ui.row(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1),
@@ -403,7 +403,7 @@ final class HarnessView {
         var h = m.harness();
         var s = h.session();
         var chat = h.layout().chat();
-        int window = contextWindow(h);
+        var use = ContextUse.of(h);
         int turns = 0;
         int tools = 0;
         for (var item : s.items()) {
@@ -427,12 +427,12 @@ final class HarnessView {
         facts.put("Output", tokens(s.usage().output()) + " tokens written");
         facts.put("Files", changed.isEmpty() ? "None changed" : changed.size() + " changed  ·  " + totals(changed));
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
-        double used = Math.min(1, s.usage().context() / (double) window);
+        float used = (float) use.fraction();
         rows.add(ui.column(ui.row(k.text("Context", Type.XS).color(t.mutedForeground()).grow(1),
-                                k.text(tokens(s.usage().context()) + " of " + tokens(window) + "  ·  "
-                                        + Math.round(100 * used) + "%", Type.XS).color(t.foreground()).noWrap()),
-                        ui.row(ui.row().width(0).grow((float) used).background(used > 0.8 ? t.warning() : t.info()),
-                                ui.row().width(0).grow((float) (1 - used))).height(4).radius(2).background(t.muted()).clip())
+                                k.text(Menus.usedLine(use) + (use.known() && use.counted() ? "  ·  " + use.percent() + "%" : ""),
+                                        Type.XS).color(t.foreground()).noWrap()),
+                        ui.row(ui.row().width(0).grow(used).background(Menus.levelColor(use.level(), t)),
+                                ui.row().width(0).grow(1 - used)).height(4).radius(2).background(t.muted()).clip())
                 .gap(t.space(1.5f)).key("context"));
         for (var e : facts.entrySet()) {
             rows.add(ui.row(k.text(e.getKey(), Type.XS).color(t.mutedForeground()).width(t.space(16)),
@@ -1039,12 +1039,15 @@ final class HarnessView {
                         k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.ModePick(), a));
         var model = k.item(Kit.Size.DEFAULT, false, List.of(k.text(shownModel(h), Type.XS).color(t.foreground()).maxLines(1),
-                        k.text(h.effort().label(), Type.XS).color(t.mutedForeground()).maxLines(1),
+                        k.text(ModelMenu.effortLabel(h.effort()), Type.XS).color(t.mutedForeground()).maxLines(1),
                         k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
                 .onPressAt(Harness.ShowModels::new);
-        double used = s.usage().context() / (double) contextWindow(h);
-        var ring = k.item(Kit.Size.DEFAULT, false, List.of(ui.stack(k.icon(Icons.ring(1), 16).color(t.border()),
-                        k.icon(Icons.ring(used), 16).color(used > 0.8 ? t.warning() : t.mutedForeground()))))
+        var use = ContextUse.of(h);
+        // the ring is a square like the buttons beside it, so the row's gaps are even and its centres in line
+        float cell = k.metrics(Kit.Size.DEFAULT).height();
+        var ring = k.quiet(ui.row(ui.spacer(), ui.stack(k.icon(Icons.ring(1), 16).color(t.border()),
+                        k.icon(Icons.ring(use.fraction()), 16).color(Menus.levelColor(use.level(), t))), ui.spacer())
+                .align(Align.CENTER).width(cell).height(cell).radius(k.metrics(Kit.Size.DEFAULT).radius()))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.Usage(), a));
         boolean empty = h.draft().isBlank();
         var button = s.busy()
@@ -1054,7 +1057,7 @@ final class HarnessView {
         // send and stop are two buttons in one place: keyed apart, one grows in as the other fades out
         var send = ui.row(List.of(button.enter(lotus.kit.Motion.swap()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.swap()))
                 .key(s.busy() ? "stop" : "send")));
-        var tools = ui.row(plus, mode, ui.spacer(), model, ring, send).gap(t.space(1)).align(Align.CENTER);
+        var tools = ui.row(plus, mode, ui.spacer(), model, ring, send).gap(t.space(1)).align(Align.CENTER).height(cell);
         // the box's corners are concentric with the send button in its corner: radius = button + inset
         float inset = t.space(2.5f);
         var box = ui.column(ui.column(field).padding(Insets.symmetric(0, t.space(1))), tools)
@@ -1153,13 +1156,7 @@ final class HarnessView {
         return model.isEmpty() ? "No model" : model;
     }
 
-    /** How many tokens the harness's model reads at once: as its service lists it, else as {@link #contextWindow(String)} says. */
-    static int contextWindow(Harness.State h) {
-        return h.layout().chat().models().entries().stream().filter(e -> e.id().equals(h.model()) && e.context() > 0)
-                .findFirst().map(lotus.agent.scope.Catalog.Entry::context).orElseGet(() -> contextWindow(h.model()));
-    }
-
-    /** How many tokens {@code model} reads at once. */
+    /** How many tokens {@code model} reads at once by the program's own table, or 0 for a model it does not know. */
     static int contextWindow(String model) {
         if (model.contains("[1m]")) {
             return 1_000_000;
@@ -1167,8 +1164,7 @@ final class HarnessView {
         if (model.equals(lotus.agent.claude.ClaudeCode.DEFAULT) || lotus.agent.claude.ClaudeCode.ALIASES.contains(model)) {
             return 200_000; // Claude Code's aliases, unless a [1m] model is named
         }
-        return model.startsWith("claude") ? 1_000_000 // the current Claude models read a million tokens
-                : model.equals(lotus.agent.codex.Codex.DEFAULT) ? 272_000 : 128_000;
+        return model.startsWith("claude") ? 1_000_000 : 0; // the current Claude models read a million tokens
     }
 
     /** {@code 42100} as "42.1K". */

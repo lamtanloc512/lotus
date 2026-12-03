@@ -86,7 +86,6 @@ public final class ClaudeCode implements AutoCloseable {
         // the turn
         volatile Predicate<Permissions.Call> allowed = c -> false;
         FolderSnapshot before;
-        int context;
         final Map<String, String> names = new HashMap<>(); // call → Lotuspad's tool name
         final Map<String, String> emitted = new HashMap<>(); // file → the text last reported after a change
         final Map<String, String> edited = new HashMap<>(); // file → its text before, from a file tool's result
@@ -308,7 +307,6 @@ public final class ClaudeCode implements AutoCloseable {
             p.allowed = allowed;
             synchronized (p) {
                 p.before = FolderSnapshot.take(dir);
-                p.context = 0;
                 p.emitted.clear();
                 p.edited.clear();
                 p.asking.clear();
@@ -532,10 +530,6 @@ public final class ClaudeCode implements AutoCloseable {
                                 changes(p, emit);
                             }
                         }
-                        case AgentEvent.Usage usage -> {
-                            p.context = usage.context();
-                            emit.accept(usage);
-                        }
                         default -> emit.accept(event);
                     }
                 }
@@ -574,14 +568,14 @@ public final class ClaudeCode implements AutoCloseable {
                 case ClaudeEvents.Answered _ -> {
                     // the mode was set, or an interrupt taken
                 }
-                case ClaudeEvents.Done(var output) -> {
-                    emit.accept(new AgentEvent.Usage(p.context, output));
+                case ClaudeEvents.Done(var output, var window) -> {
+                    emit.accept(new AgentEvent.Usage(0, 0, output, window));
                     emit.accept(new AgentEvent.Finished("", p.stopped));
                     return true;
                 }
                 case ClaudeEvents.Failed(var message, var output) -> {
                     if (output > 0) {
-                        emit.accept(new AgentEvent.Usage(p.context, output));
+                        emit.accept(new AgentEvent.Usage(0, 0, output, 0));
                     }
                     emit.accept(p.stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(message, false));
                     return true;

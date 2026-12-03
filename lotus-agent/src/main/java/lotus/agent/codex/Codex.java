@@ -115,14 +115,25 @@ public final class Codex {
      * @throws IOException if Codex cannot be asked
      */
     public List<lotus.agent.scope.Catalog.Entry> models() throws IOException {
-        var answer = appServer("model/list").get("model/list");
+        return listed(appServer("model/list").get("model/list"));
+    }
+
+    /**
+     * The models {@code answer} to {@code model/list} lists, the default first, with the efforts each takes. The
+     * list carries no context window: Codex reports it with the first token usage of a thread.
+     */
+    static List<lotus.agent.scope.Catalog.Entry> listed(com.fasterxml.jackson.databind.JsonNode answer) {
         var out = new ArrayList<lotus.agent.scope.Catalog.Entry>();
         for (var m : answer.path("data")) {
             if (m.path("hidden").asBoolean(false)) {
                 continue;
             }
+            var efforts = new ArrayList<lotus.agent.scope.AgentSettings.Effort>();
+            for (var level : m.path("supportedReasoningEfforts")) { // minimal and the like are not ours: left out
+                lotus.agent.scope.AgentSettings.Effort.named(level.path("reasoningEffort").asText("")).ifPresent(efforts::add);
+            }
             var e = new lotus.agent.scope.Catalog.Entry(m.path("model").asText(m.path("id").asText()),
-                    m.path("displayName").asText(""), 0, lotus.agent.scope.Catalog.Api.CHAT, "");
+                    m.path("displayName").asText(""), 0, lotus.agent.scope.Catalog.Api.CHAT, "", efforts);
             if (m.path("isDefault").asBoolean(false)) {
                 out.addFirst(e);
             } else {
@@ -287,8 +298,8 @@ public final class Codex {
                                 }
                             }
                             case CodexEvents.Changed changed -> changed(dir, changed, emit);
-                            case CodexEvents.Done(var context, var output) -> {
-                                emit.accept(new AgentEvent.Usage(context, output));
+                            case CodexEvents.Done(var output) -> {
+                                emit.accept(new AgentEvent.Usage(0, 0, output, 0));
                                 emit.accept(new AgentEvent.Finished("", false));
                                 ended = true;
                             }
