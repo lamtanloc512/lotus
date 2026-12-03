@@ -2387,9 +2387,11 @@ public final class Interaction {
      * @param runs      its syntax colours, in indices of {@code text}
      * @param continued a wrapped line's later row, which shows no number
      * @param fold      the fold marker in its gutter
+     * @param x         where {@code text} starts, from the start of the row: 0, but for a long row, of which
+     *                  {@code text} is only the part on screen
      */
     public record Row(int number, String text, float y, List<lotus.api.Highlighter.Token> runs, boolean continued,
-                      FoldMark fold) {
+                      FoldMark fold, float x) {
         public Row {
             runs = List.copyOf(runs);
             Objects.requireNonNull(fold, "fold");
@@ -2397,7 +2399,7 @@ public final class Interaction {
 
         /** A line's only row, with no fold marker. */
         public Row(int number, String text, float y, List<lotus.api.Highlighter.Token> runs) {
-            this(number, text, y, runs, false, FoldMark.NONE);
+            this(number, text, y, runs, false, FoldMark.NONE, 0);
         }
     }
 

@@ -314,7 +314,7 @@ public final class Painter {
             canvas.drawRect(rect(g), fill);
         }
         for (var row : view.rows()) {
-            text.drawRuns(canvas, row.text(), view.spec(), ink, row.runs(), view.left(), row.y());
+            text.drawRuns(canvas, row.text(), view.spec(), ink, row.runs(), view.left() + row.x(), row.y());
         }
         for (var e : view.ellipses()) { // what a closed fold hides: a pill with three dots
             fill.setColor(new lotus.api.Color(ink).withAlpha(0.1).argb());
