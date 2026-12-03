@@ -146,6 +146,33 @@ class HoverLawTest {
         assertThat(found.stream().distinct().toList()).isEmpty();
     }
 
+    /** The model menu over five providers, in the states a user can put it in, and the effort menu, in every bundled look. */
+    @Example
+    void theModelMenuAndTheEffortMenuInEveryStateAndLook() {
+        for (var look : lotus.kit.Look.bundled()) {
+            var port = ModelMenuTest.multi();
+            port.failing.add("openrouter.ai");
+            var env = new Pad.Env(() -> { }, java.util.Optional::empty, p -> { }, port, p -> { }, Pad.Watcher.NONE,
+                    Pad.Shell.NONE, List::of);
+            var prefs = Prefs.DEFAULT.theme(new ThemeChoice.Bundled(look.id()));
+            var app = Headless.start(Lotuspad.program(root, Theme.light(), java.util.Optional.empty(), env,
+                    PadView.Chrome.PLAIN, prefs), WINDOW, TextMeasurer.monospace(), Platform.MAC).settle();
+            app.clickOn("gpt-a").settle();
+            assertNoBare(look.name() + ": model menu open", app);
+            var star = ModelMenu.key("opencode.ai", "gpt-5");
+            app.send(new ModelMenu.ToggleFavourite(star)).send(new ModelMenu.Fold("api.anthropic.com")).settle();
+            assertNoBare(look.name() + ": model menu with a favourite and a folded provider", app);
+            app.send(new ModelMenu.Typed("claude")).settle();
+            assertNoBare(look.name() + ": model menu searching", app);
+            app.send(new ModelMenu.Typed("")).send(new ModelMenu.Manage()).settle();
+            assertNoBare(look.name() + ": model menu managing", app);
+            app.send(new Menus.CloseMenu()).settle();
+            app.clickOn("Medium").settle();
+            assertNoBare(look.name() + ": effort menu", app);
+        }
+        everyStateWasClean();
+    }
+
     @Example
     void theEditorWithTabsAndTheFolderInEveryBundledLook() {
         for (var look : lotus.kit.Look.bundled()) {
@@ -207,8 +234,8 @@ class HoverLawTest {
                 "https://opencode.ai/zen/v1");
         var router = new ModelMenu.Backend("OpenRouter", lotus.agent.scope.AgentSettings.Provider.OPENAI,
                 "https://openrouter.ai/api/v1");
-        app.send(new Palette.Close()).send(new Menus.ShowMenu(new Menus.ModelPick(new ModelMenu.Open("", 0,
-                List.of(router, zen), zen, zen)), new lotus.api.Anchor(900, 700, 1300, 800, 100, 28))).settle();
+        app.send(new Palette.Close()).send(new Menus.ShowMenu(new Menus.ModelPick(new ModelMenu.Open("", "",
+                List.of(router, zen), zen, java.util.Set.of(), false)), new lotus.api.Anchor(900, 700, 1300, 800, 100, 28))).settle();
         assertNoBare("model menu", app);
         app.send(new Menus.CloseMenu()).send(new Settings.Show(Settings.Section.MODEL)).settle();
         assertNoBare("settings", app);

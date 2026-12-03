@@ -58,7 +58,7 @@ public final class Lotuspad {
     private static Harness.State start(AgentPort agent, Prefs prefs) {
         var h = Harness.State.initial(agent.ready(), agent.model(), prefs.defaultMode())
                 .model(agent.model(), agent.settings().effort());
-        return h.layout(h.layout().chat(h.layout().chat().backend(Harness.backend(agent.settings()))));
+        return h.layout(h.layout().chat(h.layout().chat().running(ModelMenu.Backend.of(agent.settings()))));
     }
 
     /** The editor starting with the user's {@code prefs} and key map, bringing back the folder's last window. */

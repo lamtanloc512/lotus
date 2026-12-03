@@ -40,7 +40,7 @@ final class Menus {
 
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
-            Project, Branches, GitFile, Choose, Reference, ServerStatus {
+            Project, Branches, GitFile, Choose, Reference, ServerStatus, EffortPick {
     }
 
     /** The status bar's server in trouble: restart, the log, the settings. */
@@ -89,6 +89,13 @@ final class Menus {
     record ModelPick(ModelMenu.Open open) implements Target {
         public ModelPick {
             Objects.requireNonNull(open, "open");
+        }
+    }
+
+    /** The efforts the running model takes, beside the model's chip. */
+    record EffortPick(java.util.List<lotus.agent.scope.AgentSettings.Effort> options) implements Target {
+        public EffortPick {
+            options = java.util.List.copyOf(options);
         }
     }
 
@@ -544,6 +551,13 @@ final class Menus {
                 }
             }
             case ModelPick _ -> {
+            }
+            case EffortPick(var options) -> {
+                out.add(MenuEntry.header("Effort"));
+                for (var effort : options) {
+                    out.add(item(ModelMenu.effortLabel(effort), new ModelMenu.SetEffort(effort))
+                            .checked(effort == m.harness().effort()));
+                }
             }
             case Choose _ -> {
             }

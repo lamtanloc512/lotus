@@ -143,6 +143,7 @@ final class ZedKeys {
         // ---- the agent --------------------------------------------------------------------------------------
         app(out, "agent.inline-assist", "assistant::InlineAssist", "ctrl-enter", "mod-enter", "mod-enter");
         app(out, "agent.add-selection", "agent::AddSelectionToThread", "mod-shift-period");
+        in(out, AGENT, "agent.effort-cycle", "", "mod-shift-d", "ctrl-shift-d");
         in(out, AGENT, "agent.stop", "", "mod-period");
         app(out, "agent.stop", "", "mod-alt-period");
         in(out, AGENT, "agent.allow", "agent::AllowOnce", "mod-y", "alt-shift-a");

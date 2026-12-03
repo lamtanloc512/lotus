@@ -85,6 +85,7 @@ final class PadCommands {
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
                 Command.when("agent.close-preview", "Close File Preview", "Agent", m -> previewing(m)
                         ? Optional.of(new Harness.ClosePreview()) : Optional.empty()),
+                Command.send("agent.effort-cycle", "Change Effort", "Agent", new ModelMenu.CycleEffort()),
                 Command.send("agent.compact", "Compact Conversation", "Agent", new Harness.Compact()),
                 Command.send("agent.new-worktree-session", "New Session in a Worktree", "Agent",
                         new Harness.NewWorktreeSession()),

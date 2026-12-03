@@ -1,6 +1,8 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -8,7 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.regex.Pattern;
+import java.util.Set;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Catalog;
 import lotus.agent.scope.Services;
@@ -22,155 +24,310 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 
 /**
- * The composer's model menu: a search field, the models of the backend one line each (recent ones first, then by
- * family), the backend to take them from, and the effort as one row of choices. State, update and view are pure;
- * what the keys do is {@link Typed}, {@link Move}, {@link Confirm} and {@link Close}.
+ * The composer's model menu, after opencode's: one searchable list of the models of every provider that is set up
+ * (Anthropic, each named service with a key, Codex and Claude Code when installed), under a header for each
+ * provider that folds. Favourites and the last models picked lead, free models come last, a search reads provider,
+ * id and name and marks what it found, and the row the keys or the pointer are on shows its details in a card
+ * beside the menu. Picking a model of another provider switches the provider and the model in one step. The effort
+ * is not in the list: it has a chip of its own beside the model's (see {@link ShowEffort}). State, update and view
+ * are pure; what the keys do is {@link Typed}, {@link Move}, {@link Confirm}, {@link FavouriteActive} and
+ * {@link Close}.
  *
- * <p>Laws: filtering keeps the usable models whose id and name hold every typed word, in the service's order;
- * outside the Recent group every listed model is in exactly one family group, in the service's order; the recent
- * list is bounded by {@link #RECENT}, latest first, without repeats; the chosen row stays in range and in view.
+ * <p>Laws: a search keeps exactly the models whose provider, id and name hold every word; every model listed is in
+ * exactly one section, favourites and recent ones leaving their provider, and only while nothing is typed; the
+ * favourites and the recent models are bounded and without repeats; folding a provider hides exactly its rows and
+ * never while searching; the chosen row is always one the rows show; the running model is always listed.
  */
 final class ModelMenu {
 
     private ModelMenu() {
     }
 
-    /** How many models the Recent group keeps. */
-    static final int RECENT = 3;
+    /** How many models the Recent section keeps. */
+    static final int RECENT = 5;
 
-    /** The menu's width, and the most of the window's height it takes (a share of it, and at most {@link #MAX_HEIGHT}). */
-    static final float WIDTH = 340, WINDOW_SHARE = 0.6f, MAX_HEIGHT = 420, MIN_HEIGHT = 240;
+    /** The menu's width, the details card's, and the most of the window's height the menu takes. */
+    static final float WIDTH = 360, DETAILS_WIDTH = 248, WINDOW_SHARE = 0.6f, MAX_HEIGHT = 420, MIN_HEIGHT = 240;
 
-    // ---- models ------------------------------------------------------------------------------
+    // ---- keys and models ---------------------------------------------------------------------
 
-    /** The families a model list is grouped by, in the order shown, with the names their ids start with. */
-    private static final Map<String, Pattern> FAMILIES = new LinkedHashMap<>();
-
-    static {
-        FAMILIES.put("Claude", Pattern.compile("^claude.*"));
-        FAMILIES.put("GPT", Pattern.compile("^(gpt|chatgpt|codex|o\\d(-.*)?$).*"));
-        FAMILIES.put("Gemini", Pattern.compile("^(gemini|gemma).*"));
-        FAMILIES.put("Grok", Pattern.compile("^grok.*"));
-        FAMILIES.put("DeepSeek", Pattern.compile("^deepseek.*"));
-        FAMILIES.put("Qwen", Pattern.compile("^(qwen|qwq).*"));
-        FAMILIES.put("GLM", Pattern.compile("^(glm|chatglm).*"));
-        FAMILIES.put("Kimi", Pattern.compile("^(kimi|moonshot).*"));
-        FAMILIES.put("Mistral", Pattern.compile("^(mistral|mixtral|codestral|devstral|magistral|ministral).*"));
+    /** The key of model {@code id} of the provider at {@code host}: what favourites, hidden and recent models are kept by. */
+    static String key(String host, String id) {
+        return host + "|" + id;
     }
 
-    /** The title of the group of everything else, last. */
-    static final String OTHER = "Other";
-
-    /** The title of the group of recently picked models, first. */
-    static final String RECENT_TITLE = "Recent";
-
-    /** The family of {@code e}, read from its id (after any {@code vendor/}) and else from its name; {@link #OTHER} if none. */
-    static String family(Catalog.Entry e) {
-        for (var text : List.of(e.id(), e.name())) {
-            var slug = text.toLowerCase(Locale.ROOT).strip();
-            slug = slug.substring(slug.lastIndexOf('/') + 1);
-            for (var family : FAMILIES.entrySet()) {
-                if (family.getValue().matcher(slug).matches()) {
-                    return family.getKey();
-                }
-            }
+    /**
+     * A model as the menu lists it. Value type.
+     *
+     * @param backend where it comes from
+     * @param entry   what the provider says about it
+     */
+    record Model(Backend backend, Catalog.Entry entry) {
+        Model {
+            Objects.requireNonNull(backend, "backend");
+            Objects.requireNonNull(entry, "entry");
         }
-        return OTHER;
+
+        String key() {
+            return ModelMenu.key(backend.host(), entry.id());
+        }
+
+        /** What the menu calls it. */
+        String name() {
+            return entry.name().isBlank() ? HarnessView.modelName(entry.id()) : entry.name();
+        }
+
+        boolean free() {
+            return ModelMenu.free(entry);
+        }
+
+        /** Whether {@code stored}, a key saved in the settings, is this model: by key, or a bare id from before providers shared a list. */
+        boolean is(String stored) {
+            return stored.equals(key()) || stored.equals(entry.id());
+        }
     }
 
-    private static final Pattern FREE = Pattern.compile("(^|[^a-z])free([^a-z]|$)");
+    private static final java.util.regex.Pattern FREE = java.util.regex.Pattern.compile("(^|[^a-z])free([^a-z]|$)");
 
     /** Whether the id or the name of {@code e} says it costs nothing. */
     static boolean free(Catalog.Entry e) {
         return FREE.matcher((e.id() + " " + e.name()).toLowerCase(Locale.ROOT)).find();
     }
 
+    // ---- search ------------------------------------------------------------------------------
+
     /**
-     * The models Lotuspad can run whose id and name hold every word of {@code typed}, ignoring case, in the order
-     * they came in; all the usable ones for no words.
+     * What was typed, as words: lower case, letters and digits only. A word is found in a model's text when it is
+     * in it with the separators taken out, so {@code gpt5} finds {@code gpt-5}. Value type.
      */
-    static List<Catalog.Entry> filter(List<Catalog.Entry> entries, String typed) {
-        var words = typed.strip().toLowerCase(Locale.ROOT).split("\\s+");
-        var out = new ArrayList<Catalog.Entry>();
-        for (var e : entries) {
-            if (!e.usable()) {
-                continue;
+    record Query(List<String> words) {
+        Query {
+            words = List.copyOf(words);
+        }
+
+        static Query of(String typed) {
+            var out = new ArrayList<String>();
+            for (var w : typed.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+                if (!w.isEmpty()) {
+                    out.add(w);
+                }
             }
-            var text = (e.id() + " " + e.name()).toLowerCase(Locale.ROOT);
-            boolean all = true;
-            for (var w : words) {
-                all &= w.isEmpty() || text.contains(w);
+            return new Query(out);
+        }
+
+        boolean blank() {
+            return words.isEmpty();
+        }
+
+        /** Whether {@code text} holds every word. */
+        boolean matches(String text) {
+            var compact = compact(text);
+            return words.stream().allMatch(compact::contains);
+        }
+
+        boolean matches(Model m) {
+            return matches(m.backend().name() + " " + m.entry().id() + " " + m.entry().name());
+        }
+    }
+
+    /** {@code text} in lower case with everything but letters and digits taken out. */
+    static String compact(String text) {
+        return text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
+    }
+
+    /** The models of {@code entries} that Lotuspad can run and {@code query} finds, in their order. */
+    static List<Catalog.Entry> filter(List<Catalog.Entry> entries, Query query, String provider) {
+        return entries.stream().filter(Catalog.Entry::usable)
+                .filter(e -> query.matches(provider + " " + e.id() + " " + e.name())).toList();
+    }
+
+    /** A run of characters of a text, {@code from} to {@code to} (excluded). */
+    record Span(int from, int to) {
+    }
+
+    /**
+     * Where the words of {@code query} are first found in {@code text}, ignoring case: sorted, apart, each span
+     * holding a word. A word only found across separators ({@code gpt5} in {@code gpt-5}) marks nothing.
+     */
+    static List<Span> marks(String text, Query query) {
+        var lower = text.toLowerCase(Locale.ROOT);
+        if (lower.length() != text.length()) {
+            return List.of(); // a few scripts change length in lower case, and offsets would not line up
+        }
+        var found = new ArrayList<Span>();
+        for (var w : query.words()) {
+            int at = lower.indexOf(w);
+            if (at >= 0) {
+                found.add(new Span(at, at + w.length()));
             }
-            if (all) {
-                out.add(e);
+        }
+        found.sort(Comparator.comparingInt(Span::from));
+        var out = new ArrayList<Span>();
+        for (var s : found) {
+            if (!out.isEmpty() && s.from() <= out.getLast().to()) {
+                var last = out.removeLast();
+                out.add(new Span(last.from(), Math.max(last.to(), s.to())));
+            } else {
+                out.add(s);
             }
         }
         return List.copyOf(out);
+    }
+
+    // ---- sections ----------------------------------------------------------------------------
+
+    /** What a section holds. */
+    enum Kind { FAVOURITES, RECENT, PROVIDER, FREE }
+
+    /** A line under a section's models: a provider that is still asked or could not list its models. {@code detail} is why, or {@code ""} while asking. */
+    record Note(String text, String detail) {
+        boolean failed() {
+            return !detail.isEmpty();
+        }
+    }
+
+    /**
+     * What one provider lists now: its usable models, and whether it is still being asked or failed. Value type.
+     *
+     * @param error why it could not be had, or {@code ""}
+     */
+    record Listing(Backend backend, List<Catalog.Entry> entries, boolean loading, String error) {
+        Listing {
+            Objects.requireNonNull(backend, "backend");
+            entries = List.copyOf(entries);
+            Objects.requireNonNull(error, "error");
+        }
     }
 
     /**
      * A titled run of models.
      *
-     * @param recent whether it is the Recent group, whose models also lie in their families
+     * @param id     what folds it: the provider's host, or {@code favourites}, {@code recent}, {@code free}
+     * @param models all of its models, in order
+     * @param note   what to say under them, if anything
+     * @param folded whether it shows its header only
      */
-    record Group(String title, List<Catalog.Entry> entries, boolean recent) {
-        Group {
+    record Section(Kind kind, String id, String title, List<Model> models, Optional<Note> note, boolean folded) {
+        Section {
+            Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(title, "title");
-            entries = List.copyOf(entries);
+            models = List.copyOf(models);
+        }
+
+        /** The models its rows show: none while folded. */
+        List<Model> shown() {
+            return folded ? List.of() : models;
+        }
+
+        /** Whether pressing its header folds it. */
+        boolean foldable() {
+            return kind == Kind.PROVIDER || kind == Kind.FREE;
         }
     }
 
     /**
-     * What the menu lists for {@code typed}: with no words, the {@code recent} models that are in the list (at most
-     * {@link #RECENT}, in that order) first; then every model that matches in the group of its family, each once,
-     * in the service's order, families in a fixed order and {@link #OTHER} last, empty groups left out.
+     * What the menu lists. Nothing typed: the favourites, then the {@code recent} models (at most {@link #RECENT},
+     * none already a favourite), each leaving its provider; then a section for each provider in the order of
+     * {@code listings}; then the free models of every provider. Typed: the models {@code query} finds, in their
+     * providers (and the free ones in theirs), with neither favourites nor recent. Hidden models are left out,
+     * except the {@code running} one; {@code managing} lists them all, in their providers only. A provider that is
+     * still asked or failed keeps its section for its note. {@code folded} sections show their header only, unless
+     * something is typed.
      */
-    static List<Group> groups(List<Catalog.Entry> entries, String typed, List<String> recent) {
-        var shown = filter(entries, typed);
-        var out = new ArrayList<Group>();
-        if (typed.isBlank()) {
-            var latest = new ArrayList<Catalog.Entry>();
-            for (var id : recent) {
-                shown.stream().filter(e -> e.id().equals(id)).findFirst().filter(e -> !latest.contains(e))
-                        .ifPresent(latest::add);
-            }
-            if (!latest.isEmpty()) {
-                out.add(new Group(RECENT_TITLE, latest.stream().limit(RECENT).toList(), true));
+    static List<Section> sections(List<Listing> listings, Query query, ModelPicks picks, List<String> recent,
+                                  String running, Set<String> folded, boolean managing) {
+        boolean blank = query.blank();
+        var all = new ArrayList<Model>();
+        for (var l : listings) {
+            for (var e : l.entries()) {
+                var model = new Model(l.backend(), e);
+                if (e.usable() && (managing || !picks.hidden(model.key()) || model.key().equals(running))
+                        && query.matches(model)) {
+                    all.add(model);
+                }
             }
         }
-        var byFamily = new LinkedHashMap<String, List<Catalog.Entry>>();
-        for (var title : FAMILIES.keySet()) {
-            byFamily.put(title, new ArrayList<>());
-        }
-        byFamily.put(OTHER, new ArrayList<>());
-        for (var e : shown) {
-            byFamily.get(family(e)).add(e);
-        }
-        byFamily.forEach((title, list) -> {
-            if (!list.isEmpty()) {
-                out.add(new Group(title, list, false));
+        boolean leading = blank && !managing;
+        var favourites = new ArrayList<Model>();
+        if (leading) {
+            for (var key : picks.favourites()) {
+                all.stream().filter(m -> m.key().equals(key)).findFirst().ifPresent(favourites::add);
             }
-        });
+        }
+        var recents = new ArrayList<Model>();
+        if (leading) {
+            all.stream().filter(m -> m.key().equals(running) && !favourites.contains(m)).findFirst().ifPresent(recents::add);
+            for (var stored : recent) {
+                all.stream().filter(m -> m.is(stored) && !favourites.contains(m) && !recents.contains(m)).findFirst()
+                        .ifPresent(recents::add);
+            }
+        }
+        var taken = new HashSet<String>();
+        favourites.forEach(m -> taken.add(m.key()));
+        var latest = recents.stream().limit(RECENT).toList();
+        latest.forEach(m -> taken.add(m.key()));
+        var rest = all.stream().filter(m -> !taken.contains(m.key())).toList();
+
+        var out = new ArrayList<Section>();
+        if (!favourites.isEmpty()) {
+            out.add(new Section(Kind.FAVOURITES, "favourites", "Favourites", favourites, Optional.empty(), false));
+        }
+        if (!latest.isEmpty()) {
+            out.add(new Section(Kind.RECENT, "recent", "Recent", latest, Optional.empty(), false));
+        }
+        boolean folds = blank;
+        for (var l : listings) {
+            var models = rest.stream().filter(m -> m.backend().host().equals(l.backend().host())
+                    && (managing || !m.free())).toList();
+            var note = blank || managing ? note(l) : Optional.<Note>empty();
+            if (!models.isEmpty() || note.isPresent()) {
+                out.add(new Section(Kind.PROVIDER, l.backend().host(), l.backend().name(), models, note,
+                        folds && folded.contains(l.backend().host())));
+            }
+        }
+        var free = managing ? List.<Model>of() : rest.stream().filter(Model::free).toList();
+        if (!free.isEmpty()) {
+            out.add(new Section(Kind.FREE, "free", "Free", free, Optional.empty(), folds && folded.contains("free")));
+        }
         return List.copyOf(out);
     }
 
-    /** The models of {@code groups} in the order the rows show them: the ones the keys walk through. */
-    static List<Catalog.Entry> flat(List<Group> groups) {
-        return groups.stream().flatMap(g -> g.entries().stream()).toList();
+    private static Optional<Note> note(Listing l) {
+        if (l.loading()) {
+            return Optional.of(new Note("Asking for its models…", ""));
+        }
+        return l.error().isEmpty() ? Optional.empty() : Optional.of(new Note("Could not list its models", l.error()));
     }
 
-    /** {@code recent} with {@code id} put first: bounded by {@link #RECENT}, the rest as it was, no repeats. */
-    static List<String> remember(List<String> recent, String id) {
-        var out = new ArrayList<String>();
-        out.add(id);
-        recent.stream().filter(r -> !r.equals(id)).limit(RECENT - 1).forEach(out::add);
-        return List.copyOf(out);
+    /** The models of {@code sections} in the order the rows show them: the ones the keys walk through. */
+    static List<Model> rows(List<Section> sections) {
+        return sections.stream().flatMap(s -> s.shown().stream()).toList();
     }
 
     /** The row {@code delta} rows from {@code selected} among {@code size}, wrapping round; 0 for none. */
     static int move(int selected, int delta, int size) {
         return size == 0 ? 0 : Math.floorMod(selected + delta, size);
     }
+
+    /** The index among {@code rows} of the row for {@code active}, else the first. */
+    static int chosen(List<Model> rows, String active) {
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i).key().equals(active)) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    /** {@code recent} with {@code key} put first: bounded by {@link #RECENT}, the rest as it was, no repeats. */
+    static List<String> remember(List<String> recent, String key) {
+        var out = new ArrayList<String>();
+        out.add(key);
+        recent.stream().filter(r -> !r.equals(key)).limit(RECENT - 1).forEach(out::add);
+        return List.copyOf(out);
+    }
+
+    // ---- efforts -----------------------------------------------------------------------------
 
     /** The efforts a model of {@code provider} takes when its list does not say: OpenAI's reasoning has no level above high. */
     static List<AgentSettings.Effort> efforts(AgentSettings.Provider provider) {
@@ -193,21 +350,19 @@ final class ModelMenu {
         if (supported.isEmpty() || supported.contains(wanted)) {
             return wanted;
         }
-        return supported.stream().filter(e -> e.compareTo(wanted) < 0).max(java.util.Comparator.naturalOrder())
-                .orElseGet(() -> supported.stream().min(java.util.Comparator.naturalOrder()).orElse(wanted));
+        return supported.stream().filter(e -> e.compareTo(wanted) < 0).max(Comparator.naturalOrder())
+                .orElseGet(() -> supported.stream().min(Comparator.naturalOrder()).orElse(wanted));
     }
 
-    /** The efforts the running model takes, as the list of its service says. */
-    static List<AgentSettings.Effort> efforts(Pad.Model m, Open open) {
-        var h = m.harness();
-        var listed = h.layout().chat().models();
-        return listed.host().equals(open.current().host())
-                ? listed.entries().stream().filter(e -> e.id().equals(h.model())).findFirst()
-                        .map(e -> efforts(e, open.current().provider())).orElseGet(() -> efforts(open.current().provider()))
-                : efforts(open.current().provider());
+    /** The efforts the running model takes, as the list of its provider says. */
+    static List<AgentSettings.Effort> efforts(Pad.Model m) {
+        var chat = m.harness().layout().chat();
+        var id = m.harness().model();
+        return chat.models().entries().stream().filter(e -> e.id().equals(id)).findFirst()
+                .map(e -> efforts(e, chat.running().provider())).orElseGet(() -> efforts(chat.running().provider()));
     }
 
-    /** What the menu calls {@code e}, in a word. */
+    /** What the effort chip and its menu call {@code e}, in a word. */
     static String effortLabel(AgentSettings.Effort e) {
         return e == AgentSettings.Effort.EXTRA ? "X-High" : e.label();
     }
@@ -221,49 +376,7 @@ final class ModelMenu {
                 ? Catalog.use(s, e) : s.withModel(e.id());
     }
 
-    // ---- the list's rows ---------------------------------------------------------------------
-
-    /** A line of the list: a family's title, or a model. */
-    sealed interface Line permits Heading, Row {
-    }
-
-    record Heading(String title) implements Line {
-    }
-
-    record Row(Catalog.Entry entry, boolean recent) implements Line {
-    }
-
-    /** {@code groups} as lines: each group's title, then its models. */
-    static List<Line> lines(List<Group> groups) {
-        var out = new ArrayList<Line>();
-        for (var g : groups) {
-            out.add(new Heading(g.title()));
-            g.entries().forEach(e -> out.add(new Row(e, g.recent())));
-        }
-        return List.copyOf(out);
-    }
-
-    /** The line of the {@code selected}-th model of {@code lines}; 0 when there is none. */
-    static int lineOf(List<Line> lines, int selected) {
-        int n = -1;
-        for (int i = 0; i < lines.size(); i++) {
-            if (lines.get(i) instanceof Row && ++n == selected) {
-                return i;
-            }
-        }
-        return 0;
-    }
-
-    /**
-     * The first line the list draws so that line {@code line}, the chosen one, is among the first {@code visible}:
-     * the top while it is, else just enough lower, and a title is kept with the first model under it.
-     */
-    static int from(List<Line> lines, int line, int visible) {
-        int first = Math.max(0, line - Math.max(1, visible) + 1);
-        return first > 0 && first < lines.size() && lines.get(first - 1) instanceof Heading ? first - 1 : first;
-    }
-
-    // ---- backends ----------------------------------------------------------------------------
+    // ---- providers ---------------------------------------------------------------------------
 
     /**
      * Where models come from: a service, Anthropic, Codex, or any address. Value type.
@@ -279,6 +392,11 @@ final class ModelMenu {
             Objects.requireNonNull(address, "address");
         }
 
+        /** What {@code s} sends to now. */
+        static Backend of(AgentSettings s) {
+            return new Backend(Harness.backend(s), s.provider(), s.baseUrl());
+        }
+
         /** The host its keys and its list of models are kept by. */
         String host() {
             return AgentSettings.host(provider, address);
@@ -291,8 +409,9 @@ final class ModelMenu {
     }
 
     /**
-     * The backends the menu offers for settings {@code s}: Anthropic and each named service that has a key, Codex
-     * when it can run ({@code codex}), Claude Code when it is installed ({@code claude}), and the one running now, if it is none of those. In a fixed order, one per host.
+     * The providers the menu lists for settings {@code s}: Anthropic and each named service that has a key, Codex
+     * when it can run ({@code codex}), Claude Code when it is installed ({@code claude}), and the one running now,
+     * if it is none of those. In a fixed order, one per host.
      */
     static List<Backend> backends(AgentSettings s, boolean codex, boolean claude) {
         var out = new LinkedHashMap<String, Backend>();
@@ -313,82 +432,112 @@ final class ModelMenu {
             var c = new Backend("Claude Code", AgentSettings.Provider.CLAUDE_CODE, "");
             out.putIfAbsent(c.host(), c);
         }
-        out.putIfAbsent(s.host(), new Backend(Harness.backend(s), s.provider(), s.baseUrl()));
+        out.putIfAbsent(s.host(), Backend.of(s));
         return List.copyOf(out.values());
     }
 
     /** The backend of {@code all} that {@code s} sends to now. */
     static Backend current(List<Backend> all, AgentSettings s) {
-        return all.stream().filter(b -> b.host().equals(s.host())).findFirst()
-                .orElseGet(() -> new Backend(Harness.backend(s), s.provider(), s.baseUrl()));
+        return all.stream().filter(b -> b.host().equals(s.host())).findFirst().orElseGet(() -> Backend.of(s));
     }
 
     // ---- state -------------------------------------------------------------------------------
 
     /**
-     * The open menu's own state, the target of {@link Menus.Menu}. Value type.
+     * The open menu's own state, the target of {@link Menus.ModelPick}. Value type.
      *
      * @param typed    the search field's text
-     * @param selected the chosen model, among those the rows show
-     * @param backends the backends it offers, read when it opened
-     * @param current  the backend that runs the model now
-     * @param backend  the backend whose models are listed
+     * @param active   the key of the row the keys or the pointer are on; the first row when none of the rows is it
+     * @param backends the providers it lists, read when it opened
+     * @param current  the provider that runs the model now
+     * @param folded   the ids of the sections folded to their header
+     * @param managing whether the rows choose which models the list shows, instead of picking one
+     * @param stepped  whether the keys moved the chosen row last, so the list follows it; a menu that has just opened
+     *                 or been typed in starts at the top, and the pointer moves the row where it already is
      */
-    record Open(String typed, int selected, List<Backend> backends, Backend current, Backend backend) {
+    record Open(String typed, String active, List<Backend> backends, Backend current, Set<String> folded,
+                boolean managing, boolean stepped) {
+        Open(String typed, String active, List<Backend> backends, Backend current, Set<String> folded, boolean managing) {
+            this(typed, active, backends, current, folded, managing, false);
+        }
+
         Open {
             Objects.requireNonNull(typed, "typed");
+            Objects.requireNonNull(active, "active");
             backends = List.copyOf(backends);
             Objects.requireNonNull(current, "current");
-            Objects.requireNonNull(backend, "backend");
+            folded = Set.copyOf(folded);
         }
 
         Open typed(String text) {
-            return new Open(text, 0, backends, current, backend);
+            return new Open(text, "", backends, current, folded, managing, false);
         }
 
-        Open selected(int index) {
-            return new Open(typed, index, backends, current, backend);
+        Open active(String key) {
+            return new Open(typed, key, backends, current, folded, managing, false);
         }
 
-        Open backend(Backend b) {
-            return new Open("", 0, backends, current, b);
+        Open stepTo(String key) {
+            return new Open(typed, key, backends, current, folded, managing, true);
+        }
+
+        Open fold(String id) {
+            var set = new LinkedHashSet<>(folded);
+            if (!set.remove(id)) {
+                set.add(id);
+            }
+            return new Open(typed, active, backends, current, set, managing, stepped);
+        }
+
+        Open managing(boolean on) {
+            return new Open("", active, backends, current, folded, on, false);
         }
     }
 
-    /** The models the menu lists for {@code open} in {@code m}: what the service says, and for what is running now, what it must show. */
-    static List<Catalog.Entry> entries(Pad.Model m, Open open) {
+    /** What provider {@code b} lists in {@code m}: its models, with what must show for the one running now when the list lacks it. */
+    static Listing listing(Pad.Model m, Open open, Backend b) {
         var h = m.harness();
-        var listed = h.layout().chat().models();
-        var usable = listed.host().equals(open.backend().host())
-                ? listed.entries().stream().filter(Catalog.Entry::usable).toList() : List.<Catalog.Entry>of();
-        if (!open.backend().host().equals(open.current().host())) {
-            return usable;
+        var listed = h.layout().chat().models(b.host());
+        var usable = listed.entries().stream().filter(Catalog.Entry::usable).toList();
+        boolean asking = listed.loading();
+        var error = listed.loading() ? "" : listed.error();
+        if (!b.host().equals(open.current().host())) {
+            return new Listing(b, usable, asking, error);
         }
         var api = open.current().provider() == AgentSettings.Provider.ANTHROPIC ? Catalog.Api.MESSAGES : Catalog.Api.CHAT;
         if (usable.isEmpty()) {
             var ids = h.model().startsWith("claude") ? AgentSettings.CLAUDE_MODELS : h.model().isEmpty() ? List.<String>of()
                     : List.of(h.model());
-            return ids.stream().map(id -> new Catalog.Entry(id, HarnessView.modelName(id),
-                    id.startsWith("claude") ? HarnessView.contextWindow(id) : 0, api, "")).toList();
+            return new Listing(b, ids.stream().map(id -> new Catalog.Entry(id, HarnessView.modelName(id),
+                    id.startsWith("claude") ? HarnessView.contextWindow(id) : 0, api, "")).toList(), asking, error);
         }
         if (h.model().isEmpty() || usable.stream().anyMatch(e -> e.id().equals(h.model()))) {
-            return usable;
+            return new Listing(b, usable, asking, error);
         }
         var out = new ArrayList<Catalog.Entry>();
         out.add(new Catalog.Entry(h.model(), HarnessView.modelName(h.model()), 0, api, ""));
         out.addAll(usable);
-        return out;
+        return new Listing(b, out, asking, error);
     }
 
-    /** The groups the rows show now. */
-    static List<Group> groups(Pad.Model m, Open open) {
-        return groups(entries(m, open), open.typed(), m.prefs().recentModels());
+    /** The sections the menu shows now. */
+    static List<Section> sections(Pad.Model m, Open open) {
+        var listings = open.backends().stream().map(b -> listing(m, open, b)).toList();
+        return sections(listings, Query.of(open.typed()), m.prefs().picks(), m.prefs().recentModels(),
+                key(open.current().host(), m.harness().model()), open.folded(), open.managing());
+    }
+
+    /** The model of the row that is chosen now, if there is a row. */
+    static Optional<Model> chosen(Pad.Model m, Open open) {
+        var rows = rows(sections(m, open));
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(chosen(rows, open.active())));
     }
 
     // ---- messages and update -----------------------------------------------------------------
 
     /** Messages of the model menu. */
-    sealed interface Msg extends Pad.Msg permits Typed, Move, Confirm, Close, Pick, Switch, SetEffort {
+    sealed interface Msg extends Pad.Msg permits Typed, Move, Confirm, Close, Pick, Activate, ToggleFavourite,
+            FavouriteActive, Fold, Manage, ToggleHidden, ShowEffort, SetEffort, CycleEffort {
     }
 
     /** The search field's text changed. */
@@ -399,7 +548,7 @@ final class ModelMenu {
     record Move(int delta) implements Msg {
     }
 
-    /** Use the chosen row (Enter). */
+    /** Use the chosen row (Enter); while managing, show or hide it. */
     record Confirm() implements Msg {
     }
 
@@ -407,7 +556,7 @@ final class ModelMenu {
     record Close() implements Msg {
     }
 
-    /** Use {@code entry} of {@code backend} from the next request on. */
+    /** Use {@code entry} of {@code backend} from the next request on, the provider switching with it. */
     record Pick(Catalog.Entry entry, Backend backend) implements Msg {
         public Pick {
             Objects.requireNonNull(entry, "entry");
@@ -415,45 +564,86 @@ final class ModelMenu {
         }
     }
 
-    /** List the models of {@code backend}; nothing changes for the agent until one is picked. */
-    record Switch(Backend backend) implements Msg {
-        public Switch {
-            Objects.requireNonNull(backend, "backend");
-        }
+    /** The pointer came onto the row of model {@code key}: it is the chosen one. */
+    record Activate(String key) implements Msg {
     }
 
-    /** Think at {@code effort} from the next request on, the menu staying open. */
+    /** Star or unstar the model {@code key}. */
+    record ToggleFavourite(String key) implements Msg {
+    }
+
+    /** Star or unstar the chosen model (⌘F). */
+    record FavouriteActive() implements Msg {
+    }
+
+    /** Fold or unfold section {@code id}. */
+    record Fold(String id) implements Msg {
+    }
+
+    /** Switch between picking a model and choosing which models the list shows. */
+    record Manage() implements Msg {
+    }
+
+    /** Show or hide model {@code key} in the list. */
+    record ToggleHidden(String key) implements Msg {
+    }
+
+    /** Open the effort menu at {@code at}: the efforts the running model takes. */
+    record ShowEffort(lotus.api.Anchor at) implements Msg {
+    }
+
+    /** Think at {@code effort} from the next request on. */
     record SetEffort(AgentSettings.Effort effort) implements Msg {
     }
 
-    /** Whether {@code msg} leaves the menu open: everything but a pick and a close. */
-    static boolean background(Msg msg) {
-        return !(msg instanceof Close) && !(msg instanceof Pick);
+    /** Think at the next effort the running model takes, the lowest after the highest (⇧⌘D). */
+    record CycleEffort() implements Msg {
     }
 
-    /** The menu for the composer's chip at {@code at}, asking the service for its models when they are not known. */
+    /** The effort after {@code now} among {@code supported}, wrapping round; {@code now} when there is none to change to. */
+    static AgentSettings.Effort next(AgentSettings.Effort now, List<AgentSettings.Effort> supported) {
+        if (supported.size() < 2) {
+            return now;
+        }
+        int at = supported.indexOf(now);
+        return at < 0 ? fit(now, supported) : supported.get((at + 1) % supported.size());
+    }
+
+    /** Whether {@code msg} leaves the open menu open: all but a pick, a close and the effort's own menu. */
+    static boolean background(Msg msg) {
+        return !(msg instanceof Close) && !(msg instanceof Pick) && !(msg instanceof ShowEffort)
+                && !(msg instanceof SetEffort) && !(msg instanceof CycleEffort);
+    }
+
+    /** The menu for the composer's chip at {@code at}, asking each provider for its models when they are not known. */
     static Next<Pad.Model, Pad.Msg> open(Pad.Model m, lotus.api.Anchor at, Pad.Env env) {
         var port = env.agent();
         var settings = port.settings();
         var all = backends(settings, port.canUseCodex(), port.canUseClaudeCode());
         var current = current(all, settings);
-        var shown = Menus.update(m, new Menus.ShowMenu(new Menus.ModelPick(new Open("", 0, all, current, current)), at), env);
-        return ensure(shown, port, settings);
+        var open = new Open("", key(current.host(), m.harness().model()), all, current, Set.of(), false);
+        var shown = Menus.update(m, new Menus.ShowMenu(new Menus.ModelPick(open), at), env);
+        return ensure(shown, port, settings, all);
     }
 
-    /** {@code next} asking for the models of {@code settings}' host, unless they are known or on their way. */
-    private static Next<Pad.Model, Pad.Msg> ensure(Next<Pad.Model, Pad.Msg> next, AgentPort port, AgentSettings settings) {
+    /** {@code next} asking for the models of each of {@code all} that are not known, failed or on their way. */
+    private static Next<Pad.Model, Pad.Msg> ensure(Next<Pad.Model, Pad.Msg> next, AgentPort port, AgentSettings settings,
+                                                   List<Backend> all) {
         var m = next.state();
-        var host = settings.host();
-        var known = m.harness().layout().chat().models();
-        if (known.host().equals(host) && (known.loading() || known.error().isEmpty() && !known.entries().isEmpty())) {
-            return next;
+        var chat = m.harness().layout().chat();
+        var cmd = next.cmd();
+        for (var b : all) {
+            var known = chat.models(b.host());
+            if (known.loading() || known.error().isEmpty() && !known.entries().isEmpty()) {
+                continue;
+            }
+            var host = b.host();
+            var ask = b.apply(settings);
+            chat = chat.models(new Settings.Models(host, true, known.entries(), ""));
+            cmd = cmd.combine(Cmd.perform(() -> port.models(ask), r -> new Harness.ModelsListed(host, r)));
         }
-        var loading = new Settings.Models(host, true, known.host().equals(host) ? known.entries() : List.of(), "");
         var h = m.harness();
-        var state = m.harness(h.layout(h.layout().chat(h.layout().chat().models(loading))));
-        return Next.of(state, next.cmd().combine(Cmd.perform(() -> port.models(settings),
-                r -> new Harness.ModelsListed(host, r))));
+        return Next.of(m.harness(h.layout(h.layout().chat(chat))), cmd);
     }
 
     private static Optional<Open> open(Pad.Model m) {
@@ -465,6 +655,15 @@ final class ModelMenu {
         return m.menu().map(menu -> m.menu(Optional.of(new Menus.Menu(menu.at(), new Menus.ModelPick(open))))).orElse(m);
     }
 
+    /** {@code m} with {@code picks} chosen and saved. */
+    private static Next<Pad.Model, Pad.Msg> save(Pad.Model m, ModelPicks picks, Pad.Env env) {
+        var prefs = m.prefs().picks(picks);
+        return Next.of(m.prefs(prefs), Cmd.perform(() -> {
+            env.savePrefs().accept(prefs);
+            return true;
+        }, r -> new Harness.Done()));
+    }
+
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
         var port = env.agent();
         var h = m.harness();
@@ -473,20 +672,26 @@ final class ModelMenu {
                 var text = raw.replace("\n", "").replace("\r", "");
                 yield Next.of(open(m).filter(o -> !o.typed().equals(text)).map(o -> with(m, o.typed(text))).orElse(m));
             }
-            case Move(var delta) -> Next.of(open(m).map(o -> with(m, o.selected(
-                    move(o.selected(), delta, flat(groups(m, o)).size())))).orElse(m));
+            case Move(var delta) -> Next.of(open(m).map(o -> {
+                var rows = rows(sections(m, o));
+                return rows.isEmpty() ? m : with(m, o.stepTo(rows.get(move(chosen(rows, o.active()), delta, rows.size())).key()));
+            }).orElse(m));
+            case Activate(var key) -> Next.of(open(m).filter(o -> !o.active().equals(key)
+                    && rows(sections(m, o)).stream().anyMatch(r -> r.key().equals(key))).map(o -> with(m, o.active(key))).orElse(m));
             case Confirm() -> {
                 var o = open(m);
-                var rows = o.map(x -> flat(groups(m, x))).orElse(List.of());
-                yield o.isPresent() && o.get().selected() < rows.size()
-                        ? update(m.menu(Optional.empty()), new Pick(rows.get(o.get().selected()), o.get().backend()), env)
-                        : Next.of(m);
+                var model = o.flatMap(x -> chosen(m, x));
+                if (model.isEmpty()) {
+                    yield Next.of(m);
+                }
+                yield o.get().managing() ? update(m, new ToggleHidden(model.get().key()), env)
+                        : update(m.menu(Optional.empty()), new Pick(model.get().entry(), model.get().backend()), env);
             }
             case Close() -> Next.of(m);
             case Pick(var entry, var backend) -> {
                 var chosen = backend.apply(port.settings());
                 var next = use(chosen, entry).withEffort(fit(h.effort(), efforts(entry, chosen.provider())));
-                var recent = remember(m.prefs().recentModels(), entry.id());
+                var recent = remember(m.prefs().recentModels(), key(backend.host(), entry.id()));
                 var prefs = m.prefs().recentModels(recent);
                 var configured = Harness.configure(m.prefs(prefs), port, next);
                 yield Next.of(configured.state(), configured.cmd().combine(Cmd.perform(() -> {
@@ -494,22 +699,23 @@ final class ModelMenu {
                     return true;
                 }, r -> new Harness.Done())));
             }
-            case Switch(var backend) -> {
-                var o = open(m);
-                if (o.isEmpty()) {
-                    yield Next.of(m);
-                }
-                yield ensure(Next.of(with(m, o.get().backend(backend))), port, backend.apply(port.settings()));
-            }
+            case ToggleFavourite(var key) -> save(m, m.prefs().picks().toggleFavourite(key), env);
+            case FavouriteActive() -> open(m).flatMap(o -> chosen(m, o)).map(x -> update(m, new ToggleFavourite(x.key()), env))
+                    .orElse(Next.of(m));
+            case Fold(var id) -> Next.of(open(m).map(o -> with(m, o.fold(id))).orElse(m));
+            case Manage() -> Next.of(open(m).map(o -> with(m, o.managing(!o.managing()))).orElse(m));
+            case ToggleHidden(var key) -> save(m, m.prefs().picks().toggleHidden(key), env);
+            case ShowEffort(var at) -> Menus.update(m, new Menus.ShowMenu(new Menus.EffortPick(efforts(m)), at), env);
+            case CycleEffort() -> Harness.configure(m, port, port.settings().withModel(h.model())
+                    .withEffort(next(h.effort(), efforts(m))));
             case SetEffort(var effort) -> Harness.configure(m, port, port.settings().withModel(h.model()).withEffort(effort));
         };
     }
 
     // ---- view --------------------------------------------------------------------------------
 
-    /** The height of a title line, and the room under the last model for a note. */
-    private static float headHeight(Kit<Pad.Msg> k) {
-        return k.metrics(Kit.Size.XS).height();
+    /** A line of the list with the height it takes. */
+    private record Line(String key, Node.Box<Pad.Msg> node, float height) {
     }
 
     /** The menu as a layer over the window. */
@@ -517,141 +723,258 @@ final class ModelMenu {
         var ui = k.ui();
         var t = k.theme();
         var h = m.harness();
-        var row = k.metrics(Kit.Size.SM).height();
-        var head = headHeight(k);
-        float pad = t.space(1.5f);
+        float row = k.metrics(Kit.MENU_SIZE).height();
+        float head = k.metrics(Kit.Size.XS).height();
+        float pad = t.space(2);
         float gap = t.space(1.5f);
+        var query = Query.of(open.typed());
+        var sections = sections(m, open);
+        var rows = rows(sections);
+        var active = rows.isEmpty() ? Optional.<Model>empty() : Optional.of(rows.get(chosen(rows, open.active())));
+        var running = key(open.current().host(), h.model());
+        var picks = m.prefs().picks();
 
-        var groups = groups(m, open);
-        var lines = lines(groups);
-        var rows = flat(groups);
-        int selected = rows.isEmpty() ? 0 : Math.min(open.selected(), rows.size() - 1);
+        var lines = new ArrayList<Line>();
+        if (open.managing()) {
+            lines.add(new Line("manage", ui.row(k.text("Choose which models the list shows", Type.XS)
+                            .color(t.mutedForeground()).maxLines(1)).align(Align.CENTER).height(head)
+                    .padding(Insets.symmetric(0, k.metrics(Kit.MENU_SIZE).padding())), head));
+        }
+        for (int s = 0; s < sections.size(); s++) {
+            var section = sections.get(s);
+            float top = s == 0 && !open.managing() ? 0 : t.space(1.5f);
+            lines.add(new Line("head-" + section.id(), heading(k, section, query.blank(), top, head), head + top));
+            for (var model : section.shown()) {
+                boolean on = active.filter(a -> a.key().equals(model.key())).isPresent();
+                var line = model(k, model, section.kind(), query, on, model.key().equals(running), picks, open.managing());
+                // the chosen row asks to be scrolled into view when it appears; its place is in its key, so it appears
+                // again, and the list follows it, when it moves (a list that arrives above it, a star, a fold)
+                lines.add(new Line(on && open.stepped() ? "active-" + lines.size() + "-" + model.key() : "model-" + model.key(),
+                        on && open.stepped() ? line.revealed() : line, row));
+            }
+            if (!section.folded() && section.note().isPresent()) {
+                float height = section.note().get().failed() ? row * 1.6f : row;
+                lines.add(new Line("note-" + section.id(), note(k, section.note().get(), height), height));
+            }
+        }
+        boolean asking = open.backends().stream().anyMatch(b -> listing(m, open, b).loading());
+        if (rows.isEmpty() && (sections.isEmpty() || !query.blank())) {
+            var text = query.blank() ? "No models" : asking ? "No model matches yet" : "No model matches";
+            lines.add(new Line("none", note(k, new Note(text, ""), row), row));
+        }
 
-        var listed = h.layout().chat().models();
-        boolean asking = listed.host().equals(open.backend().host()) && listed.loading();
-        boolean failed = listed.host().equals(open.backend().host()) && !listed.loading() && !listed.error().isEmpty();
-        var notes = new ArrayList<Node.Keyed<Pad.Msg>>();
-        float notesHeight = 0;
-        if (lines.isEmpty() && !asking && !failed) {
-            notes.add(note(k, open.typed().isBlank() ? "No models" : "No model matches", "", row).key("none"));
-            notesHeight += row;
-        }
-        if (asking) {
-            notes.add(note(k, "Asking the service for its models…", "", row).key("asking"));
-            notesHeight += row;
-        }
-        if (failed) {
-            float noteHeight = row * 13 / 8;
-            notes.add(note(k, "Could not list the service's models", listed.error(), noteHeight).key("failed"));
-            notesHeight += noteHeight;
-        }
-
+        float footer = row;
+        float search = row;
+        float fixed = 2 * pad + search + 1 + footer + 3 * gap;
         float window = menu.at().height();
         float cap = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.min(window * WINDOW_SHARE, menu.at().room(t.space(2)))));
-        boolean several = open.backends().size() > 1;
-        var efforts = efforts(m, open);
-        boolean stacked = efforts.size() > 4; // too many for one row beside the label: the label goes above
-        int children = several ? 5 : 4;
-        float footer = row;
-        float effortHeight = stacked ? head + t.space(1) + row : row;
-        float fixed = 2 * pad + (children - 1) * gap + (several ? row : 0) + row + 1 + effortHeight + footer;
-        float room = Math.max(row, cap - fixed);
-        int visible = Math.max(2, (int) ((room - notesHeight) / row) - 2);
-        int first = from(lines, lineOf(lines, selected), visible);
-        float natural = notesHeight;
-        for (int i = first; i < lines.size(); i++) {
-            natural += lines.get(i) instanceof Heading ? head : row;
-        }
-        float list = Math.min(natural, room);
+        float natural = (float) lines.stream().mapToDouble(Line::height).sum();
+        float list = Math.min(natural, Math.max(row, cap - fixed));
         float total = fixed + list;
 
-        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
-        if (several) {
-            var segments = new ArrayList<Node<Pad.Msg>>();
-            for (var b : open.backends()) {
-                segments.add(k.segment(b.name(), b.host().equals(open.backend().host()), new Switch(b), Kit.Size.SM));
-            }
-            parts.add(ui.row(k.segmented(segments)).key("backends"));
-        }
-        parts.add(Picking.field(k, open.typed(), "Search models…", Typed::new,
-                Map.<String, Pad.Msg>of("up", new Move(-1), "down", new Move(1), "enter", new Confirm(),
-                        "escape", new Close()), "model-search").key("search"));
+        var captures = Map.<String, Pad.Msg>of("up", new Move(-1), "down", new Move(1), "enter", new Confirm(),
+                "escape", new Close(), "mod-f", new FavouriteActive());
+        var field = Picking.field(k, open.typed(), "Search models…", Typed::new, captures, "model-search").grow(1);
+        var manage = k.iconButton(Icons.SLIDERS_HORIZONTAL, new Manage(), Kit.Size.SM,
+                open.managing() ? Kit.Variant.SECONDARY : Kit.Variant.GHOST);
         var body = new ArrayList<Node.Keyed<Pad.Msg>>();
-        int index = 0;
-        for (int i = 0; i < lines.size(); i++) {
-            var line = lines.get(i);
-            if (line instanceof Row) {
-                index++;
-            }
-            if (i < first) {
-                continue;
-            }
-            switch (line) {
-                case Heading(var title) -> body.add(heading(k, title, head).key("head-" + title));
-                case Row(var entry, var recent) -> body.add(model(k, entry, open, index - 1 == selected,
-                        entry.id().equals(h.model()) && open.backend().host().equals(open.current().host()))
-                        .key((recent ? "recent-" : "model-") + entry.id()));
-            }
-        }
-        body.addAll(notes);
-        parts.add(ui.column(body).height(list).scrollY().key("list-" + first));
+        lines.forEach(line -> body.add(line.node().key(line.key())));
+
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        parts.add(ui.row(field, manage).gap(t.space(1)).align(Align.CENTER).key("search"));
+        parts.add(ui.column(body).height(list).scrollY().key("list"));
         parts.add(k.separator().key("rule"));
-        var segments = new ArrayList<Node<Pad.Msg>>();
-        for (var e : efforts) {
-            segments.add(k.segment(effortLabel(e), e == h.effort(), new SetEffort(e), Kit.Size.SM));
-        }
-        var label = k.text("Effort", Type.XS).color(t.mutedForeground()).noWrap();
-        parts.add((stacked ? ui.column(ui.row(label).height(head).align(Align.CENTER).padding(Insets.symmetric(0, t.space(1))),
-                        ui.row(k.segmented(segments)).padding(Insets.symmetric(0, t.space(1))).gap(t.space(1)))
-                .gap(t.space(1))
-                : ui.row(label, ui.spacer(), k.segmented(segments)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(1))))
-                .key("effort"));
-        parts.add(k.item(Kit.Size.SM, false, List.of(k.icon(Icons.SETTINGS, 14).color(t.mutedForeground()),
-                        k.text("Other services and keys…", Type.SM).color(t.mutedForeground()).maxLines(1).grow(1),
+        parts.add(k.item(Kit.MENU_SIZE, false, List.of(k.icon(Icons.SETTINGS, 14).color(t.mutedForeground()),
+                        k.text("Manage providers and keys…", Type.SM).color(t.mutedForeground()).maxLines(1).grow(1),
                         k.icon(Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground())))
                 .onPress(new Settings.Show(Settings.Section.MODEL)).key("settings"));
 
         var panel = ui.column(parts).gap(gap).width(WIDTH).height(total).padding(Insets.all(pad)).radius(t.radiusLg())
                 .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();
         // a scrim under the panel closes the menu; a press on the panel's own blank parts is its own and closes nothing
-        var place = menu.at().placement(WIDTH, total, t.space(2));
+        float margin = t.space(2);
+        var place = menu.at().placement(WIDTH, total, margin);
         var close = new Menus.CloseMenu();
         var grow = lotus.kit.Motion.popFrom(place.originX(), place.originY(), place.width(), place.height());
         var card = ui.row(panel.passThrough(false)).width(place.width()).enter(grow).exit(lotus.kit.Motion.leave(grow));
         var placed = ui.column(card).padding(Insets.of(place.top(), 0, 0, place.left())).passThrough(true);
-        return ui.stack(ui.row().onPress(close).onContextMenu(a -> close), placed);
+        // the details of the chosen model beside the menu, on the side that has room; an empty box keeps the tree's shape
+        float left = place.left() - margin - DETAILS_WIDTH;
+        float side = left >= margin ? left : place.left() + place.width() + margin;
+        boolean room = side >= margin && side + DETAILS_WIDTH <= menu.at().width() - margin;
+        Node<Pad.Msg> beside = ui.row();
+        if (active.isPresent() && room && !open.managing()) {
+            beside = ui.column(details(k, m, active.get(), active.get().key().equals(running))
+                    .maxHeight(Math.max(place.height(), 160)))
+                    .padding(Insets.of(place.top(), 0, 0, side)).passThrough(true);
+        }
+        return ui.stack(ui.row().onPress(close).onContextMenu(a -> close), placed, beside);
     }
 
-    private static Node.Box<Pad.Msg> heading(Kit<Pad.Msg> k, String title, float height) {
-        var t = k.theme();
-        return k.ui().row(k.text(title, Type.XS).fontWeight(lotus.api.FontWeight.MEDIUM).color(t.mutedForeground()).maxLines(1))
-                .align(Align.END).height(height).padding(Insets.of(0, k.metrics(Kit.Size.SM).padding(), 0, k.metrics(Kit.Size.SM).padding()));
+    private static Insets sides(Kit<Pad.Msg> k) {
+        return Insets.symmetric(0, k.metrics(Kit.MENU_SIZE).padding());
     }
 
-    private static Node.Box<Pad.Msg> note(Kit<Pad.Msg> k, String text, String detail, float height) {
+    /** A section's header: a folding provider's has a chevron and takes a press. */
+    private static Node.Box<Pad.Msg> heading(Kit<Pad.Msg> k, Section s, boolean blank, float top, float height) {
         var t = k.theme();
         var ui = k.ui();
-        var line = k.text(text, Type.SM).color(t.mutedForeground()).maxLines(1);
-        var more = detail.isEmpty() ? ui.spacer() : k.text(detail, Type.XS).color(t.mutedForeground()).maxLines(1);
-        return (detail.isEmpty() ? ui.column(ui.spacer(), line, ui.spacer()) : ui.column(ui.spacer(), line, more, ui.spacer()))
-                .height(height).padding(Insets.symmetric(0, k.metrics(Kit.Size.SM).padding()));
-    }
-
-    /** One model: its name, a Free tag, how much it reads at once, and a check when it is the one running. */
-    private static Node.Box<Pad.Msg> model(Kit<Pad.Msg> k, Catalog.Entry entry, Open open, boolean chosen, boolean running) {
-        var t = k.theme();
-        var ui = k.ui();
-        var name = entry.name().isBlank() ? HarnessView.modelName(entry.id()) : entry.name();
+        boolean folds = s.foldable() && blank;
         var parts = new ArrayList<Node<Pad.Msg>>();
-        parts.add(k.text(name, Type.SM).fontSize(k.metrics(Kit.Size.SM).text()).color(t.foreground()).maxLines(1).grow(1));
-        if (free(entry)) {
-            parts.add(k.badge("Free", Kit.Variant.SECONDARY));
+        if (folds) {
+            parts.add(k.icon(s.folded() ? Icons.CHEVRON_RIGHT : Icons.CHEVRON_DOWN, 12).color(t.mutedForeground()));
+        }
+        parts.add(k.text(s.title(), Type.XS).fontWeight(lotus.api.FontWeight.MEDIUM).color(t.mutedForeground()).maxLines(1));
+        if (s.models().size() > 0 && s.foldable() && blank) {
+            parts.add(ui.row(k.text(String.valueOf(s.models().size()), Type.XS).color(t.mutedForeground()).noWrap())
+                    .padding(Insets.of(0, 0, 0, t.space(1))));
+        }
+        parts.add(ui.spacer());
+        if (s.note().filter(n -> !n.failed()).isPresent()) {
+            parts.add(k.spinner(12, t.mutedForeground()));
+        }
+        var content = folds ? k.item(Kit.Size.XS, false, parts).onPress(new Fold(s.id()))
+                : ui.row(keyed(parts)).gap(t.space(1.5f)).align(Align.END).height(height).padding(sides(k));
+        return ui.column(content).padding(Insets.of(top, 0, 0, 0)).height(height + top);
+    }
+
+    private static Node.Box<Pad.Msg> note(Kit<Pad.Msg> k, Note note, float height) {
+        var t = k.theme();
+        var ui = k.ui();
+        var line = k.text(note.text(), Type.SM).color(t.mutedForeground()).maxLines(1);
+        var more = note.detail().isEmpty() ? ui.spacer() : k.text(note.detail(), Type.XS).color(t.mutedForeground()).maxLines(1);
+        return ui.column(ui.spacer(), line, more, ui.spacer()).height(height).padding(sides(k));
+    }
+
+    /** One model: its name with what was typed marked, its provider where the section mixes them, Free, how much it reads at once, a star and a check when it is the one running. */
+    private static Node.Box<Pad.Msg> model(Kit<Pad.Msg> k, Model model, Kind kind, Query query, boolean chosen,
+                                           boolean running, ModelPicks picks, boolean managing) {
+        var t = k.theme();
+        var ui = k.ui();
+        var metrics = k.metrics(Kit.MENU_SIZE);
+        boolean hidden = managing && picks.hidden(model.key());
+        var label = new ArrayList<Node<Pad.Msg>>();
+        label.add(name(k, model.name(), query, hidden ? t.mutedForeground() : t.foreground()));
+        if (kind != Kind.PROVIDER && !managing) {
+            label.add(k.text(model.backend().name(), Type.XS).color(t.mutedForeground()).maxLines(1));
+        }
+        if (model.free() && kind != Kind.FREE) {
+            label.add(k.badge("Free", Kit.Variant.SECONDARY));
+        }
+        var parts = new ArrayList<Node<Pad.Msg>>();
+        parts.add(ui.row(keyed(label)).gap(t.space(1.5f)).align(Align.CENTER).grow(1).clip());
+        if (model.entry().context() > 0) {
+            parts.add(k.text(HarnessView.tokens(model.entry().context()), Type.XS).color(t.mutedForeground()).noWrap());
+        }
+        float cell = k.metrics(Kit.Size.XS).height();
+        if (managing) {
+            parts.add(k.icon(hidden ? Icons.EYE_OFF : Icons.EYE, metrics.icon()).color(hidden ? t.mutedForeground() : t.foreground()));
+            return k.item(Kit.MENU_SIZE, chosen, parts).onPress(new ToggleHidden(model.key()))
+                    .onHoverChange(over -> new Activate(model.key()));
+        }
+        boolean starred = picks.favourite(model.key());
+        parts.add(starred || chosen
+                ? k.quiet(ui.row(ui.spacer(), k.icon(starred ? Icons.STAR_FILLED : Icons.STAR, 14)
+                                .color(starred ? t.warning() : t.mutedForeground()), ui.spacer()).align(Align.CENTER)
+                        .width(cell).height(cell).radius(k.metrics(Kit.Size.XS).radius())).onPress(new ToggleFavourite(model.key()))
+                : ui.row().width(cell));
+        parts.add(running ? k.icon(Icons.CHECK, metrics.icon()).color(t.foreground()) : ui.row().width(metrics.icon()));
+        return k.item(Kit.MENU_SIZE, chosen, parts).onPress(new Pick(model.entry(), model.backend()))
+                .onHoverChange(over -> new Activate(model.key()));
+    }
+
+    private static List<Node.Keyed<Pad.Msg>> keyed(List<Node<Pad.Msg>> nodes) {
+        var out = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (int i = 0; i < nodes.size(); i++) {
+            out.add(nodes.get(i).key(i));
+        }
+        return out;
+    }
+
+    /** {@code name} in one line with the spans {@code query} found marked. */
+    private static Node<Pad.Msg> name(Kit<Pad.Msg> k, String name, Query query, lotus.api.Color color) {
+        var t = k.theme();
+        var ui = k.ui();
+        float size = k.metrics(Kit.MENU_SIZE).text();
+        var spans = marks(name, query);
+        if (spans.isEmpty()) {
+            return k.text(name, Type.SM).fontSize(size).color(color).maxLines(1);
+        }
+        var parts = new ArrayList<Node<Pad.Msg>>();
+        int at = 0;
+        for (var span : spans) {
+            if (span.from() > at) {
+                parts.add(k.text(name.substring(at, span.from()), Type.SM).fontSize(size).color(color).noWrap());
+            }
+            parts.add(ui.row(k.text(name.substring(span.from(), span.to()), Type.SM).fontSize(size)
+                            .fontWeight(lotus.api.FontWeight.MEDIUM).color(t.foreground()).noWrap())
+                    .background(t.info().withAlpha(0.28)).radius(t.radiusSm()));
+            at = span.to();
+        }
+        if (at < name.length()) {
+            parts.add(k.text(name.substring(at), Type.SM).fontSize(size).color(color).noWrap());
+        }
+        return ui.row(keyed(parts)).clip();
+    }
+
+    /** The keys that star the chosen model, as this platform writes them ({@code ⌘F}). */
+    static String favouriteKeys() {
+        var platform = lotus.api.Platform.current();
+        return Keymap.Keys.parse("mod-f").resolve(platform).getFirst().label(platform);
+    }
+
+    /** What the provider says about {@code model}: a card beside the menu, with nothing the provider did not report. */
+    private static Node.Box<Pad.Msg> details(Kit<Pad.Msg> k, Pad.Model m, Model model, boolean running) {
+        var t = k.theme();
+        var ui = k.ui();
+        var entry = model.entry();
+        var title = new ArrayList<Node<Pad.Msg>>();
+        title.add(k.text(model.name(), Type.SM).fontWeight(lotus.api.FontWeight.SEMI_BOLD).color(t.foreground()).maxLines(2).grow(1));
+        if (model.free()) {
+            title.add(k.badge("Free", Kit.Variant.SECONDARY));
+        }
+        var facts = new ArrayList<Node<Pad.Msg>>();
+        facts.add(fact(k, "Provider", model.backend().name()));
+        if (!entry.id().equals(model.name())) {
+            facts.add(fact(k, "Model", entry.id()));
         }
         if (entry.context() > 0) {
-            parts.add(k.text(HarnessView.tokens(entry.context()), Type.XS).color(t.mutedForeground()).noWrap());
+            facts.add(fact(k, "Context", String.format(Locale.ROOT, "%,d tokens", entry.context())));
         }
-        float icon = k.metrics(Kit.Size.SM).icon();
-        parts.add(running ? k.icon(Icons.CHECK, icon).color(t.foreground()) : ui.row().width(icon));
-        return k.item(Kit.Size.SM, chosen, parts).onPress(new Pick(entry, open.backend()));
+        var efforts = efforts(entry, model.backend().provider());
+        if (efforts.size() > 1) {
+            facts.add(fact(k, "Effort", String.join(", ", efforts.stream().map(ModelMenu::effortLabel).toList())));
+        }
+        facts.add(fact(k, "Runs on", runsOn(model)));
+        if (running) {
+            facts.add(fact(k, "Status", "Running now"));
+        }
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (int i = 0; i < facts.size(); i++) {
+            rows.add(facts.get(i).key(i));
+        }
+        return ui.column(ui.row(keyed(title)).gap(t.space(1.5f)).align(Align.CENTER), k.separator(), ui.column(rows).gap(t.space(1.5f)),
+                        k.text(favouriteKeys() + " to star", Type.XS).color(t.mutedForeground()).maxLines(1))
+                .gap(t.space(2.5f)).width(DETAILS_WIDTH).padding(Insets.all(t.space(3))).radius(t.radiusLg())
+                .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip().passThrough(false);
+    }
+
+    private static Node.Box<Pad.Msg> fact(Kit<Pad.Msg> k, String label, String value) {
+        var t = k.theme();
+        var ui = k.ui();
+        return ui.row(k.text(label, Type.XS).color(t.mutedForeground()).noWrap(), ui.spacer(),
+                        ui.row(k.text(value, Type.XS).color(t.foreground()).maxLines(2)).maxWidth(DETAILS_WIDTH * 0.74f))
+                .gap(t.space(3)).align(Align.START);
+    }
+
+    /** How {@code model} is reached: by the command line that runs it, or by the API its provider serves it on. */
+    static String runsOn(Model model) {
+        return switch (model.backend().provider()) {
+            case CODEX -> "Codex command line";
+            case CLAUDE_CODE -> "Claude Code command line";
+            case ANTHROPIC -> "Anthropic messages API";
+            case OPENAI -> model.backend().name() + (model.entry().api() == Catalog.Api.MESSAGES ? ", messages API"
+                    : ", chat completions");
+        };
     }
 }

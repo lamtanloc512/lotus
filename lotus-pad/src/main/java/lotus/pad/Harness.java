@@ -1125,7 +1125,7 @@ final class Harness {
             case PickModel(var model) -> configure(m, port, port.settings().withModel(model).withEffort(h.effort()));
             case Configured(var settings) -> settings.fold(
                     s -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.model(s.model(), s.effort()).layout(h.layout()
-                            .chat(h.layout().chat().backend(backend(s)))))),
+                            .chat(h.layout().chat().running(ModelMenu.Backend.of(s)))))),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not change the model", e));
             case Attach(var folder) -> Next.of(m, Cmd.perform(() -> folder
                     ? env.chooseFolder().call().map(List::of).orElse(List.of()) : env.chooseFiles().call(), Attached::new));
@@ -1185,9 +1185,6 @@ final class Harness {
             case ShowModels(var at) -> ModelMenu.open(m, at, env);
             case ModelsListed(var host, var models) -> {
                 var chat = h.layout().chat();
-                if (!chat.models().host().equals(host)) {
-                    yield Next.of(m); // the agent went to another service meanwhile
-                }
                 var listed = models.fold(list -> new Settings.Models(host, false, list, ""),
                         e -> new Settings.Models(host, false, List.of(), e));
                 yield Next.of(m.harness(h.layout(h.layout().chat(chat.models(listed)))));

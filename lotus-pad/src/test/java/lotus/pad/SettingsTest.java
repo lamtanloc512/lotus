@@ -57,6 +57,11 @@ class SettingsTest {
                 .flatMap(p -> Arbitraries.of(true, false).map(p::minimap))
                 .flatMap(p -> Arbitraries.of("gpt-5", "claude-opus-4-5", "qwen3-coder", "x/y z-1.2", "kimi-k2").list()
                         .ofMaxSize(5).map(p::recentModels))
+                .flatMap(p -> {
+                    var keys = Arbitraries.of("openrouter.ai|x/y z-1.2", "api.anthropic.com|claude-opus-4-5", "localhost:9999|m",
+                            "opencode.ai|gpt-5", "chatgpt.com|gpt-5.1-codex").list().ofMaxSize(6);
+                    return Combinators.combine(keys, keys).as(ModelPicks::new).map(p::picks);
+                })
                 .flatMap(p -> Arbitraries.oneOf(Arbitraries.just((ThemeChoice) ThemeChoice.AUTO),
                         Arbitraries.of(lotus.kit.Look.bundled()).map(l -> (ThemeChoice) new ThemeChoice.Bundled(l.id())),
                         Arbitraries.of("a.json", "my theme.json", "x/y.json").map(
@@ -74,10 +79,21 @@ class SettingsTest {
     @Example
     void recentModelsAreBoundedWithoutRepeatsAndStartEmpty() {
         assertThat(Prefs.DEFAULT.recentModels()).isEmpty();
-        var p = Prefs.DEFAULT.recentModels(List.of("a", "b", "a", " ", "c", "d"));
-        assertThat(p.recentModels()).containsExactly("a", "b", "c");
+        var p = Prefs.DEFAULT.recentModels(List.of("a", "b", "a", " ", "c", "d", "e", "f"));
+        assertThat(p.recentModels()).containsExactly("a", "b", "c", "d", "e");
         assertThat(Prefs.parse(p.print())).isEqualTo(p);
-        assertThat(p.sidebar(300).recentModels()).containsExactly("a", "b", "c"); // other changes keep them
+        assertThat(p.sidebar(300).recentModels()).containsExactly("a", "b", "c", "d", "e"); // other changes keep them
+    }
+
+    @Example
+    void starredAndHiddenModelsStartEmptyAndSurviveOtherChanges() {
+        assertThat(Prefs.DEFAULT.picks()).isEqualTo(ModelPicks.NONE);
+        var picks = ModelPicks.NONE.toggleFavourite("a|x").toggleFavourite("b|y").toggleHidden("a|z");
+        var p = Prefs.DEFAULT.picks(picks);
+        assertThat(Prefs.parse(p.print()).picks()).isEqualTo(picks);
+        assertThat(p.sidebar(300).recentModels(List.of("q")).minimap(false).picks()).isEqualTo(picks);
+        assertThat(Prefs.parse("favouriteModels=a|x\\nb|y\n").picks().favourites()).containsExactly("a|x", "b|y");
+        assertThat(Prefs.parse("appearance=dark\n").picks()).isEqualTo(ModelPicks.NONE); // an older file has none
     }
 
     @Example
