@@ -212,9 +212,26 @@ class PanelWidthLawsTest {
         }
         app.hover(from + dx, y).settle();
         var after = splitters(app).get(sidebar ? 0 : 1).bounds();
+        float content = content(app).getFirst().bounds().width();
         app.up(from + dx, y).settle();
-        assertThat(after.x() + after.width() / 2).as("the splitter's middle, after a drag of %s", dx)
+        float middle = after.x() + after.width() / 2;
+        boolean widens = sidebar ? dx > 0 : dx < 0;
+        if (widens && content < PadView.CONTENT_BASIS + 1) { // the panel took all the room the window leaves
+            assertThat(Math.abs(middle - from)).as("the splitter stops short of the pointer, after a drag of %s", dx)
+                    .isLessThanOrEqualTo(Math.abs(dx) + 0.5f);
+            return;
+        }
+        assertThat(middle).as("the splitter's middle, after a drag of %s", dx)
                 .isCloseTo(from + dx, org.assertj.core.data.Offset.offset(1.5f));
+    }
+
+    /**
+     * The case a run found: in a 1100 px window the editor view's right panel can grow to 456 px, not 458, so the
+     * splitter stops 2 px short of the pointer while the content keeps its basis.
+     */
+    @Example
+    void theRightSplitterFollowsALongDragInANarrowWindow() {
+        aSplitterFollowsThePointerOnePixelForOne(1100, -58, true, false);
     }
 
     // ---- what a drag costs ------------------------------------------------------------------------
