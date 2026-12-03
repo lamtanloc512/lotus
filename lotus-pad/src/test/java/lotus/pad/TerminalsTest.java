@@ -84,7 +84,11 @@ class TerminalsTest {
 
     @AfterTry
     void clean() throws IOException {
-        Files.deleteIfExists(root);
+        try (var walk = Files.walk(root)) {
+            for (var p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(p);
+            }
+        }
     }
 
     private Headless<Pad.Model, Pad.Msg> pad() {
@@ -400,5 +404,27 @@ class TerminalsTest {
         assertThat(shown(app).focused()).isFalse();
         app.send(new Terminals.Focused(id, true)).settle();
         assertThat(port.written.toString()).isEqualTo("\u001b[O\u001b[I");
+    }
+
+    @Example
+    void aLinkIsAnAddressOrAFileAtItsLineInTheTerminalsFolder() {
+        var here = Path.of("/w/p");
+        assertThat(Terminals.target(here, "https://x.dev/a")).isEqualTo("https://x.dev/a");
+        assertThat(Terminals.target(here, "Main.java:3:7")).isEqualTo("file:///w/p/Main.java#L3");
+        assertThat(Terminals.target(here, "../q/A.kt:12")).isEqualTo("file:///w/q/A.kt#L12");
+        assertThat(Terminals.target(here, "/abs/B.go")).isEqualTo("file:///abs/B.go");
+    }
+
+    @Example
+    void aCommandClickOnAFileReferenceOpensItAtItsLine() throws IOException {
+        Files.writeString(root.resolve("Main.java"), "class Main {\n  int a;\n  int b;\n}\n");
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        out(app, id, "error: Main.java:3:7 expected ;\r\n$ ");
+        app.send(new Terminals.Mouse(id, new lotus.api.Cells.Mouse.Press(0, 10, 1,
+                java.util.Set.of(Terminals.COMMAND)))).settle();
+        assertThat(app.state().docs()).anyMatch(t -> t.path().filter(p -> p.endsWith("Main.java")).isPresent());
+        assertThat(shown(app).selection()).isEmpty(); // a link click selects nothing
     }
 }

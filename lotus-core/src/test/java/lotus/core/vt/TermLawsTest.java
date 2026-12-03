@@ -132,6 +132,25 @@ class TermLawsTest {
         return Arbitraries.of("t", "ti", "tiê", "tiế", "tiếng", "Việt", "e\u0301", "日本");
     }
 
+    private static Optional<String> link(Screen s, int row, int col) {
+        return TermCells.linkAt(s, new TermCells.Spot(TermCells.absolute(s, 0, row), col));
+    }
+
+    @Example
+    void aCommandClickFindsAddressesAndFileReferences() {
+        var s = Vt.screen(40, 6, "see https://lotus.dev/docs. ok\r\nat src/main/Foo.java:12:5 boom\r\n"
+                + "(x https://w.io/a_(b)) and words\r\n\\e]8;;https://osc.dev\\e\\here\\e]8;;\\e\\ there");
+        assertThat(link(s, 0, 8)).contains("https://lotus.dev/docs");
+        assertThat(link(s, 0, 2)).isEmpty();
+        assertThat(link(s, 1, 5)).contains("src/main/Foo.java:12:5");
+        assertThat(link(s, 2, 5)).contains("https://w.io/a_(b)");
+        assertThat(link(s, 2, 25)).isEmpty();
+        assertThat(link(s, 3, 1)).contains("https://osc.dev");
+        assertThat(link(s, 3, 6)).isEmpty();
+        var wrapped = Vt.screen(12, 4, "go https://example.com/very/long");
+        assertThat(link(wrapped, 2, 1)).contains("https://example.com/very/long"); // rows that wrapped read as one
+    }
+
     /** Law: scrolled back n rows, row r of the view is row r - n of the screen, or the scrollback's. */
     @Property(tries = 100)
     void scrollingShowsEarlierRows(@ForAll @IntRange(min = 1, max = 40) int lines,

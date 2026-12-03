@@ -534,6 +534,82 @@ public final class TermCells {
         return new Selection(new Spot(at.row(), from), new Spot(at.row(), to));
     }
 
+    private static final java.util.regex.Pattern URL = java.util.regex.Pattern.compile(
+            "(?:https?|file)://[^\\s\"'<>`]+");
+    private static final java.util.regex.Pattern PATH = java.util.regex.Pattern.compile(
+            "(?:[~.]{0,2}/)?(?:[\\w@+.\\-]+/)*[\\w@+\\-]*\\.\\w+(?::\\d+){1,2}"
+                    + "|(?:[~.]{0,2}/)?(?:[\\w@+.\\-]+/)+[\\w@+.\\-]+\\.\\w+");
+
+    /**
+     * What a ⌘-click on {@code at} opens: the cell's hyperlink (OSC 8), else the address ({@code https://…}) or the
+     * file reference ({@code src/Main.java:12:5}, a path with a slash and an extension) under it in its line (rows
+     * that wrapped read as one). Trailing punctuation is left out. Pure.
+     */
+    public static Optional<String> linkAt(Screen screen, Spot at) {
+        if (at.row() < first(screen) || at.row() > last(screen)) {
+            return Optional.empty();
+        }
+        var row = lineAt(screen, at.row());
+        var own = row.link(at.column());
+        if (own.isPresent()) {
+            return own;
+        }
+        long top = at.row();
+        while (top > first(screen) && lineAt(screen, top - 1).wrapped()) {
+            top--;
+        }
+        var text = new StringBuilder();
+        int offset = -1;
+        for (long r = top; r <= last(screen); r++) {
+            var line = lineAt(screen, r);
+            for (int c = 0; c < line.cols(); c++) {
+                if (r == at.row() && c == at.column()) {
+                    offset = text.length();
+                }
+                int code = line.code(c);
+                if (code != Line.TAIL) {
+                    line.appendText(code, text);
+                }
+            }
+            if (!line.wrapped()) {
+                break;
+            }
+        }
+        if (offset < 0) {
+            return Optional.empty();
+        }
+        for (var pattern : List.of(URL, PATH)) {
+            var m = pattern.matcher(text);
+            while (m.find()) {
+                int end = trimmed(text, m.start(), m.end());
+                if (offset >= m.start() && offset < end) {
+                    return Optional.of(text.substring(m.start(), end));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The end of {@code [start, end)} without the punctuation a sentence puts after an address. */
+    private static int trimmed(CharSequence text, int start, int end) {
+        while (end > start && ".,;:!?)]}'\"".indexOf(text.charAt(end - 1)) >= 0) {
+            char c = text.charAt(end - 1);
+            if (c == ')' && count(text, start, end, '(') >= count(text, start, end, ')')) {
+                break;
+            }
+            end--;
+        }
+        return end;
+    }
+
+    private static int count(CharSequence text, int start, int end, char c) {
+        int n = 0;
+        for (int i = start; i < end; i++) {
+            n += text.charAt(i) == c ? 1 : 0;
+        }
+        return n;
+    }
+
     /** The whole row at {@code at}, for a triple click. */
     public static Selection row(Screen screen, Spot at) {
         return new Selection(new Spot(at.row(), 0), new Spot(at.row(), screen.cols()));

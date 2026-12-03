@@ -61,6 +61,9 @@ final class Terminals {
     static final int COLUMNS = 80;
     static final int ROWS = 24;
 
+    /** The key held to follow a link with a click: ⌘ on macOS, Ctrl elsewhere. */
+    static final Modifier COMMAND = Platform.current() == Platform.MAC ? Modifier.META : Modifier.CONTROL;
+
     /** Whether Alt (Option) with a key sends Escape first: not on macOS, where Option types characters. */
     static final boolean ALT_SENDS_ESCAPE = Platform.current() != Platform.MAC;
 
@@ -357,6 +360,29 @@ final class Terminals {
         return Map.copyOf(out);
     }
 
+    private static final java.util.regex.Pattern FILE_AT = java.util.regex.Pattern.compile("^(.+?)(?::(\\d+)(?::\\d+)?)?$");
+
+    /**
+     * Where a link in a terminal goes, as {@link Code.OpenLink} reads it: an address as it is, a file reference
+     * ({@code src/A.java:12:5}) as the file's address under {@code here} (the terminal's folder) with {@code #L12}.
+     * Pure.
+     */
+    static String target(Path here, String link) {
+        if (link.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")) {
+            return link;
+        }
+        var m = FILE_AT.matcher(link);
+        if (!m.matches()) {
+            return link;
+        }
+        try {
+            var file = here.resolve(m.group(1)).toAbsolutePath().normalize();
+            return file.toUri() + (m.group(2) == null ? "" : "#L" + m.group(2));
+        } catch (java.nio.file.InvalidPathException e) {
+            return link;
+        }
+    }
+
     /**
      * The folder a program last said it is in (OSC 7, {@code file://host/path}, percent-encoded), as a path. Pure; a
      * malformed or foreign address gives none.
@@ -638,6 +664,14 @@ final class Terminals {
     private static Next<Pad.Model, Pad.Msg> mouse(Pad.Model m, Pad.Env env, Tab tab, Cells.Mouse mouse) {
         var s = m.terminals();
         var screen = tab.term().screen();
+        if (mouse instanceof Cells.Mouse.Press p && p.clicks() == 1 && p.modifiers().contains(COMMAND)) {
+            var at = new TermCells.Spot(TermCells.absolute(screen, tab.scroll(), p.row()), p.column());
+            var link = TermCells.linkAt(screen, at);
+            if (link.isPresent()) { // ⌘-click: an address in the browser, a file at its line in the editor
+                var here = folder(screen.cwd()).orElse(tab.folder());
+                return Code.update(m, new Code.OpenLink(target(here, link.get())), env);
+            }
+        }
         var modes = screen.modes();
         boolean shift = mouse instanceof Cells.Mouse.Press p && p.modifiers().contains(Modifier.SHIFT);
         if (mouse instanceof Cells.Mouse.Wheel w) {
