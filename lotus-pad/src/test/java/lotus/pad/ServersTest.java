@@ -75,7 +75,7 @@ class ServersTest {
         }
 
         @Override
-        public void change(Path root, Path file, String text, long seq) {
+        public void change(Path root, Path file, lotus.api.Rope text, long seq) {
         }
 
         @Override

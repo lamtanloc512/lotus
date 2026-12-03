@@ -108,7 +108,7 @@ class LspCheckTest {
         Thread.ofVirtual().start(() -> {
             try {
                 Thread.sleep(100); // the editor reloads what the agent wrote
-                clients.change(root, file, "x = 1\ny = bad\n", 2);
+                clients.change(root, file, lotus.api.Rope.of("x = 1\ny = bad\n"), 2);
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }

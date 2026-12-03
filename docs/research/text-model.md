@@ -200,6 +200,16 @@ position valid. There is one catch. `LanguagePort.change` drops an update older 
 right for whole texts and wrong for deltas. 5.5 must send every change in order per file, or fall back to
 the whole text after a gap.
 
+Built (2026-12-03) without that catch: `LspClients` keeps, per document, the rope the server last had, and
+sends the difference between it and the new rope, not the editor's own changes. `Lsp.sync(before, after)`
+finds the two ropes' common start and end (skipping the subtrees they share) and gives one edit in `before`'s
+positions, read from the rope's line index (`Lsp.posInLines`; Lotuspad's documents end lines with `\n`
+alone). A dropped late update leaves no gap, since the next difference is taken from what the server has. The
+whole text is sent to a server that syncs fully, and when a byte order mark comes or goes (it is never sent).
+`LanguagePort.change` takes the `Rope`. Laws in `LspSyncLawsTest`: the edit applied to the text before gives
+the text after, and positions from the line index are the counted ones; `LspClientsTest` edits a file in
+pyright by ranges and completes on the result.
+
 **Incremental parsing (5.2).** A tree-sitter style parser wants each edit as start, old end and new end,
 in bytes and as points. With UTF-16 input, bytes are twice our offsets, and points come from `lineOf` and
 `lineStart` in `before` and `after`. The parser reads text through a callback, which `slice` serves (1.2
@@ -236,7 +246,8 @@ Done (2026-12-03). The steps below were the plan; how each landed follows the li
 7. **Lotuspad.** `Pad.Doc.text` and `saved` become `Rope`, and `Pad.Edit` carries a `Change`. Dirty is
    `!text.equals(saved)`; 1.2's equality stops early at shared nodes. Replace all builds one `Delta` from
    `Search.all`. `Search` works on `CharSequence`, which regular expressions accept. `Disk.read` returns a
-   rope and `Disk.write` writes it chunk by chunk. `LanguagePort.change` keeps sending `toString()` until 5.5.
+   rope and `Disk.write` writes it chunk by chunk. `LanguagePort.change` keeps sending `toString()` until 5.5
+   (done: it sends the changed range).
 8. **Delete the adapter.** Move `HarnessView`'s two editors (the composer draft and the read-only result)
    to ropes and delete `editor(String, ...)`. No editor path takes a `String` after this.
 
@@ -247,7 +258,7 @@ strings' own). `Highlights` gets its first changed line the same way, not from a
 Lotuspad, the records that carry a document's text (blame, prediction, formatting, rename, symbols, the
 gutter's base) hold the `Rope`, and the pure functions that read it (`Lsp` positions, `Search`,
 `SelectedLines`, `GoToLine`, `Predict.wanted`) take `CharSequence`; `Chars` finds a line break through the
-rope's line index. A `String` is made only at the edges: the language server (until 5.5), the disk (until
+rope's line index. A `String` is made only at the edges: the language server (until 5.5, now done), the disk (until
 1.14), git's line diff, and prompts. `Changes.edit` finds the changed lines from the ropes' common ends.
 
 **Step 8, changed.** `editor(String, ...)` stays, as the adapter for short texts: the composer's draft and

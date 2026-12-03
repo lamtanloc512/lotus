@@ -253,6 +253,40 @@ final class Lsp {
         }
     }
 
+    /**
+     * The position of index {@code i} in a document's text, whose lines end with {@code \n} alone (Lotuspad's
+     * documents): found through the rope's line index, without reading the text before it. For such a text it is
+     * {@link #pos}.
+     */
+    static Pos posInLines(lotus.api.Rope text, int i) {
+        int at = Math.clamp(i, 0, text.length());
+        int bom = bomLength(text);
+        if (at < bom) {
+            return new Pos(0, 0);
+        }
+        int line = text.lineOf(at);
+        return new Pos(line, at - (line == 0 ? bom : text.lineStart(line)));
+    }
+
+    /**
+     * What a server that syncs documents incrementally (task 5.5) is sent when a document's text goes from
+     * {@code before} to {@code after}, lines ending with {@code \n} alone: one edit, in {@code before}'s positions,
+     * between the two texts' common start and common end (found without reading what the ropes share). Empty
+     * when the whole text must be sent: a byte order mark came or went (it is never sent, so positions would
+     * shift under the server). Law ({@code LspSyncLawsTest}): applied to {@code before}, the edit gives
+     * {@code after}.
+     */
+    static Optional<Edit> sync(lotus.api.Rope before, lotus.api.Rope after) {
+        if (bomLength(before) != bomLength(after)) {
+            return Optional.empty();
+        }
+        int max = Math.min(before.length(), after.length());
+        int prefix = Math.min(before.commonPrefix(after), max);
+        int suffix = Math.min(before.commonSuffix(after), max - prefix);
+        var span = new Span(posInLines(before, prefix), posInLines(before, before.length() - suffix));
+        return Optional.of(new Edit(span, after.slice(prefix, after.length() - suffix).toString()));
+    }
+
     /** 1 when {@code text} starts with a byte order mark, which the protocol does not count; else 0. */
     private static int bomLength(CharSequence text) {
         return !text.isEmpty() && text.charAt(0) == '\uFEFF' ? 1 : 0;

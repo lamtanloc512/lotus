@@ -77,7 +77,7 @@ class SymbolsTest {
         }
 
         @Override
-        public void change(Path r, Path file, String text, long seq) {
+        public void change(Path r, Path file, lotus.api.Rope text, long seq) {
         }
 
         @Override

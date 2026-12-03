@@ -62,9 +62,16 @@ class LspClientsTest {
             assertThat(defs.getFirst().span().start().line()).isEqualTo(2);
 
             // a late, older update changes nothing: completion still sees "os.pa"
-            clients.change(root, file, text.replace("os.pa", "os.pa"), 3);
-            clients.change(root, file, "import os\nos.\n", 2);
+            clients.change(root, file, lotus.api.Rope.of(text.replace("os.pa", "os.pa")), 3);
+            clients.change(root, file, lotus.api.Rope.of("import os\nos.\n"), 2);
             assertThat(clients.complete(file, new Lsp.Pos(6, 5))).extracting(Lsp.Completion::label).contains("path");
+
+            // incremental sync (5.5): pyright takes edits as ranges, and its text stays the editor's
+            var r1 = lotus.api.Rope.of(text).replace(0, 0, lotus.api.Rope.of("import sys\n"));
+            clients.change(root, file, r1, 4);
+            var r2 = r1.replace(r1.length(), r1.length(), lotus.api.Rope.of("sys.pa"));
+            clients.change(root, file, r2, 5);
+            assertThat(clients.complete(file, new Lsp.Pos(8, 6))).extracting(Lsp.Completion::label).contains("path");
         } finally {
             listener.interrupt();
             clients.close();

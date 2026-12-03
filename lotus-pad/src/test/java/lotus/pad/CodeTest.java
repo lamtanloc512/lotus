@@ -62,7 +62,7 @@ class CodeTest {
         }
 
         @Override
-        public void change(Path r, Path file, String text, long seq) {
+        public void change(Path r, Path file, lotus.api.Rope text, long seq) {
             log.add("change " + text.length());
             order.add("change " + text.length());
         }

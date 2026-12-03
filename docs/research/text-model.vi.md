@@ -199,6 +199,16 @@ trước còn đúng. Có một chỗ vướng. `LanguagePort.change` bỏ các 
 nguyên văn bản nhưng sai cho delta. 5.5 phải gửi mọi thay đổi theo thứ tự cho mỗi file, hoặc gửi lại nguyên
 văn bản sau một khoảng hở.
 
+Đã làm (2026-12-03) mà không vướng chỗ đó: `LspClients` giữ, cho mỗi tài liệu, rope mà server có lần cuối, và
+gửi phần khác nhau giữa nó và rope mới, không phải các thay đổi của chính editor. `Lsp.sync(before, after)`
+tìm phần đầu chung và phần cuối chung của hai rope (bỏ qua các cây con chúng dùng chung) và cho một sửa đổi
+theo vị trí của `before`, đọc từ chỉ mục dòng của rope (`Lsp.posInLines`; tài liệu của Lotuspad kết thúc dòng
+chỉ bằng `\n`). Một bản cập nhật muộn bị bỏ không để lại khoảng hở, vì lần khác nhau kế tiếp lấy từ cái server
+đang có. Nguyên văn bản được gửi cho server đồng bộ toàn phần, và khi dấu byte order mark xuất hiện hoặc mất đi
+(nó không bao giờ được gửi). `LanguagePort.change` nhận `Rope`. Luật trong `LspSyncLawsTest`: sửa đổi áp lên
+văn bản trước cho văn bản sau, và vị trí từ chỉ mục dòng là vị trí đếm từng ký tự; `LspClientsTest` sửa một
+file trong pyright theo vùng và gợi ý hoàn thành trên kết quả.
+
 **Parse tăng dần (5.2).** Parser kiểu tree-sitter muốn mỗi lần sửa ở dạng điểm đầu, cuối cũ và cuối mới,
 theo byte và theo điểm (dòng, cột). Với đầu vào UTF-16, byte bằng hai lần vị trí của ta, còn điểm lấy từ
 `lineOf` và `lineStart` trong `before` và `after`. Parser đọc văn bản qua một callback, mà `slice` đáp ứng
@@ -234,7 +244,8 @@ build được, giữ `mvn -q verify` xanh và là một commit (5 và 6 đi cù
 7. **Lotuspad.** `Pad.Doc.text` và `saved` thành `Rope`, `Pad.Edit` mang một `Change`. Trạng thái chưa lưu
    là `!text.equals(saved)`; phép so bằng của 1.2 dừng sớm ở các nút dùng chung. Thay tất cả dựng một
    `Delta` từ `Search.all`. `Search` làm việc trên `CharSequence`, thứ mà biểu thức chính quy nhận. `Disk.read`
-   trả về rope và `Disk.write` ghi từng khúc. `LanguagePort.change` vẫn gửi `toString()` đến 5.5.
+   trả về rope và `Disk.write` ghi từng khúc. `LanguagePort.change` vẫn gửi `toString()` đến 5.5
+   (đã xong: giờ gửi vùng đã đổi).
 8. **Xoá adapter.** Chuyển hai editor của `HarnessView` (bản nháp trong ô soạn và kết quả chỉ đọc) sang
    rope và xoá `editor(String, ...)`. Sau bước này không đường editor nào nhận `String`.
 
@@ -245,7 +256,7 @@ bản với bản đã sửa của nó tốn theo độ sâu của cây và các
 lại. Trong Lotuspad, các record mang văn bản của tài liệu (blame, dự đoán, định dạng, đổi tên, symbol, bản
 gốc của gutter) giữ `Rope`, còn các hàm thuần đọc nó (vị trí `Lsp`, `Search`, `SelectedLines`, `GoToLine`,
 `Predict.wanted`) nhận `CharSequence`; `Chars` tìm dấu xuống dòng qua chỉ mục dòng của rope. `String` chỉ
-được tạo ở ranh giới: language server (đến 5.5), đĩa (đến 1.14), diff dòng của git, và prompt.
+được tạo ở ranh giới: language server (đến 5.5, nay đã xong), đĩa (đến 1.14), diff dòng của git, và prompt.
 `Changes.edit` tìm các dòng đổi từ hai đầu chung của các rope.
 
 **Bước 8, đã đổi.** `editor(String, ...)` ở lại, làm adapter cho văn bản ngắn: bản nháp của ô soạn và các

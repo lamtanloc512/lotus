@@ -122,7 +122,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 5.2 | Cài lựa chọn đó, parse tăng dần, nối vào `Highlighter` | L | O | 5.1, 1.4 | todo |
 | 5.3 | Grammar và query cho từng ngôn ngữ | S mỗi cái | H | 5.2 | todo |
 | 5.4 | Outline, chọn theo nút cú pháp, ngôn ngữ nhúng | M | S | 5.2 | todo |
-| 5.5 | Incremental sync | S | S | 1.4 | todo |
+| 5.5 | Incremental sync | S | S | 1.4 | done |
 | 5.6 | Signature help, document highlight, go to implementation và type | S mỗi cái | H | | merged |
 | 5.7 | Rename symbol (sửa nhiều file), code actions | M | S | | merged |
 | 5.8 | Document và workspace symbols (⌘T) | M | S | | merged (hai bộ chọn; chưa có outline panel) |

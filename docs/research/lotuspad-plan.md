@@ -122,7 +122,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 5.2 | Build that choice, incremental parsing, wired into `Highlighter` | L | O | 5.1, 1.4 | todo |
 | 5.3 | Grammar and queries for each language | S each | H | 5.2 | todo |
 | 5.4 | Outline, selection by syntax node, embedded languages | M | S | 5.2 | todo |
-| 5.5 | Incremental sync | S | S | 1.4 | todo |
+| 5.5 | Incremental sync | S | S | 1.4 | done |
 | 5.6 | Signature help, document highlight, go to implementation and to type | S each | H | | merged |
 | 5.7 | Rename symbol (edits several files), code actions | M | S | | merged |
 | 5.8 | Document and workspace symbols (⌘T) | M | S | | merged (the two pickers; no outline panel) |

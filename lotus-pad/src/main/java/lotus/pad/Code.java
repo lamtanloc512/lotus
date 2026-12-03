@@ -1330,7 +1330,7 @@ final class Code {
             if (d != null && port.language(file).isPresent()) {
                 long n = ++seq;
                 var text = d.text();
-                told.add(() -> port.change(root, file, text.toString(), n));
+                told.add(() -> port.change(root, file, text, n));
             }
         }
         return Next.of(m.code(m.code().seq(seq)), Cmd.perform(() -> {
@@ -1653,7 +1653,7 @@ final class Code {
             } else {
                 if (!old.text().equals(d.text())) {
                     long n = ++seq;
-                    work.add(() -> port.change(root, file, d.text().toString(), n));
+                    work.add(() -> port.change(root, file, d.text(), n));
                 }
                 if (!old.saved().equals(d.saved()) && !d.dirty()) {
                     long n = ++seq;

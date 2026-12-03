@@ -33,8 +33,11 @@ interface LanguagePort {
         return List.of();
     }
 
-    /** {@code file}'s text changed (not saved yet). */
-    void change(Path root, Path file, String text, long seq) throws Exception;
+    /**
+     * {@code file}'s text changed (not saved yet). A port that knows the text it sent last sends the server only
+     * what changed (task 5.5), so this is cheap for a rope that shares most of its tree with the last one.
+     */
+    void change(Path root, Path file, lotus.api.Rope text, long seq) throws Exception;
 
     /** {@code file} was saved. */
     void save(Path file, long seq) throws Exception;
@@ -205,7 +208,7 @@ interface LanguagePort {
         }
 
         @Override
-        public void change(Path root, Path file, String text, long seq) {
+        public void change(Path root, Path file, lotus.api.Rope text, long seq) {
         }
 
         @Override

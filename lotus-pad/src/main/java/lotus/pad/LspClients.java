@@ -189,7 +189,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         boolean open;
         String language;
         /** The text as the editor gave it, which is what the server has (less a byte order mark). */
-        String text = "";
+        lotus.api.Rope text = lotus.api.Rope.empty();
         /** Opened for the agent, not by the editor: closed again once the server answered. */
         boolean agent;
     }
@@ -377,15 +377,28 @@ final class LspClients implements LanguagePort, AutoCloseable {
 
     @Override
     public void open(Path root, Path file, String text, long seq) throws Exception {
-        update(root, file, text, seq, false);
+        update(root, file, lotus.api.Rope.of(text), seq, false);
     }
 
     @Override
-    public void change(Path root, Path file, String text, long seq) throws Exception {
+    public void change(Path root, Path file, lotus.api.Rope text, long seq) throws Exception {
         update(root, file, text, seq, false);
     }
 
-    private void update(Path root, Path file, String text, long seq, boolean closing) throws Exception {
+    /**
+     * Whether {@code server} takes changes as edits ({@code TextDocumentSyncKind.Incremental}), not the whole
+     * text each time.
+     */
+    private static boolean incremental(Server server) {
+        var sync = server.capabilities().getTextDocumentSync();
+        if (sync == null) {
+            return false;
+        }
+        var kind = sync.isLeft() ? sync.getLeft() : sync.getRight().getChange();
+        return kind == org.eclipse.lsp4j.TextDocumentSyncKind.Incremental;
+    }
+
+    private void update(Path root, Path file, lotus.api.Rope text, long seq, boolean closing) throws Exception {
         var spec = spec(file);
         if (spec.isEmpty()) {
             return;
@@ -400,6 +413,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 return; // a late update: a newer one was sent already
             }
             d.seq = seq;
+            var before = d.text;
             d.text = text;
             d.agent = false; // the editor has it now
             var uri = uri(file);
@@ -408,11 +422,15 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 d.open = true;
                 d.version = 1;
                 d.language = spec.get().id();
-                remote.didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(uri, languageId(file, spec.get()), 1, withoutMark(text))));
+                remote.didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(uri, languageId(file, spec.get()), 1,
+                        withoutMark(text.toString()))));
             } else {
                 d.version++;
+                var edit = incremental(server.get()) ? Lsp.sync(before, text) : Optional.<Lsp.Edit>empty();
+                var event = edit.map(e -> new TextDocumentContentChangeEvent(range(e.span()), e.text()))
+                        .orElseGet(() -> new TextDocumentContentChangeEvent(withoutMark(text.toString())));
                 remote.didChange(new DidChangeTextDocumentParams(new VersionedTextDocumentIdentifier(uri, d.version),
-                        List.of(new TextDocumentContentChangeEvent(withoutMark(text)))));
+                        List.of(event)));
             }
         }
     }
@@ -490,12 +508,12 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 mine.agent = true;
                 mine.version = 1;
                 mine.language = spec.get().id();
-                mine.text = text;
+                mine.text = lotus.api.Rope.of(text);
                 docs.put(file, mine);
                 remote.didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(uri, languageId(file, spec.get()), 1,
                         withoutMark(text))));
                 opened = true;
-            } else if (d.text.equals(text) && published.containsKey(file)) {
+            } else if (d.text.equals(lotus.api.Rope.of(text)) && published.containsKey(file)) {
                 seen = -1; // the server has this text and answered already
             }
             // else the editor has the file and will send the new text when it reloads it: wait for the answer
@@ -1458,7 +1476,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         var out = new HashMap<Path, String>();
         docs.forEach((p, d) -> {
             if (d.open) {
-                out.put(p, d.text);
+                out.put(p, d.text.toString());
             }
         });
         return out;

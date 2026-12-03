@@ -153,7 +153,7 @@ class LspEditsTest {
     void anOpenDocumentIsSentWithoutItsByteOrderMark() throws Exception {
         server(new ServerCapabilities());
         var file = open("a.py", "\uFEFFimport os\n");
-        clients.change(root, file, "\uFEFFimport re\n", 2);
+        clients.change(root, file, lotus.api.Rope.of("\uFEFFimport re\n"), 2);
         assertThat(sent).containsExactly("open v1 import os\n", "change v2 import re\n");
     }
 
@@ -190,7 +190,7 @@ class LspEditsTest {
     void anEditForAnOlderVersionThanTheLastSentIsRefusedAndNotHandedOver() throws Exception {
         server(new ServerCapabilities());
         var file = open("a.py", "x = 1\n");
-        clients.change(root, file, "x = 2\n", 2); // the server's version is now 2
+        clients.change(root, file, lotus.api.Rope.of("x = 2\n"), 2); // the server's version is now 2
         assertThat(applied(edit(file.toUri().toString(), 1, "import os\n"))).isFalse();
         assertThat(event()).isNull();
         assertThat(applied(edit(file.toUri().toString(), 3, "import os\n"))).isFalse(); // from the future: no
