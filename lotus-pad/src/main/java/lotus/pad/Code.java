@@ -429,7 +429,7 @@ final class Code {
             TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, Referenced, ShowCalls, Called, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
             ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, LinkOver,
-            CommandClicked, LinkDue, LinkProbed, InstallServer, Recheck, RestartServers, Restarted, EditServerSettings, ServerSettingsReady {
+            CommandClicked, ClickDefined, Listed, LinkDue, LinkProbed, InstallServer, Recheck, RestartServers, Restarted, EditServerSettings, ServerSettingsReady {
     }
 
     /** Install the missing server for {@code language} with {@code line}, in a terminal tab. */
@@ -561,6 +561,65 @@ final class Code {
 
     /** A command-click on character {@code index}: the caret is already there, and Go to Definition follows if it is a name. */
     record CommandClicked(int index, Anchor at) implements Msg {
+    }
+
+    /**
+     * A place a command-click's definition request gave, and whether it is in the file clicked in (the same file
+     * however its path is written: the server may name it through a link).
+     */
+    record Placed(Lsp.Location place, boolean here) {
+        Placed {
+            Objects.requireNonNull(place, "place");
+        }
+    }
+
+    /** The definition of what was command-clicked at {@code at} came back: see {@link #click}. */
+    record ClickDefined(Lsp.Pos at, String symbol, Result<List<Placed>> places) implements Msg {
+    }
+
+    /** Places to list in the references bar under {@code title}, with their lines read. */
+    record Listed(String title, Result<List<Ref>> refs) implements Msg {
+    }
+
+    /** What a command-click does, once the server said where the name is defined. */
+    sealed interface Click permits Jump, Choose, Uses {
+    }
+
+    /** One definition elsewhere: go there. */
+    record Jump(Lsp.Location to) implements Click {
+    }
+
+    /** Several definitions (overloads, a declaration and its implementations): list them to choose from. */
+    record Choose(List<Lsp.Location> places) implements Click {
+        Choose {
+            places = List.copyOf(places);
+        }
+    }
+
+    /** The click was on the definition itself: what is there to go to is its uses, as Find All References lists them. */
+    record Uses() implements Click {
+    }
+
+    /**
+     * What a command-click at {@code at} does given {@code placed}, as VS Code and Zed do: on a definition itself (a
+     * place in this file whose span holds the click) its references; one place elsewhere, a jump; several, a list.
+     * The same place given twice counts once. Nothing for no place. Pure.
+     */
+    static Optional<Click> click(Lsp.Pos at, List<Placed> placed) {
+        var places = new ArrayList<Lsp.Location>();
+        for (var p : placed) {
+            if (p.here() && p.place().span().start().compareTo(at) <= 0 && at.compareTo(p.place().span().end()) <= 0) {
+                return Optional.of(new Uses());
+            }
+            if (!places.contains(p.place())) {
+                places.add(p.place());
+            }
+        }
+        return switch (places.size()) {
+            case 0 -> Optional.empty();
+            case 1 -> Optional.of(new Jump(places.getFirst()));
+            default -> Optional.of(new Choose(places));
+        };
     }
 
     /** Go to where the thing at the caret is defined (F12). */
@@ -919,6 +978,15 @@ final class Code {
             case LinkDue(var link, var text) -> probe(m, link, text, env);
             case LinkProbed(var link, var text, var places) -> probed(m, link, text, places);
             case CommandClicked(var index, var _) -> commandClicked(m, index, env);
+            case ClickDefined(var at, var symbol, var places) -> places.fold(list -> switch (click(at, list).orElse(null)) {
+                case null -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No definition found", "");
+                case Jump(var to) -> update(m.notice(""), new GoTo(to.file(), to.span()), env);
+                case Choose(var all) -> list(m.notice(""), titled("Definitions", "of", symbol), all);
+                case Uses() -> update(m.notice(""), new FindReferences(), env);
+            }, e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to definition failed", e));
+            case Listed(var title, var refs) -> refs.fold(
+                    list -> Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(new Places(title, list))).panel(Pad.Panel.REFERENCES)),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list the places", e));
             case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
             case Defined(var places) -> jumpTo(m, "definition", places, env);
             case Declare() -> lookFor(m, "declaration", port::declaration, Declared::new, env);
@@ -1287,13 +1355,47 @@ final class Code {
         return Next.of(m.code(c.links(new Links(shown, waiting ? Optional.empty() : c.links().asking(), known))));
     }
 
-    /** A command-click: on a name in a file a server serves it is Go to Definition at the caret; anywhere else nothing more. */
+    /**
+     * A command-click: on a name in a file a server serves it asks for the definition at the caret, and {@link #click}
+     * decides what follows (a jump, a list, or on the definition itself its references); anywhere else nothing more.
+     */
     private static Next<Pad.Model, Pad.Msg> commandClicked(Pad.Model m, int index, Pad.Env env) {
         var d = m.doc();
-        if (d.isEmpty() || nameAt(d.get(), index, env).isEmpty()) {
+        if (d.isEmpty() || nameAt(d.get(), index, env).isEmpty() || !served(d.get(), env)) {
             return Next.of(m);
         }
-        return update(m, new Define(), env);
+        var file = d.get().path().get();
+        var pos = caret(d.get());
+        var symbol = symbolAt(d.get());
+        var port = env.languages();
+        return Next.of(m.notice("Looking for the definition…"), Cmd.perform(() -> {
+            List<Placed> out = new ArrayList<>();
+            for (var place : port.definition(file, pos)) {
+                out.add(new Placed(place, same(place.file(), file)));
+            }
+            return out;
+        }, r -> new ClickDefined(pos, symbol, r)));
+    }
+
+    /** Whether {@code a} and {@code b} name one file, as the disk says (a link, {@code /var} and {@code /private/var}). */
+    private static boolean same(Path a, Path b) {
+        if (a.toAbsolutePath().normalize().equals(b.toAbsolutePath().normalize())) {
+            return true;
+        }
+        try {
+            return java.nio.file.Files.exists(a) && java.nio.file.Files.exists(b) && java.nio.file.Files.isSameFile(a, b);
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
+    /** {@code places} in the references bar under {@code title}, their lines read in a command (open files as edited). */
+    private static Next<Pad.Model, Pad.Msg> list(Pad.Model m, String title, List<Lsp.Location> places) {
+        var open = new HashMap<Path, String>();
+        for (var x : m.texts()) {
+            x.path().ifPresent(p -> open.put(p, x.text().toString()));
+        }
+        return Next.of(m, Cmd.perform(() -> lines(places, open), r -> new Listed(title, r)));
     }
 
     /** Asks {@code query} where the caret's thing is, in a command; no server for the file: say so. */
@@ -1308,12 +1410,23 @@ final class Code {
         }).orElse(noServer(m));
     }
 
-    /** Goes to the first of {@code places}; none: say so; a failure: say what failed. */
+    /**
+     * Goes to the one place of {@code places}; several (the same place twice counts once): lists them in the
+     * references bar to choose from; none: say so; a failure: say what failed.
+     */
     private static Next<Pad.Model, Pad.Msg> jumpTo(Pad.Model m, String what, Result<List<Lsp.Location>> places, Pad.Env env) {
-        return places.fold(
-                list -> list.isEmpty() ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No " + what + " found", "")
-                        : update(m.notice(""), new GoTo(list.getFirst().file(), list.getFirst().span()), env),
-                e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to " + what + " failed", e));
+        return places.fold(list -> {
+            var distinct = list.stream().distinct().toList();
+            if (distinct.isEmpty()) {
+                return Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No " + what + " found", "");
+            }
+            if (distinct.size() == 1) {
+                return update(m.notice(""), new GoTo(distinct.getFirst().file(), distinct.getFirst().span()), env);
+            }
+            var plural = what.endsWith("y") ? what.substring(0, what.length() - 1) + "ies" : what + "s";
+            var title = Character.toUpperCase(plural.charAt(0)) + plural.substring(1);
+            return list(m.notice(""), m.doc().map(d -> titled(title, "of", symbolAt(d))).orElse(title), distinct);
+        }, e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to " + what + " failed", e));
     }
 
     /** Asks the servers for the signature at the caret, in a command. */
