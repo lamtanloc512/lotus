@@ -244,10 +244,13 @@ class TextMenuTest {
         var app = pad(port).doubleClick("main.py").settle();
         app.key("down").key("right").key("alt-shift-h").settle();
         assertThat(port.asks).containsExactly("incoming main.py 1:1");
-        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
-        assertThat(app.dump()).contains("text \"Incoming calls to os\"").contains("text \"greet\"")
-                .contains("text \"lib.py 1:5\"").contains("text \"main\"").contains("text \"main.py 3:5\"");
-        app.press("greet").settle();
+        assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
+        var tab = References.newest(app.state()).orElseThrow();
+        assertThat(tab.name()).isEqualTo("Incoming calls: os");
+        assertThat(app.dump()).contains("text \"2 incoming calls of os\"").contains("def greet():").contains("main.py");
+        assertThat(tab.view().groups().stream().flatMap(g -> g.hits().stream()).map(References.Hit::name))
+                .containsExactlyInAnyOrder("greet", "main");
+        app.key("down").key("enter").settle(); // the first place is main's; the second, greet's
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
         assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
         app.key("ctrl-minus").settle();
@@ -262,8 +265,8 @@ class TextMenuTest {
         app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 300, 1200, 800))).settle();
         app.press("Show Outgoing Calls").settle();
         assertThat(port.asks).containsExactly("outgoing main.py 0:0");
-        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
-        assertThat(app.dump()).contains("text \"Outgoing calls from import\"").contains("text \"greet\"");
+        assertThat(References.newest(app.state()).orElseThrow().name()).isEqualTo("Outgoing calls: import");
+        assertThat(app.dump()).contains("text \"1 outgoing call of import\"").contains("def greet():");
         assertThat(app.state().menu()).isEmpty();
     }
 
@@ -273,36 +276,11 @@ class TextMenuTest {
         var app = pad(port).doubleClick("main.py").settle();
         app.send(new Code.ShowCalls(false)).settle();
         assertThat(app.dump()).contains("No outgoing calls found");
-        assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
+        assertThat(app.state().docs()).noneMatch(t -> t instanceof Pad.Results);
         port.failing = true;
         app.send(new Code.ShowCalls(true)).settle();
-        assertThat(app.dump()).contains("Show incoming calls failed").contains("server gone");
-        assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
-    }
-
-    /** An answer for text or a caret the user has moved past changes nothing. */
-    @Example
-    void aStaleCallListChangesNothing() {
-        var app = pad(new Scripted()).doubleClick("main.py").settle();
-        var d = app.state().doc().orElseThrow();
-        var calls = lotus.api.Result.ok(List.of(call("greet", "lib.py", 0)));
-        app.send(new Code.Called(d.id(), lotus.api.Rope.of("import os\n"), d.caret().index(), true, "os", calls)).settle();
-        app.send(new Code.Called(d.id(), d.text(), d.caret().index() + 1, true, "os", calls)).settle();
-        app.send(new Code.Called(d.id() + 1, d.text(), d.caret().index(), true, "os", calls)).settle();
-        assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
-        assertThat(((Code.Places) app.state().code().refs()).rows()).isEmpty();
-        app.send(new Code.Called(d.id(), d.text(), d.caret().index(), true, "os", calls)).settle();
-        assertThat(((Code.Places) app.state().code().refs()).rows()).hasSize(1);
-    }
-
-    /** Find References names its symbol in its title too. */
-    @Example
-    void theReferencesTitleNamesTheSymbol() {
-        var app = pad(new Scripted()).doubleClick("main.py").settle();
-        app.key("down").key("right").settle();
-        app.send(new Code.Referenced("os", lotus.api.Result.ok(List.of(new Code.Ref(
-                new Lsp.Location(root.resolve("lib.py"), span(0, 4, 0, 9)), "def greet():"))))).settle();
-        assertThat(app.dump()).contains("text \"References to os\"").contains("text \"def greet():\"");
+        assertThat(app.dump()).contains("Could not list the incoming calls").contains("server gone");
+        assertThat(app.state().docs()).noneMatch(t -> t instanceof Pad.Results);
     }
 
     // ---- 3. Format Selection and selections made backwards ----------------------------------------

@@ -33,7 +33,8 @@ final class PadCommands {
                     item("edit.paste"), separator(), item("edit.select-all")),
             menu("Find", item("find.show"), item("find.next"), item("find.previous"), item("find.in-files"), separator(),
                     item("find.match-case"), item("find.whole-word"), item("find.regex"), item("find.in-selection"),
-                    separator(), item("go.line"), item("go.symbol-in-file"), item("go.symbol-in-project")),
+                    separator(), item("go.line"), item("go.symbol-in-file"), item("go.symbol-in-project"), separator(),
+                    item("references.next"), item("references.previous")),
             menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), item("view.terminal"), separator(),
                     item("view.next-tab"), item("view.previous-tab"), separator(), item("view.split-right"),
                     item("view.split-down"), item("view.next-pane"), item("view.previous-pane"), item("view.close-pane"),
@@ -140,6 +141,16 @@ final class PadCommands {
                 Command.send("code.complete", "Show Completions", "Code", new Code.Complete()),
                 Command.send("code.definition", "Go to Definition", "Code", new Code.Define()),
                 Command.send("code.references", "Find References", "Code", new Code.FindReferences()),
+                Command.when("references.next", "Go to Next Reference", "Code", m -> References.newest(m).map(_ -> new References.Go(1))),
+                Command.when("references.previous", "Go to Previous Reference", "Code", m -> References.newest(m).map(_ -> new References.Go(-1))),
+                Command.when("references.collapse-all", "Collapse All References", "Code", m -> References.newest(m)
+                        .map(r -> new References.FoldAll(r.id(), true))),
+                Command.when("references.expand-all", "Expand All References", "Code", m -> References.newest(m)
+                        .map(r -> new References.FoldAll(r.id(), false))),
+                Command.when("references.toggle-excerpts", "Toggle Compact References", "Code", m -> References.newest(m)
+                        .map(r -> new References.Context(r.id(), r.view().context() == 0 ? References.CONTEXT : 0))),
+                Command.when("references.refresh", "Refresh References", "Code", m -> References.newest(m)
+                        .filter(r -> r.view().query().refreshable()).map(r -> new References.Refresh(r.id()))),
                 Command.send("code.back", "Go Back", "Code", new Code.Back()),
                 Command.send("code.forward", "Go Forward", "Code", new Code.Forward()),
                 Command.send("code.format", "Format Document", "Code", new Code.Format()),
@@ -221,6 +232,8 @@ final class PadCommands {
                 Keymap.bind(APP, "mod-shift-p", "view.command-palette"),
                 Keymap.bind(APP, "ctrl-space", "code.complete"),
                 Keymap.bind(APP, "f12", "code.definition"),
+                Keymap.bind(APP, "f4", "references.next"),
+                Keymap.bind(APP, "shift-f4", "references.previous"),
                 Keymap.bind(APP, "shift-f12", "code.references"),
                 Keymap.bind(APP, "alt-shift-f12", "code.references"), // Zed's, beside the one above
                 Keymap.bind(APP, "alt-shift-h", "code.incoming-calls"),

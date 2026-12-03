@@ -81,10 +81,70 @@ final class FrameBench {
             if (which.contains("resize")) {
                 resize(theme, skia);
             }
+            if (which.contains("references")) {
+                references(theme, skia);
+            }
         }
     }
 
     // ---- scenarios ------------------------------------------------------------------------------
+
+    /** A results tab of every place the symbol is written in 130 files: the most places it draws, then fewer. */
+    private static void references(Theme theme, SkiaText skia) throws IOException {
+        var root = Files.createTempDirectory("bench-references").toRealPath();
+        var fx = new ReferencesFixture(root).write(130, 20);
+        var rig = Rig.start(root, theme, skia, fx.env(), h -> fx.searched(h.send(new Harness.ShowView(Harness.View.EDITOR)).settle()));
+        var tab = References.newest(rig.state).orElseThrow();
+        var shown = References.shown(tab.view());
+        System.out.printf(Locale.ROOT, "references: %,d found, %,d drawn in %d files%n", tab.view().found(),
+                shown.hits(), shown.files());
+        rig.warm(20);
+        System.out.printf(Locale.ROOT, "references: tab %s, %d nodes laid out%n", rig.state.tab().map(Pad.Tab::name),
+                countNodes(rig.measured.root()));
+        var scroll = new Stats("references scroll");
+        for (int i = 0; i < 240; i++) {
+            rig.now += VSYNC;
+            rig.feed(new Interaction.Wheel(Point.of(600, 400), 0, (i / 30) % 2 == 0 ? -60 : 60));
+            scroll.add(rig.frame());
+        }
+        scroll.print();
+        var fold = new Stats("references fold");
+        for (int i = 0; i < 60; i++) {
+            rig.now += VSYNC * 6;
+            rig.queue.add(new References.FoldAll(tab.id(), i % 2 == 0));
+            fold.add(rig.frame());
+        }
+        fold.print();
+        var typing = new Stats("references filter");
+        for (int i = 0; i < 60; i++) {
+            rig.now += VSYNC * 6;
+            rig.queue.add(new References.Filter(tab.id(), i % 2 == 0 ? "handle1" : ""));
+            typing.add(rig.frame());
+        }
+        typing.print();
+        var move = new Stats("references move");
+        for (int i = 0; i < 60; i++) {
+            rig.now += VSYNC * 6;
+            rig.queue.add(new References.Select(tab.id(), shown.groups().get(i % 10).hits().getFirst(), References.How.PEEK));
+            move.add(rig.frame());
+        }
+        move.print();
+        var compact = new Stats("references compact");
+        for (int i = 0; i < 60; i++) {
+            rig.now += VSYNC * 6;
+            rig.queue.add(new References.Context(tab.id(), i % 2 == 0 ? 0 : References.CONTEXT));
+            compact.add(rig.frame());
+        }
+        compact.print();
+    }
+
+    private static int countNodes(lotus.core.LayoutBox<?> box) {
+        int n = 1;
+        for (var c : box.children()) {
+            n += countNodes(c);
+        }
+        return n;
+    }
 
     private static void agent(Theme theme, SkiaText skia, int items) throws IOException {
         var root = Files.createTempDirectory("bench-agent");
@@ -388,7 +448,10 @@ final class FrameBench {
         }
 
         static Rig start(Path root, Theme theme, SkiaText skia, Consumer<Headless<Pad.Model, Pad.Msg>> setUp) {
-            var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new ReadyAgent());
+            return start(root, theme, skia, new Pad.Env(() -> { }, Optional::empty, p -> { }, new ReadyAgent()), setUp);
+        }
+
+        static Rig start(Path root, Theme theme, SkiaText skia, Pad.Env env, Consumer<Headless<Pad.Model, Pad.Msg>> setUp) {
             var program = Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.MAC);
             var h = Headless.start(program, VIEWPORT, skia, Platform.MAC).settle();
             setUp.accept(h);

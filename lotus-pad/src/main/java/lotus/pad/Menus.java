@@ -40,7 +40,21 @@ final class Menus {
 
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
-            Project, Branches, GitFile {
+            Project, Branches, GitFile, Choose, Reference {
+    }
+
+    /** A short list of places to choose from, at the caret: several definitions. */
+    record Choose(References.Choice choice) implements Target {
+        public Choose {
+            Objects.requireNonNull(choice, "choice");
+        }
+    }
+
+    /** A place in a results tab: open it, open it to the side, copy it. */
+    record Reference(int tab, References.Hit hit) implements Target {
+        public Reference {
+            Objects.requireNonNull(hit, "hit");
+        }
     }
 
     /**
@@ -526,6 +540,9 @@ final class Menus {
             }
             case ModelPick _ -> {
             }
+            case Choose _ -> {
+            }
+            case Reference(var tab, var hit) -> out.addAll(ReferencesView.entries(m, tab, hit));
             case Usage() -> {
             }
             case History() -> {
@@ -716,6 +733,7 @@ final class Menus {
         return m.menu().map(menu -> switch (menu.target()) {
             case Usage() -> usage(m, menu.at(), k);
             case ModelPick(var open) -> ModelMenu.layer(m, menu, open, k);
+            case Choose(var choice) -> ReferencesView.choice(m, menu.at(), choice, k);
             case ModePick(), History() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);
             default -> fitted(menu.at(), entries(m, menu), k);
         });

@@ -293,7 +293,8 @@ final class PadView {
                     : k.iconButton(Icons.X, via.apply(new Pad.Close(i)), Kit.Size.XS);
             // the preview tab, in italics: the next file opened with one click takes its place
             Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(in.get().id(), d.id());
-            Node<Msg> lead = d.readOnly() ? ui.row(fileGlyph(k, d.name(), GLYPH),
+            Node<Msg> lead = d instanceof Pad.Results ? k.tabIcon(Icons.SEARCH, shown)
+                    : d.readOnly() ? ui.row(fileGlyph(k, d.name(), GLYPH),
                     k.icon(Icons.LOCK, 11).color(t.mutedForeground())).gap(t.space(0.5f)).align(Align.CENTER)
                     : fileGlyph(k, d.name(), GLYPH);
             return k.tab(lead, d.title(), shown, d.preview(), close, show)
@@ -439,6 +440,7 @@ final class PadView {
                     case Pad.Doc doc -> beside(m, l.id(), doc, k);
                     case Pad.Picture pic -> picture(pic, k);
                     case Pad.Other o -> other(o, k);
+                    case Pad.Results r -> ReferencesView.view(m, r, k);
                 }).orElseGet(() -> empty(k));
                 yield ui.column(strip, k.separator(), inside).grow(1).key("pane-" + l.id());
             }
@@ -451,6 +453,7 @@ final class PadView {
             case Pad.Doc d -> editor(m, d, k);
             case Pad.Picture p -> picture(p, k);
             case Pad.Other o -> other(o, k);
+            case Pad.Results r -> ReferencesView.view(m, r, k);
         }).orElseGet(() -> empty(k));
     }
 
@@ -588,13 +591,19 @@ final class PadView {
         if (m.prefs().guides()) {
             indent = indent.guides(syntax.guides().orElse(syntax.background().isPresent() ? ink.withAlpha(0.15) : t.border()));
         }
+        var peek = References.peeked(m, d);
         var editor = ui.editor(d.text(), text -> (Msg) new Panes.In(leaf, new Pad.Edit(text)))
-                .onCaret(at -> new Panes.In(leaf, new Pad.Caret(at))).grow(1)
+                .onCaret(at -> peek.filter(p -> p.range().start() == at.start() && p.range().end() == at.end()).isPresent()
+                        ? (Msg) new Pad.Remembered() // the place a click in the results asked for: no reason to take the focus
+                        : new Panes.In(leaf, new Pad.Caret(at))).grow(1)
                 .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
                 .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
                 .indent(indent).syntax(Languages.of(d.name()).syntax(m.prefs().autoClose()))
                 .minimap(m.prefs().minimap()).wrap(m.prefs().wrap()).folding(true).readOnly(d.readOnly())
                 .gutterMarks(Changes.bars(m.projects().changes(), d, t));
+        if (peek.isPresent()) { // a place the results beside it were asked to show
+            editor = editor.select(peek.get().range(), "peek-" + peek.get().seq());
+        }
         return ui.column(editor.key(editorKey(m, leaf, d))).grow(1);
     }
 
@@ -647,6 +656,8 @@ final class PadView {
                     parts.add(fact(k, size(p.size()), t.mutedForeground(), ENDS, false));
                 }
                 case Pad.Other o -> parts.add(fact(k, size(o.size()), t.mutedForeground(), 0, false));
+                case Pad.Results r -> parts.add(fact(k, ReferencesView.summary(r.view(), References.shown(r.view())),
+                        t.mutedForeground(), 0, false));
             }
         });
         var keyed = new ArrayList<Node.Keyed<Msg>>();

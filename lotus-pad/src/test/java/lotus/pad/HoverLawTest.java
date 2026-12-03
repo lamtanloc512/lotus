@@ -195,6 +195,40 @@ class HoverLawTest {
         everyStateWasClean();
     }
 
+    @Example
+    void theResultsTabItsExcerptsItsPopupAndItsMenu() throws IOException {
+        for (var look : List.of(lotus.kit.Look.modern(false), lotus.kit.Look.modern(true))) {
+            var fx = new ReferencesFixture(root).write(5, 3);
+            var prefs = Prefs.DEFAULT.theme(new ThemeChoice.Bundled(look.id()));
+            var app = Headless.start(Lotuspad.program(root, Theme.light(), java.util.Optional.empty(), fx.env(),
+                    PadView.Chrome.PLAIN, prefs), WINDOW, TextMeasurer.monospace(), Platform.MAC)
+                    .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+            fx.searched(app);
+            var tab = References.newest(app.state()).orElseThrow();
+            assertNoBare(look.name() + ": results, excerpts", app);
+            app.send(new References.Context(tab.id(), 0)).settle();
+            assertNoBare(look.name() + ": results, compact", app);
+            app.send(new References.TogglePin(tab.id())).send(new References.Fold(tab.id(), tab.view().groups().get(1).file())).settle();
+            assertNoBare(look.name() + ": results, pinned and a file folded", app);
+            app.send(new References.Select(tab.id(), tab.view().groups().get(2).hits().getFirst(), References.How.PEEK)).settle();
+            assertNoBare(look.name() + ": results with a place shown beside", app);
+            app.send(new Menus.ShowMenu(new Menus.Reference(tab.id(), tab.view().groups().get(2).hits().getFirst()),
+                    new lotus.api.Anchor(500, 300, 1300, 800))).settle();
+            assertNoBare(look.name() + ": a place's menu", app);
+            app.send(new Menus.CloseMenu()).settle();
+            var main = root.resolve("core/src/main/java/com/tvd12/ezyfox/core");
+            var query = new References.Query(References.Kind.PLACES, "definition", "Definitions", "EzyPacket", main.resolve("EzyPacket.java"),
+                    new Lsp.Pos(0, 0));
+            var choice = new References.Choice(query, List.of(new References.Hit(main.resolve("EzyPacket.java"),
+                            new Lsp.Span(new Lsp.Pos(2, 17), new Lsp.Pos(2, 26)), ""),
+                    new References.Hit(main.resolve("EzyAbstractResponseApi1.java"), new Lsp.Span(new Lsp.Pos(5, 13), new Lsp.Pos(5, 20)), "")),
+                    java.util.Map.of(), root, "", 0);
+            app.send(new Menus.ShowMenu(new Menus.Choose(choice), new lotus.api.Anchor(400, 300, 1300, 800, 0, 20))).settle();
+            assertNoBare(look.name() + ": the popup of a short choice", app);
+        }
+        everyStateWasClean();
+    }
+
     /** The pictures of one kind of file are one size in the tabs and in the folder rows. */
     @Example
     void aFileIconIsTheSameSizeInTheTabsAndInTheFolderRows() {
