@@ -1146,6 +1146,27 @@ class CodeTest {
         assertThat(shell.copied).containsExactly("The joined path, as os.path gives it.\nvalue = join(a, b)");
     }
 
+    /** The laid-out boxes of the texts inside {@code box}. */
+    private static List<lotus.core.LayoutBox<Pad.Msg>> textBoxes(lotus.core.LayoutBox<Pad.Msg> box) {
+        var out = new ArrayList<lotus.core.LayoutBox<Pad.Msg>>();
+        if (box.content() instanceof lotus.api.Node.Text<Pad.Msg>) {
+            out.add(box);
+        }
+        box.children().forEach(c -> out.addAll(textBoxes(c)));
+        return out;
+    }
+
+    @Example
+    void aLongNameInTheCardBreaksAtItsEdgeRatherThanBeingCut() throws IOException {
+        var port = new Scripted();
+        port.hoverText = "```java\nEzyConstant com.tvd12.ezyfoxserver.support.entry.EzyComponentBeanContextEntries"
+                + ".componentNameToEventType(String eventName)\n```\n\nSource: *ezyfox-server-support*";
+        var app = open(hoverPad(port, new Browser(), 3));
+        var card = card(app).bounds();
+        assertThat(textBoxes(card(app))).isNotEmpty().allSatisfy(b -> assertThat(b.bounds().x() + b.bounds().width())
+                .as("%s inside the card %s", b.bounds(), card).isLessThanOrEqualTo(card.x() + card.width() + 0.5f));
+    }
+
     @Example
     void theCardStaysWhileThePointerMovesAlongTheWordAndOntoTheCard() throws IOException {
         var app = open(hoverPad(new Scripted(), Pad.Shell.NONE, 3));

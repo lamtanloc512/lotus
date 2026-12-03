@@ -2268,7 +2268,9 @@ final class Code {
             var copy = k.iconButton(lotus.kit.Icons.COPY, new Menus.Copy(String.join("\n\n", copied)),
                     lotus.kit.Kit.Size.XS).key("copy");
             var first = parts.removeFirst();
-            parts.addFirst(ui.row(ui.column(first).grow(1), copy).gap(t.space(2))
+            // from no width, growing: a long unbreakable name in the text breaks at the card's edge instead of
+            // widening the row past it (a row never shrinks a child below its longest word)
+            parts.addFirst(ui.row(ui.column(first).width(0).grow(1), copy).gap(t.space(2))
                     .align(lotus.api.Align.START).key("first"));
         }
         float margin = t.space(2);
