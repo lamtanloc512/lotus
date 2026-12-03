@@ -404,8 +404,8 @@ final class Settings {
             case InTerminal(var title, var line) -> Terminals.update(m.harness(m.harness().dialog(Optional.empty())),
                     new Terminals.Run(title, m.root(), Tasks.command(line, System.getenv(), lotus.api.Platform.current())),
                     env);
-            case SetEffort(var effort) -> Harness.update(with(m, o.saved(o.saved().withEffort(effort))),
-                    new Harness.PickEffort(effort), env);
+            case SetEffort(var effort) -> ModelMenu.update(with(m, o.saved(o.saved().withEffort(effort))),
+                    new ModelMenu.SetEffort(effort), env);
             case SetService(var service) -> {
                 var d = o.draft();
                 // a model's name belongs to its service: another service starts with none, and its list

@@ -85,7 +85,7 @@ class PanelWidthLawsTest {
     private static List<LayoutBox<Msg>> content(Headless<Model, Msg> app) {
         return find(app.measured().root(), b -> b.content() instanceof lotus.api.Node.Box<Msg> x
                 && x.style().width().isPresent() && x.style().width().getAsDouble() == PadView.CONTENT_BASIS
-                && x.style().grow().isPresent());
+                && x.style().grow().orElse(0) > 0); // a panel set 360 wide that does not grow is not the content
     }
 
     private static List<LayoutBox<Msg>> shrinking(Headless<Model, Msg> app) {

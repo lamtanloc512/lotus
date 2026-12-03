@@ -408,6 +408,11 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public boolean canUseClaudeCode() {
+        return claude().isPresent();
+    }
+
+    @Override
     public boolean canUseCodex() {
         return codex().isPresent();
     }

@@ -264,9 +264,9 @@ final class ModelMenu {
 
     /**
      * The backends the menu offers for settings {@code s}: Anthropic and each named service that has a key, Codex
-     * when it can run ({@code codex}), and the one running now, if it is none of those. In a fixed order, one per host.
+     * when it can run ({@code codex}), Claude Code when it is installed ({@code claude}), and the one running now, if it is none of those. In a fixed order, one per host.
      */
-    static List<Backend> backends(AgentSettings s, boolean codex) {
+    static List<Backend> backends(AgentSettings s, boolean codex, boolean claude) {
         var out = new LinkedHashMap<String, Backend>();
         var anthropic = new Backend("Anthropic", AgentSettings.Provider.ANTHROPIC, "");
         if (!s.keyFor(anthropic.host()).isBlank() || s.host().equals(anthropic.host())) {
@@ -279,6 +279,10 @@ final class ModelMenu {
         }
         if (codex || s.provider() == AgentSettings.Provider.CODEX) {
             var c = new Backend("Codex", AgentSettings.Provider.CODEX, "");
+            out.putIfAbsent(c.host(), c);
+        }
+        if (claude || s.provider() == AgentSettings.Provider.CLAUDE_CODE) {
+            var c = new Backend("Claude Code", AgentSettings.Provider.CLAUDE_CODE, "");
             out.putIfAbsent(c.host(), c);
         }
         out.putIfAbsent(s.host(), new Backend(Harness.backend(s), s.provider(), s.baseUrl()));
@@ -403,7 +407,7 @@ final class ModelMenu {
     static Next<Pad.Model, Pad.Msg> open(Pad.Model m, lotus.api.Anchor at, Pad.Env env) {
         var port = env.agent();
         var settings = port.settings();
-        var all = backends(settings, port.canUseCodex());
+        var all = backends(settings, port.canUseCodex(), port.canUseClaudeCode());
         var current = current(all, settings);
         var shown = Menus.update(m, new Menus.ShowMenu(new Menus.ModelPick(new Open("", 0, all, current, current)), at), env);
         return ensure(shown, port, settings);

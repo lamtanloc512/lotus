@@ -59,6 +59,11 @@ public interface AgentPort {
         throw new IOException("Install the Anthropic command line first: " + lotus.agent.scope.ConsoleLogin.INSTALL);
     }
 
+    /** Whether Claude Code is installed, so the agent can run on it (with the account it signs in to itself). */
+    default boolean canUseClaudeCode() {
+        return false;
+    }
+
     /** Whether OpenAI's Codex command line is installed, so the agent can run on it. */
     default boolean canUseCodex() {
         return false;

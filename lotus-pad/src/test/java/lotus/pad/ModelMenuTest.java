@@ -218,14 +218,14 @@ class ModelMenuTest {
         var s = new AgentSettings(AgentSettings.Provider.OPENAI, "zen-key", "gpt-5", "https://opencode.ai/zen/v1")
                 .withAddress(AgentSettings.Provider.OPENAI, "https://openrouter.ai/api/v1").withKey("or-key")
                 .withAddress(AgentSettings.Provider.OPENAI, "https://opencode.ai/zen/v1");
-        var all = ModelMenu.backends(s, false);
+        var all = ModelMenu.backends(s, false, false);
         assertThat(all).extracting(ModelMenu.Backend::name).containsExactly("OpenRouter", "OpenCode Zen");
-        assertThat(ModelMenu.backends(s, true)).extracting(ModelMenu.Backend::name)
-                .containsExactly("OpenRouter", "OpenCode Zen", "Codex");
+        assertThat(ModelMenu.backends(s, true, true)).extracting(ModelMenu.Backend::name)
+                .containsExactly("OpenRouter", "OpenCode Zen", "Codex", "Claude Code");
         assertThat(all.stream().map(ModelMenu.Backend::host)).doesNotHaveDuplicates();
         assertThat(ModelMenu.current(all, s).name()).isEqualTo("OpenCode Zen");
         var custom = new AgentSettings(AgentSettings.Provider.OPENAI, "", "m", "http://localhost:9999/v1");
-        assertThat(ModelMenu.backends(custom, false)).extracting(ModelMenu.Backend::host).contains("localhost:9999");
+        assertThat(ModelMenu.backends(custom, false, false)).extracting(ModelMenu.Backend::host).contains("localhost:9999");
     }
 
     private static Catalog.Entry entry(String id) {
