@@ -51,6 +51,7 @@ public final class Style {
     private final Spring transition;
     private final Boolean clip;
     private final Boolean passThrough;
+    private final Boolean reveal;
     private final Boolean noWrap;
     private final Boolean wraps;
     private final Integer giveUp;
@@ -91,6 +92,7 @@ public final class Style {
         transition = b.transition;
         clip = b.clip;
         passThrough = b.passThrough;
+        reveal = b.reveal;
         noWrap = b.noWrap;
         wraps = b.wraps;
         giveUp = b.giveUp;
@@ -143,6 +145,7 @@ public final class Style {
             if (other.transition != null) b.transition = other.transition;
             if (other.clip != null) b.clip = other.clip;
             if (other.passThrough != null) b.passThrough = other.passThrough;
+            if (other.reveal != null) b.reveal = other.reveal;
             if (other.noWrap != null) b.noWrap = other.noWrap;
             if (other.wraps != null) b.wraps = other.wraps;
             if (other.giveUp != null) b.giveUp = other.giveUp;
@@ -411,6 +414,18 @@ public final class Style {
      * that covers the window but only shows a few things (notifications, a hover card). Inherited: the box's
      * children let it through too, unless one sets it {@code false} again (a notification's card).
      */
+    public Style reveal(boolean value) {
+        return with(b -> b.reveal = value);
+    }
+
+    /**
+     * Whether the scrolling boxes around this node scroll to show it when it appears (its node id was not on screen in
+     * the frame before): the program moves a list's chosen row by giving the chosen row's node a new key and this flag.
+     */
+    public Optional<Boolean> reveal() {
+        return Optional.ofNullable(reveal);
+    }
+
     public Style passThrough(boolean value) {
         return with(b -> b.passThrough = value);
     }
@@ -746,6 +761,7 @@ public final class Style {
                 && Objects.equals(transition, s.transition)
                 && Objects.equals(clip, s.clip)
                 && Objects.equals(passThrough, s.passThrough)
+                && Objects.equals(reveal, s.reveal)
                 && Objects.equals(noWrap, s.noWrap)
                 && Objects.equals(wraps, s.wraps)
                 && Objects.equals(giveUp, s.giveUp)
@@ -764,7 +780,7 @@ public final class Style {
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, hover, active,
-                transition, clip, passThrough, noWrap, wraps, giveUp, shrinkTo, keepEnd, sheen, opacity, enter, exit, cycle, cursor,
+                transition, clip, passThrough, reveal, noWrap, wraps, giveUp, shrinkTo, keepEnd, sheen, opacity, enter, exit, cycle, cursor,
                 selectable);
     }
 
@@ -797,6 +813,7 @@ public final class Style {
         append(b, "transition", transition);
         append(b, "clip", clip);
         append(b, "passThrough", passThrough);
+        append(b, "reveal", reveal);
         append(b, "noWrap", noWrap);
         append(b, "wraps", wraps);
         append(b, "giveUp", giveUp);
@@ -867,6 +884,7 @@ public final class Style {
         Spring transition;
         Boolean clip;
         Boolean passThrough;
+        Boolean reveal;
         Boolean noWrap;
         Boolean wraps;
         Integer giveUp;
@@ -910,6 +928,7 @@ public final class Style {
             transition = s.transition;
             clip = s.clip;
             passThrough = s.passThrough;
+            reveal = s.reveal;
             noWrap = s.noWrap;
             wraps = s.wraps;
             giveUp = s.giveUp;

@@ -67,6 +67,25 @@ public final class FocusTree {
         return List.copyOf(out);
     }
 
+    /** The boxes whose style asks to be scrolled into view when they appear ({@link lotus.api.Style#reveal}). */
+    public static <M> List<Target<M>> revealing(Measured<M> measured) {
+        var out = new ArrayList<Target<M>>();
+        var path = new ArrayList<LayoutBox<M>>();
+        revealing(measured.root(), NodeId.ROOT, path, out);
+        return List.copyOf(out);
+    }
+
+    private static <M> void revealing(LayoutBox<M> box, NodeId id, List<LayoutBox<M>> path, List<Target<M>> out) {
+        path.add(box);
+        if (box.content() instanceof Node.Box<M> b && b.style().reveal().orElse(false)) {
+            out.add(new Target<>(id, path));
+        }
+        for (var child : box.children()) {
+            revealing(child, id.child(step(box, child)), path, out);
+        }
+        path.removeLast();
+    }
+
     /** The node with {@code id}, if the tree still has it. */
     public static <M> Optional<Target<M>> find(Measured<M> measured, NodeId id) {
         var path = new ArrayList<LayoutBox<M>>();
