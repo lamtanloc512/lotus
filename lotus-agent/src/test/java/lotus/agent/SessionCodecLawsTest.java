@@ -31,6 +31,24 @@ class SessionCodecLawsTest {
 
     @Provide
     Arbitrary<Session.Item> item() {
+        return item(2);
+    }
+
+    /** Items, with sub-agents nested at most {@code depth} deep. */
+    private Arbitrary<Session.Item> item(int depth) {
+        var t = text();
+        var plain = flat();
+        if (depth == 0) {
+            return plain;
+        }
+        var inner = Combinators.combine(t, t, item(depth - 1).list().ofMaxSize(3), Arbitraries.of(Session.Phase.class), t,
+                        changes(), Arbitraries.of(Session.Mode.class), usage()).as(Session::new);
+        var agent = Combinators.combine(t, t, t, t, t, Arbitraries.of(Session.AgentState.class),
+                Arbitraries.integers().between(0, 100_000), inner).as(Session.SubAgent::new);
+        return Arbitraries.frequencyOf(net.jqwik.api.Tuple.of(8, plain), net.jqwik.api.Tuple.of(1, agent));
+    }
+
+    private Arbitrary<Session.Item> flat() {
         var t = text();
         return Arbitraries.oneOf(
                 t.map(Session.User::new),
@@ -49,20 +67,26 @@ class SessionCodecLawsTest {
         return Combinators.combine(text(), text(), text(), text()).as(FileChange::new);
     }
 
-    @Provide
-    Arbitrary<Session> session() {
-        var changes = Combinators.combine(text(), change()).as(java.util.Map::entry).list().ofMaxSize(4)
+    private Arbitrary<LinkedHashMap<String, FileChange>> changes() {
+        return Combinators.combine(text(), change()).as(java.util.Map::entry).list().ofMaxSize(4)
                 .map(es -> {
                     var m = new LinkedHashMap<String, FileChange>();
                     es.forEach(e -> m.put(e.getKey(), e.getValue()));
                     return m;
                 });
+    }
+
+    private static Arbitrary<Session.Usage> usage() {
+        return Combinators.combine(Arbitraries.integers().between(0, Integer.MAX_VALUE),
+                Arbitraries.integers().between(0, Integer.MAX_VALUE),
+                Arbitraries.integers().between(0, Integer.MAX_VALUE),
+                Arbitraries.integers().between(0, Integer.MAX_VALUE)).as(Session.Usage::new);
+    }
+
+    @Provide
+    Arbitrary<Session> session() {
         return Combinators.combine(text(), text(), item().list().ofMaxSize(8), Arbitraries.of(Session.Phase.class),
-                        text(), changes, Arbitraries.of(Session.Mode.class),
-                        Combinators.combine(Arbitraries.integers().between(0, Integer.MAX_VALUE),
-                                Arbitraries.integers().between(0, Integer.MAX_VALUE),
-                                Arbitraries.integers().between(0, Integer.MAX_VALUE),
-                                Arbitraries.integers().between(0, Integer.MAX_VALUE)).as(Session.Usage::new))
+                        text(), changes(), Arbitraries.of(Session.Mode.class), usage())
                 .as(Session::new);
     }
 
@@ -164,8 +188,8 @@ class SessionCodecLawsTest {
 
     /** A newer format is refused by name, whatever follows. */
     @Property(tries = 200)
-    void aNewerVersionIsRefused(@ForAll("saved") SavedSession s, @ForAll @net.jqwik.api.constraints.IntRange(min = 4, max = 99) int v) {
-        var text = SessionCodec.encode(s).replaceFirst("^lotus-session\t3\n", "lotus-session\t" + v + "\nsomething new\n");
+    void aNewerVersionIsRefused(@ForAll("saved") SavedSession s, @ForAll @net.jqwik.api.constraints.IntRange(min = 5, max = 99) int v) {
+        var text = SessionCodec.encode(s).replaceFirst("^lotus-session\t4\n", "lotus-session\t" + v + "\nsomething new\n");
         assertThat(SessionCodec.decode(text)).isInstanceOfSatisfying(Result.Err.class,
                 e -> assertThat(e.message()).contains("newer Lotuspad").contains("format " + v));
         assertThat(SessionCodec.summary(text)).isInstanceOf(Result.Err.class);
@@ -180,11 +204,11 @@ class SessionCodecLawsTest {
             "a.txt", new FileChange("a.txt", "old\n", "new\n")), Session.Mode.ACCEPT_EDITS, new Session.Usage(10, 4, 2, 258400)),
             "/work/app", 1700000000000L);
 
-    /** The format as the version 3 file: a change here is a change of format and needs a new version. */
+    /** The format as the version 4 file: a change here is a change of format and needs a new version. */
     @Example
-    void versionThreeLooksLikeThis() {
+    void versionFourLooksLikeThis() {
         assertThat(SessionCodec.encode(SAMPLE)).isEqualTo("""
-                lotus-session\t3
+                lotus-session\t4
                 id\ts1
                 title\tFix "it"
                 root\t/work/app
@@ -215,13 +239,13 @@ class SessionCodecLawsTest {
         assertMessage("", "line 1", "expected lotus-session");
         assertMessage("hello", "line 1", "expected lotus-session");
         assertMessage(text + "more\n", "text after end");
-        assertMessage(text.replace("lotus-session\t3", "lotus-session\t0"), "not a session file");
+        assertMessage(text.replace("lotus-session\t4", "lotus-session\t0"), "not a session file");
     }
 
     /** A file of version 1, which had no checkpoints, still reads. */
     @Example
     void versionOneStillReads() {
-        var one = SessionCodec.encode(SAMPLE).replace("lotus-session\t3", "lotus-session\t1")
+        var one = SessionCodec.encode(SAMPLE).replace("lotus-session\t4", "lotus-session\t1")
                 .replace("usage\t10\t4\t2\t258400", "usage\t10\t2")
                 .replace("item\tcheckpoint\ta.txt\told\\n\n", "").replace("items\t5", "items\t4")
                 .replace("\tnew\\n\told\\n\n", "\tnew\\n\n");
@@ -233,10 +257,49 @@ class SessionCodecLawsTest {
     /** A file of version 2 had two numbers for the usage, the tokens read and written; it reads with no cache or window. */
     @Example
     void versionTwoStillReads() {
-        var two = SessionCodec.encode(SAMPLE).replace("lotus-session\t3", "lotus-session\t2")
+        var two = SessionCodec.encode(SAMPLE).replace("lotus-session\t4", "lotus-session\t2")
                 .replace("usage\t10\t4\t2\t258400", "usage\t10\t2");
         Session.Usage usage = SessionCodec.decode(two).fold(x -> x.session().usage(), e -> null);
         assertThat(usage).isEqualTo(new Session.Usage(10, 0, 2, 0));
+    }
+
+    /** A file of version 3, which had no subagents, reads as it was written. */
+    @Example
+    void versionThreeStillReads() {
+        var three = SessionCodec.encode(SAMPLE).replace("lotus-session\t4", "lotus-session\t3");
+        assertThat(SessionCodec.decode(three)).isEqualTo(Result.ok(SAMPLE));
+    }
+
+    private static final Session.SubAgent SCOUT = new Session.SubAgent("t1", "Scout", "explorer", "Find the tests", "gpt",
+            Session.AgentState.DONE, 42, new Session("t1", "New session", List.of(new Session.Reply("b", "Found 3.")),
+            Session.Phase.IDLE, "", java.util.Map.of("t.txt", new FileChange("t.txt", "", "x\n")), Session.Mode.ASK,
+            new Session.Usage(5, 0, 1, 0)));
+
+    /** A subagent is its line and then its own session's lines. */
+    @Example
+    void aSubAgentIsWrittenWithItsSession() {
+        var saved = new SavedSession(new Session("s1", "t", List.of(new Session.User("go"), SCOUT), Session.Phase.IDLE, "",
+                java.util.Map.of(), Session.Mode.ASK, Session.Usage.NONE), "/w", 1);
+        var text = SessionCodec.encode(saved);
+        assertThat(text).contains("""
+                items\t2
+                changes\t0
+                item\tuser\tgo
+                item\tsubagent\tt1\tScout\texplorer\tFind the tests\tgpt\tDONE\t42\tt1\tNew session\tIDLE\t\tASK\t5\t0\t1\t0\t1\t1
+                item\treply\tb\tFound 3.
+                change\tt.txt\tt.txt\t\tx\\n\t
+                end
+                """);
+        assertThat(SessionCodec.decode(text)).isEqualTo(Result.ok(saved));
+    }
+
+    /** Subagents nested past the bound are an error, not a deep recursion. */
+    @Example
+    void nestingIsBounded() {
+        var line = "item\tsubagent\tx\t\t\t\t\tRUNNING\t0\tx\t\tIDLE\t\tASK\t0\t0\t0\t0\t1\t0\n";
+        var text = "lotus-session\t4\nid\ts\ntitle\tt\nroot\t/\nsaved\t0\nphase\tIDLE\nreply\t\nmode\tASK\n"
+                + "usage\t0\t0\t0\t0\nitems\t1\nchanges\t0\n" + line.repeat(40) + "item\tuser\tx\n" + "end\n";
+        assertMessage(text, "nested deeper than 32");
     }
 
     private static void assertMessage(String text, String... parts) {

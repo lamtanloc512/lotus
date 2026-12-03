@@ -119,6 +119,48 @@ public sealed interface AgentEvent {
         }
     }
 
+    /**
+     * The agent started a sub-agent, or a sub-agent's state changed. A field left {@code ""} keeps what the session
+     * knew; a sub-agent named for the first time joins the transcript where the agent is.
+     *
+     * @param id    the sub-agent's id: Codex's thread, Claude Code's Task call
+     * @param name  what it is called (Codex's nickname, the Task's description)
+     * @param role  its kind (Codex's role, the Task's {@code subagent_type})
+     * @param task  what it was asked to do
+     * @param model the model it runs on
+     * @param state where it is
+     * @param error why it failed, when {@code state} is {@link Session.AgentState#FAILED}
+     */
+    record SubAgent(String id, String name, String role, String task, String model, Session.AgentState state,
+                    String error) implements AgentEvent {
+        public SubAgent {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(role, "role");
+            Objects.requireNonNull(task, "task");
+            Objects.requireNonNull(model, "model");
+            Objects.requireNonNull(state, "state");
+            Objects.requireNonNull(error, "error");
+        }
+
+        /** Sub-agent {@code id} now in {@code state}, the rest as the session knows it. */
+        public static SubAgent state(String id, Session.AgentState state) {
+            return new SubAgent(id, "", "", "", "", state, "");
+        }
+    }
+
+    /**
+     * What sub-agent {@code agent} did: {@code event} belongs to its own conversation, wherever it sits (a sub-agent
+     * of a sub-agent is found too). A file it changed counts in every session above it as well, and a call it asks
+     * about pauses them.
+     */
+    record Within(String agent, AgentEvent event) implements AgentEvent {
+        public Within {
+            Objects.requireNonNull(agent, "agent");
+            Objects.requireNonNull(event, "event");
+        }
+    }
+
     /** The run ended: normally ({@code error} empty), stopped by the user, or with an error. */
     record Finished(String error, boolean stopped) implements AgentEvent {
         public Finished {

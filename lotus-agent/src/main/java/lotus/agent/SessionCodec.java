@@ -2,6 +2,7 @@ package lotus.agent;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Objects;
 import lotus.api.Result;
 
@@ -16,7 +17,9 @@ import lotus.api.Result;
  * <pre>
  * lotus-session  1
  * id  title  root  saved  phase  reply  mode  usage(context, cached, output, window; version 3, before it context, output)  items(n)  changes(n)   one line each, key first
- * item  user|reply|thought|tool|notice|checkpoint|summary|plan  fields...  (the last three: version 2)
+ * item  user|reply|thought|tool|notice|checkpoint|summary|plan|subagent  fields...  (checkpoint, summary, plan:
+ *       version 2; subagent: version 4, its fields, its session's id, title, phase, reply, mode, usage and counts,
+ *       followed by its session's own item and change lines, nested no deeper than 32)
  * change  key  path  before  after  accepted   (accepted: version 2; before it, the same as before) n lines
  * end
  * </pre>
@@ -36,7 +39,7 @@ public final class SessionCodec {
     }
 
     /** The format this code writes and the newest it reads. */
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
 
     private static final String MAGIC = "lotus-session";
     private static final String END = "end";
@@ -76,6 +79,13 @@ public final class SessionCodec {
                 String.valueOf(s.usage().output()), String.valueOf(s.usage().window()));
         row(out, "items", String.valueOf(s.items().size()));
         row(out, "changes", String.valueOf(s.changes().size()));
+        body(out, s);
+        row(out, END);
+        return out.toString();
+    }
+
+    /** {@code s}'s items, each sub-agent followed by its own, then its changes. */
+    private static void body(StringBuilder out, Session s) {
         for (var item : s.items()) {
             switch (item) {
                 case Session.User(var text) -> row(out, "item", "user", text);
@@ -87,11 +97,18 @@ public final class SessionCodec {
                 case Session.Checkpoint(var path, var before) -> row(out, "item", "checkpoint", path, before);
                 case Session.Summary(var text) -> row(out, "item", "summary", text);
                 case Session.Plan(var todos) -> row(out, "item", "plan", Todo.render(todos));
+                case Session.SubAgent a -> {
+                    var c = a.session();
+                    var u = c.usage();
+                    row(out, "item", "subagent", a.id(), a.name(), a.role(), a.task(), a.model(), a.state().name(),
+                            String.valueOf(a.seconds()), c.id(), c.title(), c.phase().name(), c.reply(), c.mode().name(),
+                            String.valueOf(u.context()), String.valueOf(u.cached()), String.valueOf(u.output()),
+                            String.valueOf(u.window()), String.valueOf(c.items().size()), String.valueOf(c.changes().size()));
+                    body(out, c);
+                }
             }
         }
         s.changes().forEach((key, c) -> row(out, "change", key, c.path(), c.before(), c.after(), c.accepted()));
-        row(out, END);
-        return out.toString();
     }
 
     /**
@@ -103,20 +120,8 @@ public final class SessionCodec {
         Objects.requireNonNull(text, "text");
         var in = new Reader(text);
         var head = in.header();
-        var items = new ArrayList<Session.Item>();
-        for (int i = 0; i < head.items() && in.ok(); i++) {
-            items.add(in.item());
-        }
-        var changes = new LinkedHashMap<String, FileChange>();
-        for (int i = 0; i < head.changes() && in.ok(); i++) {
-            if (in.version() >= 2) {
-                var f = in.fields("change", 5);
-                changes.put(f[0], new FileChange(f[1], f[2], f[3], f[4]));
-            } else {
-                var f = in.fields("change", 4);
-                changes.put(f[0], new FileChange(f[1], f[2], f[3]));
-            }
-        }
+        var items = in.items(head.items(), 0);
+        var changes = in.changes(head.changes());
         in.fields(END, 0);
         in.finish();
         if (!in.ok()) {
@@ -245,7 +250,53 @@ public final class SessionCodec {
                     usage, items, changes);
         }
 
-        Session.Item item() {
+        /** The most sub-agents inside sub-agents a file may hold; deeper is an error, never a deep recursion. */
+        private static final int DEEPEST = 32;
+
+        List<Session.Item> items(int n, int depth) {
+            var items = new ArrayList<Session.Item>();
+            for (int i = 0; i < n && ok(); i++) {
+                items.add(item(depth));
+            }
+            return items;
+        }
+
+        LinkedHashMap<String, FileChange> changes(int n) {
+            var changes = new LinkedHashMap<String, FileChange>();
+            for (int i = 0; i < n && ok(); i++) {
+                if (version >= 2) {
+                    var f = fields("change", 5);
+                    changes.put(f[0], new FileChange(f[1], f[2], f[3], f[4]));
+                } else {
+                    var f = fields("change", 4);
+                    changes.put(f[0], new FileChange(f[1], f[2], f[3]));
+                }
+            }
+            return changes;
+        }
+
+        private Session.Item subAgent(String[] cols, int depth) {
+            if (!sized(cols, 20)) {
+                return bad();
+            }
+            if (depth >= DEEPEST) {
+                fail("subagents nested deeper than " + DEEPEST);
+                return bad();
+            }
+            var state = choice(Session.AgentState.class, cols[7]);
+            int seconds = integer(cols[8]);
+            var phase = choice(Session.Phase.class, cols[11]);
+            var mode = choice(Session.Mode.class, cols[13]);
+            var usage = new Session.Usage(integer(cols[14]), integer(cols[15]), integer(cols[16]), integer(cols[17]));
+            int n = count(cols[18]);
+            int m = count(cols[19]);
+            var items = items(n, depth + 1);
+            var changes = changes(m);
+            return new Session.SubAgent(cols[2], cols[3], cols[4], cols[5], cols[6], state, seconds,
+                    new Session(cols[9], cols[10], items, phase, cols[12], changes, mode, usage));
+        }
+
+        Session.Item item(int depth) {
             var cols = next();
             if (cols.length < 2) {
                 fail("an item needs a kind");
@@ -265,6 +316,7 @@ public final class SessionCodec {
                 case "checkpoint" -> sized(cols, 4) ? new Session.Checkpoint(cols[2], cols[3]) : bad();
                 case "summary" -> sized(cols, 3) ? new Session.Summary(cols[2]) : bad();
                 case "plan" -> sized(cols, 3) ? new Session.Plan(Todo.parse(cols[2])) : bad();
+                case "subagent" -> subAgent(cols, depth);
                 default -> {
                     fail("unknown item " + shown(cols[1]));
                     yield bad();

@@ -43,6 +43,14 @@ public final class Wire {
             }
             case AgentEvent.Finished(var error, var stopped) -> o.put("type", "finished").put("error", error)
                     .put("stopped", stopped);
+            case AgentEvent.SubAgent(var id, var name, var role, var task, var model, var state, var error) ->
+                    o.put("type", "subagent").put("id", id).put("name", name).put("role", role).put("task", task)
+                            .put("model", model).put("state", state.name().toLowerCase(java.util.Locale.ROOT))
+                            .put("error", error);
+            case AgentEvent.Within(var agent, var inner) -> {
+                o.put("type", "within").put("agent", agent);
+                o.set("event", json(inner));
+            }
         }
         return o;
     }
@@ -58,6 +66,10 @@ public final class Wire {
                     + output.strip().lines().findFirst().orElse("") + "\n");
             case AgentEvent.Note(var text) -> Optional.of("\n[" + text + "]\n");
             case AgentEvent.Todos(var todos) -> Optional.of("\n" + Todo.render(todos));
+            case AgentEvent.SubAgent(var id, var name, var role, var task, var model, var state, var error) ->
+                    state == lotus.agent.Session.AgentState.RUNNING && !task.isEmpty()
+                            ? Optional.of("\n▸ subagent " + (name.isEmpty() ? role : name) + ": "
+                                    + task.strip().lines().findFirst().orElse("") + "\n") : Optional.empty();
             case AgentEvent.Finished(var error, var stopped) -> Optional.of(stopped ? "\n[stopped]\n"
                     : error.isEmpty() ? "\n" : "\nError: " + error + "\n");
             default -> Optional.empty();

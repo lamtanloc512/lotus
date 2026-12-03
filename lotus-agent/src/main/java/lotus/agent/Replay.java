@@ -60,6 +60,13 @@ public final class Replay {
                         + t.state().name().toLowerCase(java.util.Locale.ROOT));
                 case Session.Notice(var text, var error) -> lines.add((error ? "Error: " : "Note: ") + text.strip());
                 case Session.Plan(var todos) -> lines.add("Plan:\n" + Todo.render(todos).strip());
+                case Session.SubAgent a -> {
+                    var answer = a.session().items().reversed().stream()
+                            .filter(x -> x instanceof Session.Reply r && !r.text().isBlank())
+                            .map(x -> ((Session.Reply) x).text().strip()).findFirst();
+                    lines.add("Subagent " + a.label() + " (" + a.state().name().toLowerCase(java.util.Locale.ROOT) + "): "
+                            + a.task().strip() + answer.map(x -> "\nIts answer: " + x).orElse(""));
+                }
                 case Session.Thought _, Session.Checkpoint _ -> {
                     // reasoning and checkpoints are not part of what was said
                 }
