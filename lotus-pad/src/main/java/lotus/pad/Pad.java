@@ -69,6 +69,19 @@ public final class Pad {
         /** The same tab at {@code p} (renamed or moved on disk). */
         Tab moved(Path p);
 
+        /**
+         * Whether it is a library's source ({@link Library}): its text is never changed, it is never saved, and its
+         * editor refuses typing. Decided by where the file is, so it holds after a restart too.
+         */
+        default boolean readOnly() {
+            return path().filter(Library::holds).isPresent();
+        }
+
+        /** What its tab shows: the name, with where it came from for a library's source ({@code String.java — java.base}). */
+        default String title() {
+            return path().filter(Library::holds).map(Library::label).orElse(name());
+        }
+
         /** The document, when this tab holds text. */
         default Optional<Doc> asText() {
             return switch (this) {
@@ -266,6 +279,9 @@ public final class Pad {
         }
 
         Doc text(Rope t) {
+            if (readOnly()) {
+                return this; // whatever asked for the change (a replace, a quick fix), a library's text stays
+            }
             return new Doc(id, path, name, t, saved, eol, caret, indent, preview && t.equals(text), pinned, encoding);
         }
 
@@ -1236,6 +1252,7 @@ public final class Pad {
                 yield Next.of(m.added(new Doc(m.nextId(), Optional.empty(), "Untitled " + n, "", "", Eol.LF,
                         new Position(1, 1, 0, 0), m.prefs().indent())));
             }
+            case Save() when readOnly(m) -> refuse(m);
             case Save() -> m.doc().map(d -> d.path().isPresent() ? Saves.save(m, d, d.path().get())
                     : saveAsShow(m, d)).orElse(Next.of(m));
             case Saved(var id, var file, var text, var result) -> result.fold(p -> {
@@ -1261,6 +1278,7 @@ public final class Pad {
             case ReplaceText(var t) -> Next.of(m.texts(m.find(), t, m.query(), m.saveAs()));
             case FindNext() -> Next.of(FindBar.next(m));
             case FindPrev() -> Next.of(FindBar.previous(m));
+            case ReplaceOne(), ReplaceAll() when readOnly(m) -> refuse(m);
             case ReplaceOne() -> Next.of(FindBar.replaceOne(m));
             case ReplaceAll() -> Next.of(FindBar.replaceAll(m));
             case FindBar.Msg f -> FindBar.update(m, f);
@@ -1285,6 +1303,17 @@ public final class Pad {
             }
             case ToggleSidebar() -> Next.of(m.sidebar(!m.sidebar()));
         };
+    }
+
+    /** Whether the shown document is a library's source, which no command may change. */
+    static boolean readOnly(Model m) {
+        return m.doc().filter(Doc::readOnly).isPresent();
+    }
+
+    /** Says that the shown document cannot be changed or saved, and how to get a copy that can. */
+    static Next<Model, Msg> refuse(Model m) {
+        return Toasts.show(m, lotus.kit.Kit.Tone.INFO, m.doc().map(Doc::name).orElse("This file") + " is read-only",
+                "It is a library's source. Save As keeps a copy you can edit.");
     }
 
     /**

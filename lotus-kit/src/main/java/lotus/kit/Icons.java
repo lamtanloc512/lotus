@@ -267,6 +267,11 @@ public final class Icons {
             "M9 15h6",
             "M12 18v-6");
 
+    /** Lucide {@code lock}: read-only. */
+    public static final Icon LOCK = Icon.lucide("lock",
+            "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z",
+            "M7 11V7a5 5 0 0 1 10 0v4");
+
     /** Lucide {@code pin}: keep. */
     public static final Icon PIN = Icon.lucide("pin",
             "M12 17v5",

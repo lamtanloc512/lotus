@@ -265,7 +265,10 @@ final class PadView {
                     : k.iconButton(Icons.X, via.apply(new Pad.Close(i)), Kit.Size.XS);
             // the preview tab, in italics: the next file opened with one click takes its place
             Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(in.get().id(), d.id());
-            return k.tab(fileGlyph(k, d.name(), 15), d.name(), shown, d.preview(), close, show)
+            Node<Msg> lead = d.readOnly() ? ui.row(fileGlyph(k, d.name(), 15),
+                    k.icon(Icons.LOCK, 11).color(t.mutedForeground())).gap(t.space(0.5f)).align(Align.CENTER)
+                    : fileGlyph(k, d.name(), 15);
+            return k.tab(lead, d.title(), shown, d.preview(), close, show)
                     .onDoublePress(via.apply(new Pad.Keep(i)))
                     .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(leaf, d.id(), drag))
                     .onContextMenu(a -> via.apply(new Menus.ShowMenu(new Menus.Tab(i), a)));
@@ -510,7 +513,8 @@ final class PadView {
                 .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
                 .indent(indent).syntax(Languages.of(d.name()).syntax(m.prefs().autoClose()))
                 .matchStyle(Style.empty().background(
-                        syntax.background().isPresent() ? ink.withAlpha(0.22) : t.primary().withAlpha(0.28)));
+                        syntax.background().isPresent() ? ink.withAlpha(0.22) : t.primary().withAlpha(0.28)))
+                .readOnly(d.readOnly());
         if (m.panel() == Panel.FIND) { // Find's marks win while its panel is open: no other uses then
             if (!m.find().isEmpty()) {
                 editor = editor.marks(
@@ -561,7 +565,7 @@ final class PadView {
                 .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
                 .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
                 .indent(indent).syntax(Languages.of(d.name()).syntax(m.prefs().autoClose()))
-                .minimap(m.prefs().minimap()).wrap(m.prefs().wrap()).folding(true)
+                .minimap(m.prefs().minimap()).wrap(m.prefs().wrap()).folding(true).readOnly(d.readOnly())
                 .gutterMarks(Changes.bars(m.projects().changes(), d, t));
         return ui.column(editor.key(editorKey(m, leaf, d))).grow(1);
     }
@@ -593,7 +597,8 @@ final class PadView {
         if (!m.notice().isEmpty()) {
             parts.add(item(k, k.text(m.notice(), Type.XS).color(t.foreground()).maxLines(1), PATH));
         } else {
-            var where = m.tab().flatMap(Pad.Tab::path).map(p -> m.root().relativize(p.toAbsolutePath()).toString())
+            var where = m.tab().flatMap(Pad.Tab::path)
+                    .map(p -> Library.holds(p) ? Library.label(p) : m.root().relativize(p.toAbsolutePath()).toString())
                     .orElse(m.tab().map(Pad.Tab::name).orElse(m.root().toString()));
             int slash = where.lastIndexOf('/') + 1; // the folder, then the name: only the folder gives way first
             if (slash > 0) {
@@ -652,6 +657,8 @@ final class PadView {
                 .onPress(new Pad.CycleIndent()));
         if (d.dirty()) {
             parts.add(fact(k, "Edited", t.warning(), EDITED, false));
+        } else if (d.readOnly()) {
+            parts.add(fact(k, "Read-only", t.warning(), EDITED, false));
         }
         parts.add(item(k, Code.problemCounts(m, k), 0));
         if (!server.isEmpty()) {

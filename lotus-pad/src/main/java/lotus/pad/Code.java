@@ -844,6 +844,7 @@ final class Code {
                 var at = c.caretAt().orElse(new Anchor(0, 0, 0, 0));
                 yield Next.of(m.code(c.popup(Optional.of(new Signature(found.get(), Lsp.pos(text, caret).line(), at)))));
             }
+            case Format() when Pad.readOnly(m) -> Pad.refuse(m);
             case Format() -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var file = d.path().get();
                 var text = d.text();
@@ -851,6 +852,7 @@ final class Code {
                 return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> port.format(file, indent.columns(), !indent.tabs()),
                         r -> new Formatted(d.id(), text, r)));
             }).orElse(noServer(m));
+            case FormatSelection() when Pad.readOnly(m) -> Pad.refuse(m);
             case FormatSelection() -> m.doc().filter(d -> served(d, env)).map(d -> {
                 if (d.caret().selected() == 0) {
                     return Next.<Pad.Model, Pad.Msg>of(m.notice("Select some lines first to format them"));
@@ -942,11 +944,13 @@ final class Code {
                 }
                 yield show(m.code(c.history(back, List.of())), new Lsp.Location(file, span), env);
             }
+            case RenameSymbol() when Pad.readOnly(m) -> Pad.refuse(m);
             case RenameSymbol() -> m.doc().filter(d -> served(d, env)).map(d -> askRename(m, d, env)).orElse(noServer(m));
             case RenamePrepared(var doc, var text, var caret, var answer) -> prepared(m, doc, text, caret, answer);
             case RenameText(var text) -> Next.of(m.texts(m.find(), m.replace(),
                     text.replace("\n", "").replace("\r", ""), m.saveAs())); // a name is one line, pasted or not
             case RenameConfirm() -> confirmRename(m, env);
+            case QuickFix() when Pad.readOnly(m) -> Pad.refuse(m);
             case QuickFix() -> m.doc().filter(d -> served(d, env)).map(d -> askActions(m, d, env)).orElse(noServer(m));
             case ActionsFound(var doc, var text, var caret, var asked, var found) -> {
                 var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);

@@ -155,6 +155,7 @@ final class InlineEdit {
         var code = m.code();
         var pending = code.inline();
         return switch (msg) {
+            case Show() when Pad.readOnly(m) -> Pad.refuse(m);
             case Show() -> {
                 var d = m.doc();
                 if (d.isEmpty() || d.get().path().isEmpty()) {
