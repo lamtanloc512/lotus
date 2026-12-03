@@ -1191,11 +1191,26 @@ public final class Interaction {
      * editors given it; elsewhere the key goes on up to the bindings of the boxes around the editor.
      */
     private static boolean offered(EditKeys.Command command, Node.Editor<?> ed) {
+        if (ed.assist().readOnly() && changesText(command)) {
+            return false; // the key goes on, as if the editor were not there
+        }
         return switch (command) {
             case EditKeys.GoToBracket _ -> !ed.syntax().brackets().isEmpty();
             case EditKeys.ToggleComment _ -> !(ed.syntax().comment() instanceof lotus.api.Syntax.Comment.None);
             case EditKeys.Fold _ -> ed.assist().folding() && ed.lineNumbers();
             default -> true;
+        };
+    }
+
+    /** Whether {@code command} can change the text: what a read-only editor does not take. */
+    private static boolean changesText(EditKeys.Command command) {
+        return switch (command) {
+            case EditKeys.Delete _, EditKeys.Cut _, EditKeys.Paste _, EditKeys.Newline _, EditKeys.Indent _,
+                 EditKeys.Outdent _, EditKeys.Undo _, EditKeys.Redo _, EditKeys.MoveLine _,
+                 EditKeys.DuplicateLines _, EditKeys.DeleteLines _, EditKeys.JoinLines _,
+                 EditKeys.ToggleComment _ -> true;
+            case EditKeys.Move _, EditKeys.MoveLines _, EditKeys.SelectAll _, EditKeys.Copy _, EditKeys.GoToBracket _,
+                 EditKeys.AddNextMatch _, EditKeys.SelectAllMatches _, EditKeys.AddCaret _, EditKeys.Fold _ -> false;
         };
     }
 
@@ -1269,6 +1284,9 @@ public final class Interaction {
         if (area.isPresent() && editor.isPresent() && editor.get().editor().isPresent()) {
             var before = area.get();
             var ed = editor.get().editor().get();
+            if (ed.assist().readOnly()) {
+                return s; // typed, pasted or composed text goes nowhere
+            }
             if (!before.extra().isEmpty()) { // typed, pasted or committed at every selection
                 var result = Multi.apply(before.edit(), before.extra(), e -> inEditor.apply(e, ed));
                 return areaEdited(s, before, result.primary(), result.extra(), typing, editor.get(), ed, text, out);
@@ -1299,7 +1317,7 @@ public final class Interaction {
     private static <M> State<M> paste(State<M> s, Measured<M> measured, TextMeasurer text, List<Effect<M>> out,
                                       String t) {
         var area = s.area();
-        if (area.isPresent() && !area.get().extra().isEmpty()) {
+        if (area.isPresent() && !area.get().extra().isEmpty() && !readOnly(s, measured)) {
             var parts = t.split("\n", -1);
             int count = Multi.selections(area.get().edit(), area.get().extra()).ranges().size();
             if (parts.length == count) {
@@ -1312,6 +1330,12 @@ public final class Interaction {
             }
         }
         return edit(s, measured, text, out, false, e -> e.insert(t));
+    }
+
+    /** Whether the focused node is an editor that refuses edits. */
+    private static <M> boolean readOnly(State<M> s, Measured<M> measured) {
+        return s.focus().flatMap(f -> FocusTree.find(measured, f.id())).flatMap(FocusTree.Target::editor)
+                .map(e -> e.assist().readOnly()).orElse(false);
     }
 
     private static <M> State<M> withEdit(State<M> s, TextEdit next, TextEdit before, Node.Input<M> field,
@@ -1611,6 +1635,9 @@ public final class Interaction {
     private static <M> State<M> areaEdited(State<M> s, Area before, TextEdit next, List<Selections.Range> extra,
                                            boolean typing, FocusTree.Target<M> target, Node.Editor<M> ed,
                                            TextMeasurer text, List<Effect<M>> out) {
+        if (ed.assist().readOnly() && !next.text().equals(before.edit().text())) {
+            return s; // the last line of defence: no command, in whatever way it was reached, changes the text
+        }
         var history = before.history();
         var folds = before.folds();
         if (!next.text().equals(before.edit().text())) {
