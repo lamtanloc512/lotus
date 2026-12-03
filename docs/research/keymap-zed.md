@@ -160,7 +160,7 @@ editor key (Zed's ⌘K ⌘0, fold all) is not supported: a sequence runs a comma
 | `git.stage-all` | Stage All Changes | `git::StageAll` | ⌃⌘Y | Ctrl+Space | Ctrl+Space | - | Context `git`. In the Git panel. |
 | `git.unstage-all` | Unstage All Changes | `git::UnstageAll` | ⌃⇧⌘Y | Ctrl+Shift+Space | Ctrl+Shift+Space | - | Context `git`. In the Git panel. |
 | `terminal.new` | New Terminal | `workspace::NewTerminal` | ⌘N | - | Ctrl+N | ⌃⇧` | Context `terminal`. Ctrl+~ is Ctrl+Shift+` on Linux and Windows. In a terminal ⌘N (macOS, Windows) makes a new terminal, as in Zed. |
-| `terminal.clear` | Clear Terminal | `terminal::Clear` | ⌘K | Ctrl+Shift+L | Ctrl+Shift+L | - | Context `terminal`. Sends a form feed, as Ctrl+L does in a shell. In a terminal (terminal context). |
+| `terminal.clear` | Clear Terminal | `terminal::Clear` | ⌘K | Ctrl+Shift+L | Ctrl+Shift+L | - | Context `terminal`. Clears the screen and the scrollback and keeps the prompt; the program is not told. |
 | `edit.undo` | Undo | `editor::Undo` | ⌘Z | Ctrl+Z | Ctrl+Z | ⌘Z |  |
 | `edit.redo` | Redo | `editor::Redo` | ⇧⌘Z | Ctrl+Shift+Z | Ctrl+Shift+Z | ⇧⌘Z |  |
 | `edit.cut` | Cut | `editor::Cut` | ⌘X | Ctrl+X | Ctrl+X | ⌘X |  |
