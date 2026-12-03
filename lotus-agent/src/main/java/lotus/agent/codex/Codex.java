@@ -198,9 +198,9 @@ public final class Codex {
         return answers;
     }
 
-    /** A long-lived {@code codex app-server} for {@link CodexServer}, its errors discarded. */
+    /** A long-lived {@code codex app-server} for {@link CodexServer}, which reads its standard error. */
     Process appServer() throws IOException {
-        return process(List.of(codex.toString(), "app-server")).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        return process(List.of(codex.toString(), "app-server")).start();
     }
 
     /** Signs Codex out. */

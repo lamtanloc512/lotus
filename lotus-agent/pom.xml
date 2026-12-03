@@ -28,6 +28,11 @@
         </dependency>
         <dependency>
             <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.lamtanloc512.lotus</groupId>
             <artifactId>lotus-process</artifactId>
             <version>${project.version}</version>
         </dependency>

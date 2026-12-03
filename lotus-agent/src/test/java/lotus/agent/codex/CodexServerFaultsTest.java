@@ -1,0 +1,182 @@
+package lotus.agent.codex;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import lotus.agent.AgentEvent;
+import lotus.agent.Patience;
+import lotus.agent.Session;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Codex's app server going wrong: dying, going silent, ignoring a stop, not answering. Scripted by the stand-in server. */
+class CodexServerFaultsTest {
+
+    Path dir;
+    Path root;
+    CodexServer server;
+
+    @BeforeEach
+    void fakeServer() throws IOException {
+        dir = Files.createTempDirectory("codex-faults");
+        root = Files.createDirectory(dir.resolve("project"));
+        var script = dir.resolve("fake_codex_app_server.py");
+        try (var in = getClass().getResourceAsStream("/fake_codex_app_server.py")) {
+            Files.write(script, in.readAllBytes());
+        }
+        var codex = dir.resolve("codex");
+        Files.writeString(codex, "#!/bin/sh\nexec python3 -u \"" + script + "\"\n");
+        Files.setPosixFilePermissions(codex, PosixFilePermissions.fromString("rwx------"));
+        server = new CodexServer(new Codex(codex), Duration.ofSeconds(30),
+                new Patience(Duration.ofMillis(50), Duration.ofMillis(200), Duration.ofMillis(1500)),
+                Duration.ofSeconds(2), Duration.ofMillis(400));
+    }
+
+    @AfterEach
+    void clean() throws IOException {
+        server.close();
+        try (var files = Files.walk(dir)) {
+            for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.delete(f);
+            }
+        }
+    }
+
+    private List<AgentEvent> run(String request) {
+        var events = new ArrayList<AgentEvent>();
+        server.run(root, "s1", request, Session.Mode.ASK, "", "low", c -> false, events::add);
+        return events;
+    }
+
+    private List<String> calls() throws IOException {
+        return Files.readAllLines(dir.resolve("fake.log"));
+    }
+
+    private static String error(List<AgentEvent> events) {
+        return ((AgentEvent.Finished) events.getLast()).error();
+    }
+
+    @Test
+    void aProcessThatDiesMidTurnEndsItWithANoticeAndTheNextRequestResumesTheThread() throws IOException {
+        assertThat(run("say hello").getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        var events = run("die now");
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.Finished.class);
+        assertThat(error(events)).contains("Codex's app server stopped unexpectedly").contains("exit 3")
+                .contains("fatal: boom").contains("Send your request again").doesNotContain("Exception");
+        assertThat(((AgentEvent.Finished) events.getLast()).stopped()).isFalse();
+
+        var next = run("say hello");
+        assertThat(next).anyMatch(e -> e instanceof AgentEvent.Text t && t.delta().equals("hello"));
+        assertThat(next.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(next).noneMatch(e -> e instanceof AgentEvent.Note);
+        assertThat(calls()).contains("thread/resume");
+    }
+
+    @Test
+    void aThreadCodexCannotResumeIsReplacedAndTheUserToldItIsForgotten() throws IOException {
+        run("say hello");
+        run("die now");
+        Files.delete(dir.resolve("threads")); // Codex lost it
+        var next = run("say hello");
+        assertThat(next).anyMatch(e -> e instanceof AgentEvent.Note n && n.text().contains("does not remember"));
+        assertThat(next.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    @Test
+    void aSilentBackendIsShownAsWaitingThenGivenUpAndTheNextRequestWorks() {
+        var events = run("stall please");
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.Status s && s.text().startsWith("Waiting for Codex… "));
+        assertThat(error(events)).startsWith("Codex said nothing for").endsWith("Send your request again to carry on.");
+        assertThat(events.indexOf(events.stream().filter(e -> e instanceof AgentEvent.Status).findFirst().orElseThrow()))
+                .isLessThan(events.size() - 1);
+        var next = run("say hello"); // the ignored interrupt got the app server ended; this one starts afresh
+        assertThat(next.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(next).anyMatch(e -> e instanceof AgentEvent.Text t && t.delta().equals("hello"));
+    }
+
+    @Test
+    void aMessageThatArrivesClearsTheWaitingStatus() {
+        var events = run("say hello");
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Status);
+    }
+
+    @Test
+    void stopEndsTheTurnAtOnceEvenWhenCodexIgnoresTheInterruptAndTheNextRequestWorks() throws Exception {
+        var events = new ArrayList<AgentEvent>();
+        var turn = CompletableFuture.runAsync(() -> server.run(root, "s1", "stall please", Session.Mode.ASK, "", "low",
+                c -> false, events::add));
+        for (int i = 0; i < 100 && events.stream().noneMatch(e -> e instanceof AgentEvent.Text); i++) {
+            Thread.sleep(50);
+        }
+        long t0 = System.nanoTime();
+        server.stop("s1");
+        turn.get(2, TimeUnit.SECONDS);
+        assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(1000);
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", true));
+
+        var next = run("say hello"); // waits out the grace, then the app server that kept running is ended
+        assertThat(next.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(next).anyMatch(e -> e instanceof AgentEvent.Text t && t.delta().equals("hello"));
+    }
+
+    @Test
+    void stopWhileTheTurnIsBeingStartedEndsIt() throws Exception {
+        var events = new ArrayList<AgentEvent>();
+        var turn = CompletableFuture.runAsync(() -> server.run(root, "s1", "hang forever", Session.Mode.ASK, "", "low",
+                c -> false, events::add));
+        for (int i = 0; i < 100 && !Files.exists(dir.resolve("fake.log")); i++) {
+            Thread.sleep(50);
+        }
+        Thread.sleep(300); // turn/start is out and unanswered
+        server.stop("s1");
+        turn.get(2, TimeUnit.SECONDS);
+        assertThat(events).containsExactly(new AgentEvent.Finished("", true));
+    }
+
+    @Test
+    void aBackendThatNeverAnswersARequestIsGivenUpOn() {
+        var impatient = new CodexServer(new Codex(dir.resolve("codex")), Duration.ofSeconds(30), Patience.DEFAULT,
+                Duration.ofMillis(800), Duration.ofMillis(400));
+        try {
+            var events = new ArrayList<AgentEvent>();
+            impatient.run(root, "s1", "hang forever", Session.Mode.ASK, "", "low", c -> false, events::add);
+            assertThat(events).hasSize(1);
+            assertThat(error(events)).isEqualTo("Codex: Codex did not answer turn/start within 1 s");
+        } finally {
+            impatient.close();
+        }
+    }
+
+    @Test
+    void messagesThatCannotBeReadAreSkippedAndTheTurnGoesOn() {
+        var events = run("noise then hello");
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.Text t && t.delta().equals("hello"));
+    }
+
+    @Test
+    void anAppServerThatDiesAtStartIsReportedWithItsReason() throws IOException {
+        var broken = dir.resolve("broken");
+        Files.writeString(broken, "#!/bin/sh\necho 'codex: bad config' >&2\nexit 2\n");
+        Files.setPosixFilePermissions(broken, PosixFilePermissions.fromString("rwx------"));
+        var dead = new CodexServer(new Codex(broken), Duration.ofSeconds(30), Patience.DEFAULT, Duration.ofSeconds(5),
+                Duration.ofMillis(400));
+        try {
+            var events = new ArrayList<AgentEvent>();
+            dead.run(root, "s1", "hi", Session.Mode.ASK, "", "low", c -> false, events::add);
+            assertThat(error(events)).startsWith("Codex: Codex's app server stopped unexpectedly").contains("exit 2")
+                    .contains("bad config");
+        } finally {
+            dead.close();
+        }
+    }
+}
