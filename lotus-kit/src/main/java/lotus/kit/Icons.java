@@ -130,6 +130,30 @@ public final class Icons {
     public static final Icon DOT = Icon.lucide("dot",
             "M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0");
 
+    /** Lucide {@code star}: the outline, for what can be starred. */
+    public static final Icon STAR = Icon.lucide("star",
+            "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z");
+
+    /** Lucide {@code star}, filled: what is starred. */
+    public static final Icon STAR_FILLED = Icon.filled("star-filled", 24,
+            "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z");
+
+    /** Lucide {@code sliders-horizontal}. */
+    public static final Icon SLIDERS_HORIZONTAL = Icon.lucide("sliders-horizontal",
+            "M10 5H3", "M12 19H3", "M14 3v4", "M16 17v4", "M21 12h-9", "M21 19h-5", "M21 5h-7", "M8 10v4", "M8 12H3");
+
+    /** Lucide {@code eye}: shown. */
+    public static final Icon EYE = Icon.lucide("eye",
+            "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",
+            "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6");
+
+    /** Lucide {@code eye-off}: hidden. */
+    public static final Icon EYE_OFF = Icon.lucide("eye-off",
+            "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49",
+            "M14.084 14.158a3 3 0 0 1-4.242-4.242",
+            "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143",
+            "m2 2 20 20");
+
     /** Lucide {@code check}. */
     public static final Icon CHECK = Icon.lucide("check",
             "M20 6 9 17l-5-5");
