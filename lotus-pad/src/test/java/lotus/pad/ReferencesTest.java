@@ -213,6 +213,56 @@ class ReferencesTest {
     }
 
     @Example
+    void aKeyHeldDownLeavesTheNewestPlaceBesideTheResultsNotAnOlderOne() throws IOException {
+        fx = new ReferencesFixture(root).write(12, 3);
+        var app = searched();
+        for (int i = 0; i < 25; i++) {
+            app.key("down");
+        }
+        app.settle();
+        var chosen = results(app).view().selected().get();
+        assertThat(app.state().tab()).as("the results stay shown").contains(results(app));
+        var beside = app.state().panes().leaves().get(1);
+        var shown = app.state().docs().stream().filter(d -> d.id() == beside.shown()).findFirst().orElseThrow();
+        assertThat(shown.path()).contains(chosen.file());
+        assertThat(app.dump()).contains("focus ").contains("references-filter");
+    }
+
+    @Example
+    void commandEnterOpensThePlaceInThePaneBesideAndKeepsTheTab() {
+        var app = searched();
+        app.key("down").settle();
+        app.key("mod-enter").settle();
+        assertThat(app.state().panes().split()).isTrue();
+        var d = app.state().doc().orElseThrow();
+        assertThat(d.preview()).isFalse();
+        assertThat(d.name()).isEqualTo("EzyPacket.java");
+        assertThat(app.state().panes().focusedLeaf().id()).as("the editor beside has the keyboard").isNotEqualTo(0);
+    }
+
+    @Example
+    void theKeyboardIsStillOnTheListAfterAClickOnAnExcerptAndCommandFFocusesTheFilter() {
+        var app = searched();
+        ReferencesFixture.clickRow(app, "handle1(EzyPacket");
+        var at = results(app).view().selected().get();
+        app.key("down").settle();
+        assertThat(results(app).view().selected().get()).as("the arrows still walk the list after a click").isNotEqualTo(at);
+        app.key("mod-f").settle();
+        assertThat(app.dump()).contains("references-filter-2-1");
+        app.type("Api2").settle();
+        assertThat(results(app).view().filter()).isEqualTo("Api2");
+    }
+
+    @Example
+    void typingAndArrowingMixInTheFilter() {
+        var app = searched();
+        app.type("handle").key("down").type("1").settle();
+        assertThat(results(app).view().filter()).isEqualTo("handle1");
+        assertThat(results(app).view().selected()).isPresent();
+        assertThat(References.shown(results(app).view()).matching()).isGreaterThan(0);
+    }
+
+    @Example
     void leftAndRightFoldAndUnfoldTheFileOfTheChosenPlace() {
         var app = searched();
         var file = results(app).view().selected().get().file();
