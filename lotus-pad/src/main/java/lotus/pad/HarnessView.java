@@ -101,7 +101,7 @@ final class HarnessView {
         int a = 0;
         int r = 0;
         for (var c : changes) {
-            var n = c.counts();
+            var n = Diffs.counts(c);
             a += n[0];
             r += n[1];
         }
@@ -111,7 +111,7 @@ final class HarnessView {
     private static Node<Pad.Msg> changeRow(Kit<Pad.Msg> k, FileChange c) {
         var ui = k.ui();
         var t = k.theme();
-        var n = c.counts();
+        var n = Diffs.counts(c);
         var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
         return k.item(Kit.Size.DEFAULT, false, List.of(PadView.fileGlyph(k, name, PadView.GLYPH),
                         k.text(c.path(), Type.SM).color(t.foreground()).maxLines(1).grow(1),
@@ -612,7 +612,7 @@ final class HarnessView {
             int added = 0;
             int removed = 0;
             for (var p : paths) {
-                var n = s.changes().get(p).counts();
+                var n = Diffs.counts(s.changes().get(p));
                 added += n[0];
                 removed += n[1];
             }
@@ -799,12 +799,12 @@ final class HarnessView {
      * the last duplicate wins, escaped keys unescaped), or {@code ""} when the input is not a JSON object or lacks it.
      */
     static String arg(String json, String name) {
-        return Json.object(json).flatMap(o -> o.text(name)).orElse("");
+        return Diffs.input(json).flatMap(o -> o.text(name)).orElse("");
     }
 
     /** What a card shows for argument {@code name}: its value, or the whole raw input when that is not a JSON object. */
     static String shown(String json, String name) {
-        return Json.object(json).isPresent() ? arg(json, name) : json;
+        return Diffs.input(json).isPresent() ? arg(json, name) : json;
     }
 
     /** How a tool call reads in the conversation: an icon and a sentence. */
@@ -882,7 +882,7 @@ final class HarnessView {
         }
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         var actions = new ArrayList<Node.Keyed<Pad.Msg>>();
-        var output = tool.output().strip();
+        var output = OUTPUTS.get(tool.output(), String::strip);
         boolean whole = chat.unclipped().contains(key);
         boolean asking = tool.state() == Session.ToolState.ASKING;
         switch (tool.name()) {
@@ -894,12 +894,12 @@ final class HarnessView {
             }
             case "edit_file", "multi_edit", "write_file" -> {
                 var lines = switch (tool.name()) {
-                    case "edit_file" -> Diff.lines(arg(tool.input(), "old_string"), arg(tool.input(), "new_string"));
+                    case "edit_file" -> Diffs.lines(arg(tool.input(), "old_string"), arg(tool.input(), "new_string"));
                     case "multi_edit" -> editPairs(tool.input()).stream()
-                            .flatMap(e -> Diff.lines(e[0], e[1]).stream()).toList();
-                    default -> Diff.lines("", arg(tool.input(), "content"));
+                            .flatMap(e -> Diffs.lines(e[0], e[1]).stream()).toList();
+                    default -> Diffs.lines("", arg(tool.input(), "content"));
                 };
-                if (Json.object(tool.input()).isPresent() && !lines.isEmpty()) {
+                if (Diffs.input(tool.input()).isPresent() && !lines.isEmpty()) {
                     parts.add(diffRows(lines, k, whole ? MOST : CLIP).key("diff"));
                     if (lines.size() > CLIP) {
                         actions.add(quiet(k, whole ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT,
@@ -917,7 +917,7 @@ final class HarnessView {
             }
         }
         if (!output.isEmpty() && !asking && !EDITS.contains(tool.name())) {
-            int n = (int) output.lines().count();
+            int n = LINE_COUNTS.get(output, o -> (int) o.lines().count());
             if (n > CLIP) {
                 actions.add(quiet(k, whole ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT,
                         whole ? "Show less" : "Show all " + n + " lines", new Harness.Unclip(key)).key("more"));
@@ -954,6 +954,21 @@ final class HarnessView {
      * outcome is) with a line that says how many more there are, or with {@code whole} at most {@link #MOST}.
      */
     static String clip(String text, boolean whole, boolean tail) {
+        return CLIPS.get(new Clip(text, whole, tail), c -> clipNow(c.text(), c.whole(), c.tail()));
+    }
+
+    private record Clip(String text, boolean whole, boolean tail) {
+    }
+
+    /**
+     * Tools' outputs stripped, their line counts and their clipped text, worked out once: a card drew them from a
+     * fresh copy of an output of 20,000 lines on every frame.
+     */
+    private static final Memo<String, String> OUTPUTS = new Memo<>(1024, 16_000_000, String::length);
+    private static final Memo<String, Integer> LINE_COUNTS = new Memo<>(1024, 16_000_000, String::length);
+    private static final Memo<Clip, String> CLIPS = new Memo<>(1024, 16_000_000, c -> c.text().length());
+
+    private static String clipNow(String text, boolean whole, boolean tail) {
         var lines = text.lines().toList();
         int keep = whole ? MOST : CLIP;
         if (lines.size() <= keep) {
@@ -969,12 +984,12 @@ final class HarnessView {
     private static Node<Pad.Msg> badge(Session.Tool tool, Session s, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        int[] n = Json.object(tool.input()).isEmpty() ? null : switch (tool.name()) {
-            case "edit_file" -> new FileChange("", arg(tool.input(), "old_string"), arg(tool.input(), "new_string")).counts();
+        int[] n = Diffs.input(tool.input()).isEmpty() ? null : switch (tool.name()) {
+            case "edit_file" -> Diffs.counts(Diffs.lines(arg(tool.input(), "old_string"), arg(tool.input(), "new_string")));
             case "multi_edit" -> editPairs(tool.input()).stream()
-                    .map(e -> new FileChange("", e[0], e[1]).counts())
+                    .map(e -> Diffs.counts(Diffs.lines(e[0], e[1])))
                     .reduce((a, b) -> new int[] {a[0] + b[0], a[1] + b[1]}).orElse(new int[] {0, 0});
-            case "write_file" -> new FileChange("", "", arg(tool.input(), "content")).counts();
+            case "write_file" -> Diffs.counts(Diffs.lines("", arg(tool.input(), "content")));
             default -> null;
         };
         if (n == null) {
@@ -993,7 +1008,7 @@ final class HarnessView {
     /** The {old_string, new_string} pairs of a multi_edit call's {@code edits} array, in order; empty when the input is not JSON. */
     static List<String[]> editPairs(String json) {
         var pairs = new ArrayList<String[]>();
-        for (var edit : Json.object(json).map(o -> o.array("edits")).orElse(List.of())) {
+        for (var edit : Diffs.input(json).map(o -> o.array("edits")).orElse(List.of())) {
             if (edit instanceof Json.Obj e) {
                 pairs.add(new String[] {e.text("old_string").orElse(""), e.text("new_string").orElse("")});
             }
@@ -1011,18 +1026,18 @@ final class HarnessView {
         var t = k.theme();
         var previews = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var tool : s.asking()) {
-            var unread = Json.object(tool.input()).isEmpty() && PREVIEWED.contains(tool.name());
+            var unread = Diffs.input(tool.input()).isEmpty() && PREVIEWED.contains(tool.name());
             var preview = unread ? mono(tool.input(), k) : switch (tool.name()) {
-                case "edit_file" -> diffRows(Diff.lines(arg(tool.input(), "old_string"), arg(tool.input(), "new_string")), k, 14);
+                case "edit_file" -> diffRows(Diffs.lines(arg(tool.input(), "old_string"), arg(tool.input(), "new_string")), k, 14);
                 case "multi_edit" -> {
                     var blocks = new ArrayList<Node.Keyed<Pad.Msg>>();
                     var pairs = editPairs(tool.input());
                     for (int i = 0; i < pairs.size(); i++) {
-                        blocks.add(diffRows(Diff.lines(pairs.get(i)[0], pairs.get(i)[1]), k, 14).key(i));
+                        blocks.add(diffRows(Diffs.lines(pairs.get(i)[0], pairs.get(i)[1]), k, 14).key(i));
                     }
                     yield ui.column(blocks).gap(t.space(2));
                 }
-                case "write_file" -> diffRows(Diff.lines("", arg(tool.input(), "content")), k, 14);
+                case "write_file" -> diffRows(Diffs.lines("", arg(tool.input(), "content")), k, 14);
                 case "execute" -> mono("$ " + arg(tool.input(), "command"), k);
                 case "web_fetch" -> mono(arg(tool.input(), "url"), k);
                 default -> ui.row();
@@ -1249,7 +1264,7 @@ final class HarnessView {
             case Review.Open _ -> throw new IllegalStateException("drawn by Review");
             case Harness.HeadView(var change, var head) -> {
                 path = change.path();
-                var n = change.counts();
+                var n = Diffs.counts(change);
                 badge = ui.row(k.text("+" + n[0], Type.SM).color(t.success()), k.text("−" + n[1], Type.SM)
                         .color(t.destructive())).gap(t.space(1.5f));
                 var summary = ui.row(k.text("HEAD", Type.XS).fontFamily(t.fonts().mono()).color(t.info()),
@@ -1266,7 +1281,7 @@ final class HarnessView {
             }
             case Harness.CommitView(var commit, var change) -> {
                 path = change.path();
-                var n = change.counts();
+                var n = Diffs.counts(change);
                 badge = ui.row(k.text("+" + n[0], Type.SM).color(t.success()), k.text("−" + n[1], Type.SM)
                         .color(t.destructive())).gap(t.space(1.5f));
                 var summary = ui.row(k.text(FileGit.shortId(commit.oid()), Type.XS).fontFamily(t.fonts().mono()).color(t.info()),
@@ -1300,7 +1315,7 @@ final class HarnessView {
                 } else if (change.reviewed()) {
                     body = ui.column(k.muted("Everything the agent changed here is reviewed.")).padding(Insets.all(t.space(6)));
                 } else {
-                    var n = change.counts();
+                    var n = Diffs.counts(change);
                     var review = s.busy() ? ui.row() : ui.row(
                             k.button("Reject all", new Harness.RejectHunk(s.id(), p, -1), Kit.Variant.GHOST, Kit.Size.SM),
                             k.button("Accept all", new Harness.AcceptHunk(s.id(), p, -1), Kit.Variant.GHOST, Kit.Size.SM))
@@ -1391,7 +1406,7 @@ final class HarnessView {
         int shown = 0;
         int i = 0;
         int index = 0;
-        for (var hunk : change.hunks()) {
+        for (var hunk : Diffs.hunks(change)) {
             var title = k.text("@@ −" + hunk.oldStart() + " +" + hunk.newStart() + " @@", Type.XS)
                     .fontFamily(k.theme().fonts().mono()).color(k.theme().info());
             int at = index++;

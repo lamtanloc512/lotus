@@ -544,8 +544,9 @@ final class Review {
         int added = 0;
         int removed = 0;
         for (var c : changes) {
-            added += c.counts()[0];
-            removed += c.counts()[1];
+            var n = Diffs.counts(c);
+            added += n[0];
+            removed += n[1];
         }
         var title = ui.column(k.text("Review changes", Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()),
                 k.text(s.map(lotus.agent.Session::title).orElse("") + (changes.isEmpty() ? ""
@@ -581,7 +582,7 @@ final class Review {
         var out = new ArrayList<Node.Keyed<Pad.Msg>>();
         int budget = MAX_LINES;
         for (var c : changes) {
-            var n = c.counts();
+            var n = Diffs.counts(c);
             var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
             var buttons = busy ? ui.row() : ui.row(
                     k.button("Reject", new Harness.RejectHunk(d.session(), c.path(), -1), Kit.Variant.GHOST,
@@ -601,7 +602,7 @@ final class Review {
             rows.add(head.key("head"));
             int index = 0;
             int i = 0;
-            for (var hunk : c.hunks()) {
+            for (var hunk : Diffs.hunks(c)) {
                 int at = index++;
                 var range = k.text("@@ −" + hunk.oldStart() + " +" + hunk.newStart() + " @@", Type.XS)
                         .fontFamily(t.fonts().mono()).color(t.info());
