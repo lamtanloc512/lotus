@@ -513,7 +513,7 @@ final class GitPanel {
         var hint = !s.message().isEmpty() ? "" : s.amend() ? "Message (empty keeps the last commit's)" : "Message (⌘↩ to commit)";
         Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).color(t.mutedForeground()).maxLines(1)), editor);
         var box = ui.column(field).padding(Insets.symmetric(t.space(1.5f), t.space(2))).radius(t.radiusMd())
-                .border(1, t.input()).background(t.darkMode() ? t.input().withAlpha(0.3) : t.background());
+                .border(1, t.fieldBorder()).background(t.fieldBackground());
         boolean ready = canCommit(s, repo(m));
         var label = s.busy() ? "Committing…" : s.amend() ? "Amend" : "Commit";
         var commit = k.button(label, new Commit(), ready ? Kit.Variant.PRIMARY : Kit.Variant.SECONDARY, Kit.Size.SM)

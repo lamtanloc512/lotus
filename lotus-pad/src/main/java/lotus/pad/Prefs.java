@@ -10,6 +10,7 @@ import java.util.Properties;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentOptions;
 import lotus.api.Indent;
+import lotus.kit.Look;
 import lotus.kit.Theme;
 
 /**
@@ -37,11 +38,21 @@ import lotus.kit.Theme;
  * @param minimap     code editors show the miniature of the file at their right
  * @param wrap        code editors wrap long lines at their width (task 1.8)
  * @param recentModels the ids of the models picked from the composer's menu, the latest first, at most {@link ModelMenu#RECENT}
+ * @param theme       the look: VS Code's Modern as the appearance says, a bundled look, or an imported theme file
  */
 record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
              Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont, int panel,
              List<java.nio.file.Path> projects, boolean predict, boolean blame, Saving saving, boolean minimap, boolean wrap,
-             List<String> recentModels) {
+             List<String> recentModels, ThemeChoice theme) {
+
+    /** With the default theme: VS Code's Modern, as the appearance says. */
+    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
+          Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont, int panel,
+          List<java.nio.file.Path> projects, boolean predict, boolean blame, Saving saving, boolean minimap, boolean wrap,
+          List<String> recentModels) {
+        this(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel,
+                projects, predict, blame, saving, minimap, wrap, recentModels, ThemeChoice.AUTO);
+    }
 
     /** With no recent models. */
     Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
@@ -62,7 +73,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     /** These prefs with the minimap shown or not. */
     Prefs minimap(boolean on) {
         return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize,
-                uiFont, panel, projects, predict, blame, saving, on, wrap, recentModels);
+                uiFont, panel, projects, predict, blame, saving, on, wrap, recentModels, theme);
     }
 
     /** With the minimap shown or not, and lines not wrapped. */
@@ -76,7 +87,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     /** These prefs with long lines wrapped or not. */
     Prefs wrap(boolean on) {
         return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize,
-                uiFont, panel, projects, predict, blame, saving, minimap, on, recentModels);
+                uiFont, panel, projects, predict, blame, saving, minimap, on, recentModels, theme);
     }
 
     /**
@@ -129,7 +140,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     /** These prefs with {@code s} as what a save does first. */
     Prefs saving(Saving s) {
         return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont,
-                panel, projects, predict, blame, s, minimap, wrap, recentModels);
+                panel, projects, predict, blame, s, minimap, wrap, recentModels, theme);
     }
 
     boolean trimWhitespace() {
@@ -151,7 +162,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     /** These prefs with the caret line's blame shown or not. */
     Prefs blame(boolean on) {
         return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont,
-                panel, projects, predict, on, saving, minimap, wrap, recentModels);
+                panel, projects, predict, on, saving, minimap, wrap, recentModels, theme);
     }
 
     /** Without edit predictions. */
@@ -165,7 +176,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     /** These prefs with edit predictions on or off. */
     Prefs predict(boolean on) {
         return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont,
-                panel, projects, on, blame, saving, minimap, wrap, recentModels);
+                panel, projects, on, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     /** With no projects yet. */
@@ -178,7 +189,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     /** These prefs with {@code list} as the projects. */
     Prefs projects(List<java.nio.file.Path> list) {
         return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont,
-                panel, list, predict, blame, saving, minimap, wrap, recentModels);
+                panel, list, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     /** The narrowest and widest right-hand panel; the window leaves less than the widest when it is small. */
@@ -251,6 +262,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         Objects.requireNonNull(indent, "indent");
         Objects.requireNonNull(defaultMode, "defaultMode");
         Objects.requireNonNull(agent, "agent");
+        Objects.requireNonNull(theme, "theme");
         codeSize = Math.clamp(codeSize, 9, 32);
         sidebar = Math.clamp(sidebar, SIDEBAR_MIN, SIDEBAR_MAX);
         uiSize = Math.clamp(uiSize, 11, 18);
@@ -262,68 +274,80 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
 
     /** These prefs with {@code ids} as the recent models: the latest first, at most {@link ModelMenu#RECENT}. */
     Prefs recentModels(List<String> ids) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, ids);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, ids, theme);
     }
 
     Prefs appearance(Appearance a) {
-        return new Prefs(a, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(a, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs codeSize(int size) {
-        return new Prefs(appearance, size, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, size, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs indent(Indent i) {
-        return new Prefs(appearance, codeSize, i, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, codeSize, i, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs lineNumbers(boolean on) {
-        return new Prefs(appearance, codeSize, indent, on, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, codeSize, indent, on, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs guides(boolean on) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, on, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, on, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs autoClose(boolean on) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, on, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, on, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs defaultMode(Session.Mode m) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, m, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, m, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs agent(AgentOptions a) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, a, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, a, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs sidebar(int width) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, width, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, width, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs panel(int width) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, width, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, width, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs uiSize(int size) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, size, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, size, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
     Prefs uiFont(UiFont font) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, font, panel, projects, predict, blame, saving, minimap, wrap, recentModels);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, font, panel, projects, predict, blame, saving, minimap, wrap, recentModels, theme);
     }
 
-    /** The theme to draw with: {@code system} (the look the system has) unless the user chose one. */
-    Theme theme(Theme system) {
-        var base = switch (appearance) {
-            case SYSTEM -> system;
-            case LIGHT -> system.darkMode() ? Theme.light().withFonts(system.fonts()) : system;
-            case DARK -> system.darkMode() ? system : Theme.dark().withFonts(system.fonts());
+    /** These prefs with {@code choice} as the look. */
+    Prefs theme(ThemeChoice choice) {
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, choice);
+    }
+
+    /**
+     * The look to draw with. {@link ThemeChoice.Auto} is VS Code's Modern, dark when the appearance is dark or, for
+     * the system's, when {@code system} is; a bundled look is that look whatever the appearance; an imported one is
+     * {@code imported} (the file read), Modern until it has been read. The fonts are {@code system}'s unless the user
+     * chose the Auvyx faces, and the type scale is the workbench font size.
+     */
+    Look look(Theme system, java.util.Optional<Look> imported) {
+        boolean dark = switch (appearance) {
+            case SYSTEM -> system.darkMode();
+            case LIGHT -> false;
+            case DARK -> true;
         };
-        if (uiFont == UiFont.AUVYX) {
-            base = base.withFonts(lotus.kit.Fonts.auvyx());
-        }
-        return base.withTextScale(uiSize / 14f);
+        var base = switch (theme) {
+            case ThemeChoice.Auto a -> Look.modern(dark);
+            case ThemeChoice.Bundled(var id) -> Look.bundled(id).orElseGet(() -> Look.modern(dark));
+            case ThemeChoice.Imported i -> imported.orElseGet(() -> Look.modern(dark));
+        };
+        return base.with(uiFont == UiFont.AUVYX ? lotus.kit.Fonts.auvyx() : system.fonts(), uiSize / 14f);
     }
 
     /** The settings file's text. */
@@ -342,6 +366,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         p.setProperty("sidebar", String.valueOf(sidebar));
         p.setProperty("uiSize", String.valueOf(uiSize));
         p.setProperty("uiFont", uiFont.name().toLowerCase(java.util.Locale.ROOT));
+        p.setProperty("theme", theme.print());
         p.setProperty("panel", String.valueOf(panel));
         p.setProperty("predict", String.valueOf(predict));
         p.setProperty("blame", String.valueOf(blame));
@@ -394,7 +419,8 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
                 bool(p.getProperty("save.finalNewline"), false), bool(p.getProperty("save.format"), false),
                 bool(p.getProperty("save.autosave"), false), bool(p.getProperty("save.hotExit"), true)),
                 bool(p.getProperty("minimap"), d.minimap()), bool(p.getProperty("wrap"), d.wrap()),
-                Arrays.stream(p.getProperty("recentModels", "").split("\n")).map(String::strip).filter(x -> !x.isEmpty()).toList());
+                Arrays.stream(p.getProperty("recentModels", "").split("\n")).map(String::strip).filter(x -> !x.isEmpty()).toList(),
+                ThemeChoice.parse(p.getProperty("theme")));
     }
 
     private static <E extends Enum<E>> E pick(Class<E> type, String value, E fallback) {

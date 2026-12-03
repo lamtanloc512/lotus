@@ -337,14 +337,67 @@ final class SettingsView {
         var fonts = k.segmented(k.segment("System", p.uiFont() == Prefs.UiFont.SYSTEM, new Settings.SetUiFont(Prefs.UiFont.SYSTEM)),
                 k.segment("Auvyx", p.uiFont() == Prefs.UiFont.AUVYX, new Settings.SetUiFont(Prefs.UiFont.AUVYX)));
         var out = new ArrayList<Node<Pad.Msg>>();
-        out.add(row(k, "Appearance", "Light, dark, or as macOS is.", looks));
+        out.add(row(k, "Appearance", "Light, dark, or as macOS is. The Automatic theme follows it.", looks));
+        out.add(block(k, "Theme", "Colours of the window and of code. Automatic is VS Code's Light Modern or Dark Modern.",
+                themes(m, k)));
         out.add(row(k, "Workbench font", "The font of everything but code: the system's, or the bundled Auvyx faces.",
                 fonts));
         out.add(row(k, "Workbench font size", "The size of lists, tabs, menus and the conversation.", segments(k, uiSizes)));
         out.add(row(k, "Code size", "The size of code in editors and diffs.", segments(k, sizes)));
-        out.add(row(k, "Syntax colours", "Open a TextMate .tmTheme or VS Code theme .json and press ⇧⌘T to use it.",
+        out.add(row(k, "Syntax colours", "The theme's own, or open a TextMate .tmTheme or VS Code theme .json and press ⇧⌘T to use it.",
                 k.text(syntax, Type.SM).color(k.theme().mutedForeground())));
         return out;
+    }
+
+    /** The themes to choose from: one row each, with a preview of its page, text and primary colour, and the import. */
+    private static Node<Pad.Msg> themes(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var choice = m.prefs().theme();
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        var auto = lotus.kit.Look.modern(t.darkMode());
+        rows.add(themeRow(k, auto, "Automatic", "Light Modern or Dark Modern", choice instanceof ThemeChoice.Auto,
+                new Settings.SetTheme(ThemeChoice.AUTO)).key("auto"));
+        for (var look : lotus.kit.Look.bundled()) {
+            rows.add(themeRow(k, look, look.name(), "", choice instanceof ThemeChoice.Bundled(var id) && id.equals(look.id()),
+                    new Settings.SetTheme(new ThemeChoice.Bundled(look.id()))).key(look.id()));
+        }
+        if (choice instanceof ThemeChoice.Imported(var file)) {
+            var look = m.imported();
+            rows.add(themeRow(k, look.orElse(auto), look.map(lotus.kit.Look::name).orElse(file.getFileName().toString()),
+                    look.isPresent() ? "Imported from " + file : "Reading " + file + "…", true,
+                    new Settings.SetTheme(choice)).key("imported"));
+        }
+        var list = ui.column(rows).padding(Insets.all(t.space(1))).radius(t.radiusLg()).border(1, t.border())
+                .background(t.card()).clip();
+        return ui.column(list, ui.row(k.button("Import VS Code theme…", new Settings.ImportTheme(), Kit.Variant.SECONDARY,
+                Kit.Size.SM), ui.spacer())).gap(t.space(2.5f));
+    }
+
+    /** One theme: its preview (page, text, primary), name, a line about it, and a check when it is the one in use. */
+    private static Node.Box<Pad.Msg> themeRow(Kit<Pad.Msg> k, lotus.kit.Look look, String name, String about, boolean chosen,
+                                              Pad.Msg onPress) {
+        var ui = k.ui();
+        var t = k.theme();
+        var p = look.theme();
+        var preview = ui.row(ui.row().size(t.space(2), t.space(2)).radius(t.space(1)).background(p.primary()),
+                ui.column(ui.row().size(t.space(4), t.space(0.75f)).radius(t.space(0.5f)).background(p.foreground()),
+                        ui.row().size(t.space(3), t.space(0.75f)).radius(t.space(0.5f)).background(p.mutedForeground()))
+                        .gap(t.space(0.75f)))
+                .gap(t.space(1)).align(Align.CENTER).size(t.space(10), t.space(6.5f)).padding(Insets.symmetric(0, t.space(1.5f)))
+                .radius(t.radiusSm()).background(p.background()).border(1, lotus.kit.Colors.mix(p.background(), p.foreground(), 0.25));
+        var parts = new ArrayList<Node<Pad.Msg>>();
+        parts.add(preview);
+        parts.add(k.text(name, Type.SM).fontWeight(chosen ? FontWeight.MEDIUM : FontWeight.REGULAR).color(t.foreground()).noWrap());
+        if (!about.isEmpty()) {
+            parts.add(k.text(about, Type.XS).color(t.mutedForeground()).keepEnd().grow(1));
+        } else {
+            parts.add(ui.spacer());
+        }
+        if (chosen) {
+            parts.add(ui.icon(Icons.CHECK).size(k.metrics(Kit.Size.DEFAULT).icon()).color(t.foreground()));
+        }
+        return k.item(Kit.Size.LG, chosen, parts).onPress(onPress);
     }
 
     // ---- language servers ------------------------------------------------------------------------------

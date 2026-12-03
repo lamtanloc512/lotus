@@ -56,7 +56,12 @@ class SettingsTest {
                         .as(Prefs.Saving::new).map(p::saving))
                 .flatMap(p -> Arbitraries.of(true, false).map(p::minimap))
                 .flatMap(p -> Arbitraries.of("gpt-5", "claude-opus-4-5", "qwen3-coder", "x/y z-1.2", "kimi-k2").list()
-                        .ofMaxSize(5).map(p::recentModels));
+                        .ofMaxSize(5).map(p::recentModels))
+                .flatMap(p -> Arbitraries.oneOf(Arbitraries.just((ThemeChoice) ThemeChoice.AUTO),
+                        Arbitraries.of(lotus.kit.Look.bundled()).map(l -> (ThemeChoice) new ThemeChoice.Bundled(l.id())),
+                        Arbitraries.of("a.json", "my theme.json", "x/y.json").map(
+                                f -> (ThemeChoice) new ThemeChoice.Imported(java.nio.file.Path.of("/themes", f))))
+                        .map(p::theme));
     }
 
     @Property(tries = 300)

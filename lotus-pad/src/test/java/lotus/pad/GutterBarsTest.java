@@ -21,7 +21,7 @@ import net.jqwik.api.lifecycle.BeforeTry;
 /** Diff bars in Lotuspad's gutter, headless, with a scripted git: what they show, when git is asked, what stays quiet. */
 class GutterBarsTest {
 
-    private static final Theme THEME = Theme.light();
+    private static final Theme THEME = lotus.kit.Look.modern(false).theme(); // what a light system gets by default
     private static final String BASE = "one\ntwo\nthree\nfour\n";
 
     private Path root;
