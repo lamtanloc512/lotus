@@ -771,6 +771,7 @@ final class Harness {
                 if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped) {
                     next = drain(next, id, env);
                 }
+                next = AgentFiles.refresh(next, m, id, event, env); // the folder panel and quick open see what it made
                 // a turn that ended or paused is worth keeping; the text streaming in is not
                 yield event instanceof AgentEvent.Finished || event instanceof AgentEvent.Approval
                         ? keep(next, id, env) : next;
@@ -800,8 +801,11 @@ final class Harness {
             case Kept(var outcome) -> outcome.fold(ok -> Next.<Pad.Model, Pad.Msg>of(m),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not update the saved sessions", e));
             case OpenFile(var path) -> {
-                var file = m.root().resolve(path).normalize();
-                yield Next.of(m, Cmd.perform(() -> Files.readString(file), r -> new FileLoaded(path, r)));
+                var file = h.layout().root(h.session().id(), m.root()).resolve(path).normalize();
+                yield Next.of(m, Cmd.perform(() -> Disk.read(file), r -> r.fold(
+                        contents -> contents instanceof Disk.Text(var text, var _, var _)
+                                ? new FileLoaded(path, Result.ok(text.toString())) : new OpenInEditor(path), // a picture
+                        e -> new FileLoaded(path, Result.err(e)))));
             }
             case FileLoaded(var path, var text) -> Next.of(m.harness(h.dialog(Optional.of(new FileView(path,
                     text.fold(t -> t, e -> "Could not read " + path + ": " + e))))));
@@ -897,7 +901,7 @@ final class Harness {
             }
             case OpenInEditor(var path) -> {
                 var opened = m.harness(h.dialog(Optional.empty()).view(View.EDITOR));
-                yield Pad.update(opened, new Pad.Open(m.root().resolve(path).normalize()), env);
+                yield Pad.update(opened, new Pad.Open(h.layout().root(h.session().id(), m.root()).resolve(path).normalize()), env);
             }
             case KeyDraft(var text) -> Next.of(m.harness(h.key(text)));
             case SaveKey() -> {

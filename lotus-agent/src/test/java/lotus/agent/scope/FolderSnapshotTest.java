@@ -96,4 +96,27 @@ class FolderSnapshotTest {
         assertThat(events).containsExactly(new AgentEvent.FileChanged("made.txt", "", "made\n"));
         assertThat(out).contains("Files changed by the command: made.txt");
     }
+
+    /** The names a note carries are the names read back from a command's output, wherever the note sits in it. */
+    @Property(tries = 300)
+    void aNotesNamesReadBack(@ForAll List<@net.jqwik.api.constraints.AlphaChars @net.jqwik.api.constraints.StringLength(min = 1, max = 8) String> names,
+                             @ForAll @net.jqwik.api.constraints.AlphaChars String output) {
+        var note = new FolderSnapshot.Changes(List.of(), names).note();
+        assertThat(FolderSnapshot.Changes.named("Exit code 0\n" + output + "\n" + note)).isEqualTo(names);
+        assertThat(FolderSnapshot.Changes.named("Exit code 0\n" + output)).isEmpty();
+    }
+
+    /** A picture the command wrote has no text to diff, but it is named; so is an empty file. */
+    @Example
+    void aPictureAndAnEmptyFileAreNamed() throws Exception {
+        var before = FolderSnapshot.take(root);
+        Thread.sleep(5);
+        Files.write(root.resolve("logo.png"), new byte[] {(byte) 0x89, 'P', 'N', 'G', 0, 1, 2});
+        Files.writeString(root.resolve("empty.txt"), "");
+        var changes = before.since();
+        assertThat(changes.files()).isEmpty();
+        assertThat(changes.unknown()).containsExactlyInAnyOrder("logo.png", "empty.txt");
+        assertThat(FolderSnapshot.Changes.named("Exit code 0\n" + changes.note()))
+                .containsExactlyInAnyOrder("logo.png", "empty.txt");
+    }
 }
