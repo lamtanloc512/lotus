@@ -74,6 +74,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     private final java.util.HashMap<TextSpec, Float> leading = new java.util.HashMap<>();
     private final Sizes sizes = new Sizes();
     private int shaped;
+    private int inked;
     private final LinkedHashMap<InkKey, List<Ink>> inks = new LinkedHashMap<>(64, 0.75f, true);
     private final java.util.HashMap<Face, Typeface> typefaces = new java.util.HashMap<>();
     private final Shaper shaper = Shaper.make(FontMgr.getDefault());
@@ -205,6 +206,11 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         return shaped;
     }
 
+    /** Paragraphs shaped into glyph runs to draw so far. For tests. */
+    int inked() {
+        return inked;
+    }
+
     /** The width a {@link SizeKey} names for a text's min-content width rather than its size within a width. */
     private static final float MIN_CONTENT = -1;
 
@@ -259,12 +265,24 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
 
     /** Draws {@code text} wrapped to {@code width}, its top-left corner at ({@code x}, {@code y}). */
     void draw(Canvas canvas, String text, TextSpec spec, int argb, float x, float y, float width) {
-        if (text.isEmpty()) {
+        if (text.isEmpty() || outside(canvas, text, spec, x, y, width + WIDTH_SLACK)) {
             return;
         }
         // a box is exactly as wide as its text measured, in whole pixels; laid out a hair narrower (the float
         // error of its place in the row) the last word would wrap or end in "…", so allow half a pixel
         paint(canvas, new Key(text, spec, argb, List.of()), width + WIDTH_SLACK, x, y + halfLeading(spec));
+    }
+
+    /**
+     * Whether none of {@code text}, laid out in {@code width} from ({@code x}, {@code y}), can show through the
+     * canvas's clip: its lines, with a font size of room around them for the half-leading and for glyphs that reach
+     * past the line box, lie outside it. A long transcript draws only the texts on screen, and shapes only those.
+     */
+    private boolean outside(Canvas canvas, String text, TextSpec spec, float x, float y, float width) {
+        float reach = spec.fontSize();
+        float height = measure(text, spec, width).height();
+        return canvas.quickReject(io.github.humbleui.types.Rect.makeXYWH(x - reach, y - reach,
+                Math.min(width, UNBOUNDED_LAYOUT) + 2 * reach, height + 2 * reach));
     }
 
     /** How much wider than its box a text may be laid out when it is drawn. */
@@ -383,6 +401,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             var p = paragraph(key.text(), key.spec(), key.argb(), key.runs());
             p.layout(width);
             ink = shapeLines(p, key, width);
+            inked++;
             inks.put(new InkKey(key, width), ink);
             if (inks.size() > MAX_PARAGRAPHS) {
                 var eldest = inks.entrySet().iterator().next();
