@@ -1322,7 +1322,8 @@ public final class Interaction {
                 return put(state, target.get().id(), area.get().single()); // back to one selection
             }
             boolean enter = k.key() == KeyCode.ENTER;
-            if (enter && ed.submit().isPresent() && k.modifiers().isEmpty()) { // a chat box: Enter sends
+            if (enter && ed.submit().isPresent() && (k.modifiers().isEmpty()
+                    || k.modifiers().equals(java.util.Set.of(platform.command())))) { // a chat box: Enter or ⌘Enter sends
                 out.add(new Send<>(ed.submit().get()));
                 return state;
             }
@@ -1498,9 +1499,11 @@ public final class Interaction {
             case EditKeys.Delete _, EditKeys.Cut _, EditKeys.Paste _, EditKeys.Newline _, EditKeys.Indent _,
                  EditKeys.Outdent _, EditKeys.Undo _, EditKeys.Redo _, EditKeys.MoveLine _,
                  EditKeys.DuplicateLines _, EditKeys.DeleteLines _, EditKeys.JoinLines _,
-                 EditKeys.ToggleComment _ -> true;
+                 EditKeys.ToggleComment _, EditKeys.NewlineBelow _, EditKeys.NewlineAbove _,
+                 EditKeys.IndentLines _ -> true;
             case EditKeys.Move _, EditKeys.MoveLines _, EditKeys.SelectAll _, EditKeys.Copy _, EditKeys.GoToBracket _,
-                 EditKeys.AddNextMatch _, EditKeys.SelectAllMatches _, EditKeys.AddCaret _, EditKeys.Fold _ -> false;
+                 EditKeys.AddNextMatch _, EditKeys.SelectAllMatches _, EditKeys.AddCaret _, EditKeys.Fold _,
+                 EditKeys.SelectLine _ -> false;
         };
     }
 
@@ -1530,7 +1533,8 @@ public final class Interaction {
             case EditKeys.MoveLines _, EditKeys.Newline _, EditKeys.Indent _, EditKeys.Outdent _, EditKeys.Undo _,
                  EditKeys.Redo _, EditKeys.MoveLine _, EditKeys.DuplicateLines _, EditKeys.DeleteLines _,
                  EditKeys.JoinLines _, EditKeys.GoToBracket _, EditKeys.ToggleComment _, EditKeys.AddNextMatch _,
-                 EditKeys.SelectAllMatches _, EditKeys.AddCaret _, EditKeys.Fold _ -> edit; // single-line fields never get these
+                 EditKeys.SelectAllMatches _, EditKeys.AddCaret _, EditKeys.Fold _, EditKeys.SelectLine _,
+                 EditKeys.NewlineBelow _, EditKeys.NewlineAbove _, EditKeys.IndentLines _ -> edit; // single-line fields never get these
         };
         return withEdit(s, next, edit, field, out);
     }
@@ -1781,6 +1785,10 @@ public final class Interaction {
             case EditKeys.Newline() -> ed.lists() ? edit.newlineInList() : edit.newline(ed.indent());
             case EditKeys.Indent() -> edit.indent(ed.indent());
             case EditKeys.Outdent() -> edit.outdent(ed.indent());
+            case EditKeys.IndentLines() -> edit.indentLines(ed.indent());
+            case EditKeys.SelectLine() -> edit.selectLines();
+            case EditKeys.NewlineBelow() -> edit.newlineBelow(ed.indent());
+            case EditKeys.NewlineAbove() -> edit.newlineAbove();
             case EditKeys.MoveLine(var down) -> edit.moveLines(down);
             case EditKeys.DuplicateLines(var down) -> edit.duplicateLines(down);
             case EditKeys.DeleteLines() -> edit.deleteLines();

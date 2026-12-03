@@ -17,7 +17,7 @@ import lotus.api.Platform;
  *
  * <p>Laws:
  * <ul>
- *   <li>Keys resolve: {@code keys(keymap, c, s)} holds exactly the one-stroke bindings in {@code c} of
+ *   <li>Keys resolve: {@code keys(keymap, c, s)} holds exactly the bindings (of one stroke or of a sequence) in {@code c} of
  *       registered {@link Command.Send} commands enabled in {@code s}, in key map order, each with
  *       {@code command.message(s)}.</li>
  *   <li>Menus resolve: when {@link #problems} is empty, {@link #menus} has the bar's titles and one item per
@@ -54,7 +54,7 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
     /**
      * A key binding for a box: pressing {@code keystroke} sends {@code message}. Value type.
      *
-     * @param keystroke one stroke, in {@link Keymap.Keys} normal form, for {@code Box.onKey}
+     * @param keystroke one stroke or a sequence, in {@link Keymap.Keys} normal form, for {@code Box.onKey}
      * @param message   what it sends
      * @param <M>       the program's message
      */
@@ -94,13 +94,13 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
     }
 
     /**
-     * The key bindings to put on a box for {@code context} in {@code state}: each one-stroke binding of a
-     * registered {@code Send} command enabled in {@code state}, in key map order, with its message.
+     * The key bindings to put on a box for {@code context} in {@code state}: each binding, of one stroke or of a
+     * sequence, of a registered {@code Send} command enabled in {@code state}, in key map order, with its message.
      */
     List<Key<M>> keys(Keymap keymap, Keymap.Context context, S state) {
         var out = new ArrayList<Key<M>>();
         for (var b : keymap.bindings()) {
-            if (b.context().equals(context) && b.keys().strokes().size() == 1) {
+            if (b.context().equals(context)) {
                 find(b.command()).flatMap(c -> c.message(state))
                         .ifPresent(m -> out.add(new Key<>(b.keys().toString(), m)));
             }
@@ -151,8 +151,9 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
     /**
      * One readable line per fault on {@code platform}: a binding of an unregistered command, a binding of a
      * {@code Press} command, a {@linkplain Keymap#conflicts conflict}, an {@code app} binding that uses a
-     * {@code Press} command's keystroke, a menu item naming an unregistered command, and a menu item naming a
-     * {@code Send} command with no one-stroke binding in {@code app}.
+     * {@code Press} command's keystroke on that platform, a menu item naming an unregistered command, and (on macOS,
+     * the one platform with a menu bar) a menu item naming a {@code Send} command with no one-stroke binding in
+     * {@code app}.
      */
     List<String> problems(Keymap keymap, MenuBar bar, Platform platform) {
         var out = new ArrayList<String>();
@@ -168,10 +169,10 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
             if (b.context().equals(Keymap.Context.APP) && !pressed) {
                 var strokes = b.keys().resolve(platform);
                 for (var c : commands) {
-                    if (c.action() instanceof Command.Press<S, M>(var key)
-                            && strokes.contains(Keystroke.parse(key, platform))) {
-                        out.add(where + ", but a focused text field takes " + key + " for " + c.id().value()
-                                + " on " + platform);
+                    if (c.action() instanceof Command.Press<S, M> press && press.on(platform).isPresent()
+                            && strokes.size() == 1 && strokes.contains(Keystroke.parse(press.on(platform).get(), platform))) {
+                        out.add(where + ", but a focused text field takes " + press.on(platform).get() + " for "
+                                + c.id().value() + " on " + platform);
                     }
                 }
             }
@@ -189,7 +190,7 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
                     var command = find(i);
                     if (command.isEmpty()) {
                         out.add(where + " is not a registered command");
-                    } else if (keystroke(command.get(), keymap).isEmpty()) {
+                    } else if (platform == Platform.MAC && keystroke(command.get(), keymap).isEmpty()) {
                         out.add(where + " has no one-stroke binding in app for the menu to press");
                     }
                 });

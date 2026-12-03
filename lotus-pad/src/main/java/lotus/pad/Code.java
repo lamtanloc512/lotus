@@ -2069,6 +2069,9 @@ final class Code {
     private static Map<String, Pad.Msg> optionLetters(Pad.Model m) {
         var out = new HashMap<String, Pad.Msg>();
         for (var key : PadCommands.REGISTRY.keys(m.keymap(), Keymap.Context.APP, m)) {
+            if (key.keystroke().contains(" ")) {
+                continue; // a sequence starts with the chord key, which text never takes
+            }
             var stroke = lotus.api.Keystroke.parse(key.keystroke(), lotus.api.Platform.current());
             if (stroke.key().printable() && !stroke.isShortcut() && stroke.has(lotus.api.Modifier.ALT)) {
                 out.put(key.keystroke(), key.message());

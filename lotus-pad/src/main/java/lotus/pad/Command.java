@@ -74,21 +74,41 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
     }
 
     /**
-     * Presses {@code keystroke}, which the runtime's text editing handles (Undo, Copy, Move Line Up). Value
-     * type.
+     * Presses {@code keystroke}, which the runtime's text editing handles (Undo, Copy, Move Line Up). Where the
+     * desktops' keys differ, {@code elsewhere} names the keys of a platform: empty for a platform the editor has no
+     * key for. Value type.
      *
-     * @param keystroke one stroke, kept in {@link Keymap.Keys} normal form
+     * @param keystroke  one stroke, kept in {@link Keymap.Keys} normal form, where {@code elsewhere} says nothing
+     * @param elsewhere  the stroke on a platform that differs from {@code keystroke}, or none
      */
-    record Press<S, M>(String keystroke) implements Action<S, M> {
+    record Press<S, M>(String keystroke, java.util.Map<lotus.api.Platform, Optional<String>> elsewhere)
+            implements Action<S, M> {
         /**
-         * @throws IllegalArgumentException if {@code keystroke} cannot be read or is more than one stroke
+         * @throws IllegalArgumentException if a keystroke cannot be read or is more than one stroke
          */
         Press {
+            keystroke = one(keystroke);
+            var others = new java.util.EnumMap<lotus.api.Platform, Optional<String>>(lotus.api.Platform.class);
+            elsewhere.forEach((p, k) -> others.put(p, k.map(Press::one)));
+            elsewhere = java.util.Collections.unmodifiableMap(others);
+        }
+
+        /** The same stroke everywhere. */
+        Press(String keystroke) {
+            this(keystroke, java.util.Map.of());
+        }
+
+        /** The stroke on {@code platform}, if the editor has one there. */
+        Optional<String> on(lotus.api.Platform platform) {
+            return elsewhere.getOrDefault(platform, Optional.of(keystroke));
+        }
+
+        private static String one(String keystroke) {
             var keys = Keymap.Keys.parse(keystroke);
             if (keys.strokes().size() != 1) {
                 throw new IllegalArgumentException("a pressed keystroke is one stroke, not \"" + keystroke + "\"");
             }
-            keystroke = keys.toString();
+            return keys.toString();
         }
     }
 
@@ -107,6 +127,15 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
     /** A command that presses {@code keystroke} for the focused text field. */
     static <S, M> Command<S, M> press(String id, String title, String category, String keystroke) {
         return new Command<>(Id.of(id), title, category, new Press<>(keystroke));
+    }
+
+    /**
+     * A command that presses {@code keystroke} for the focused text field, with another stroke on the platforms
+     * {@code elsewhere} names ({@code Optional.empty()}: none there).
+     */
+    static <S, M> Command<S, M> press(String id, String title, String category, String keystroke,
+                                      java.util.Map<lotus.api.Platform, Optional<String>> elsewhere) {
+        return new Command<>(Id.of(id), title, category, new Press<>(keystroke, elsewhere));
     }
 
     /** The message running this command sends in {@code state}: empty for a disabled or {@link Press} command. */

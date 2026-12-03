@@ -27,15 +27,32 @@ import lotus.api.Result;
  * @param file     where the file is, empty when there is none to edit (in tests)
  * @param keys     the user's rules, empty when there are none or the file does not read
  * @param problems what is wrong with the file, one line each, empty when nothing is
+ * @param waiting  the strokes of a key sequence typed so far, which the window waits for the rest of; empty when none
  */
-record UserKeys(Optional<Path> file, Keymap keys, List<String> problems) {
+record UserKeys(Optional<Path> file, Keymap keys, List<String> problems, List<lotus.api.Keystroke> waiting) {
 
     UserKeys {
         problems = List.copyOf(problems);
+        waiting = List.copyOf(waiting);
+    }
+
+    UserKeys(Optional<Path> file, Keymap keys, List<String> problems) {
+        this(file, keys, problems, List.of());
     }
 
     /** No file and no rules: the defaults alone. */
     static final UserKeys NONE = new UserKeys(Optional.empty(), Keymap.empty(), List.of());
+
+    /** These keys with {@code typed} waiting for the rest of a sequence. */
+    UserKeys waiting(List<lotus.api.Keystroke> typed) {
+        return new UserKeys(file, keys, problems, typed);
+    }
+
+    /** What the status bar says while a sequence waits, such as {@code ⌘K …}; empty when none does. */
+    Optional<String> waitingLabel(Platform platform) {
+        return waiting.isEmpty() ? Optional.empty() : Optional.of(waiting.stream().map(k -> k.label(platform))
+                .collect(java.util.stream.Collectors.joining(" ")) + " …");
+    }
 
     /** The user's own file, in their home folder. */
     static Path home() {
@@ -62,7 +79,14 @@ record UserKeys(Optional<Path> file, Keymap keys, List<String> problems) {
 
     // ---- in Lotuspad --------------------------------------------------------------------------------------------
 
-    sealed interface Msg extends Pad.Msg permits Edit, Ready {
+    sealed interface Msg extends Pad.Msg permits Edit, Ready, Waiting {
+    }
+
+    /** The strokes of a key sequence the window now waits for the rest of; none when it stopped waiting. */
+    record Waiting(List<lotus.api.Keystroke> typed) implements Msg {
+        public Waiting {
+            typed = List.copyOf(typed);
+        }
     }
 
     /** Open the key map file, writing the template first when there is none. */
@@ -74,11 +98,12 @@ record UserKeys(Optional<Path> file, Keymap keys, List<String> problems) {
     }
 
     static boolean background(Msg msg) {
-        return msg instanceof Ready;
+        return msg instanceof Ready || msg instanceof Waiting;
     }
 
     static lotus.api.Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
         return switch (msg) {
+            case Waiting(var typed) -> lotus.api.Next.of(m.keys(m.keys().waiting(typed)));
             case Edit() -> m.keys().file().<lotus.api.Next<Pad.Model, Pad.Msg>>map(f -> lotus.api.Next.of(m,
                     lotus.api.Cmd.<java.nio.file.Path, Pad.Msg>perform(() -> {
                         if (!java.nio.file.Files.exists(f)) {
