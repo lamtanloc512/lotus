@@ -162,6 +162,34 @@ interface LanguagePort {
     default void changedOnDisk(List<Path> files) throws Exception {
     }
 
+    /**
+     * A language Lotuspad has a server for but finds none installed, when {@code file} is in it and the user
+     * has not turned its server off.
+     *
+     * @param language the protocol's language id
+     * @param server   the server Lotuspad would start first ({@code "pyright-langserver"})
+     * @param install  a command line for the user's shell that installs it, where there is one for this platform
+     */
+    record Missing(String language, String server, Optional<String> install) {
+        public Missing {
+            java.util.Objects.requireNonNull(language, "language");
+            java.util.Objects.requireNonNull(server, "server");
+            java.util.Objects.requireNonNull(install, "install");
+        }
+    }
+
+    /** What is missing to serve {@code file}, if a server could but none is installed. Quick: no process runs. */
+    default Optional<Missing> missing(Path file) {
+        return Optional.empty();
+    }
+
+    /**
+     * Stops every server and forgets what was found, so the next {@link #open} starts them again, with the
+     * configuration ({@code servers.json}) read anew. Blocks.
+     */
+    default void restart() throws Exception {
+    }
+
     /** Blocks, sending what the servers report on their own (problems, their state) as it comes. */
     void events(Consumer<Lsp.Event> emit) throws Exception;
 

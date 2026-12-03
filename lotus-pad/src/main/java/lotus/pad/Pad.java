@@ -980,7 +980,7 @@ public final class Pad {
                  Harness.Done _, Harness.Kept _, Harness.StoredListed _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
                  Code.Highlighted _, Code.Called _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
-                 Code.EditWritten _, Code.Commanded _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Tasks.Found _ -> true;
+                 Code.EditWritten _, Code.Commanded _, Code.Recheck _, Code.Restarted _, Code.ServerSettingsReady _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Tasks.Found _ -> true;
             case Terminals.Msg t -> Terminals.background(t);
             case ProjectSearch.Msg s -> ProjectSearch.background(s);
             case Saves.Msg s -> Saves.background(s);
@@ -1218,8 +1218,8 @@ public final class Pad {
                 for (var d : m.docs()) {
                     docs.add(d.id() == id ? d.asText().<Tab>map(x -> x.savedAs(file, text)).orElse(d) : d);
                 }
-                return UserKeys.saved(m.docs(docs, m.active()).panel(m.panel() == Panel.SAVE_AS ? Panel.NONE : m.panel())
-                        .notice("Saved " + m.root().relativize(file.toAbsolutePath()).toString()), file, text);
+                return Code.saved(UserKeys.saved(m.docs(docs, m.active()).panel(m.panel() == Panel.SAVE_AS ? Panel.NONE : m.panel())
+                        .notice("Saved " + m.root().relativize(file.toAbsolutePath()).toString()), file, text), file, env);
             }, err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Could not save", err));
             case SaveAsShow() -> m.doc().map(d -> saveAsShow(m, d)).orElse(Next.of(m));
             case SaveAsPath(var p) -> Next.of(m.texts(m.find(), m.replace(), m.query(), p));

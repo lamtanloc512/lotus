@@ -139,6 +139,15 @@ final class Code {
             return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
         }
 
+        State statuses(Map<String, String> all) {
+            return new State(problems, popup, caretAt, all, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+        }
+
+        /** With no problems listed: the servers that found them are gone. */
+        State problemsCleared() {
+            return new State(Map.of(), popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+        }
+
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
@@ -312,7 +321,56 @@ final class Code {
             TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, Referenced, ShowCalls, Called, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
             ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, LinkOver,
-            CommandClicked {
+            CommandClicked, InstallServer, Recheck, RestartServers, Restarted, EditServerSettings, ServerSettingsReady {
+    }
+
+    /** Install the missing server for {@code language} with {@code line}, in a terminal tab. */
+    record InstallServer(String language, String line) implements Msg {
+    }
+
+    /**
+     * A command ended well (an install, say): open the documents of languages that had no server where one is
+     * found now.
+     */
+    record Recheck() implements Msg {
+    }
+
+    /** Stop the language servers and start them again, with their settings read anew (the palette). */
+    record RestartServers() implements Msg {
+    }
+
+    /** The servers stopped for a restart, or failed to. */
+    record Restarted(Result<Boolean> result) implements Msg {
+    }
+
+    /** Open the project's {@code .lotuspad/servers.json}, writing a template first when there is none. */
+    record EditServerSettings() implements Msg {
+    }
+
+    /** The project's server settings file is there to open, or could not be made. */
+    record ServerSettingsReady(Result<Path> file) implements Msg {
+    }
+
+    /** What a new {@code servers.json} holds: an example, inert until the user writes their own entries. */
+    static final String SERVER_SETTINGS_TEMPLATE = """
+            {
+              "languageServers": {
+              }
+            }
+            """;
+
+    /**
+     * After a save of {@code file}: when it is a {@code servers.json} in a {@code .lotuspad} folder, the servers start
+     * again with it.
+     */
+    static Next<Pad.Model, Pad.Msg> saved(Next<Pad.Model, Pad.Msg> next, Path file, Pad.Env env) {
+        var parent = file.toAbsolutePath().normalize().getParent();
+        if (!file.getFileName().toString().equals(ServerConfig.FILE) || parent == null
+                || parent.getFileName() == null || !parent.getFileName().toString().equals(".lotuspad")) {
+            return next;
+        }
+        var restarted = update(next.state(), new RestartServers(), env);
+        return Next.of(restarted.state(), next.cmd().combine(restarted.cmd()));
     }
 
     /** How long the caret rests before the servers are asked for the other uses of what it is on. */
@@ -638,12 +696,63 @@ final class Code {
                 }
                 yield text.contains("failed") ? Toasts.show(next, lotus.kit.Kit.Tone.ERROR, "Language server failed", text) : Next.of(next);
             }
+            case Event(Lsp.Notice(var title, var text)) -> Toasts.show(m, lotus.kit.Kit.Tone.WARNING, title, text);
             case Event(Lsp.ApplyEdit(var label, var edit, var sent)) -> {
                 var asked = snapshot(m); // the texts the server had win: it made its edit for those
                 asked.putAll(sent);
                 yield applyEdit(m, label, asked, edit, Optional.empty(), env);
             }
             case EventsEnded _, Synced _ -> Next.of(m);
+            case InstallServer(var language, var line) -> {
+                var kept = m.code(c.status(language, "Installing a " + language + " server…"));
+                yield Terminals.update(kept, new Terminals.Run("Install " + language + " server", m.root(),
+                        Tasks.command(line, System.getenv(), lotus.api.Platform.current())), env);
+            }
+            case Recheck() -> {
+                var waiting = new HashMap<String, String>();
+                c.status().forEach((language, text) -> {
+                    if (Lsp.Status.stateOf(text) == Lsp.ServerState.MISSING || text.startsWith("Installing ")) {
+                        waiting.put(language, text); // missing, or being installed
+                    }
+                });
+                if (waiting.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var unserved = new HashMap<>(byPath(m));
+                unserved.entrySet().removeIf(e -> port.language(e.getKey()).filter(waiting::containsKey).isEmpty());
+                if (unserved.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var status = new HashMap<>(c.status());
+                status.keySet().removeAll(waiting.keySet());
+                var cleared = m.code(c.statuses(status));
+                yield sync(Map.of(), unserved, cleared, env);
+            }
+            case EditServerSettings() -> {
+                var file = m.root().resolve(".lotuspad").resolve(ServerConfig.FILE);
+                yield Next.of(m, Cmd.<Path, Pad.Msg>perform(() -> {
+                    if (!java.nio.file.Files.exists(file)) {
+                        java.nio.file.Files.createDirectories(file.getParent());
+                        java.nio.file.Files.writeString(file, SERVER_SETTINGS_TEMPLATE);
+                    }
+                    return file;
+                }, ServerSettingsReady::new));
+            }
+            case ServerSettingsReady(var file) -> file.fold(f -> Pad.update(m, new Pad.Open(f, true), env),
+                    err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not make the server settings file", err));
+            case RestartServers() -> port == LanguagePort.NONE ? Next.of(m)
+                    : Next.of(m, Cmd.perform(() -> {
+                        port.restart();
+                        return true;
+                    }, Restarted::new));
+            case Restarted(var result) -> result.fold(ok -> {
+                        var cleared = m.code(c.statuses(Map.of()).problemsCleared());
+                        var shown = Toasts.show(cleared, lotus.kit.Kit.Tone.INFO, "Language servers restarted",
+                                "They start again for the open files, with their settings read anew.");
+                        var synced = sync(Map.of(), byPath(cleared), shown.state(), env);
+                        return Next.of(synced.state(), shown.cmd().combine(synced.cmd()));
+                    }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Language servers did not restart",
+                    e));
             case CaretAt(var at) -> Next.of(m.code(c.caretAt(at)));
             case Complete() -> m.doc().filter(d -> served(d, env)).map(d -> complete(m, d, env))
                     .orElse(Next.of(m));
@@ -1513,18 +1622,27 @@ final class Code {
 
     /** The servers' updates for the documents that opened, changed, were saved or closed. */
     private static Next<Pad.Model, Pad.Msg> sync(Pad.Model before, Pad.Model after, Pad.Env env) {
+        return sync(byPath(before), byPath(after), after, env);
+    }
+
+    /** Sends the servers what changed from the documents {@code was} to {@code now}, which {@code after} shows. */
+    private static Next<Pad.Model, Pad.Msg> sync(Map<Path, Pad.Doc> was, Map<Path, Pad.Doc> now, Pad.Model after,
+                                                 Pad.Env env) {
         var port = env.languages();
         if (port == LanguagePort.NONE) {
             return Next.of(after);
         }
-        var was = byPath(before);
-        var now = byPath(after);
         var work = new ArrayList<Menus.Work>();
         long seq = after.code().seq();
+        var missing = new java.util.LinkedHashMap<String, LanguagePort.Missing>();
         for (var e : now.entrySet()) {
             var file = e.getKey();
             var d = e.getValue();
             if (port.language(file).isEmpty()) {
+                if (!was.containsKey(file)) {
+                    port.missing(file).filter(x -> !after.code().status().containsKey(x.language()))
+                            .ifPresent(x -> missing.putIfAbsent(x.language(), x));
+                }
                 continue;
             }
             var old = was.get(file);
@@ -1549,15 +1667,35 @@ final class Code {
                 work.add(() -> port.close(file, n));
             }
         }
+        var told = told(after, missing.values());
         if (work.isEmpty()) {
-            return Next.of(after);
+            return told;
         }
-        return Next.of(after.code(after.code().seq(seq)), Cmd.perform(() -> {
+        var m = told.state();
+        return Next.of(m.code(m.code().seq(seq)), told.cmd().combine(Cmd.perform(() -> {
             for (var w : work) {
                 w.run();
             }
             return true;
-        }, Synced::new));
+        }, Synced::new)));
+    }
+
+    /**
+     * Says, once per language, that no server serves a file just opened, with a button that installs one where
+     * Lotuspad knows how on this platform.
+     */
+    private static Next<Pad.Model, Pad.Msg> told(Pad.Model m, java.util.Collection<LanguagePort.Missing> missing) {
+        Next<Pad.Model, Pad.Msg> out = Next.of(m);
+        for (var x : missing) {
+            var noted = out.state().code(out.state().code().status(x.language(),
+                    Lsp.Status.missing(x.language(), x.install().orElse("install " + x.server())).text()));
+            var toast = Toasts.show(noted, lotus.kit.Kit.Tone.INFO, "No language server for " + x.language(),
+                    x.install().map(line -> "Lotuspad can install " + x.server() + " with: " + line)
+                            .orElse("Install " + x.server() + " and Lotuspad starts it for these files."),
+                    x.install().map(line -> new Toasts.Action("Install", new InstallServer(x.language(), line))));
+            out = Next.of(toast.state(), out.cmd().combine(toast.cmd()));
+        }
+        return out;
     }
 
     private static Map<Path, Pad.Doc> byPath(Pad.Model m) {

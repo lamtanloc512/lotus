@@ -160,6 +160,9 @@ final class PadCommands {
                 Command.when("git.new-branch", "New Branch…", "Git", m -> m.projects().changes().repo()
                         .map(_ -> new GitPanel.NewBranch())),
                 Command.send("code.problems", "Show Problems", "Code", new Code.ShowProblems()),
+                Command.send("code.restart-servers", "Restart Language Servers", "Code", new Code.RestartServers()),
+                Command.send("code.server-settings", "Open Language Server Settings", "Code",
+                        new Code.EditServerSettings()),
                 Command.send("code.declaration", "Go to Declaration", "Code", new Code.Declare()),
                 Command.send("code.incoming-calls", "Show Incoming Calls", "Code", new Code.ShowCalls(true)),
                 Command.send("code.outgoing-calls", "Show Outgoing Calls", "Code", new Code.ShowCalls(false)),

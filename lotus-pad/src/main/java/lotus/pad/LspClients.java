@@ -1,5 +1,7 @@
 package lotus.pad;
 
+import lotus.api.Platform;
+
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
@@ -103,14 +105,29 @@ final class LspClients implements LanguagePort, AutoCloseable {
      * @param id         the protocol's language id
      * @param extensions file extensions, lower case, without the dot
      * @param commands   commands that start a server speaking on its standard streams
-     * @param install    how to get one, for the status bar
+     * @param install    a shell command that installs the first server, for each platform it works on
      */
-    record Spec(String id, List<String> extensions, List<List<String>> commands, String install) {
+    record Spec(String id, List<String> extensions, List<List<String>> commands, Map<Platform, String> install) {
+        Spec {
+            extensions = List.copyOf(extensions);
+            commands = commands.stream().map(List::copyOf).toList();
+            install = Map.copyOf(install);
+        }
+
+        /** {@code line} installs the server on every platform. */
+        Spec(String id, List<String> extensions, List<List<String>> commands, String line) {
+            this(id, extensions, commands, Map.of(Platform.MAC, line, Platform.LINUX, line, Platform.WINDOWS, line));
+        }
+
+        /** How to install the server on {@code p}, if there is a command for it. */
+        Optional<String> install(Platform p) {
+            return Optional.ofNullable(install.get(p));
+        }
     }
 
     /** The servers Lotuspad knows how to start. */
     static final List<Spec> SPECS = List.of(
-            new Spec("java", List.of("java"), List.of(List.of("jdtls")), "brew install jdtls"),
+            new Spec("java", List.of("java"), List.of(List.of("jdtls")), Map.of(Platform.MAC, "brew install jdtls")),
             new Spec("python", List.of("py", "pyi"), List.of(List.of("pyright-langserver", "--stdio"),
                     List.of("basedpyright-langserver", "--stdio"), List.of("pylsp")), "npm i -g pyright"),
             new Spec("typescript", List.of("ts", "tsx", "js", "jsx", "mjs", "cjs"),
@@ -119,11 +136,11 @@ final class LspClients implements LanguagePort, AutoCloseable {
             new Spec("rust", List.of("rs"), List.of(List.of("rust-analyzer")), "rustup component add rust-analyzer"),
             new Spec("go", List.of("go"), List.of(List.of("gopls")), "go install golang.org/x/tools/gopls@latest"),
             new Spec("c", List.of("c", "h", "cc", "cpp", "cxx", "hpp", "hh", "m", "mm"), List.of(List.of("clangd")),
-                    "xcode-select --install"),
+                    Map.of(Platform.MAC, "xcode-select --install")),
             new Spec("kotlin", List.of("kt", "kts"), List.of(List.of("kotlin-language-server")),
-                    "brew install kotlin-language-server"),
+                    Map.of(Platform.MAC, "brew install kotlin-language-server")),
             new Spec("swift", List.of("swift"), List.of(List.of("sourcekit-lsp"), List.of("xcrun", "sourcekit-lsp")),
-                    "install Xcode"),
+                    Map.of(Platform.MAC, "xcode-select --install")),
             new Spec("scala", List.of("scala", "sc", "sbt"), List.of(List.of("metals")), "cs install metals"),
             new Spec("shellscript", List.of("sh", "bash", "zsh"), List.of(List.of("bash-language-server", "start")),
                     "npm i -g bash-language-server"),
@@ -140,6 +157,10 @@ final class LspClients implements LanguagePort, AutoCloseable {
     private static final long TIMEOUT_S = 10;
 
     private final List<Path> path;
+    private final Path home;
+    /** Each {@code servers.json} read, with its time of change: read again when it changes. */
+    private final Map<Path, Map.Entry<java.nio.file.attribute.FileTime, ServerConfig>> configs =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private final BlockingQueue<Lsp.Event> events = new LinkedBlockingQueue<>();
     /** Compound changes are guarded by this; the map is concurrent so {@link #running} reads it without the lock. */
     private final Map<String, CompletableFuture<Server>> servers = new java.util.concurrent.ConcurrentHashMap<>();
@@ -176,9 +197,18 @@ final class LspClients implements LanguagePort, AutoCloseable {
     /** How many times each file's problems were published: what {@link #check} waits on. */
     private final Map<Path, Long> publishes = new HashMap<>(); // guarded by this
 
-    /** Servers found on {@code path}: the directories searched, in order. */
+    /** Servers found on {@code path}: the directories searched, in order; the user's settings in their home. */
     LspClients(List<Path> path) {
+        this(path, Path.of(System.getProperty("user.home")));
+    }
+
+    /**
+     * Servers found on {@code path}, set up by {@code home/.lotuspad/servers.json} and by each project's
+     * {@code .lotuspad/servers.json}.
+     */
+    LspClients(List<Path> path, Path home) {
         this.path = List.copyOf(path);
+        this.home = home.toAbsolutePath().normalize();
     }
 
     /** Servers found where the user's login shell looks, and where package managers put them. */
@@ -199,7 +229,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
 
     /** What the servers say to the editor, for tests to say it. */
     LanguageClient client() {
-        return new Client();
+        return new Client("", ServerConfig.EMPTY);
     }
 
     @Override
@@ -240,12 +270,44 @@ final class LspClients implements LanguagePort, AutoCloseable {
         if (spec.isEmpty()) {
             return Optional.empty();
         }
-        return command(spec.get()).isPresent() ? Optional.of(spec.get().id()) : Optional.empty();
+        var entry = config(folderOf(file)).of(spec.get().id());
+        return command(spec.get(), entry).isPresent() ? Optional.of(spec.get().id()) : Optional.empty();
+    }
+
+    @Override
+    public Optional<Missing> missing(Path file) {
+        var spec = spec(file);
+        if (spec.isEmpty()) {
+            return Optional.empty();
+        }
+        var entry = config(folderOf(file)).of(spec.get().id());
+        if (entry.off() || command(spec.get(), entry).isPresent()) {
+            return Optional.empty();
+        }
+        var server = entry.command().orElse(spec.get().commands().getFirst()).getFirst();
+        return Optional.of(new Missing(spec.get().id(), Path.of(server).getFileName().toString(),
+                entry.command().isPresent() ? Optional.empty() : spec.get().install(Platform.current())));
+    }
+
+    private static Path folderOf(Path file) {
+        var parent = file.toAbsolutePath().normalize().getParent();
+        return parent == null ? file : parent;
     }
 
     /** The first of {@code spec}'s commands whose program is installed, with the program's full path. */
     Optional<List<String>> command(Spec spec) {
-        for (var c : spec.commands()) {
+        return command(spec, ServerConfig.Entry.NONE);
+    }
+
+    /**
+     * The command {@code entry} names when its program is there (a path, or a name on the search path), else the
+     * first of {@code spec}'s whose program is installed; none when the entry turns the server off.
+     */
+    Optional<List<String>> command(Spec spec, ServerConfig.Entry entry) {
+        if (entry.off()) {
+            return Optional.empty();
+        }
+        for (var c : entry.command().map(List::of).orElse(spec.commands())) {
             var found = find(c.getFirst());
             if (found.isPresent()) {
                 var full = new ArrayList<>(c);
@@ -254,6 +316,51 @@ final class LspClients implements LanguagePort, AutoCloseable {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * How the servers are set up for a project in {@code folder}: the user's {@code servers.json}, then the one in
+     * the nearest {@code .lotuspad} folder at or above it (the home's own is the user's).
+     */
+    ServerConfig config(Path folder) {
+        var config = read(home.resolve(".lotuspad").resolve(ServerConfig.FILE));
+        for (var dir = folder.toAbsolutePath().normalize(); dir != null; dir = dir.getParent()) {
+            if (dir.equals(home)) {
+                break;
+            }
+            var file = dir.resolve(".lotuspad").resolve(ServerConfig.FILE);
+            if (Files.isRegularFile(file)) {
+                return config.then(read(file));
+            }
+        }
+        return config;
+    }
+
+    /** {@code file}'s configuration, read again only when it changed; a file that cannot be read sets nothing. */
+    private ServerConfig read(Path file) {
+        java.nio.file.attribute.FileTime time;
+        try {
+            time = Files.getLastModifiedTime(file);
+        } catch (java.io.IOException e) {
+            configs.remove(file);
+            return ServerConfig.EMPTY;
+        }
+        var kept = configs.get(file);
+        if (kept != null && kept.getKey().equals(time)) {
+            return kept.getValue();
+        }
+        ServerConfig config;
+        try {
+            var read = ServerConfig.parse(Files.readString(file));
+            config = read.config();
+            if (!read.problems().isEmpty()) {
+                events.add(new Lsp.Notice("Language server settings", file + ": " + String.join("; ", read.problems())));
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            config = ServerConfig.EMPTY;
+        }
+        configs.put(file, Map.entry(time, config));
+        return config;
     }
 
     private Optional<Path> find(String program) {
@@ -1227,10 +1334,10 @@ final class LspClients implements LanguagePort, AutoCloseable {
         synchronized (this) {
             f = servers.get(key);
             if (f == null) {
-                var command = command(spec);
+                var command = command(spec, config(root).of(spec.id()));
                 if (command.isEmpty()) {
                     if (missing.add(spec.id())) {
-                        events.add(Lsp.Status.missing(spec.id(), spec.install()));
+                        events.add(Lsp.Status.missing(spec.id(), spec.install(Platform.current()).orElse("see its website")));
                     }
                     return Optional.empty();
                 }
@@ -1241,7 +1348,8 @@ final class LspClients implements LanguagePort, AutoCloseable {
         }
         if (start) {
             try {
-                f.complete(launch(root, spec, command(spec).orElseThrow()));
+                var config = config(root);
+                f.complete(launch(root, spec, command(spec, config.of(spec.id())).orElseThrow(), config));
             } catch (Exception e) {
                 events.add(Lsp.Status.failed(spec.id(), String.valueOf(e.getMessage())));
                 f.complete(null);
@@ -1251,7 +1359,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
     }
 
     @SuppressWarnings("deprecation") // rootUri: older servers read it, newer ones the workspace folders
-    private Server launch(Path root, Spec spec, List<String> command) throws Exception {
+    private Server launch(Path root, Spec spec, List<String> command, ServerConfig config) throws Exception {
         var name = Path.of(command.getFirst()).getFileName().toString();
         events.add(Lsp.Status.starting(spec.id(), name));
         var args = new ArrayList<>(command);
@@ -1266,7 +1374,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         builder.environment().put("PATH", String.join(File.pathSeparator, path.stream().map(Path::toString).toList()));
         builder.redirectError(ProcessBuilder.Redirect.DISCARD);
         var process = builder.start();
-        var launcher = LSPLauncher.createClientLauncher(new Client(), process.getInputStream(), process.getOutputStream());
+        var launcher = LSPLauncher.createClientLauncher(new Client(spec.id(), config), process.getInputStream(), process.getOutputStream());
         launcher.startListening();
         var remote = launcher.getRemoteProxy();
         var init = new InitializeParams();
@@ -1276,8 +1384,11 @@ final class LspClients implements LanguagePort, AutoCloseable {
                 : root.getFileName().toString())));
         init.setClientInfo(new org.eclipse.lsp4j.ClientInfo("Lotuspad"));
         init.setCapabilities(capabilities());
+        config.of(spec.id()).init().ifPresent(o -> init.setInitializationOptions(com.google.gson.JsonParser.parseString(o)));
         var offered = remote.initialize(init).get(TIMEOUT_S * 6, TimeUnit.SECONDS);
         remote.initialized(new InitializedParams());
+        config.section(spec.id(), "").ifPresent(settings -> remote.getWorkspaceService().didChangeConfiguration(
+                new org.eclipse.lsp4j.DidChangeConfigurationParams(settings)));
         events.add(Lsp.Status.ready(spec.id(), name));
         return new Server(spec.id(), process, remote, false,
                 offered == null || offered.getCapabilities() == null ? new ServerCapabilities() : offered.getCapabilities());
@@ -1356,6 +1467,15 @@ final class LspClients implements LanguagePort, AutoCloseable {
     /** What the servers say to the editor. */
     private final class Client implements LanguageClient {
 
+        /** The language of the server this client answers, and the settings it is given. */
+        private final String language;
+        private final ServerConfig config;
+
+        Client(String language, ServerConfig config) {
+            this.language = language;
+            this.config = config;
+        }
+
         @Override
         public void telemetryEvent(Object object) {
         }
@@ -1411,8 +1531,8 @@ final class LspClients implements LanguagePort, AutoCloseable {
         @Override
         public CompletableFuture<List<Object>> configuration(org.eclipse.lsp4j.ConfigurationParams params) {
             var out = new ArrayList<Object>();
-            for (int i = 0; i < params.getItems().size(); i++) {
-                out.add(null); // no settings: each server's defaults
+            for (var item : params.getItems()) { // null: the server's own default
+                out.add(config.section(language, item.getSection()).orElse(null));
             }
             return CompletableFuture.completedFuture(out);
         }
@@ -1476,6 +1596,17 @@ final class LspClients implements LanguagePort, AutoCloseable {
         public CompletableFuture<Void> refreshDiagnostics() {
             return CompletableFuture.completedFuture(null);
         }
+    }
+
+    @Override
+    public void restart() {
+        close();
+        synchronized (this) {
+            docs.clear();
+            missing.clear();
+            published.clear();
+        }
+        configs.clear();
     }
 
     @Override

@@ -144,7 +144,7 @@ final class Lsp {
     }
 
     /** What a server reports on its own. */
-    sealed interface Event permits Diagnostics, Status, ApplyEdit {
+    sealed interface Event permits Diagnostics, Status, ApplyEdit, Notice {
     }
 
     /** The problems in {@code file} now (an empty list clears them). */
@@ -152,6 +152,14 @@ final class Lsp {
         Diagnostics {
             Objects.requireNonNull(file, "file");
             diagnostics = List.copyOf(diagnostics);
+        }
+    }
+
+    /** Something the user should read about the servers' setup: a {@code servers.json} that could not be read. */
+    record Notice(String title, String text) implements Event {
+        Notice {
+            Objects.requireNonNull(title, "title");
+            Objects.requireNonNull(text, "text");
         }
     }
 
@@ -189,7 +197,7 @@ final class Lsp {
 
         /** The state a status text says. */
         static ServerState stateOf(String text) {
-            return text.startsWith("Starting ") ? ServerState.STARTING
+            return text.startsWith("Starting ") || text.startsWith("Installing ") ? ServerState.STARTING
                     : text.startsWith("No ") ? ServerState.MISSING
                     : text.contains(" server failed: ") ? ServerState.FAILED : ServerState.READY;
         }

@@ -344,7 +344,7 @@ final class Terminals {
                         }, r -> new Wrote(-1, r)));
                     }
                     case ProcessEvent.Output(var pid, var bytes) -> output(m, env, tab.get(), bytes);
-                    case ProcessEvent.Ended(var pid, var exit) -> ended(m, tab.get(), exit);
+                    case ProcessEvent.Ended(var pid, var exit) -> ended(m, tab.get(), exit, env);
                 };
             }
             case Gone(var id, var result) -> {
@@ -352,7 +352,7 @@ final class Terminals {
                 if (tab.isEmpty() || !tab.get().running() || result.isOk()) {
                     yield Next.of(m); // a port ends a run with Ended; only a failure is news here
                 }
-                yield ended(m, tab.get(), new Exit.NotStarted(result.fold(v -> "", e -> e)));
+                yield ended(m, tab.get(), new Exit.NotStarted(result.fold(v -> "", e -> e)), env);
             }
             case Input(var id, var text) -> send(m, env, id, text, true);
             case Typed(var id, var text) -> send(m, env, id, text, true);
@@ -458,13 +458,17 @@ final class Terminals {
         return term.reply().isEmpty() ? Next.of(model) : send(model, env, tab.id(), term.reply(), false);
     }
 
-    /** The program ended: a shell's tab closes, a command's stays with how it ended. */
-    private static Next<Pad.Model, Pad.Msg> ended(Pad.Model m, Tab tab, Exit exit) {
+    /**
+     * The program ended: a shell's tab closes, a command's stays with how it ended. A command that ended well may
+     * have installed a language server, so the files no server served are looked at again.
+     */
+    private static Next<Pad.Model, Pad.Msg> ended(Pad.Model m, Tab tab, Exit exit, Pad.Env env) {
         var s = m.terminals();
         if (tab.shell() && exit.success()) {
             return Next.of(m.terminals(without(s, tab.id())));
         }
-        return Next.of(m.terminals(s.with(tab.status(new Ended(exit)))));
+        var kept = m.terminals(s.with(tab.status(new Ended(exit))));
+        return exit.success() ? Code.update(kept, new Code.Recheck(), env) : Next.of(kept);
     }
 
     /** {@code text} for tab {@code id}'s program, after what waits; {@code user}: typed, so the view goes to the bottom. */
