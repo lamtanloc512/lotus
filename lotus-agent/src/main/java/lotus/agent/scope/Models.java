@@ -51,13 +51,15 @@ final class Models {
 
     /**
      * Claude with adaptive thinking (the current models reject a fixed thinking budget) at the chosen effort,
-     * authenticated as {@code auth} says.
+     * authenticated as {@code auth} says, with prompt caching: the tools and the system prompt, and the
+     * conversation up to its newest message, are marked to be cached, so each step reads what the step before
+     * wrote at a tenth of the price.
      */
     static AnthropicChatModel claude(AgentSettings s,
                                      java.util.function.UnaryOperator<AnthropicChatModel.Builder> auth) {
         var b = auth.apply(AnthropicChatModel.builder()).modelName(s.model()).stream(true)
                 .contextWindowSize(s.contextWindow())
-                .defaultOptions(GenerateOptions.builder().maxTokens(MAX_TOKENS)
+                .defaultOptions(GenerateOptions.builder().maxTokens(MAX_TOKENS).cacheControl(true)
                         .additionalBodyParam("thinking", Map.of("type", "adaptive"))
                         .additionalBodyParam("output_config", Map.of("effort", s.effort().claude)).build());
         if (!s.baseUrl().isBlank()) {

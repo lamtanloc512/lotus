@@ -60,8 +60,11 @@ public final class Agents implements AutoCloseable {
     private static final String CLAUDE_MD = "CLAUDE.md";
     private static final String USER_HEADING =
             "The user's own instructions, for every project, from the Lotuspad settings folder's AGENTS.md:";
-    /** The most characters of one instructions file the prompt takes. */
-    static final int MAX_RULES = 40_000;
+    /**
+     * The most characters of one instructions file the prompt takes, about 8,000 tokens: it goes with every request.
+     * A longer file is cut after a whole line, and the prompt says where the rest is.
+     */
+    static final int MAX_RULES = 32_000;
     /** Tools that only read: never asked about. */
     private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files",
             "todo_write", "diagnostics", "read_background", "stop_background", "skill", "task");
@@ -343,9 +346,9 @@ public final class Agents implements AutoCloseable {
             return base;
         }
         var sections = new ArrayList<Section>();
-        readSection(settingsFolder.resolve(AGENTS_MD), USER_HEADING).ifPresent(sections::add);
-        projectRules(root).flatMap(file -> readSection(file,
-                "The project's own instructions, from " + file.getFileName() + ":")).ifPresent(sections::add);
+        readSection(settingsFolder.resolve(AGENTS_MD), USER_HEADING, Optional.empty()).ifPresent(sections::add);
+        projectRules(root).flatMap(file -> readSection(file, "The project's own instructions, from "
+                + file.getFileName() + ":", Optional.of(file.getFileName().toString()))).ifPresent(sections::add);
         return assemble(base, sections);
     }
 
@@ -364,8 +367,11 @@ public final class Agents implements AutoCloseable {
     record Section(String heading, String text) {
     }
 
-    /** The file's text as a section, or nothing when it is missing, unreadable or blank. */
-    static Optional<Section> readSection(Path file, String heading) {
+    /**
+     * The file's text as a section, or nothing when it is missing, unreadable or blank; cut to {@link #MAX_RULES}
+     * with a notice that names {@code readable}, the path the tools read it by, when there is one.
+     */
+    static Optional<Section> readSection(Path file, String heading, Optional<String> readable) {
         if (!Files.isRegularFile(file)) {
             return Optional.empty();
         }
@@ -374,7 +380,9 @@ public final class Agents implements AutoCloseable {
             if (text.isBlank()) {
                 return Optional.empty();
             }
-            return Optional.of(new Section(heading, text.length() > MAX_RULES ? text.substring(0, MAX_RULES) : text));
+            var cut = Cut.of(text, MAX_RULES);
+            return Optional.of(new Section(heading, cut.whole() ? text
+                    : cut.kept() + readable.map(cut::notice).orElseGet(cut::notice)));
         } catch (IOException e) {
             return Optional.empty();
         }
@@ -623,9 +631,12 @@ public final class Agents implements AutoCloseable {
                 }
                 case ToolResultTextDeltaEvent t -> outputs.computeIfAbsent(t.getToolCallId(), k -> new StringBuilder())
                         .append(t.getDelta() == null ? "" : t.getDelta());
-                case ToolResultEndEvent t -> emit.accept(new AgentEvent.ToolResult(t.getToolCallId(),
-                        unquote(outputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString()),
-                        outcome(t.getState())));
+                case ToolResultEndEvent t -> {
+                    var output = outputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString();
+                    emit.accept(new AgentEvent.ToolResult(t.getToolCallId(),
+                            PLAIN.contains(names.getOrDefault(t.getToolCallId(), "")) ? output : unquote(output),
+                            outcome(t.getState())));
+                }
                 case io.agentscope.core.event.ModelCallEndEvent m when m.getUsage() != null -> emit.accept(usage(m.getUsage()));
                 case RequireUserConfirmEvent r -> asked[0] = r;
                 default -> {
@@ -646,7 +657,7 @@ public final class Agents implements AutoCloseable {
         Tasks() {
         }
 
-        @Tool(name = "task", readOnly = true, description = "Hand a focused piece of work to a subagent (one of those"
+        @Tool(converter = PlainText.class, name = "task", readOnly = true, description = "Hand a focused piece of work to a subagent (one of those"
                 + " listed in your instructions): it works on its own, then answers with its result. It does not"
                 + " know this conversation: give it everything it needs in the prompt.")
         public String task(RuntimeContext ctx,
@@ -788,7 +799,14 @@ public final class Agents implements AutoCloseable {
         return Json.object(json).flatMap(o -> o.text("path")).orElse("");
     }
 
-    /** Tool output arrives as a JSON string literal: its text. */
+    /** The tools whose text reaches the model as it is ({@link PlainText}); any other tool's is a JSON string. */
+    static final Set<String> PLAIN = java.util.stream.Stream.of(ProjectTools.class, BackgroundTools.class,
+                    WebTools.class, SkillFiles.class, Tasks.class)
+            .flatMap(c -> java.util.Arrays.stream(c.getMethods()))
+            .map(m -> m.getAnnotation(io.agentscope.core.tool.Tool.class)).filter(Objects::nonNull)
+            .map(io.agentscope.core.tool.Tool::name).collect(java.util.stream.Collectors.toUnmodifiableSet());
+
+    /** The output of a tool not of ours, such as an MCP server's, arrives as a JSON string literal: its text. */
     static String unquote(String s) {
         var t = s.strip();
         if (t.length() >= 2 && t.startsWith("\"") && t.endsWith("\"")) {

@@ -65,7 +65,7 @@ public final class WebTools {
         this.totalTimeout = Objects.requireNonNull(totalTimeout, "totalTimeout");
     }
 
-    @Tool(name = "web_fetch", description = "Fetch a web page or API response over http or https and return it as"
+    @Tool(converter = PlainText.class, name = "web_fetch", description = "Fetch a web page or API response over http or https and return it as"
             + " text: HTML becomes readable text with its links, JSON, XML and plain text come as they are. Use it"
             + " for pages the user points to or that the task clearly needs, such as documentation, an API"
             + " reference or an issue. One GET request, no login or cookies; other content types are refused."
