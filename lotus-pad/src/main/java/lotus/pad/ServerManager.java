@@ -2,7 +2,6 @@ package lotus.pad;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -105,9 +104,4 @@ interface ServerManager {
         public void autoInstall(boolean on) {
         }
     };
-
-    /** The languages in {@code list}, for tests. */
-    static List<String> ids(Inventory inventory) {
-        return List.copyOf(inventory.entries().keySet());
-    }
 }

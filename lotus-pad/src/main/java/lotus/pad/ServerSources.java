@@ -77,7 +77,7 @@ final class ServerSources {
             new Source("java", "Eclipse JDT Language Server", "EPL-2.0", Kind.JDTLS, true, ""),
             new Source("scala", "Metals", "Apache-2.0", Kind.METALS, true, ""),
             new Source("kotlin", "Kotlin Language Server by JetBrains", "JetBrains free plugin licence", Kind.KOTLIN, false,
-                    "About 370 MB, with its own Java runtime; under JetBrains' free plugin licence."),
+                    "About 370 MB to download and 1.2 GB on disk, with its own Java runtime."),
             new Source("rust", "rust-analyzer", "MIT or Apache-2.0", Kind.RUST_ANALYZER, false, ""),
             new Source("c", "clangd", "Apache-2.0 with LLVM exceptions", Kind.CLANGD, false, ""));
 

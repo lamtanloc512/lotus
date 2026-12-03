@@ -389,6 +389,7 @@ final class Servers {
 
     private static Next<Pad.Model, Pad.Msg> finished(Pad.Model m, String language, String version, Pad.Env env) {
         var s = of(m);
+        boolean update = s.of(language) instanceof Managed.Fetching f && f.previous().isPresent();
         var done = s.step(language, new Managed.Finished(version));
         var id = s.toasts().get(language);
         var next = with(m, done.toast(language, Optional.empty()));
@@ -396,7 +397,8 @@ final class Servers {
         Next<Pad.Model, Pad.Msg> told = id == null
                 ? Toasts.show(next, Kit.Tone.SUCCESS, title(language) + " server ready", name + " " + version)
                 : Toasts.replace(next, id, Kit.Tone.SUCCESS, title(language) + " server ready", name + " " + version, false);
-        var rechecked = Code.update(told.state(), new Code.Recheck(), env);
+        // an update replaces files a running server was started from: the servers start again from the new ones
+        var rechecked = Code.update(told.state(), update ? new Code.RestartServers() : new Code.Recheck(), env);
         var manager = env.languages().servers();
         return Next.of(rechecked.state(), told.cmd().combine(rechecked.cmd())
                 .combine(Cmd.perform(manager::scan, Scanned::new)));

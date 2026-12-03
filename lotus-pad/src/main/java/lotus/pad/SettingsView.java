@@ -327,7 +327,7 @@ final class SettingsView {
             }
         }
         var tone = r.busy() ? t.foreground() : r.ok() ? t.foreground() : t.mutedForeground();
-        var head = ui.row(k.text(r.title(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()),
+        var head = ui.row(k.text(r.title(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).noWrap(),
                 k.text(r.server(), Type.XS).color(t.mutedForeground()).noWrap()).gap(t.space(2)).align(Align.CENTER);
         var mark = r.busy() ? k.spinner(14, t.info()) : r.ok() ? k.icon(Icons.CHECK, 14) : ui.row().size(14, 14);
         var status = ui.row(mark,
