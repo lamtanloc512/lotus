@@ -39,6 +39,9 @@ final class PadView {
         return view(m, ui, t, Chrome.PLAIN);
     }
 
+    /** The width the content panel starts from before it grows into the room the side panels leave. */
+    static final float CONTENT_BASIS = 360;
+
     static Node<Msg> view(Model m, Ui<Msg> ui, Theme system, Chrome chrome) {
         var t = m.prefs().theme(system); // the system's look unless the user chose light or dark
         var k = new Kit<>(ui, t);
@@ -53,8 +56,11 @@ final class PadView {
             main = ui.column(panel(m, k), assist, body(m, k), terminal.orElse(ui.column()), status(m, k)).grow(1);
         }
         // the shell: the grey window holds the title bar and the sidebar; the content is a rounded panel in it
-        var content = ui.column(main).grow(1).radius(t.radiusXl()).border(1, t.border()).background(t.background())
-                .shadow(k.shadowXs()).clip();
+        // a fixed basis and grow: the content takes the room the panels leave, sharing a shortfall with them by
+        // its basis, and never what its own text asks for, so the status bar's caret position or a long line
+        // cannot push the panels and change the editor's width on a click
+        var content = ui.column(main).grow(1).width(CONTENT_BASIS).radius(t.radiusXl()).border(1, t.border())
+                .background(t.background()).shadow(k.shadowXs()).clip();
         if (m.harness().layout().right()) { // the right-hand panel: the conversation beside code, or the session's facts
             var panel = (agent ? HarnessView.right(m, k) : HarnessView.beside(m, k)).width(m.prefs().panel())
                     .radius(t.radiusXl()).border(1, t.border()).background(t.background()).shadow(k.shadowXs()).clip();
