@@ -402,13 +402,14 @@ final class Symbols {
         };
     }
 
-    /** Whether a server that would answer this picker is still starting, by the states the servers reported. */
+    /** Whether a server that would answer this picker is still starting or loading its project, by the states the servers reported. */
     private static boolean starting(Pad.Model m, Picker p) {
         var language = p.scope() instanceof InFile f ? m.doc().filter(d -> d.id() == f.doc()).flatMap(Pad.Doc::path)
                 .map(path -> Languages.of(path.getFileName().toString()).name().toLowerCase(java.util.Locale.ROOT)) : Optional.<String>empty();
         return m.code().status().entrySet().stream()
                 .filter(e -> language.isEmpty() || e.getKey().equalsIgnoreCase(language.get()) || language.get().startsWith(e.getKey()))
-                .anyMatch(e -> Lsp.Status.stateOf(e.getValue()) == Lsp.ServerState.STARTING);
+                .anyMatch(e -> Lsp.Status.stateOf(e.getValue()) == Lsp.ServerState.STARTING
+                        || Lsp.Status.stateOf(e.getValue()) == Lsp.ServerState.LOADING);
     }
 
     private static Node<Pad.Msg> row(Lsp.Symbol s, boolean chosen, boolean inFile, Path root, Kit<Pad.Msg> k) {

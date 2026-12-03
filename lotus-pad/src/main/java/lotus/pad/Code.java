@@ -267,7 +267,7 @@ final class Code {
     }
 
     /** The server answered whether {@code link} of the document with {@code text} has a definition; a failure is no answer. */
-    record LinkProbed(Link link, lotus.api.Rope text, Result<List<Lsp.Location>> places) implements Msg {
+    record LinkProbed(Link link, lotus.api.Rope text, Result<Boolean> defined) implements Msg {
     }
 
     /** A place found by Find References, and the text of its line (a call's: the name of the function). */
@@ -428,7 +428,7 @@ final class Code {
             Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, HoverShown, Define, Defined, Declare, Declared, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, Referenced, ShowCalls, Called, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
-            ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, LinkOver,
+            ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, CancelAsk, LinkOver,
             CommandClicked, ClickDefined, Listed, LinkDue, LinkProbed, InstallServer, Recheck, RestartServers, Restarted, EditServerSettings, ServerSettingsReady {
     }
 
@@ -828,6 +828,10 @@ final class Code {
     record Commanded(String title, Result<Boolean> result) implements Msg {
     }
 
+    /** Escape while a question the user asked for waits: cancel it (see {@link LspPolicy}). */
+    record CancelAsk() implements Msg {
+    }
+
     // ---- update ------------------------------------------------------------------------------
 
     /** Where the shown document's caret is, as the servers count. */
@@ -976,14 +980,14 @@ final class Code {
             }
             case LinkOver(var index, var _) -> linked(m, index, env);
             case LinkDue(var link, var text) -> probe(m, link, text, env);
-            case LinkProbed(var link, var text, var places) -> probed(m, link, text, places);
+            case LinkProbed(var link, var text, var defined) -> probed(m, link, text, defined);
             case CommandClicked(var index, var _) -> commandClicked(m, index, env);
             case ClickDefined(var at, var symbol, var places) -> places.fold(list -> switch (click(at, list).orElse(null)) {
                 case null -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No definition found", "");
                 case Jump(var to) -> update(m.notice(""), new GoTo(to.file(), to.span()), env);
                 case Choose(var all) -> list(m.notice(""), titled("Definitions", "of", symbol), all);
                 case Uses() -> update(m.notice(""), new FindReferences(), env);
-            }, e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to definition failed", e));
+            }, e -> failed(m, "Go to definition failed", e));
             case Listed(var title, var refs) -> refs.fold(
                     list -> Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(new Places(title, list))).panel(Pad.Panel.REFERENCES)),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list the places", e));
@@ -1015,7 +1019,7 @@ final class Code {
                 if (d.isEmpty() || c.popup().filter(p -> p instanceof Completions || p instanceof Actions).isPresent()) {
                     yield Next.of(m); // stale, or a list has the keys: it wins
                 }
-                if (sig.fold(x -> false, e -> true) && byHand) {
+                if (sig.fold(x -> false, e -> !e.equals(LspPolicy.CANCELLED)) && byHand) {
                     yield Toasts.show(closeSignature(m), lotus.kit.Kit.Tone.ERROR, "Signature help failed",
                             sig.fold(x -> "", e -> e));
                 }
@@ -1053,9 +1057,10 @@ final class Code {
                     return Next.<Pad.Model, Pad.Msg>of(m.notice(list.isEmpty() ? "Already formatted" : ""));
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m.doc(d.get().text(Lsp.apply(before.toString(), Lsp.forDocument(list)))).notice("Formatted"));
-            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not format", e));
+            }, e -> failed(m, "Could not format", e));
             case ShowProblems() -> Next.of(m.panel(Pad.Panel.PROBLEMS));
             case FindReferences() -> m.doc().filter(d -> served(d, env)).map(d -> {
+                var asking = m.notice(LspPolicy.Kind.REFERENCES.progress());
                 var file = d.path().get();
                 var pos = caret(d);
                 var symbol = symbolAt(d);
@@ -1063,40 +1068,40 @@ final class Code {
                 for (var x : m.texts()) {
                     x.path().ifPresent(p -> open.put(p, x.text().toString()));
                 }
-                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> lines(port.references(file, pos), open),
+                return Next.<Pad.Model, Pad.Msg>of(asking, Cmd.perform(() -> lines(port.references(file, pos), open),
                         r -> new Referenced(symbol, r)));
             }).orElse(noServer(m));
             case Referenced(var symbol, var refs) -> refs.fold(
-                    list -> list.isEmpty() ? Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No references found", "")
-                            : Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(new Places(titled("References", "to", symbol), list)))
+                    list -> list.isEmpty() ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No references found", "")
+                            : Next.<Pad.Model, Pad.Msg>of(m.notice("").code(c.refs(new Places(titled("References", "to", symbol), list)))
                                     .panel(Pad.Panel.REFERENCES)),
-                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Find references failed", e));
+                    e -> failed(m, "Find references failed", e));
             case ShowCalls(var incoming) -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var file = d.path().get();
                 var pos = caret(d);
                 var text = d.text();
                 int at = d.caret().index();
                 var symbol = symbolAt(d);
-                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> incoming ? port.incomingCalls(file, pos)
+                return Next.<Pad.Model, Pad.Msg>of(m.notice(LspPolicy.Kind.CALLS.progress()), Cmd.perform(() -> incoming ? port.incomingCalls(file, pos)
                         : port.outgoingCalls(file, pos), r -> new Called(d.id(), text, at, incoming, symbol, r)));
             }).orElse(noServer(m));
             case Called(var doc, var text, var at, var incoming, var symbol, var calls) -> {
                 var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == at);
                 if (d.isEmpty()) {
-                    yield Next.of(m); // the text or the caret moved on: this answer is for something else
+                    yield Next.of(m.notice("")); // the text or the caret moved on: this answer is for something else
                 }
                 var what = incoming ? "incoming" : "outgoing";
                 yield calls.fold(list -> {
                     if (list.isEmpty()) {
-                        return Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No " + what + " calls found", "");
+                        return Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No " + what + " calls found", "");
                     }
                     var rows = new ArrayList<Ref>();
                     for (var call : list) {
                         rows.add(new Ref(call.at(), call.name()));
                     }
                     var title = titled(incoming ? "Incoming calls" : "Outgoing calls", incoming ? "to" : "from", symbol);
-                    return Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(new Places(title, rows))).panel(Pad.Panel.REFERENCES));
-                }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Show " + what + " calls failed", e));
+                    return Next.<Pad.Model, Pad.Msg>of(m.notice("").code(c.refs(new Places(title, rows))).panel(Pad.Panel.REFERENCES));
+                }, e -> failed(m, "Show " + what + " calls failed", e));
             }
             case Back() -> {
                 if (c.back().isEmpty() || here(m).isEmpty()) {
@@ -1143,7 +1148,7 @@ final class Code {
                                 ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No quick fixes here", "")
                                 : Next.<Pad.Model, Pad.Msg>of(m.notice("").code(c.popup(Optional.of(new Actions(doc, asked, Lsp.quickFixesFirst(list), 0,
                                         c.caretAt().orElse(new Anchor(0, 0, 0, 0))))))),
-                        e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Quick fix failed", e));
+                        e -> failed(m, "Quick fix failed", e));
             }
             case ActionMove(var delta) -> Next.of(c.popup().filter(p -> p instanceof Actions).map(p -> {
                 var list = (Actions) p;
@@ -1156,17 +1161,30 @@ final class Code {
                     .map(p -> pick(m, (Actions) p, i, env)).orElse(Next.of(m));
             case ActionResolved(var file, var asked, var action) -> action.fold(
                     a -> runAction(m.notice(""), file, asked, a, true, env),
-                    e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Quick fix failed", e));
+                    e -> failed(m, "Quick fix failed", e));
             case Edited(var what, var asked, var edit, var then) -> edit.fold(
                     e -> applyEdit(m, what, asked, e, then, env),
-                    err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, what + " failed", err));
+                    err -> failed(m, what + " failed", err));
             case EditWritten(var what, var places, var files, var disk, var then) -> disk.fold(
                     d -> finished(m, what, places + d.places(), files + d.files(), d.failed(), then, env),
                     err -> finished(m, what, places, files, List.of("the files that are not open (" + err + ")"), then, env));
             case Commanded(var title, var result) -> result.fold(
                     ok -> Next.<Pad.Model, Pad.Msg>of(m.notice("")),
-                    e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, title + " failed", e));
+                    e -> failed(m, title + " failed", e));
+            case CancelAsk() -> Next.of(m.notice(""), Cmd.perform(() -> {
+                port.cancel();
+                return true;
+            }, Synced::new));
         };
+    }
+
+    /**
+     * A question the user asked for got no answer: say why, unless it was cancelled (Escape, or asked again), which needs
+     * no notification. Either way the status bar stops saying it waits.
+     */
+    static Next<Pad.Model, Pad.Msg> failed(Pad.Model m, String title, String why) {
+        return LspPolicy.CANCELLED.equals(why) ? Next.of(m.notice(""))
+                : Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, title, why);
     }
 
     private static Optional<Hover> hover(State c) {
@@ -1332,19 +1350,19 @@ final class Code {
         }
         var file = d.get().path().get();
         var at = Lsp.pos(text, link.range().start());
-        return Next.of(m, Cmd.perform(() -> env.languages().definition(file, at), r -> new LinkProbed(link, text, r)));
+        return Next.of(m, Cmd.perform(() -> env.languages().defines(file, at), r -> new LinkProbed(link, text, r)));
     }
 
     /** The server said whether {@code link} has a definition: remember it, and show the link if the pointer is still there. */
     private static Next<Pad.Model, Pad.Msg> probed(Pad.Model m, Link link, lotus.api.Rope text,
-                                                    Result<List<Lsp.Location>> places) {
+                                                    Result<Boolean> defined) {
         var d = m.doc().filter(x -> x.id() == link.doc() && x.text() == text);
         var c = m.code();
         if (d.isEmpty()) {
             return Next.of(m);
         }
         boolean waiting = c.links().asking().equals(Optional.of(link));
-        var answer = places.fold(list -> Optional.of(!list.isEmpty()), _ -> Optional.<Boolean>empty());
+        var answer = defined.fold(Optional::of, _ -> Optional.<Boolean>empty());
         if (answer.isEmpty()) { // no answer is not "no definition": the name is asked about again next time
             return Next.of(waiting ? m.code(c.links(new Links(c.links().shown(), Optional.empty(), c.links().known())))
                     : m);
@@ -1426,7 +1444,7 @@ final class Code {
             var plural = what.endsWith("y") ? what.substring(0, what.length() - 1) + "ies" : what + "s";
             var title = Character.toUpperCase(plural.charAt(0)) + plural.substring(1);
             return list(m.notice(""), m.doc().map(d -> titled(title, "of", symbolAt(d))).orElse(title), distinct);
-        }, e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to " + what + " failed", e));
+        }, e -> failed(m, "Go to " + what + " failed", e));
     }
 
     /** Asks the servers for the signature at the caret, in a command. */
@@ -1537,7 +1555,7 @@ final class Code {
                 int to = Math.max(from, Lsp.index(text, span.end()));
                 yield renameBar(quiet, d.get(), name.isEmpty() ? Chars.substring(text, from, to) : name);
             }
-        }, e -> Toasts.show(quiet, lotus.kit.Kit.Tone.ERROR, "Rename failed", e));
+        }, e -> failed(quiet, "Rename failed", e));
     }
 
     private static Next<Pad.Model, Pad.Msg> nothingToRename(Pad.Model m, String why) {
@@ -2058,6 +2076,8 @@ final class Code {
         } else if (m.code().popup().filter(p -> p instanceof Actions).isPresent()) { // the action list, likewise
             keys.putAll(Map.of("up", new ActionMove(-1), "down", new ActionMove(1), "enter", new ActionPick(),
                     "tab", new ActionPick(), "escape", new Dismiss()));
+        } else if (LspPolicy.waiting(m.notice())) { // a question the user asked for waits: Escape cancels it
+            keys.put("escape", new CancelAsk());
         }
         return editor.captures(keys);
     }

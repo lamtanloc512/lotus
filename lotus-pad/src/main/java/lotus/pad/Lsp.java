@@ -195,17 +195,40 @@ final class Lsp {
             return new Status(language, language + " server failed: " + reason);
         }
 
+        /** The server {@code name} for {@code language} is loading its project, and says {@code what} it does now. */
+        static Status loading(String language, String name, String what) {
+            return new Status(language, name + ": " + what);
+        }
+
+        /** The server {@code name} stopped by itself and is being started again, the {@code n}th time in a row. */
+        static Status restarting(String language, String name, int n) {
+            return new Status(language, "Restarting " + name + " (" + n + ")…");
+        }
+
+        /** The server {@code name} stopped {@code n} times in a row and is left stopped until the servers are restarted. */
+        static Status stopped(String language, String name, int n) {
+            return new Status(language, name + " stopped " + n + " times: restart the language servers to try again");
+        }
+
         /** The state a status text says. */
         static ServerState stateOf(String text) {
-            return text.startsWith("Starting ") || text.startsWith("Installing ") ? ServerState.STARTING
+            return text.startsWith("Starting ") || text.startsWith("Installing ") || text.startsWith("Restarting ")
+                    ? ServerState.STARTING
                     : text.startsWith("No ") ? ServerState.MISSING
-                    : text.contains(" server failed: ") ? ServerState.FAILED : ServerState.READY;
+                    : text.contains(" server failed: ") || STOPPED.matcher(text).matches() ? ServerState.FAILED
+                    : text.endsWith(" ready") ? ServerState.READY
+                    : LOADING.matcher(text).matches() ? ServerState.LOADING : ServerState.READY;
         }
+
+        private static final java.util.regex.Pattern STOPPED =
+                java.util.regex.Pattern.compile("\\S+ stopped \\d+ times: .*", java.util.regex.Pattern.DOTALL);
+        private static final java.util.regex.Pattern LOADING =
+                java.util.regex.Pattern.compile("[^\\s:]+: .*", java.util.regex.Pattern.DOTALL);
     }
 
-    /** What a server is doing, as its {@link Status} says. */
+    /** What a server is doing, as its {@link Status} says: {@code LOADING} is a running server still loading its project. */
     enum ServerState {
-        STARTING, READY, MISSING, FAILED
+        STARTING, LOADING, READY, MISSING, FAILED
     }
 
     // ---- positions and indices -------------------------------------------------------------------
