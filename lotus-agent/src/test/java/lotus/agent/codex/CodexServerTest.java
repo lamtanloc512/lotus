@@ -137,6 +137,21 @@ class CodexServerTest {
         assertThat(done.busy()).isFalse();
     }
 
+    /** A sub-agent whose end never comes does not hold the run open: once all is quiet, its thread is asked. */
+    @Example
+    void aSilentSubAgentIsAskedAboutOnceAllIsQuiet() {
+        var quick = new CodexServer(new Codex(dir.resolve("codex")), java.time.Duration.ofMillis(200));
+        try {
+            var events = new ArrayList<AgentEvent>();
+            quick.run(root, "s1", "spawn silent", Session.Mode.ASK, "", "low", c -> false, events::add);
+            assertThat(events).containsSubsequence(within(new AgentEvent.Text("cm1", "Tests pass.")),
+                    AgentEvent.SubAgent.state("th2", Session.AgentState.DONE), new AgentEvent.Finished("", false));
+            assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        } finally {
+            quick.close();
+        }
+    }
+
     @Example
     void spawnsAreReadFromEveryShape() throws IOException {
         var json = new ObjectMapper();

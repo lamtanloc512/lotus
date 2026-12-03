@@ -47,6 +47,7 @@ public final class CodexServer implements AutoCloseable {
     private static final long ANSWER_SECONDS = 60;
 
     private final Codex codex;
+    private final java.time.Duration quiet;
     private final Object lock = new Object();
     private Proc proc;
 
@@ -165,7 +166,17 @@ public final class CodexServer implements AutoCloseable {
 
     /** Running {@code codex}'s app server. */
     public CodexServer(Codex codex) {
+        this(codex, java.time.Duration.ofSeconds(30));
+    }
+
+    /**
+     * Running {@code codex}'s app server; once a turn's own thread finished, a silence of {@code quiet} has the
+     * sub-agents still counted as working asked whether they are ({@code thread/read}), so a child whose end never
+     * comes cannot hold the run open.
+     */
+    CodexServer(Codex codex, java.time.Duration quiet) {
         this.codex = Objects.requireNonNull(codex, "codex");
+        this.quiet = Objects.requireNonNull(quiet, "quiet");
     }
 
     /** The running process, started (and initialized) if there is none. */
@@ -394,7 +405,13 @@ public final class CodexServer implements AutoCloseable {
         var inbox = p.inbox(turn.thread);
         try {
             while (true) {
-                var msg = inbox.take();
+                var msg = turn.ended ? inbox.poll(quiet.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS) : inbox.take();
+                if (msg == null) { // the turn's thread is done and its sub-agents are silent: ask if they still work
+                    if (idle(p, session, turn, emit)) {
+                        return;
+                    }
+                    continue;
+                }
                 var method = msg.path("method").asText();
                 if (msg == ENDED) {
                     turns.remove(session);
@@ -569,6 +586,27 @@ public final class CodexServer implements AutoCloseable {
         turns.remove(session);
         emit.accept(new AgentEvent.Finished("", false));
         return true;
+    }
+
+    /**
+     * Asks each sub-agent counted as working whether its thread still is: one that is not (idle, unloaded, failed,
+     * gone) is done; {@code true} when the run is over then.
+     */
+    private boolean idle(Proc p, String session, Turn turn, Consumer<AgentEvent> emit) {
+        for (var agent : List.copyOf(turn.running)) {
+            String status;
+            try {
+                status = p.call("thread/read", JSON.createObjectNode().put("threadId", agent).put("includeTurns", false))
+                        .path("thread").path("status").path("type").asText("");
+            } catch (IOException e) {
+                status = "";
+            }
+            if (!status.equals("active")) {
+                emit.accept(AgentEvent.SubAgent.state(agent, lotus.agent.Session.AgentState.DONE));
+                turn.running.remove(agent);
+            }
+        }
+        return over(session, turn, emit);
     }
 
     /** Reads sub-agent {@code agent}'s thread for its nickname, role and model (and its task when none was said). */

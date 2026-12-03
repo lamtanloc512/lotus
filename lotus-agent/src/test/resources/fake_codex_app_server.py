@@ -2,7 +2,7 @@
 
 A turn whose text has "run" runs `touch made.txt` after asking; "edit" asks before it writes a.txt; "spawn" starts a
 sub-agent on thread th2 that speaks before its spawn ends, runs `mvn test` (with "ask", first asks to run
-`make clean`), and finishes after the turn's own thread did; anything else answers "hello". The approvals it asks
+`make clean`), and finishes after the turn's own thread did (with "silent", never says it finished); anything else answers "hello". The approvals it asks
 for are answered by the client on the same input.
 """
 import json
@@ -114,6 +114,8 @@ while True:
             note("item/agentMessage/delta", threadId=child, turnId="t9", itemId="cm1", delta="Tests pass.")
             note("item/agentMessage/delta", turnId=turn, itemId="m%d" % turns, delta="I spawned 1 agent.")
             finish(turn)
+            if "silent" in text:
+                continue  # the child's end never comes
             note("thread/tokenUsage/updated", threadId=child, turnId="t9", tokenUsage={
                 "last": {"inputTokens": 50, "cachedInputTokens": 0, "outputTokens": 5, "reasoningOutputTokens": 0,
                          "totalTokens": 55}, "total": {}, "modelContextWindow": 1000})
