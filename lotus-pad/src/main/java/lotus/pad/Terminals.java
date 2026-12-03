@@ -88,10 +88,16 @@ final class Terminals {
      * @param status    running or ended
      * @param outbox    input waiting to be written
      * @param writing   whether a write is under way
+     * @param asked     the size the grid last asked for, which the screen takes from its feed a moment later
+     * @param preedit   what an input method is composing, shown at the cursor until it commits
+     * @param unseen    whether the program printed or rang the bell since the tab was last shown
      */
     record Tab(int id, String title, Path folder, boolean shell, Terminal term, int scroll, float wheel,
-               Optional<TermCells.Selection> selection, Status status, String outbox, boolean writing) {
+               Optional<TermCells.Selection> selection, Status status, String outbox, boolean writing,
+               WindowSize asked, String preedit, boolean unseen) {
         Tab {
+            Objects.requireNonNull(asked, "asked");
+            Objects.requireNonNull(preedit, "preedit");
             Objects.requireNonNull(title, "title");
             Objects.requireNonNull(folder, "folder");
             Objects.requireNonNull(term, "term");
@@ -109,28 +115,49 @@ final class Terminals {
         }
 
         Tab term(Terminal t) {
-            return new Tab(id, title, folder, shell, t, scroll, wheel, selection, status, outbox, writing);
+            return new Tab(id, title, folder, shell, t, scroll, wheel, selection, status, outbox, writing, asked, preedit,
+                    unseen);
         }
 
         Tab title(String t) {
-            return new Tab(id, t, folder, shell, term, scroll, wheel, selection, status, outbox, writing);
+            return new Tab(id, t, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked, preedit,
+                    unseen);
         }
 
         Tab scrolled(int s, float w) {
             int at = Math.max(0, Math.min(s, TermCells.maxScroll(term.screen())));
-            return new Tab(id, title, folder, shell, term, at, w, selection, status, outbox, writing);
+            return new Tab(id, title, folder, shell, term, at, w, selection, status, outbox, writing, asked, preedit,
+                    unseen);
         }
 
         Tab selection(Optional<TermCells.Selection> s) {
-            return new Tab(id, title, folder, shell, term, scroll, wheel, s, status, outbox, writing);
+            return new Tab(id, title, folder, shell, term, scroll, wheel, s, status, outbox, writing, asked, preedit,
+                    unseen);
         }
 
         Tab status(Status s) {
-            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, s, outbox, writing);
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, s, outbox, writing, asked, preedit,
+                    unseen);
         }
 
         Tab outbox(String o, boolean w) {
-            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, o, w);
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, o, w, asked, preedit,
+                    unseen);
+        }
+
+        Tab asked(WindowSize size) {
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, size,
+                    preedit, unseen);
+        }
+
+        Tab preedit(String text) {
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
+                    text, unseen);
+        }
+
+        Tab unseen(boolean u) {
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
+                    preedit, u);
         }
 
         boolean running() {
@@ -343,8 +370,8 @@ final class Terminals {
                 }
                 yield switch (event) {
                     case ProcessEvent.Started _ -> { // the grid's size may have come before the program was there
-                        var screen = tab.get().term().screen();
-                        yield Next.of(m, resize(env, id, screen.cols(), screen.rows()));
+                        var size = tab.get().asked();
+                        yield Next.of(m, resize(env, id, size.columns(), size.rows()));
                     }
                     case ProcessEvent.Output _ -> Next.of(m); // output reaches the model parsed, as Shown
                     case ProcessEvent.Ended(var pid, var exit) -> ended(m, tab.get(), exit, env);
@@ -367,17 +394,18 @@ final class Terminals {
             }
             case Sized(var id, var columns, var rows) -> {
                 var tab = s.tab(id);
-                if (tab.isEmpty()) {
+                var size = new WindowSize(columns, rows);
+                if (tab.isEmpty() || tab.get().asked().equals(size)) {
                     yield Next.of(m);
                 }
-                var screen = tab.get().term().screen();
-                if (screen.cols() == columns && screen.rows() == rows) {
-                    yield Next.of(m);
+                // the feed wraps the screen again off this thread (a full scrollback takes milliseconds) and hands
+                // it over at once; a program that ended keeps its screen, wrapped here
+                var asked = tab.get().asked(size).selection(Optional.empty());
+                if (!asked.running()) {
+                    asked = asked.term(asked.term().resize(columns, rows));
                 }
-                // shown at the new size at once; the program's screen follows from its feed
-                var resized = tab.get().term(tab.get().term().resize(columns, rows)).selection(Optional.empty());
-                var tell = resized.running() ? resize(env, id, columns, rows) : Cmd.<Pad.Msg>none();
-                yield Next.of(m.terminals(s.with(resized.scrolled(resized.scroll(), 0))), tell);
+                var tell = asked.running() ? resize(env, id, columns, rows) : Cmd.<Pad.Msg>none();
+                yield Next.of(m.terminals(s.with(asked.scrolled(asked.scroll(), 0))), tell);
             }
             case Mouse(var id, var mouse) -> s.tab(id).map(t -> mouse(m, env, t, mouse)).orElseGet(() -> Next.of(m));
             case Scroll(var id, var rows) -> s.tab(id).map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(
@@ -434,7 +462,7 @@ final class Terminals {
         var s = m.terminals();
         int id = s.nextId();
         var tab = new Tab(id, title, folder, shell, Terminal.of(COLUMNS, ROWS), 0, 0, Optional.empty(), new Running(),
-                "", false);
+                "", false, new WindowSize(COLUMNS, ROWS), "", false);
         var tabs = new ArrayList<>(s.tabs());
         tabs.add(tab);
         var consoles = env.consoles();

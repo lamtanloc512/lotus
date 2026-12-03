@@ -54,6 +54,16 @@ public final class ScrollbackBench {
                 if (screen.text().isEmpty()) {
                     throw new AssertionError();
                 }
+                double best = Double.MAX_VALUE;
+                for (int i = 0; i < 8; i++) {
+                    long t0 = System.nanoTime();
+                    var wider = screen.resize(cols + 7 + i, 50);
+                    best = Math.min(best, (System.nanoTime() - t0) / 1e6);
+                    if (wider.cols() != cols + 7 + i) {
+                        throw new AssertionError();
+                    }
+                }
+                System.out.printf(Locale.ROOT, "    resize (reflow of %d rows): %.1f ms%n", kept + 50, best);
             }
         }
     }

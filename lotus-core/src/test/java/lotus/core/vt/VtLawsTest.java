@@ -236,6 +236,57 @@ class VtLawsTest {
         assertSound(t.feed(more).screen());
     }
 
+    @Provide
+    Arbitrary<String> reflowText() {
+        var word = Arbitraries.strings().withChars("abcxyz 日本éệ").ofMinLength(0).ofMaxLength(25);
+        return word.list().ofMaxSize(12).map(l -> String.join("\r\n", l));
+    }
+
+    /** Each logical line of {@code s}'s whole text, its trailing blanks dropped. */
+    private static List<String> logical(Screen s) {
+        var out = new java.util.ArrayList<String>();
+        for (var line : s.transcript().split("\n", -1)) {
+            out.add(line.stripTrailing());
+        }
+        while (!out.isEmpty() && out.getLast().isEmpty()) {
+            out.removeLast();
+        }
+        return out;
+    }
+
+    /** Law: wrapping again at any width keeps every character of every logical line, in order. */
+    @Property(tries = 300)
+    void reflowKeepsEveryCharacterInOrder(@ForAll("reflowText") String text, @ForAll("sizes") int[] from,
+                                          @ForAll("sizes") int[] to) {
+        var s = Terminal.of(Screen.blank(Math.max(2, from[0]), from[1], 1000)).feed(Vt.bytes(text)).screen();
+        var resized = s.resize(Math.max(2, to[0]), to[1]);
+        assertThat(logical(resized)).isEqualTo(logical(s));
+        assertSound(resized);
+    }
+
+    /** Law: resizing and resizing back keeps the text, the scrollback's too. */
+    @Property(tries = 300)
+    void resizeThenResizeBackKeepsTheText(@ForAll("reflowText") String text, @ForAll("sizes") int[] from,
+                                          @ForAll("sizes") int[] to) {
+        var s = Terminal.of(Screen.blank(Math.max(2, from[0]), from[1], 1000)).feed(Vt.bytes(text)).screen();
+        var back = s.resize(Math.max(2, to[0]), to[1]).resize(s.cols(), s.rows());
+        assertThat(logical(back)).isEqualTo(logical(s));
+    }
+
+    /** Law: after a resize the cursor is on the character it was on. */
+    @Property(tries = 300)
+    void reflowKeepsTheCursorOnItsCharacter(@ForAll("reflowText") String text, @ForAll @net.jqwik.api.constraints.IntRange(max = 30) int back,
+                                            @ForAll("sizes") int[] to) {
+        var s = Terminal.of(Screen.blank(9, 5, 1000)).feed(Vt.bytes(text + "\u001b[" + back + "D")).screen();
+        var c = s.cursor();
+        var under = s.line(c.row()).cell(c.col());
+        var resized = s.resize(Math.max(2, to[0]), to[1]);
+        var d = resized.cursor();
+        if (!under.text().isBlank() && under.width() > 0) {
+            assertThat(resized.line(d.row()).cell(d.col()).text()).isEqualTo(under.text());
+        }
+    }
+
     @Property
     void resizeToTheSameSizeKeepsTheText(@ForAll("screens") Screen start, @ForAll("contentStreams") byte[] data) {
         var s = Terminal.of(start).feed(data).screen();

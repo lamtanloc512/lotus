@@ -32,6 +32,8 @@ public final class Line {
     int clusterCount;
     final int cols;
     boolean wrapped;
+    /** The last cell is a blank left because a wide character did not fit there and went to the next row. */
+    boolean padded;
     Object owner;
 
     Line(int cols, Object owner, long fill) {
@@ -51,6 +53,7 @@ public final class Line {
         this.clusters = from.clusters == null ? null : from.clusters.clone();
         this.clusterCount = from.clusterCount;
         this.wrapped = from.wrapped;
+        this.padded = from.padded && cols == from.cols;
         this.owner = owner;
         if (cols < from.cps.length && from.cps[cols] == TAIL) {
             cps[cols - 1] = BLANK;
@@ -110,7 +113,9 @@ public final class Line {
                 codes[i] = -2 - count++;
             }
         }
-        return new Line(cols, codes, looks, kept == null ? null : Arrays.copyOf(kept, count), count, wrapped);
+        var frozen = new Line(cols, codes, looks, kept == null ? null : Arrays.copyOf(kept, count), count, wrapped);
+        frozen.padded = padded;
+        return frozen;
     }
 
     public int cols() {
@@ -186,10 +191,10 @@ public final class Line {
         return stripped(fullText());
     }
 
-    /** The text of the row, blanks included, as wide as the row. */
+    /** The text of the row, blanks included, as wide as the row (less a blank a wide character left at its end). */
     public String fullText() {
         var sb = new StringBuilder(cols);
-        for (int i = 0; i < cols; i++) {
+        for (int i = 0, end = padded && wrapped ? cols - 1 : cols; i < end; i++) {
             appendText(code(i), sb);
         }
         return sb.toString();
@@ -240,6 +245,9 @@ public final class Line {
 
     /** Writes code point {@code cp} ({@code width} 1 or 2 cells) at {@code col} with look {@code a}. */
     void put(int col, int cp, int width, long a) {
+        if (col + width >= cols) {
+            padded = false;
+        }
         splitBefore(col, a);
         if (tail(col + width)) {
             blank(col + width, a);
@@ -312,12 +320,16 @@ public final class Line {
         for (int i = from; i < to; i++) {
             blank(i, a);
         }
+        if (to == cols) {
+            padded = false;
+        }
         if (from == 0 && to == cols) {
             wrapped = false;
         }
     }
 
     void insertBlank(int col, int n, long a) {
+        padded = false;
         n = Math.min(n, cols - col);
         if (n <= 0) {
             return;
@@ -334,6 +346,7 @@ public final class Line {
     }
 
     void deleteChars(int col, int n, long a) {
+        padded = false;
         n = Math.min(n, cols - col);
         if (n <= 0) {
             return;
@@ -356,6 +369,7 @@ public final class Line {
         clusters = null;
         clusterCount = 0;
         wrapped = false;
+        padded = false;
         return this;
     }
 
@@ -367,7 +381,7 @@ public final class Line {
     /** Equal rows read the same: the same width, cells, looks and wrap, however each is stored. */
     @Override
     public boolean equals(Object o) {
-        if (!(o instanceof Line l) || l.cols != cols || l.wrapped != wrapped) {
+        if (!(o instanceof Line l) || l.cols != cols || l.wrapped != wrapped || l.padded != padded) {
             return false;
         }
         for (int i = 0; i < cols; i++) {

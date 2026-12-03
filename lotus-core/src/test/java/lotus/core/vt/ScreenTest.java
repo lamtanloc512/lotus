@@ -350,13 +350,28 @@ class ScreenTest {
     }
 
     @Test
-    void resizeKeepsRowsAndCutsColumns() {
+    void resizeWrapsLinesAgainAndKeepsTheCursorOnItsCharacter() {
         var s = screen(6, 3, "abcdef\r\nghijkl").resize(3, 3);
-        assertThat(s.text()).isEqualTo("abc\nghi");
         assertThat(s.cols()).isEqualTo(3);
+        assertThat(s.text()).isEqualTo("def\nghijkl");
+        assertThat(s.transcript()).isEqualTo("abcdef\nghijkl");
+        assertThat(s.cursor().row()).isEqualTo(2);
+        assertThat(s.cursor().pendingWrap()).isTrue();
         s = s.resize(8, 2);
         assertThat(s.rows()).isEqualTo(2);
-        assertThat(s.text()).isEqualTo("abc\nghi");
+        assertThat(s.text()).isEqualTo("abcdef\nghijkl"); // the scrollback's row came back
+        assertThat(s.scrollbackSize()).isZero();
+        assertThat(List.of(s.cursor().row(), s.cursor().col())).isEqualTo(List.of(1, 6));
+    }
+
+    @Test
+    void theCursorPastTheTextKeepsItsPlaceAndThePromptStaysAtTheBottom() {
+        var s = screen(10, 4, "one\r\ntwo\r\n$ ").resize(4, 4);
+        assertThat(s.text()).isEqualTo("one\ntwo\n$");
+        assertThat(List.of(s.cursor().row(), s.cursor().col())).isEqualTo(List.of(2, 2));
+        s = screen(10, 2, "a\r\nb\r\nc\r\n$ ").resize(10, 4);
+        assertThat(s.text()).isEqualTo("a\nb\nc\n$");
+        assertThat(s.cursor().row()).isEqualTo(3);
     }
 
     @Test
@@ -371,8 +386,10 @@ class ScreenTest {
     }
 
     @Test
-    void resizeCutsAWideCharacterInHalfCleanly() {
-        assertThat(screen(4, 1, "ab日").resize(3, 1).text()).isEqualTo("ab");
+    void resizeMovesAWideCharacterThatNoLongerFitsToTheNextRowWhole() {
+        var s = screen(4, 1, "ab日").resize(3, 1);
+        assertThat(s.text()).isEqualTo("日");
+        assertThat(s.transcript()).isEqualTo("ab日");
     }
 
     @Test

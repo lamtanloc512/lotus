@@ -31,6 +31,9 @@ final class Interpreter {
     }
 
     static Screen resize(Screen from, int cols, int rows) {
+        if (from.cols == cols && from.rows == rows) {
+            return from;
+        }
         var in = new Interpreter(new Screen(from));
         in.resizeBuffer(cols, rows);
         if (in.s.primary != null) {
@@ -121,6 +124,7 @@ final class Interpreter {
                 if (!autowrap) {
                     return;
                 }
+                lineW(s.row).padded = true;
                 wrapLine();
             }
         }
@@ -810,7 +814,65 @@ final class Interpreter {
                 | Math.min(ps.get(at + 2), 255);
     }
 
+    /**
+     * The primary screen at a new size, as modern terminals resize it: the scrollback and the rows up to the cursor
+     * (or the last that holds something) are wrapped again at the new width ({@link Reflow}), and the screen shows the
+     * last rows of the result, so the prompt stays at the bottom where it was; growing taller brings rows back from
+     * the scrollback. The cursor keeps its character.
+     */
+    private void reflowBuffer(int cols, int rows) {
+        int oldRing = s.ringSize;
+        int last = s.row;
+        for (int r = s.rows - 1; r > s.row; r--) {
+            if (!s.lines[r].isBlank()) {
+                last = r;
+                break;
+            }
+        }
+        var all = new java.util.ArrayList<Line>(oldRing + last + 1);
+        for (int i = 0; i < oldRing; i++) {
+            all.add(s.ring[(s.ringHead + i) % s.ring.length]);
+        }
+        for (int r = 0; r <= last; r++) {
+            all.add(s.lines[r]);
+        }
+        var wrapped = Reflow.wrap(all, oldRing + s.row, s.col, s.wrapPending, cols, token);
+        var out = wrapped.rows();
+        int total = out.size();
+        int top = Math.max(0, Math.max(total - rows, wrapped.cursorRow() - rows + 1));
+        top = Math.min(top, wrapped.cursorRow());
+        long dropped = s.scrolledOff - oldRing;
+        s.ring = null;
+        s.ringHead = 0;
+        s.ringSize = 0;
+        s.ringOwner = token;
+        for (int i = Math.max(0, top - s.limit); i < top; i++) {
+            pushScrollback(out.get(i));
+        }
+        s.scrolledOff = dropped + top;
+        var lines = new Line[rows];
+        for (int r = 0; r < rows; r++) {
+            lines[r] = top + r < total ? out.get(top + r) : new Line(cols, token, 0);
+        }
+        var tabs = java.util.Arrays.copyOf(s.tabs, cols);
+        Screen.defaultTabs(cols, Math.min(s.cols, cols), tabs);
+        s.tabs = tabs;
+        s.lines = lines;
+        s.cols = cols;
+        s.rows = rows;
+        s.row = wrapped.cursorRow() - top;
+        s.col = wrapped.cursorCol();
+        s.wrapPending = wrapped.pending() && mode(Mode.AUTOWRAP);
+        s.top = 0;
+        s.bottom = rows - 1;
+        clamp();
+    }
+
     private void resizeBuffer(int cols, int rows) {
+        if (s.primary == null) {
+            reflowBuffer(cols, rows);
+            return;
+        }
         int oldRows = s.rows;
         var old = s.lines;
         var out = new Line[rows];
