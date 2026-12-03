@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Locale;
 import java.util.Set;
 import lotus.core.Interaction;
@@ -46,6 +47,9 @@ final class BlockBench {
                 System.out.printf(Locale.ROOT, "startup (before the window): login shell PATH %d ms (%d dirs), git found and run %d ms, ant %d ms%n",
                         shell, path.size(), g, c);
             }
+        }
+        if (which.contains("launch")) {
+            launch(big);
         }
         if (which.contains("quick")) {
             quick(big);
@@ -89,6 +93,28 @@ final class BlockBench {
             long idx = ms(t);
             System.out.printf(Locale.ROOT, "walk run %d: list root %d entries %d ms; list assets %d entries %d ms; index %d files %d ms%n",
                     i, top.size(), listTop, assets.size(), listAssets, index.size(), idx);
+        }
+    }
+
+    private static void launch(Path big) throws Exception {
+        var theme = Theme.light();
+        try (var skia = SkiaText.of(theme.fonts().sans())) {
+            var path = lotus.pad.SearchPath.immediate();
+            var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new FrameBench.ReadyAgent(), p -> { }, Pad.Watcher.NONE,
+                    new DesktopShell(lotus.api.Platform.current()), List::of, LanguagePort.NONE, SessionFiles.home(), Lotuspad.git(path),
+                    lotus.process.Processes.local(), HotExit.Backups.NONE);
+            for (int i = 0; i < 3; i++) {
+                long t = System.nanoTime();
+                var program = Lotuspad.program(big, theme, Optional.empty(), env, PadView.Chrome.MAC);
+                long built = ms(t);
+                t = System.nanoTime();
+                var h = lotus.core.Headless.start(program, lotus.core.Size.of(1200, 800), skia, lotus.api.Platform.MAC);
+                long started = ms(t);
+                t = System.nanoTime();
+                h.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+                System.out.printf(Locale.ROOT, "launch on the big project: program built %d ms, first frame and every launch command %d ms, then editor view %d ms%n",
+                        built, started, ms(t));
+            }
         }
     }
 
@@ -215,6 +241,19 @@ final class BlockBench {
         });
         rig.warm(20);
         System.out.printf(Locale.ROOT, "tabs: %d open%n", rig.state.docs().size());
+        var real = new Pad.Env(() -> { }, Optional::empty, p -> { }, new FrameBench.ReadyAgent(), p -> { }, Pad.Watcher.NONE,
+                new DesktopShell(lotus.api.Platform.current()), List::of, new LspClients(SearchPath.immediate()),
+                SessionFiles.home(), lotus.git.GitPort.NONE);
+        lotus.api.Next<Pad.Model, Pad.Msg> base = lotus.api.Next.of(rig.state);
+        for (int round = 0; round < 4; round++) {
+            long t = System.nanoTime();
+            int n = 500;
+            for (int i = 0; i < n; i++) {
+                Code.follow(rig.state, new Toasts.Close(0), base, real);
+            }
+            System.out.printf(Locale.ROOT, "60 tabs: Code.follow with the real language port, per message: %.2f ms%n",
+                    (System.nanoTime() - t) / 1e6 / n);
+        }
         var typing = new FrameBench.Stats("60 tabs: typing");
         for (int i = 0; i < 100; i++) {
             rig.now += 0.1;
