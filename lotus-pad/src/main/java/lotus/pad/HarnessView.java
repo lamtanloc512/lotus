@@ -427,6 +427,11 @@ final class HarnessView {
      * changes, each a section whose header folds it, the changes below a divider that drags to share the height.
      */
     static Node.Box<Pad.Msg> right(Pad.Model m, Kit<Pad.Msg> k) {
+        return FilePreviewView.panel(m, k, overview(m, k));
+    }
+
+    /** The panel's overview: the session's facts, plan, sub-agents, commands and changes. */
+    private static Node.Box<Pad.Msg> overview(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var h = m.harness();
@@ -1529,7 +1534,7 @@ final class HarnessView {
      * A whole file's changes, hunk by hunk, as {@code git diff} shows them; with the session's id, each hunk can
      * be accepted or rejected.
      */
-    private static List<Node.Keyed<Pad.Msg>> diffView(FileChange change, Optional<String> session, Kit<Pad.Msg> k) {
+    static List<Node.Keyed<Pad.Msg>> diffView(FileChange change, Optional<String> session, Kit<Pad.Msg> k) {
         var out = new ArrayList<Node.Keyed<Pad.Msg>>();
         int shown = 0;
         int i = 0;

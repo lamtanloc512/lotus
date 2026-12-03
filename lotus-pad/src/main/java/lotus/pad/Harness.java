@@ -193,7 +193,8 @@ final class Harness {
                 list.add(Session.start("s" + (++n), mode));
             }
             int shown = i < current ? current - 1 : Math.min(current, list.size() - 1);
-            var tabs = layout.closed(sessions.get(i).id()).opened(list.get(shown).id());
+            var tabs = layout.closed(sessions.get(i).id()).chat(layout.chat().forgotten(sessions.get(i).id()))
+                    .opened(list.get(shown).id());
             return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n, effort, tabs, library);
         }
 
@@ -658,6 +659,53 @@ final class Harness {
     record OpenChatLink(String target) implements Msg {
     }
 
+    /**
+     * Open {@code path} in the Agent view's right-hand panel ({@link FilePreview}) in {@code mode}, revealing and marking
+     * {@code line} (from 1; 0 for none).
+     */
+    record Preview(String path, FilePreview.Mode mode, int line) implements Msg {
+    }
+
+    /** The file {@code path} of session {@code session} was read. */
+    record PreviewRead(String session, String path, FilePreview.Body body) implements Msg {
+    }
+
+    /** Show the tab of the file {@code path}. */
+    record PreviewShow(String path) implements Msg {
+    }
+
+    /** Show the panel's overview. */
+    record PreviewOverview() implements Msg {
+    }
+
+    /** Close the tab of the file {@code path}. */
+    record PreviewClose(String path) implements Msg {
+    }
+
+    /** Close the shown file's tab (Close File Preview). */
+    record ClosePreview() implements Msg {
+    }
+
+    /** Show the file {@code path} as its text or as the session's change to it. */
+    record PreviewMode(String path, FilePreview.Mode mode) implements Msg {
+    }
+
+    /** Leave the viewer for the composer (Escape). */
+    record PreviewBlur() implements Msg {
+    }
+
+    /** The viewer of {@code path} was scrolled to {@code view}. */
+    record PreviewViewed(String path, lotus.api.Viewport view) implements Msg {
+    }
+
+    /** Take the mark off the line of {@code path} in session {@code session}, asked for the {@code reveal}th time. */
+    record PreviewUnmark(String session, String path, int reveal) implements Msg {
+    }
+
+    /** Open {@code path} in the Editor view, at {@code line} (from 1; 0 for the start). */
+    record PreviewEditor(String path, int line) implements Msg {
+    }
+
     /** The splitter left of the right-hand panel is dragged. */
     record ResizeRight(lotus.api.Drag drag) implements Msg {
     }
@@ -881,6 +929,7 @@ final class Harness {
                     next = drain(next, id, env);
                 }
                 next = AgentFiles.refresh(next, m, id, event, env); // the folder panel and quick open see what it made
+                next = Previews.refresh(next, m, id, event); // and the files the panel shows
                 // a turn that ended or paused is worth keeping; the text streaming in is not
                 yield event instanceof AgentEvent.Finished || event instanceof AgentEvent.Approval
                         ? keep(next, id, env) : next;
@@ -909,6 +958,10 @@ final class Harness {
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open the session", e));
             case Kept(var outcome) -> outcome.fold(ok -> Next.<Pad.Model, Pad.Msg>of(m),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not update the saved sessions", e));
+            case OpenFile(var path) when h.view() == View.AGENT -> Previews.open(m, path, FilePreview.Mode.FILE, 0);
+            case OpenDiff(var path) when h.view() == View.AGENT -> Previews.open(m, path, FilePreview.Mode.DIFF, 0);
+            case Preview _, PreviewRead _, PreviewShow _, PreviewOverview _, PreviewClose _, ClosePreview _, PreviewMode _,
+                 PreviewBlur _, PreviewViewed _, PreviewUnmark _, PreviewEditor _ -> Previews.update(m, msg, env);
             case OpenFile(var path) -> {
                 var file = h.layout().root(h.session().id(), m.root()).resolve(path).normalize();
                 yield Next.of(m, Cmd.perform(() -> Disk.read(file), r -> r.fold(
@@ -1139,21 +1192,28 @@ final class Harness {
                         e -> new Settings.Models(host, false, List.of(), e));
                 yield Next.of(m.harness(h.layout(h.layout().chat(chat.models(listed)))));
             }
+            case OpenChatLink(var target) when h.view() == View.AGENT
+                    && Previews.place(h.layout().root(h.session().id(), m.root()), target).isPresent() -> {
+                var place = Previews.place(h.layout().root(h.session().id(), m.root()), target).orElseThrow();
+                yield Previews.open(m, place.path(), FilePreview.Mode.FILE, place.line());
+            }
             case OpenChatLink(var target) -> Code.update(m, new Code.OpenLink(chatLink(h.layout().root(h.session().id(),
                     m.root()), target)), env);
             case ResizeRight(var drag) -> {
+                boolean viewing = h.view() == View.AGENT && h.layout().chat().preview(h.session().id()).viewing();
                 if (drag.phase() == lotus.api.Drag.Phase.START) {
-                    yield Next.of(m.harness(h.layout(h.layout().base(m.prefs().panel()))));
+                    yield Next.of(m.harness(h.layout(h.layout().base(FilePreview.width(m.prefs().panel(),
+                            h.layout().chat().viewing(), viewing)))));
                 }
                 // narrower than the least width the panel closes; the same drag can open it again
-                int most = Prefs.most(Prefs.PANEL_MAX, Prefs.PANEL_MIN, drag.within().width(),
-                        PadView.CONTENT_BASIS + Pad.SPLITTER); // the text keeps its room
+                int most = FilePreview.most(viewing, drag.within().width(), PadView.CONTENT_BASIS + Pad.SPLITTER); // the text keeps its room
                 var fit = Prefs.fit(h.layout().base() - drag.dx(), Prefs.PANEL_MIN, most);
-                var next = fit.isPresent()
-                        ? m.prefs(m.prefs().panel(fit.getAsInt())).harness(h.layout(h.layout().right(true)))
-                        : m.harness(h.layout(h.layout().right(false)));
+                // while a file is shown the drag sets the viewer's own width, and the overview's stays as it was
+                var next = fit.isEmpty() ? m.harness(h.layout(h.layout().right(false)))
+                        : viewing ? m.harness(h.layout(h.layout().chat(h.layout().chat().viewing(fit.getAsInt())).right(true)))
+                        : m.prefs(m.prefs().panel(fit.getAsInt())).harness(h.layout(h.layout().right(true)));
                 var prefs = next.prefs();
-                yield drag.phase() == lotus.api.Drag.Phase.END ? Next.of(next, Cmd.perform(() -> {
+                yield drag.phase() == lotus.api.Drag.Phase.END && !viewing ? Next.of(next, Cmd.perform(() -> {
                     env.savePrefs().accept(prefs);
                     return true;
                 }, r -> new Done())) : Next.of(next);

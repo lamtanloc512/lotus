@@ -24,9 +24,12 @@ import lotus.agent.Session;
  * @param models    the models the agent's service lists, as far as they were asked for
  * @param backend   what runs the model, as the panel names it (a service's name, Codex, or a host)
  * @param took      how long each session's last finished turn took, in whole seconds
+ * @param previews  the files each session has open in the panel ({@link FilePreview}), by session id; a session with none
+ *                  has no entry
+ * @param viewing   the width the user gave the panel while it shows a file ({@link FilePreview#width})
  */
 record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, float split, Settings.Models models,
-            String backend, Map<String, Integer> took) {
+            String backend, Map<String, Integer> took, Map<String, FilePreview> previews, int viewing) {
 
     /** The least and most of the panel's height the sections above Changes take. */
     static final float SPLIT_MIN = 0.15f, SPLIT_MAX = 0.85f;
@@ -39,9 +42,12 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         Objects.requireNonNull(models, "models");
         Objects.requireNonNull(backend, "backend");
         took = Map.copyOf(took);
+        previews = Map.copyOf(previews);
+        viewing = Math.clamp(viewing, Prefs.PANEL_MIN, FilePreview.FILE_MAX);
     }
 
-    static final Chat EMPTY = new Chat(Set.of(), Set.of(), Set.of(), 0.5f, Settings.Models.NONE, "", Map.of());
+    static final Chat EMPTY = new Chat(Set.of(), Set.of(), Set.of(), 0.5f, Settings.Models.NONE, "", Map.of(), Map.of(),
+            FilePreview.FILE_DEFAULT);
 
     /** The right-hand panel's sections, top to bottom. */
     enum Section {
@@ -88,7 +94,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(key)) {
             set.add(key);
         }
-        return new Chat(set, unclipped, folded, split, models, backend, took);
+        return new Chat(set, unclipped, folded, split, models, backend, took, previews, viewing);
     }
 
     /** Part {@code key}'s long text shown whole, or clipped again. */
@@ -97,7 +103,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(key)) {
             set.add(key);
         }
-        return new Chat(flipped, set, folded, split, models, backend, took);
+        return new Chat(flipped, set, folded, split, models, backend, took, previews, viewing);
     }
 
     /** Section {@code s} folded to its header, or opened again. */
@@ -106,25 +112,53 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(s)) {
             set.add(s);
         }
-        return new Chat(flipped, unclipped, set, split, models, backend, took);
+        return new Chat(flipped, unclipped, set, split, models, backend, took, previews, viewing);
     }
 
     Chat split(float at) {
-        return new Chat(flipped, unclipped, folded, at, models, backend, took);
+        return new Chat(flipped, unclipped, folded, at, models, backend, took, previews, viewing);
     }
 
     Chat models(Settings.Models m) {
-        return new Chat(flipped, unclipped, folded, split, m, backend, took);
+        return new Chat(flipped, unclipped, folded, split, m, backend, took, previews, viewing);
     }
 
     Chat backend(String b) {
-        return new Chat(flipped, unclipped, folded, split, models, b, took);
+        return new Chat(flipped, unclipped, folded, split, models, b, took, previews, viewing);
+    }
+
+    /** The files session {@code id} has open in the panel. */
+    FilePreview preview(String id) {
+        return previews.getOrDefault(id, FilePreview.EMPTY);
+    }
+
+    /** Session {@code id}'s open files as {@code p}; a session with none is not kept. */
+    Chat preview(String id, FilePreview p) {
+        var map = new HashMap<>(previews);
+        if (p.tabs().isEmpty()) {
+            map.remove(id);
+        } else {
+            map.put(id, p);
+        }
+        return new Chat(flipped, unclipped, folded, split, models, backend, took, map, viewing);
+    }
+
+    /** Without what session {@code id} had open: the session is gone. */
+    Chat forgotten(String id) {
+        var map = new HashMap<>(previews);
+        map.remove(id);
+        return new Chat(flipped, unclipped, folded, split, models, backend, took, map, viewing);
+    }
+
+    /** The panel given {@code width} while it shows a file. */
+    Chat viewing(int width) {
+        return new Chat(flipped, unclipped, folded, split, models, backend, took, previews, width);
     }
 
     /** Session {@code id}'s last turn took {@code seconds}. */
     Chat took(String id, int seconds) {
         var map = new HashMap<>(took);
         map.put(id, seconds);
-        return new Chat(flipped, unclipped, folded, split, models, backend, map);
+        return new Chat(flipped, unclipped, folded, split, models, backend, map, previews, viewing);
     }
 }
