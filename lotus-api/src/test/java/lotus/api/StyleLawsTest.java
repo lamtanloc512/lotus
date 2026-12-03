@@ -50,6 +50,7 @@ class StyleLawsTest {
         assertThat(c.maxWidth()).isEqualTo(b.maxWidth().isPresent() ? b.maxWidth() : a.maxWidth());
         assertThat(c.fontFamily()).isEqualTo(b.fontFamily().or(a::fontFamily));
         assertThat(c.cursor()).isEqualTo(b.cursor().or(a::cursor));
+        assertThat(c.selectable()).isEqualTo(b.selectable().or(a::selectable));
     }
 
     @Property

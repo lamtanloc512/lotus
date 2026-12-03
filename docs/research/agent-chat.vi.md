@@ -1,0 +1,75 @@
+# Khung chat của agent: các ADE khác làm gì, Lotuspad giờ làm gì, còn lại gì
+
+> Bản tiếng Anh (agent đọc): [agent-chat.md](agent-chat.md). Sửa bản này thì sửa bản kia trong cùng commit.
+
+Ngày: 2026-12-03. Phạm vi: chế độ Agent của Lotuspad (bản hội thoại, thẻ công cụ, ô soạn) và khung bên phải.
+
+## Đã xem những gì
+
+Ghi chú này không tải trang nào: nó viết từ những gì các công cụ này đã cho thấy trong các bản phát hành công khai
+đến cuối 2025, nên hãy kiểm lại với chính công cụ trước khi dựa vào.
+
+| Công cụ | Khung chat của agent làm tốt điều gì |
+|---|---|
+| Zed (agent panel) | Markdown được vẽ, chữ chọn được; lời gọi công cụ là một dòng mở ra được; khối code có nút chép; thanh "files changed" cho mỗi luồng với Review và Reject All; chọn model và profile ngay ô soạn; đồng hồ token. |
+| Cursor (agent) | Gộp các công cụ đã gập ("Read 3 files"); diff ngay trong dòng cho mỗi lần sửa, nhận hoặc bỏ; mỗi tin nhắn một checkpoint để quay lại; hàng đợi tin nhắn khi agent đang chạy; chip @-mention cho tệp, thư mục, tài liệu và web. |
+| Claude Code (desktop và terminal) | Dòng trạng thái sống: vòng quay, đang làm gì, thời gian đã trôi, token; phần suy nghĩ gập lại; danh sách việc agent tự cập nhật; sửa đổi hiện thành diff; Esc để ngắt và tin nhắn xếp hàng khi nó đang làm. |
+| Ứng dụng OpenAI Codex | Mỗi tác vụ là một thẻ có trạng thái; tóm tắt diff mỗi tác vụ với "apply" hoặc "create PR"; đầu ra lệnh dài được gập; worktree cho mỗi tác vụ. |
+| opencode | Giao diện terminal với thanh bên: ngữ cảnh đã dùng, chi phí và tệp đã sửa theo phiên; lời gọi công cụ gập thành một dòng; đổi model theo phiên. |
+| Conductor | Nhiều agent chạy song song trong các worktree; xem diff từng workspace trước khi gộp; trạng thái nhìn qua trong một danh sách. |
+| Windsurf (Cascade) | Các bước gập lại kèm kết quả; chân trang "files changed" mỗi lượt với Accept all và Reject all; đi tiếp từ một checkpoint. |
+
+Điểm chung: bản hội thoại đọc như văn xuôi, công cụ xong thì gập thành một dòng, mỗi lượt kết thúc bằng những gì
+đã đổi, ô soạn chọn được model, và một khung bên hoặc chân trang đếm ngữ cảnh và tệp.
+
+## Lotuspad giờ làm gì
+
+1. **Markdown được vẽ.** Câu trả lời đi qua `Markdown.read` (đoạn văn, tiêu đề, đậm, nghiêng, code trong dòng,
+   liên kết, danh sách, trích dẫn chứa khối, bảng dùng dấu `|`, đường kẻ, khối code có rào) và `MarkdownView` vẽ
+   chúng. Khối code là trình soạn chỉ đọc, tô màu bằng bộ tô màu của Lotuspad theo chủ đề cú pháp, kèm tên ngôn
+   ngữ và nút Copy. Liên kết mở trong trình duyệt, hoặc trong trình soạn nếu là đường dẫn trong thư mục của phiên
+   (`path:12` hoặc `#L12` cho dòng). Câu trả lời đang chảy về giữ nguyên các nút: khối được khóa theo vị trí, và một
+   rào chưa đóng đã là code. `Markdown.cached` nhớ những gì vừa đọc (có giới hạn số văn bản và số ký tự), nên bản
+   hội thoại dài không phải đọc lại mọi câu trả lời mỗi khung hình. Thẻ hover dùng cùng bộ đọc và cách vẽ.
+2. **Thẻ công cụ gập được.** Đầu thẻ (mũi tên, biểu tượng, việc đã làm, `+a −r`, trạng thái) mở và đóng thẻ. Thẻ
+   mở khi công cụ đang chạy, đang chờ trả lời hoặc thất bại, và đóng khi xong êm, cho đến khi người dùng lật nó
+   (`Chat.flipped`: lần bấm lật nó khỏi mặc định). Khi mở, thẻ cho thấy lệnh và đầu ra, chỗ sửa dạng diff, hoặc đầu
+   ra bằng phông code, cắt còn 12 dòng (12 dòng cuối với một lệnh) kèm "Show all N lines", và các nút nhẹ: Copy
+   command, Copy output, Open file hoặc Open diff.
+3. **Chữ chọn và chép được.** Bản hội thoại là `selectable()`: kéo chuột qua chữ đã vẽ để chọn xuyên đoạn, từ và
+   thẻ, ⌘C để chép (`lotus.core.TextSelections`). Khối code chọn như trình soạn. Mỗi yêu cầu và mỗi lượt đã xong có
+   nút Copy.
+4. **Menu model.** Chip model trên ô soạn hỏi dịch vụ của agent danh sách model (`AgentPort.models`, mỗi dịch vụ
+   một lần, giữ trong `Chat.models`) và liệt kê kèm cỡ ngữ cảnh, rồi mức nỗ lực, rồi "Other services and keys…"
+   (Cài đặt). Chọn một model là cấu hình agent (`Catalog.use`), áp dụng từ yêu cầu kế tiếp. Cửa sổ ngữ cảnh hiển thị
+   lấy từ danh sách của dịch vụ khi nó có nói.
+5. **Khung bên phải.** Các mục gập được: Session (ngữ cảnh đã dùng so với cửa sổ kèm thanh, model và mức nỗ lực,
+   chạy trên đâu, chế độ, số yêu cầu và lời gọi công cụ, thời gian đang làm hoặc thời gian của lượt trước, số token
+   đã viết, số tệp đã đổi kèm `+a −r`), Plan (danh sách việc mới nhất), Commands (mỗi lệnh kèm kết quả), và Changes
+   dưới một vách ngăn kéo được để chia chiều cao (`Chat.split`).
+6. **Hover khắp nơi.** Mọi thứ bấm được trong chế độ Agent và khung bên sáng lên dưới con trỏ: đầu thẻ, liên kết,
+   chip tệp, đầu mục, vách ngăn, các dòng và ghi chú trong Review, và các điều khiển của kit.
+7. **Nút nhẹ.** Hành động là nút chữ dạng ghost có biểu tượng (Copy, Revert, Review, Open diff, Show all); chỉ Send,
+   Allow và commit còn tô đặc. Các nút viền trong hộp thoại của agent thành nút ghost.
+8. **Cuối một lượt.** Dưới mục cuối của lượt đã xong: Copy (câu trả lời của lượt), số tệp đã đổi kèm `+a −r`, một
+   chip mỗi tệp mở diff của nó, và Review. Phần suy nghĩ gập thành một dòng ("Thinking" và vài chữ đầu), mở khi nó
+   là việc mới nhất của agent đang làm.
+
+Giữ từ trước: dòng trạng thái đang làm với vòng quay, bước hiện tại và đồng hồ; hàng đợi các yêu cầu gõ khi agent
+đang làm; Revert theo từng yêu cầu (checkpoint); xin phép kèm xem trước.
+
+## Còn lại gì
+
+- **Chi phí.** Chưa có bảng giá, nên khung bên chỉ hiện token, không hiện tiền.
+- **Model riêng cho từng phiên.** Menu đổi cài đặt của agent, mọi phiên đều dùng; muốn phiên giữ model riêng thì
+  `AgentPort.run` phải nhận model.
+- **Codex cạnh dịch vụ API trong cùng menu.** Menu liệt kê model của dịch vụ hiện tại; chuyển giữa Codex và khóa
+  API vẫn nằm trong Cài đặt.
+- **Nhảy về cuối.** Bản hội thoại theo nội dung mới khi người dùng đang ở cuối (`ScrollAnchor.END`), nhưng chưa có
+  nút để quay lại sau khi cuộn lên: view không thấy được độ cuộn.
+- **Hành động hiện khi hover.** Các hành động luôn hiện, nhẹ nhàng; muốn chỉ hiện dưới con trỏ thì cần cách để hover
+  của một hộp làm lộ ra các con của nó.
+- **Sửa và thử lại.** Revert đưa yêu cầu về ô soạn; chưa có nút Retry một lần bấm.
+- **Chọn chữ.** Chưa tự cuộn khi kéo quá mép bản hội thoại, chưa Shift-click để nối dài, và Copy chưa có trong menu
+  chuột phải cho chữ đã vẽ.
+- **Bảng.** Các cột chia đều bề ngang; chưa canh lề theo hàng `:---:`.

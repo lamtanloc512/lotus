@@ -186,6 +186,13 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         p.layout(Float.isFinite(maxWidth) ? maxWidth : UNBOUNDED_LAYOUT);
         // an empty paragraph reports -Float.MAX_VALUE as its longest line
         float longest = Math.max(0, p.getLongestLine());
+        if (text.endsWith(" ") && p.getLineNumber() == 1) {
+            // Skia leaves a line's trailing spaces out of its width; on a line of its own a text keeps them, as the
+            // monospace measurer does, so a row of words that carry their spaces keeps the spaces between them
+            for (var box : p.getRectsForRange(0, text.length(), RectHeightMode.TIGHT, RectWidthMode.TIGHT)) {
+                longest = Math.max(longest, box.getRect().getRight());
+            }
+        }
         // whole pixels, never past the limit: Skia breaks words that do not fit, so laying out again at the
         // returned width always breaks the same lines
         float width = Math.min((float) Math.ceil(longest), maxWidth);
@@ -270,6 +277,29 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             right = Math.max(right, box.getRect().getRight());
         }
         return right;
+    }
+
+    /**
+     * The lines the paragraph breaks, laid out as {@link #draw} lays it out (half a pixel wider than the box): their
+     * starts from Skia's line metrics. Asked only for text being selected, so it is not cached beyond the paragraph.
+     */
+    @Override
+    public List<Integer> lineStarts(String text, TextSpec spec, float maxWidth) {
+        if (text.isEmpty()) {
+            return List.of(0);
+        }
+        var p = paragraph(text, spec, 0xFF000000);
+        p.layout(Float.isFinite(maxWidth) ? maxWidth + WIDTH_SLACK : UNBOUNDED_LAYOUT);
+        var lines = p.getLineMetrics();
+        var starts = new ArrayList<Integer>(Math.max(1, lines.length));
+        starts.add(0);
+        for (var line : lines) {
+            int start = Math.min((int) line.getStartIndex(), text.length());
+            if (start > starts.getLast()) {
+                starts.add(start);
+            }
+        }
+        return List.copyOf(starts);
     }
 
     /** Draws {@code text} wrapped to {@code width}, its top-left corner at ({@code x}, {@code y}). */

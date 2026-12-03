@@ -1019,7 +1019,7 @@ public final class Pad {
         return switch (msg) {
             case Listed _, Indexed _, Opened _, Reloaded _, Changed _, Watched _, WatchEnded _, Saved _, Caret _,
                  Remembered _, Quitting _, Harness.Event _, Harness.Ended _, Harness.FileLoaded _, Harness.KeySaved _, Harness.SignedIn _, Harness.SignedOut _, Harness.CodexReady _,
-                 Harness.Done _, Harness.Kept _, Harness.StoredListed _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
+                 Harness.Done _, Harness.Kept _, Harness.StoredListed _, Harness.ModelsListed _, Harness.Second _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
                  Code.Highlighted _, Code.Called _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
                  Code.EditWritten _, Code.Commanded _, Code.Recheck _, Code.Restarted _, Code.ServerSettingsReady _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Tasks.Found _ -> true;

@@ -2171,135 +2171,17 @@ final class Code {
     private static final int DOC_LINES = 400;
 
     /**
-     * Hover text drawn from {@link Markdown#read}: paragraphs as runs that wrap, code in the code font on a
-     * tinted ground, headings, list items and rules. A link is its text in the link colour; pressing it sends
-     * {@link OpenLink}.
+     * Hover text drawn from {@link Markdown#read} by {@link MarkdownView}: code in the code font on a tinted
+     * ground, a link in the link colour that sends {@link OpenLink}.
      */
     static lotus.api.Node<Pad.Msg> markdown(String text, lotus.kit.Kit<Pad.Msg> k) {
-        var ui = k.ui();
         var t = k.theme();
         var lines = text.lines().toList();
         var cut = lines.size() > DOC_LINES ? String.join("\n", lines.subList(0, DOC_LINES)) + "\n\u2026" : text;
-        var blocks = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-        for (var block : Markdown.read(cut)) {
-            lotus.api.Node<Pad.Msg> node = switch (block) {
-                case Markdown.Paragraph p -> flow(p.spans(), false, k);
-                case Markdown.Heading h -> flow(h.spans(), true, k);
-                case Markdown.Item item -> ui.row(k.text(item.marker(), lotus.kit.Type.SM).color(t.mutedForeground()).noWrap(),
-                                flow(item.spans(), false, k).grow(1))
-                        .gap(t.space(1.5f)).padding(lotus.api.Insets.of(0, 0, 0, item.depth() * t.space(3)));
-                case Markdown.Fence f -> ui.column(k.text(f.text(), lotus.kit.Type.SM).fontFamily(t.fonts().mono())
-                                .color(t.foreground()))
-                        .padding(lotus.api.Insets.all(t.space(2))).radius(t.radiusSm()).background(t.muted());
-                case Markdown.Rule _ -> k.separator();
-            };
-            blocks.add(node.key(blocks.size()));
-        }
-        return ui.column(blocks).gap(t.space(2));
-    }
-
-    /** A piece of a word: its text and how it is drawn. */
-    private record Piece(String text, Markdown.Text style) {
-    }
-
-    /**
-     * Runs as lines of words that wrap: each word is a row of its pieces (so a link or code span stays whole
-     * and joined to the punctuation next to it), the words flow in a wrapping row, and a line break starts
-     * another row.
-     */
-    private static lotus.api.Node.Box<Pad.Msg> flow(List<Markdown.Span> spans, boolean heading, lotus.kit.Kit<Pad.Msg> k) {
-        var lines = new ArrayList<lotus.api.Node<Pad.Msg>>();
-        var line = new ArrayList<Markdown.Span>();
-        for (var span : spans) {
-            if (span instanceof Markdown.Break) {
-                if (!line.isEmpty()) {
-                    lines.add(line(line, heading, k));
-                }
-                line.clear();
-            } else {
-                line.add(span);
-            }
-        }
-        if (!line.isEmpty()) {
-            lines.add(line(line, heading, k));
-        }
-        var keyed = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-        for (var l : lines) {
-            keyed.add(l.key(keyed.size()));
-        }
-        return k.ui().column(keyed);
-    }
-
-    /** One line of a paragraph: unstyled text is one text that wraps by itself, anything else flows word by word. */
-    private static lotus.api.Node<Pad.Msg> line(List<Markdown.Span> spans, boolean heading, lotus.kit.Kit<Pad.Msg> k) {
-        var t = k.theme();
-        boolean plain = spans.stream().allMatch(s -> s instanceof Markdown.Text r && !r.strong() && !r.emphasis()
-                && !r.code() && r.link().isEmpty());
-        if (plain) {
-            var text = k.text(Markdown.shown(spans), lotus.kit.Type.SM).color(t.foreground());
-            return heading ? text.fontWeight(lotus.api.FontWeight.BOLD) : text;
-        }
-        var words = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-        var word = new ArrayList<Piece>();
-        for (var span : spans) {
-            if (span instanceof Markdown.Text run) {
-                var text = run.text();
-                int i = 0;
-                while (i < text.length()) {
-                    int j = i;
-                    boolean space = Character.isWhitespace(text.charAt(i));
-                    while (j < text.length() && Character.isWhitespace(text.charAt(j)) == space) {
-                        j++;
-                    }
-                    if (space) {
-                        endWord(word, words, heading, k);
-                    } else {
-                        word.add(new Piece(text.substring(i, j), run));
-                    }
-                    i = j;
-                }
-            }
-        }
-        endWord(word, words, heading, k);
-        return k.ui().row(words).wraps().gap(t.size(lotus.kit.Type.SM) * SPACE).align(lotus.api.Align.CENTER);
-    }
-
-    /** The width of a space, in font sizes. */
-    private static final float SPACE = 0.27f;
-
-    private static void endWord(List<Piece> word, List<lotus.api.Node.Keyed<Pad.Msg>> words, boolean heading,
-                                lotus.kit.Kit<Pad.Msg> k) {
-        if (word.isEmpty()) {
-            return;
-        }
-        var ui = k.ui();
-        var t = k.theme();
-        var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-        for (var piece : word) {
-            var style = piece.style();
-            var text = k.text(piece.text(), lotus.kit.Type.SM).noWrap()
-                    .color(style.link().isPresent() ? t.info() : t.foreground());
-            if (style.code()) {
-                text = text.fontFamily(t.fonts().mono());
-            }
-            if (style.strong() || heading) {
-                text = text.fontWeight(lotus.api.FontWeight.BOLD);
-            }
-            if (style.emphasis()) {
-                text = text.style(lotus.api.Style.empty().italic(true));
-            }
-            lotus.api.Node<Pad.Msg> node = text;
-            if (style.code()) {
-                node = ui.row(text).background(t.muted()).radius(t.radiusSm()).padding(lotus.api.Insets.symmetric(0, 3));
-            }
-            if (style.link().isPresent()) {
-                node = ui.row(node).radius(t.radiusSm()).onPress(new OpenLink(style.link().get()))
-                        .cursor(lotus.api.Cursor.HAND).hover(lotus.api.Style.empty().background(k.hover()));
-            }
-            parts.add(node.key(parts.size()));
-        }
-        words.add((parts.size() == 1 ? parts.getFirst().node() : ui.row(parts)).key(words.size()));
-        word.clear();
+        var look = new MarkdownView.Look(lotus.kit.Type.SM, (f, i) -> k.ui().column(k.text(f.text(), lotus.kit.Type.SM)
+                        .fontFamily(t.fonts().mono()).color(t.foreground()))
+                .padding(lotus.api.Insets.all(t.space(2))).radius(t.radiusSm()).background(t.muted()), OpenLink::new);
+        return MarkdownView.blocks(Markdown.read(cut), look, k).gap(t.space(2));
     }
 
     private static lotus.api.Icon kindIcon(Lsp.Kind kind) {

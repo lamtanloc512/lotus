@@ -155,20 +155,46 @@ final class HarnessView {
         if (h.library().reopened().contains(s.id()) && !s.items().isEmpty()) {
             keyed.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()).key("reopened"));
         }
-        for (int i = 0; i < s.items().size(); i++) {
-            var item = s.items().get(i);
+        var chat = h.layout().chat();
+        var syntax = m.syntax().orElseGet(() -> lotus.kit.SyntaxTheme.of(t));
+        var items = s.items();
+        for (int i = 0; i < items.size(); i++) {
+            var item = items.get(i);
             if (item instanceof Session.Checkpoint || item instanceof Session.Tool tool && tool.name().equals("todo_write")) {
                 continue; // kept for rewinding; the plan shows as its own card
             }
-            keyed.add(entering(item instanceof Session.User(var text) ? request(text, s, i, k) : item(item, s, k), k)
-                    .key(s.id() + ":" + i));
+            Node<Pad.Msg> part = switch (item) {
+                case Session.User(var text) -> request(text, s, i, k);
+                case Session.Reply(var _, var text) -> reply(text, syntax, k);
+                case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), i),
+                        chat.open(Chat.thought(s.id(), i), s.busy() && i == items.size() - 1), k);
+                case Session.Tool tool -> toolCard(tool, s, chat, k);
+                case Session.Notice(var text, var error) -> k.text(text, Type.SM)
+                        .color(error ? t.destructive() : t.mutedForeground());
+                case Session.Checkpoint _ -> ui.row();
+                case Session.Plan(var todos) -> plan(todos, k);
+                case Session.Summary(var text) -> ui.column(
+                                ui.row(k.icon(Icons.HISTORY, 14).color(t.mutedForeground()),
+                                        k.text("Conversation compacted. The agent goes on from this summary:", Type.XS)
+                                                .fontWeight(FontWeight.MEDIUM).color(t.mutedForeground())).gap(t.space(1.5f))
+                                        .align(Align.CENTER),
+                                k.text(text.strip(), Type.SM).color(t.mutedForeground()))
+                        .gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border());
+            };
+            keyed.add(entering(part, k).key(s.id() + ":" + i));
+            boolean ends = i == items.size() - 1 ? !s.busy() : items.get(i + 1) instanceof Session.User;
+            if (ends) {
+                var at = i;
+                turnEnd(s, i, k).ifPresent(end -> keyed.add(entering(end, k).key(s.id() + ":end:" + at)));
+            }
         }
         if (s.phase() == Session.Phase.ASKING) {
             keyed.add(entering(approval(s, k), k).key("asking"));
         } else if (s.phase() == Session.Phase.RUNNING) {
             keyed.add(entering(working(s, h.layout().elapsed(s.id()), k), k).key("working"));
         }
-        var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6))))
+        var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6)))
+                        .selectable())
                 .align(Align.CENTER).grow(1).scrollY(lotus.api.ScrollAnchor.END);
         // what went wrong or finished shows as a notification in the corner, not as a line here
         return ui.column(header(m, k).key("header"), transcript.key("transcript-" + s.id()), composer(m, k).key("composer"))
@@ -290,11 +316,11 @@ final class HarnessView {
         var s = h.session();
         var root = h.layout().root(s.id(), m.root());
         var folder = root.getFileName() == null ? root.toString() : root.getFileName().toString();
-        double used = s.usage().context() / (double) contextWindow(h.model());
+        double used = s.usage().context() / (double) contextWindow(h);
         var usage = k.item(Kit.Size.SM, false, List.of(ui.stack(k.icon(Icons.ring(1), 14).color(t.border()),
                         k.icon(Icons.ring(used), 14).color(used > 0.8 ? t.warning() : t.mutedForeground())),
                 k.text(tokens(s.usage().context()), Type.XS).color(t.mutedForeground())))
-                .onPress(new Harness.ShowRight(Harness.RightTab.CONTEXT));
+                .onPress(new Harness.ShowRight());
         return ui.row(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1),
                         k.text("/", Type.SM).color(t.border()),
                         k.text(s.title(), Type.SM).color(t.foreground()).maxLines(1).grow(1), usage)
@@ -303,84 +329,154 @@ final class HarnessView {
 
     // ---- the right-hand panel ------------------------------------------------------------------
 
-    /** The Agent view's right-hand panel: the session's context in numbers, or its changes, as tabs. */
+    /**
+     * The Agent view's right-hand panel: the session in numbers, its plan and the commands it ran over the session's
+     * changes, each a section whose header folds it, the changes below a divider that drags to share the height.
+     */
     static Node.Box<Pad.Msg> right(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var h = m.harness();
-        var tab = h.layout().tab();
-        var tabs = ui.row(panelTab(k, "Context", Icons.ring(0.66), tab == Harness.RightTab.CONTEXT,
-                        new Harness.ShowRight(Harness.RightTab.CONTEXT)),
-                panelTab(k, "Changes", Icons.FILE_CODE, tab == Harness.RightTab.CHANGES,
-                        new Harness.ShowRight(Harness.RightTab.CHANGES)),
-                ui.spacer())
-                .gap(t.space(1)).align(Align.CENTER).height(t.space(11)).padding(Insets.symmetric(0, t.space(2)));
-        Node<Pad.Msg> body = switch (tab) {
-            case CONTEXT -> context(m, k);
-            case CHANGES -> changes(m, k);
-        };
-        return ui.column(tabs, k.separator(), ui.column(body).grow(1).scrollY().key("right-" + tab));
+        var s = h.session();
+        var chat = h.layout().chat();
+        var upper = new ArrayList<Node.Keyed<Pad.Msg>>();
+        upper.add(section(k, chat, Chat.Section.SESSION, "", ui.row(), facts(m, k)).key("session"));
+        lastPlan(s).ifPresent(todos -> {
+            long done = todos.stream().filter(x -> x.state() == lotus.agent.Todo.State.DONE).count();
+            upper.add(section(k, chat, Chat.Section.PLAN, done + "/" + todos.size(), ui.row(), todoRows(todos, k))
+                    .key("plan"));
+        });
+        var commands = s.items().stream().filter(i -> i instanceof Session.Tool tool && tool.name().equals("execute"))
+                .map(i -> (Session.Tool) i).toList();
+        if (!commands.isEmpty()) {
+            upper.add(section(k, chat, Chat.Section.COMMANDS, String.valueOf(commands.size()), ui.row(),
+                    commandRows(commands, k)).key("commands"));
+        }
+        var list = Harness.changes(h);
+        Node<Pad.Msg> review = list.isEmpty() ? ui.row() : quiet(k, Icons.FILE_CODE, "Review", new Review.Show());
+        var changes = section(k, chat, Chat.Section.CHANGES, list.isEmpty() ? "" : totals(list), review,
+                changeList(m, k));
+        var top = ui.column(upper).scrollY().key("upper");
+        if (chat.folded().contains(Chat.Section.CHANGES)) {
+            return ui.column(ui.column(top).grow(1).height(0).key("top"), k.separator().key("rule"),
+                    changes.key("changes"));
+        }
+        var grip = ui.column(ui.spacer(), ui.row().height(1).background(t.border()), ui.spacer()).height(Pad.SPLITTER)
+                .hover(Style.empty().background(t.accent())).transition(Kit.COLORS)
+                .onDrag(lotus.api.Axis.COLUMN, Harness.SplitPanel::new);
+        return ui.column(ui.column(top).grow(chat.split()).height(0).key("top"), grip.key("grip"),
+                ui.column(changes.scrollY()).grow(1 - chat.split()).height(0).key("changes"));
     }
 
-    private static Node<Pad.Msg> panelTab(Kit<Pad.Msg> k, String label, lotus.api.Icon icon, boolean shown, Pad.Msg msg) {
+    /** A section of the panel: a header that folds it (a chevron, its title, a count) with its own action, then its body. */
+    private static Node.Box<Pad.Msg> section(Kit<Pad.Msg> k, Chat chat, Chat.Section which, String count,
+                                             Node<Pad.Msg> action, Node<Pad.Msg> body) {
         var ui = k.ui();
         var t = k.theme();
-        return k.item(Kit.Size.SM, shown, List.of(k.tabIcon(icon, shown), k.tabLabel(label, shown))).onPress(msg);
+        boolean folded = chat.folded().contains(which);
+        var toggle = k.item(Kit.Size.SM, false, List.of(k.icon(folded ? Icons.CHEVRON_RIGHT : Icons.CHEVRON_DOWN, 12)
+                                .color(t.mutedForeground()),
+                        k.text(which.title, Type.XS).fontWeight(FontWeight.SEMI_BOLD).color(t.foreground()).noWrap(),
+                        k.text(count, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1)))
+                .grow(1).onPress(new Harness.Fold(which));
+        var head = ui.row(toggle, action).gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
+        return folded ? ui.column(head) : ui.column(head, ui.column(body).padding(Insets.of(0, t.space(4), t.space(3), t.space(4))));
     }
 
-    /** The session in numbers, as label over value. */
-    private static Node<Pad.Msg> context(Pad.Model m, Kit<Pad.Msg> k) {
+    /** The newest plan of session {@code s}, if it made one. */
+    static Optional<List<lotus.agent.Todo>> lastPlan(Session s) {
+        for (int i = s.items().size() - 1; i >= 0; i--) {
+            if (s.items().get(i) instanceof Session.Plan(var todos)) {
+                return Optional.of(todos);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The session as label and value, row by row. */
+    private static Node<Pad.Msg> facts(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var h = m.harness();
         var s = h.session();
-        int window = contextWindow(h.model());
-        int requests = 0;
-        int replies = 0;
+        var chat = h.layout().chat();
+        int window = contextWindow(h);
+        int turns = 0;
         int tools = 0;
         for (var item : s.items()) {
             switch (item) {
-                case Session.User _ -> requests++;
-                case Session.Reply _ -> replies++;
+                case Session.User _ -> turns++;
                 case Session.Tool _ -> tools++;
                 default -> {
                 }
             }
         }
+        var changed = s.changes().values().stream().toList();
+        var time = h.layout().elapsed(s.id()).map(n -> "Working · " + clock(n))
+                .or(() -> Optional.ofNullable(chat.took().get(s.id())).map(n -> "Last turn took " + clock(n)))
+                .orElse("—");
         var facts = new java.util.LinkedHashMap<String, String>();
-        facts.put("Session", s.title());
-        facts.put("Messages", String.valueOf(s.items().stream().filter(i -> !(i instanceof Session.Checkpoint)).count()));
-        facts.put("Model", modelName(h.model()) + (h.model().isEmpty() ? "" : "  ·  " + h.effort().label() + " effort"));
+        facts.put("Model", shownModel(h) + "  ·  " + h.effort().label() + " effort");
+        facts.put("Runs on", chat.backend().isEmpty() ? "—" : chat.backend());
         facts.put("Mode", modeName(s.mode()));
-        facts.put("Context limit", String.format(Locale.ROOT, "%,d", window));
-        facts.put("Context used", String.format(Locale.ROOT, "%,d", s.usage().context()));
-        facts.put("Usage", Math.round(100.0 * s.usage().context() / window) + "%");
-        facts.put("Output tokens", String.format(Locale.ROOT, "%,d", s.usage().output()));
-        facts.put("Your messages", String.valueOf(requests));
-        facts.put("Agent messages", String.valueOf(replies));
-        facts.put("Tool calls", String.valueOf(tools));
-        facts.put("Files changed", String.valueOf(s.changes().size()));
+        facts.put("Turns", turns + (turns == 1 ? " request" : " requests") + "  ·  " + tools + (tools == 1 ? " tool call" : " tool calls"));
+        facts.put("Time", time);
+        facts.put("Output", tokens(s.usage().output()) + " tokens written");
+        facts.put("Files", changed.isEmpty() ? "None changed" : changed.size() + " changed  ·  " + totals(changed));
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        double used = Math.min(1, s.usage().context() / (double) window);
+        rows.add(ui.column(ui.row(k.text("Context", Type.XS).color(t.mutedForeground()).grow(1),
+                                k.text(tokens(s.usage().context()) + " of " + tokens(window) + "  ·  "
+                                        + Math.round(100 * used) + "%", Type.XS).color(t.foreground()).noWrap()),
+                        ui.row(ui.row().width(0).grow((float) used).background(used > 0.8 ? t.warning() : t.info()),
+                                ui.row().width(0).grow((float) (1 - used))).height(4).radius(2).background(t.muted()).clip())
+                .gap(t.space(1.5f)).key("context"));
         for (var e : facts.entrySet()) {
-            rows.add(ui.column(k.text(e.getKey(), Type.XS).color(t.mutedForeground()),
-                    k.text(e.getValue(), Type.SM).color(t.foreground())).gap(t.space(0.5f)).key(e.getKey()));
+            rows.add(ui.row(k.text(e.getKey(), Type.XS).color(t.mutedForeground()).width(t.space(16)),
+                            k.text(e.getValue(), Type.XS).color(t.foreground()).grow(1))
+                    .align(Align.START).key(e.getKey()));
         }
-        return ui.column(rows).gap(t.space(4)).padding(Insets.all(t.space(5)));
+        return ui.column(rows).gap(t.space(2.5f));
+    }
+
+    /** A plan's steps, each with its mark. */
+    private static Node<Pad.Msg> todoRows(List<lotus.agent.Todo> todos, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        int i = 0;
+        for (var todo : todos) {
+            Node<Pad.Msg> mark = switch (todo.state()) {
+                case DONE -> k.icon(Icons.CHECK, 13).color(t.success());
+                case ACTIVE -> ui.stack(k.icon(Icons.CIRCLE, 13).color(t.info()), k.icon(Icons.DOT, 13).color(t.info()));
+                case PENDING -> k.icon(Icons.CIRCLE, 13).color(t.border());
+            };
+            rows.add(ui.row(mark, k.text(todo.text(), Type.XS).color(todo.state() == lotus.agent.Todo.State.DONE
+                            ? t.mutedForeground() : t.foreground()).grow(1))
+                    .gap(t.space(2)).align(Align.START).key(i++));
+        }
+        return ui.column(rows).gap(t.space(1.5f));
+    }
+
+    /** The commands the session ran, newest last, each with how it ended. */
+    private static Node<Pad.Msg> commandRows(List<Session.Tool> commands, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        return ui.column(ui.each(commands, Session.Tool::call, c -> ui.row(toolState(c, k),
+                        k.text(shown(c.input(), "command").strip().lines().findFirst().orElse(""), Type.XS)
+                                .fontFamily(t.fonts().mono()).color(t.foreground()).maxLines(1).grow(1))
+                .gap(t.space(2)).align(Align.CENTER))).gap(t.space(1.5f));
     }
 
     /** The session's changed files, each a click from its diff. */
-    private static Node<Pad.Msg> changes(Pad.Model m, Kit<Pad.Msg> k) {
+    private static Node<Pad.Msg> changeList(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var list = Harness.changes(m.harness());
         if (list.isEmpty()) {
-            return ui.column(k.text("No changes yet", Type.SM).color(t.mutedForeground())).padding(Insets.all(t.space(5)));
+            return k.text("No changes yet", Type.XS).color(t.mutedForeground());
         }
-        var head = ui.row(k.text(totals(list), Type.XS).color(t.mutedForeground()).grow(1),
-                        k.button("Review All", new Review.Show(), Kit.Variant.OUTLINE, Kit.Size.XS))
-                .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
-        return ui.column(head, ui.column(ui.each(list, FileChange::path, c -> changeRow(k, c))).gap(t.space(0.25f)))
-                .padding(Insets.all(t.space(2)));
+        return ui.column(ui.each(list, FileChange::path, c -> changeRow(k, c))).gap(t.space(0.25f));
     }
 
     /** The Editor view's right-hand panel: the conversation, beside the code. */
@@ -414,44 +510,112 @@ final class HarnessView {
                         .gap(t.space(2)).align(Align.CENTER), or, console, codex).gap(t.space(3))));
     }
 
-    /** A request, and under it the way back to before it, when the agent is not working. */
+    /**
+     * A request in its bubble, and under it, when the agent is not working, quiet text buttons: copy it, and go back
+     * to before it.
+     */
     private static Node<Pad.Msg> request(String text, Session s, int index, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var bubble = item(new Session.User(text), s, k);
+        var bubble = ui.row(ui.spacer(), ui.column(prose(text, k))
+                .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f))).radius(t.radiusLg())
+                .background(t.muted()).maxWidth(620));
         if (s.busy()) {
             return bubble;
         }
-        var back = k.item(Kit.Size.XS, false, List.of(k.icon(Icons.UNDO, 12).color(t.mutedForeground()),
-                        k.text("Revert", Type.XS).color(t.mutedForeground())))
-                .onPress(new Harness.AskRewind(s.id(), index));
-        return ui.column(bubble, ui.row(ui.spacer(), back)).gap(t.space(1));
+        var actions = ui.row(ui.spacer(), quiet(k, Icons.COPY, "Copy", new Menus.Copy(text)),
+                quiet(k, Icons.UNDO, "Revert", new Harness.AskRewind(s.id(), index))).gap(t.space(0.5f));
+        return ui.column(bubble, actions).gap(t.space(1));
     }
 
-    private static Node<Pad.Msg> item(Session.Item item, Session s, Kit<Pad.Msg> k) {
+    /** A quiet text button: an icon and a label in the muted colour, the accent under the pointer. */
+    static Node.Box<Pad.Msg> quiet(Kit<Pad.Msg> k, lotus.api.Icon icon, String label, Pad.Msg msg) {
+        var t = k.theme();
+        return k.item(Kit.Size.XS, false, List.of(k.icon(icon, 12).color(t.mutedForeground()),
+                k.text(label, Type.XS).color(t.mutedForeground()).noWrap())).onPress(msg);
+    }
+
+    /**
+     * Under the last item of a finished turn: copy what the agent answered, and each file the turn changed as a
+     * chip that opens its diff, with the turn's totals and Review. Empty when the turn neither answered nor changed
+     * anything.
+     */
+    static Optional<Node<Pad.Msg>> turnEnd(Session s, int last, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        return switch (item) {
-            case Session.User(var text) -> ui.row(ui.spacer(), ui.column(prose(text, k))
-                    .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f))).radius(t.radiusLg())
-                    .background(t.muted()).maxWidth(620));
-            case Session.Reply(var _, var text) -> reply(text, k);
-            case Session.Thought(var _, var text) -> ui.column(k.text("Thinking", Type.XS).fontWeight(FontWeight.MEDIUM)
-                            .color(t.mutedForeground()), k.text(text.strip(), Type.SM).color(t.mutedForeground()))
-                    .gap(t.space(1)).padding(Insets.of(0, 0, 0, t.space(3)));
-            case Session.Tool tool -> toolCard(tool, s, k);
-            case Session.Notice(var text, var error) -> k.text(text, Type.SM)
-                    .color(error ? t.destructive() : t.mutedForeground());
-            case Session.Checkpoint _ -> ui.row();
-            case Session.Plan(var todos) -> plan(todos, k);
-            case Session.Summary(var text) -> ui.column(
-                            ui.row(k.icon(Icons.HISTORY, 14).color(t.mutedForeground()),
-                                    k.text("Conversation compacted. The agent goes on from this summary:", Type.XS)
-                                            .fontWeight(FontWeight.MEDIUM).color(t.mutedForeground())).gap(t.space(1.5f))
-                                    .align(Align.CENTER),
-                            k.text(text.strip(), Type.SM).color(t.mutedForeground()))
-                    .gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border());
-        };
+        var items = s.items();
+        int first = last;
+        while (first > 0 && !(items.get(first) instanceof Session.User)) {
+            first--;
+        }
+        var answer = new StringBuilder();
+        var paths = new java.util.LinkedHashSet<String>();
+        for (int i = first; i <= last; i++) {
+            switch (items.get(i)) {
+                case Session.Reply(var _, var text) -> answer.append(answer.isEmpty() ? "" : "\n\n").append(text.strip());
+                case Session.Tool tool when EDITS.contains(tool.name()) && tool.state() == Session.ToolState.DONE
+                        && s.changes().containsKey(tool.path()) -> paths.add(tool.path());
+                default -> {
+                }
+            }
+        }
+        if (answer.isEmpty() && paths.isEmpty()) {
+            return Optional.empty();
+        }
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        if (!answer.isEmpty()) {
+            parts.add(quiet(k, Icons.COPY, "Copy", new Menus.Copy(answer.toString())).key("copy"));
+        }
+        if (!paths.isEmpty()) {
+            int added = 0;
+            int removed = 0;
+            for (var p : paths) {
+                var n = s.changes().get(p).counts();
+                added += n[0];
+                removed += n[1];
+            }
+            parts.add(ui.row(k.text(paths.size() == 1 ? "1 file changed" : paths.size() + " files changed", Type.XS)
+                                    .color(t.mutedForeground()).noWrap(),
+                            k.text("+" + added, Type.XS).color(t.success()).noWrap(),
+                            k.text("−" + removed, Type.XS).color(t.destructive()).noWrap())
+                    .gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(1.5f))).key("totals"));
+            for (var p : paths) {
+                var name = p.contains("/") ? p.substring(p.lastIndexOf('/') + 1) : p;
+                parts.add(k.item(Kit.Size.XS, false, List.of(PadView.fileGlyph(k, name, 12),
+                                k.text(name, Type.XS).color(t.foreground()).noWrap()))
+                        .border(1, t.border()).onPress(new Harness.OpenDiff(p)).key("file-" + p));
+            }
+            parts.add(quiet(k, Icons.FILE_CODE, "Review", new Review.Show()).key("review"));
+        }
+        return Optional.of(ui.row(parts).wraps().gap(t.space(1)).align(Align.CENTER));
+    }
+
+    /** The tools that change a file. */
+    private static final java.util.Set<String> EDITS = java.util.Set.of("write_file", "edit_file", "multi_edit");
+
+    /**
+     * The model's thinking: a quiet header that opens and closes it (open while it is the newest thing a working
+     * agent did), the text under it in the muted colour.
+     */
+    private static Node<Pad.Msg> thought(String text, String key, boolean open, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var head = k.item(Kit.Size.XS, false, List.of(k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12)
+                                .color(t.mutedForeground()),
+                        k.text("Thinking", Type.XS).fontWeight(FontWeight.MEDIUM).color(t.mutedForeground()).noWrap(),
+                        open ? ui.row() : k.text(firstLine(text), Type.XS).color(t.mutedForeground()).maxLines(1)
+                                .giveUp(1)))
+                .onPress(new Harness.Flip(key));
+        if (!open) {
+            return ui.row(head);
+        }
+        return ui.column(ui.row(head), ui.column(k.text(text.strip(), Type.SM).color(t.mutedForeground()))
+                        .padding(Insets.of(0, 0, 0, t.space(3))))
+                .gap(t.space(1));
+    }
+
+    private static String firstLine(String text) {
+        return text.strip().lines().findFirst().orElse("");
     }
 
     /** The agent's plan: each step with a mark for done, in progress or to do. */
@@ -480,39 +644,47 @@ final class HarnessView {
                 .gap(t.space(2.5f)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border());
     }
 
-    /** The reply's text: paragraphs, and fenced code blocks in the code font. */
-    private static Node<Pad.Msg> reply(String text, Kit<Pad.Msg> k) {
+    /**
+     * The agent's answer, its Markdown drawn ({@link MarkdownView}); links open in the browser or the editor, and
+     * code blocks are coloured as the editor colours their language.
+     */
+    private static Node<Pad.Msg> reply(String text, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+        return REPLIES.get(new Drawn(text, k.theme(), syntax), d -> {
+            var look = new MarkdownView.Look(Type.SM, (f, i) -> codeBlock(f, d.syntax(), k), Harness.OpenChatLink::new);
+            return MarkdownView.blocks(Markdown.cached(d.text()), look, k);
+        });
+    }
+
+    /** A reply as it is drawn: its text in a theme and a syntax theme. */
+    private record Drawn(String text, lotus.kit.Theme theme, lotus.kit.SyntaxTheme syntax) {
+    }
+
+    /** Replies drawn lately: a long conversation builds only the reply that changes each frame. */
+    private static final Memo<Drawn, Node<Pad.Msg>> REPLIES = new Memo<>(512, 4_000_000, d -> d.text().length());
+
+    /** The code font's size in the conversation, and its line height. */
+    private static final float CODE = 13, CODE_LINE = 1.5f;
+
+    /**
+     * A fenced code block: its language and a copy button over the code, which is a read-only editor coloured by
+     * the editor's highlighter in the syntax theme, as tall as its lines, so it selects, copies and scrolls sideways
+     * as code does in the editor.
+     */
+    static Node<Pad.Msg> codeBlock(Markdown.Fence f, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var blocks = new ArrayList<Node<Pad.Msg>>();
-        var prose = new StringBuilder();
-        var code = new StringBuilder();
-        boolean inCode = false;
-        for (var line : text.split("\n", -1)) {
-            if (line.strip().startsWith("```")) {
-                if (inCode) {
-                    blocks.add(codeBlock(code.toString().stripTrailing(), k));
-                    code.setLength(0);
-                } else if (!prose.toString().isBlank()) {
-                    blocks.add(prose(prose.toString().strip(), k));
-                    prose.setLength(0);
-                }
-                inCode = !inCode;
-                continue;
-            }
-            (inCode ? code : prose).append(line).append('\n');
-        }
-        if (inCode && !code.isEmpty()) {
-            blocks.add(codeBlock(code.toString().stripTrailing(), k));
-        }
-        if (!prose.toString().isBlank()) {
-            blocks.add(prose(prose.toString().strip(), k));
-        }
-        var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
-        for (int i = 0; i < blocks.size(); i++) {
-            keyed.add(blocks.get(i).key(i));
-        }
-        return ui.column(keyed).gap(t.space(3));
+        var language = Languages.ofFence(f.language());
+        int lines = Math.max(1, f.text().split("\n", -1).length);
+        var editor = ui.editor(f.text(), x -> new Harness.Done()).readOnly(true).lineNumbers(false)
+                .highlight(Languages.highlighter(language, syntax))
+                .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(CODE).lineHeight(CODE_LINE)
+                        .color(t.foreground()).height(lines * CODE * CODE_LINE + 2));
+        var label = f.language().isEmpty() ? "" : language.lexer().equals("none") ? f.language() : language.name();
+        var head = ui.row(k.text(label, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1),
+                        quiet(k, Icons.COPY, "Copy", new Menus.Copy(f.text())))
+                .align(Align.CENTER).padding(Insets.of(t.space(1), t.space(1), 0, t.space(3)));
+        return ui.column(head, ui.column(editor).padding(Insets.of(0, t.space(3), t.space(2.5f), t.space(3))))
+                .radius(t.radiusMd()).border(1, t.border()).background(t.muted().withAlpha(0.45)).clip();
     }
 
     private static final Pattern ITEM = Pattern.compile("^(\\s*)([-*\u2022]|\\d+[.)])\\s+(.*)$");
@@ -556,12 +728,6 @@ final class HarnessView {
             keyed.add(blocks.get(i).key(i));
         }
         return ui.column(keyed).gap(t.space(1.5f));
-    }
-
-    private static Node<Pad.Msg> codeBlock(String code, Kit<Pad.Msg> k) {
-        var t = k.theme();
-        return k.ui().column(k.text(code, Type.SM).fontFamily(t.fonts().mono()).color(t.foreground()))
-                .padding(Insets.symmetric(t.space(2.5f), t.space(3))).radius(t.radiusMd()).background(t.muted());
     }
 
     /**
@@ -619,33 +785,108 @@ final class HarnessView {
         };
     }
 
-    private static Node<Pad.Msg> toolCard(Session.Tool tool, Session s, Kit<Pad.Msg> k) {
+    /** The most lines of a tool's output a card shows before Show more. */
+    static final int CLIP = 12;
+
+    /** The most lines a card shows even after Show more: the rest is in the file or the terminal. */
+    static final int MOST = 2000;
+
+    /**
+     * A tool call as a card: a header that says what it did and opens or closes the card (open while the tool runs,
+     * waits for an answer or failed; closed once done, until the user opens it: {@link Chat#open}), and under it
+     * what it worked on and what it gave back, in the code font, long output clipped to {@link #CLIP} lines with
+     * Show more, with quiet buttons to copy it and to open the file or its diff.
+     */
+    private static Node<Pad.Msg> toolCard(Session.Tool tool, Session s, Chat chat, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var state = toolState(tool, k);
-        var head = ui.row(k.icon(icon(tool), 15), k.text(summary(tool), Type.SM).color(t.foreground()).maxLines(1).grow(1),
-                        badge(tool, s, k), state)
-                .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
-        var opens = !tool.path().isEmpty() && !tool.name().equals("list_files");
-        Node.Box<Pad.Msg> card;
-        if (tool.name().equals("execute")) {
-            var command = shown(tool.input(), "command");
-            var out = lastLines(tool.output(), 8);
-            card = out.isEmpty() || tool.state() == Session.ToolState.ASKING
-                    ? ui.column(head, mono("$ " + command, k))
-                    : ui.column(head, mono("$ " + command + "\n" + out, k));
-        } else if (tool.name().equals("web_fetch")) {
-            card = ui.column(head, mono(shown(tool.input(), "url"), k));
-        } else {
-            card = ui.column(head);
+        var key = Chat.card(s.id(), tool.call());
+        boolean open = chat.open(key, Chat.openByDefault(tool));
+        var head = ui.row(k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground()),
+                        k.icon(icon(tool), 14),
+                        k.text(summary(tool), Type.SM).color(t.foreground()).maxLines(1).grow(1),
+                        badge(tool, s, k), toolState(tool, k))
+                .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
+                .hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed()))
+                .transition(Kit.COLORS).onPress(new Harness.Flip(key));
+        var card = ui.column(head).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
+        if (!open) {
+            return card;
         }
-        card = card.radius(t.radiusMd()).border(1, t.border()).background(t.card());
-        if (opens) {
-            Pad.Msg open = s.changes().containsKey(tool.path()) ? new Harness.OpenDiff(tool.path())
-                    : new Harness.OpenFile(tool.path());
-            card = card.hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed())).transition(Kit.COLORS).onPress(open);
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        var actions = new ArrayList<Node.Keyed<Pad.Msg>>();
+        var output = tool.output().strip();
+        boolean whole = chat.unclipped().contains(key);
+        boolean asking = tool.state() == Session.ToolState.ASKING;
+        switch (tool.name()) {
+            case "execute" -> {
+                var command = shown(tool.input(), "command");
+                parts.add(mono("$ " + command + (output.isEmpty() || asking ? "" : "\n" + clip(output, whole, true)), k)
+                        .key("run"));
+                actions.add(quiet(k, Icons.COPY, "Copy command", new Menus.Copy(command)).key("copy-command"));
+            }
+            case "edit_file", "multi_edit", "write_file" -> {
+                var lines = switch (tool.name()) {
+                    case "edit_file" -> Diff.lines(arg(tool.input(), "old_string"), arg(tool.input(), "new_string"));
+                    case "multi_edit" -> editPairs(tool.input()).stream()
+                            .flatMap(e -> Diff.lines(e[0], e[1]).stream()).toList();
+                    default -> Diff.lines("", arg(tool.input(), "content"));
+                };
+                if (Json.object(tool.input()).isPresent() && !lines.isEmpty()) {
+                    parts.add(diffRows(lines, k, whole ? MOST : CLIP).key("diff"));
+                    if (lines.size() > CLIP) {
+                        actions.add(quiet(k, whole ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT,
+                                whole ? "Show less" : "Show all " + lines.size() + " lines", new Harness.Unclip(key))
+                                .key("more"));
+                    }
+                }
+            }
+            case "web_fetch" -> parts.add(mono(shown(tool.input(), "url")
+                    + (output.isEmpty() ? "" : "\n\n" + clip(output, whole, false)), k).key("fetch"));
+            default -> {
+                if (!output.isEmpty()) {
+                    parts.add(mono(clip(output, whole, false), k).key("output"));
+                }
+            }
         }
-        return card;
+        if (!output.isEmpty() && !asking && !EDITS.contains(tool.name())) {
+            int n = (int) output.lines().count();
+            if (n > CLIP) {
+                actions.add(quiet(k, whole ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT,
+                        whole ? "Show less" : "Show all " + n + " lines", new Harness.Unclip(key)).key("more"));
+            }
+            actions.add(quiet(k, Icons.COPY, "Copy output", new Menus.Copy(output)).key("copy"));
+        }
+        if (!tool.path().isEmpty() && !tool.name().equals("list_files")) {
+            actions.add(s.changes().containsKey(tool.path())
+                    ? quiet(k, Icons.FILE_CODE, "Open diff", new Harness.OpenDiff(tool.path())).key("open")
+                    : quiet(k, Icons.FILE, "Open file", new Harness.OpenFile(tool.path())).key("open"));
+        }
+        if (!actions.isEmpty()) {
+            parts.add(ui.row(actions).gap(t.space(0.5f)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(1.5f)))
+                    .key("actions"));
+        }
+        var body = new ArrayList<Node.Keyed<Pad.Msg>>();
+        body.add(head.key("head"));
+        body.add(k.separator().key("rule"));
+        body.addAll(parts);
+        return ui.column(body).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
+    }
+
+    /**
+     * {@code text} as a card shows it: its first {@link #CLIP} lines (its last, for a command's output, where the
+     * outcome is) with a line that says how many more there are, or with {@code whole} at most {@link #MOST}.
+     */
+    static String clip(String text, boolean whole, boolean tail) {
+        var lines = text.lines().toList();
+        int keep = whole ? MOST : CLIP;
+        if (lines.size() <= keep) {
+            return text;
+        }
+        int hidden = lines.size() - keep;
+        var more = "… " + hidden + (hidden == 1 ? " more line" : " more lines");
+        return tail ? more + "\n" + String.join("\n", lines.subList(lines.size() - keep, lines.size()))
+                : String.join("\n", lines.subList(0, keep)) + "\n" + more;
     }
 
     /** {@code +a −r} for an edit or write, from its input. */
@@ -684,11 +925,6 @@ final class HarnessView {
         return pairs;
     }
 
-    private static String lastLines(String text, int n) {
-        var lines = text.strip().lines().toList();
-        return String.join("\n", lines.subList(Math.max(0, lines.size() - n), lines.size()));
-    }
-
     /** The tools whose approval card previews their input; one whose input is not JSON shows that text as it is. */
     private static final java.util.Set<String> PREVIEWED = java.util.Set.of("edit_file", "multi_edit", "write_file",
             "execute", "web_fetch");
@@ -722,7 +958,7 @@ final class HarnessView {
         var rules = s.asking().stream().map(x -> lotus.agent.Permissions.ruleFor(
                 lotus.agent.Permissions.Call.of(x.name(), x.input()))).flatMap(java.util.Optional::stream).toList();
         var always = rules.isEmpty() ? ui.row() : k.button("Always allow", new Harness.AnswerAlways(),
-                Kit.Variant.OUTLINE);
+                Kit.Variant.GHOST);
         var buttons = ui.row(k.button("Allow", new Harness.Answer(true)), always,
                 k.button("Deny", new Harness.Answer(false), Kit.Variant.GHOST), ui.spacer(),
                 k.text(rules.isEmpty() ? "“Edits” mode allows file edits without asking"
@@ -768,11 +1004,11 @@ final class HarnessView {
                         k.text(modeName(s.mode()), Type.XS).color(t.foreground()).maxLines(1),
                         k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.ModePick(), a));
-        var model = k.item(Kit.Size.DEFAULT, false, List.of(k.text(modelName(h.model()), Type.XS).color(t.foreground()).maxLines(1),
+        var model = k.item(Kit.Size.DEFAULT, false, List.of(k.text(shownModel(h), Type.XS).color(t.foreground()).maxLines(1),
                         k.text(h.effort().label(), Type.XS).color(t.mutedForeground()).maxLines(1),
                         k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
-                .onPressAt(a -> new Menus.ShowMenu(new Menus.ModelPick(), a));
-        double used = s.usage().context() / (double) contextWindow(h.model());
+                .onPressAt(Harness.ShowModels::new);
+        double used = s.usage().context() / (double) contextWindow(h);
         var ring = k.item(Kit.Size.DEFAULT, false, List.of(ui.stack(k.icon(Icons.ring(1), 16).color(t.border()),
                         k.icon(Icons.ring(used), 16).color(used > 0.8 ? t.warning() : t.mutedForeground()))))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.Usage(), a));
@@ -862,6 +1098,12 @@ final class HarnessView {
         };
     }
 
+    /** The harness's model as its service names it in its list, else as {@link #modelName} writes it. */
+    static String shownModel(Harness.State h) {
+        return h.layout().chat().models().entries().stream().filter(e -> e.id().equals(h.model()) && !e.name().isBlank())
+                .findFirst().map(lotus.agent.scope.Catalog.Entry::name).orElseGet(() -> modelName(h.model()));
+    }
+
     /** {@code claude-sonnet-5-5} as "Sonnet 5.5"; other names as they are. */
     static String modelName(String model) {
         if (model.equals(lotus.agent.codex.Codex.DEFAULT)) {
@@ -872,6 +1114,12 @@ final class HarnessView {
             return Character.toUpperCase(m.group(1).charAt(0)) + m.group(1).substring(1) + " " + m.group(2) + "." + m.group(3);
         }
         return model.isEmpty() ? "No model" : model;
+    }
+
+    /** How many tokens the harness's model reads at once: as its service lists it, else as {@link #contextWindow(String)} says. */
+    static int contextWindow(Harness.State h) {
+        return h.layout().chat().models().entries().stream().filter(e -> e.id().equals(h.model()) && e.context() > 0)
+                .findFirst().map(lotus.agent.scope.Catalog.Entry::context).orElseGet(() -> contextWindow(h.model()));
     }
 
     /** How many tokens {@code model} reads at once. */
@@ -969,7 +1217,7 @@ final class HarnessView {
                     var n = change.counts();
                     var review = s.busy() ? ui.row() : ui.row(
                             k.button("Reject all", new Harness.RejectHunk(s.id(), p, -1), Kit.Variant.GHOST, Kit.Size.SM),
-                            k.button("Accept all", new Harness.AcceptHunk(s.id(), p, -1), Kit.Variant.OUTLINE, Kit.Size.SM))
+                            k.button("Accept all", new Harness.AcceptHunk(s.id(), p, -1), Kit.Variant.GHOST, Kit.Size.SM))
                             .gap(t.space(1.5f));
                     badge = ui.row(k.text("+" + n[0], Type.SM).color(t.success()), k.text("−" + n[1], Type.SM)
                             .color(t.destructive()), review).gap(t.space(1.5f)).align(Align.CENTER);
@@ -981,7 +1229,7 @@ final class HarnessView {
         var name = path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : path;
         var header = ui.row(k.icon(PadView.fileIcon(name), 16).color(t.foreground()),
                         k.text(path, Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1).grow(1), badge,
-                        k.button("Open in Editor", new Harness.OpenInEditor(path), Kit.Variant.OUTLINE, Kit.Size.SM),
+                        k.button("Open in Editor", new Harness.OpenInEditor(path), Kit.Variant.GHOST, Kit.Size.SM),
                         k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM))
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(12)).padding(Insets.symmetric(0, t.space(4)));
         var panel = ui.column(header, k.separator(), body).width(980).height(640).radius(t.radiusLg())
@@ -1038,7 +1286,7 @@ final class HarnessView {
                                         .color(t.foreground()).grow(1),
                                 k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM)).align(Align.CENTER),
                         ui.column(keyed).gap(t.space(3)).grow(1).scrollY().key("rewind-files"),
-                        ui.row(ui.spacer(), k.button("Cancel", new Harness.CloseDialog(), Kit.Variant.OUTLINE),
+                        ui.row(ui.spacer(), k.button("Cancel", new Harness.CloseDialog(), Kit.Variant.GHOST),
                                 k.button("Revert", new Harness.Rewind(r.session(), r.index()), Kit.Variant.DESTRUCTIVE))
                                 .gap(t.space(2)))
                 .gap(t.space(4)).padding(Insets.all(t.space(6))).width(560).maxHeight(560).radius(t.radiusLg())
@@ -1063,7 +1311,7 @@ final class HarnessView {
             int at = index++;
             var head = session.<Node<Pad.Msg>>map(id -> k.ui().row(title, k.ui().spacer(),
                             k.button("Reject", new Harness.RejectHunk(id, change.path(), at), Kit.Variant.GHOST, Kit.Size.XS),
-                            k.button("Accept", new Harness.AcceptHunk(id, change.path(), at), Kit.Variant.OUTLINE,
+                            k.button("Accept", new Harness.AcceptHunk(id, change.path(), at), Kit.Variant.GHOST,
                                     Kit.Size.XS)).gap(k.theme().space(1)).align(Align.CENTER).grow(1))
                     .orElse(title);
             out.add(k.ui().row(head).padding(Insets.symmetric(k.theme().space(1), k.theme().space(3)))

@@ -53,13 +53,19 @@ public final class Lotuspad {
         return program(root, theme, syntax, env, chrome, prefs, UserKeys.NONE);
     }
 
+    /** The harness at launch: the agent's model, effort and service as its settings say. */
+    private static Harness.State start(AgentPort agent, Prefs prefs) {
+        var h = Harness.State.initial(agent.ready(), agent.model(), prefs.defaultMode())
+                .model(agent.model(), agent.settings().effort());
+        return h.layout(h.layout().chat(h.layout().chat().backend(Harness.backend(agent.settings()))));
+    }
+
     /** The editor starting with the user's {@code prefs} and key map. */
     static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme, java.util.Optional<lotus.kit.SyntaxTheme> syntax,
                                                Pad.Env env, PadView.Chrome chrome, Prefs prefs, UserKeys keys) {
         var dir = root.toAbsolutePath().normalize();
         var start = Pad.initial(dir, syntax).prefs(prefs).keys(keys)
-                .harness(Harness.State.initial(env.agent().ready(), env.agent().model(), prefs.defaultMode())
-                        .model(env.agent().model(), env.agent().settings().effort()));
+                .harness(start(env.agent(), prefs));
         var kept = new java.util.ArrayList<Path>();
         for (var p : prefs.projects()) {
             if (Files.isDirectory(p)) { // a project deleted since: not shown, and dropped at the next save

@@ -20,6 +20,7 @@ import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Style;
 import lotus.git.Git;
 import lotus.git.Permalink;
 import lotus.kit.Icons;
@@ -585,7 +586,7 @@ final class Review {
             var buttons = busy ? ui.row() : ui.row(
                     k.button("Reject", new Harness.RejectHunk(d.session(), c.path(), -1), Kit.Variant.GHOST,
                             Kit.Size.XS),
-                    k.button("Accept", new Harness.AcceptHunk(d.session(), c.path(), -1), Kit.Variant.OUTLINE,
+                    k.button("Accept", new Harness.AcceptHunk(d.session(), c.path(), -1), Kit.Variant.GHOST,
                             Kit.Size.XS)).gap(t.space(1));
             var head = ui.row(PadView.fileGlyph(k, name, 14),
                             k.text(c.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1)
@@ -607,7 +608,7 @@ final class Review {
                 var hunkHead = busy ? ui.row(range) : ui.row(range, ui.spacer(),
                         k.button("Reject", new Harness.RejectHunk(d.session(), c.path(), at), Kit.Variant.GHOST,
                                 Kit.Size.XS),
-                        k.button("Accept", new Harness.AcceptHunk(d.session(), c.path(), at), Kit.Variant.OUTLINE,
+                        k.button("Accept", new Harness.AcceptHunk(d.session(), c.path(), at), Kit.Variant.GHOST,
                                 Kit.Size.XS)).gap(t.space(1)).align(Align.CENTER);
                 rows.add(hunkHead.padding(Insets.symmetric(t.space(1), t.space(3))).background(t.info().withAlpha(0.08))
                         .key("h" + i++));
@@ -620,7 +621,8 @@ final class Review {
                     int number = gone ? line.oldLine() : line.newLine();
                     var row = ui.row(HarnessView.diffLine(line, k).grow(1));
                     if (number > 0) {
-                        row = row.onPress(new Comment(c.path(), number, gone, line.text()));
+                        row = row.onPress(new Comment(c.path(), number, gone, line.text()))
+                                .hover(Style.empty().background(t.accent())).transition(Kit.COLORS);
                     }
                     rows.add(row.key("l" + i++));
                     if (number > 0) {
@@ -658,6 +660,7 @@ final class Review {
                         k.iconButton(Icons.X, new RemoveNote(index), Kit.Size.XS))
                 .gap(t.space(2)).align(Align.START).padding(Insets.symmetric(t.space(2), t.space(3)))
                 .radius(t.radiusMd()).border(1, t.border()).background(t.card())
+                .hover(Style.empty().background(t.accent())).transition(Kit.COLORS)
                 .onPress(new Comment(n.path(), n.line(), n.removed(), n.quote()));
         return ui.row(card.grow(1)).padding(Insets.of(t.space(1), t.space(3), t.space(2), t.space(12)));
     }

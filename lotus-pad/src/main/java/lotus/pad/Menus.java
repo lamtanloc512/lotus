@@ -513,15 +513,40 @@ final class Menus {
             }
             case ModelPick() -> {
                 var h = m.harness();
-                out.add(MenuEntry.header("Model"));
-                var models = h.model().startsWith("claude") ? lotus.agent.scope.AgentSettings.CLAUDE_MODELS : List.of(h.model());
-                for (var model : models) {
-                    out.add(item(HarnessView.modelName(model), new Harness.PickModel(model)).detail(switch (model) {
-                        case "claude-opus-5-5" -> "The most capable, for hard work";
-                        case "claude-sonnet-5-5" -> "Fast and capable, for most work";
-                        case "claude-haiku-5-5" -> "The fastest, for small changes";
-                        default -> model;
-                    }).checked(model.equals(h.model())));
+                var listed = h.layout().chat().models();
+                out.add(MenuEntry.header(h.layout().chat().backend().isEmpty() ? "Model"
+                        : "Model · " + h.layout().chat().backend()));
+                var usable = listed.entries().stream().filter(lotus.agent.scope.Catalog.Entry::usable)
+                        .limit(Settings.Models.SHOWN).toList();
+                if (!usable.isEmpty()) {
+                    boolean current = false;
+                    for (var entry : usable) {
+                        current |= entry.id().equals(h.model());
+                        out.add(item(entry.name().isBlank() ? HarnessView.modelName(entry.id()) : entry.name(),
+                                new Harness.UseEntry(entry)).detail(entry.context() > 0
+                                ? HarnessView.tokens(entry.context()) + " context" : entry.id())
+                                .checked(entry.id().equals(h.model())));
+                    }
+                    if (!current && !h.model().isEmpty()) {
+                        out.add(item(HarnessView.modelName(h.model()), new Harness.PickModel(h.model())).checked(true));
+                    }
+                } else {
+                    var models = h.model().startsWith("claude") ? lotus.agent.scope.AgentSettings.CLAUDE_MODELS
+                            : List.of(h.model());
+                    for (var model : models) {
+                        out.add(item(HarnessView.modelName(model), new Harness.PickModel(model)).detail(switch (model) {
+                            case "claude-opus-5-5" -> "The most capable, for hard work";
+                            case "claude-sonnet-5-5" -> "Fast and capable, for most work";
+                            case "claude-haiku-5-5" -> "The fastest, for small changes";
+                            default -> model;
+                        }).checked(model.equals(h.model())));
+                    }
+                    if (listed.loading()) {
+                        out.add(item("Asking the service for its models…", new CloseMenu()).enabled(false));
+                    } else if (!listed.error().isEmpty()) {
+                        out.add(item("Could not list the service's models", new CloseMenu()).detail(listed.error())
+                                .enabled(false));
+                    }
                 }
                 out.add(MenuEntry.separator());
                 out.add(MenuEntry.header("Effort"));
@@ -533,6 +558,8 @@ final class Menus {
                         case EXTRA -> "Thinks the longest, for the hardest problems";
                     }).checked(effort == h.effort()));
                 }
+                out.add(MenuEntry.separator());
+                out.add(item("Other services and keys…", new Settings.Show(Settings.Section.MODEL)).icon(Icons.SETTINGS));
             }
             case Usage() -> {
             }
@@ -718,7 +745,7 @@ final class Menus {
         var t = k.theme();
         var h = m.harness();
         var used = h.session().usage();
-        int window = HarnessView.contextWindow(h.model());
+        int window = HarnessView.contextWindow(h);
         double f = Math.clamp(used.context() / (double) window, 0, 1);
         float width = 300;
         float bar = width - 2 * t.space(4);

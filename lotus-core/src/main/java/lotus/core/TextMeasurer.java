@@ -75,49 +75,42 @@ public interface TextMeasurer {
     }
 
     /**
+     * Where each line of {@code text} wrapped to {@code maxWidth} begins, as {@link #measure} breaks it: UTF-16
+     * indices, the first 0, each greater than the one before; as many as the lines {@code measure} counts (at most
+     * {@code maxLines}). A selection of rendered text maps points to indices and back with it, line by line.
+     *
+     * <p>By default a greedy wrap at spaces, measuring each line as it grows, which suits measurers that break
+     * lines that way. Renderers that lay out paragraphs override it with their own lines.
+     */
+    default List<Integer> lineStarts(String text, TextSpec spec, float maxWidth) {
+        var line = spec.singleLine();
+        var starts = new ArrayList<Integer>();
+        starts.add(0);
+        int start = 0;
+        int search = 0;
+        while (true) {
+            int space = text.indexOf(' ', search);
+            if (space < 0) {
+                break;
+            }
+            int next = text.indexOf(' ', space + 1);
+            int end = next < 0 ? text.length() : next;
+            if (measure(text.substring(start, end), line, Float.POSITIVE_INFINITY).width() > maxWidth
+                    && space > start) {
+                start = space + 1;
+                starts.add(start);
+            }
+            search = space + 1;
+        }
+        return Monospace.limited(starts, spec);
+    }
+
+    /**
      * A deterministic measurer for tests and the headless host: every code point advances
      * {@code 0.5 × fontSize + letterSpacing}; a line is {@code lineHeight × fontSize} tall, or
      * {@code 1.25 × fontSize} by default. Wraps greedily at spaces. The weight is ignored.
      */
     static TextMeasurer monospace() {
-        return (text, spec, maxWidth) -> {
-            float advance = Math.max(0, spec.fontSize() * 0.5f + spec.letterSpacing());
-            float lineHeight = spec.fontSize() * (spec.lineHeight() > 0 ? spec.lineHeight() : 1.25f);
-            var lines = wrap(text, advance, maxWidth);
-            if (spec.maxLines() > 0 && lines.size() > spec.maxLines()) {
-                lines = lines.subList(0, spec.maxLines());
-            }
-            int longest = 0;
-            for (var line : lines) {
-                longest = Math.max(longest, line.codePointCount(0, line.length()));
-            }
-            float width = (float) Math.ceil(longest * advance);
-            if (spec.maxLines() > 0 && Float.isFinite(maxWidth)) {
-                width = Math.min(width, Math.max(maxWidth, 0)); // a cut line ends in an ellipsis inside the box
-            }
-            return new Size(width, lines.size() * lineHeight);
-        };
-    }
-
-    /** Greedy word wrap for {@link #monospace()}: words never split, spaces at line breaks are dropped. */
-    private static List<String> wrap(String text, float advance, float maxWidth) {
-        var lines = new ArrayList<String>();
-        var line = new StringBuilder();
-        for (var word : text.split(" ", -1)) {
-            if (line.isEmpty()) {
-                line.append(word);
-                continue;
-            }
-            int candidate = line.codePointCount(0, line.length()) + 1 + word.codePointCount(0, word.length());
-            if (candidate * advance <= maxWidth) {
-                line.append(' ').append(word);
-            } else {
-                lines.add(line.toString());
-                line.setLength(0);
-                line.append(word);
-            }
-        }
-        lines.add(line.toString());
-        return lines;
+        return Monospace.INSTANCE;
     }
 }

@@ -30,7 +30,9 @@ import lotus.core.TextSpec;
  * text colour at half strength). Spacers draw nothing.
  *
  * <p>With an {@link Interaction.Overlay}, the focused field draws from its editing state (text with any
- * composition underlined, selection, caret, scrolled to keep the caret in view), and a focus ring is drawn
+ * composition underlined, selection, caret, scrolled to keep the caret in view), a text in the selection of rendered
+ * text draws its selected spans behind its glyphs in the selection colour of fields and editors (the accent at 35%),
+ * and a focus ring is drawn
  * last: a 3 px halo in {@link RenderOptions#accent()} at half strength around a 1 px accent line, the
  * shadcn {@code focus-visible} look.
  *
@@ -65,7 +67,7 @@ public final class Painter {
         Objects.requireNonNull(options, "options");
         PictureCache.SHARED.drain();
         try (var fill = new Paint().setAntiAlias(true)) {
-            paint(measured.root(), canvas, text, options, overlay, fill);
+            paint(measured.root(), EVERYWHERE, canvas, text, options, overlay, fill);
             for (var bar : overlay.scrollbars()) {
                 var r = bar.bounds();
                 fill.setColor(options.text().withAlpha(0.22 * bar.alpha()).argb());
@@ -75,9 +77,13 @@ public final class Painter {
         }
     }
 
-    private static void paint(LayoutBox<?> box, Canvas canvas, SkiaText text, RenderOptions options,
+    /** No clip yet: the whole plane. */
+    private static final Rect EVERYWHERE = new Rect(-1e9f, -1e9f, 2e9f, 2e9f);
+
+    /** Draws {@code box}; {@code visible} is the part of the plane its clipping ancestors leave open. */
+    private static void paint(LayoutBox<?> box, Rect visible, Canvas canvas, SkiaText text, RenderOptions options,
                               Interaction.Overlay overlay, Paint fill) {
-        paint(box, overlay.layerOf(box), canvas, text, options, overlay, fill);
+        paint(box, overlay.layerOf(box), visible, canvas, text, options, overlay, fill);
     }
 
     /** How far past its bounds a box's layer reaches, for its shadow. */
@@ -87,10 +93,10 @@ public final class Painter {
      * Draws {@code box} as {@code layer} says: moved, scaled and turned about its centre, then as one layer blended at
      * the layer's opacity, with a shimmer's band of light over what it drew.
      */
-    private static void paint(LayoutBox<?> box, Stage.Layer layer, Canvas canvas, SkiaText text,
+    private static void paint(LayoutBox<?> box, Stage.Layer layer, Rect visible, Canvas canvas, SkiaText text,
                               RenderOptions options, Interaction.Overlay overlay, Paint fill) {
         if (layer.plain()) {
-            paintBoxAndChildren(box, canvas, text, options, overlay, fill);
+            paintBoxAndChildren(box, visible, canvas, text, options, overlay, fill);
             return;
         }
         if (layer.opacity() <= 0) {
@@ -117,7 +123,7 @@ public final class Painter {
         if (layer.shimmer().isPresent()) {
             canvas.saveLayer(room, null);
         }
-        paintBoxAndChildren(box, canvas, text, options, overlay, fill);
+        paintBoxAndChildren(box, visible, canvas, text, options, overlay, fill);
         layer.shimmer().ifPresent(sweep -> shimmer(sweep, r, canvas));
         canvas.restoreToCount(save);
     }
@@ -135,13 +141,22 @@ public final class Painter {
         }
     }
 
-    private static void paintBoxAndChildren(LayoutBox<?> box, Canvas canvas, SkiaText text, RenderOptions options,
+    private static void paintBoxAndChildren(LayoutBox<?> box, Rect visible, Canvas canvas, SkiaText text, RenderOptions options,
                                             Interaction.Overlay overlay, Paint fill) {
         var r = box.bounds();
         switch (box.content()) {
             case Node.Box<?> b -> paintBox(overlay.styleOf(box, b.style()), r, canvas, fill);
-            case Node.Text<?> t -> text.draw(canvas, t.content(), TextSpec.of(t.style()),
-                    t.style().color().orElse(options.text()).argb(), r.x(), r.y(), r.width());
+            case Node.Text<?> t -> {
+                var lit = overlay.selectedIn(box);
+                if (!lit.isEmpty()) {
+                    fill.setColor(options.accent().withAlpha(0.35).argb());
+                    for (var span : lit) {
+                        canvas.drawRect(rect(span), fill);
+                    }
+                }
+                text.draw(canvas, t.content(), TextSpec.of(t.style()), t.style().color().orElse(options.text()).argb(),
+                        r.x(), r.y(), r.width());
+            }
             case Node.Input<?> in -> input(box, in, canvas, text, options, overlay, fill);
             case Node.Editor<?> ed -> editor(box, ed, canvas, text, options, overlay, fill);
             case Node.Graphic<?> g -> icon(g, r, canvas, options);
@@ -158,11 +173,15 @@ public final class Painter {
             canvas.clipRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), (float) boxStyle.radius().orElse(0)),
                     true);
         }
+        var open = save >= 0 ? meet(visible, r) : visible;
         for (var child : box.children()) {
-            paint(child, canvas, text, options, overlay, fill);
+            if (past(child.bounds(), open)) {
+                continue; // a clipping box hides it whole: a transcript's items scrolled away cost nothing
+            }
+            paint(child, open, canvas, text, options, overlay, fill);
         }
         for (var shade : overlay.shadesIn(box)) { // boxes leaving, over what took their place
-            paint(shade.box(), shade.layer(), canvas, text, options, overlay, fill);
+            paint(shade.box(), shade.layer(), open, canvas, text, options, overlay, fill);
         }
         if (save >= 0) {
             canvas.restoreToCount(save);
@@ -170,6 +189,19 @@ public final class Painter {
         if (boxStyle != null) {
             border(boxStyle, r, canvas); // over the children, as CSS keeps children inside the border
         }
+    }
+
+    /** Where {@code a} and {@code b} overlap (empty, with no width or height, when they do not). */
+    static Rect meet(Rect a, Rect b) {
+        float x = Math.max(a.x(), b.x());
+        float y = Math.max(a.y(), b.y());
+        return new Rect(x, y, Math.max(0, Math.min(a.right(), b.right()) - x), Math.max(0, Math.min(a.bottom(), b.bottom()) - y));
+    }
+
+    /** Whether {@code child} lies past the edges of {@code clip} by more than a layer's room (a shadow, a rise). */
+    static boolean past(Rect child, Rect clip) {
+        return child.bottom() + LAYER_ROOM < clip.y() || child.y() - LAYER_ROOM > clip.bottom()
+                || child.right() + LAYER_ROOM < clip.x() || child.x() - LAYER_ROOM > clip.right();
     }
 
     private static void input(LayoutBox<?> box, Node.Input<?> in, Canvas canvas, SkiaText text,

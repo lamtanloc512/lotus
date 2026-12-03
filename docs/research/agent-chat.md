@@ -1,0 +1,75 @@
+# The agent chat: what other ADEs do, what Lotuspad does now, what is left
+
+> Vietnamese reader copy: [agent-chat.vi.md](agent-chat.vi.md). Keep both in sync in the same commit.
+
+Date: 2026-12-03. Scope: Lotuspad's Agent view (the transcript, tool cards, the composer) and its right-hand panel.
+
+## What we looked at
+
+No pages were fetched for this note: it is written from what these tools showed in their public releases up to
+late 2025, so check a claim against the tool before building on it.
+
+| Tool | What its agent chat does well |
+|---|---|
+| Zed (agent panel) | Rendered Markdown with selectable text; tool calls as one-line rows that expand; code blocks with copy; a per-thread "files changed" bar with Review and Reject All; model and profile pickers in the composer; a token meter. |
+| Cursor (agent) | Collapsed tool groups ("Read 3 files"); inline diffs per edit with accept or reject; a checkpoint per message to go back to; a queue of messages while the agent runs; @-mention chips for files, folders, docs and the web. |
+| Claude Code (desktop and terminal) | A live status line: spinner, what it does now, elapsed time, tokens; thinking shown folded; a todo list the agent keeps up to date; edits shown as diffs; Esc to interrupt and messages queued while it works. |
+| OpenAI Codex app | Each task as a card with its status; a diff summary per task with "apply" or "create PR"; long command output folded; worktrees per task. |
+| opencode | A terminal UI with a sidebar of context used, cost and modified files per session; tool calls folded to a line; model switching per session. |
+| Conductor | Several agents side by side in worktrees; per-workspace diff review before merging; status at a glance in a list. |
+| Windsurf (Cascade) | Steps folded with their outcome; a "files changed" footer per turn with Accept all and Reject all; continuing from a checkpoint. |
+
+What they share: the transcript reads as prose, tools fold to a line once they are done, every turn ends with what
+changed, the composer chooses the model, and a side panel or footer counts context and files.
+
+## What Lotuspad does now
+
+1. **Markdown, rendered.** Replies go through `Markdown.read` (paragraphs, headings, bold, italic, inline code,
+   links, lists, quotes holding blocks, pipe tables, rules, fenced code) and `MarkdownView` draws them. Code blocks
+   are read-only editors coloured by Lotuspad's highlighter in the syntax theme, with the language and a Copy
+   button. Links open in the browser, or in the editor for a path in the session's folder (`path:12` or `#L12` for
+   the line). A reply streaming in keeps its nodes: blocks are keyed by place, and a fence not yet closed is code
+   already. `Markdown.cached` remembers what it read lately (bounded in texts and characters), so a long transcript
+   does not parse every reply each frame. Hover cards use the same reader and view.
+2. **Tool cards fold.** A card's header (chevron, icon, what it did, `+a −r`, its state) opens and closes it. A card
+   is open while its tool runs, waits for an answer or failed, and closed once it ends well, until the user turns it
+   (`Chat.flipped`: the press flips it from that default). Open, it shows the command and its output, the edit as a
+   diff, or the output in the code font, clipped to 12 lines (a command's last 12) with "Show all N lines", and
+   quiet buttons: Copy command, Copy output, Open file or Open diff.
+3. **Text selects and copies.** The transcript is `selectable()`: dragging over rendered text selects across
+   paragraphs, words and cards, and ⌘C copies it (`lotus.core.TextSelections`). Code blocks select as editors do.
+   Each request and each finished turn has a Copy button.
+4. **The model menu.** The composer's model chip asks the agent's service for its models (`AgentPort.models`, once
+   per service, kept in `Chat.models`) and lists them with their context size, then the effort, then "Other
+   services and keys…" (Settings). Picking one configures the agent (`Catalog.use`), so it applies to the next
+   request. The context window shown comes from the service's list when it says.
+5. **The right panel.** Sections that fold: Session (context used against the window with a bar, model and effort,
+   what it runs on, mode, requests and tool calls, working time or the last turn's time, tokens written, files
+   changed with `+a −r`), Plan (the newest todo list), Commands (each with how it ended), and Changes below a
+   divider that drags to share the height (`Chat.split`).
+6. **Hover everywhere.** Every pressable in the Agent view and the panel lights up under the pointer: card headers,
+   links, file chips, section headers, the divider, Review's lines and notes, and the kit's controls.
+7. **Quiet buttons.** Actions are ghost text buttons with an icon (Copy, Revert, Review, Open diff, Show all);
+   only Send, Allow and the commit stay filled. Outline buttons in the agent's dialogs became ghost ones.
+8. **The end of a turn.** Under the last item of a finished turn: Copy (the turn's answer), how many files it
+   changed with `+a −r`, a chip per file that opens its diff, and Review. The thinking folds to a line ("Thinking"
+   and its first words), open while it is the newest thing a working agent did.
+
+Kept from before: the working status line with its spinner, current step and clock; the queue of requests typed
+while the agent works; Revert per request (checkpoints); approvals with previews.
+
+## What is left
+
+- **Cost.** No price table yet, so the panel shows tokens, not money.
+- **A model per session.** The menu changes the agent's settings, which every session uses; a session that keeps
+  its own model needs `AgentPort.run` to take it.
+- **Codex beside an API service in one menu.** The menu lists the current service's models; switching between
+  Codex and an API key is still in Settings.
+- **Jump to latest.** The transcript follows new content while the user is at its end (`ScrollAnchor.END`), but
+  there is no button to come back after scrolling up: the view cannot see the scroll offset.
+- **Message actions on hover.** The actions are always shown, quietly; showing them only under the pointer needs a
+  way for a box's hover to reveal its children.
+- **Edit and retry.** Revert puts the request back in the composer; a one-press Retry is not there.
+- **Selection.** No auto-scroll while dragging past the transcript's edge, no Shift-click to extend, and Copy is
+  not in a right-click menu for rendered text.
+- **Tables.** Columns share the width evenly; no alignment from the `:---:` row.

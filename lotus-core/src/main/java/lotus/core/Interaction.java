@@ -72,12 +72,13 @@ public final class Interaction {
      * @param clicks      the last press, to tell double and triple clicks
      * @param rest        where the pointer rests, for hovers
      * @param reach       the modifier keys held and what they make of the pointer over an editor (command-click)
+     * @param sweep       the selection of rendered text ({@link lotus.api.Style#selectable}), and the drag making it
      * @param <M>         the message type
      */
     public record State<M>(Pointer.State<M> pointer, Optional<Focus> focus, boolean selecting,
                            Optional<KeyCode> shortcut, boolean blurred, Map<NodeId, Scroll> scroll,
                            Optional<Point> hover, Motion motion, Map<NodeId, Area> areas, java.util.Set<NodeId> seen,
-                           Clicks clicks, Rest rest, Reach reach) {
+                           Clicks clicks, Rest rest, Reach reach, Sweep sweep) {
         public State {
             Objects.requireNonNull(pointer, "pointer");
             Objects.requireNonNull(focus, "focus");
@@ -90,14 +91,25 @@ public final class Interaction {
             Objects.requireNonNull(clicks, "clicks");
             Objects.requireNonNull(rest, "rest");
             Objects.requireNonNull(reach, "reach");
+            Objects.requireNonNull(sweep, "sweep");
+        }
+
+        State<M> withSweep(Sweep sweep) {
+            return sweep == this.sweep ? this
+                    : new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach, sweep);
+        }
+
+        /** The selection of rendered text, if there is one. */
+        public Optional<TextSelection> textSelection() {
+            return sweep.selection();
         }
 
         State<M> withAreas(Map<NodeId, Area> areas) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach, sweep);
         }
 
         State<M> withFocus(Optional<Focus> focus) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach, sweep);
         }
 
         /** The focused editor's state, if an editor has focus. */
@@ -106,15 +118,15 @@ public final class Interaction {
         }
 
         State<M> withScroll(Map<NodeId, Scroll> scroll) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach, sweep);
         }
 
         State<M> withReach(Reach reach) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach, sweep);
         }
 
         State<M> withMotion(Motion motion) {
-            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach);
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach, sweep);
         }
 
         /** The clock, in seconds. */
@@ -222,6 +234,54 @@ public final class Interaction {
 
         Reach shown(lotus.api.Cursor shown) {
             return new Reach(held, press, over, link, shown);
+        }
+    }
+
+    /**
+     * The selection of rendered text ({@link lotus.api.Style#selectable}) and the drag that makes it, as a machine: a
+     * primary press on selectable text arms a sweep (dropping the selection there was), which becomes a drag once the
+     * pointer moves {@link Pointer#SLOP} with the button down, and the press is then no press; a release ends it, the
+     * selection kept. A press that does not move stays an ordinary press. Double and triple clicks select a word and a
+     * whole text at once. Value types: immutable and thread-safe.
+     */
+    public sealed interface Sweep {
+
+        /** No button held on text, nothing selected. */
+        Sweep NONE = new Still(Optional.empty());
+
+        /** The selection shown, if any. */
+        Optional<TextSelection> selection();
+
+        /** No button held on text; {@code selection} is shown, if any. */
+        record Still(Optional<TextSelection> selection) implements Sweep {
+            public Still {
+                Objects.requireNonNull(selection, "selection");
+            }
+        }
+
+        /** The button went down at {@code origin} over selectable text, on {@code anchor}; nothing selected yet. */
+        record Armed(Point origin, TextSelection.Mark anchor) implements Sweep {
+            public Armed {
+                Objects.requireNonNull(origin, "origin");
+                Objects.requireNonNull(anchor, "anchor");
+            }
+
+            @Override
+            public Optional<TextSelection> selection() {
+                return Optional.empty();
+            }
+        }
+
+        /** The button is held and the pointer moved: {@code range} goes from the press to the pointer. */
+        record Sweeping(TextSelection range) implements Sweep {
+            public Sweeping {
+                Objects.requireNonNull(range, "range");
+            }
+
+            @Override
+            public Optional<TextSelection> selection() {
+                return Optional.of(range);
+            }
         }
     }
 
@@ -495,7 +555,7 @@ public final class Interaction {
     public static <M> State<M> initial(boolean reduceMotion) {
         return new State<>(Pointer.initial(), Optional.empty(), false, Optional.empty(), false, Map.of(),
                 Optional.empty(), new Motion(0, Map.of(), 0, reduceMotion), Map.of(), java.util.Set.of(), Clicks.NONE,
-                Rest.NONE, Reach.NONE);
+                Rest.NONE, Reach.NONE, Sweep.NONE);
     }
 
     /**
@@ -539,12 +599,12 @@ public final class Interaction {
                 }
                 yield new State<>(state.pointer(), state.focus(), state.selecting(), Optional.empty(), state.blurred(),
                         state.scroll(), state.hover(), state.motion(), state.areas(), state.seen(), state.clicks(),
-                        state.rest(), state.reach());
+                        state.rest(), state.reach(), state.sweep());
             }
             case TextInput(var t, var start, var end) -> {
                 var typed = new State<>(state.pointer(), state.focus(), state.selecting(), Optional.empty(),
                         state.blurred(), state.scroll(), state.hover(), state.motion(), state.areas(), state.seen(), state.clicks(),
-                        state.rest(), state.reach());
+                        state.rest(), state.reach(), state.sweep());
                 boolean stray = state.shortcut().map(k -> k.token().equalsIgnoreCase(t)).orElse(false);
                 yield stray ? typed : edit(typed, measured, text, out, true, e -> e.commit(t, start, end),
                         (e, ed) -> start < 0 && e.composition().isEmpty() ? e.type(t, ed.indent(), ed.syntax())
@@ -642,7 +702,7 @@ public final class Interaction {
         var at = rest.at().get();
         var done = new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
                 s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(rest.at(), rest.since(), true, rest.shown()),
-                s.reach());
+                s.reach(), s.sweep());
         var hit = FocusTree.at(measured, at);
         if (hit.isEmpty() || hit.get().editor().isEmpty() || hit.get().editor().get().assist().onHover().isEmpty()) {
             return done;
@@ -655,7 +715,7 @@ public final class Interaction {
         out.add(new Send<>(hoverMessage(target, spot.get())));
         return new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
                 s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(rest.at(), rest.since(), true,
-                Optional.of(target.id())), s.reach());
+                Optional.of(target.id())), s.reach(), s.sweep());
     }
 
     /** Where the pointer is over an editor's text: the index under it and the place of its line, for a hover message. */
@@ -943,6 +1003,8 @@ public final class Interaction {
             }
             case Pointer.Leave _ -> selecting = false;
         }
+        var swept = sweep(s, e, press.state(), count, measured, text);
+        var sweep = swept.sweep();
         if (e instanceof Pointer.Up(var at)) {
             s = released(s);
             commandClick(s, reach.press(), at, measured, text, out);
@@ -1000,8 +1062,68 @@ public final class Interaction {
                                 new lotus.api.Anchor(0, 0, w.width(), w.height())), "onHover returned null")));
                     });
         }
-        return new State<>(press.state(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(),
-                s.areas(), s.seen(), clicks, rest, reach);
+        return new State<>(swept.pointer(), focus, selecting, s.shortcut(), blurred, s.scroll(), hover, s.motion(),
+                s.areas(), s.seen(), clicks, rest, reach, sweep);
+    }
+
+    /** The selection of rendered text after a pointer event, and the press machine's state beside it. */
+    private record Swept<M>(Sweep sweep, Pointer.State<M> pointer) {
+    }
+
+    /**
+     * Where the selection of rendered text goes on pointer event {@code e}, after the press machine went to
+     * {@code pressed}: see {@link Sweep}. A sweep that starts takes the press from the press machine, so the node
+     * pressed sends nothing when the button comes up.
+     */
+    private static <M> Swept<M> sweep(State<M> s, Pointer.Event e, Pointer.State<M> pressed, int count,
+                                      Measured<M> measured, TextMeasurer text) {
+        var sweep = s.sweep();
+        return switch (e) {
+            case Pointer.Down _ when pressed instanceof Pointer.Dragging<M> -> new Swept<>(sweep, pressed);
+            case Pointer.Down(var at) -> {
+                var hit = FocusTree.at(measured, at);
+                if (hit.isPresent() && (hit.get().input().isPresent() || hit.get().editor().isPresent()
+                        || hit.get().grid().isPresent())) {
+                    yield new Swept<>(Sweep.NONE, pressed);
+                }
+                var mark = TextSelections.pressAt(measured, at, text);
+                if (mark.isEmpty()) {
+                    yield new Swept<>(Sweep.NONE, pressed);
+                }
+                if (count > 1 && hit.get().box().content() instanceof Node.Text<M>) {
+                    var piece = new TextSelections.Piece(hit.get().id(), hit.get().box());
+                    var chosen = count == 2 ? TextSelections.word(piece, mark.get().index()) : TextSelections.whole(piece);
+                    yield new Swept<>(new Sweep.Still(Optional.of(chosen)), pressed);
+                }
+                yield new Swept<>(new Sweep.Armed(at, mark.get()), pressed);
+            }
+            case Pointer.Move(var at) -> switch (sweep) {
+                case Sweep.Armed _ when pressed instanceof Pointer.Dragging<M> -> new Swept<>(Sweep.NONE, pressed);
+                case Sweep.Armed(var origin, var anchor)
+                        when Math.hypot(at.x() - origin.x(), at.y() - origin.y()) >= Pointer.SLOP ->
+                        new Swept<>(new Sweep.Sweeping(new TextSelection(anchor, reached(measured, at, anchor, text))),
+                                Pointer.initial());
+                case Sweep.Sweeping(var range) -> new Swept<>(new Sweep.Sweeping(new TextSelection(range.anchor(),
+                        reached(measured, at, range.focus(), text))), pressed);
+                default -> new Swept<>(sweep, pressed);
+            };
+            case Pointer.Up(var at) -> switch (sweep) {
+                case Sweep.Armed _ -> new Swept<>(Sweep.NONE, pressed);
+                case Sweep.Sweeping(var range) -> {
+                    var done = new TextSelection(range.anchor(), reached(measured, at, range.focus(), text));
+                    yield new Swept<>(done.isEmpty() ? Sweep.NONE : new Sweep.Still(Optional.of(done)), pressed);
+                }
+                case Sweep.Still _ -> new Swept<>(sweep, pressed);
+            };
+            case Pointer.SecondaryDown _, Pointer.Leave _ -> new Swept<>(sweep, pressed);
+        };
+    }
+
+    /** The place a drag reaches with the pointer at {@code at}; where it was when no selectable text is left. */
+    private static <M> TextSelection.Mark reached(Measured<M> measured, Point at, TextSelection.Mark was,
+                                                  TextMeasurer text) {
+        var pieces = TextSelections.pieces(measured);
+        return pieces.isEmpty() ? was : TextSelections.markAt(pieces, at, text);
     }
 
     /**
@@ -1070,7 +1192,7 @@ public final class Interaction {
         if (s.pointer() instanceof Pointer.Dragging<M> d) {
             return Pointer.shape(d.drag());
         }
-        if (s.selecting()) {
+        if (s.selecting() || s.sweep() instanceof Sweep.Sweeping) {
             return lotus.api.Cursor.TEXT;
         }
         if (s.hover().isEmpty()) {
@@ -1152,12 +1274,17 @@ public final class Interaction {
                                     Platform platform, TextMeasurer text, List<Effect<M>> out) {
         var state = new State<>(s.pointer(), s.focus(), s.selecting(),
                 k.isShortcut() ? Optional.of(k.key()) : Optional.<KeyCode>empty(), s.blurred(), s.scroll(), s.hover(),
-                s.motion(), s.areas(), s.seen(), s.clicks(), s.rest(), s.reach());
+                s.motion(), s.areas(), s.seen(), s.clicks(), s.rest(), s.reach(), s.sweep());
         var target = state.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         var edit = state.focus().flatMap(Focus::edit);
         var field = target.flatMap(FocusTree.Target::input);
         var editor = target.flatMap(FocusTree.Target::editor);
         var area = state.area();
+        var copied = copiedText(state, k, measured, platform);
+        if (copied.isPresent()) {
+            out.add(new Copy<>(copied.get()));
+            return state;
+        }
         if (editor.isPresent() && area.isPresent()) {
             if (area.get().edit().composing()) {
                 return state;
@@ -1224,6 +1351,9 @@ public final class Interaction {
             }
         }
         var mods = k.modifiers();
+        if (k.key() == KeyCode.ESCAPE && mods.isEmpty() && state.textSelection().isPresent()) {
+            return state.withSweep(Sweep.NONE);
+        }
         if (k.key() == KeyCode.TAB && (mods.isEmpty() || mods.equals(java.util.Set.of(Modifier.SHIFT)))) {
             return traverse(state, laidOut, measured, !k.has(Modifier.SHIFT));
         }
@@ -1236,6 +1366,25 @@ public final class Interaction {
             return scrollKey(state, k.key(), target, laidOut, measured);
         }
         return state;
+    }
+
+    /**
+     * What Copy ({@code k}) puts on the clipboard from the selection of rendered text: its text, when it holds some
+     * and no focused field or editor has a selection of its own (that one is copied as before).
+     */
+    private static <M> Optional<String> copiedText(State<M> s, Keystroke k, Measured<M> measured, Platform platform) {
+        var selection = s.textSelection();
+        if (selection.isEmpty() || selection.get().isEmpty()
+                || EditKeys.of(k, platform).filter(EditKeys.Copy.class::isInstance).isEmpty()) {
+            return Optional.empty();
+        }
+        boolean own = s.focus().flatMap(Focus::edit).map(TextEdit::hasSelection).orElse(false)
+                || s.area().map(a -> a.edit().hasSelection() || !a.extra().isEmpty()).orElse(false);
+        if (own) {
+            return Optional.empty();
+        }
+        var copied = TextSelections.copied(TextSelections.parts(TextSelections.pieces(measured), selection.get()));
+        return copied.isEmpty() ? Optional.empty() : Optional.of(copied);
     }
 
     /**
@@ -1316,7 +1465,7 @@ public final class Interaction {
         var target = all.get(to);
         var edit = target.input().map(in -> TextEdit.selectingAll(in.value()));
         var focused = new State<>(s.pointer(), Optional.of(new Focus(target.id(), true, edit)), false, s.shortcut(),
-                false, s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks(), s.rest(), s.reach());
+                false, s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks(), s.rest(), s.reach(), s.sweep());
         return reveal(focused, target, laidOut);
     }
 
@@ -1397,7 +1546,7 @@ public final class Interaction {
         }
         var f = s.focus().orElseThrow();
         return new State<>(s.pointer(), Optional.of(new Focus(f.id(), f.visible(), Optional.of(next))), s.selecting(),
-                s.shortcut(), s.blurred(), s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks(), s.rest(), s.reach());
+                s.shortcut(), s.blurred(), s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks(), s.rest(), s.reach(), s.sweep());
     }
 
     // ---- editors ----------------------------------------------------------------------------
@@ -1812,7 +1961,8 @@ public final class Interaction {
         }
         s = s.withAreas(areas);
         return new State<>(s.pointer(), focus, s.selecting() && focus.isPresent(), s.shortcut(), s.blurred(),
-                s.scroll(), s.hover(), s.motion(), s.areas(), seen, s.clicks(), s.rest(), s.reach());
+                s.scroll(), s.hover(), s.motion(), s.areas(), seen, s.clicks(), s.rest(), s.reach(),
+                TextSelections.kept(s.sweep(), measured));
     }
 
     // ---- scrolling ----------------------------------------------------------------------------
@@ -1892,7 +2042,7 @@ public final class Interaction {
                 "onHover returned null")));
         return new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), s.scroll(), s.hover(),
                 s.motion(), s.areas(), s.seen(), s.clicks(), new Rest(s.rest().at(), s.rest().since(), true,
-                Optional.empty()), s.reach());
+                Optional.empty()), s.reach(), s.sweep());
     }
 
     private static <M> State<M> wheel(State<M> s, Point at, float dx, float dy, Measured<M> laidOut,
@@ -2021,10 +2171,15 @@ public final class Interaction {
      * @param styles     styles the runtime combines over a node's own for this frame (hover, and colours in
      *                   transition), by placed node, compared by identity
      * @param editors    each editor on screen as it must be drawn, by placed node, compared by identity
+     * @param layers     how boxes in motion are drawn, by placed node, compared by identity
+     * @param shades     the boxes leaving, by the placed node they are drawn in, compared by identity
+     * @param selected   the rectangles the selection of rendered text lights up on each text inside the window, one
+     *                   per line, by placed node, compared by identity; drawn behind the text's glyphs
      */
     public record Overlay(Measured<?> placed, Optional<Ring> ring, Optional<Field> field, List<Scrollbar> scrollbars,
                           Map<LayoutBox<?>, Style> styles, Map<LayoutBox<?>, EditorView> editors,
-                          Map<LayoutBox<?>, Stage.Layer> layers, Map<LayoutBox<?>, List<Stage.Shade>> shades) {
+                          Map<LayoutBox<?>, Stage.Layer> layers, Map<LayoutBox<?>, List<Stage.Shade>> shades,
+                          Map<LayoutBox<?>, List<Rect>> selected) {
 
         public Overlay {
             Objects.requireNonNull(placed, "placed");
@@ -2037,6 +2192,20 @@ public final class Interaction {
             var copied = new java.util.IdentityHashMap<LayoutBox<?>, List<Stage.Shade>>();
             shades.forEach((box, list) -> copied.put(box, List.copyOf(list)));
             shades = java.util.Collections.unmodifiableMap(copied);
+            if (!selected.isEmpty()) {
+                var lit = new java.util.IdentityHashMap<LayoutBox<?>, List<Rect>>();
+                selected.forEach((box, list) -> lit.put(box, List.copyOf(list)));
+                selected = java.util.Collections.unmodifiableMap(lit);
+            } else {
+                selected = Map.of();
+            }
+        }
+
+        /** A frame with no text selected. */
+        public Overlay(Measured<?> placed, Optional<Ring> ring, Optional<Field> field, List<Scrollbar> scrollbars,
+                       Map<LayoutBox<?>, Style> styles, Map<LayoutBox<?>, EditorView> editors,
+                       Map<LayoutBox<?>, Stage.Layer> layers, Map<LayoutBox<?>, List<Stage.Shade>> shades) {
+            this(placed, ring, field, scrollbars, styles, editors, layers, shades, Map.of());
         }
 
         /** A frame with nothing fading, moving or leaving. */
@@ -2069,6 +2238,12 @@ public final class Interaction {
                 return new Stage.Layer((float) b.style().opacity().getAsDouble(), 0, 0, 1, 0, Optional.empty());
             }
             return Stage.Layer.NONE;
+        }
+
+        /** The selected spans of the text {@code box}, one per line, to draw behind its glyphs; none mostly. */
+        public List<Rect> selectedIn(LayoutBox<?> box) {
+            var lit = selected.get(box);
+            return lit == null ? List.of() : lit;
         }
 
         /** The boxes leaving that are drawn inside {@code box}, after its children. */
@@ -2279,7 +2454,12 @@ public final class Interaction {
         var styles = styles(state, measured);
         boolean blinkOn = Math.floorMod((long) Math.floor((now - state.motion().caretSince()) / BLINK), 2L) == 0;
         var editors = new java.util.IdentityHashMap<LayoutBox<?>, EditorView>();
+        var window = measured.root().bounds();
         for (var t : FocusTree.focusables(measured)) {
+            var at = t.box().bounds();
+            if (at.bottom() < window.y() || at.y() > window.bottom() || at.right() < window.x() || at.x() > window.right()) {
+                continue; // out of the window: nothing of it is drawn, so its lines are not worked out
+            }
             t.editor().ifPresent(ed -> {
                 var area = areaFor(state, t.id(), ed);
                 boolean focused = state.focus().map(Focus::id).equals(Optional.of(t.id()));
@@ -2291,9 +2471,12 @@ public final class Interaction {
         }
         var layers = layers(state, measured);
         var shades = Stage.shades(state.motion().stage(), now, measured);
+        var selected = state.textSelection().filter(t -> !t.isEmpty())
+                .map(t -> TextSelections.highlights(measured, t, text)).orElse(Map.of());
         var target = state.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         if (target.isEmpty()) {
-            return new Overlay(measured, Optional.empty(), Optional.empty(), bars, styles, editors, layers, shades);
+            return new Overlay(measured, Optional.empty(), Optional.empty(), bars, styles, editors, layers, shades,
+                    selected);
         }
         var focus = state.focus().get();
         // editors draw no ring; nor does a node a layer covers (a dialog over the page)
@@ -2302,7 +2485,7 @@ public final class Interaction {
         boolean caretOn = Math.floorMod((long) Math.floor((now - state.motion().caretSince()) / BLINK), 2L) == 0;
         var field = target.get().input().flatMap(in -> focus.edit()
                 .map(e -> field(target.get().box(), in, e, text, caretOn)));
-        return new Overlay(measured, ring, field, bars, styles, editors, layers, shades);
+        return new Overlay(measured, ring, field, bars, styles, editors, layers, shades, selected);
     }
 
     /** The editors inside a box that is leaving, drawn from their kept state, unfocused. */

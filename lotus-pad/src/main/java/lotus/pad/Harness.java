@@ -107,7 +107,7 @@ final class Harness {
 
         static State initial(boolean ready, String model, Session.Mode mode) {
             return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, "", Optional.empty(), ready, "", model, 1,
-                    lotus.agent.scope.AgentSettings.Effort.MEDIUM, new Layout(List.of("s1"), false, RightTab.CONTEXT, 0),
+                    lotus.agent.scope.AgentSettings.Effort.MEDIUM, new Layout(List.of("s1"), false, Chat.EMPTY, 0),
                     Library.EMPTY);
         }
 
@@ -260,29 +260,24 @@ final class Harness {
         }
     }
 
-    /** What the right-hand panel shows in the Agent view. */
-    enum RightTab {
-        CONTEXT, CHANGES
-    }
-
     /**
      * The sessions open as tabs in the title bar, and the right-hand panel.
      *
      * @param tabs  session ids open as tabs, in order
      * @param right the right-hand panel shows (the conversation in the Editor view; the session's context and
      *              changes in the Agent view)
-     * @param tab   what the panel shows in the Agent view
+     * @param chat  what the conversation and the panel show open or closed, and the model list
      * @param base   the panel's width when a resize began
      * @param roots  the folder each session works in
      * @param queued the requests typed while each session was busy, sent one by one as its turns end
      * @param elapsed the whole seconds since each busy session's request was sent, counted by {@link Second}
      */
-    record Layout(List<String> tabs, boolean right, RightTab tab, int base, Map<String, java.nio.file.Path> roots,
+    record Layout(List<String> tabs, boolean right, Chat chat, int base, Map<String, java.nio.file.Path> roots,
                   Map<String, List<String>> queued, Map<String, Integer> elapsed) {
         Layout {
             elapsed = Map.copyOf(elapsed);
             tabs = List.copyOf(tabs);
-            Objects.requireNonNull(tab, "tab");
+            Objects.requireNonNull(chat, "chat");
             roots = Map.copyOf(roots);
             var q = new HashMap<String, List<String>>();
             queued.forEach((k, v) -> {
@@ -294,8 +289,8 @@ final class Harness {
         }
 
         /** No session has a folder yet. */
-        Layout(List<String> tabs, boolean right, RightTab tab, int base) {
-            this(tabs, right, tab, base, Map.of(), Map.of(), Map.of());
+        Layout(List<String> tabs, boolean right, Chat chat, int base) {
+            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of());
         }
 
         /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -307,7 +302,9 @@ final class Harness {
         Layout elapsed(String id, Optional<Integer> seconds) {
             var map = new HashMap<>(elapsed);
             seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
-            return new Layout(tabs, right, tab, base, roots, queued, map);
+            var was = elapsed.get(id);
+            var c = seconds.isEmpty() && was != null ? chat.took(id, was) : chat;
+            return new Layout(tabs, right, c, base, roots, queued, map);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -322,7 +319,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, tab, base, map, queued, elapsed);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed);
         }
 
         Layout opened(String id) {
@@ -331,25 +328,25 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, tab, base, roots, queued, elapsed);
+            return new Layout(list, right, chat, base, roots, queued, elapsed);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, tab, base, roots, queued, elapsed);
+            return new Layout(list, right, chat, base, roots, queued, elapsed);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, tab, base, roots, queued, elapsed);
+            return new Layout(tabs, on, chat, base, roots, queued, elapsed);
         }
 
-        Layout tab(RightTab t) {
-            return new Layout(tabs, true, t, base, roots, queued, elapsed);
+        Layout chat(Chat c) {
+            return new Layout(tabs, right, c, base, roots, queued, elapsed);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, tab, b, roots, queued, elapsed);
+            return new Layout(tabs, right, chat, b, roots, queued, elapsed);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -361,7 +358,7 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, tab, base, roots, map, elapsed);
+            return new Layout(tabs, right, chat, base, roots, map, elapsed);
         }
     }
 
@@ -544,8 +541,43 @@ final class Harness {
     record ToggleRight() implements Msg {
     }
 
-    /** Show {@code tab} in the right-hand panel. */
-    record ShowRight(RightTab tab) implements Msg {
+    /** Show the right-hand panel: the session in numbers, its plan, commands and changes. */
+    record ShowRight() implements Msg {
+    }
+
+    /** Open or close the part of the conversation keyed {@code key} (a tool card, the model's thinking). */
+    record Flip(String key) implements Msg {
+    }
+
+    /** Show the whole of the long text keyed {@code key}, or clip it again. */
+    record Unclip(String key) implements Msg {
+    }
+
+    /** Fold the panel's section {@code section} to its header, or open it. */
+    record Fold(Chat.Section section) implements Msg {
+    }
+
+    /** The divider above the panel's Changes section is dragged. */
+    record SplitPanel(lotus.api.Drag drag) implements Msg {
+    }
+
+    /** Open the composer's model menu at {@code at}, asking the service for its models when they are not known. */
+    record ShowModels(lotus.api.Anchor at) implements Msg {
+    }
+
+    /** The models {@code host} lists, or why not. */
+    record ModelsListed(String host, Result<List<lotus.agent.scope.Catalog.Entry>> models) implements Msg {
+    }
+
+    /** Talk to the model {@code entry} of the service's list from the next request on. */
+    record UseEntry(lotus.agent.scope.Catalog.Entry entry) implements Msg {
+    }
+
+    /**
+     * Open what a link in the conversation points to: a web page in the browser, a file (a path in the session's
+     * folder, with {@code :12} or {@code #L12} for a line) in the editor.
+     */
+    record OpenChatLink(String target) implements Msg {
     }
 
     /** The splitter left of the right-hand panel is dragged. */
@@ -739,7 +771,7 @@ final class Harness {
             case Event(var id, var event) -> {
                 Next<Pad.Model, Pad.Msg> next = Next.of(h.byId(id).map(s -> m.harness(h.put(Session.apply(s, event)))).orElse(m));
                 if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped
-                        && h.byId(id).map(s -> s.usage().context() >= COMPACT_AT * HarnessView.contextWindow(h.model()))
+                        && h.byId(id).map(s -> s.usage().context() >= COMPACT_AT * HarnessView.contextWindow(h))
                         .orElse(false)) {
                     var compacting = compact(next.state(), id, env); // full: sum it up before the next request
                     yield keep(Next.of(compacting.state(), Cmd.batch(next.cmd(), compacting.cmd())), id, env);
@@ -934,7 +966,8 @@ final class Harness {
             case PickModel(var model) -> configure(m, port, port.settings().withModel(model).withEffort(h.effort()));
             case PickEffort(var effort) -> configure(m, port, port.settings().withModel(h.model()).withEffort(effort));
             case Configured(var settings) -> settings.fold(
-                    s -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.model(s.model(), s.effort()))),
+                    s -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.model(s.model(), s.effort()).layout(h.layout()
+                            .chat(h.layout().chat().backend(backend(s)))))),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not change the model", e));
             case Attach(var folder) -> Next.of(m, Cmd.perform(() -> folder
                     ? env.chooseFolder().call().map(List::of).orElse(List.of()) : env.chooseFiles().call(), Attached::new));
@@ -985,7 +1018,40 @@ final class Harness {
                 yield Next.of(m.harness(h.layout(tabs).current(index)));
             }
             case ToggleRight() -> Next.of(m.harness(h.layout(h.layout().right(!h.layout().right()))));
-            case ShowRight(var tab) -> Next.of(m.harness(h.layout(h.layout().tab(tab))));
+            case ShowRight() -> Next.of(m.harness(h.layout(h.layout().right(true))));
+            case Flip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().flip(key)))));
+            case Unclip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().unclip(key)))));
+            case Fold(var section) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().fold(section)))));
+            case SplitPanel(var drag) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat()
+                    .split(drag.fraction(lotus.api.Axis.COLUMN))))));
+            case ShowModels(var at) -> {
+                var shown = Menus.update(m, new Menus.ShowMenu(new Menus.ModelPick(), at), env);
+                var settings = port.settings();
+                var host = settings.host();
+                var known = h.layout().chat().models();
+                if (known.host().equals(host) && (known.loading() || known.error().isEmpty() && !known.entries().isEmpty())) {
+                    yield shown;
+                }
+                var loading = new Settings.Models(host, true, known.host().equals(host) ? known.entries() : List.of(), "");
+                var next = shown.state().harness(shown.state().harness().layout(
+                        shown.state().harness().layout().chat(h.layout().chat().models(loading))));
+                yield Next.of(next, shown.cmd().combine(Cmd.perform(() -> port.models(settings),
+                        r -> new ModelsListed(host, r))));
+            }
+            case ModelsListed(var host, var models) -> {
+                var chat = h.layout().chat();
+                if (!chat.models().host().equals(host)) {
+                    yield Next.of(m); // the agent went to another service meanwhile
+                }
+                var listed = models.fold(list -> new Settings.Models(host, false, list, ""),
+                        e -> new Settings.Models(host, false, List.of(), e));
+                yield Next.of(m.harness(h.layout(h.layout().chat(chat.models(listed)))));
+            }
+            case UseEntry(var entry) -> entry.usable()
+                    ? configure(m, port, lotus.agent.scope.Catalog.use(port.settings(), entry).withEffort(h.effort()))
+                    : Next.of(m);
+            case OpenChatLink(var target) -> Code.update(m, new Code.OpenLink(chatLink(h.layout().root(h.session().id(),
+                    m.root()), target)), env);
             case ResizeRight(var drag) -> {
                 if (drag.phase() == lotus.api.Drag.Phase.START) {
                     yield Next.of(m.harness(h.layout(h.layout().base(m.prefs().panel()))));
@@ -1263,6 +1329,39 @@ final class Harness {
             port.configure(next, options);
             return next;
         }, Configured::new));
+    }
+
+    /** What runs the model of {@code s}, as the panel names it: the service's name, Codex, or the host. */
+    static String backend(lotus.agent.scope.AgentSettings s) {
+        if (s.provider() == lotus.agent.scope.AgentSettings.Provider.CODEX) {
+            return "Codex";
+        }
+        return lotus.agent.scope.Services.of(s).map(lotus.agent.scope.Services.Service::name).orElse(s.host());
+    }
+
+    private static final java.util.regex.Pattern LINE_END = java.util.regex.Pattern.compile("(?::(\\d+)(?::\\d+)?|#L(\\d+))$");
+
+    /**
+     * Where a link the agent wrote leads: an address with a scheme as it is, a path (absolute, or in
+     * {@code root}) as a {@code file:} address, its {@code :12} or {@code #L12} as the line. Pure.
+     */
+    static String chatLink(Path root, String target) {
+        var text = target.strip();
+        if (text.matches("^[a-zA-Z][a-zA-Z0-9+.-]*:.*") && !text.matches("^[a-zA-Z]:[\\\\/].*")) {
+            return text;
+        }
+        var line = LINE_END.matcher(text);
+        String at = "";
+        if (line.find()) {
+            at = "#L" + (line.group(1) != null ? line.group(1) : line.group(2));
+            text = text.substring(0, line.start());
+        }
+        try {
+            var file = root.resolve(text).toAbsolutePath().normalize();
+            return file.toUri() + at;
+        } catch (RuntimeException e) {
+            return text;
+        }
     }
 
     /** The changed files of the shown session, as the sidebar lists them. */

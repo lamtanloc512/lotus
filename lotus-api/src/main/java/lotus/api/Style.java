@@ -61,6 +61,7 @@ public final class Style {
     private final Offstage exit;
     private final Cycle cycle;
     private final Cursor cursor;
+    private final Boolean selectable;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -100,6 +101,7 @@ public final class Style {
         exit = b.exit;
         cycle = b.cycle;
         cursor = b.cursor;
+        selectable = b.selectable;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -151,6 +153,7 @@ public final class Style {
             if (other.exit != null) b.exit = other.exit;
             if (other.cycle != null) b.cycle = other.cycle;
             if (other.cursor != null) b.cursor = other.cursor;
+            if (other.selectable != null) b.selectable = other.selectable;
         });
     }
 
@@ -569,6 +572,21 @@ public final class Style {
         return Optional.ofNullable(cursor);
     }
 
+    /**
+     * Whether the user may select the text in the box and what is in it by dragging over it, as in a browser, and
+     * copy it: inherited like {@link #cursor}, so the nearest box (or text) around a text that sets it decides, and
+     * {@code false} inside a selectable box turns a part off. Unset, text is not selectable. Text inputs and editors
+     * select their own text whatever this says.
+     */
+    public Style selectable(boolean value) {
+        return with(b -> b.selectable = value);
+    }
+
+    /** Whether text is selectable, if set. */
+    public Optional<Boolean> selectable() {
+        return Optional.ofNullable(selectable);
+    }
+
     /** Whether the pointer passes through the box, if set. */
     public Optional<Boolean> passThrough() {
         return Optional.ofNullable(passThrough);
@@ -738,14 +756,16 @@ public final class Style {
                 && Objects.equals(enter, s.enter)
                 && Objects.equals(exit, s.exit)
                 && Objects.equals(cycle, s.cycle)
-                && Objects.equals(cursor, s.cursor);
+                && Objects.equals(cursor, s.cursor)
+                && Objects.equals(selectable, s.selectable);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, hover, active,
-                transition, clip, passThrough, noWrap, wraps, giveUp, shrinkTo, keepEnd, sheen, opacity, enter, exit, cycle, cursor);
+                transition, clip, passThrough, noWrap, wraps, giveUp, shrinkTo, keepEnd, sheen, opacity, enter, exit, cycle, cursor,
+                selectable);
     }
 
     @Override
@@ -788,6 +808,7 @@ public final class Style {
         append(b, "exit", exit);
         append(b, "cycle", cycle);
         append(b, "cursor", cursor);
+        append(b, "selectable", selectable);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -857,6 +878,7 @@ public final class Style {
         Offstage exit;
         Cycle cycle;
         Cursor cursor;
+        Boolean selectable;
 
         Builder() {
         }
@@ -899,6 +921,7 @@ public final class Style {
             exit = s.exit;
             cycle = s.cycle;
             cursor = s.cursor;
+            selectable = s.selectable;
         }
 
         Style build() {
