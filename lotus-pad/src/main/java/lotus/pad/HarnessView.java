@@ -188,6 +188,7 @@ final class HarnessView {
             }
             Node<Pad.Msg> part = switch (item) {
                 case Session.User(var text) -> request(text, s, i, k);
+                case Session.Steer steer -> SteerView.steer(steer, k);
                 case Session.Reply(var _, var text) -> reply(text, syntax, k);
                 case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), i),
                         chat.open(Chat.thought(s.id(), i), s.busy() && i == items.size() - 1), k);
@@ -259,7 +260,7 @@ final class HarnessView {
         }
         for (int i = items.size() - 1; i >= 0; i--) {
             switch (items.get(i)) {
-                case Session.Checkpoint _, Session.Plan _ -> {
+                case Session.Checkpoint _, Session.Plan _, Session.Steer _ -> {
                 }
                 case Session.Thought _ -> {
                     return "Thinking";
@@ -1068,11 +1069,11 @@ final class HarnessView {
         int lines = Math.clamp(h.draft().split("\n", -1).length, 1, MAX_LINES);
         float height = lines * TEXT * LINE + 4;
         var editor = ui.editor(h.draft(), Harness.Draft::new).lineNumbers(false).onSubmit(new Harness.Send()).lists(true)
-                .autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground()).height(height))
+                .captures(java.util.Map.<String, Pad.Msg>of("mod-enter", new Harness.Queue())).autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground()).height(height))
                 .key("composer-text");
         // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,
         // so the editor keeps its caret and undo when the first character comes
-        var hint = !h.draft().isEmpty() ? "" : s.busy() ? "The agent is working… your next request is sent when it ends"
+        var hint = !h.draft().isEmpty() ? "" : s.busy() ? "Message the agent as it works · " + queueKeys() + " to queue"
                 : "Ask the agent to do something…";
         Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground())
                 .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)), editor);
@@ -1136,6 +1137,12 @@ final class HarnessView {
         }
         parts.add(box.key("box"));
         return ui.column(parts).gap(t.space(2)).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
+    }
+
+    /** The keys that queue a request instead of steering with it, as this platform writes them ({@code ⌘↩}). */
+    static String queueKeys() {
+        var platform = lotus.api.Platform.current();
+        return Keymap.Keys.parse("mod-enter").resolve(platform).getFirst().label(platform);
     }
 
     /** The commands a draft of {@code /} and a name so far could mean: built-in, then the user's and the project's. */

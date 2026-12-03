@@ -277,10 +277,14 @@ final class Harness {
      * @param elapsed the whole seconds since each busy session's request was sent, counted by {@link Second}
      * @param status  what each busy session's backend says it is doing between events ("Waiting for Codex… 45 s",
      *                "Rate limited, retrying in 8 s"), shown in place of the working line's usual words
+     * @param sending the steer each busy session's backend is being asked to take ({@link AgentPort#steer}): one at a
+     *                time, so the backend gets them in the order they were sent
      */
     record Layout(List<String> tabs, boolean right, Chat chat, int base, Map<String, java.nio.file.Path> roots,
-                  Map<String, List<String>> queued, Map<String, Integer> elapsed, Map<String, String> status) {
+                  Map<String, List<String>> queued, Map<String, Integer> elapsed, Map<String, String> status,
+                  Map<String, String> sending) {
         Layout {
+            sending = Map.copyOf(sending);
             elapsed = Map.copyOf(elapsed);
             status = Map.copyOf(status);
             tabs = List.copyOf(tabs);
@@ -297,7 +301,7 @@ final class Harness {
 
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, Chat chat, int base) {
-            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of());
+            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
         }
 
         /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -311,7 +315,7 @@ final class Harness {
             seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
             var was = elapsed.get(id);
             var c = seconds.isEmpty() && was != null ? chat.took(id, was) : chat;
-            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status);
+            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending);
         }
 
         private Map<String, String> withoutStatus(String id) {
@@ -334,7 +338,7 @@ final class Harness {
             if (!text.isEmpty()) {
                 map.put(id, text);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -349,7 +353,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, chat, base, map, queued, elapsed, status);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending);
         }
 
         Layout opened(String id) {
@@ -358,25 +362,25 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status);
+            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending);
         }
 
         Layout chat(Chat c) {
-            return new Layout(tabs, right, c, base, roots, queued, elapsed, status);
+            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status);
+            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -388,7 +392,19 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, map, elapsed, status);
+            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending);
+        }
+
+        /** The steer session {@code id}'s backend is being asked to take, if one is. */
+        Optional<String> sending(String id) {
+            return Optional.ofNullable(sending.get(id));
+        }
+
+        /** Session {@code id}'s backend asked to take steer {@code steer}, or (empty) asked nothing now. */
+        Layout sending(String id, Optional<String> steer) {
+            var map = new HashMap<>(sending);
+            steer.ifPresentOrElse(x -> map.put(id, x), () -> map.remove(id));
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map);
         }
     }
 
@@ -448,8 +464,22 @@ final class Harness {
     record Draft(String text) implements Msg {
     }
 
-    /** Send the request to the agent. */
+    /**
+     * Send the request to the agent (Enter): while it works, into the running turn, read at its next step
+     * ({@link AgentPort#steer}); else as a new turn.
+     */
     record Send() implements Msg {
+    }
+
+    /** Queue the request (⌘↩): while the agent works it waits for the turn to end; else it is sent at once. */
+    record Queue() implements Msg {
+    }
+
+    /**
+     * Session {@code session}'s backend took steer {@code steer} into its running turn, or ({@code taken} false)
+     * would not: then that steer and the ones sent after it wait for the turn to end, in the queue.
+     */
+    record SteerAnswered(String session, String steer, boolean taken) implements Msg {
     }
 
     /** Stop the agent's run. */
@@ -721,6 +751,28 @@ final class Harness {
                 }
                 yield submit(m, request, env);
             }
+            case Queue() -> {
+                var request = request(h.draft());
+                if (request.isEmpty() || !h.session().busy() || lotus.agent.Skills.slash(request).isPresent()) {
+                    yield update(m, new Send(), env);
+                }
+                yield Next.of(m.harness(h.draft("").layout(queued(h.layout(), h.session().id(), List.of(request), false))));
+            }
+            case SteerAnswered(var id, var steer, var taken) -> {
+                var s = h.byId(id);
+                if (s.isEmpty() || !h.layout().sending(id).equals(Optional.of(steer))) {
+                    yield Next.of(m); // the turn ended meanwhile: its steers were settled then
+                }
+                var layout = h.layout().sending(id, Optional.empty());
+                if (!taken) { // that one and those sent after it wait for the turn to end
+                    var back = s.get().withdraw(steer);
+                    yield Next.of(m.harness(h.put(back.session()).layout(queued(layout, id, back.requests(), false))));
+                }
+                var waiting = s.get().waiting();
+                var after = waiting.stream().dropWhile(x -> !x.id().equals(steer)).skip(1).findFirst();
+                var next = m.harness(h.layout(layout));
+                yield after.map(x -> handOver(next, id, x, env)).orElse(Next.of(next));
+            }
             case Unqueue(var id, var index) -> {
                 var list = new ArrayList<>(h.layout().queue(id));
                 if (index < 0 || index >= list.size()) {
@@ -799,11 +851,8 @@ final class Harness {
             case Event(var id, AgentEvent.Status(var text)) ->
                     Next.of(h.byId(id).filter(Session::busy).isPresent() ? m.harness(h.layout(h.layout().status(id, text))) : m);
             case Event(var id, var event) -> {
-                Next<Pad.Model, Pad.Msg> next = Next.of(h.byId(id).map(s -> {
-                    var applied = h.put(Session.apply(s, event));
-                    return m.harness(event instanceof AgentEvent.Finished ? applied.layout(applied.layout().status(id, ""))
-                            : applied);
-                }).orElse(m));
+                Next<Pad.Model, Pad.Msg> next = Next.of(h.byId(id).map(s -> m.harness(event instanceof AgentEvent.Finished f
+                        ? ended(h, s, f) : h.put(Session.apply(s, event)))).orElse(m));
                 if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped
                         && h.byId(id).map(s -> ContextUse.of(s.usage(), h.model(), h.layout().chat().models().entries()).due())
                         .orElse(false)) {
@@ -822,7 +871,7 @@ final class Harness {
                 var ended = h.byId(id).filter(s -> s.phase() == Session.Phase.RUNNING).map(s -> {
                     // the agent ends every run itself; a command that failed outside it ends the session here
                     var error = outcome.fold(v -> "", e -> e);
-                    return m.harness(h.put(Session.apply(s, new AgentEvent.Finished(error, false))));
+                    return m.harness(ended(h, s, new AgentEvent.Finished(error, false)));
                 });
                 yield ended.map(next -> keep(Next.of(next), id, env)).orElse(Next.of(m));
             }
@@ -1098,13 +1147,13 @@ final class Harness {
                     yield Next.of(m);
                 }
                 if (summary instanceof Result.Err<String>(var e)) {
-                    var back = Session.apply(s.get(), new AgentEvent.Finished("Could not compact the conversation: " + e,
-                            false));
-                    yield Next.of(m.harness(h.put(back)));
+                    yield Next.of(m.harness(ended(h, s.get(), new AgentEvent.Finished("Could not compact the conversation: "
+                            + e, false))));
                 }
                 var text = summary.fold(x -> x, e -> "");
-                var done = s.get().compacted(text);
-                var forgot = h.put(done).library(h.library().reopened(id, file(h, id, env.sessions())));
+                var settled = ended(h, s.get(), new AgentEvent.Finished("", false)); // what was typed meanwhile waits
+                var done = settled.byId(id).orElseThrow().compacted(text);
+                var forgot = settled.put(done).library(h.library().reopened(id, file(h, id, env.sessions())));
                 yield drain(keep(Next.of(m.harness(forgot)), id, env), id, env);
             }
         };
@@ -1153,16 +1202,17 @@ final class Harness {
     }
 
     /**
-     * {@code m} with {@code request} sent in the shown session, or waiting for its turn to end, the composer
+     * {@code m} with {@code request} sent in the shown session, into its running turn when it works, the composer
      * emptied; a warning when no model is set up.
      */
     static Next<Pad.Model, Pad.Msg> submit(Pad.Model m, String request, Pad.Env env) {
         var h = m.harness();
         var s = h.session();
-        if (s.busy()) { // waits for the turn to end
-            var list = new ArrayList<>(h.layout().queue(s.id()));
-            list.add(request);
-            return Next.of(m.harness(h.draft("").layout(h.layout().queue(s.id(), list))));
+        if (s.busy()) { // the model reads it at its next step
+            var steered = s.steer(request);
+            var next = m.harness(h.put(steered).draft(""));
+            return h.layout().sending(s.id()).isPresent() ? Next.of(next) // asked once the one before is answered
+                    : handOver(next, s.id(), steered.waiting().getLast(), env);
         }
         if (!h.ready()) {
             return Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Set up a model first",
@@ -1188,6 +1238,51 @@ final class Harness {
                         .library(library)),
                 Cmd.batch(Cmd.<Pad.Msg>stream(emit -> port.run(root, id, message, mode, e -> emit.accept(new Event(id, e))),
                         r -> new Ended(id, r)), Cmd.after(SECOND, new Second(id, 1)))), id, env);
+    }
+
+    /** {@code m} asking session {@code id}'s backend to take {@code steer} into its running turn. */
+    static Next<Pad.Model, Pad.Msg> handOver(Pad.Model m, String id, Session.Steer steer, Pad.Env env) {
+        var h = m.harness();
+        var port = env.agent();
+        var root = h.layout().root(id, m.root());
+        return Next.of(m.harness(h.layout(h.layout().sending(id, Optional.of(steer.id())))), Cmd.perform(
+                () -> port.steer(root, id, steer.id(), steer.text()),
+                r -> new SteerAnswered(id, steer.id(), r.fold(taken -> taken, e -> false))));
+    }
+
+    /**
+     * {@code h} once session {@code s}'s turn ended with {@code end}: the steers the model never read leave the
+     * transcript and wait first in the queue, or, when the user stopped the turn of the shown session, go back into
+     * the composer before what is written there.
+     */
+    static State ended(State h, Session s, AgentEvent.Finished end) {
+        var id = s.id();
+        var over = Session.end(s, end);
+        var layout = h.layout().status(id, "").sending(id, Optional.empty());
+        var next = h.put(over.session());
+        if (end.stopped() && h.session().id().equals(id) && !over.requests().isEmpty()) {
+            return next.layout(layout).draft(given(over.requests(), h.draft()));
+        }
+        return next.layout(queued(layout, id, over.requests(), true));
+    }
+
+    /** {@code layout} with {@code requests} waiting for session {@code id}'s turn: before those waiting, or after. */
+    static Layout queued(Layout layout, String id, List<String> requests, boolean first) {
+        if (requests.isEmpty()) {
+            return layout;
+        }
+        var list = new ArrayList<>(first ? requests : layout.queue(id));
+        list.addAll(first ? layout.queue(id) : requests);
+        return layout.queue(id, list);
+    }
+
+    /** The composer's text with {@code requests} given back before {@code draft}, a blank line between each. */
+    static String given(List<String> requests, String draft) {
+        var parts = new ArrayList<>(requests);
+        if (!draft.isBlank()) {
+            parts.add(draft);
+        }
+        return String.join("\n\n", parts);
     }
 
     /**

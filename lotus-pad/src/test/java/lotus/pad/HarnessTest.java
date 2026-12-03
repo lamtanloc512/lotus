@@ -298,14 +298,14 @@ class HarnessTest {
         assertThat(agent.summarized).hasSize(1);
     }
 
-    /** A request written while the agent works waits, shows above the composer, and goes out when the turn ends. */
+    /** A request queued (⌘↩) while the agent works waits, shows above the composer, and goes out when the turn ends. */
     @Example
     void requestsWrittenWhileTheAgentWorksAreQueued() {
         var agent = new Scripted();
         var app = harness(agent);
         app.type("Say new").key("enter").settle(); // waits for approval: busy
-        app.type("Then add a test").key("enter").settle();
-        app.type("And a changelog line").key("enter").settle();
+        app.type("Then add a test").key("mod-enter").settle();
+        app.type("And a changelog line").key("mod-enter").settle();
         var id = app.state().harness().session().id();
         assertThat(app.state().harness().layout().queue(id)).containsExactly("Then add a test", "And a changelog line");
         assertThat(app.dump()).contains("text \"Then add a test\"").contains("text \"Next\"");

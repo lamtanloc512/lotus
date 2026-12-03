@@ -23,6 +23,18 @@ public interface AgentPort {
     /** Stops the session's run. */
     void stop(String session);
 
+    /**
+     * Sends {@code text} into session {@code session}'s running turn as steer {@code id}: the model reads it at its
+     * next step, and the run being reported says so with {@link AgentEvent.Steered} before it ends. {@code false} when
+     * the backend will not take it into this turn (none is running, the turn cannot be steered, the backend cannot
+     * steer): the caller sends it as a request of its own instead. A steer taken is never kept for a later turn, so
+     * one the turn ends without reading is the caller's again. Lotuspad asks about one steer at a time per session, in
+     * the order they were sent. Blocks briefly; call it in a command.
+     */
+    default boolean steer(Path root, String session, String id, String text) {
+        return false;
+    }
+
     /** Whether a model is set up (a key, or a local address). */
     boolean ready();
 
