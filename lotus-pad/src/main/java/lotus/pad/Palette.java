@@ -159,7 +159,7 @@ final class Palette {
 
     /** The keys of {@code command}'s first one-stroke binding in {@code keymap}, as {@code platform} writes them. */
     static Optional<String> keys(Keymap keymap, Command.Id command, Platform platform) {
-        return keymap.shown(Keymap.Context.APP, command).map(k -> k.label(platform));
+        return keymap.shownAnywhere(command).map(k -> k.label(platform));
     }
 
     // ---- update ------------------------------------------------------------------------------

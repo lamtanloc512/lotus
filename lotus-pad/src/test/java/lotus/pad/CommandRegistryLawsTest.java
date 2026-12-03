@@ -69,7 +69,7 @@ class CommandRegistryLawsTest {
     }
 
     @Property(tries = 500)
-    void keysAreTheEnabledOneStrokeSendBindings(@ForAll("registries") CommandRegistry<Integer, String> registry,
+    void keysAreTheEnabledSendBindingsOfOneStrokeOrSeveral(@ForAll("registries") CommandRegistry<Integer, String> registry,
                                                 @ForAll("keymaps") Keymap keymap, @ForAll("contexts") Context c,
                                                 @ForAll @IntRange(min = 0, max = 6) int state) {
         var keys = registry.keys(keymap, c, state);
@@ -79,13 +79,12 @@ class CommandRegistryLawsTest {
                     .findFirst().orElseThrow();
             var command = registry.find(binding.command()).orElseThrow();
             assertThat(command.action()).isInstanceOf(Command.Send.class);
-            assertThat(binding.keys().strokes()).hasSize(1);
             assertThat(command.message(state)).contains(key.message());
         }
         var expected = new ArrayList<CommandRegistry.Key<String>>();
         for (var b : keymap.bindings()) {
             var command = registry.find(b.command());
-            if (b.context().equals(c) && b.keys().strokes().size() == 1 && command.isPresent()
+            if (b.context().equals(c) && command.isPresent()
                     && command.get().action() instanceof Command.Send<Integer, String>) {
                 command.get().message(state)
                         .ifPresent(m -> expected.add(new CommandRegistry.Key<>(b.keys().toString(), m)));
@@ -204,7 +203,9 @@ class CommandRegistryLawsTest {
         assertThat(problems).anySatisfy(l -> assertThat(l).contains("mod-s (file.save)", "ctrl-s (find.next)"));
         assertThat(problems).anySatisfy(l -> assertThat(l).contains("ctrl-z binds find.next", "text field"));
         assertThat(problems).anySatisfy(l -> assertThat(l).contains("menu File: file.gone", "not a registered"));
-        assertThat(problems).anySatisfy(l -> assertThat(l).contains("menu File: view.zoom-in", "no one-stroke"));
+        assertThat(problems).noneSatisfy(l -> assertThat(l).contains("menu File: view.zoom-in")); // no menu bar there
+        assertThat(registry.problems(keymap, bar, Platform.MAC)).anySatisfy(l -> assertThat(l)
+                .contains("menu File: view.zoom-in", "no one-stroke"));
         assertThat(registry.menus(bar, keymap))
                 .containsExactly(Menu.of("File", Menu.item("Save", "mod-s")));
     }
@@ -232,7 +233,7 @@ class CommandRegistryLawsTest {
         var command = (Menu.Command) shown;
         assertThat(command.label()).isEqualTo(label);
         switch (registry.find(id).orElseThrow().action()) {
-            case Command.Press<Integer, String>(var keystroke) -> assertThat(command.keystroke()).isEqualTo(keystroke);
+            case Command.Press<Integer, String> press -> assertThat(command.keystroke()).isEqualTo(press.keystroke());
             case Command.Send<Integer, String> _ -> assertThat(keymap.match(p, List.of(Context.APP),
                     Keymap.Keys.parse(command.keystroke()).resolve(p))).isEqualTo(new Keymap.Run(id));
         }

@@ -57,7 +57,7 @@ final class PadCommands {
         var command = Command.Id.of(id);
         return REGISTRY.find(command).flatMap(c -> switch (c.action()) {
             case Command.Press<Model, Msg> press -> press.on(platform);
-            case Command.Send<Model, Msg> _ -> keymap.shown(APP, command).map(Keymap.Keys::toString);
+            case Command.Send<Model, Msg> _ -> keymap.shownAnywhere(command).map(Keymap.Keys::toString);
         }).map(keys -> Keymap.Keys.parse(keys).label(platform));
     }
 

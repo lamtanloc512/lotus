@@ -314,6 +314,12 @@ record Keymap(List<Keymap.Rule> rules) {
                 .map(Bind::keys).findFirst());
     }
 
+    /** The keys to show for {@code command}: {@link #shown} in {@code app}, else its first binding in any context. */
+    Optional<Keys> shownAnywhere(Command.Id command) {
+        return shown(Context.APP, command).or(() -> bindings().stream().filter(b -> b.command().equals(command))
+                .map(Bind::keys).findFirst());
+    }
+
     /**
      * What {@code typed} does on {@code platform} with {@code active} contexts, innermost first. Each context
      * in turn: a binding whose keys are {@code typed} gives {@link Run} (the first such in rule order), a
