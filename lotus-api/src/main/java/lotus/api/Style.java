@@ -59,6 +59,7 @@ public final class Style {
     private final Offstage enter;
     private final Offstage exit;
     private final Cycle cycle;
+    private final Cursor cursor;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -96,6 +97,7 @@ public final class Style {
         enter = b.enter;
         exit = b.exit;
         cycle = b.cycle;
+        cursor = b.cursor;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -145,6 +147,7 @@ public final class Style {
             if (other.enter != null) b.enter = other.enter;
             if (other.exit != null) b.exit = other.exit;
             if (other.cycle != null) b.cycle = other.cycle;
+            if (other.cursor != null) b.cursor = other.cursor;
         });
     }
 
@@ -534,6 +537,21 @@ public final class Style {
         return Optional.ofNullable(cycle);
     }
 
+    /**
+     * The mouse pointer's shape over the box and what is in it, like CSS {@code cursor}: inherited, so the nearest
+     * box around the pointer that sets one decides (a text input and an editor's text keep their I-beam, a
+     * dragged box its resize arrows). Unset, the pointer is an arrow.
+     */
+    public Style cursor(Cursor value) {
+        Objects.requireNonNull(value, "cursor");
+        return with(b -> b.cursor = value);
+    }
+
+    /** The pointer shape, if set. */
+    public Optional<Cursor> cursor() {
+        return Optional.ofNullable(cursor);
+    }
+
     /** Whether the pointer passes through the box, if set. */
     public Optional<Boolean> passThrough() {
         return Optional.ofNullable(passThrough);
@@ -696,14 +714,15 @@ public final class Style {
                 && Objects.equals(opacity, s.opacity)
                 && Objects.equals(enter, s.enter)
                 && Objects.equals(exit, s.exit)
-                && Objects.equals(cycle, s.cycle);
+                && Objects.equals(cycle, s.cycle)
+                && Objects.equals(cursor, s.cursor);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, hover, active,
-                transition, clip, passThrough, noWrap, wraps, giveUp, keepEnd, sheen, opacity, enter, exit, cycle);
+                transition, clip, passThrough, noWrap, wraps, giveUp, keepEnd, sheen, opacity, enter, exit, cycle, cursor);
     }
 
     @Override
@@ -744,6 +763,7 @@ public final class Style {
         append(b, "enter", enter);
         append(b, "exit", exit);
         append(b, "cycle", cycle);
+        append(b, "cursor", cursor);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -811,6 +831,7 @@ public final class Style {
         Offstage enter;
         Offstage exit;
         Cycle cycle;
+        Cursor cursor;
 
         Builder() {
         }
@@ -851,6 +872,7 @@ public final class Style {
             enter = s.enter;
             exit = s.exit;
             cycle = s.cycle;
+            cursor = s.cursor;
         }
 
         Style build() {

@@ -105,6 +105,7 @@ final class Gen {
                 .flatMap(s -> offstages().injectNull(0.7).map(o -> o == null ? s : s.exit(o)))
                 .flatMap(s -> Arbitraries.<Cycle>of(new Cycle.Spin(0.8), new Cycle.Pulse(0.4f, 1, 1.2),
                         new Cycle.Shimmer(Color.WHITE, 40, 1.5)).injectNull(0.7).map(c -> c == null ? s : s.cycle(c)))
+                .flatMap(s -> Arbitraries.of(Cursor.class).injectNull(0.7).map(c -> c == null ? s : s.cursor(c)))
                 .flatMap(s -> hovers().injectNull(0.6).map(h -> h == null ? s : s.hover(h)))
                 .flatMap(s -> hovers().injectNull(0.7).map(h -> h == null ? s : s.active(h)));
     }

@@ -193,6 +193,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().exit(to));
         }
 
+        /** The mouse pointer's shape over this box and what is in it; see {@link Style#cursor}. */
+        public Box<M> cursor(Cursor value) {
+            return style(Style.empty().cursor(value));
+        }
+
         /** Keeps this box moving by itself while on screen; see {@link Style#cycle}. */
         public Box<M> cycle(Cycle value) {
             return style(Style.empty().cycle(value));
@@ -325,6 +330,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This text with {@code spacing} extra pixels after every character. */
         public Text<M> letterSpacing(float spacing) {
             return style(Style.empty().letterSpacing(spacing));
+        }
+
+        /** The mouse pointer's shape over this text; see {@link Style#cursor}. */
+        public Text<M> cursor(Cursor value) {
+            return style(Style.empty().cursor(value));
         }
 
         /** This text on one line, never shrunk below its width in a row; see {@link Style#noWrap}. */
