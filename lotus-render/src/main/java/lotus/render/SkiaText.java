@@ -184,6 +184,15 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         if (known != null) {
             return known;
         }
+        if (Float.isFinite(maxWidth)) {
+            // as wide as its lines or wider, a text breaks as it does with no limit: laid out again at the width it
+            // returns, it breaks the same lines (see measureParagraph)
+            var natural = sizes.get(new SizeKey(text, spec, Float.POSITIVE_INFINITY));
+            if (natural != null && natural.width() <= maxWidth) {
+                sizes.put(key, natural);
+                return natural;
+            }
+        }
         var size = measureParagraph(text, spec, maxWidth);
         sizes.put(key, size);
         return size;
