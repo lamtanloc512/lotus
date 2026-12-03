@@ -180,56 +180,80 @@ public final class TermCells {
         return new Cells(screen.cols(), screen.rows(), lines, cursor);
     }
 
-    /** One row as runs: cells of one look and one width together, blank stretches on the grid's own ground left out. */
+    /**
+     * One row as runs: cells of one look and one width together, blank stretches on the grid's own ground left out.
+     * A character with marks after it is a run of its own, so a run's text is one character per cell or one cluster.
+     */
     private static Cells.Line line(Line line, int cols, Palette palette, boolean reverse, Optional<Selection> selection,
                                    long row) {
         var runs = new ArrayList<Cells.Run>();
         var text = new StringBuilder();
         Cells.Look look = null;
+        long bits = 0;
+        boolean wasSelected = false;
         int start = 0;
         int per = 1;
+        int cells = 0;
         int width = Math.min(cols, line.cols());
         for (int col = 0; col < width; col++) {
-            var cell = line.cell(col);
-            if (cell.width() == 0) {
+            int code = line.code(col);
+            if (code == Line.TAIL) {
                 continue; // the second half of a wide character
             }
-            int w = Math.min(cell.width(), cols - col);
+            int w = Math.min(Line.widthOf(code, line), cols - col);
+            long a = line.attr(col);
             boolean selected = selection.isPresent() && selection.get().holds(row, col);
-            var l = look(cell.attrs(), palette, reverse, selected);
-            if (look == null || !l.equals(look) || w != per) {
-                flush(runs, text, start, per, look);
+            boolean cluster = code <= -2;
+            if (look == null || a != bits || selected != wasSelected || w != per || cluster) {
+                flush(runs, text, start, cells, look, false);
                 text.setLength(0);
-                look = l;
+                if (look == null || a != bits || selected != wasSelected) {
+                    look = look(new Attrs(a), palette, reverse, selected);
+                }
+                bits = a;
+                wasSelected = selected;
                 start = col;
                 per = w;
+                cells = 0;
             }
-            text.append(cell.text());
+            line.appendText(code, text);
+            cells += w;
+            if (cluster) {
+                flush(runs, text, start, cells, look, true);
+                text.setLength(0);
+                start = col + w;
+                cells = 0;
+            }
         }
-        flush(runs, text, start, per, look);
+        flush(runs, text, start, cells, look, false);
         return runs.isEmpty() ? Cells.Line.EMPTY : new Cells.Line(runs);
     }
 
-    private static void flush(List<Cells.Run> runs, StringBuilder text, int start, int per, Cells.Look look) {
-        if (look == null || text.isEmpty()) {
+    private static void flush(List<Cells.Run> runs, StringBuilder text, int start, int cells, Cells.Look look,
+                              boolean cluster) {
+        if (look == null || text.isEmpty() || cells == 0) {
             return;
         }
         String s = text.toString();
         int column = start;
         boolean bare = look.background().isEmpty() && !look.underline() && !look.strike();
-        if (bare) { // blanks on the grid's ground need no run
+        if (bare && !cluster) { // blanks on the grid's ground need no run
             int lead = 0;
             while (lead < s.length() && s.charAt(lead) == ' ') {
                 lead++;
             }
-            s = s.substring(lead).stripTrailing();
-            column += lead;
-            if (s.isEmpty()) {
+            int end = s.length();
+            while (end > lead && s.charAt(end - 1) == ' ') {
+                end--;
+            }
+            if (lead == end) {
                 return;
             }
+            cells -= lead + s.length() - end; // blanks are one cell each, so a run of them is of narrow cells
+            s = s.substring(lead, end);
+            column += lead;
         }
-        int count = s.codePointCount(0, s.length());
-        runs.add(new Cells.Run(column, s, count * per, look));
+        runs.add(new Cells.Run(column, s, Math.max(1, cells), look));
     }
 
     /** How a cell with {@code a} is drawn: its colours resolved, inverse and hidden and faint text applied. */

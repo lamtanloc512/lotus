@@ -36,7 +36,7 @@ class TermLawsTest {
 
     @Provide
     Arbitrary<String> output() {
-        var words = Arbitraries.strings().withChars("abcxyz 0123日本é").ofMinLength(0).ofMaxLength(30);
+        var words = Arbitraries.strings().withChars("abcxyz 0123日本é\u0301\u0323\u200d").ofMinLength(0).ofMaxLength(30);
         var styles = Arbitraries.of("", "\\e[1m", "\\e[31m", "\\e[42m", "\\e[7m", "\\e[0m", "\\e[38;5;200m",
                 "\\e[48;2;1;2;3m", "\\e[4m", "\\e[9m", "\\e[2m");
         var piece = net.jqwik.api.Combinators.combine(styles, words).as((s, w) -> s + w);
@@ -51,6 +51,19 @@ class TermLawsTest {
         for (int r = 0; r < screen.rows(); r++) {
             assertThat(cells.text(r)).as("row %d of %s", r, text).isEqualTo(screen.line(r).text().replace("\u0000", ""));
         }
+    }
+
+    /** Law: any bytes, any scroll and any selection give cells (the cells' own checks hold) and never throw. */
+    @Property(tries = 300)
+    void anyBytesGiveCells(@ForAll byte[] data, @ForAll @IntRange(min = 1, max = 30) int cols,
+                           @ForAll @IntRange(min = 0, max = 20) int scroll, @ForAll @IntRange(max = 40) int from,
+                           @ForAll @IntRange(max = 40) int to, @ForAll boolean focused) {
+        var screen = Terminal.of(Screen.blank(cols, 4, 10)).feed(data).screen();
+        var selection = new TermCells.Selection(new TermCells.Spot(TermCells.absolute(screen, scroll, 0) + from % 7, from),
+                new TermCells.Spot(TermCells.absolute(screen, scroll, 0) + to % 7, to));
+        var cells = TermCells.of(screen, PALETTE, scroll, Optional.of(selection), focused);
+        assertThat(cells.columns()).isEqualTo(cols);
+        TermCells.text(screen, selection);
     }
 
     /** Law: scrolled back n rows, row r of the view is row r - n of the screen, or the scrollback's. */
