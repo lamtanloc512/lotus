@@ -89,6 +89,10 @@ The model does not remember a reopened session (the AgentScope memory and the Co
 memory), nor one rewound to an earlier request: the conversation shows one line saying so, and the next request
 goes out with the conversation so far in front of it (`lotus.agent.Replay`), so either backend picks it up.
 
+Claude Code is a third backend: Lotuspad drives the user's own `claude` program through its stream-json protocol,
+one process per session, and its questions become approval cards. The design, the permission protocol and what
+does not apply inside Claude Code are in [claude-code-backend.md](claude-code-backend.md).
+
 Checkpoints: the first change a request makes to a file keeps the file's text before the request in the session
 (`Session.Checkpoint`). "Revert" under a request puts every file changed from there on back and removes the
 transcript from there; where the user edited a file since, only the agent's changes are undone (`Merge.three`).
