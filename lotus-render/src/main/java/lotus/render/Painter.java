@@ -290,6 +290,10 @@ public final class Painter {
         view.minimap().ifPresent(mm -> minimap(canvas, mm, ink, fill));
         canvas.clipRect(io.github.humbleui.types.Rect.makeXYWH(r.x() + view.gutter(), r.y(),
                 Math.max(0, r.width() - view.gutter() - mini), r.height()));
+        for (var band : view.bands()) { // the blocks' rows and tinted lines, under everything else
+            fill.setColor(band.color().argb());
+            canvas.drawRect(rect(band.rect()), fill);
+        }
         fill.setColor(ed.markStyle().background().orElse(options.accent().withAlpha(0.25)).argb());
         for (var m : view.marks()) {
             canvas.drawRect(rect(m), fill);
@@ -316,6 +320,10 @@ public final class Painter {
         for (var row : view.rows()) {
             text.drawRuns(canvas, row.text(), view.spec(), ink, row.runs(), view.left() + row.x(), row.y());
         }
+        for (var row : view.blockRows()) {
+            text.drawRuns(canvas, row.text(), view.spec(), row.color().map(lotus.api.Color::argb).orElse(ink),
+                    row.runs(), view.left(), row.y());
+        }
         for (var e : view.ellipses()) { // what a closed fold hides: a pill with three dots
             fill.setColor(new lotus.api.Color(ink).withAlpha(0.1).argb());
             canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(e.x(), e.y(), e.width(), e.height(),
@@ -339,13 +347,56 @@ public final class Painter {
         view.composition().ifPresent(u -> canvas.drawRect(rect(u), fill));
         view.caret().ifPresent(c -> canvas.drawRect(rect(c), fill));
         view.carets().forEach(c -> canvas.drawRect(rect(c), fill));
+        for (var bar : view.toolbars()) {
+            toolbar(canvas, bar, text, ink, fill);
+        }
         canvas.restoreToCount(save);
+    }
+
+    /**
+     * A block's buttons: a small rounded bar in the block's button look, each button a label or a picture, the one
+     * under the pointer on the look's hover background.
+     */
+    private static void toolbar(Canvas canvas, Interaction.Toolbar bar, SkiaText text, int ink, Paint fill) {
+        var look = bar.look();
+        var r = bar.rect();
+        float radius = Math.min(6, r.height() / 3);
+        look.background().ifPresent(c -> {
+            fill.setColor(c.argb());
+            canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), radius), fill);
+        });
+        look.border().ifPresent(b -> {
+            try (var edge = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(b.width())
+                    .setColor(b.color().argb())) {
+                float h = b.width() / 2;
+                canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(r.x() + h, r.y() + h, r.width() - b.width(),
+                        r.height() - b.width(), radius), edge);
+            }
+        });
+        int color = look.color().map(lotus.api.Color::argb).orElse(ink);
+        var hover = look.hover().flatMap(lotus.api.Style::background);
+        for (var button : bar.buttons()) {
+            var b = button.rect();
+            if (button.hot() && hover.isPresent()) {
+                fill.setColor(hover.get().argb());
+                canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(b.x(), b.y(), b.width(), b.height(),
+                        Math.min(4, b.height() / 3)), fill);
+            }
+            if (button.icon().isPresent()) {
+                icon(button.icon().get(), b.height() * 0.7f, b, color, canvas);
+            } else {
+                var size = text.measure(button.label(), bar.spec(), UNBOUNDED);
+                text.draw(canvas, button.label(), bar.spec(), color, b.x() + (b.width() - size.width()) / 2,
+                        b.y() + (b.height() - size.height()) / 2, UNBOUNDED);
+            }
+        }
     }
 
     /** A diff bar: a rectangle, or for removed lines a small triangle pointing at the boundary, base on the left. */
     private static void bar(Canvas canvas, Interaction.Bar bar, Paint fill) {
         fill.setColor(bar.color().argb());
-        var r = bar.rect();
+        var r = bar.hot() && bar.point() ? new Rect(bar.rect().x(), bar.rect().y() - 1, bar.rect().width() + 2,
+                bar.rect().height() + 2) : bar.rect();
         if (!bar.point()) {
             canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(),
                     Math.min(1f, r.width() / 2)), fill);
@@ -444,12 +495,16 @@ public final class Painter {
 
     /** Strokes (or, for a filled icon, fills) {@code g}'s paths, scaled to its size and centred in {@code r}, with round caps and joins. */
     private static void icon(Node.Graphic<?> g, Rect r, Canvas canvas, RenderOptions options) {
-        var icon = g.icon();
+        icon(g.icon(), g.size(), r, g.style().color().orElse(options.text()).argb(), canvas);
+    }
+
+    /** Draws {@code icon} at most {@code size} wide, centred in {@code r}, in {@code argb}. */
+    private static void icon(lotus.api.Icon icon, float size, Rect r, int argb, Canvas canvas) {
         // a filled icon's shapes cut holes in each other (even-odd), as its SVG draws them
         var paths = ICONS.computeIfAbsent(icon, i -> i.paths().stream()
                 .map(io.github.humbleui.skija.Path::makeFromSVGString)
                 .map(p -> i.filled() ? p.setFillMode(io.github.humbleui.skija.PathFillMode.EVEN_ODD) : p).toList());
-        float side = Math.min(g.size(), Math.min(r.width(), r.height()));
+        float side = Math.min(size, Math.min(r.width(), r.height()));
         float scale = side / (icon.viewBox() - 2 * icon.crop());
         int save = canvas.save();
         canvas.translate(r.x() + (r.width() - side) / 2, r.y() + (r.height() - side) / 2);
@@ -459,7 +514,7 @@ public final class Painter {
                         ? io.github.humbleui.skija.PaintMode.FILL : io.github.humbleui.skija.PaintMode.STROKE)
                 .setStrokeWidth(icon.strokeWidth()).setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
                 .setStrokeJoin(io.github.humbleui.skija.PaintStrokeJoin.ROUND)
-                .setColor(g.style().color().orElse(options.text()).argb())) {
+                .setColor(argb)) {
             for (var path : paths) {
                 canvas.drawPath(path, stroke);
             }

@@ -818,7 +818,8 @@ public final class Interaction {
         }
         int index = found.getAsInt();
         var window = measured.root().bounds();
-        float top = box.y() + lines.lineOf(index) * m.lineHeight() - area.scrollY();
+        var map = Editors.map(area, m, box);
+        float top = box.y() + Editors.top(map, map.rowOf(index), m) - area.scrollY();
         return Optional.of(new Spot(index, new lotus.api.Anchor(at.x(), top, window.width(), window.height(), 0,
                 m.lineHeight())));
     }
@@ -906,6 +907,12 @@ public final class Interaction {
                             .grabbing(Optional.of(scale.grab(area.scrollY(), y))));
                     s = s.withAreas(areas);
                     focus = Optional.of(new Focus(target.id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
+                    selecting = false;
+                    blurred = false;
+                } else if (hit.isPresent() && editor.isPresent() && inlinePress(s, hit.get(), editor.get(), at, text)
+                        .isPresent()) { // a gutter bar, a block's button or row: the caret stays
+                    inlinePress(s, hit.get(), editor.get(), at, text).get().ifPresent(msg -> out.add(new Send<>(msg)));
+                    focus = Optional.of(new Focus(hit.get().id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
                     selecting = false;
                     blurred = false;
                 } else if (hit.isPresent() && editor.isPresent()
@@ -1267,10 +1274,20 @@ public final class Interaction {
         if (s.hover().isEmpty()) {
             return lotus.api.Cursor.ARROW;
         }
-        if (s.reach().link()) {
+        if (s.reach().link() || onMark(s, placed, text, s.hover().get())) {
             return lotus.api.Cursor.HAND;
         }
         return Cursors.at(placed, s.hover().get(), at -> onText(s, placed, text, at));
+    }
+
+    /** Whether {@code at} is on a gutter bar a press on which does something. */
+    private static <M> boolean onMark(State<M> s, Measured<M> placed, TextMeasurer text, Point at) {
+        return FocusTree.at(placed, at).flatMap(t -> t.editor().filter(ed -> ed.assist().inline().onGutterMark()
+                .isPresent()).flatMap(ed -> {
+            var area = areaFor(s, t.id(), ed);
+            var m = Editors.metrics(ed, Lines.of(area.edit().shown()).count(), text);
+            return Editors.markAt(ed, area, m, t.box().bounds(), at);
+        })).isPresent();
     }
 
     /** Whether {@code at} is on the text of the editor under it: not on its line numbers or its minimap. */
@@ -1279,8 +1296,9 @@ public final class Interaction {
             var area = s.areas().get(t.id());
             int lines = area != null ? Lines.of(area.edit().shown()).count() : ed.text().lineCount();
             var box = t.box().bounds();
-            return at.x() >= box.x() + Editors.metrics(ed, lines, text).textLeft()
-                    && Editors.miniArea(ed, box).filter(m -> m.contains(at)).isEmpty();
+            var m = Editors.metrics(ed, lines, text);
+            return at.x() >= box.x() + m.textLeft() && Editors.miniArea(ed, box).filter(a -> a.contains(at)).isEmpty()
+                    && (area == null || !Editors.onBlock(ed, area, m, box, at));
         })).orElse(false);
     }
 
@@ -1853,6 +1871,33 @@ public final class Interaction {
     }
 
     /**
+     * What a press at {@code at} on an editor's inline parts sends: the message for the gutter bar or the block's
+     * button it lands on, or nothing for a block's row elsewhere. Empty when it lands on none of them, so it is a
+     * press on the text or the gutter as usual.
+     */
+    private static <M> Optional<Optional<M>> inlinePress(State<M> s, FocusTree.Target<M> target, Node.Editor<M> ed,
+                                                         Point at, TextMeasurer text) {
+        var inline = ed.assist().inline();
+        if (inline.blocks().isEmpty() && inline.onGutterMark().isEmpty()) {
+            return Optional.empty();
+        }
+        var area = areaFor(s, target.id(), ed);
+        var m = Editors.metrics(ed, Lines.of(area.edit().shown()).count(), text);
+        var box = target.box().bounds();
+        var mark = Editors.markAt(ed, area, m, box, at);
+        if (mark.isPresent()) {
+            M msg = inline.onGutterMark().get().apply(mark.get());
+            return Optional.of(Optional.of(Objects.requireNonNull(msg, "onGutterMark returned null")));
+        }
+        var action = Editors.actionAt(ed, area, m, box, at, text);
+        if (action.isPresent()) {
+            return Optional.of(action);
+        }
+        return at.x() >= box.x() + m.gutter() && Editors.onBlock(ed, area, m, box, at)
+                ? Optional.of(Optional.empty()) : Optional.empty();
+    }
+
+    /**
      * The editor after a press at {@code at} on a fold marker in its gutter (task 1.9): the fold that line heads
      * closed, or opened if it was closed; a press on the {@code ⋯} after a closed fold's header opens it. Empty when
      * the press is not on a marker that does something.
@@ -1867,13 +1912,13 @@ public final class Interaction {
         var m = Editors.metrics(ed, lines.count(), text);
         var box = target.box().bounds();
         var map = Editors.map(area, m, box);
-        int row = (int) Math.floor((at.y() - box.y() + area.scrollY()) / m.lineHeight());
-        if (row < 0 || row >= map.rows()) {
+        int row = map.rowOnScreen(Editors.screenRow(area, m, box, at));
+        if (row < 0) {
             return Optional.empty();
         }
         var r = map.row(row);
         var closed = area.folds().stream().filter(f -> f.header() == r.line()).findFirst();
-        boolean onMarker = r.first(lines) && Editors.foldMarker(m, box, area, row).filter(c -> c.contains(at)).isPresent();
+        boolean onMarker = r.first(lines) && Editors.foldMarker(map, m, box, area, row).filter(c -> c.contains(at)).isPresent();
         boolean onEllipsis = closed.isPresent() && r.end() == lines.end(r.line())
                 && Editors.ellipsis(box, m, area, map, row, text).contains(at);
         if (!onMarker && !onEllipsis) {
@@ -2141,7 +2186,7 @@ public final class Interaction {
         var closed = area.folded(revealed(folds, selected, List.of()));
         var map = Editors.map(closed, m, box);
         int top = Math.min(view.top(), lines.count() - 1);
-        return Editors.clamp(closed.scrolled(closed.scrollX(), map.firstRow(top) * m.lineHeight()), m, box);
+        return Editors.clamp(closed.scrolled(closed.scrollX(), Editors.top(map, map.firstRow(top), m)), m, box);
     }
 
     /**
@@ -2173,7 +2218,7 @@ public final class Interaction {
     private static lotus.api.Viewport viewport(Area area, Node.Editor<?> ed, Rect box, TextMeasurer text) {
         var m = Editors.metrics(ed, Lines.of(area.edit().shown()).count(), text);
         var map = Editors.map(area, m, box);
-        int row = Math.clamp((long) Math.floor(area.scrollY() / m.lineHeight()), 0, Math.max(0, map.rows() - 1));
+        int row = map.atOrBelow((int) Math.floor(area.scrollY() / m.lineHeight()));
         return new lotus.api.Viewport(map.row(row).line(),
                 m.folding() ? area.folds().stream().map(DisplayMap.Fold::header).toList() : List.of());
     }
@@ -2491,14 +2536,23 @@ public final class Interaction {
      * @param tints       the span {@link lotus.api.Tint} names, one rectangle per line, behind the text
      * @param gutterView  the gutter's columns: where the numbers end, the fold column, the pointer over it
      * @param ghost       the text shown but not held ({@link lotus.api.Ghost}), where it is drawn, when its line is visible
+     * @param bands       whole visible rows on a background, under everything else: the rows of
+     *                    {@link lotus.api.InlineBlock}s and the lines of {@link lotus.api.LineTint}s, from the gutter's
+     *                    edge to the text area's right edge
+     * @param blockRows   the visible rows of the blocks, their text from {@code left} as a row's
+     * @param toolbars    the blocks' buttons, at the right end of each block's first row, when it shows
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
                              List<Row> rows, List<Rect> selection, List<Rect> marks, List<Rect> brackets,
                              Optional<Rect> caret, List<Rect> carets,
                              Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
                              List<Rect> links, Optional<Minimap> minimap, List<Bar> bars, Optional<GhostText> ghost,
-                             List<Rect> ellipses, GutterView gutterView, List<Rect> tints) {
+                             List<Rect> ellipses, GutterView gutterView, List<Rect> tints, List<Band> bands,
+                             List<BlockRow> blockRows, List<Toolbar> toolbars) {
         public EditorView {
+            bands = List.copyOf(bands);
+            blockRows = List.copyOf(blockRows);
+            toolbars = List.copyOf(toolbars);
             tints = List.copyOf(tints);
             Objects.requireNonNull(gutterView, "gutterView");
             ellipses = List.copyOf(ellipses);
@@ -2555,8 +2609,58 @@ public final class Interaction {
      *              between two lines
      * @param color its colour
      * @param point lines were removed here: drawn as a small triangle, not a bar
+     * @param hot   the pointer is on it and a press on it does something: drawn a little wider, or the triangle brighter
      */
-    public record Bar(Rect rect, lotus.api.Color color, boolean point) {
+    public record Bar(Rect rect, lotus.api.Color color, boolean point, boolean hot) {
+    }
+
+    /**
+     * A strip of an editor on a background of its own: a block's row, or a tinted line.
+     *
+     * @param rect  where, in window coordinates
+     * @param color its colour
+     */
+    public record Band(Rect rect, lotus.api.Color color) {
+    }
+
+    /**
+     * A row of an {@link lotus.api.InlineBlock} as drawn.
+     *
+     * @param y     its top
+     * @param text  what it shows, tabs expanded
+     * @param runs  its syntax colours, in indices of {@code text}
+     * @param color its text's colour, when the block sets one (then {@code runs} is empty)
+     */
+    public record BlockRow(float y, String text, List<lotus.api.Highlighter.Token> runs,
+                           Optional<lotus.api.Color> color) {
+        public BlockRow {
+            runs = List.copyOf(runs);
+        }
+    }
+
+    /**
+     * A block's buttons as drawn: a small bar over the right end of its first row.
+     *
+     * @param rect    the bar
+     * @param look    the block's {@code actionStyle}
+     * @param spec    the labels' font
+     * @param buttons its buttons, left to right
+     */
+    public record Toolbar(Rect rect, lotus.api.Style look, TextSpec spec, List<Button> buttons) {
+        public Toolbar {
+            buttons = List.copyOf(buttons);
+        }
+    }
+
+    /**
+     * A block's button as drawn.
+     *
+     * @param rect  where it is
+     * @param icon  its picture, drawn in place of the label when present
+     * @param label its label
+     * @param hot   the pointer is on it
+     */
+    public record Button(Rect rect, Optional<lotus.api.Icon> icon, String label, boolean hot) {
     }
 
     /**
