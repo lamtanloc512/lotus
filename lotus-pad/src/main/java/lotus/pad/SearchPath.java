@@ -159,15 +159,16 @@ final class SearchPath {
     }
 
     /**
-     * The folders to search at launch, without waiting for the user's shell (which took 1.3 s to print its
-     * {@code PATH}, and up to 20 s when its setup hangs, before the window could open): what the last launch kept in
-     * {@code cache}, else {@link #immediate}. The shell is asked on a thread of its own and its answer is kept for
-     * the next launch, so a changed {@code PATH} is seen one launch late.
+     * The folders to search at launch: what the login shell prints if it prints it within {@code wait}, else what
+     * the last launch kept in {@code cache}, else {@link #immediate}. The shell took 1.3 s here and can take 20 s
+     * when its setup hangs, and the window waited for it; now it waits at most {@code wait}, and an answer that
+     * comes later is kept for the next launch (a changed {@code PATH} is then seen one launch late).
      *
      * @param cache  where the last answer is kept
      * @param asking asks the login shell for its {@code PATH}; runs on another thread
+     * @param wait   how long the caller waits for the shell
      */
-    static List<Path> startup(Path cache, java.util.function.Supplier<Optional<String>> asking) {
+    static List<Path> startup(Path cache, java.util.function.Supplier<Optional<String>> asking, java.time.Duration wait) {
         var kept = Optional.<List<Path>>empty();
         try {
             kept = Optional.of(parse(Files.readString(cache))).filter(l -> !l.isEmpty());
@@ -175,16 +176,26 @@ final class SearchPath {
             // none kept yet
         }
         var before = kept;
+        var answer = new java.util.concurrent.CompletableFuture<Optional<List<Path>>>();
         Thread.ofPlatform().daemon().name("lotuspad-login-path").start(() -> {
             var printed = asking.get();
-            if (printed.isEmpty()) {
-                return; // a shell that said nothing must not replace what was kept
-            }
-            var fresh = merged(printed);
-            if (!before.equals(Optional.of(fresh))) {
-                keep(cache, fresh);
-            }
+            var fresh = printed.map(p -> merged(Optional.of(p))); // a shell that said nothing must not replace what was kept
+            fresh.filter(f -> !before.equals(Optional.of(f))).ifPresent(f -> keep(cache, f));
+            answer.complete(fresh);
         });
+        try {
+            var fresh = answer.get(wait.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (fresh.isPresent()) {
+                return fresh.get();
+            }
+        } catch (java.util.concurrent.TimeoutException e) {
+            lotus.core.Report.line("the login shell did not print its PATH within " + wait.toMillis()
+                    + " ms; starting with " + (before.isPresent() ? "the one kept last time" : "the usual places"));
+        } catch (java.util.concurrent.ExecutionException e) {
+            lotus.core.Report.line("could not read the login shell's PATH: " + e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         return kept.orElseGet(SearchPath::immediate);
     }
 

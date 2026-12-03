@@ -27,7 +27,7 @@ class SearchPathStartupTest {
     }
 
     @Example
-    void theShellIsAskedOnAnotherThreadAndNeverWaitedFor() throws Exception {
+    void aShellThatHangsIsWaitedForNoLongerThanTheWait() throws Exception {
         var cache = Files.createTempDirectory("path").resolve("search-path");
         var asked = new AtomicReference<Thread>();
         var release = new CountDownLatch(1);
@@ -41,7 +41,7 @@ class SearchPathStartupTest {
                 Thread.currentThread().interrupt();
             }
             return Optional.of("/from/the/shell/bin");
-        });
+        }, java.time.Duration.ofMillis(100));
         assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
         assertThat(asked.get()).isNotSameAs(Thread.currentThread()); // startup returned while the shell was still running
         assertThat(now).isEqualTo(SearchPath.immediate());
@@ -55,8 +55,17 @@ class SearchPathStartupTest {
     void theNextLaunchStartsFromWhatTheLastOneKept() throws Exception {
         var cache = Files.createTempDirectory("path").resolve("search-path");
         Files.writeString(cache, "/kept/one\n/kept/two\n");
-        var now = SearchPath.startup(cache, Optional::empty);
+        var now = SearchPath.startup(cache, Optional::empty, java.time.Duration.ofSeconds(5));
         assertThat(now).containsExactly(Path.of("/kept/one"), Path.of("/kept/two"));
+    }
+
+    @Example
+    void aShellThatAnswersInTimeIsWhatThisLaunchUses() throws Exception {
+        var cache = Files.createTempDirectory("path").resolve("search-path");
+        Files.writeString(cache, "/kept/one\n");
+        var now = SearchPath.startup(cache, () -> Optional.of("/fresh/bin"), java.time.Duration.ofSeconds(10));
+        assertThat(now).startsWith(Path.of("/fresh/bin"));
+        assertThat(SearchPath.parse(Files.readString(cache))).startsWith(Path.of("/fresh/bin"));
     }
 
     @Example
@@ -67,7 +76,7 @@ class SearchPathStartupTest {
         SearchPath.startup(cache, () -> {
             done.countDown();
             return Optional.empty();
-        });
+        }, java.time.Duration.ofSeconds(5));
         assertThat(done.await(10, TimeUnit.SECONDS)).isTrue();
         Thread.sleep(100);
         assertThat(Files.readString(cache)).isEqualTo("/kept/one\n");

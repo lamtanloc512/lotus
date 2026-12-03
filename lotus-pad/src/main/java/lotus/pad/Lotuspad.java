@@ -131,10 +131,10 @@ public final class Lotuspad {
         var prefs = loadPrefs();
         var launch = prefs.look(theme, launchImport(prefs)).theme(); // what the window is first drawn in
         var keys = loadKeys();
-        // where servers, git, ant, codex and claude are, as a terminal finds them: what the last launch read from the
-        // login shell, which takes over a second to print it, so the window does not wait
+        // where servers, git, ant, codex and claude are, as a terminal finds them; a shell whose setup hangs makes
+        // the window wait three seconds at most, then the PATH the last launch kept is used
         var path = SearchPath.startup(Path.of(System.getProperty("user.home"), ".lotuspad", "search-path"),
-                SearchPath::printedByLoginShell);
+                SearchPath::printedByLoginShell, java.time.Duration.ofSeconds(3));
         var languages = new LspClients(path);
         Runtime.getRuntime().addShutdownHook(new Thread(languages::close, "lotuspad-lsp-shutdown"));
         Pad.Watcher watcher;
