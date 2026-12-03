@@ -100,9 +100,13 @@ class PadCommandsTest {
                         lotus.api.Menu.item("Go to Symbol in File…", "mod-shift-o"),
                         lotus.api.Menu.item("Go to Symbol in Project…", "mod-t")),
                 lotus.api.Menu.of("View", lotus.api.Menu.item("Command Palette…", "mod-shift-p"), lotus.api.Menu.separator(),
-                        lotus.api.Menu.item("Folder Panel", "mod-b"), lotus.api.Menu.separator(),
+                        lotus.api.Menu.item("Folder Panel", "mod-b"), lotus.api.Menu.item("Terminal", "ctrl-backquote"),
+                        lotus.api.Menu.separator(),
                         lotus.api.Menu.item("Next Tab", "ctrl-tab"), lotus.api.Menu.item("Previous Tab", "ctrl-shift-tab"),
-                        lotus.api.Menu.separator(), lotus.api.Menu.item("Use Tab's Theme for Syntax Colours", "mod-shift-t")));
+                        lotus.api.Menu.separator(), lotus.api.Menu.item("Use Tab's Theme for Syntax Colours", "mod-shift-t")),
+                lotus.api.Menu.of("Terminal", lotus.api.Menu.item("New Terminal", "ctrl-shift-backquote"),
+                        lotus.api.Menu.separator(), lotus.api.Menu.item("Run Task…", "alt-shift-t"),
+                        lotus.api.Menu.item("Rerun Last Task", "alt-t")));
         assertThat(Lotuspad.MENUS).isEqualTo(old);
     }
 
@@ -210,6 +214,11 @@ class PadCommandsTest {
         // bound since, in Zed's keys, none of them taking one above
         box.add(Map.entry("alt-shift-f12", new Code.FindReferences()));
         box.add(Map.entry("alt-shift-h", new Code.ShowCalls(true)));
+        // the terminal and the task runner (4.9, 4.12)
+        box.add(Map.entry("ctrl-backquote", new Terminals.Toggle()));
+        box.add(Map.entry("ctrl-shift-backquote", new Terminals.NewShell(java.util.Optional.empty())));
+        box.add(Map.entry("alt-shift-t", new Tasks.Show()));
+        box.add(Map.entry("alt-t", new Tasks.RerunLast()));
         if (m.doc().flatMap(Pad.Doc::path).isPresent()) {
             box.add(Map.entry("mod-shift-period", new Harness.MentionLines())); // Add to Agent Thread, ⌘>
             box.add(Map.entry("mod-k", new InlineEdit.Show())); // inline assist, as Zed and Cursor bind it

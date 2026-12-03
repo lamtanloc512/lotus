@@ -106,11 +106,12 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 4.5 | Blame, diff against HEAD | S | S | 4.2 | merged: the caret's line shows its author, date and subject faintly after its text (`Blame`, the buffer's blame, asked once the text rests); Show Commit for Line and Compare with HEAD (`Harness.HeadView`) in the text menu and the palette; a setting turns blame off |
 | 4.6 | Decide the PTY (pty4j or FFM) and the process port | S | O | | merged |
 | 4.7 | Pure VT parser, with property tests | M | S | | merged |
-| 4.8 | Terminal grid node in `lotus.api`, `lotus.core`, `lotus.render` | L | O | 4.6, 4.7 | todo |
-| 4.9 | Terminal panel, several tabs | S | S | 4.8 | todo |
+| 4.6b | The real process port on pseudo-terminals | M | O | 4.6 | merged: `PtyProcesses` (POSIX through the Foreign Function API: `posix_openpt`, `posix_spawn` with a new session, the window size, signals to the group) and `Processes.local()` |
+| 4.8 | Terminal grid node in `lotus.api`, `lotus.core`, `lotus.render` | L | O | 4.6, 4.7 | merged: `Node.Grid` of `Cells` (`ui.grid`), sized in whole cells from the font (`Grids`), telling its size, mouse, keys, typed text and pastes; `TermCells` turns a VT `Screen` into cells (palette, scrollback, selection, cursor), `TermKeys` keys into bytes; the painter draws runs and the cursor |
+| 4.9 | Terminal panel, several tabs | S | S | 4.8 | merged: `Terminals`, a panel under the editor or the conversation (⌃\`, New Terminal ⌃⇧\`) with tabs of login shells in the project, input written in order, bracketed pastes, mouse reporting or selection and copy, wheel scrollback, a draggable height; a tab whose shell ends well closes, others say how they ended |
 | 4.10 | A worktree per session, several agents in parallel | L | O | 4.2 | merged: "New session in a worktree" (+ menu, palette) makes `<repo>-<stamp>` on branch `lotus/<stamp>` and roots the session there; `ScopeAgents` keeps an agent per folder (six at most), so sessions in different worktrees run at once |
 | 4.11 | Multi-file review, line comments sent to the agent, commit and PR from a session | M | S | 4.4 | merged: Review (beside the changed files, Review All in the Changes tab, the palette) opens every file the session changed with its hunks to accept or reject; a click on a line writes a comment under it, and Send gives the agent every comment as one request (`Review.request`); the session's own files are committed alone (`Review.paths`, a message the model can suggest), and Create Pull Request pushes the branch (`GitPort.push`) and opens the site's page (`Permalink.pullRequest`) |
-| 4.12 | Task runner, running tests | M | S | 4.9 | todo |
+| 4.12 | Task runner, running tests | M | S | 4.9 | merged: `Tasks` finds the tasks of package.json (npm, pnpm, yarn or bun by lockfile), Maven, Gradle, a makefile, Cargo, Go and pytest at the folder's top; Run Task… (a bar), Run Tests and Rerun Last Task run one in a terminal tab through the login shell |
 | 4.13 | Debugger (DAP) | L | O | 4.9 | todo |
 
 ## E5. Syntax and LSP
@@ -247,7 +248,7 @@ that fail on `main`.
 Work that wave 2 uncovered:
 
 - The real `ProcessPort` (the PTY engine from the spike, pipes, the registry) has no task. It sits
-  between 4.6 and 4.8, and 3.11 needs it too.
+  between 4.6 and 4.8, and 3.11 needs it too. (Since done: pipes in 3.11, pseudo-terminals as 4.6b.)
 - ConPTY for Windows is not written. It belongs with 7.1 or in a task of its own.
 - 5.1 left out the public types and laws that rule 5 asks for, because they need `Rope` and `Change`
   from 1.1. They move to 5.2.

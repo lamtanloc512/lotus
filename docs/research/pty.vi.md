@@ -292,7 +292,8 @@ lệnh chạy nền của agent dùng chung. `ProcessPort.NONE` không chạy g�
 
 ## Chưa làm ở đây
 
-- Bản cài đặt `ProcessPort` thật. Nó cần engine pty POSIX từ spike, làm cho đủ chuẩn để phát hành, `Pipes`
-  qua `ProcessBuilder`, và sổ đăng ký.
-- ConPTY, lưới terminal (4.8), VT parser (4.7) và panel (4.9).
-- Nối `lotus.process` vào `lotus.agent` hoặc `lotus.pad`.
+- ConPTY: `Processes.local()` trên Windows trả lời mọi lần chạy bằng `NotStarted`.
+- Đã làm từ đó: engine POSIX thành `PtyProcesses` (4.6b), pipe thành `PipeProcesses` (3.11), VT parser (4.7),
+  lưới (4.8), panel terminal của Lotuspad (4.9) và task runner (4.12).
+- Panel chưa cảnh báo khi thoát lúc còn terminal chạy, vẽ con trỏ như nhau dù có focus hay không, và
+  "Open in Terminal" vẫn mở terminal của hệ thống.

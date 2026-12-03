@@ -44,7 +44,13 @@ final class PadView {
         boolean agent = m.harness().view() == Harness.View.AGENT;
         // the inline assist's bar is always there, empty when unused, so the editor below keeps its place
         var assist = InlineEdit.view(m, k).orElse(ui.row());
-        var main = agent ? HarnessView.main(m, k) : ui.column(panel(m, k), assist, body(m, k), status(m, k)).grow(1);
+        var terminal = Terminals.view(m, k);
+        Node<Msg> main;
+        if (agent) { // the panel's place is always there, so the composer keeps its place in the tree and its focus
+            main = ui.column(HarnessView.main(m, k), terminal.orElse(ui.column())).grow(1);
+        } else { // the terminal panel sits between the text and the status bar, as in VS Code
+            main = ui.column(panel(m, k), assist, body(m, k), terminal.orElse(ui.column()), status(m, k)).grow(1);
+        }
         // the shell: the grey window holds the title bar and the sidebar; the content is a rounded panel in it
         var content = ui.column(main).grow(1).radius(t.radiusXl()).border(1, t.border()).background(t.background())
                 .shadow(k.shadowXs()).clip();
@@ -314,6 +320,7 @@ final class PadView {
             case REFERENCES -> Code.references(m, k);
             case RENAME_SYMBOL -> Code.renameBar(m, k);
             case SYMBOLS -> Symbols.bar(m, k);
+            case TASKS -> Tasks.bar(m, k);
             case NEW_FILE, NEW_FOLDER, RENAME -> {
                 var target = m.nameFor().map(p -> m.root().relativize(p).toString()).orElse("");
                 var what = switch (m.panel()) {

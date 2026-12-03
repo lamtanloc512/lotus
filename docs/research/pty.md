@@ -292,7 +292,8 @@ the agent's background-command tools share. `ProcessPort.NONE` runs nothing.
 
 ## Not done here
 
-- The real `ProcessPort` implementation. It needs the POSIX pty engine from the spike, made
-  production-grade, `Pipes` through `ProcessBuilder`, and the registry.
-- ConPTY, the terminal grid (4.8), the VT parser (4.7) and the panel (4.9).
-- Wiring `lotus.process` into `lotus.agent` or `lotus.pad`.
+- ConPTY: `Processes.local()` on Windows answers every run with `NotStarted`.
+- Done since: the POSIX engine as `PtyProcesses` (4.6b), pipes as `PipeProcesses` (3.11), the VT parser (4.7),
+  the grid (4.8), Lotuspad's terminal panel (4.9) and task runner (4.12).
+- The panel does not yet warn on quit about running terminals, draws the cursor the same focused or not, and
+  "Open in Terminal" still opens the system's terminal.

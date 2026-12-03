@@ -34,8 +34,9 @@ final class PadCommands {
             menu("Find", item("find.show"), item("find.next"), item("find.previous"), separator(),
                     item("find.match-case"), item("find.whole-word"), item("find.regex"), item("find.in-selection"),
                     separator(), item("go.line"), item("go.symbol-in-file"), item("go.symbol-in-project")),
-            menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), separator(),
-                    item("view.next-tab"), item("view.previous-tab"), separator(), item("view.syntax-from-theme")));
+            menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), item("view.terminal"), separator(),
+                    item("view.next-tab"), item("view.previous-tab"), separator(), item("view.syntax-from-theme")),
+            menu("Terminal", item("terminal.new"), separator(), item("task.run"), item("task.rerun")));
 
     /**
      * The keys that run command {@code id}, written for {@code platform} ({@code ⇧F6}, {@code Ctrl+Shift+F6}): a
@@ -94,6 +95,11 @@ final class PadCommands {
                 Command.send("find.regex", "Regular Expression", "Find", new FindBar.Switch(FindBar.Option.REGEX)),
                 Command.send("find.in-selection", "In Selection", "Find", new FindBar.Switch(FindBar.Option.IN_SELECTION)),
                 Command.send("view.folder-panel", "Folder Panel", "View", new Pad.ToggleSidebar()),
+                Command.send("view.terminal", "Terminal", "View", new Terminals.Toggle()),
+                Command.send("terminal.new", "New Terminal", "Terminal", new Terminals.NewShell(Optional.empty())),
+                Command.send("task.run", "Run Task…", "Terminal", new Tasks.Show()),
+                Command.send("task.tests", "Run Tests", "Terminal", new Tasks.RunTests()),
+                Command.send("task.rerun", "Rerun Last Task", "Terminal", new Tasks.RerunLast()),
                 Command.send("view.command-palette", "Command Palette…", "View", new Palette.Show()),
                 Command.send("view.right-panel", "Toggle Right Panel", "View", new Harness.ToggleRight()),
                 Command.send("view.next-tab", "Next Tab", "View", new Pad.Cycle(1)),
@@ -170,6 +176,10 @@ final class PadCommands {
                 Keymap.bind(APP, "mod-g", "find.next"),
                 Keymap.bind(APP, "mod-shift-g", "find.previous"),
                 Keymap.bind(APP, "mod-b", "view.folder-panel"),
+                Keymap.bind(APP, "ctrl-backquote", "view.terminal"),
+                Keymap.bind(APP, "ctrl-shift-backquote", "terminal.new"),
+                Keymap.bind(APP, "alt-shift-t", "task.run"), // Zed's task: spawn
+                Keymap.bind(APP, "alt-t", "task.rerun"), // and task: rerun
                 Keymap.bind(APP, "ctrl-tab", "view.next-tab"),
                 Keymap.bind(APP, "ctrl-shift-tab", "view.previous-tab"),
                 Keymap.bind(APP, "escape", "view.close-panel"),

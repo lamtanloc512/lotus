@@ -1374,11 +1374,11 @@ public final class Interaction {
         var appeared = autofocus.stream().filter(t -> !seenBefore.contains(t.id())).findFirst();
         var seen = autofocus.stream().map(FocusTree.Target::id).collect(java.util.stream.Collectors.toSet());
         if (appeared.isPresent() && !(s.seen().isEmpty() && focus.isPresent())) {
-            var t = appeared.get();
-            focus = Optional.of(new Focus(t.id(), true, t.input().map(in -> TextEdit.of(in.value()))));
+            var t = appeared.get(); // a grid shows its own cursor, no ring
+            focus = Optional.of(new Focus(t.id(), t.grid().isEmpty(), t.input().map(in -> TextEdit.of(in.value()))));
         } else if (focus.isEmpty() && !s.blurred() && !autofocus.isEmpty()) {
             var t = autofocus.getFirst();
-            focus = Optional.of(new Focus(t.id(), true, t.input().map(in -> TextEdit.of(in.value()))));
+            focus = Optional.of(new Focus(t.id(), t.grid().isEmpty(), t.input().map(in -> TextEdit.of(in.value()))));
         }
         // editors: adopt the program's text, apply its selection requests, keep scrolling in range
         var areas = new HashMap<>(s.areas());

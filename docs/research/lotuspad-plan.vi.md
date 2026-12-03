@@ -106,11 +106,12 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 4.5 | Blame, diff với HEAD | S | S | 4.2 | merged: dòng có caret hiện mờ sau chữ tác giả, ngày và tiêu đề commit (`Blame`, blame của buffer, hỏi khi nội dung đứng yên); Show Commit for Line và Compare with HEAD (`Harness.HeadView`) trong menu chuột phải và palette; một setting tắt blame |
 | 4.6 | Quyết định PTY (pty4j hay FFM) và cổng tiến trình | S | O | | merged |
 | 4.7 | Bộ phân tích VT thuần, có property test | M | S | | merged |
-| 4.8 | Node lưới terminal trong `lotus.api`, `lotus.core`, `lotus.render` | L | O | 4.6, 4.7 | todo |
-| 4.9 | Panel terminal, nhiều tab | S | S | 4.8 | todo |
+| 4.6b | Cổng tiến trình thật trên pseudo-terminal | M | O | 4.6 | merged: `PtyProcesses` (POSIX qua Foreign Function API: `posix_openpt`, `posix_spawn` với session mới, kích thước cửa sổ, tín hiệu cho cả nhóm) và `Processes.local()` |
+| 4.8 | Node lưới terminal trong `lotus.api`, `lotus.core`, `lotus.render` | L | O | 4.6, 4.7 | merged: `Node.Grid` gồm `Cells` (`ui.grid`), kích thước tính bằng ô nguyên theo font (`Grids`), báo kích thước, chuột, phím, chữ gõ và dán; `TermCells` biến `Screen` của VT thành ô (bảng màu, scrollback, vùng chọn, con trỏ), `TermKeys` biến phím thành byte; painter vẽ các dải và con trỏ |
+| 4.9 | Panel terminal, nhiều tab | S | S | 4.8 | merged: `Terminals`, panel dưới editor hoặc cuộc hội thoại (⌃\`, New Terminal ⌃⇧\`) với các tab login shell trong dự án, input ghi đúng thứ tự, dán có bracket, báo chuột hoặc chọn và copy, cuộn ngược bằng bánh xe, kéo đổi chiều cao; tab có shell thoát ổn thì đóng, tab khác ghi nó kết thúc ra sao |
 | 4.10 | Worktree cho từng phiên, nhiều agent song song | L | O | 4.2 | merged: "New session in a worktree" (menu +, bảng lệnh) tạo `<repo>-<thời-điểm>` trên nhánh `lotus/<thời-điểm>` và đặt phiên làm việc ở đó; `ScopeAgents` giữ một agent cho mỗi thư mục (tối đa sáu), nên các phiên ở các worktree khác nhau chạy cùng lúc |
 | 4.11 | Review nhiều file, comment theo dòng gửi agent, commit và PR từ phiên | M | S | 4.4 | merged: Review (cạnh danh sách file đã đổi, Review All ở tab Changes, palette) mở mọi file phiên đã đổi kèm các hunk để chấp nhận hoặc từ chối; bấm một dòng để viết comment dưới nó, và Send gửi agent mọi comment thành một yêu cầu (`Review.request`); chỉ các file của phiên được commit (`Review.paths`, message có thể để model gợi ý), và Create Pull Request push nhánh (`GitPort.push`) rồi mở trang của site (`Permalink.pullRequest`) |
-| 4.12 | Task runner, chạy test | M | S | 4.9 | todo |
+| 4.12 | Task runner, chạy test | M | S | 4.9 | merged: `Tasks` tìm task của package.json (npm, pnpm, yarn hoặc bun theo lockfile), Maven, Gradle, makefile, Cargo, Go và pytest ở gốc thư mục; Run Task… (một thanh), Run Tests và Rerun Last Task chạy nó trong một tab terminal qua login shell |
 | 4.13 | Debugger (DAP) | L | O | 4.9 | todo |
 
 ## E5. Cú pháp và LSP
@@ -245,7 +246,7 @@ cho người merge `integrate/wave2` với `integrate/sonnet-batch`. Trên `inte
 Việc đợt 2 làm lộ ra:
 
 - `ProcessPort` thật (engine PTY từ spike, pipe, sổ tiến trình) chưa có task. Nó nằm giữa 4.6 và 4.8,
-  và 3.11 cũng cần nó.
+  và 3.11 cũng cần nó. (Nay đã làm: pipe trong 3.11, pseudo-terminal là 4.6b.)
 - ConPTY cho Windows chưa được viết. Nó thuộc về 7.1 hoặc một task riêng.
 - 5.1 chưa có kiểu public và luật như quy tắc 5 yêu cầu, vì chúng cần `Rope` và `Change` của 1.1. Phần
   đó chuyển sang 5.2.
