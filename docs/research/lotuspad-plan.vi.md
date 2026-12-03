@@ -54,7 +54,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 1.11 | Toggle comment theo ngôn ngữ | S | S | | merged |
 | 1.12 | Lệnh dòng: di chuyển, nhân đôi, xóa, nối | S | H | | merged |
 | 1.13 | Chọn encoding, xem ảnh và file nhị phân | M | S | | phần xem file đã merged (`Node.Picture`, tab ảnh và tab "không hiển thị được"; xem `pictures.vi.md`). Encoding đã merged: file được đọc là UTF-16 khi bắt đầu bằng byte order mark (giữ lại), nếu không là UTF-8, nếu không và không chứa NUL thì là Windows 1252, rồi ISO 8859-1 (`Disk.decode`); file được lưu bằng charset đã đọc nó, và một ký tự charset không chứa được sẽ chặn việc lưu và được nêu tên cùng dòng của nó (`Disk.encode`). Thanh trạng thái hiện encoding; bấm vào mở một thanh (`Encodings`) để mở lại file bằng charset khác (bị từ chối khi có thay đổi chưa lưu) hoặc lưu bằng một charset, cũng có trong bảng lệnh ("Reopen with Encoding…", "Save with Encoding…"); hot exit giữ charset của từng file; `charset` của `.editorconfig` là charset mà lần lưu ghi ra. Luật: văn bản mà charset chứa được thì đọc lại được bằng charset đó; UTF-8 được đọc là UTF-8; UTF-16 có mark ghi lại đúng từng byte |
-| 1.14 | Bỏ giới hạn 16 MB | S | S | 1.4 | todo |
+| 1.14 | Bỏ giới hạn 16 MB | S | S | 1.4 | done |
 
 ## E2. Tìm kiếm, lệnh, bố cục
 

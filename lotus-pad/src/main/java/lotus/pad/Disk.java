@@ -22,8 +22,17 @@ public final class Disk {
     private Disk() {
     }
 
-    /** Text files larger than this are not opened: an editor this simple keeps the whole text in memory. */
-    static final long MAX_BYTES = 16L << 20;
+    /**
+     * Whether a text file of {@code size} bytes fits in memory: its text is held whole, as a rope of UTF-16
+     * chunks (up to twice its bytes), so a file over a quarter of the heap Java may use is not opened (task 1.14
+     * removed the fixed 16 MB limit).
+     */
+    static boolean fits(long size) {
+        return size <= Runtime.getRuntime().maxMemory() / 4;
+    }
+
+    /** How much text is encoded or written at a time: a slice of a rope, never the whole text as one string. */
+    private static final int SLICE = 1 << 16;
 
     /**
      * Pictures larger than this on disk are not shown: their bytes stay in memory while the tab is open. A larger
@@ -64,7 +73,17 @@ public final class Disk {
      *
      * @param encoding a Java charset name: {@link #UTF_8}, or the one a file that is not UTF-8 was read in
      */
-    public record Text(String text, Eol eol, String encoding) implements Contents {
+    public record Text(lotus.api.Rope text, Eol eol, String encoding) implements Contents {
+        public Text {
+            java.util.Objects.requireNonNull(text, "text");
+            java.util.Objects.requireNonNull(eol, "eol");
+            java.util.Objects.requireNonNull(encoding, "encoding");
+        }
+
+        /** {@code text}, a string, read in {@code encoding}. */
+        public Text(String text, Eol eol, String encoding) {
+            this(lotus.api.Rope.of(text), eol, encoding);
+        }
 
         /** UTF-8 text. */
         public Text(String text, Eol eol) {
@@ -172,8 +191,9 @@ public final class Disk {
     /**
      * What a file holds: a picture when its first bytes say so (whatever its name), else UTF-8 text with
      * {@code \n} line ends (remembering whether it used CRLF), else {@link Other}. A file over the limits
-     * ({@link #MAX_BYTES} of text, {@link #MAX_PICTURE_BYTES} or {@link #MAX_PICTURE_PIXELS} of picture) is
-     * {@link Other} too, saying which limit.
+     * (more text than {@link #fits} memory, {@link #MAX_PICTURE_BYTES} or {@link #MAX_PICTURE_PIXELS} of picture)
+     * is {@link Other} too, saying which limit. A large text is decoded as it is read, into a rope, never held as
+     * one string or one array of its bytes.
      *
      * @throws IOException if it cannot be read: gone, a folder, no permission
      */
@@ -184,10 +204,12 @@ public final class Disk {
             try (var in = Files.newInputStream(file)) {
                 head = in.readNBytes(HEAD);
             }
-            return lotus.api.Image.of(head)
-                    .map(i -> new Other(size, "This " + i.format().label() + " picture is larger than the "
-                            + (MAX_PICTURE_BYTES >> 20) + " MB Lotuspad shows."))
-                    .orElseGet(() -> tooLarge(size));
+            var big = lotus.api.Image.of(head);
+            if (big.isPresent()) {
+                return new Other(size, "This " + big.get().format().label() + " picture is larger than the "
+                        + (MAX_PICTURE_BYTES >> 20) + " MB Lotuspad shows.");
+            }
+            return fits(size) ? decode(file, head, size) : tooLarge(size);
         }
         var bytes = Files.readAllBytes(file);
         var picture = lotus.api.Image.of(bytes);
@@ -198,9 +220,6 @@ public final class Disk {
                             + " pixels, more than the " + MAX_PICTURE_PIXELS / 1_000_000 + " million Lotuspad shows.")
                     : new Picture(i, size);
         }
-        if (size > MAX_BYTES) {
-            return tooLarge(size);
-        }
         return decode(bytes, size);
     }
 
@@ -210,36 +229,118 @@ public final class Disk {
      * text in a one-byte charset holds a NUL, which is binary. Pure.
      */
     static Contents decode(byte[] bytes, long size) {
-        if (bytes.length >= 2 && (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xfe) {
-            return decoded(bytes, "UTF-16LE", size);
+        try {
+            return decode(() -> new java.io.ByteArrayInputStream(bytes), bytes, size);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e); // memory does not fail to read
         }
-        if (bytes.length >= 2 && (bytes[0] & 0xff) == 0xfe && (bytes[1] & 0xff) == 0xff) {
-            return decoded(bytes, "UTF-16BE", size);
+    }
+
+    /** {@link #decode(byte[], long)} over a file read as it is decoded, {@code head} its first bytes. */
+    private static Contents decode(Path file, byte[] head, long size) throws IOException {
+        return decode(() -> Files.newInputStream(file), head, size);
+    }
+
+    /** Bytes that can be read again from their start. */
+    private interface Source {
+        java.io.InputStream open() throws IOException;
+    }
+
+    private static Contents decode(Source source, byte[] head, long size) throws IOException {
+        if (head.length >= 2 && (head[0] & 0xff) == 0xff && (head[1] & 0xff) == 0xfe) {
+            return decoded(source, "UTF-16LE", size);
         }
-        var utf8 = decoded(bytes, UTF_8, size);
-        if (utf8 instanceof Text || !CANNOT_SHOW.equals(((Other) utf8).why()) || binary(bytes)) {
+        if (head.length >= 2 && (head[0] & 0xff) == 0xfe && (head[1] & 0xff) == 0xff) {
+            return decoded(source, "UTF-16BE", size);
+        }
+        var utf8 = decoded(source, UTF_8, size);
+        if (utf8 instanceof Text || !CANNOT_SHOW.equals(((Other) utf8).why()) || binary(head)) {
             return utf8;
         }
-        var fallback = decoded(bytes, FALLBACK, size);
-        return fallback instanceof Text ? fallback : decoded(bytes, "ISO-8859-1", size); // 1252 leaves five bytes out
+        var fallback = decoded(source, FALLBACK, size);
+        return fallback instanceof Text ? fallback : decoded(source, "ISO-8859-1", size); // 1252 leaves five bytes out
     }
 
     /** The text of {@code bytes} read in {@code charset}, or {@link Other} when they are not text in it. Pure. */
     static Contents decoded(byte[] bytes, String charset, long size) {
-        String raw;
         try {
-            raw = java.nio.charset.Charset.forName(charset).newDecoder()
+            return decoded(() -> new java.io.ByteArrayInputStream(bytes), charset, size);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * The text {@code source} holds in {@code charset}, decoded as it is read into a rope, with its line ends
+     * made {@code \n}; {@link Other} when it is not text in that charset or holds a NUL.
+     *
+     * @throws IOException if the bytes cannot be read
+     */
+    private static Contents decoded(Source source, String charset, long size) throws IOException {
+        java.nio.charset.CharsetDecoder decoder;
+        try {
+            decoder = java.nio.charset.Charset.forName(charset).newDecoder()
                     .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-                    .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
-        } catch (CharacterCodingException | IllegalArgumentException e) {
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+        } catch (IllegalArgumentException e) {
             return new Other(size, CANNOT_SHOW);
         }
-        if (raw.indexOf('\0') >= 0) {
+        try (var in = new java.io.InputStreamReader(source.open(), decoder)) {
+            var lines = new LineEnds(in);
+            var text = lotus.api.Rope.read(lines);
+            if (lines.nul) {
+                return new Other(size, CANNOT_SHOW);
+            }
+            return new Text(text, lines.crlf ? Eol.CRLF : Eol.LF, charset);
+        } catch (CharacterCodingException e) {
             return new Other(size, CANNOT_SHOW);
         }
-        var eol = raw.contains("\r\n") ? Eol.CRLF : Eol.LF;
-        return new Text(raw.replace("\r\n", "\n").replace('\r', '\n'), eol, charset);
+    }
+
+    /**
+     * A reader that turns {@code \r\n} and a lone {@code \r} into {@code \n} as it reads, noting whether it saw
+     * {@code \r\n} and whether it saw a NUL. Mutable, confined to one read.
+     */
+    static final class LineEnds extends java.io.Reader {
+        private final java.io.Reader in;
+        private boolean afterCr;
+        boolean crlf, nul;
+
+        LineEnds(java.io.Reader in) {
+            this.in = in;
+        }
+
+        @Override
+        public int read(char[] buf, int off, int len) throws IOException {
+            while (true) {
+                int n = in.read(buf, off, len);
+                if (n < 0) {
+                    return -1;
+                }
+                int w = off;
+                for (int i = off; i < off + n; i++) {
+                    char c = buf[i];
+                    if (c == '\n' && afterCr) { // the \r before it already became \n
+                        crlf = true;
+                        afterCr = false;
+                        continue;
+                    }
+                    afterCr = c == '\r';
+                    if (c == '\0') {
+                        nul = true;
+                    }
+                    buf[w++] = afterCr ? '\n' : c;
+                }
+                if (w > off) {
+                    return w - off;
+                }
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            in.close();
+        }
     }
 
     /** Whether {@code bytes} look binary: a NUL among the first few thousand. */
@@ -258,30 +359,40 @@ public final class Disk {
      */
     static Contents read(Path file, String charset) throws IOException {
         long size = Files.size(file);
-        return size > MAX_BYTES ? tooLarge(size) : decoded(Files.readAllBytes(file), charset, size);
+        return fits(size) ? decoded(() -> Files.newInputStream(file), charset, size) : tooLarge(size);
     }
 
     private static Other tooLarge(long size) {
-        return new Other(size, "Lotuspad opens text files up to " + (MAX_BYTES >> 20) + " MB.");
+        return new Other(size, "This file is larger than a quarter of the memory Lotuspad may use ("
+                + (Runtime.getRuntime().maxMemory() >> 20) + " MB).");
     }
 
     /** Writes {@code text} as UTF-8 with {@code eol} line ends, creating folders as needed. */
-    static Path write(Path file, String text, Eol eol) throws IOException {
+    static Path write(Path file, CharSequence text, Eol eol) throws IOException {
         return write(file, text, eol, UTF_8);
     }
 
     /**
      * Writes {@code text} in {@code charset} with {@code eol} line ends, creating folders as needed; nothing is written
-     * when a character has no place in the charset.
+     * when a character has no place in the charset. The text is encoded a slice at a time, so a rope is never made
+     * one string.
      *
      * @throws IOException naming the first character the charset cannot hold and its line, or what the disk said
      */
-    static Path write(Path file, String text, Eol eol, String charset) throws IOException {
-        var bytes = encode(eol == Eol.LF ? text : text.replace("\n", eol.bytes), charset);
+    static Path write(Path file, CharSequence text, Eol eol, String charset) throws IOException {
+        var cs = charset(charset);
+        check(text, cs);
         if (file.getParent() != null) {
             Files.createDirectories(file.getParent());
         }
-        Files.write(file, bytes);
+        try (var out = new java.io.OutputStreamWriter(Files.newOutputStream(file), encoder(cs))) {
+            for (int i = 0; i < text.length(); ) {
+                int j = sliceEnd(text, i);
+                var part = text.subSequence(i, j).toString();
+                out.write(eol == Eol.LF ? part : part.replace("\n", eol.bytes));
+                i = j;
+            }
+        }
         return file;
     }
 
@@ -290,36 +401,64 @@ public final class Disk {
      *
      * @throws IOException naming the first character it cannot hold, and the line it is on
      */
-    static byte[] encode(String text, String charset) throws IOException {
-        java.nio.charset.Charset cs;
+    static byte[] encode(CharSequence text, String charset) throws IOException {
+        var cs = charset(charset);
+        check(text, cs);
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var out = new java.io.OutputStreamWriter(bytes, encoder(cs))) {
+            for (int i = 0; i < text.length(); ) {
+                int j = sliceEnd(text, i);
+                out.write(text.subSequence(i, j).toString());
+                i = j;
+            }
+        }
+        return bytes.toByteArray();
+    }
+
+    private static java.nio.charset.Charset charset(String charset) throws IOException {
         try {
-            cs = java.nio.charset.Charset.forName(charset);
+            return java.nio.charset.Charset.forName(charset);
         } catch (IllegalArgumentException e) {
             throw new IOException("Java does not know the character set " + charset);
         }
-        var encoder = cs.newEncoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+    }
+
+    private static java.nio.charset.CharsetEncoder encoder(java.nio.charset.Charset cs) {
+        return cs.newEncoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
                 .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
-        for (int i = 0; i < text.length(); ) {
-            int c = text.codePointAt(i);
-            if (!encoder.canEncode(new String(Character.toChars(c))) && !(c == 0xFEFF && charset.startsWith("UTF"))) {
-                int line = 1;
-                for (int j = 0; j < i; j++) {
-                    if (text.charAt(j) == '\n') {
-                        line++;
-                    }
-                }
-                throw new IOException(shortLabel(charset) + " has no place for \u201c" + new String(Character.toChars(c))
-                        + "\u201d (U+" + String.format("%04X", c) + ") on line " + line);
-            }
-            i += Character.charCount(c);
+    }
+
+    /** Where the slice from {@code i} ends: {@link #SLICE} on, never between the halves of a surrogate pair. */
+    private static int sliceEnd(CharSequence text, int i) {
+        int j = Math.min(text.length(), i + SLICE);
+        if (j < text.length() && Character.isHighSurrogate(text.charAt(j - 1))) {
+            j--;
         }
-        try {
-            var out = encoder.encode(java.nio.CharBuffer.wrap(text));
-            var bytes = new byte[out.remaining()];
-            out.get(bytes);
-            return bytes;
-        } catch (CharacterCodingException e) {
-            throw new IOException(shortLabel(charset) + " cannot hold this text: " + e.getMessage());
+        return j;
+    }
+
+    /**
+     * Fails, naming the character and its line, unless {@code cs} can hold every character of {@code text}.
+     * A slice at a time; only a slice that fails is looked at character by character.
+     */
+    private static void check(CharSequence text, java.nio.charset.Charset cs) throws IOException {
+        var encoder = encoder(cs);
+        for (int i = 0; i < text.length(); ) {
+            int j = sliceEnd(text, i);
+            var part = text.subSequence(i, j).toString();
+            if (!encoder.canEncode(part)) {
+                for (int k = 0; k < part.length(); ) {
+                    int c = part.codePointAt(k);
+                    if (!encoder.canEncode(new String(Character.toChars(c)))) {
+                        int line = 1 + Chars.rope(text).lineOf(i + k);
+                        throw new IOException(shortLabel(cs.name()) + " has no place for \u201c"
+                                + new String(Character.toChars(c)) + "\u201d (U+" + String.format("%04X", c)
+                                + ") on line " + line);
+                    }
+                    k += Character.charCount(c);
+                }
+            }
+            i = j;
         }
     }
 

@@ -69,6 +69,9 @@ public record Indent(String unit, String opens, Optional<Color> guides) {
         return new Indent(other.unit(), opens, guides);
     }
 
+    /** How many lines {@link #detect} reads from the start of a text. */
+    public static final int DETECT_LINES = 10_000;
+
     /** "Tabs" or "Spaces: 4", for a status bar. */
     public String label() {
         return tabs() ? "Tabs" : "Spaces: " + unit.length();
@@ -77,16 +80,31 @@ public record Indent(String unit, String opens, Optional<Color> guides) {
     /**
      * The unit {@code text} is indented with, or {@code fallback}'s when no line is indented: tabs if more
      * lines start with a tab than with spaces; otherwise the step that most often separates the indents of
-     * neighbouring lines (2, 4 and 8 win ties in that order), as editors guess it on opening a file.
+     * neighbouring lines (2, 4 and 8 win ties in that order), as editors guess it on opening a file. Only the
+     * first {@link #DETECT_LINES} lines are read.
      */
-    public static Indent detect(String text, Indent fallback) {
+    public static Indent detect(CharSequence text, Indent fallback) {
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(fallback, "fallback");
         int tabbed = 0;
         int spaced = 0;
         var steps = new HashMap<Integer, Integer>();
         int previous = 0;
-        for (var line : text.split("\n", -1)) {
+        var rope = text instanceof Rope r ? r : null;
+        int lines = rope != null ? Math.min(rope.lineCount(), DETECT_LINES) : DETECT_LINES;
+        int start = 0;
+        for (int n = 0; n < lines && start <= text.length(); n++) {
+            int end;
+            if (rope != null) {
+                end = rope.lineEnd(n);
+            } else {
+                end = start;
+                while (end < text.length() && text.charAt(end) != '\n') {
+                    end++;
+                }
+            }
+            var line = text.subSequence(start, end).toString();
+            start = end + 1;
             if (line.isBlank()) {
                 continue;
             }

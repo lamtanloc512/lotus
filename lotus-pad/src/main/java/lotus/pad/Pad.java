@@ -167,8 +167,8 @@ public final class Pad {
         var name = file.getFileName().toString();
         return switch (contents) {
             case Disk.Text(var text, var eol, var encoding) -> {
-                var rope = Rope.of(text); // one rope for both: an untouched document compares at once
-                yield new Doc(id, Optional.of(file), name, rope, rope, eol, new Position(1, 1, 0, 0),
+                // one rope for both: an untouched document compares at once
+                yield new Doc(id, Optional.of(file), name, text, text, eol, new Position(1, 1, 0, 0),
                         lotus.api.Indent.detect(text, fallback), preview, false, encoding);
             }
             case Disk.Picture(var image, var size) -> new Picture(id, file, name, image, size, preview, false);
@@ -188,7 +188,7 @@ public final class Pad {
         var text = tab.asText();
         return switch (now) {
             case Disk.Text(var disk, var _, var _) when text.isPresent() ->
-                    disk.contentEquals(text.get().saved()) ? text.get() : text.get().reloaded(Rope.of(disk));
+                    disk.equals(text.get().saved()) ? text.get() : text.get().reloaded(disk);
             case Disk.Text _, Disk.Picture _, Disk.Other _ -> {
                 var fresh = tab(tab.id(), file, now, tab.preview(), fallback);
                 var same = tab.pinned() ? fresh.pinned(true) : fresh;
@@ -1184,7 +1184,7 @@ public final class Pad {
                 for (var d : m.docs()) {
                     if (d.id() == id && d.path().isPresent()) {
                         boolean differs = switch (now) {
-                            case Disk.Text(var text, var _, var _) -> d.asText().filter(x -> text.contentEquals(x.saved())).isEmpty();
+                            case Disk.Text(var text, var _, var _) -> d.asText().filter(x -> text.equals(x.saved())).isEmpty();
                             case Disk.Picture _, Disk.Other _ -> d.asText().isPresent();
                         };
                         if (d.dirty() && differs) {
@@ -1323,7 +1323,7 @@ public final class Pad {
 
     static Cmd<Msg> write(Doc d, Path file) {
         var text = d.text();
-        return Cmd.perform(() -> Disk.write(file, text.toString(), d.eol(), d.encoding()), r -> new Saved(d.id(), file, text, r));
+        return Cmd.perform(() -> Disk.write(file, text, d.eol(), d.encoding()), r -> new Saved(d.id(), file, text, r));
     }
 
     private static Next<Model, Msg> close(Model m, int i) {

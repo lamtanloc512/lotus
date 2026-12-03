@@ -206,7 +206,7 @@ final class HotExit {
     }
 
     /** A kept document and its file's text on disk now (empty when it has none, or it cannot be read). */
-    record Found(Kept kept, Optional<String> disk) {
+    record Found(Kept kept, Optional<lotus.api.Rope> disk) {
     }
 
     /** The backup was forgotten once its documents were open again. */
@@ -244,7 +244,7 @@ final class HotExit {
                     }
                     var out = new ArrayList<Found>();
                     for (var k : ((Result.Ok<List<Kept>>) kept).value()) {
-                        Optional<String> disk = Optional.empty();
+                        Optional<lotus.api.Rope> disk = Optional.empty();
                         if (k.path().isPresent() && Files.isRegularFile(k.path().get())) {
                             var read = k.encoding().equals(Disk.UTF_8) ? Disk.read(k.path().get())
                                     : Disk.read(k.path().get(), k.encoding());
@@ -304,7 +304,7 @@ final class HotExit {
         if (open.isPresent()) {
             return m.replaced(open.get().text(k.text()).caret(caret));
         }
-        var doc = new Pad.Doc(m.nextId(), k.path(), k.name(), lotus.api.Rope.of(k.text()), lotus.api.Rope.of(f.disk().orElse("")), k.eol(), caret,
+        var doc = new Pad.Doc(m.nextId(), k.path(), k.name(), lotus.api.Rope.of(k.text()), f.disk().orElse(lotus.api.Rope.empty()), k.eol(), caret,
                 lotus.api.Indent.detect(k.text(), m.prefs().indent()), false, false, k.encoding());
         return m.added(doc);
     }

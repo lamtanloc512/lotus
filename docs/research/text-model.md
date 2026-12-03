@@ -254,8 +254,16 @@ rope's line index. A `String` is made only at the edges: the language server (un
 the read-only results in the conversation, a few hundred characters, where a `String` costs nothing and keeps
 those views simple. Documents never go through it. Deleting it would buy nothing measurable.
 
-1.14 then removes `Disk.MAX_BYTES` once `Disk.read` can decode into chunks without one large `String`
-(see the open questions).
+1.14 (done, 2026-12-03) removed `Disk.MAX_BYTES`. `Disk.read` decodes a text as it reads it, through an
+`InputStreamReader` with a reporting decoder and `Disk.LineEnds` (which turns `\r\n` and `\r` into `\n`
+and notes CRLF and NUL as it goes), straight into `Rope.read`; a file above the picture limit is never held
+as one array of bytes either, and a file that is not UTF-8 is read again in the fallback. `Disk.write` and
+`Disk.encode` take a `CharSequence` and encode 64K slices (never between the halves of a surrogate pair),
+checking first that the charset holds every character, so nothing is written when one does not. The only
+limit left is memory: a file over a quarter of the heap Java may use is refused, saying so.
+`Indent.detect` reads the first 10,000 lines. Law: reading through `LineEnds` in pieces of any size gives
+what replacing the line ends in the whole string gives (`DiskLargeTest`, which also opens and writes back a
+17 MB file byte for byte).
 
 What stays source compatible through all of 1.4: `TextRange`, `Position`, `Selection`, `Squiggle`,
 `Highlighter` and `Indent` keep their types and meaning, because offsets stay UTF-16. Find results,
@@ -338,7 +346,7 @@ nothing is up to 2 times slower than `String.equals`.
 ## Open questions
 
 1. **Loading huge files.** Answered by 1.2: `Rope.read(Reader)` and `Rope.builder()` cut chunks as they
-   arrive. 1.14 still has to make `Disk.read` decode into them instead of one `String`.
+   arrive, and since 1.14 `Disk.read` decodes into them instead of one `String`.
 2. **`commonPrefix`.** `Delta.diff` and the `Highlights` memo both need the length of the common start of
    two ropes. On a tree it is O(log n) when the ropes share nodes. 1.2 could add `Rope.commonPrefix(Rope)`
    as one more law-tested method.

@@ -252,8 +252,15 @@ gốc của gutter) giữ `Rope`, còn các hàm thuần đọc nó (vị trí `
 kết quả chỉ đọc trong cuộc trò chuyện, vài trăm ký tự, nơi một `String` không tốn gì và giữ các view đó đơn
 giản. Tài liệu không bao giờ đi qua nó. Xoá nó không được gì đo được.
 
-Sau đó 1.14 bỏ `Disk.MAX_BYTES` khi `Disk.read` giải mã được thành từng khúc mà không cần một `String`
-lớn (xem các câu hỏi mở).
+1.14 (xong, 2026-12-03) đã bỏ `Disk.MAX_BYTES`. `Disk.read` giải mã văn bản ngay khi đọc, qua một
+`InputStreamReader` với bộ giải mã báo lỗi và `Disk.LineEnds` (đổi `\r\n` và `\r` thành `\n`, ghi nhận
+CRLF và NUL trong lúc đọc), thẳng vào `Rope.read`; file lớn hơn giới hạn ảnh cũng không bao giờ bị giữ thành
+một mảng byte, và file không phải UTF-8 được đọc lại bằng bảng mã dự phòng. `Disk.write` và `Disk.encode`
+nhận `CharSequence` và mã hoá từng lát 64K (không bao giờ giữa hai nửa của một cặp surrogate), kiểm tra
+trước rằng bảng mã chứa được mọi ký tự, nên không ghi gì khi có ký tự không chứa được. Giới hạn duy nhất còn
+lại là bộ nhớ: file lớn hơn một phần tư heap mà Java được dùng thì bị từ chối, có nói rõ. `Indent.detect`
+đọc 10.000 dòng đầu. Luật: đọc qua `LineEnds` theo từng mẩu cỡ bất kỳ cho kết quả như thay dấu xuống dòng
+trên cả chuỗi (`DiskLargeTest`, test này cũng mở và ghi lại một file 17 MB đúng từng byte).
 
 Những gì giữ tương thích mã nguồn suốt 1.4: `TextRange`, `Position`, `Selection`, `Squiggle`,
 `Highlighter` và `Indent` giữ kiểu và nghĩa, vì vị trí vẫn là UTF-16. Kết quả tìm kiếm, gạch sóng và vị trí
@@ -337,7 +344,7 @@ hơn `String.equals` tới khoảng 2 lần.
 ## Câu hỏi mở
 
 1. **Đọc file rất lớn.** 1.2 đã trả lời: `Rope.read(Reader)` và `Rope.builder()` cắt khúc ngay khi dữ liệu
-   tới. 1.14 vẫn phải cho `Disk.read` giải mã thẳng vào chúng thay vì vào một `String`.
+   tới, và từ 1.14 `Disk.read` giải mã thẳng vào chúng thay vì vào một `String`.
 2. **`commonPrefix`.** `Delta.diff` và memo của `Highlights` đều cần độ dài phần đầu chung của hai rope.
    Trên cây, việc đó tốn O(log n) khi hai rope dùng chung nút. 1.2 có thể thêm `Rope.commonPrefix(Rope)`
    như một phương thức nữa có test luật.

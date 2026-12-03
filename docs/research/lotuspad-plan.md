@@ -54,7 +54,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 1.11 | Toggle comment per language | S | S | | merged |
 | 1.12 | Line commands: move, duplicate, delete, join | S | H | | merged |
 | 1.13 | Choice of encoding, viewer for images and binary files | M | S | | the viewer is merged (`Node.Picture`, picture and "cannot show" tabs; see `pictures.md`). Encodings are merged: a file is read as UTF-16 when it starts with a byte order mark (kept), else as UTF-8, else, when it holds no NUL, in Windows 1252, then ISO 8859-1 (`Disk.decode`); it is saved in the charset it was read in, and a character the charset has no place for stops the save and names it with its line (`Disk.encode`). The status bar shows the encoding; a press opens a bar (`Encodings`) that reopens the file in another charset (refused with unsaved changes) or saves it in one, also in the palette ("Reopen with Encoding…", "Save with Encoding…"); hot exit keeps each file's charset; an `.editorconfig` `charset` is the one a save writes. Laws: text a charset can hold reads back in it; UTF-8 reads as UTF-8; UTF-16 with a mark writes back byte for byte |
-| 1.14 | Remove the 16 MB limit | S | S | 1.4 | todo |
+| 1.14 | Remove the 16 MB limit | S | S | 1.4 | done |
 
 ## E2. Search, commands, layout
 

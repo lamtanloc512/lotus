@@ -98,10 +98,9 @@ final class Encodings {
     }
 
     /** {@code d} with its file's text as read in {@code charset}, the caret kept as near as the text allows. */
-    static Pad.Doc reopened(Pad.Doc d, String text, Disk.Eol eol, String charset) {
+    static Pad.Doc reopened(Pad.Doc d, lotus.api.Rope text, Disk.Eol eol, String charset) {
         var caret = HotExit.at(text, d.caret().index());
-        var rope = lotus.api.Rope.of(text);
-        return new Pad.Doc(d.id(), d.path(), d.name(), rope, rope, eol, caret, d.indent(), d.preview(), d.pinned(),
+        return new Pad.Doc(d.id(), d.path(), d.name(), text, text, eol, caret, d.indent(), d.preview(), d.pinned(),
                 charset);
     }
 
