@@ -97,7 +97,7 @@ final class AgentFiles {
      * The names read lately, by output: the transcript asks each command's output on every frame, and reading one
      * searches it from its end for the note.
      */
-    private static final Memo<String, List<String>> NAMED = new Memo<>(1024, 16_000_000, String::length);
+    private static final Memo<String, List<String>> NAMED = new Memo<>(1024, 8_000_000, String::length);
 
     /**
      * The folders of {@code root} that listing again shows what the files at {@code paths} (relative to it) changed:

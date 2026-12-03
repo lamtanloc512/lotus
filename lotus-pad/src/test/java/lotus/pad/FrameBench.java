@@ -569,7 +569,7 @@ final class FrameBench {
                 + "After that change the numbers should look better; I'll run the tests next.";
     }
 
-    private static String lines(String prefix, int n) {
+    static String lines(String prefix, int n) {
         var out = new StringBuilder();
         for (int i = 0; i < n; i++) {
             out.append(prefix).append(i).append(": ").append("x".repeat(i % 40)).append('\n');
@@ -634,6 +634,8 @@ final class FrameBench {
         int commands;
         int views;
         boolean changed;
+        /** Whether frames are painted; a soak that draws thousands of frames paints some of them. */
+        boolean paint = true;
 
         private Rig(Program<Pad.Model, Pad.Msg> program, SkiaText skia, Theme theme, Headless<Pad.Model, Pad.Msg> set) {
             this.program = program;
@@ -716,12 +718,14 @@ final class FrameBench {
             long t4 = System.nanoTime();
             long refresh = pendingInput;
             pendingInput = 0;
-            Canvas canvas = surface.getCanvas();
-            canvas.clear(options.background().argb());
-            int save = canvas.save();
-            canvas.scale(SCALE, SCALE);
-            Painter.paint(overlay, canvas, skia, options);
-            canvas.restoreToCount(save);
+            if (paint) {
+                Canvas canvas = surface.getCanvas();
+                canvas.clear(options.background().argb());
+                int save = canvas.save();
+                canvas.scale(SCALE, SCALE);
+                Painter.paint(overlay, canvas, skia, options);
+                canvas.restoreToCount(save);
+            }
             long t5 = System.nanoTime();
             Interaction.nextFrameAt(input, measured, Platform.MAC);
             long t6 = System.nanoTime();

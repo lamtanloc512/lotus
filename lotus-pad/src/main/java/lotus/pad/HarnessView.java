@@ -882,7 +882,11 @@ final class HarnessView {
         }
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         var actions = new ArrayList<Node.Keyed<Pad.Msg>>();
-        var output = OUTPUTS.get(tool.output(), String::strip);
+        var shownOutput = OUTPUTS.get(tool.output(), o -> {
+            var text = o.strip();
+            return new Output(text, (int) text.lines().count());
+        });
+        var output = shownOutput.text();
         boolean whole = chat.unclipped().contains(key);
         boolean asking = tool.state() == Session.ToolState.ASKING;
         switch (tool.name()) {
@@ -917,7 +921,7 @@ final class HarnessView {
             }
         }
         if (!output.isEmpty() && !asking && !EDITS.contains(tool.name())) {
-            int n = LINE_COUNTS.get(output, o -> (int) o.lines().count());
+            int n = shownOutput.lines();
             if (n > CLIP) {
                 actions.add(quiet(k, whole ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT,
                         whole ? "Show less" : "Show all " + n + " lines", new Harness.Unclip(key)).key("more"));
@@ -960,13 +964,16 @@ final class HarnessView {
     private record Clip(String text, boolean whole, boolean tail) {
     }
 
+    /** A tool's output as its card shows it: stripped, and its number of lines. */
+    private record Output(String text, int lines) {
+    }
+
     /**
-     * Tools' outputs stripped, their line counts and their clipped text, worked out once: a card drew them from a
-     * fresh copy of an output of 20,000 lines on every frame.
+     * Tools' outputs as cards show them and their clipped text, worked out once: a card drew them from a fresh copy
+     * of an output of 20,000 lines on every frame.
      */
-    private static final Memo<String, String> OUTPUTS = new Memo<>(1024, 16_000_000, String::length);
-    private static final Memo<String, Integer> LINE_COUNTS = new Memo<>(1024, 16_000_000, String::length);
-    private static final Memo<Clip, String> CLIPS = new Memo<>(1024, 16_000_000, c -> c.text().length());
+    private static final Memo<String, Output> OUTPUTS = new Memo<>(1024, 8_000_000, String::length);
+    private static final Memo<Clip, String> CLIPS = new Memo<>(1024, 8_000_000, c -> c.text().length());
 
     private static String clipNow(String text, boolean whole, boolean tail) {
         var lines = text.lines().toList();
