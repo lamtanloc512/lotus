@@ -2,7 +2,10 @@
 
 A turn whose text has "run" runs `touch made.txt` after asking; "edit" asks before it writes a.txt; "spawn" starts a
 sub-agent on thread th2 that speaks before its spawn ends, runs `mvn test` (with "ask", first asks to run
-`make clean`), and finishes after the turn's own thread did (with "silent", never says it finished); anything else answers "hello". The approvals it asks
+`make clean`), and finishes after the turn's own thread did (with "silent", never says it finished); "die" ends the whole process
+abruptly with a line on stderr; "stall" says one thing and then nothing, and ignores an interrupt; "hang" never answers
+`turn/start`; anything else answers "hello". Every method it gets is appended to `fake.log` beside this script, and
+threads are kept in `threads` beside it, so a process started again can resume them. The approvals it asks
 for are answered by the client on the same input.
 """
 import json
@@ -31,6 +34,17 @@ def read():
 
 turns = 0
 asks = 100
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def log(line):
+    with open(os.path.join(HERE, "fake.log"), "a") as f:
+        f.write(line + "\n")
+
+
+def known(thread):
+    path = os.path.join(HERE, "threads")
+    return os.path.exists(path) and thread in open(path).read().split()
 
 
 def described(msg):
@@ -71,10 +85,18 @@ while True:
     method = msg.get("method")
     if "id" not in msg:
         continue  # a notification, such as initialized
+    log(str(method))
     if method == "initialize":
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {"userAgent": "fake"}})
     elif method == "thread/start":
+        with open(os.path.join(HERE, "threads"), "a") as f:
+            f.write(THREAD + "\n")
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {"thread": {"id": THREAD}}})
+    elif method == "thread/resume":
+        if known(msg["params"]["threadId"]):
+            send({"jsonrpc": "2.0", "id": msg["id"], "result": {"thread": {"id": msg["params"]["threadId"]}}})
+        else:
+            send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32600, "message": "no rollout found"}})
     elif method == "turn/interrupt":
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
     elif method == "thread/read":
@@ -85,8 +107,27 @@ while True:
         params = msg["params"]
         cwd = params.get("cwd", ".")
         text = params["input"][0]["text"]
+        if "hang" in text:
+            while True:
+                read()  # never answers turn/start
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {"turn": {"id": turn, "status": "inProgress", "items": []}}})
         note("turn/started", turn={"id": turn})
+        if "noise" in text:
+            sys.stdout.write("this is not json\n")
+            sys.stdout.write("{\"method\": 5, \"params\": [1, 2]}\n")
+            sys.stdout.flush()
+        if "die" in text:
+            sys.stderr.write("fatal: boom\n")
+            sys.stderr.flush()
+            os._exit(3)
+        if "stall" in text:
+            note("item/agentMessage/delta", turnId=turn, itemId="m%d" % turns, delta="thinking")
+            while True:  # says nothing more and ignores an interrupt
+                other = read()
+                if other.get("method") == "turn/interrupt":
+                    send({"jsonrpc": "2.0", "id": other["id"], "result": {}})
+                elif other.get("method") == "thread/read":
+                    described(other)
         if "spawn" in text:
             child = "th2"
             spawn = {"id": "sp1", "type": "collabAgentToolCall", "tool": "spawnAgent", "status": "inProgress",
