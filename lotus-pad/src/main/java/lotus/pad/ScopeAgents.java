@@ -8,6 +8,7 @@ import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Agents;
+import lotus.agent.claude.ClaudeCode;
 import lotus.agent.codex.Codex;
 import lotus.agent.scope.ConsoleLogin;
 import java.util.function.Supplier;
@@ -38,6 +39,8 @@ final class ScopeAgents implements AgentPort {
     private java.util.Optional<Codex> codex = java.util.Optional.empty();
     private java.util.Optional<lotus.agent.codex.CodexServer> server = java.util.Optional.empty();
     private final java.util.Set<String> onServer = java.util.concurrent.ConcurrentHashMap.newKeySet(); // sessions
+    private final Supplier<java.util.Optional<ClaudeCode>> findClaude;
+    private java.util.Optional<ClaudeCode> claude = java.util.Optional.empty();
 
     /** Without Console sign-in or Codex. */
     ScopeAgents(lotus.agent.scope.AgentOptions options) {
@@ -59,9 +62,32 @@ final class ScopeAgents implements AgentPort {
      */
     ScopeAgents(lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
                 Supplier<java.util.Optional<Codex>> findCodex) {
+        this(options, login, findCodex, java.util.Optional::empty);
+    }
+
+    /**
+     * Signing in with {@code login}, and running on the Codex {@code findCodex} finds or the Claude Code
+     * {@code findClaude} finds: each looked for again until it is found.
+     */
+    ScopeAgents(lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
+                Supplier<java.util.Optional<Codex>> findCodex, Supplier<java.util.Optional<ClaudeCode>> findClaude) {
         this.options = options;
         this.login = login;
         this.findCodex = findCodex;
+        this.findClaude = findClaude;
+    }
+
+    /** Claude Code, if it is installed (looked for again while it is not). */
+    private synchronized java.util.Optional<ClaudeCode> claude() {
+        if (claude.isEmpty()) {
+            claude = findClaude.get();
+        }
+        return claude;
+    }
+
+    /** Claude Code, or why the agent cannot run on it. */
+    private ClaudeCode claudeOrFail() throws IOException {
+        return claude().orElseThrow(() -> new IOException("Install Claude Code first: " + ClaudeCode.INSTALL));
     }
 
     /** Codex, if it is installed (looked for again while it is not). */
@@ -173,6 +199,15 @@ final class ScopeAgents implements AgentPort {
         synchronized (this) {
             now = settings;
         }
+        if (now.provider() == AgentSettings.Provider.CLAUDE_CODE) {
+            var c = claude();
+            if (c.isEmpty()) {
+                emit.accept(new AgentEvent.Finished("Install Claude Code first: " + ClaudeCode.INSTALL, false));
+                return;
+            }
+            c.get().run(root, session, request, mode, now.model(), now.effort().claude, this::allowed, emit);
+            return;
+        }
         if (now.provider() == AgentSettings.Provider.CODEX) {
             var c = onCodex();
             if (c.isEmpty()) {
@@ -205,6 +240,10 @@ final class ScopeAgents implements AgentPort {
     @Override
     public void answer(Path root, String session, Map<String, Boolean> allowed, Session.Mode mode,
                        Consumer<AgentEvent> emit) {
+        if (settings().provider() == AgentSettings.Provider.CLAUDE_CODE && claude().isPresent()) {
+            claude().get().answer(session, allowed, emit);
+            return;
+        }
         if (onServer.contains(session) && server.isPresent()) { // Codex's app server asked
             server.get().answer(session, allowed, emit);
             return;
@@ -220,6 +259,7 @@ final class ScopeAgents implements AgentPort {
     public synchronized void stop(String session) {
         codex.ifPresent(c -> c.stop(session)); // only one that was found can be running
         server.ifPresent(s -> s.stop(session));
+        claude.ifPresent(c -> c.stop(session));
         agents.values().forEach(a -> a.stop(session));
     }
 
@@ -228,6 +268,26 @@ final class ScopeAgents implements AgentPort {
         AgentSettings now;
         synchronized (this) {
             now = settings;
+        }
+        if (now.provider() == AgentSettings.Provider.CLAUDE_CODE) {
+            var c = claudeOrFail();
+            var id = "summary-" + java.util.UUID.randomUUID();
+            var text = new StringBuilder();
+            var error = new StringBuilder();
+            c.run(root, id, prompt, Session.Mode.PLAN, now.model(), now.effort().claude, call -> false, e -> {
+                if (e instanceof AgentEvent.Text(var b, var delta)) {
+                    text.append(delta);
+                } else if (e instanceof AgentEvent.Finished(var why, var stopped) && !why.isEmpty()) {
+                    error.append(why);
+                } else if (e instanceof AgentEvent.Approval) {
+                    c.stop(id); // a summary uses no tools
+                }
+            });
+            c.forget(id);
+            if (text.isEmpty()) {
+                throw new IOException(error.isEmpty() ? "Claude Code wrote no summary" : error.toString());
+            }
+            return text.toString().strip();
         }
         if (now.provider() == AgentSettings.Provider.CODEX) {
             var c = onCodex().orElseThrow(() -> new IOException("Install Codex first: " + Codex.INSTALL));
@@ -265,6 +325,7 @@ final class ScopeAgents implements AgentPort {
     public synchronized void forget(String session) {
         codex.ifPresent(c -> c.forget(session));
         server.ifPresent(s -> s.forget(session));
+        claude.ifPresent(c -> c.forget(session));
         agents.values().forEach(a -> a.forget(session));
     }
 
@@ -275,8 +336,14 @@ final class ScopeAgents implements AgentPort {
 
     @Override
     public synchronized String model() {
-        return settings.provider() == AgentSettings.Provider.CODEX && settings.model().isBlank() ? Codex.DEFAULT
-                : settings.model();
+        if (settings.model().isBlank()) {
+            return switch (settings.provider()) {
+                case CODEX -> Codex.DEFAULT;
+                case CLAUDE_CODE -> ClaudeCode.DEFAULT;
+                case ANTHROPIC, OPENAI -> "";
+            };
+        }
+        return settings.model();
     }
 
     @Override
@@ -323,7 +390,16 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public String claudeCodeStatus() throws IOException {
+        var c = claude();
+        return c.isEmpty() ? "Not installed: " + ClaudeCode.INSTALL : c.get().account();
+    }
+
+    @Override
     public java.util.List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s) throws IOException {
+        if (s.provider() == AgentSettings.Provider.CLAUDE_CODE) {
+            return claudeOrFail().models();
+        }
         if (s.provider() == AgentSettings.Provider.CODEX) {
             return codex().orElseThrow(() -> new IOException("Install Codex first: " + Codex.INSTALL)).models();
         }

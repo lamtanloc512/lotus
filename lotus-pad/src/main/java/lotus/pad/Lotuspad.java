@@ -127,7 +127,7 @@ public final class Lotuspad {
         boolean mac = lotus.api.Platform.current() == lotus.api.Platform.MAC;
         var prefs = loadPrefs();
         var keys = loadKeys();
-        var path = SearchPath.ofLoginShell(); // where servers, git, ant and codex are, as a terminal finds them
+        var path = SearchPath.ofLoginShell(); // where servers, git, ant, codex and claude are, as a terminal finds them
         var languages = new LspClients(path);
         Runtime.getRuntime().addShutdownHook(new Thread(languages::close, "lotuspad-lsp-shutdown"));
         Pad.Watcher watcher;
@@ -138,7 +138,8 @@ public final class Lotuspad {
             watcher = Pad.Watcher.NONE;
         }
         var agents = new ScopeAgents(prefs.agent(), ConsoleLogin.find(path).map(ConsoleLogin::new),
-                () -> lotus.agent.codex.Codex.find(path).map(c -> new lotus.agent.codex.Codex(c, path)));
+                () -> lotus.agent.codex.Codex.find(path).map(c -> new lotus.agent.codex.Codex(c, path)),
+                () -> lotus.agent.claude.ClaudeCode.find(path).map(c -> new lotus.agent.claude.ClaudeCode(c, path)));
         agents.languages(languages); // the agent hears the servers' problems after its edits
         agents.mcpEnvironment(java.util.Map.of("PATH", SearchPath.join(path))); // MCP servers find npx and uvx
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, agents,

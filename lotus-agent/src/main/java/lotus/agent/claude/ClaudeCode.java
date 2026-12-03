@@ -1,0 +1,679 @@
+package lotus.agent.claude;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import lotus.agent.AgentEvent;
+import lotus.agent.Permissions;
+import lotus.agent.Session;
+import lotus.agent.scope.Catalog;
+import lotus.agent.scope.FolderSnapshot;
+
+/**
+ * The coding agent as Anthropic's Claude Code command line runs it, so a Claude subscription (Pro, Max) is used the
+ * way Anthropic allows: Lotuspad drives the {@code claude} program, which signs in by itself ({@code claude auth
+ * login}), and never reads or sends the account's credentials. Each session keeps one long-lived
+ * {@code claude -p --input-format stream-json --output-format stream-json --verbose --permission-prompts host}
+ * process; a request is one user line on its input, and {@link #run} reads the output ({@link ClaudeEvents}) until
+ * the turn's {@code result} or a question ({@link Control.Ask}). A process that ends (stopped, or another model,
+ * effort or folder) is started again with {@code --resume} and Claude Code's session id, so Claude Code keeps the
+ * conversation.
+ *
+ * <p>Lotuspad's modes are Claude Code's permission modes ({@link Control#permissionMode}): Plan is {@code plan}
+ * (read only; the plan Claude Code proposes is shown as the reply and leaving plan mode is refused, since the user
+ * switches modes in Lotuspad), Ask is {@code default} (Claude Code asks before edits, commands and fetches), Edits is
+ * {@code acceptEdits} (file edits in the folder run unasked, the rest asks), Auto is {@code auto} (Claude Code's
+ * classifier lets safe actions run and asks about the rest). Every question comes to Lotuspad: the user's rules
+ * ({@link Permissions}) answer first, else it becomes an approval card. Claude Code's own settings
+ * ({@code ~/.claude}, the project's {@code .claude} and {@code CLAUDE.md}, hooks, plugins, MCP servers) apply
+ * as in a terminal.
+ *
+ * <p>Engine (OOP): owns the processes and their reader threads; thread-safe. {@link #close} ends them all.
+ */
+public final class ClaudeCode implements AutoCloseable {
+
+    /** How the command line is installed, for messages. */
+    public static final String INSTALL = "curl -fsSL https://claude.ai/install.sh | bash";
+
+    /** The model name that stands for Claude Code's own default (its {@code --model default}). */
+    public static final String DEFAULT = "default";
+
+    /** Claude Code's model aliases, offered when its list has not been asked for. */
+    public static final List<String> ALIASES = List.of("opus", "sonnet", "haiku", "fable");
+
+    /** The longest stderr kept to say why a process ended. */
+    private static final int ERR_TAIL = 2_000;
+
+    private final Path claude;
+    private final List<Path> path;
+    private final Map<String, Proc> procs = new ConcurrentHashMap<>(); // Lotuspad session → its process
+    private final Map<String, String> ids = new ConcurrentHashMap<>(); // Lotuspad session → Claude Code's session
+    private final AtomicLong requests = new AtomicLong();
+
+    /** One session's process, and the turn it works on. */
+    private static final class Proc {
+        final Process process;
+        final OutputStream out;
+        final LinkedBlockingQueue<Optional<String>> lines = new LinkedBlockingQueue<>(); // empty: it ended
+        final StringBuilder err = new StringBuilder();
+        final Path root;
+        final String model;
+        final String effort;
+        volatile Session.Mode mode;
+        volatile boolean stopped;
+        volatile Thread errors = Thread.ofVirtual().unstarted(() -> { });
+        // the turn
+        volatile Predicate<Permissions.Call> allowed = c -> false;
+        FolderSnapshot before;
+        int context;
+        final Map<String, String> names = new HashMap<>(); // call → Lotuspad's tool name
+        final Map<String, String> emitted = new HashMap<>(); // file → the text last reported after a change
+        final Map<String, String> edited = new HashMap<>(); // file → its text before, from a file tool's result
+        final Map<String, Control.Ask> asking = new LinkedHashMap<>(); // call → the question to answer
+        final Set<String> denied = new HashSet<>(); // calls the user said no to
+        final Set<String> shown = new HashSet<>(); // calls on a card
+
+        Proc(Process process, Path root, String model, String effort, Session.Mode mode) {
+            this.process = process;
+            this.out = process.getOutputStream();
+            this.root = root;
+            this.model = model;
+            this.effort = effort;
+            this.mode = mode;
+        }
+
+        synchronized void send(String line) throws IOException {
+            out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        }
+
+        /** The last line Claude Code wrote to its errors, once it has ended. */
+        String why() {
+            try {
+                process.waitFor(2, TimeUnit.SECONDS);
+                errors.join(java.time.Duration.ofSeconds(2));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            synchronized (err) {
+                var lines = err.toString().lines().filter(l -> !l.isBlank()).toList();
+                return lines.isEmpty() ? "" : lines.getLast().strip();
+            }
+        }
+    }
+
+    /** Running the {@code claude} program at {@code claude} with {@code path} as its {@code PATH} (after its folder). */
+    public ClaudeCode(Path claude, List<Path> path) {
+        this.claude = Objects.requireNonNull(claude, "claude");
+        this.path = List.copyOf(path);
+    }
+
+    /** The {@code claude} program in one of {@code dirs}, if it is installed. */
+    public static Optional<Path> find(List<Path> dirs) {
+        for (var d : dirs) {
+            var p = d.resolve("claude");
+            if (Files.isRegularFile(p) && Files.isExecutable(p)) {
+                return Optional.of(p);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The command that signs Claude Code in, for a terminal: the browser opens on Claude's sign-in. */
+    public List<String> loginCommand() {
+        return List.of(claude.toString(), "auth", "login");
+    }
+
+    /** The {@code PATH} Claude Code runs with: its own folder, the user's, then this process's. */
+    String searchPath() {
+        var dirs = new LinkedHashSet<String>();
+        var own = claude.toAbsolutePath().getParent();
+        if (own != null) {
+            dirs.add(own.toString());
+        }
+        path.forEach(p -> dirs.add(p.toString()));
+        var inherited = System.getenv("PATH");
+        if (inherited != null) {
+            for (var d : inherited.split(java.io.File.pathSeparator)) {
+                if (!d.isBlank()) {
+                    dirs.add(d);
+                }
+            }
+        }
+        return String.join(java.io.File.pathSeparator, dirs);
+    }
+
+    private ProcessBuilder process(List<String> command) {
+        var pb = new ProcessBuilder(command);
+        pb.environment().put("PATH", searchPath());
+        return pb;
+    }
+
+    /**
+     * The command line of a session's process: stream-json both ways, questions to the host, the mode, and the model
+     * and effort unless Claude Code's own are wanted ({@code ""}); {@code resume} continues Claude Code's session.
+     */
+    List<String> command(Session.Mode mode, String model, String effort, Optional<String> resume) {
+        var c = new ArrayList<>(List.of(claude.toString(), "-p", "--input-format", "stream-json", "--output-format",
+                "stream-json", "--verbose", "--permission-prompts", "host", "--permission-mode",
+                Control.permissionMode(mode)));
+        if (!model.isBlank()) {
+            c.addAll(List.of("--model", model.strip()));
+        }
+        if (!effort.isBlank()) {
+            c.addAll(List.of("--effort", effort.strip()));
+        }
+        resume.ifPresent(id -> c.addAll(List.of("--resume", id)));
+        return c;
+    }
+
+    /**
+     * Whether Claude Code is signed in, and as whom ({@code claude auth status}, then its {@code --text} profile),
+     * in a few words: "Signed in as a@b.c (Org) with a Claude subscription", "Not signed in".
+     *
+     * @throws IOException if Claude Code cannot be asked
+     */
+    public String account() throws IOException {
+        var json = run(Duration.ofSeconds(20), "auth", "status");
+        var text = Control.tree(json).map(t -> t.path("loggedIn").asBoolean(false)).orElse(false)
+                ? run(Duration.ofSeconds(20), "auth", "status", "--text") : "";
+        return account(json, text);
+    }
+
+    /** What {@code claude auth status} ({@code json}) and its {@code --text} form ({@code text}) say, in a few words. */
+    static String account(String json, String text) {
+        var status = Control.tree(json);
+        if (status.isEmpty()) {
+            return "Could not read Claude Code's sign-in";
+        }
+        var s = status.get();
+        if (!s.path("loggedIn").asBoolean(false)) {
+            return "Not signed in";
+        }
+        var who = field(text, "Email");
+        var org = field(text, "Organization");
+        int dot = org.indexOf(" · ");
+        if (dot >= 0) {
+            org = org.substring(0, dot).strip();
+        }
+        var how = switch (s.path("authMethod").asText("")) {
+            case "oauth_token", "claude.ai" -> " with a Claude account";
+            case "api_key", "apiKey" -> " with an API key";
+            default -> "";
+        };
+        var provider = s.path("apiProvider").asText("firstParty");
+        return "Signed in" + (who.isEmpty() ? "" : " as " + who) + (org.isEmpty() ? "" : " (" + org + ")") + how
+                + (provider.equals("firstParty") || provider.isEmpty() ? "" : " through " + provider);
+    }
+
+    /** The value of {@code name: value} in {@code text}, or {@code ""}. */
+    private static String field(String text, String name) {
+        return text.lines().map(String::strip).filter(l -> l.startsWith(name + ":"))
+                .map(l -> l.substring(name.length() + 1).strip()).findFirst().orElse("");
+    }
+
+    /**
+     * The models this Claude Code offers, as its {@code initialize} answer lists them (no model is called): the
+     * default first, then the aliases and names it knows.
+     *
+     * @throws IOException if Claude Code cannot be asked
+     */
+    public List<Catalog.Entry> models() throws IOException {
+        var dir = Path.of(System.getProperty("java.io.tmpdir"));
+        var c = new ArrayList<>(command(Session.Mode.PLAN, "", "", Optional.empty()));
+        c.add("--no-session-persistence");
+        var p = process(c).directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        var watchdog = Thread.ofVirtual().start(() -> {
+            try {
+                if (!p.waitFor(30, TimeUnit.SECONDS)) {
+                    p.destroy();
+                }
+            } catch (InterruptedException e) {
+                p.destroy();
+            }
+        });
+        try (var in = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+            var out = p.getOutputStream();
+            out.write((Control.initialize("models") + "\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            String line;
+            while ((line = in.readLine()) != null) {
+                for (var e : ClaudeEvents.parse(line, dir)) {
+                    if (e instanceof ClaudeEvents.Answered(var id, var ok, var body) && id.equals("models")) {
+                        if (!ok) {
+                            throw new IOException("Claude Code: " + body);
+                        }
+                        return models(body);
+                    }
+                }
+            }
+            throw new IOException("Claude Code did not answer");
+        } finally {
+            watchdog.interrupt();
+            p.destroy();
+        }
+    }
+
+    /** The models an {@code initialize} answer ({@code body}) lists; none when it lists none. */
+    static List<Catalog.Entry> models(String body) {
+        var out = new ArrayList<Catalog.Entry>();
+        Control.tree(body).ifPresent(t -> {
+            for (var m : t.path("models")) {
+                var id = m.path("value").asText("");
+                if (id.isEmpty()) {
+                    continue;
+                }
+                out.add(new Catalog.Entry(id, m.path("displayName").asText(id),
+                        id.contains("[1m]") ? 1_000_000 : 200_000, Catalog.Api.MESSAGES, ""));
+            }
+        });
+        return out;
+    }
+
+    /**
+     * Runs {@code request} in {@code session} on {@code root}, reporting through {@code emit} until the turn ends
+     * ({@link AgentEvent.Finished}) or asks ({@link AgentEvent.Approval}); blocks meanwhile. A call {@code allowed}
+     * accepts runs without asking.
+     *
+     * @param model  the model or alias, or {@code ""} for Claude Code's own default
+     * @param effort Claude Code's {@code --effort}, or {@code ""} for its own
+     */
+    public void run(Path root, String session, String request, Session.Mode mode, String model, String effort,
+                    Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit) {
+        var dir = real(root);
+        Proc p;
+        try {
+            p = proc(dir, session, mode, model, effort);
+            p.allowed = allowed;
+            synchronized (p) {
+                p.before = FolderSnapshot.take(dir);
+                p.context = 0;
+                p.emitted.clear();
+                p.edited.clear();
+                p.asking.clear();
+                p.denied.clear();
+            }
+            p.send(Control.user(request));
+        } catch (IOException e) {
+            emit.accept(new AgentEvent.Finished("Could not start Claude Code: " + e.getMessage(), false));
+            return;
+        }
+        pump(session, p, emit);
+    }
+
+    /** {@code root} as Claude Code sees it, links resolved, so the paths it names are inside it. */
+    private static Path real(Path root) {
+        var dir = root.toAbsolutePath().normalize();
+        try {
+            return dir.toRealPath();
+        } catch (IOException e) {
+            return dir;
+        }
+    }
+
+    /** The session's process, started (or started again) for this folder, model and effort, in {@code mode}. */
+    private Proc proc(Path dir, String session, Session.Mode mode, String model, String effort) throws IOException {
+        var p = procs.get(session);
+        if (p != null && (!p.process.isAlive() || p.stopped || !p.root.equals(dir) || !p.model.equals(model)
+                || !p.effort.equals(effort))) {
+            end(session, p);
+            p = null;
+        }
+        if (p == null) {
+            var process = process(command(mode, model, effort, Optional.ofNullable(ids.get(session))))
+                    .directory(dir.toFile()).start();
+            var started = new Proc(process, dir, model, effort, mode);
+            Thread.ofVirtual().name("claude-code-out").start(() -> read(started));
+            started.errors = Thread.ofVirtual().name("claude-code-err").start(() -> errors(started));
+            procs.put(session, started);
+            return started;
+        }
+        if (p.mode != mode) {
+            p.send(Control.setMode("mode-" + requests.incrementAndGet(), mode));
+            p.mode = mode;
+        }
+        return p;
+    }
+
+    private static void read(Proc p) {
+        try (var in = new BufferedReader(new InputStreamReader(p.process.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                p.lines.add(Optional.of(line));
+            }
+        } catch (IOException e) {
+            // the process went away
+        } finally {
+            p.lines.add(Optional.empty());
+        }
+    }
+
+    private static void errors(Proc p) {
+        try (var in = new BufferedReader(new InputStreamReader(p.process.getErrorStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                synchronized (p.err) {
+                    p.err.append(line).append('\n');
+                    if (p.err.length() > ERR_TAIL) {
+                        p.err.delete(0, p.err.length() - ERR_TAIL);
+                    }
+                }
+            }
+        } catch (IOException e) {
+            // the process went away
+        }
+    }
+
+    /**
+     * Answers the calls {@code session}'s turn asked about ({@code true}: let it run), then reports on as {@link #run}
+     * does.
+     */
+    public void answer(String session, Map<String, Boolean> allowed, Consumer<AgentEvent> emit) {
+        var p = procs.get(session);
+        if (p == null || p.stopped) {
+            emit.accept(new AgentEvent.Finished("", false));
+            return;
+        }
+        try {
+            synchronized (p) {
+                for (var e : List.copyOf(p.asking.entrySet())) {
+                    boolean yes = allowed.getOrDefault(e.getKey(), false);
+                    p.send(Control.answer(yes ? Control.Answer.allow(e.getValue())
+                            : Control.Answer.deny(e.getValue(), Control.DENIED)));
+                    if (!yes) {
+                        p.denied.add(e.getKey());
+                    }
+                    p.asking.remove(e.getKey());
+                }
+            }
+        } catch (IOException e) {
+            // the process went away: the pump reads its end
+        }
+        pump(session, p, emit);
+    }
+
+    /** Stops {@code session}'s turn: Claude Code is interrupted and its process ended; the next request resumes. */
+    public void stop(String session) {
+        var p = procs.remove(session);
+        if (p == null) {
+            return;
+        }
+        p.stopped = true;
+        try {
+            p.send(Control.interrupt("stop-" + requests.incrementAndGet()));
+            p.out.close();
+        } catch (IOException e) {
+            // it ended already
+        }
+        p.lines.add(Optional.empty()); // a turn being read ends now
+        Thread.ofVirtual().start(() -> {
+            try {
+                if (!p.process.waitFor(3, TimeUnit.SECONDS)) {
+                    p.process.destroy();
+                }
+            } catch (InterruptedException e) {
+                p.process.destroy();
+            }
+        });
+    }
+
+    /** Forgets {@code session}'s conversation: its next request starts a new Claude Code session. */
+    public void forget(String session) {
+        stop(session);
+        ids.remove(session);
+    }
+
+    /** Ends {@code p}, which {@code session} no longer uses, waiting a little so a resume finds its session saved. */
+    private void end(String session, Proc p) {
+        procs.remove(session, p);
+        p.stopped = true;
+        try {
+            p.out.close();
+            if (!p.process.waitFor(3, TimeUnit.SECONDS)) {
+                p.process.destroy();
+            }
+        } catch (IOException e) {
+            p.process.destroy();
+        } catch (InterruptedException e) {
+            p.process.destroy();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Reads {@code p}'s lines until the turn ends or waits for an answer. */
+    private void pump(String session, Proc p, Consumer<AgentEvent> emit) {
+        try {
+            while (true) {
+                var line = p.lines.take();
+                if (line.isEmpty()) {
+                    procs.remove(session, p);
+                    var why = p.stopped ? "" : p.why();
+                    emit.accept(p.stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(
+                            "Claude Code ended" + (why.isEmpty() ? "" : ": " + why), false));
+                    return;
+                }
+                for (var e : ClaudeEvents.parse(line.get(), p.root)) {
+                    if (handle(session, p, e, emit)) {
+                        return;
+                    }
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            emit.accept(new AgentEvent.Finished("", true));
+        }
+    }
+
+    /** The tools whose result may have changed files. */
+    private static final Set<String> CHANGING = Set.of("edit_file", "write_file", "multi_edit", "execute");
+
+    /**
+     * What Lotuspad answers by itself for Claude Code's tools that are not actions: leaving plan mode (the user
+     * switches modes in Lotuspad) and questions for the user (asked in the reply instead).
+     */
+    static Optional<String> refused(String tool) {
+        return switch (tool) {
+            case "ExitPlanMode" -> Optional.of("The plan is shown to the user. Stay in plan mode: the user switches"
+                    + " modes in Lotuspad when they want the plan carried out.");
+            case "AskUserQuestion" -> Optional.of("Ask the user in your reply instead; they answer in the conversation.");
+            default -> Optional.empty();
+        };
+    }
+
+    /** Acts on one event; {@code true} when the run ends here (finished, or waiting for an answer). */
+    private boolean handle(String session, Proc p, ClaudeEvents.Event e, Consumer<AgentEvent> emit) {
+        try {
+            switch (e) {
+                case ClaudeEvents.Started(var id, var model) -> {
+                    if (!id.isEmpty()) {
+                        ids.put(session, id);
+                    }
+                }
+                case ClaudeEvents.Agent(var event) -> {
+                    switch (event) {
+                        case AgentEvent.ToolCall call -> {
+                            synchronized (p) {
+                                p.names.put(call.call(), call.name());
+                                p.shown.add(call.call());
+                            }
+                            emit.accept(call);
+                        }
+                        case AgentEvent.ToolResult result -> {
+                            boolean no;
+                            String name;
+                            synchronized (p) {
+                                no = p.denied.remove(result.call());
+                                name = p.names.getOrDefault(result.call(), "");
+                            }
+                            emit.accept(no ? new AgentEvent.ToolResult(result.call(), result.output(),
+                                    AgentEvent.Outcome.DENIED) : result);
+                            if (CHANGING.contains(name) && !no) {
+                                changes(p, emit);
+                            }
+                        }
+                        case AgentEvent.Usage usage -> {
+                            p.context = usage.context();
+                            emit.accept(usage);
+                        }
+                        default -> emit.accept(event);
+                    }
+                }
+                case ClaudeEvents.Edited(var call, var path, var before) -> {
+                    synchronized (p) {
+                        p.edited.putIfAbsent(path, before);
+                    }
+                }
+                case ClaudeEvents.Asked(var ask, var call) -> {
+                    var refusal = refused(ask.tool());
+                    if (refusal.isPresent()) {
+                        p.send(Control.answer(Control.Answer.deny(ask, refusal.get())));
+                        return false;
+                    }
+                    if (p.allowed.test(Permissions.Call.of(call.name(), call.input()))) {
+                        p.send(Control.answer(Control.Answer.allow(ask))); // the user's rules allow it
+                        return false;
+                    }
+                    synchronized (p) {
+                        p.names.putIfAbsent(call.call(), call.name());
+                        if (p.shown.add(call.call())) {
+                            emit.accept(call);
+                        }
+                        p.asking.put(call.call(), ask);
+                    }
+                    emit.accept(new AgentEvent.Approval(session, List.of(call.call())));
+                    return true;
+                }
+                case ClaudeEvents.Cancelled(var request) -> {
+                    synchronized (p) {
+                        p.asking.values().removeIf(a -> a.request().equals(request));
+                    }
+                }
+                case ClaudeEvents.Request(var request, var subtype) ->
+                        p.send(Control.refuse(request, "Lotuspad does not serve " + subtype));
+                case ClaudeEvents.Answered _ -> {
+                    // the mode was set, or an interrupt taken
+                }
+                case ClaudeEvents.Done(var output) -> {
+                    emit.accept(new AgentEvent.Usage(p.context, output));
+                    emit.accept(new AgentEvent.Finished("", p.stopped));
+                    return true;
+                }
+                case ClaudeEvents.Failed(var message, var output) -> {
+                    if (output > 0) {
+                        emit.accept(new AgentEvent.Usage(p.context, output));
+                    }
+                    emit.accept(p.stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(message, false));
+                    return true;
+                }
+            }
+        } catch (IOException ex) {
+            // the process went away: its end is the next line
+        }
+        return false;
+    }
+
+    /**
+     * What the turn changed in the folder so far, each file reported once per text: a file tool's result gives its
+     * before when it has one, else the folder as it was when the request went out.
+     */
+    private static void changes(Proc p, Consumer<AgentEvent> emit) {
+        FolderSnapshot before;
+        synchronized (p) {
+            before = p.before;
+        }
+        if (before == null) {
+            return;
+        }
+        var found = new LinkedHashMap<String, AgentEvent.FileChanged>();
+        for (var f : before.since().files()) {
+            found.put(f.path(), f);
+        }
+        Map<String, String> edited;
+        synchronized (p) {
+            edited = Map.copyOf(p.edited);
+        }
+        for (var e : edited.entrySet()) { // a file the look at the folder has no before for
+            if (!found.containsKey(e.getKey())) {
+                var after = read(p.root.resolve(e.getKey()));
+                if (!after.equals(e.getValue())) {
+                    found.put(e.getKey(), new AgentEvent.FileChanged(e.getKey(), e.getValue(), after));
+                }
+            }
+        }
+        for (var f : found.values()) {
+            synchronized (p) {
+                if (f.after().equals(p.emitted.get(f.path()))) {
+                    continue;
+                }
+                p.emitted.put(f.path(), f.after());
+            }
+            emit.accept(f);
+        }
+    }
+
+    private static String read(Path file) {
+        try {
+            return Files.isRegularFile(file) ? Files.readString(file) : "";
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /** Runs {@code claude args} and returns what it printed, whatever its exit. */
+    private String run(Duration limit, String... args) throws IOException {
+        var command = new ArrayList<String>();
+        command.add(claude.toString());
+        command.addAll(List.of(args));
+        var p = process(command).redirectErrorStream(true).start();
+        try {
+            p.getOutputStream().close();
+            var out = new java.io.ByteArrayOutputStream();
+            var reader = Thread.ofVirtual().start(() -> {
+                try (var in = p.getInputStream()) {
+                    in.transferTo(out);
+                } catch (IOException e) {
+                    // the process went away
+                }
+            });
+            if (!p.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
+                p.destroy();
+                throw new IOException("claude " + String.join(" ", args) + " did not finish");
+            }
+            reader.join();
+            return out.toString(StandardCharsets.UTF_8).strip();
+        } catch (InterruptedException e) {
+            p.destroy();
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted", e);
+        }
+    }
+
+    /** Ends every session's process. */
+    @Override
+    public void close() {
+        for (var session : List.copyOf(procs.keySet())) {
+            stop(session);
+        }
+    }
+}

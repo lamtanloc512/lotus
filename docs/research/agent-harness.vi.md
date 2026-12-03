@@ -89,6 +89,10 @@ Model không nhớ phiên được mở lại (bộ nhớ AgentScope và thread 
 đã rewind về một yêu cầu trước: cuộc hội thoại hiện một dòng nói rõ điều đó, và yêu cầu kế tiếp được gửi kèm
 cuộc hội thoại tới lúc đó ở đầu (`lotus.agent.Replay`), nên backend nào cũng nối tiếp được.
 
+Claude Code là backend thứ ba: Lotuspad điều khiển chương trình `claude` của chính người dùng qua giao thức
+stream-json của nó, một tiến trình cho mỗi phiên, và các câu hỏi của nó thành thẻ xin duyệt. Thiết kế, giao thức hỏi
+quyền và những gì không áp dụng bên trong Claude Code nằm trong [claude-code-backend.vi.md](claude-code-backend.vi.md).
+
 Checkpoint: lần đầu một yêu cầu sửa một file thì phiên giữ nội dung file trước yêu cầu đó (`Session.Checkpoint`).
 Nút "Revert" dưới một yêu cầu đưa mọi file bị sửa từ đó trở đi về như cũ và bỏ phần hội thoại từ đó; nếu người
 dùng đã tự sửa file sau đó thì chỉ phần agent sửa bị gỡ (`Merge.three`). Hộp diff cho chấp nhận hoặc từ chối từng

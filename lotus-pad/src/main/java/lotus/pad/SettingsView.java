@@ -94,19 +94,24 @@ final class SettingsView {
         var t = k.theme();
         var d = o.draft();
         boolean codex = d.provider() == AgentSettings.Provider.CODEX;
+        boolean claudeCode = d.provider() == AgentSettings.Provider.CLAUDE_CODE;
         boolean anthropic = d.provider() == AgentSettings.Provider.ANTHROPIC
                 && d.host().equals(AgentSettings.host(AgentSettings.Provider.ANTHROPIC, ""));
-        boolean other = !codex && !anthropic;
+        boolean other = !codex && !claudeCode && !anthropic;
         var providers = k.segmented(
                 k.segment("Anthropic", anthropic, new Settings.SetProvider(AgentSettings.Provider.ANTHROPIC)),
                 k.segment("Other services", other, other ? new Harness.Done()
                         : new Settings.SetProvider(AgentSettings.Provider.OPENAI)),
-                k.segment("Codex", codex, new Settings.SetProvider(AgentSettings.Provider.CODEX)));
+                k.segment("Codex", codex, new Settings.SetProvider(AgentSettings.Provider.CODEX)),
+                k.segment("Claude Code", claudeCode, new Settings.SetProvider(AgentSettings.Provider.CLAUDE_CODE)));
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(row(k, "Provider", "Who serves the model.", providers));
+        if (claudeCode) {
+            return claudeCode(o, k, out);
+        }
         if (codex) {
-            boolean in = o.codex().startsWith("Signed in");
-            var status = o.codex().isEmpty() ? "Asking Codex…" : o.codex();
+            boolean in = o.account().startsWith("Signed in");
+            var status = o.account().isEmpty() ? "Asking Codex…" : o.account();
             out.add(row(k, "Account", status + ". OpenAI's Codex command line runs the agent and signs in by itself,"
                             + " with your ChatGPT plan (codex login). Codex does not stop to ask: Ask and Plan only read,"
                             + " Edits may change the folder, Auto may also use the network.",
@@ -160,6 +165,42 @@ final class SettingsView {
     }
 
     /**
+     * The Claude Code provider's rows after {@code out}: its sign-in with what to do about it (install, sign in in a
+     * terminal tab, ask again), the model and the effort.
+     */
+    private static List<Node<Pad.Msg>> claudeCode(Settings.Open o, Kit<Pad.Msg> k, List<Node<Pad.Msg>> out) {
+        var ui = k.ui();
+        var t = k.theme();
+        var status = o.account();
+        var again = k.button("Check again", new Settings.CheckAccount(), Kit.Variant.GHOST, Kit.Size.SM);
+        var actions = status.startsWith("Not installed")
+                ? ui.row(k.button("Install in a terminal", new Settings.InTerminal("Install Claude Code",
+                        lotus.agent.claude.ClaudeCode.INSTALL), Kit.Variant.SECONDARY, Kit.Size.SM), again)
+                : status.startsWith("Signed in") || status.isEmpty() ? ui.row(again)
+                : ui.row(k.button("Sign in", new Settings.InTerminal("Sign in to Claude Code", "claude auth login"),
+                        Kit.Variant.SECONDARY, Kit.Size.SM), again);
+        out.add(row(k, "Account", (status.isEmpty() ? "Asking Claude Code…" : status) + ". Anthropic's Claude Code"
+                        + " command line runs the agent and signs in by itself, with your Claude plan (Pro, Max) or an"
+                        + " API key; Lotuspad never sees its credentials. Sign in opens claude auth login in a terminal.",
+                actions.gap(t.space(2))));
+        out.add(block(k, "Runs as in a terminal", "Your ~/.claude settings, CLAUDE.md files, hooks, plugins and MCP"
+                + " servers apply, and Claude Code uses its own tools: Lotuspad's tools, language-server checks and"
+                + " hooks.json do not. Its questions come here as approval cards, and your allowed commands answer"
+                + " first.", ui.column()));
+        out.add(block(k, "Model", "Empty for Claude Code's default, an alias (opus, sonnet, haiku, fable) or a model's"
+                + " full name. Load models asks Claude Code for its list without calling a model.", models(o, k)));
+        var effort = o.saved().effort();
+        out.add(row(k, "Effort", "How hard the model thinks (Claude Code's --effort). Applies at once.",
+                k.segmented(effort(k, effort, AgentSettings.Effort.LOW), effort(k, effort, AgentSettings.Effort.MEDIUM),
+                        effort(k, effort, AgentSettings.Effort.HIGH), effort(k, effort, AgentSettings.Effort.EXTRA))));
+        return out;
+    }
+
+    private static Node<Pad.Msg> effort(Kit<Pad.Msg> k, AgentSettings.Effort shown, AgentSettings.Effort e) {
+        return k.segment(e.label(), e == shown, new Settings.SetEffort(e));
+    }
+
+    /**
      * Under the model fields: what is not saved yet, and Discard and Save beside it, only while the fields differ
      * from the saved settings; otherwise a quiet line saying they are saved. Save is the page's one primary button.
      */
@@ -180,7 +221,8 @@ final class SettingsView {
         var t = k.theme();
         var d = o.draft();
         var list = o.models();
-        var field = ui.row(k.input(d.model(), d.provider() == AgentSettings.Provider.CODEX ? "Codex's default" : "model name", Settings.ModelName::new, Kit.Size.DEFAULT).grow(1),
+        var field = ui.row(k.input(d.model(), d.provider() == AgentSettings.Provider.CODEX ? "Codex's default"
+                : d.provider() == AgentSettings.Provider.CLAUDE_CODE ? "Claude Code's default" : "model name", Settings.ModelName::new, Kit.Size.DEFAULT).grow(1),
                 k.button(list.loading() ? "Loading…" : list.entries().isEmpty() ? "Load models" : "Reload",
                         new Settings.LoadModels(), Kit.Variant.SECONDARY, Kit.Size.DEFAULT)).gap(t.space(2))
                 .align(Align.CENTER);

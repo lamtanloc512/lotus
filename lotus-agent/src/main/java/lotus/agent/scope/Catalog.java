@@ -72,7 +72,7 @@ public final class Catalog {
         return switch (s.provider()) {
             case ANTHROPIC -> (base.isEmpty() ? "https://api.anthropic.com" : base) + "/v1/models?limit=1000";
             case OPENAI -> (base.isEmpty() ? "https://api.openai.com/v1" : base) + "/models";
-            case CODEX -> throw new IllegalArgumentException("Codex has no list of models");
+            case CODEX, CLAUDE_CODE -> throw new IllegalArgumentException(s.provider() + " lists its own models");
         };
     }
 

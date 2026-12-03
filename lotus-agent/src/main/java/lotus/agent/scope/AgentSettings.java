@@ -88,6 +88,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         return switch (provider) {
             case ANTHROPIC -> 1_000_000;
             case CODEX -> 272_000;
+            case CLAUDE_CODE -> 200_000;
             case OPENAI -> 128_000;
         };
     }
@@ -122,7 +123,18 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
          * OpenAI's Codex command line, signed in by itself ({@code codex login}, with a ChatGPT account): it runs
          * the agent, so the model is Codex's and the key is not used.
          */
-        CODEX
+        CODEX,
+        /**
+         * Anthropic's Claude Code command line, signed in by itself ({@code claude auth login}, with a Claude
+         * subscription or an API key): it runs the agent with its own tools, so the model is one Claude Code offers
+         * and the key is not used.
+         */
+        CLAUDE_CODE;
+
+        /** Whether a command line runs the agent and signs in by itself, so no key or address is needed. */
+        public boolean runsItself() {
+            return this == CODEX || this == CLAUDE_CODE;
+        }
     }
 
     /** The model used when none is chosen. */
@@ -146,6 +158,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
             case ANTHROPIC -> "api.anthropic.com";
             case OPENAI -> "api.openai.com";
             case CODEX -> "chatgpt.com";
+            case CLAUDE_CODE -> "claude.ai";
         };
     }
 
@@ -203,7 +216,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
      * account (whether {@code ant} is still signed in shows when a call is made).
      */
     public boolean ready() {
-        return console() || provider == Provider.CODEX || !apiKey.isBlank() || !baseUrl.isBlank();
+        return console() || provider.runsItself() || !apiKey.isBlank() || !baseUrl.isBlank();
     }
 
     /** These settings with {@code key}, which they then use. */
@@ -224,15 +237,28 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         } catch (IOException e) {
             // no file yet
         }
+        return read(p, System::getenv);
+    }
+
+    /**
+     * The settings {@code p} holds, keys missing there taken from {@code env} (an environment variable's value, or
+     * {@code null}). Pure; {@code read(render(s, env), env)} is {@code s} whenever {@code s} has a key and no kept
+     * key for its own host.
+     */
+    static AgentSettings read(Properties p, java.util.function.Function<String, String> env) {
         var named = p.getProperty("provider", "").strip();
-        var provider = "openai".equalsIgnoreCase(named) ? Provider.OPENAI
-                : "codex".equalsIgnoreCase(named) ? Provider.CODEX : Provider.ANTHROPIC;
-        var envKey = Optional.ofNullable(System.getenv(provider == Provider.OPENAI ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY"))
+        var provider = Provider.ANTHROPIC;
+        for (var v : Provider.values()) {
+            if (v.name().equalsIgnoreCase(named)) {
+                provider = v;
+            }
+        }
+        var envKey = Optional.ofNullable(env.apply(provider == Provider.OPENAI ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY"))
                 .orElse("");
         var key = p.getProperty("apiKey", envKey);
         var model = p.getProperty("model", switch (provider) {
             case OPENAI -> DEFAULT_OPENAI;
-            case CODEX -> "";
+            case CODEX, CLAUDE_CODE -> "";
             case ANTHROPIC -> DEFAULT_CLAUDE;
         });
         var effort = Effort.MEDIUM;
@@ -244,7 +270,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         var auth = "console".equalsIgnoreCase(p.getProperty("auth", "").strip()) ? Auth.CONSOLE : Auth.KEY;
         var keys = new java.util.HashMap<String, String>();
         for (var e : ENV_KEYS.entrySet()) {
-            var v = System.getenv(e.getValue());
+            var v = env.apply(e.getValue());
             if (v != null && !v.isBlank()) {
                 keys.put(e.getKey(), v.strip());
             }
@@ -266,8 +292,8 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
             "api.openai.com", "OPENAI_API_KEY", "openrouter.ai", "OPENROUTER_API_KEY", "opencode.ai", "OPENCODE_API_KEY",
             "api.deepseek.com", "DEEPSEEK_API_KEY", "api.groq.com", "GROQ_API_KEY");
 
-    /** Writes the settings to {@link #file()}, readable by this user only where the system allows. */
-    public void save() throws IOException {
+    /** These settings as the file keeps them; a key {@code env} holds for its host stays there. Pure. */
+    Properties render(java.util.function.Function<String, String> env) {
         var p = new Properties();
         p.setProperty("provider", provider.name().toLowerCase(java.util.Locale.ROOT));
         p.setProperty("apiKey", apiKey);
@@ -276,11 +302,17 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         p.setProperty("effort", effort.name().toLowerCase(java.util.Locale.ROOT));
         p.setProperty("auth", auth.name().toLowerCase(java.util.Locale.ROOT));
         for (var e : keys.entrySet()) {
-            var env = Optional.ofNullable(ENV_KEYS.get(e.getKey())).map(System::getenv).orElse("");
-            if (!e.getValue().equals(env.strip())) { // a key from the environment stays there
+            var fromEnv = Optional.ofNullable(ENV_KEYS.get(e.getKey())).map(env).orElse("");
+            if (!e.getValue().equals(fromEnv.strip())) { // a key from the environment stays there
                 p.setProperty("key." + e.getKey(), e.getValue());
             }
         }
+        return p;
+    }
+
+    /** Writes the settings to {@link #file()}, readable by this user only where the system allows. */
+    public void save() throws IOException {
+        var p = render(System::getenv);
         Files.createDirectories(file().getParent());
         try (var out = Files.newBufferedWriter(file())) {
             p.store(out, "Lotuspad agent settings");

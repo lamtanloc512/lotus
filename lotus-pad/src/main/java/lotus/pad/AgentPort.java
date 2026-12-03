@@ -92,6 +92,14 @@ public interface AgentPort {
         return "Codex is not installed";
     }
 
+    /**
+     * Whether Anthropic's Claude Code is signed in, and as whom, in a few words ({@code claude auth status}); asks
+     * Claude Code, so call it in a command.
+     */
+    default String claudeCodeStatus() throws IOException {
+        return "Not installed: " + lotus.agent.claude.ClaudeCode.INSTALL;
+    }
+
     /** Signs out of the Console account and goes back to the saved key, if any. */
     default void signOut() throws IOException {
     }

@@ -135,9 +135,10 @@ final class Settings {
      * @param steps   the step limit being typed
      * @param saved   the model settings as saved, whose keys the dialog shows masked
      * @param models  the models of the draft's service, once asked for
+     * @param account what the draft's command line (Codex, Claude Code) says of its sign-in; {@code ""} until asked
      */
     record Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models,
-                String codex) implements Harness.Dialog {
+                String account) implements Harness.Dialog {
         Open {
             Objects.requireNonNull(section, "section");
             Objects.requireNonNull(draft, "draft");
@@ -145,7 +146,7 @@ final class Settings {
             Objects.requireNonNull(steps, "steps");
             Objects.requireNonNull(saved, "saved");
             Objects.requireNonNull(models, "models");
-            Objects.requireNonNull(codex, "codex");
+            Objects.requireNonNull(account, "account");
         }
 
         Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models) {
@@ -160,8 +161,8 @@ final class Settings {
             return !draft.key().isBlank() || !draft.equals(ModelDraft.of(saved));
         }
 
-        /** With Codex's sign-in said to be {@code status}. */
-        Open codex(String status) {
+        /** With the command line's sign-in said to be {@code status}. */
+        Open account(String status) {
             return new Open(section, draft, pattern, steps, saved, models, status);
         }
 
@@ -171,28 +172,28 @@ final class Settings {
         }
 
         Open section(Section s) {
-            return new Open(s, draft, pattern, steps, saved, models, codex);
+            return new Open(s, draft, pattern, steps, saved, models, account);
         }
 
         /** With {@code d}; the list of models goes when {@code d} is another service. */
         Open draft(ModelDraft d) {
-            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, codex);
+            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, account);
         }
 
         Open pattern(String p) {
-            return new Open(section, draft, p, steps, saved, models, codex);
+            return new Open(section, draft, p, steps, saved, models, account);
         }
 
         Open steps(String s) {
-            return new Open(section, draft, pattern, s, saved, models, codex);
+            return new Open(section, draft, pattern, s, saved, models, account);
         }
 
         Open saved(AgentSettings s) {
-            return new Open(section, draft, pattern, steps, s, models, codex);
+            return new Open(section, draft, pattern, steps, s, models, account);
         }
 
         Open models(Models m) {
-            return new Open(section, draft, pattern, steps, saved, m, codex);
+            return new Open(section, draft, pattern, steps, saved, m, account);
         }
     }
 
@@ -292,8 +293,20 @@ final class Settings {
     record LoadModels() implements Msg {
     }
 
-    /** What Codex says of its sign-in. */
-    record CodexStatus(Result<String> status) implements Msg {
+    /** What the command line {@code provider} says of its sign-in. */
+    record AccountStatus(AgentSettings.Provider provider, Result<String> status) implements Msg {
+    }
+
+    /** Ask the draft's command line again whether it is signed in. */
+    record CheckAccount() implements Msg {
+    }
+
+    /** Run {@code line} (Claude Code's sign-in, or its install) in a terminal tab called {@code title}. */
+    record InTerminal(String title, String line) implements Msg {
+    }
+
+    /** Think this hard from now on. */
+    record SetEffort(AgentSettings.Effort effort) implements Msg {
     }
 
     /** The models {@code host} listed, or why not. */
@@ -330,6 +343,7 @@ final class Settings {
             case ANTHROPIC -> java.util.List.of("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5");
             case OPENAI -> java.util.List.of("gpt-5", "gpt-5-mini");
             case CODEX -> java.util.List.of(); // Codex's own default unless one is typed
+            case CLAUDE_CODE -> lotus.agent.claude.ClaudeCode.ALIASES;
         };
     }
 
@@ -346,7 +360,7 @@ final class Settings {
     /** {@code m} with an open Settings dialog showing {@code provider} as the one in use. */
     static Pad.Model provider(Pad.Model m, AgentSettings.Provider provider) {
         return m.harness().dialog().filter(d -> d instanceof Open).map(d -> (Open) d)
-                .map(o -> with(m, o.draft(new ModelDraft(provider, "", provider == AgentSettings.Provider.CODEX ? ""
+                .map(o -> with(m, o.draft(new ModelDraft(provider, "", provider.runsItself() ? ""
                         : o.draft().model(), o.draft().baseUrl(), o.draft().auth())))).orElse(m);
     }
 
@@ -360,7 +374,7 @@ final class Settings {
             var saved = env.agent().settings();
             var o = new Open(section, ModelDraft.of(saved), "", String.valueOf(m.prefs().agent().maxSteps()), saved,
                     Models.NONE);
-            var shown = Next.of(with(m, o), saved.provider() == AgentSettings.Provider.CODEX ? codexStatus(env) : Cmd.<Pad.Msg>none());
+            var shown = Next.of(with(m, o), account(env, saved.provider()));
             return section == Section.SERVERS ? looked(shown, env) : shown;
         }
         if (msg instanceof ToggleBlame()) { // also a command in the palette, with the dialog closed
@@ -384,7 +398,14 @@ final class Settings {
         var agent = p.agent();
         return switch (msg) {
             case Show _, Saved _, ToggleBlame _ -> Next.of(m); // handled above
-            case CodexStatus(var status) -> Next.of(with(m, o.codex(status.fold(x -> x, e -> "Could not ask Codex: " + e))));
+            case AccountStatus(var provider, var status) -> provider != o.draft().provider() ? Next.of(m) // gone on
+                    : Next.of(with(m, o.account(status.fold(x -> x, e -> "Could not ask " + name(provider) + ": " + e))));
+            case CheckAccount() -> Next.of(with(m, o.account("")), account(env, o.draft().provider()));
+            case InTerminal(var title, var line) -> Terminals.update(m.harness(m.harness().dialog(Optional.empty())),
+                    new Terminals.Run(title, m.root(), Tasks.command(line, System.getenv(), lotus.api.Platform.current())),
+                    env);
+            case SetEffort(var effort) -> Harness.update(with(m, o.saved(o.saved().withEffort(effort))),
+                    new Harness.PickEffort(effort), env);
             case SetService(var service) -> {
                 var d = o.draft();
                 // a model's name belongs to its service: another service starts with none, and its list
@@ -405,7 +426,7 @@ final class Settings {
                     yield Next.of(m);
                 }
                 var d = o.draft();
-                if (d.provider() == AgentSettings.Provider.CODEX) { // Codex's models stay Codex's
+                if (d.provider().runsItself()) { // a command line's models stay its own
                     yield Next.of(with(m, o.draft(d.model(entry.id()))));
                 }
                 var run = Catalog.use(d.apply(o.saved()), entry);
@@ -462,12 +483,13 @@ final class Settings {
             case SetProvider(var provider) -> {
                 var d = o.draft();
                 var names = suggestions(provider);
-                var name = suggestions(d.provider()).contains(d.model()) || d.model().isBlank()
+                var name = provider.runsItself() ? "" // the command line's own default
+                        : suggestions(d.provider()).contains(d.model()) || d.model().isBlank()
                         ? (names.isEmpty() ? "" : names.getFirst()) : d.model();
                 // a named service's address belongs to it: Anthropic or OpenAI's own then, else keep the proxy
                 var address = Services.of(d.provider(), d.baseUrl()).isPresent() ? "" : d.baseUrl();
-                var next = with(m, o.draft(new ModelDraft(provider, d.key(), name, address, d.auth())));
-                yield provider == AgentSettings.Provider.CODEX ? Next.of(next, codexStatus(env)) : Next.of(next);
+                var next = with(m, o.draft(new ModelDraft(provider, d.key(), name, address, d.auth())).account(""));
+                yield Next.of(next, account(env, provider));
             }
             case KeyDraft(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), text, o.draft().model(),
                     o.draft().baseUrl(), o.draft().auth()))));
@@ -479,7 +501,7 @@ final class Settings {
             case SaveModel() -> {
                 var port = env.agent();
                 var settings = o.draft().apply(port.settings());
-                if (settings.model().isBlank() && settings.provider() != AgentSettings.Provider.CODEX) {
+                if (settings.model().isBlank() && !settings.provider().runsItself()) {
                     yield Next.of(m.notice("Choose a model"));
                 }
                 var options = p.agent();
@@ -501,10 +523,24 @@ final class Settings {
         return Next.of(look.state(), shown.cmd().combine(look.cmd()));
     }
 
-    /** Asks Codex whether it is signed in. */
-    private static Cmd<Pad.Msg> codexStatus(Pad.Env env) {
+    /** Asks the command line {@code provider} runs on whether it is signed in; nothing for the others. */
+    private static Cmd<Pad.Msg> account(Pad.Env env, AgentSettings.Provider provider) {
         var port = env.agent();
-        return Cmd.perform(port::codexStatus, CodexStatus::new);
+        return switch (provider) {
+            case CODEX -> Cmd.perform(port::codexStatus, r -> new AccountStatus(provider, r));
+            case CLAUDE_CODE -> Cmd.perform(port::claudeCodeStatus, r -> new AccountStatus(provider, r));
+            case ANTHROPIC, OPENAI -> Cmd.none();
+        };
+    }
+
+    /** How the provider is named in messages. */
+    static String name(AgentSettings.Provider provider) {
+        return switch (provider) {
+            case ANTHROPIC -> "Anthropic";
+            case OPENAI -> "the service";
+            case CODEX -> "Codex";
+            case CLAUDE_CODE -> "Claude Code";
+        };
     }
 
     /** {@code m} asking the draft's service for its models, with the key typed or kept for it. */
