@@ -253,7 +253,12 @@ final class PadView {
         var views = k.segmented(k.segment("Agent", agent, new Harness.ShowView(Harness.View.AGENT)),
                 k.segment("Editor", !agent, new Harness.ShowView(Harness.View.EDITOR)));
         Node<Msg> middle = agent ? sessionTabs(m, k) : m.panes().split() ? ui.row() : tabs; // panes have their own
-        var right = k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM);
+        // the changes live in the right panel: shut, its button counts them, quietly
+        int changes = agent && !m.harness().layout().right() ? Harness.changes(m.harness()).size() : 0;
+        Node.Box<Msg> right = changes == 0 ? k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM)
+                : k.item(Kit.Size.SM, false, List.of(k.icon(Icons.PANEL_RIGHT, 14),
+                        k.text(String.valueOf(changes), Type.XS).color(t.mutedForeground()).noWrap()))
+                        .onPress(new Harness.ToggleRight());
         var row = ui.row(left.gap(t.space(0.5f)).align(Align.CENTER), ui.row().width(t.space(2)), views,
                         ui.row().width(t.space(2)), middle,
                         k.iconButton(Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),

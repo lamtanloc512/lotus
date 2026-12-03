@@ -127,7 +127,10 @@ class SessionKeepTest {
         assertThat(h.session().items()).extracting(Object::getClass).contains((Class) Session.User.class,
                 (Class) Session.Tool.class);
         assertThat(h.layout().tabs()).contains("s2");
-        assertThat(second.dump()).contains("text \"Done.\"").contains(HarnessView.REOPENED).contains("text \"CHANGES\"");
+        assertThat(second.dump()).contains("text \"Done.\"").contains(HarnessView.REOPENED)
+                .doesNotContain("text \"CHANGES\""); // the changes are in the right panel, whose button counts them
+        second.send(new Harness.ToggleRight()).settle();
+        assertThat(second.dump()).contains("text \"Changes\"").contains("text \"a.txt\"");
 
         history(second);
         assertThat(second.dump()).doesNotContain("text \"Earlier\""); // it is open now

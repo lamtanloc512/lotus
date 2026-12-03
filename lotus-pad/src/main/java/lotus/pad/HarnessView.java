@@ -34,22 +34,10 @@ final class HarnessView {
     static Node<Pad.Msg> sidebar(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var h = m.harness();
         var header = ui.row(section(k, "Projects"), ui.spacer(), k.iconButton(Icons.PLUS, new Projects.Add(), Kit.Size.XS))
                 .align(Align.CENTER).height(t.space(9)).padding(Insets.of(0, t.space(2), 0, t.space(3)));
         var list = ui.column(projects(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
-        var changes = Harness.changes(h);
-        var changed = changes.isEmpty()
-                ? ui.column(k.text("No changes yet", Type.XS).color(t.mutedForeground())).padding(Insets.symmetric(t.space(1), t.space(3)))
-                : ui.column(ui.each(changes, FileChange::path, c -> changeRow(k, c))).gap(t.space(0.25f))
-                        .padding(Insets.symmetric(0, t.space(2)));
-        var changesHeader = ui.row(section(k, "Changes"), ui.spacer(),
-                        k.text(changes.isEmpty() ? "" : totals(changes), Type.XS).color(t.mutedForeground()),
-                        changes.isEmpty() ? ui.row() : k.button("Review", new Review.Show(), Kit.Variant.GHOST, Kit.Size.XS))
-                .align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
-        return ui.column(header, ui.column(list).grow(1).scrollY(), k.separator(), changesHeader,
-                        ui.column(changed).scrollY().height(220))
-                .width(m.prefs().sidebar());
+        return ui.column(header, ui.column(list).grow(1).scrollY()).width(m.prefs().sidebar());
     }
 
     /**
@@ -355,22 +343,31 @@ final class HarnessView {
         var list = Harness.changes(h);
         Node<Pad.Msg> review = list.isEmpty() ? ui.row() : quiet(k, Icons.FILE_CODE, "Review", new Review.Show());
         var changes = section(k, chat, Chat.Section.CHANGES, list.isEmpty() ? "" : totals(list), review,
-                changeList(m, k));
-        var top = ui.column(upper).scrollY().key("upper");
+                changeList(m, k), true);
+        // each part is a bounded box that scrolls its own content and clips it, on the card's own colour
+        var top = ui.column(upper).scrollY().grow(chat.split()).height(0).background(t.background()).clip();
         if (chat.folded().contains(Chat.Section.CHANGES)) {
-            return ui.column(ui.column(top).grow(1).height(0).key("top"), k.separator().key("rule"),
-                    changes.key("changes"));
+            return ui.column(top.grow(1).key("top"), k.separator().key("rule"), changes.key("changes")).background(t.background());
         }
         var grip = ui.column(ui.spacer(), ui.row().height(1).background(t.border()), ui.spacer()).height(Pad.SPLITTER)
                 .hover(Style.empty().background(k.hover())).transition(Kit.COLORS)
                 .onDrag(lotus.api.Axis.COLUMN, Harness.SplitPanel::new);
-        return ui.column(ui.column(top).grow(chat.split()).height(0).key("top"), grip.key("grip"),
-                ui.column(changes.scrollY()).grow(1 - chat.split()).height(0).key("changes"));
+        return ui.column(top.key("top"), grip.key("grip"), changes.grow(1 - chat.split()).height(0).key("changes"))
+                .background(t.background());
     }
 
     /** A section of the panel: a header that folds it (a chevron, its title, a count) with its own action, then its body. */
     private static Node.Box<Pad.Msg> section(Kit<Pad.Msg> k, Chat chat, Chat.Section which, String count,
                                              Node<Pad.Msg> action, Node<Pad.Msg> body) {
+        return section(k, chat, which, count, action, body, false);
+    }
+
+    /**
+     * A section of the panel; with {@code scrolls} its body is the part that scrolls, between a header that stays and
+     * the section's own edges, which clip it.
+     */
+    private static Node.Box<Pad.Msg> section(Kit<Pad.Msg> k, Chat chat, Chat.Section which, String count,
+                                             Node<Pad.Msg> action, Node<Pad.Msg> body, boolean scrolls) {
         var ui = k.ui();
         var t = k.theme();
         boolean folded = chat.folded().contains(which);
@@ -380,7 +377,13 @@ final class HarnessView {
                         k.text(count, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1)))
                 .grow(1).onPress(new Harness.Fold(which));
         var head = ui.row(toggle, action).gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
-        return folded ? ui.column(head) : ui.column(head, ui.column(body).padding(Insets.of(0, t.space(4), t.space(3), t.space(4))));
+        var inset = Insets.of(0, t.space(4), t.space(3), t.space(4));
+        if (folded) {
+            return ui.column(head).background(t.background());
+        }
+        return scrolls ? ui.column(head, ui.column(body).padding(inset).grow(1).height(0).scrollY().clip())
+                        .background(t.background()).clip()
+                : ui.column(head, ui.column(body).padding(inset)).background(t.background());
     }
 
     /** The newest plan of session {@code s}, if it made one. */
@@ -578,18 +581,27 @@ final class HarnessView {
                     : ui.row(count, k.text("+" + added, Type.XS).color(t.success()).noWrap(),
                             k.text("−" + removed, Type.XS).color(t.destructive()).noWrap());
             parts.add(totals.gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(1.5f))).key("totals"));
+            int shown = 0;
             for (var p : paths) {
-                parts.add(fileChip(k, p, new Harness.OpenDiff(p)).key("file-" + p));
+                if (shown++ < CHIPS) {
+                    parts.add(fileChip(k, p, new Harness.OpenDiff(p)).key("file-" + p));
+                }
             }
             for (var p : others) {
-                parts.add(fileChip(k, p, new Harness.OpenFile(p)).key("made-" + p));
+                if (shown++ < CHIPS) {
+                    parts.add(fileChip(k, p, new Harness.OpenFile(p)).key("made-" + p));
+                }
             }
             if (!paths.isEmpty()) {
-                parts.add(quiet(k, Icons.FILE_CODE, "Review", new Review.Show()).key("review"));
+                parts.add(quiet(k, Icons.FILE_CODE, shown > CHIPS ? "Review " + (shown - CHIPS) + " more" : "Review",
+                        new Review.Show()).key("review"));
             }
         }
         return Optional.of(ui.row(parts).wraps().gap(t.space(1)).align(Align.CENTER));
     }
+
+    /** The most file chips a turn's end shows; Review has the rest. */
+    static final int CHIPS = 8;
 
     /** A file of a turn as a chip that opens it. */
     private static Node.Box<Pad.Msg> fileChip(Kit<Pad.Msg> k, String path, Pad.Msg opens) {

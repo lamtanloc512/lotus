@@ -166,8 +166,10 @@ class AgentFilesTest {
     }
 
     @Example
-    void theSidebarRowOpensTheNewFilesDiff() {
+    void theRightPanelRowOpensTheNewFilesDiff() {
         var app = made();
+        app.send(new Harness.ToggleRight()).settle();
+        assertThat(texts(app)).contains("\"src/app/Fresh.java\"");
         app.press("src/app/Fresh.java").settle();
         assertThat(app.state().harness().dialog()).containsInstanceOf(Harness.DiffView.class);
         assertThat(texts(app)).contains("\"    int answer = 42;\"", "\"+\"");

@@ -176,9 +176,11 @@ class HarnessTest {
         assertThat(s.phase()).isEqualTo(Session.Phase.IDLE);
         assertThat(s.title()).isEqualTo("Say new");
         assertThat(s.changes()).containsKey("Greeting.java");
-        assertThat(app.dump()).contains("text \"Done.\"").contains("text \"CHANGES\"").contains("text \"+1\"");
+        assertThat(app.dump()).contains("text \"Done.\"").doesNotContain("text \"CHANGES\"");
+        app.send(new Harness.ToggleRight()).settle(); // the changes are in the right panel
+        assertThat(app.dump()).contains("text \"Changes\"").contains("text \"+1\"");
 
-        app.press("Greeting.java").settle(); // the changed file in the side panel
+        app.press("Greeting.java").settle(); // the changed file
         assertThat(app.state().harness().dialog()).contains(new Harness.DiffView("Greeting.java"));
         assertThat(app.dump()).contains("text \"Open in Editor\"").contains("    String text = \\\"new\\\";");
         app.key("escape").settle();
