@@ -529,6 +529,9 @@ final class SettingsView {
         out.add(row(k, "Keep unsaved files on quit", "Quitting keeps them, untitled ones too, and opens them again "
                 + "next time instead of asking first.",
                 k.toggle(s.hotExit(), new Settings.SetSaving(s.hotExit(!s.hotExit())))));
+        out.add(row(k, "Restore the previous session at launch", "Opening a folder brings back its session tabs, "
+                + "open files with their carets and scroll, split panes, panels and terminals as you left them.",
+                k.toggle(s.restore(), new Settings.SetSaving(s.restore(!s.restore())))));
         var keys = m.keys();
         int rules = keys.keys().rules().size();
         var about = keys.file().isEmpty() ? "This Lotuspad was started without a key map file."

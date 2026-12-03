@@ -15,8 +15,11 @@ import lotus.api.Result;
  */
 interface SessionStore {
 
-    /** A stored session, as the History menu lists it: its file, and what the file's head says or why it cannot be read. */
-    record Entry(String file, Result<SessionCodec.Summary> summary) {
+    /**
+     * A stored session, as the History menu lists it: its file's name, what the file's head says or why it cannot be
+     * read, and where it is on disk (to reveal it in the file manager).
+     */
+    record Entry(String file, Result<SessionCodec.Summary> summary, Path path) {
     }
 
     /** The file name for session {@code id} of this run of Lotuspad: no other run uses it. */
@@ -30,6 +33,11 @@ interface SessionStore {
 
     /** The session in {@code file}, or why it cannot be read (a damaged file, one from a newer Lotuspad). */
     Result<SavedSession> load(String file) throws IOException;
+
+    /** The time now, in milliseconds since 1970: what History's relative times count from. */
+    default long now() {
+        return System.currentTimeMillis();
+    }
 
     /** Removes {@code file}; nothing happens if it is not there. */
     void delete(String file) throws IOException;
@@ -53,6 +61,11 @@ interface SessionStore {
         @Override
         public Result<SavedSession> load(String file) {
             return Result.err("Sessions are not kept here");
+        }
+
+        @Override
+        public long now() {
+            return 0; // no clock in a model that keeps nothing: relative times count from the newest session
         }
 
         @Override

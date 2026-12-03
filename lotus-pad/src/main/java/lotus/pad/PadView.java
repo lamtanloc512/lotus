@@ -562,6 +562,11 @@ final class PadView {
         } else if (!Code.highlightMarks(m, d).isEmpty()) { // the other uses of the symbol at the caret, quieter
             editor = editor.marks(Code.highlightMarks(m, d), Style.empty().background(t.muted()));
         }
+        editor = editor.onView(v -> new Workspace.Viewed(d.id(), v));
+        var back = m.live().pending().get(d.id());
+        if (back != null) {
+            editor = editor.restore(back.range(), back.backwards(), back.view(), "restore-" + d.id());
+        }
         if (m.found().isPresent()) {
             editor = editor.select(m.found().get(), m.token());
         }
@@ -604,7 +609,12 @@ final class PadView {
                 .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
                 .indent(indent).syntax(Languages.of(d.name()).syntax(m.prefs().autoClose()))
                 .minimap(m.prefs().minimap()).wrap(m.prefs().wrap()).folding(true).readOnly(d.readOnly())
-                .gutterMarks(Changes.bars(m.projects().changes(), d, t));
+                .gutterMarks(Changes.bars(m.projects().changes(), d, t))
+                .onView(v -> new Workspace.Viewed(d.id(), v));
+        var back = m.live().pending().get(d.id());
+        if (back != null) {
+            editor = editor.restore(back.range(), back.backwards(), back.view(), "restore-" + d.id());
+        }
         return ui.column(editor.key(editorKey(m, leaf, d))).grow(1);
     }
 

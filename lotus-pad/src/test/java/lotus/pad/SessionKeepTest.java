@@ -86,9 +86,28 @@ class SessionKeepTest {
 
     /** A run of Lotuspad on {@code folder}: its own launch, over the shared sessions folder. */
     private Headless<Pad.Model, Pad.Msg> launch(Path folder, long now) {
+        return launch(folder, now, new java.util.ArrayList<>());
+    }
+
+    /** A run whose Reveal in Finder adds the file to {@code revealed}. */
+    private Headless<Pad.Model, Pad.Msg> launch(Path folder, long now, List<Path> revealed) {
         agent = new Scripted();
+        var shell = new Pad.Shell() {
+            @Override
+            public void reveal(Path file) {
+                revealed.add(file);
+            }
+
+            @Override
+            public void trash(Path file) {
+            }
+
+            @Override
+            public void copy(String text) {
+            }
+        };
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent, p -> { }, Pad.Watcher.NONE,
-                Pad.Shell.NONE, List::of, LanguagePort.NONE, new SessionFiles(kept, now, () -> now));
+                shell, List::of, LanguagePort.NONE, new SessionFiles(kept, now, () -> now));
         return Headless.start(Lotuspad.program(folder, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
     }
@@ -116,7 +135,8 @@ class SessionKeepTest {
         assertThat(second.state().harness().library().stored()).hasSize(1);
         assertThat(second.state().harness().sessions()).hasSize(1); // the new run starts with a new session
         history(second);
-        assertThat(second.dump()).contains("text \"Earlier\"").contains("text \"Say hello\"").contains("1 changed");
+        assertThat(second.dump()).contains("text \"Today\"").contains("text \"Say hello\"").contains("1 min ago")
+                .contains("1 changed");
 
         second.press("Say hello").settle();
         var h = second.state().harness();
@@ -133,7 +153,7 @@ class SessionKeepTest {
         assertThat(second.dump()).contains("text \"Changes\"").contains("text \"a.txt\"");
 
         history(second);
-        assertThat(second.dump()).doesNotContain("text \"Earlier\""); // it is open now
+        assertThat(second.dump()).doesNotContain("text \"Today\""); // it is open now
     }
 
     /**
@@ -223,21 +243,50 @@ class SessionKeepTest {
             assertThat(files()).hasSize(1);
             var app = launch(root, 1_700_000_100_000L);
             history(app);
-            assertThat(app.dump()).doesNotContain("Elsewhere").doesNotContain("text \"Earlier\"");
+            assertThat(app.dump()).doesNotContain("Elsewhere").doesNotContain("text \"Today\"");
         } finally {
             Files.deleteIfExists(other);
         }
     }
 
     @Example
-    void aDamagedFileShowsItsReasonAndCanBeTried() throws IOException {
+    void aDamagedFileIsAQuietRowWithItsReasonAndRevealsItself() throws IOException {
+        Files.createDirectories(kept);
+        Files.writeString(kept.resolve("20261203-103111-d3ba-s1.session"), "lotus-session\t9\n");
+        var revealed = new java.util.ArrayList<Path>();
+        var app = launch(root, 1_700_000_000_000L, revealed);
+        history(app);
+        assertThat(app.dump()).contains("text \"Session from ").contains("cannot be read\"").contains("newer Lotuspad")
+                .contains("Reveal in Finder").doesNotContain("Unreadable");
+        var row = SessionList.unreadable(new SessionStore.Entry("20261203-103111-d3ba-s1", lotus.api.Result.err("x"), kept),
+                java.time.ZoneId.systemDefault());
+        app.press(row).settle();
+        assertThat(revealed).containsExactly(kept.resolve("20261203-103111-d3ba-s1.session"));
+        assertThat(app.dump()).doesNotContain("Could not open the session");
+        assertThat(app.state().harness().sessions()).hasSize(1);
+    }
+
+    @Example
+    void aDamagedFileWithNoTimeInItsNameStillHasAQuietRow() throws IOException {
         Files.createDirectories(kept);
         Files.writeString(kept.resolve("old.session"), "lotus-session\t9\n");
         var app = launch(root, 1_700_000_000_000L);
         history(app);
-        assertThat(app.dump()).contains("text \"Unreadable: old\"").contains("newer Lotuspad");
-        app.press("Unreadable: old").settle();
-        assertThat(app.dump()).contains("Could not open the session");
-        assertThat(app.state().harness().sessions()).hasSize(1);
+        assertThat(app.dump()).contains("text \"Session \u2014 cannot be read\"").contains("newer Lotuspad");
+    }
+
+    @Example
+    void aLongHistoryScrollsInsideTheWindowAndGroupsByDay() throws IOException {
+        Files.createDirectories(kept);
+        for (int i = 0; i < 60; i++) {
+            long at = 1_700_000_000_000L - i * 43_200_000L;
+            var store = new SessionFiles(kept, at, () -> at);
+            var s = Session.apply(Session.start("s1", Session.Mode.ASK).ask("Task " + i),
+                    new AgentEvent.Finished("", false));
+            store.save(store.name("s1"), s, root);
+        }
+        var app = launch(root, 1_700_000_000_000L);
+        history(app);
+        assertThat(app.dump()).contains("text \"Today\"").contains("text \"Yesterday\"").contains("scrollY");
     }
 }

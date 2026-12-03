@@ -135,7 +135,7 @@ public final class SessionCodec {
     /** What the file's first lines say, without reading its transcript. */
     public static Result<Summary> summary(String text) {
         Objects.requireNonNull(text, "text");
-        var in = new Reader(text);
+        var in = new Reader(text, false); // the head alone: its counts are of lines the caller did not read
         var head = in.header();
         return in.ok() ? Result.ok(head.summary()) : Result.err(in.error());
     }
@@ -158,8 +158,16 @@ public final class SessionCodec {
             return version;
         }
 
+        /** Whether {@code text} is the whole file, so a count of lines must fit in it. */
+        private final boolean whole;
+
         Reader(String text) {
+            this(text, true);
+        }
+
+        Reader(String text, boolean whole) {
             lines = text.split("\n", -1);
+            this.whole = whole;
         }
 
         boolean ok() {
@@ -355,7 +363,7 @@ public final class SessionCodec {
 
         private int count(String s) {
             int n = integer(s);
-            if (n < 0 || n > lines.length) {
+            if (n < 0 || whole && n > lines.length) {
                 fail("a count of " + shown(s) + " does not fit the text");
                 return 0;
             }

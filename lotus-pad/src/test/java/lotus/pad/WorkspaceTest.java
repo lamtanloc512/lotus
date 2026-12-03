@@ -1,0 +1,432 @@
+package lotus.pad;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import lotus.agent.AgentEvent;
+import lotus.agent.Session;
+import lotus.api.Axis;
+import lotus.api.Platform;
+import lotus.core.Headless;
+import lotus.core.Interaction;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.kit.Theme;
+import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterTry;
+import net.jqwik.api.lifecycle.BeforeTry;
+
+/**
+ * The window comes back as it was left: session tabs, the editor's tabs and panes with their carets, scroll and folds,
+ * the panels. What is gone is skipped; {@code --fresh} and the setting leave it alone; it is written once the window
+ * rests, not while the pointer moves.
+ */
+class WorkspaceTest {
+
+    /** Workspaces in memory, counting writes. */
+    static final class Memory implements HotExit.Backups {
+        final Map<Path, String> kept = new HashMap<>();
+        final List<String> writes = new ArrayList<>();
+
+        @Override
+        public Optional<String> read(Path root) {
+            return Optional.ofNullable(kept.get(root));
+        }
+
+        @Override
+        public void write(Path root, String text) {
+            kept.put(root, text);
+            writes.add(text);
+        }
+
+        @Override
+        public void clear(Path root) {
+            kept.remove(root);
+        }
+    }
+
+    /** Answers every request with a line and ends the turn, or stops to ask when {@code pause}. */
+    private static final class Quick implements AgentPort {
+        final boolean pause;
+
+        Quick(boolean pause) {
+            this.pause = pause;
+        }
+
+        @Override
+        public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+            emit.accept(new AgentEvent.Text("b1", "Done: " + request));
+            if (pause) {
+                emit.accept(new AgentEvent.ToolCall("c1", "edit_file", "{\"path\":\"a.txt\"}", "a.txt"));
+                emit.accept(new AgentEvent.Approval("r1", List.of("c1")));
+                return;
+            }
+            emit.accept(new AgentEvent.Finished("", false));
+        }
+
+        @Override
+        public void answer(Path folder, String session, Map<String, Boolean> allowed, Session.Mode mode,
+                           Consumer<AgentEvent> emit) {
+        }
+
+        @Override
+        public void stop(String session) {
+        }
+
+        @Override
+        public boolean ready() {
+            return true;
+        }
+
+        @Override
+        public String model() {
+            return "quick";
+        }
+
+        @Override
+        public String saveKey(String key) {
+            return "quick";
+        }
+    }
+
+    private Path root;
+    private Path sessions;
+    private Memory store;
+    private final AtomicInteger quits = new AtomicInteger();
+    private long now = 1_700_000_000_000L;
+    private lotus.process.ProcessPort port = lotus.process.ProcessPort.NONE;
+    private Optional<Path> chosen = Optional.empty();
+    private boolean pausing;
+    private HotExit.Backups unsaved = HotExit.Backups.NONE;
+
+    @BeforeTry
+    void folders() throws IOException {
+        root = Files.createTempDirectory("workspace").toAbsolutePath().normalize();
+        sessions = Files.createTempDirectory("workspace-sessions").resolve("sessions");
+        store = new Memory();
+        var long1 = new StringBuilder();
+        for (int i = 0; i < 120; i++) {
+            long1.append(i % 10 == 0 ? "block " + i + " {\n" : "    line " + i + "\n");
+        }
+        Files.writeString(root.resolve("a.txt"), long1.toString());
+        Files.writeString(root.resolve("b.txt"), long1.toString().replace("line", "row"));
+        Files.writeString(root.resolve("c.txt"), "short\nfile\n");
+    }
+
+    @AfterTry
+    void clean() throws IOException {
+        for (var dir : List.of(root, sessions.getParent())) {
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
+    private Headless<Pad.Model, Pad.Msg> launch(boolean fresh, Prefs prefs) {
+        now += 100_000;
+        long at = now;
+        var env = new Pad.Env(quits::incrementAndGet, () -> chosen, p -> { }, new Quick(pausing), p -> { }, Pad.Watcher.NONE,
+                Pad.Shell.NONE, List::of, LanguagePort.NONE, new SessionFiles(sessions, at, () -> at),
+                lotus.git.GitPort.NONE, port, unsaved, store);
+        return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN, prefs,
+                        UserKeys.NONE, fresh), Size.of(1400, 900), TextMeasurer.monospace(), Platform.MAC)
+                .settle();
+    }
+
+    private Headless<Pad.Model, Pad.Msg> launch() {
+        return launch(false, Prefs.DEFAULT);
+    }
+
+    /** The first run of the day: two sessions, three files in two panes with carets and scroll. */
+    private Headless<Pad.Model, Pad.Msg> worked() {
+        var app = launch();
+        app.type("first request").key("enter").settle();
+        app.send(new Harness.NewSession()).settle();
+        app.type("second request").key("enter").settle();
+        app.send(new Harness.PickSession(0)).settle();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        for (var f : List.of("a.txt", "b.txt", "c.txt")) {
+            app.send(new Pad.Open(root.resolve(f))).settle();
+        }
+        app.send(new Pad.Show(0)).settle();
+        app.send(new Panes.SplitPane(Axis.ROW)).settle();
+        app.send(new Pad.Show(1)).settle(); // the new pane shows b.txt
+        return app;
+    }
+
+    private static List<Interaction.EditorView> editors(Headless<Pad.Model, Pad.Msg> app) {
+        return app.overlay().editors().values().stream()
+                .sorted(java.util.Comparator.comparingDouble(v -> v.box().bounds().x())).toList();
+    }
+
+    private static void click(Headless<Pad.Model, Pad.Msg> app, Interaction.EditorView v) {
+        var b = v.box().bounds();
+        app.click(b.x() + v.gutter() + 40, b.y() + 30).settle();
+    }
+
+    private static List<String> names(Headless<Pad.Model, Pad.Msg> app) {
+        return app.state().docs().stream().map(Pad.Tab::name).toList();
+    }
+
+    @Example
+    void theWindowComesBackAsItWasLeft() {
+        var app = worked();
+        var left = editors(app).getFirst();
+        click(app, left);
+        app.key("mod-down").key("up").key("up").key("shift-left").key("shift-left").settle(); // a selection made backwards
+        app.scroll(left.box().bounds().x() + 100, left.box().bounds().y() + 100, 17.5f * 22).settle();
+        var right = editors(app).getLast();
+        click(app, right);
+        app.key("mod-down").key("up").settle();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        var was = app.state();
+        var a = was.docs().get(0).asText().orElseThrow();
+        var b = was.docs().get(1).asText().orElseThrow();
+        assertThat(a.caret().selected()).isEqualTo(2);
+        assertThat(a.caret().backwards()).isTrue();
+        assertThat(was.live().views().get(a.id()).top()).isGreaterThan(0);
+        var firstLine = editors(app).getFirst().rows().getFirst().number();
+        assertThat(firstLine).as("the left editor is scrolled").isGreaterThan(1);
+
+        app.send(new Pad.Quit()).settle();
+        assertThat(quits.get()).isEqualTo(1);
+        assertThat(store.kept).containsKey(root);
+
+        var again = launch();
+        var now = again.state();
+        assertThat(names(again)).containsExactly("a.txt", "b.txt", "c.txt");
+        assertThat(now.harness().view()).isEqualTo(Harness.View.EDITOR);
+        assertThat(now.panes().split()).isTrue();
+        assertThat(now.panes().root()).isInstanceOf(Panes.Split.class);
+        var panes = (Panes.Split) now.panes().root();
+        assertThat(panes.axis()).isEqualTo(Axis.ROW);
+        assertThat(panes.ratio()).isEqualTo(((Panes.Split) was.panes().root()).ratio());
+        assertThat(now.tab().orElseThrow().name()).isEqualTo(was.tab().orElseThrow().name());
+        var a2 = now.docs().get(0).asText().orElseThrow();
+        var b2 = now.docs().get(1).asText().orElseThrow();
+        assertThat(a2.caret().index()).isEqualTo(a.caret().index());
+        assertThat(a2.caret().anchor()).isEqualTo(a.caret().anchor());
+        assertThat(b2.caret().index()).isEqualTo(b.caret().index());
+        assertThat(editors(again).getFirst().rows().getFirst().number()).isEqualTo(firstLine);
+        assertThat(editors(again)).hasSize(2);
+    }
+
+    @Example
+    void sessionTabsComeBackInOrderWithTheShownOne() {
+        var app = worked();
+        app.send(new Harness.PickSession(1)).settle();
+        var titles = app.state().harness().sessions().stream().map(Session::title).toList();
+        app.send(new Pad.Quit()).settle();
+
+        var again = launch();
+        var h = again.state().harness();
+        assertThat(h.sessions()).hasSize(2);
+        assertThat(h.layout().tabs()).hasSize(2);
+        assertThat(h.sessions().stream().map(Session::title).toList()).isEqualTo(titles);
+        assertThat(h.session().title()).isEqualTo(titles.get(1));
+        assertThat(h.session().items()).isNotEmpty();
+    }
+
+    @Example
+    void aFileThatIsGoneIsSkippedAndOneThatChangedOpensAsItIsNow() throws IOException {
+        var app = worked();
+        app.send(new Pad.Quit()).settle();
+        Files.delete(root.resolve("b.txt"));
+        Files.writeString(root.resolve("c.txt"), "changed\non disk\n");
+
+        var again = launch();
+        assertThat(names(again)).containsExactly("a.txt", "c.txt");
+        assertThat(again.state().docs().get(1).asText().orElseThrow().text().toString()).isEqualTo("changed\non disk\n");
+        assertThat(again.state().panes().leaves().stream().flatMap(l -> l.tabs().stream()).distinct().toList())
+                .containsExactlyInAnyOrderElementsOf(again.state().docs().stream().map(Pad.Tab::id).toList());
+    }
+
+    @Example
+    void freshIgnoresTheSavedWindowAndTheSettingToo() {
+        worked().send(new Pad.Quit()).settle();
+        var fresh = launch(true, Prefs.DEFAULT);
+        assertThat(fresh.state().docs()).isEmpty();
+        assertThat(fresh.state().harness().sessions()).hasSize(1);
+        var off = launch(false, Prefs.DEFAULT.saving(Prefs.Saving.NONE.restore(false)));
+        assertThat(off.state().docs()).isEmpty();
+        assertThat(off.state().harness().sessions()).hasSize(1);
+        var on = launch();
+        assertThat(names(on)).hasSize(3);
+    }
+
+    @Example
+    void nothingIsWrittenWhilePointerMovesAndOneWriteComesAfterARest() {
+        var app = launch();
+        for (int i = 0; i < 40; i++) {
+            app.hover(100 + i * 10, 100 + i * 5).frame();
+        }
+        app.advance(Duration.ofSeconds(10)).settle();
+        assertThat(store.writes).isEmpty();
+
+        app.send(new Pad.Open(root.resolve("a.txt"))).settle();
+        app.advance(Duration.ofMillis(500));
+        app.send(new Pad.Open(root.resolve("b.txt"))).settle();
+        assertThat(store.writes).isEmpty();
+        app.advance(Duration.ofSeconds(1)).settle();
+        assertThat(store.writes).as("still within the rest of the last change").isEmpty();
+        app.advance(Duration.ofSeconds(2)).settle();
+        assertThat(store.writes).hasSize(1);
+        int files = Workspace.decode(store.writes.getFirst()).fold(w -> w.files().size(), e -> -1);
+        assertThat(files).isEqualTo(2);
+        app.advance(Duration.ofSeconds(30)).settle();
+        assertThat(store.writes).hasSize(1);
+    }
+
+    @Example
+    void aSavedWindowIsNotWrittenOverBeforeItHasBeenRead() {
+        worked().send(new Pad.Quit()).settle();
+        var kept = store.kept.get(root);
+        store.writes.clear();
+        var app = launch();
+        app.advance(Duration.ofSeconds(10)).settle();
+        assertThat(store.writes).as("a restored window changes nothing").isEmpty();
+        assertThat(store.kept.get(root)).isEqualTo(kept);
+    }
+
+    @Example
+    void closedFoldsAndTheSidebarPageComeBack() {
+        var app = launch();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        app.send(new Pad.Open(root.resolve("a.txt"))).settle();
+        click(app, editors(app).getFirst());
+        app.key("mod-alt-bracketleft").settle();
+        app.send(new GitPanel.Show(true)).settle();
+        var folds = app.state().live().views().get(app.state().docs().getFirst().id()).folds();
+        assertThat(folds).isNotEmpty();
+        app.send(new Pad.Quit()).settle();
+
+        var again = launch();
+        assertThat(again.state().projects().panel().shown()).isTrue();
+        assertThat(again.state().live().views().get(again.state().docs().getFirst().id()).folds()).isEqualTo(folds);
+    }
+
+    @Example
+    void terminalsComeBackAsNewShellsInTheSameFolders() throws IOException {
+        var sub = Files.createDirectories(root.resolve("sub"));
+        port = new TerminalsTest.Recorded();
+        var app = launch();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        app.send(new Terminals.NewShell(Optional.of(root))).settle();
+        app.send(new Terminals.NewShell(Optional.of(sub))).settle();
+        app.send(new Terminals.Pick(app.state().terminals().tabs().getFirst().id())).settle();
+        app.send(new Pad.Quit()).settle();
+
+        var again = new TerminalsTest.Recorded();
+        port = again;
+        var back = launch();
+        assertThat(again.launches).extracting(l -> l.directory()).containsExactly(root, sub);
+        var s = back.state().terminals();
+        assertThat(s.open()).isTrue();
+        assertThat(s.tabs()).extracting(Terminals.Tab::folder).containsExactly(root, sub);
+        assertThat(s.shown().orElseThrow().folder()).isEqualTo(root);
+    }
+
+    @Example
+    void aTerminalFolderThatIsGoneIsNotStarted() throws IOException {
+        var sub = Files.createDirectories(root.resolve("sub"));
+        port = new TerminalsTest.Recorded();
+        var app = launch();
+        app.send(new Terminals.NewShell(Optional.of(sub))).settle();
+        app.send(new Pad.Quit()).settle();
+        Files.delete(sub);
+        var again = new TerminalsTest.Recorded();
+        port = again;
+        launch();
+        assertThat(again.launches).isEmpty();
+    }
+
+    @Example
+    void openingAnotherFolderKeepsThisWindowAndBringsBackTheOthers() throws IOException {
+        var other = Files.createDirectories(Files.createTempDirectory("workspace-other").resolve("proj")).toAbsolutePath().normalize();
+        Files.writeString(other.resolve("o.txt"), "other\n");
+        try {
+            var app = worked();
+            chosen = Optional.of(other);
+            var oldRoot = root;
+            var before = names(app);
+            // the other folder had its own window the last time
+            var seeded = new Workspace(false, true, Workspace.Page.FILES, false, List.of(), -1,
+                    List.of(new Workspace.FileTab(other.resolve("o.txt"), false, false, 2, 2, lotus.api.Viewport.START)), 0,
+                    Optional.empty(), false, List.of(), -1);
+            store.kept.put(other, Workspace.encode(seeded));
+            app.key("mod-o").settle();
+            assertThat(app.state().root()).isEqualTo(other);
+            assertThat(store.kept).as("this window was kept at once").containsKey(oldRoot);
+            int kept = Workspace.decode(store.kept.get(oldRoot)).fold(w -> w.files().size(), e -> -1);
+            assertThat(kept).isEqualTo(3);
+            assertThat(names(app)).startsWith("o.txt").containsAll(before);
+            assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        } finally {
+            try (var walk = Files.walk(other.getParent())) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
+    @Example
+    void aSessionThatWasWaitingComesBackIdleWithItsNotice() {
+        pausing = true;
+        var app = launch();
+        app.type("Say hello").key("enter").settle(); // never answered
+        assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.ASKING);
+        app.send(new Pad.Quit()).settle();
+        pausing = false;
+        var again = launch();
+        var s = again.state().harness().session();
+        assertThat(s.phase()).isEqualTo(Session.Phase.IDLE);
+        assertThat(s.items().getLast()).isEqualTo(new Session.Notice(Session.INTERRUPTED, true));
+        assertThat(again.state().harness().sessions()).hasSize(1);
+    }
+
+    @Example
+    void aLibraryTabAndAPictureComeBackAsWhatTheyAre() throws IOException {
+        var source = Files.createDirectories(root.resolve(".lotuspad/sources/jdt/java.base/abc"));
+        Files.writeString(source.resolve("String.java"), "package java.lang;\npublic final class String {}\n");
+        Files.write(root.resolve("dot.png"), java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="));
+        var app = launch();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        app.send(new Pad.Open(source.resolve("String.java"))).settle();
+        app.send(new Pad.Open(root.resolve("dot.png"))).settle();
+        assertThat(app.state().docs().get(1)).isInstanceOf(Pad.Picture.class);
+        app.send(new Pad.Quit()).settle();
+
+        var again = launch();
+        assertThat(again.state().docs()).hasSize(2);
+        assertThat(again.state().docs().get(0).readOnly()).isTrue();
+        assertThat(again.state().docs().get(1)).isInstanceOf(Pad.Picture.class);
+        assertThat(again.state().tab().orElseThrow().name()).isEqualTo("dot.png");
+    }
+
+    @Example
+    void unsavedFilesKeptAtQuitComeBackInTheWorkspacesOrder() {
+        unsaved = new HotExitTest.Memory();
+        var app = worked();
+        app.send(new Pad.Show(1)).settle();
+        app.send(Pad.Edit.of("changed in b\n")).settle();
+        app.send(new Pad.Quit()).settle();
+
+        var again = launch();
+        assertThat(names(again)).containsExactly("a.txt", "b.txt", "c.txt");
+        var b = again.state().docs().get(1).asText().orElseThrow();
+        assertThat(b.text().toString()).isEqualTo("changed in b\n");
+        assertThat(b.dirty()).isTrue();
+        assertThat(again.state().docs().get(0).dirty()).isFalse();
+        assertThat(again.state().panes().split()).isTrue();
+    }
+}

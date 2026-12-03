@@ -115,9 +115,16 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
      * @param autosave     save a file a moment after typing rests in it (task 2.9), as it is: no fixes, no format
      * @param hotExit      quitting keeps the unsaved files, untitled ones too, and the next launch on the folder
      *                     opens them again, unsaved, instead of asking first (task 2.9)
+     * @param restore      the next launch on a folder puts its window back as it was left: the session tabs, the editor's
+     *                     tabs and panes, the panels ({@link Workspace})
      */
-    record Saving(boolean trim, boolean finalNewline, boolean format, boolean autosave, boolean hotExit) {
+    record Saving(boolean trim, boolean finalNewline, boolean format, boolean autosave, boolean hotExit, boolean restore) {
         static final Saving NONE = new Saving(false, false, false);
+
+        /** Restoring the previous session. */
+        Saving(boolean trim, boolean finalNewline, boolean format, boolean autosave, boolean hotExit) {
+            this(trim, finalNewline, format, autosave, hotExit, true);
+        }
 
         /** Without autosave, keeping unsaved files on quit. */
         Saving(boolean trim, boolean finalNewline, boolean format) {
@@ -125,23 +132,27 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         }
 
         Saving trim(boolean on) {
-            return new Saving(on, finalNewline, format, autosave, hotExit);
+            return new Saving(on, finalNewline, format, autosave, hotExit, restore);
         }
 
         Saving finalNewline(boolean on) {
-            return new Saving(trim, on, format, autosave, hotExit);
+            return new Saving(trim, on, format, autosave, hotExit, restore);
         }
 
         Saving format(boolean on) {
-            return new Saving(trim, finalNewline, on, autosave, hotExit);
+            return new Saving(trim, finalNewline, on, autosave, hotExit, restore);
         }
 
         Saving autosave(boolean on) {
-            return new Saving(trim, finalNewline, format, on, hotExit);
+            return new Saving(trim, finalNewline, format, on, hotExit, restore);
         }
 
         Saving hotExit(boolean on) {
-            return new Saving(trim, finalNewline, format, autosave, on);
+            return new Saving(trim, finalNewline, format, autosave, on, restore);
+        }
+
+        Saving restore(boolean on) {
+            return new Saving(trim, finalNewline, format, autosave, hotExit, on);
         }
     }
 
@@ -394,6 +405,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         p.setProperty("save.format", String.valueOf(saving.format()));
         p.setProperty("save.autosave", String.valueOf(saving.autosave()));
         p.setProperty("save.hotExit", String.valueOf(saving.hotExit()));
+        p.setProperty("save.restore", String.valueOf(saving.restore()));
         p.setProperty("recentModels", String.join("\n", recentModels));
         p.setProperty("terminal.scrollback", String.valueOf(terminal.scrollback()));
         p.setProperty("terminal.optionAsMeta", String.valueOf(terminal.optionAsMeta()));
@@ -437,7 +449,8 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
                         .map(java.nio.file.Path::of).toList(), bool(p.getProperty("predict"), d.predict()),
                 bool(p.getProperty("blame"), d.blame()), new Saving(bool(p.getProperty("save.trim"), false),
                 bool(p.getProperty("save.finalNewline"), false), bool(p.getProperty("save.format"), false),
-                bool(p.getProperty("save.autosave"), false), bool(p.getProperty("save.hotExit"), true)),
+                bool(p.getProperty("save.autosave"), false), bool(p.getProperty("save.hotExit"), true),
+                bool(p.getProperty("save.restore"), true)),
                 bool(p.getProperty("minimap"), d.minimap()), bool(p.getProperty("wrap"), d.wrap()),
                 Arrays.stream(p.getProperty("recentModels", "").split("\n")).map(String::strip).filter(x -> !x.isEmpty()).toList(),
                 ThemeChoice.parse(p.getProperty("theme")),

@@ -217,7 +217,7 @@ final class Harness {
      * @param commands the custom commands ({@code /name}) of the user and of the open project
      */
     record Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored,
-                   List<lotus.agent.Skills.Command> commands) {
+                   List<lotus.agent.Skills.Command> commands, long listedAt) {
         Library {
             files = Map.copyOf(files);
             reopened = Set.copyOf(reopened);
@@ -226,14 +226,14 @@ final class Harness {
         }
 
         Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored) {
-            this(files, reopened, stored, List.of());
+            this(files, reopened, stored, List.of(), 0);
         }
 
         static final Library EMPTY = new Library(Map.of(), Set.of(), List.of());
 
         /** With the user's and the project's custom commands {@code list}. */
         Library commands(List<lotus.agent.Skills.Command> list) {
-            return new Library(files, reopened, stored, list);
+            return new Library(files, reopened, stored, list, listedAt);
         }
 
         /** With session {@code id} read back from {@code file}. */
@@ -242,25 +242,36 @@ final class Harness {
             map.put(id, file);
             var set = new java.util.HashSet<>(reopened);
             set.add(id);
-            return new Library(map, set, stored, commands);
+            return new Library(map, set, stored, commands, listedAt);
+        }
+
+        /** With session {@code id} known to be kept in {@code file}, as it is once written: it is not an earlier one. */
+        Library kept(String id, String file) {
+            if (file.equals(files.get(id))) {
+                return this;
+            }
+            var map = new HashMap<>(files);
+            map.put(id, file);
+            return new Library(map, reopened, stored, commands, listedAt);
         }
 
         /** With the model given session {@code id}'s conversation again: it remembers it from now on. */
         Library remembered(String id) {
             var set = new java.util.HashSet<>(reopened);
             set.remove(id);
-            return new Library(files, set, stored, commands);
+            return new Library(files, set, stored, commands, listedAt);
         }
 
         /** Without {@code file}: it was deleted. */
         Library forgotten(String file) {
             var map = new HashMap<>(files);
             map.values().remove(file);
-            return new Library(map, reopened, stored.stream().filter(e -> !e.file().equals(file)).toList(), commands);
+            return new Library(map, reopened, stored.stream().filter(e -> !e.file().equals(file)).toList(), commands, listedAt);
         }
 
-        Library stored(List<SessionStore.Entry> list) {
-            return new Library(files, reopened, list, commands);
+        /** With {@code list} as what is kept, listed at {@code now} (milliseconds since 1970). */
+        Library stored(List<SessionStore.Entry> list, long now) {
+            return new Library(files, reopened, list, commands, now);
         }
     }
 
@@ -522,7 +533,14 @@ final class Harness {
     }
 
     /** What is kept on disk, listed at launch. */
-    record StoredListed(Result<List<SessionStore.Entry>> entries) implements Msg {
+    record StoredListed(Result<Stored> entries) implements Msg {
+    }
+
+    /** What was kept, and the time it was listed at: History's relative times count from it. */
+    record Stored(List<SessionStore.Entry> entries, long now) {
+        Stored {
+            entries = List.copyOf(entries);
+        }
     }
 
     /** Open the session kept in {@code file}, from the History menu. */
@@ -795,7 +813,7 @@ final class Harness {
                 yield ended.map(next -> keep(Next.of(next), id, env)).orElse(Next.of(m));
             }
             case StoredListed(var entries) -> entries.fold(
-                    list -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.library(h.library().stored(list)))),
+                    list -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.library(h.library().stored(list.entries(), list.now())))),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list earlier sessions", e));
             case Reopen(var file) -> {
                 var open = h.library().files().entrySet().stream().filter(e -> e.getValue().equals(file)).findFirst()
@@ -1222,7 +1240,8 @@ final class Harness {
         var store = env.sessions();
         var file = file(m.harness(), id, store);
         var root = m.harness().layout().root(id, m.root());
-        return Next.of(m, Cmd.batch(next.cmd(), Cmd.perform(() -> {
+        var known = m.harness().library().kept(id, file);
+        return Next.of(m.harness(m.harness().library(known)), Cmd.batch(next.cmd(), Cmd.perform(() -> {
             store.save(file, session, root);
             return true;
         }, Kept::new)));
@@ -1243,7 +1262,8 @@ final class Harness {
 
     /** Reads what was kept, at launch. */
     static Cmd<Pad.Msg> listStored(Pad.Env env) {
-        return Cmd.perform(() -> env.sessions().list(), StoredListed::new);
+        var store = env.sessions();
+        return Cmd.perform(() -> new Stored(store.list(), store.now()), StoredListed::new);
     }
 
     /**
@@ -1259,9 +1279,7 @@ final class Harness {
                 shown.add(e);
             }
         }
-        shown.sort(java.util.Comparator.comparingLong((SessionStore.Entry e) -> e.summary()
-                .fold(x -> x.saved(), err -> Long.MAX_VALUE)).reversed());
-        return shown;
+        return SessionList.newestFirst(shown);
     }
 
     private static boolean sameProject(Pad.Model m, String saved) {

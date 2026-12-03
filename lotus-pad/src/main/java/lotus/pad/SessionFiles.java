@@ -90,7 +90,7 @@ final class SessionFiles implements SessionStore {
             for (var p : files.filter(f -> f.getFileName().toString().endsWith(SUFFIX)
                     && !f.getFileName().toString().startsWith(".")).toList()) {
                 var name = p.getFileName().toString();
-                out.add(new Entry(name.substring(0, name.length() - SUFFIX.length()), head(p)));
+                out.add(new Entry(name.substring(0, name.length() - SUFFIX.length()), head(p), p));
             }
         }
         return out;
@@ -117,6 +117,11 @@ final class SessionFiles implements SessionStore {
         } catch (java.nio.charset.CharacterCodingException e) {
             return Result.err(file + " is not UTF-8 text");
         }
+    }
+
+    @Override
+    public long now() {
+        return clock.getAsLong();
     }
 
     @Override

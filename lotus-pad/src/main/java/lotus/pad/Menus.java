@@ -241,7 +241,8 @@ final class Menus {
         var m = msg instanceof ShowMenu ? model : model.menu(Optional.empty());
         var shell = env.shell();
         return switch (msg) {
-            case ShowMenu(var target, var at) -> Next.of(m.menu(Optional.of(new Menu(at, opened(m, target, env)))));
+            case ShowMenu(var target, var at) -> Next.of(m.menu(Optional.of(new Menu(at, opened(m, target, env)))),
+                    target instanceof History ? Harness.listStored(env) : Cmd.none()); // what is kept, read again, with the time
             case CloseMenu() -> Next.of(m);
             case Reveal(var path) -> Next.of(m, run(() -> shell.reveal(path), "Reveal " + path.getFileName()));
             case Trash(var path) -> {
@@ -545,16 +546,26 @@ final class Menus {
                 }
                 var earlier = Harness.earlier(m);
                 if (!earlier.isEmpty()) {
-                    out.add(MenuEntry.separator());
-                    out.add(MenuEntry.header("Earlier"));
+                    var store = m.harness().library();
+                    long now = store.listedAt() > 0 ? store.listedAt() : SessionList.when(earlier.getFirst());
+                    var zone = java.time.ZoneId.systemDefault();
                     int shown = 0;
-                    for (var e : earlier) {
-                        if (e.summary() instanceof lotus.api.Result.Ok<lotus.agent.SessionCodec.Summary>(var x)) {
-                            if (shown++ < EARLIER_SHOWN) {
-                                out.add(item(x.title(), new Harness.Reopen(e.file())).detail(earlier(x)));
+                    for (var group : SessionList.days(earlier, now, zone)) {
+                        if (shown >= EARLIER_SHOWN) {
+                            break;
+                        }
+                        out.add(MenuEntry.separator());
+                        out.add(MenuEntry.header(group.heading()));
+                        for (var e : group.entries()) {
+                            if (shown++ >= EARLIER_SHOWN) {
+                                break;
                             }
-                        } else if (e.summary() instanceof lotus.api.Result.Err<lotus.agent.SessionCodec.Summary>(var why)) {
-                            out.add(item("Unreadable: " + e.file(), new Harness.Reopen(e.file())).detail(why));
+                            if (e.summary() instanceof lotus.api.Result.Ok<lotus.agent.SessionCodec.Summary>(var x)) {
+                                out.add(item(x.title(), new Harness.Reopen(e.file())).detail(SessionList.detail(x, now, zone)));
+                            } else if (e.summary() instanceof lotus.api.Result.Err<lotus.agent.SessionCodec.Summary>(var why)) {
+                                out.add(item(SessionList.unreadable(e, zone), new Reveal(e.path()))
+                                        .icon(Icons.FOLDER_OPEN).detail("Reveal in Finder \u00b7 " + why));
+                            }
                         }
                     }
                 }
@@ -695,17 +706,11 @@ final class Menus {
         return out;
     }
 
+    /** How wide History is: its titles and what is said under them need room. */
+    private static final float HISTORY_WIDTH = 340;
+
     /** How many earlier sessions History lists. */
-    private static final int EARLIER_SHOWN = 20;
-
-    private static final java.time.format.DateTimeFormatter WHEN = java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm");
-
-    /** What History says under an earlier session: when it was kept, and how many files it changed. */
-    private static String earlier(lotus.agent.SessionCodec.Summary x) {
-        var when = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(x.saved()),
-                java.time.ZoneId.systemDefault()).format(WHEN);
-        return when + (x.changes() == 0 ? "" : " · " + x.changes() + " changed");
-    }
+    private static final int EARLIER_SHOWN = 40;
 
     private static MenuEntry.Item<Pad.Msg> item(String label, Pad.Msg message) {
         return MenuEntry.item(label, message);
@@ -716,14 +721,15 @@ final class Menus {
         return m.menu().map(menu -> switch (menu.target()) {
             case Usage() -> usage(m, menu.at(), k);
             case ModelPick(var open) -> ModelMenu.layer(m, menu, open, k);
-            case ModePick(), History() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);
-            default -> fitted(menu.at(), entries(m, menu), k);
+            case ModePick() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);
+            case History() -> fitted(menu.at(), entries(m, menu), k, HISTORY_WIDTH);
+            default -> fitted(menu.at(), entries(m, menu), k, Kit.MENU_WIDTH);
         });
     }
 
-    /** {@code entries} as a context menu; one with less room than it needs scrolls inside the room it has. */
-    private static lotus.api.Node<Pad.Msg> fitted(Anchor at, List<MenuEntry<Pad.Msg>> entries, Kit<Pad.Msg> k) {
-        return k.contextMenu(at, new CloseMenu(), entries);
+    /** {@code entries} as a context menu {@code width} wide; one with less room than it needs scrolls inside the room it has. */
+    private static lotus.api.Node<Pad.Msg> fitted(Anchor at, List<MenuEntry<Pad.Msg>> entries, Kit<Pad.Msg> k, float width) {
+        return k.contextMenu(at, new CloseMenu(), entries, width);
     }
 
     /** The colour of a context bar at {@code level}: calm, then the warning, then the danger of the theme. */
