@@ -196,8 +196,14 @@ final class FrameBench {
         rig.state = rig.state.harness(rig.state.harness().put(transcript(100, Session.Phase.IDLE)));
         rig.queue.add(new Harness.ChooseMode(Session.Mode.ASK));
         rig.warm(5);
-        System.out.printf(Locale.ROOT, "idle, focus %s: %d frames in 10 s%n",
-                rig.input.focus().map(f -> f.id().toString()).orElse("none"), rig.idleFrames(10));
+        System.out.printf(Locale.ROOT, "idle, focus %s: %d frames in the first 10 s, %d in the next 10 s%n",
+                rig.input.focus().map(f -> f.id().toString()).orElse("none"), rig.idleFrames(10), rig.idleFrames(10));
+        var blink = new Stats("idle: a caret blink's frame");
+        for (int i = 0; i < 60; i++) {
+            rig.now += 0.5;
+            blink.add(rig.frame());
+        }
+        blink.print();
         rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Down(Point.of(600, 300))));
         rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Up(Point.of(600, 300))));
         rig.frame();
@@ -293,6 +299,7 @@ final class FrameBench {
         double now;
         long pendingInput;
         int commands;
+        boolean changed;
 
         private Rig(Program<Pad.Model, Pad.Msg> program, SkiaText skia, Theme theme, Headless<Pad.Model, Pad.Msg> set) {
             this.program = program;
@@ -333,6 +340,7 @@ final class FrameBench {
                 input = Interaction.step(input, new Interaction.Tick(now), measured, text, Platform.MAC).state();
             }
             var step = Interaction.step(input, event, measured, text, Platform.MAC);
+            changed |= !step.state().equals(input); // as the host asks, to know whether to draw
             input = step.state();
             for (var effect : step.effects()) {
                 if (effect instanceof Interaction.Send<Pad.Msg>(var message)) {
