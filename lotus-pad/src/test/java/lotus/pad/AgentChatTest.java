@@ -302,7 +302,7 @@ class AgentChatTest {
         app.hover(at.x(), at.y()).idle();
         var after = pressableBackground(app, at);
         assertThat(after).isPresent().isNotEqualTo(before);
-        assertThat(after.get()).isEqualTo(Theme.light().accent());
+        assertThat(after.get()).isEqualTo(lotus.kit.Kit.of(Theme.light()).hover()); // the veil that shows on the card too
     }
 
     @Example

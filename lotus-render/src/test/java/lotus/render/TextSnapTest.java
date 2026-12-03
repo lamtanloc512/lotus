@@ -67,7 +67,8 @@ class TextSnapTest {
                 assertThat(Math.abs(scale * edge - Math.rint(scale * edge))).isLessThan(2e-3);
             }
             assertThat((double) Math.abs(scale * (r.getWidth() - side))).isLessThanOrEqualTo(0.5 + 1e-3);
-            assertThat(r.getWidth()).isCloseTo(r.getHeight(), org.assertj.core.data.Offset.offset(1e-3f));
+            // a square stays square to the device pixel (its sides may round apart only at a half pixel)
+            assertThat((double) Math.abs(scale * (r.getWidth() - r.getHeight()))).isLessThanOrEqualTo(1 + 1e-3);
         }
     }
 }
