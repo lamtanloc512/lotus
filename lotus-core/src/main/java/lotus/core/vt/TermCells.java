@@ -158,10 +158,25 @@ public final class TermCells {
         int back = clamp(screen, scroll);
         boolean reverse = screen.mode(Mode.REVERSE_VIDEO);
         var lines = new ArrayList<Cells.Line>(screen.rows());
-        for (int r = 0; r < screen.rows(); r++) {
-            long row = absolute(screen, back, r);
-            lines.add(line(lineAt(screen, row), screen.cols(), palette, reverse,
-                    selection.filter(s -> !s.empty()), row));
+        var selected = selection.filter(s -> !s.empty());
+        synchronized (MEMO) {
+            MEMO.begin(palette, reverse, screen.cols());
+            for (int r = 0; r < screen.rows(); r++) {
+                long row = absolute(screen, back, r);
+                var line = lineAt(screen, row);
+                boolean touched = selected.isPresent() && row >= selected.get().start().row()
+                        && row <= selected.get().end().row();
+                if (touched) {
+                    lines.add(line(line, screen.cols(), palette, reverse, selected, row));
+                } else {
+                    var known = MEMO.get(line);
+                    if (known == null) {
+                        known = line(line, screen.cols(), palette, reverse, Optional.empty(), row);
+                        MEMO.put(line, known);
+                    }
+                    lines.add(known);
+                }
+            }
         }
         while (!lines.isEmpty() && lines.getLast().runs().isEmpty()) {
             lines.removeLast();
@@ -179,6 +194,52 @@ public final class TermCells {
         }
         return new Cells(screen.cols(), screen.rows(), lines, cursor);
     }
+
+    /**
+     * The rows drawn lately, by identity: a {@link Line} never changes, so a row the screen still holds (also when
+     * it moved up as output scrolled) is drawn as before at no cost. Two generations, the newer one being the rows
+     * of the last view: a row not shown in the last two views is forgotten. Mutable, behind its own lock; the
+     * function it serves stays pure.
+     */
+    private static final class Memo {
+        private Palette palette;
+        private boolean reverse;
+        private int cols;
+        private java.util.IdentityHashMap<Line, Cells.Line> now = new java.util.IdentityHashMap<>();
+        private java.util.IdentityHashMap<Line, Cells.Line> before = new java.util.IdentityHashMap<>();
+
+        void begin(Palette p, boolean r, int c) {
+            if (!p.equals(palette) || r != reverse || c != cols) {
+                palette = p;
+                reverse = r;
+                cols = c;
+                now.clear();
+                before.clear();
+                return;
+            }
+            var swap = before;
+            before = now;
+            now = swap;
+            now.clear();
+        }
+
+        Cells.Line get(Line line) {
+            var known = now.get(line);
+            if (known == null) {
+                known = before.get(line);
+                if (known != null) {
+                    now.put(line, known);
+                }
+            }
+            return known;
+        }
+
+        void put(Line line, Cells.Line drawn) {
+            now.put(line, drawn);
+        }
+    }
+
+    private static final Memo MEMO = new Memo();
 
     /**
      * One row as runs: cells of one look and one width together, blank stretches on the grid's own ground left out.

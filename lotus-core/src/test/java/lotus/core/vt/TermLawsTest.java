@@ -66,6 +66,21 @@ class TermLawsTest {
         TermCells.text(screen, selection);
     }
 
+    /** Law: the rows remembered from earlier views change nothing: a view is the view a cold start draws. */
+    @Property(tries = 200)
+    void rememberedRowsDrawAsNewOnes(@ForAll("output") String first, @ForAll("output") String more,
+                                     @ForAll @IntRange(max = 6) int scroll) {
+        var before = Vt.screen(12, 4, first);
+        var after = Terminal.of(before).feed(Vt.bytes(more.replace("\\e", "\u001b"))).screen();
+        TermCells.of(before, PALETTE, scroll, Optional.empty(), true);
+        var warm = TermCells.of(after, PALETTE, scroll, Optional.empty(), true);
+        var other = new TermCells.Palette(PALETTE.foreground(), PALETTE.background(), PALETTE.ansi(),
+                PALETTE.cursor(), lotus.api.Color.rgb(1, 2, 3));
+        TermCells.of(after, other, scroll, Optional.empty(), true); // another palette forgets every row
+        var cold = TermCells.of(after, PALETTE, scroll, Optional.empty(), true);
+        assertThat(warm).isEqualTo(cold);
+    }
+
     /** Law: scrolled back n rows, row r of the view is row r - n of the screen, or the scrollback's. */
     @Property(tries = 100)
     void scrollingShowsEarlierRows(@ForAll @IntRange(min = 1, max = 40) int lines,
