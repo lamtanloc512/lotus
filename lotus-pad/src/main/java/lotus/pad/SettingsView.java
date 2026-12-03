@@ -313,13 +313,18 @@ final class SettingsView {
                 + "repository.", k.toggle(p.blame(), new Settings.ToggleBlame())));
         var s = p.saving();
         out.add(row(k, "Format on save", "The file's language server formats it as it is saved.",
-                k.toggle(s.format(), new Settings.SetSaving(new Prefs.Saving(s.trim(), s.finalNewline(), !s.format())))));
+                k.toggle(s.format(), new Settings.SetSaving(s.format(!s.format())))));
         out.add(row(k, "Trim trailing whitespace", "A save takes the spaces and tabs off the ends of lines. A "
                 + "file's .editorconfig has the last word.",
-                k.toggle(s.trim(), new Settings.SetSaving(new Prefs.Saving(!s.trim(), s.finalNewline(), s.format())))));
+                k.toggle(s.trim(), new Settings.SetSaving(s.trim(!s.trim())))));
         out.add(row(k, "End with a line break", "A save ends the file with a line break. A file's .editorconfig "
                 + "has the last word.",
-                k.toggle(s.finalNewline(), new Settings.SetSaving(new Prefs.Saving(s.trim(), !s.finalNewline(), s.format())))));
+                k.toggle(s.finalNewline(), new Settings.SetSaving(s.finalNewline(!s.finalNewline())))));
+        out.add(row(k, "Save as you type", "A file is saved a second after typing rests in it, as it is.",
+                k.toggle(s.autosave(), new Settings.SetSaving(s.autosave(!s.autosave())))));
+        out.add(row(k, "Keep unsaved files on quit", "Quitting keeps them, untitled ones too, and opens them again "
+                + "next time instead of asking first.",
+                k.toggle(s.hotExit(), new Settings.SetSaving(s.hotExit(!s.hotExit())))));
         return out;
     }
 }

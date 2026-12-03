@@ -72,6 +72,9 @@ public final class Lotuspad {
         if (env.languages() != LanguagePort.NONE) {
             begin = begin.combine(Code.events(env));
         }
+        if (env.backups() != HotExit.Backups.NONE) {
+            begin = begin.combine(HotExit.restore(env, dir));
+        }
         return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
                 (m, msg) -> Pad.update(m, msg, env));
     }
@@ -127,7 +130,7 @@ public final class Lotuspad {
         agents.mcpEnvironment(java.util.Map.of("PATH", SearchPath.join(path))); // MCP servers find npx and uvx
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, agents,
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
-                languages, SessionFiles.home(), git(path), lotus.process.Processes.local());
+                languages, SessionFiles.home(), git(path), lotus.process.Processes.local(), HotExit.FileBackups.home());
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(theme.background(), theme.foreground(), theme.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);

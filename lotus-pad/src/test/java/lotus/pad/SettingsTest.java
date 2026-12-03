@@ -52,7 +52,8 @@ class SettingsTest {
                 .flatMap(p -> Arbitraries.of(true, false).map(p::predict))
                 .flatMap(p -> Arbitraries.of(true, false).map(p::blame))
                 .flatMap(p -> Combinators.combine(Arbitraries.of(true, false), Arbitraries.of(true, false),
-                        Arbitraries.of(true, false)).as(Prefs.Saving::new).map(p::saving));
+                        Arbitraries.of(true, false), Arbitraries.of(true, false), Arbitraries.of(true, false))
+                        .as(Prefs.Saving::new).map(p::saving));
     }
 
     @Property(tries = 300)

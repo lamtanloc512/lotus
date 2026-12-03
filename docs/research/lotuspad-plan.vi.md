@@ -68,7 +68,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 2.6 | Go to line, danh sách dự án gần đây | S | H | | merged (dự án gần đây đến từ `f0e509b`) |
 | 2.7 | Mô hình split pane (cây pane là ADT) | M | O | | todo |
 | 2.8 | Kéo tab để sắp xếp và chuyển pane | S | S | 2.7 | todo |
-| 2.9 | Autosave và hot exit | M | S | | todo |
+| 2.9 | Autosave và hot exit | M | S | | merged: Settings có "Save as you type", lưu file nguyên trạng (không sửa, không định dạng) một giây sau khi ngừng gõ, và "Keep unsaved files on quit" (bật sẵn): ⌘Q giữ các file chưa lưu, cả file chưa đặt tên, trong `~/.lotuspad/unsaved` (mỗi thư mục một file, ghi trọn rồi mới chuyển vào) thay vì hỏi; lần mở sau trên thư mục đó mở lại chúng, vẫn chưa lưu so với nội dung hiện tại của file trên đĩa, rồi xóa bản giữ (`HotExit`, `Prefs.Saving`). Nếu không ghi được bản giữ thì không thoát và báo lý do; ⌘Q lần nữa thì thoát không giữ. Luật: bản giữ đọc lại đúng như đã ghi, bản bị cắt ngắn là lỗi hoặc các tài liệu còn nguyên của nó |
 | 2.10 | Vim mode | L | O thiết kế, S cài | 1.5, 2.3 | todo |
 
 ## E3. Nền agent

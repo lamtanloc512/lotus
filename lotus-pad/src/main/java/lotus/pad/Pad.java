@@ -508,7 +508,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -767,12 +767,23 @@ public final class Pad {
      *                     shows none
      * @param terminals    runs the terminal panel's shells on pseudo-terminals; {@link lotus.process.ProcessPort#NONE}
      *                     starts none
+     * @param backups      where unsaved files are kept at quit (hot exit); {@link HotExit.Backups#NONE} keeps none,
+     *                     so ⌘Q asks about them
      */
     record Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
                java.util.function.Consumer<Path> remember, AgentPort agent,
                java.util.function.Consumer<Prefs> savePrefs, Watcher watcher, Shell shell,
                java.util.concurrent.Callable<List<Path>> chooseFiles, LanguagePort languages, SessionStore sessions,
-               lotus.git.GitPort git, lotus.process.ProcessPort terminals) {
+               lotus.git.GitPort git, lotus.process.ProcessPort terminals, HotExit.Backups backups) {
+
+        /** Keeping no unsaved files at quit. */
+        Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
+            java.util.function.Consumer<Path> remember, AgentPort agent, java.util.function.Consumer<Prefs> savePrefs,
+            Watcher watcher, Shell shell, java.util.concurrent.Callable<List<Path>> chooseFiles,
+            LanguagePort languages, SessionStore sessions, lotus.git.GitPort git, lotus.process.ProcessPort terminals) {
+            this(quit, chooseFolder, remember, agent, savePrefs, watcher, shell, chooseFiles, languages, sessions, git,
+                    terminals, HotExit.Backups.NONE);
+        }
 
         /** Without terminals. */
         Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
@@ -938,6 +949,7 @@ public final class Pad {
             case Terminals.Msg t -> Terminals.background(t);
             case ProjectSearch.Msg s -> ProjectSearch.background(s);
             case Saves.Msg s -> Saves.background(s);
+            case HotExit.Msg h -> HotExit.background(h);
             default -> false;
         };
     }
@@ -984,6 +996,16 @@ public final class Pad {
         return switch (msg) {
             case Quit() -> {
                 long unsaved = model.docs().stream().filter(Tab::dirty).count();
+                if (!model.quitArmed() && env.backups() != HotExit.Backups.NONE && HotExit.keeps(model)) {
+                    var backup = HotExit.backup(model);
+                    var backups = env.backups();
+                    yield Next.of(model.notice("Keeping the unsaved files\u2026"), Cmd.<Boolean, Msg>perform(() -> {
+                        backups.write(model.root(), backup);
+                        Harness.keepBusy(model, env);
+                        quit.run();
+                        return true;
+                    }, r -> r.<Msg>fold(ok -> new Quitting(), HotExit.KeepFailed::new)));
+                }
                 if (unsaved == 0 || model.quitArmed()) {
                     yield Next.of(model.quit(false), Cmd.perform(() -> {
                         Harness.keepBusy(model, env);
@@ -1121,12 +1143,13 @@ public final class Pad {
             case Tasks.Msg x -> Tasks.update(m, x, env);
             case ProjectSearch.Msg x -> ProjectSearch.update(m, x, env);
             case Saves.Msg x -> Saves.update(m, x, env);
+            case HotExit.Msg x -> HotExit.update(m, x, env);
             case FileGit.Msg f -> FileGit.update(m, f, env);
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Msg t -> Toasts.update(m, t);
             case Edit(var text) -> {
                 var edited = m.doc().map(d -> m.doc(d.text(text)).armed(false)).orElse(m);
-                yield Next.of(edited, Predict.typed(edited));
+                yield Next.of(edited, Predict.typed(edited).combine(HotExit.typed(edited)));
             }
             case Caret(var at) -> Next.of(m.doc().map(d -> m.doc(d.caret(at))).orElse(m));
             case Show(var i) -> Next.of(i >= 0 && i < m.docs().size() ? m.docs(m.docs(), i) : m);

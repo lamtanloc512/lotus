@@ -44,9 +44,37 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
      * @param trim         take trailing spaces and tabs off every line
      * @param finalNewline end the text with a line break
      * @param format       have the file's language server format it
+     * @param autosave     save a file a moment after typing rests in it (task 2.9), as it is: no fixes, no format
+     * @param hotExit      quitting keeps the unsaved files, untitled ones too, and the next launch on the folder
+     *                     opens them again, unsaved, instead of asking first (task 2.9)
      */
-    record Saving(boolean trim, boolean finalNewline, boolean format) {
+    record Saving(boolean trim, boolean finalNewline, boolean format, boolean autosave, boolean hotExit) {
         static final Saving NONE = new Saving(false, false, false);
+
+        /** Without autosave, keeping unsaved files on quit. */
+        Saving(boolean trim, boolean finalNewline, boolean format) {
+            this(trim, finalNewline, format, false, true);
+        }
+
+        Saving trim(boolean on) {
+            return new Saving(on, finalNewline, format, autosave, hotExit);
+        }
+
+        Saving finalNewline(boolean on) {
+            return new Saving(trim, on, format, autosave, hotExit);
+        }
+
+        Saving format(boolean on) {
+            return new Saving(trim, finalNewline, on, autosave, hotExit);
+        }
+
+        Saving autosave(boolean on) {
+            return new Saving(trim, finalNewline, format, on, hotExit);
+        }
+
+        Saving hotExit(boolean on) {
+            return new Saving(trim, finalNewline, format, autosave, on);
+        }
     }
 
     /** Saving nothing more than the text. */
@@ -264,6 +292,8 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         p.setProperty("save.trim", String.valueOf(saving.trim()));
         p.setProperty("save.finalNewline", String.valueOf(saving.finalNewline()));
         p.setProperty("save.format", String.valueOf(saving.format()));
+        p.setProperty("save.autosave", String.valueOf(saving.autosave()));
+        p.setProperty("save.hotExit", String.valueOf(saving.hotExit()));
         p.setProperty("projects", String.join("\n", projects.stream().map(java.nio.file.Path::toString).toList()));
         var out = new StringWriter();
         try {
@@ -302,7 +332,8 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
                 Arrays.stream(p.getProperty("projects", "").split("\n")).map(String::strip).filter(x -> !x.isEmpty())
                         .map(java.nio.file.Path::of).toList(), bool(p.getProperty("predict"), d.predict()),
                 bool(p.getProperty("blame"), d.blame()), new Saving(bool(p.getProperty("save.trim"), false),
-                bool(p.getProperty("save.finalNewline"), false), bool(p.getProperty("save.format"), false)));
+                bool(p.getProperty("save.finalNewline"), false), bool(p.getProperty("save.format"), false),
+                bool(p.getProperty("save.autosave"), false), bool(p.getProperty("save.hotExit"), true)));
     }
 
     private static <E extends Enum<E>> E pick(Class<E> type, String value, E fallback) {

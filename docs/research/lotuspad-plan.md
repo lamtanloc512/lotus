@@ -68,7 +68,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 2.6 | Go to line, list of recent projects | S | H | | merged (recent projects came with `f0e509b`) |
 | 2.7 | Split pane model (the pane tree as an ADT) | M | O | | todo |
 | 2.8 | Drag tabs to reorder and to move between panes | S | S | 2.7 | todo |
-| 2.9 | Autosave and hot exit | M | S | | todo |
+| 2.9 | Autosave and hot exit | M | S | | merged: Settings' "Save as you type" writes a file as it is (no fixes, no format) a second after typing rests in it, and "Keep unsaved files on quit" (on by default) makes ⌘Q keep the unsaved files, untitled ones too, in `~/.lotuspad/unsaved` (one file per folder, written whole and moved in) instead of asking; the next launch on the folder opens them again, still unsaved against the file's text on disk now, and forgets the backup (`HotExit`, `Prefs.Saving`). A backup that cannot be written stops the quit and says so; ⌘Q again quits without it. Law: a backup reads back as written, and one cut short is an error or its whole documents |
 | 2.10 | Vim mode | L | O designs, S builds | 1.5, 2.3 | todo |
 
 ## E3. Agent foundation
