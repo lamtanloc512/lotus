@@ -56,12 +56,12 @@ class PanelToggleTest {
     }
 
     @Example
-    void everyViewHasExactlyOneButtonInEveryChrome() {
+    void everyViewHasOneButtonInTheTitleBarAndOneInTheStatusBarInEveryChrome() {
         for (var chrome : PadView.Chrome.values()) {
             for (var view : Harness.View.values()) {
                 for (boolean open : new boolean[] {false, true}) {
                     assertThat(buttons(chrome, view, open)).as("%s, %s view, panel open: %s", chrome, view, open)
-                            .isEqualTo(1);
+                            .isEqualTo(2);
                 }
             }
         }

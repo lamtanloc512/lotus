@@ -40,7 +40,11 @@ final class Menus {
 
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
-            Project, Branches, GitFile, Choose, Reference {
+            Project, Branches, GitFile, Choose, Reference, ServerStatus {
+    }
+
+    /** The status bar's server in trouble: restart, the log, the settings. */
+    record ServerStatus() implements Target {
     }
 
     /** A short list of places to choose from, at the caret: several definitions. */
@@ -546,6 +550,7 @@ final class Menus {
             case Reference(var tab, var hit) -> out.addAll(ReferencesView.entries(m, tab, hit));
             case Usage() -> {
             }
+            case ServerStatus() -> out.addAll(StatusBar.serverEntries(m));
             case History() -> {
                 var h = m.harness();
                 out.add(MenuEntry.header("Sessions"));

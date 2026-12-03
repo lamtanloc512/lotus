@@ -671,7 +671,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Servers.Msg,
+            Servers.Msg, StatusBar.Msg,
             Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg {
     }
 
@@ -1367,6 +1367,7 @@ public final class Pad {
             case Blame.Msg b -> Blame.update(m, b, env);
             case Terminals.Msg x -> Terminals.update(m, x, env);
             case Servers.Msg x -> Servers.update(m, x, env);
+            case StatusBar.Msg x -> StatusBar.update(m, x, env);
             case Tasks.Msg x -> Tasks.update(m, x, env);
             case ProjectSearch.Msg x -> ProjectSearch.update(m, x, env);
             case Saves.Msg x -> Saves.update(m, x, env);

@@ -3,10 +3,13 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
@@ -16,29 +19,35 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
-/** The status bar at every width: one line, nothing over anything, and what it gives up goes in a fixed order. */
+/**
+ * The status bar at every width: one line, nothing over anything, everything inside it, and what it gives up goes in
+ * the order of its ranks, never half an icon.
+ */
 class StatusBarTest {
 
     private static final float EPS = 0.01f;
     private static final String FILE = "src/main/java/dev/example/service/UserRegistrationService.java";
     private static final TextMeasurer TEXT = TextMeasurer.monospace();
 
-    /** Items in the order the bar gives them up: the first goes first. */
-    private static final String DIRS = "src/main/java/dev/example/service/";
-    private static final String NAME = "UserRegistrationService.java";
-    private static final String SERVER = "jdtls: importing the workspace (12/48)";
-    private static final List<String> ORDER = List.of(DIRS, SERVER, "UTF-8", "LF", "Java", "Spaces: 4", NAME, "Edited");
+    /** The items that can be shown at once on a text file with everything to say, first to leave first. */
+    static final List<String> ORDER = List.of("activity", "message", "in-file", "selection", "encoding", "ends", "indent",
+            "language", "trouble", "right", "pages");
 
     private Path root;
 
     @BeforeTry
     void folder() throws IOException {
-        root = Files.createTempDirectory("statusbar");
+        root = Files.createTempDirectory("statusbar").toRealPath();
         Files.createDirectories(root.resolve("src/main/java/dev/example/service"));
-        Files.writeString(root.resolve(FILE), "class UserRegistrationService {\n}\n");
+        Files.write(root.resolve(FILE), "class UserRegistrationService {\r\n    // caf\u00e9\r\n}\r\n"
+                .getBytes(Charset.forName("windows-1252")));
+        Files.writeString(root.resolve("Other.java"), "class Other {}\n");
     }
 
     @AfterTry
@@ -48,23 +57,50 @@ class StatusBarTest {
         }
     }
 
+    private static Lsp.Diagnostic problem(int line, Lsp.Severity severity, String message) {
+        return new Lsp.Diagnostic(new Lsp.Span(new Lsp.Pos(line, 0), new Lsp.Pos(line, 5)), severity, message, "jdtls");
+    }
+
+    /** A text file with every fact the bar can tell: a selection, a problem at the caret, others elsewhere, a server at work and one failed. */
     private Headless<Pad.Model, Pad.Msg> pad(float width) {
         var app = Headless.start(Lotuspad.program(root, Theme.light()), Size.of(width, 820), TEXT, Platform.MAC)
                 .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
-        return app.send(new Pad.Open(root.resolve(FILE), true)).settle()
-                .send(new Code.Event(new Lsp.Status("java", "jdtls: importing the workspace (12/48)"))).settle()
-                .type("x").settle();
+        app.send(new Pad.Open(root.resolve(FILE), true)).settle();
+        app.send(new Code.Event(new Lsp.Diagnostics(root.resolve(FILE), List.of(
+                problem(0, Lsp.Severity.ERROR, "UserRegistrationService is a non-project file, only syntax errors are reported"),
+                problem(1, Lsp.Severity.WARNING, "unused")))));
+        app.send(new Code.Event(new Lsp.Diagnostics(root.resolve("Other.java"), List.of(problem(0, Lsp.Severity.ERROR, "x")))));
+        app.send(new Code.Event(new Lsp.Status("java", "jdtls: importing the workspace (12/48)")));
+        app.send(new Code.Event(new Lsp.Status("kotlin", "kotlin server failed: boom")));
+        app.send(new Pad.Caret(new lotus.api.Position(1, 3, 12, 8, 4))).settle();
+        return app;
     }
 
-    /** The bar: the row whose children hold the encoding item. */
-    private static LayoutBox<Pad.Msg> bar(LayoutBox<Pad.Msg> box) {
-        for (var child : box.children()) {
-            if (labels(child).equals("UTF-8")) {
-                return box;
-            }
+    /** The bar of {@code app}'s model alone in a window of {@code width}: the same row, as the content panel gives it. */
+    static LayoutBox<Pad.Msg> barAt(Headless<Pad.Model, Pad.Msg> app, float width) {
+        var t = theme(app);
+        var view = StatusBar.view(app.state(), new lotus.kit.Kit<>(lotus.api.Ui.of(), t));
+        return bar(Layout.measure(view, Size.of(width, 80), TEXT).root(), t);
+    }
+
+    /** The theme the app draws with. */
+    static Theme theme(Headless<Pad.Model, Pad.Msg> app) {
+        return app.state().look(Theme.light()).theme();
+    }
+
+    /** The bar of {@code app}. */
+    static LayoutBox<Pad.Msg> bar(Headless<Pad.Model, Pad.Msg> app) {
+        return bar(app.laidOut().root(), theme(app));
+    }
+
+    /** The bar: the row of height 7 units on the status bar's strip. */
+    static LayoutBox<Pad.Msg> bar(LayoutBox<Pad.Msg> box, Theme t) {
+        if (box.content() instanceof Node.Box<Pad.Msg> b && b.style().background().filter(t.statusBar()::equals).isPresent()
+                && b.style().height().isPresent() && b.style().height().getAsDouble() == t.space(7)) {
+            return box;
         }
         for (var child : box.children()) {
-            var found = bar(child);
+            var found = bar(child, t);
             if (found != null) {
                 return found;
             }
@@ -72,159 +108,134 @@ class StatusBarTest {
         return null;
     }
 
-    /** All the text under {@code box}, joined. */
-    private static String labels(LayoutBox<Pad.Msg> box) {
-        var out = new StringBuilder();
-        collect(box, out);
-        return out.toString();
+    /** The key of a bar item ({@code ""} for none). */
+    static String key(LayoutBox<Pad.Msg> item) {
+        return item.node() instanceof Node.Keyed<Pad.Msg>(var k, var _) ? String.valueOf(k.value()) : "";
     }
 
-    private static void collect(LayoutBox<Pad.Msg> box, StringBuilder out) {
-        if (box.content() instanceof Node.Text<Pad.Msg> t) {
-            out.append(t.content());
-        }
-        box.children().forEach(c -> collect(c, out));
-    }
-
-    private static List<LayoutBox<Pad.Msg>> textsIn(LayoutBox<Pad.Msg> box) {
-        var out = new ArrayList<LayoutBox<Pad.Msg>>();
-        if (box.content() instanceof Node.Text<Pad.Msg>) {
-            out.add(box);
-        }
-        box.children().forEach(c -> out.addAll(textsIn(c)));
+    /** The items of the bar by key, in order. */
+    static Map<String, LayoutBox<Pad.Msg>> items(LayoutBox<Pad.Msg> bar) {
+        var out = new LinkedHashMap<String, LayoutBox<Pad.Msg>>();
+        bar.children().forEach(c -> out.put(key(c), c));
         return out;
-    }
-
-    /** The item for {@code label}; the folder and the name are the first two, whatever is cut of them. */
-    private static LayoutBox<Pad.Msg> item(List<LayoutBox<Pad.Msg>> items, String label) {
-        if (label.equals(DIRS)) {
-            return items.get(0);
-        }
-        if (label.equals(NAME)) {
-            return items.get(1);
-        }
-        return items.stream().filter(i -> labels(i).equals(label)).findFirst().orElse(null);
     }
 
     private enum State { FULL, CUT, GONE }
 
-    private static State state(LayoutBox<Pad.Msg> item, String label) {
+    private static State state(LayoutBox<Pad.Msg> item) {
         if (item == null || item.bounds().width() <= EPS) {
             return State.GONE;
         }
-        return labels(item).equals(label) && item.bounds().width() + EPS >= natural(item) ? State.FULL : State.CUT;
-    }
-
-    private static float natural(LayoutBox<Pad.Msg> item) {
-        return Layout.intrinsic(item.node(), TEXT).width();
+        return item.bounds().width() + EPS >= Layout.intrinsic(item.node(), TEXT).width() ? State.FULL : State.CUT;
     }
 
     @Example
-    void theBarIsOneLineHighWithNothingOverAnythingAtEveryWidth() {
-        for (float width : new float[] {1300, 900, 700, 620, 500, 420, 360, 330, 300}) {
-            var app = pad(width);
-            var bar = bar(app.laidOut().root());
-            var t = Theme.light();
-            assertThat(bar).as("the bar at %s", width).isNotNull();
-            assertThat(bar.bounds().height()).as("bar height at %s", width).isEqualTo(t.space(7));
-            float line = Layout.intrinsic(textsIn(bar).getFirst().node(), TEXT).height();
-            var items = bar.children();
-            for (int i = 0; i < items.size(); i++) {
-                var item = items.get(i);
-                for (var text : textsIn(item)) {
-                    assertThat(text.bounds().height()).as("'%s' at %s", labels(text), width).isEqualTo(line);
-                }
-                if (i + 1 < items.size()) {
-                    assertThat(items.get(i + 1).bounds().x()).as("'%s' over '%s' at %s", labels(items.get(i + 1)), labels(item),
-                            width).isGreaterThanOrEqualTo(item.bounds().x() + item.bounds().width() - EPS);
-                }
+    void everythingIsThereWhenThereIsRoom() {
+        var bar = bar(pad(2000));
+        var items = items(bar);
+        for (var key : ORDER) {
+            assertThat(items).as("the bar's items").containsKey(key);
+            assertThat(state(items.get(key))).as(key).isEqualTo(State.FULL);
+        }
+        assertThat(items.keySet()).contains("problems", "caret", "terminal", "spacer");
+    }
+
+    @Property(tries = 40)
+    void theBarIsOneLineHighWithEverythingInsideAndNothingOverAnything(@ForAll @IntRange(min = 250, max = 2000) int width) {
+        var app = pad(1300);
+        var t = theme(app);
+        var bar = barAt(app, width);
+        assertThat(bar).as("the bar at %s", width).isNotNull();
+        assertThat(bar.bounds().height()).as("bar height at %s", width).isEqualTo(t.space(7));
+        var items = bar.children();
+        float right = bar.bounds().x() + bar.bounds().width();
+        float previous = bar.bounds().x();
+        for (var item : items) {
+            var r = item.bounds();
+            assertThat(r.x()).as("'%s' starts past the one before at %s", key(item), width).isGreaterThanOrEqualTo(previous - EPS);
+            assertThat(r.x() + r.width()).as("'%s' ends inside the bar at %s", key(item), width)
+                    .isLessThanOrEqualTo(right + EPS);
+            assertThat(r.y()).as("'%s' sits in the bar at %s", key(item), width).isGreaterThanOrEqualTo(bar.bounds().y() - EPS);
+            assertThat(r.y() + r.height()).as("'%s' sits in the bar at %s", key(item), width)
+                    .isLessThanOrEqualTo(bar.bounds().y() + bar.bounds().height() + EPS);
+            previous = r.x() + r.width();
+        }
+    }
+
+    @Property(tries = 40)
+    void itemsLeaveInTheOrderOfTheirRanksAndOnlyTheTwoTextsAreEverCut(@ForAll @IntRange(min = 250, max = 2000) int width) {
+        var items = items(barAt(pad(1300), width));
+        var states = new ArrayList<State>();
+        for (var key : ORDER) {
+            states.add(state(items.get(key)));
+        }
+        int i = 0; // gone, gone, ... at most one cut, then whole
+        while (i < states.size() && states.get(i) == State.GONE) {
+            i++;
+        }
+        if (i < states.size() && states.get(i) == State.CUT) {
+            i++;
+        }
+        for (; i < states.size(); i++) {
+            assertThat(states.get(i)).as("%s at %s", states, width).isEqualTo(State.FULL);
+        }
+        for (var key : items.keySet()) {
+            if (!key.equals("activity") && !key.equals("message")) {
+                assertThat(state(items.get(key))).as("'%s' at %s is whole or gone, never half an icon", key, width)
+                        .isNotEqualTo(State.CUT);
             }
+        }
+        for (var key : List.of("problems", "caret")) {
+            assertThat(state(items.get(key))).as("'%s' never leaves, at %s", key, width).isEqualTo(State.FULL);
+        }
+    }
+
+    @Property(tries = 20)
+    void inAWholeWindowTooTheBarFitsItsPanelAtEveryWidth(@ForAll @IntRange(min = 500, max = 2000) int width) {
+        var app = pad(width);
+        var bar = bar(app);
+        var panel = bar.bounds();
+        for (var item : bar.children()) {
+            assertThat(item.bounds().x() + item.bounds().width()).as("'%s' at %s", key(item), width)
+                    .isLessThanOrEqualTo(panel.x() + panel.width() + EPS);
         }
     }
 
     @Example
-    void whatTheBarGivesUpGoesInOrderAndTheCaretAndCountsAreLast() {
-        for (float width : new float[] {1300, 1000, 900, 800, 700, 620, 560, 500, 460, 420, 390, 360, 330, 300}) {
-            var bar = bar(pad(width).laidOut().root());
-            var items = bar.children();
-            var states = new ArrayList<State>();
-            for (var label : ORDER) {
-                states.add(state(item(items, label), label));
+    void theActivityIsTheFirstToGoAndTheDiagnosticMessageTheSecond() {
+        boolean activityCut = false;
+        boolean messageCut = false;
+        var app = pad(1300);
+        for (float width = 2000; width >= 250; width -= 5) {
+            var items = items(barAt(app, width));
+            if (state(items.get("activity")) == State.CUT) {
+                activityCut = true;
+                assertThat(state(items.get("message"))).as("at %s", width).isEqualTo(State.FULL);
             }
-            var seen = states.toString();
-            // gone, gone, ... one cut at most, then whole
-            int i = 0;
-            while (i < states.size() && states.get(i) == State.GONE) {
-                i++;
-            }
-            if (i < states.size() && states.get(i) == State.CUT) {
-                i++;
-            }
-            for (; i < states.size(); i++) {
-                assertThat(states.get(i)).as("%s at %s", seen, width).isEqualTo(State.FULL);
-            }
-            var caret = item(items, "Ln 1, Col 2");
-            var counts = items.stream().filter(it -> labels(it).equals("00")).findFirst().orElseThrow();
-            if (states.stream().anyMatch(s -> s != State.GONE) || width >= 330) {
-                assertThat(caret).as("the caret at %s", width).isNotNull();
-                assertThat(caret.bounds().width()).as("the caret at %s", width).isGreaterThanOrEqualTo(natural(caret) - EPS);
-                assertThat(counts.bounds().width()).as("the counts at %s", width).isGreaterThanOrEqualTo(natural(counts) - EPS);
+            if (state(items.get("message")) == State.CUT) {
+                messageCut = true;
+                assertThat(state(items.get("activity"))).as("at %s", width).isEqualTo(State.GONE);
+                assertThat(state(items.get("selection"))).as("at %s", width).isEqualTo(State.FULL);
             }
         }
+        assertThat(activityCut).as("a width where the servers' text is cut").isTrue();
+        assertThat(messageCut).as("a width where the message is cut").isTrue();
     }
 
     @Example
-    void theWholeBarFitsWhenThereIsRoom() {
-        var bar = bar(pad(1300).laidOut().root());
-        for (var label : ORDER) {
-            assertThat(state(item(bar.children(), label), label)).as(label).isEqualTo(State.FULL);
-        }
-    }
-
-    @Example
-    void theFolderIsCutAtItsStartFirstAndEverythingElseStaysWhole() {
+    void theCaretTheCountsAndTheTogglesAreTheLastToGo() {
         boolean seen = false;
-        for (float width = 1300; width >= 300 && !seen; width -= 5) {
-            var bar = bar(pad(width).laidOut().root());
-            if (state(item(bar.children(), DIRS), DIRS) == State.CUT) {
+        var app = pad(1300);
+        for (float width = 700; width >= 100 && !seen; width -= 5) {
+            var items = items(barAt(app, width));
+            if (state(items.get("pages")) == State.GONE) {
                 seen = true;
-                var shown = labels(bar.children().stream().filter(c -> labels(c).startsWith("…")).findFirst().orElseThrow());
-                assertThat(shown).startsWith("…").endsWith("service/");
-                for (var label : ORDER.subList(1, ORDER.size())) {
-                    assertThat(state(item(bar.children(), label), label)).as("%s at %s", label, width).isEqualTo(State.FULL);
+                for (var key : ORDER.subList(0, ORDER.size() - 1)) {
+                    assertThat(state(items.get(key))).as("'%s' went before the pages' toggles at %s", key, width)
+                            .isEqualTo(State.GONE);
                 }
             }
         }
-        assertThat(seen).as("a width where only the folder is cut").isTrue();
-    }
-
-    @Example
-    void theLanguageServerGivesUpAfterTheFolderAndBeforeTheEncoding() {
-        boolean seen = false;
-        for (float width = 1300; width >= 300 && !seen; width -= 5) {
-            var bar = bar(pad(width).laidOut().root());
-            if (state(item(bar.children(), SERVER), SERVER) == State.CUT) {
-                seen = true;
-                assertThat(state(item(bar.children(), DIRS), DIRS)).isEqualTo(State.GONE);
-                assertThat(state(item(bar.children(), "UTF-8"), "UTF-8")).isEqualTo(State.FULL);
-            }
-        }
-        assertThat(seen).as("a width where the server's text is cut").isTrue();
-    }
-
-    @Example
-    void theFileNameIsCutAtItsStartOnlyWhenOnlyTheCaretTheCountsAndEditedAreLeft() {
-        boolean seen = false;
-        for (float width = 1300; width >= 300 && !seen; width -= 5) {
-            var bar = bar(pad(width).laidOut().root());
-            if (state(item(bar.children(), NAME), NAME) == State.CUT) {
-                seen = true;
-                for (var label : List.of(DIRS, SERVER, "Java", "UTF-8", "LF", "Spaces: 4")) {
-                    assertThat(state(item(bar.children(), label), label)).as("%s at %s", label, width).isEqualTo(State.GONE);
-                }
-                assertThat(state(item(bar.children(), "Edited"), "Edited")).isEqualTo(State.FULL);
-            }
-        }
-        assertThat(seen).as("a width where the file name is cut").isTrue();
+        assertThat(seen).as("a width where the sidebar's toggles are gone").isTrue();
     }
 }

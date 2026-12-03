@@ -57,7 +57,8 @@ final class PadView {
                 ? (Node<Msg>) contextKeys(b, m, ZedKeys.TERMINAL) : n);
         Node<Msg> main;
         if (agent) { // the panel's place is always there, so the composer keeps its place in the tree and its focus
-            main = contextKeys(ui.column(HarnessView.main(m, k), terminal.orElse(ui.column())), m, ZedKeys.AGENT).grow(1);
+            main = contextKeys(ui.column(HarnessView.main(m, k), terminal.orElse(ui.column()), status(m, k)), m, ZedKeys.AGENT)
+                    .grow(1);
         } else { // the terminal panel sits between the text and the status bar, as in VS Code
             main = ui.column(panel(m, k), assist, body(m, k), terminal.orElse(ui.column()), status(m, k)).grow(1);
         }
@@ -665,96 +666,8 @@ final class PadView {
         return Languages.of(d.name()).name();
     }
 
-    /**
-     * What the status bar gives up when the editor is narrow, first to last: the directories of the file's
-     * path (cut at their start, so the end stays), the language server's text, the encoding, the line ends, the
-     * language, the indent, the file's name (cut at its start too), "Edited". The caret and the problem counts
-     * stay whole.
-     */
-    private static final int PATH = 9, SERVER = 8, ENCODING = 7, ENDS = 6, LANGUAGE = 5, INDENT = 4, NAME = 3, EDITED = 2;
-
+    /** The status bar of both views: see {@link StatusBar}. */
     private static Node<Msg> status(Model m, Kit<Msg> k) {
-        var ui = k.ui();
-        var t = k.theme();
-        var parts = new ArrayList<Node<Msg>>();
-        if (!m.notice().isEmpty()) {
-            parts.add(item(k, k.text(m.notice(), Type.XS).color(t.foreground()).maxLines(1), PATH));
-        } else {
-            var where = m.tab().flatMap(Pad.Tab::path)
-                    .map(p -> Library.holds(p) ? Library.label(p) : m.root().relativize(p.toAbsolutePath()).toString())
-                    .orElse(m.tab().map(Pad.Tab::name).orElse(m.root().toString()));
-            int slash = where.lastIndexOf('/') + 1; // the folder, then the name: only the folder gives way first
-            if (slash > 0) {
-                parts.add(ui.row(k.text(where.substring(0, slash), Type.XS).color(t.mutedForeground()).keepEnd())
-                        .padding(Insets.of(0, 0, 0, t.space(2))).giveUp(PATH).clip());
-            }
-            var name = fact(k, where.substring(slash), t.mutedForeground(), NAME, true);
-            parts.add(slash > 0 ? name.padding(Insets.of(0, t.space(2), 0, 0)) : name);
-        }
-        parts.add(ui.spacer());
-        m.keys().waitingLabel(lotus.api.Platform.current())
-                .ifPresent(label -> parts.add(item(k, k.text(label, Type.XS).color(t.foreground()).maxLines(1), 0)));
-        m.tab().ifPresent(tab -> {
-            switch (tab) {
-                case Pad.Doc d -> textFacts(m, d, k, parts);
-                case Pad.Picture p -> {
-                    var image = p.image();
-                    parts.add(fact(k, image.width() + " \u00d7 " + image.height() + " pixels", t.mutedForeground(), 0, false));
-                    parts.add(fact(k, image.format().label(), t.mutedForeground(), ENCODING, false));
-                    parts.add(fact(k, size(p.size()), t.mutedForeground(), ENDS, false));
-                }
-                case Pad.Other o -> parts.add(fact(k, size(o.size()), t.mutedForeground(), 0, false));
-                case Pad.Results r -> parts.add(fact(k, ReferencesView.summary(r.view(), References.shown(r.view())),
-                        t.mutedForeground(), 0, false));
-            }
-        });
-        var keyed = new ArrayList<Node.Keyed<Msg>>();
-        for (int i = 0; i < parts.size(); i++) {
-            keyed.add(parts.get(i).key(i));
-        }
-        return ui.column(k.separator(), ui.row(keyed).align(Align.CENTER)
-                .height(t.space(7)).padding(Insets.of(0, t.space(1), 0, t.space(1))).background(t.statusBar()));
-    }
-
-    /** A status item: its side padding makes the gaps, so an item that gives up takes its gap with it. */
-    private static Node.Box<Msg> item(Kit<Msg> k, Node<Msg> content, int rank) {
-        var box = k.ui().row(content).align(Align.CENTER).padding(Insets.symmetric(0, k.theme().space(2)));
-        return rank > 0 ? box.giveUp(rank).clip() : box;
-    }
-
-    /** A status item that reacts to the pointer and a click: a rounded veil of the status bar's height. */
-    private static Node.Box<Msg> pressable(Kit<Msg> k, Node.Box<Msg> item, Msg onPress) {
-        return k.quiet(item.height(k.theme().space(5)).radius(k.theme().radiusSm()).onPress(onPress));
-    }
-
-    /** One fact on one line, which keeps its end if it is the file's name and is cut. */
-    private static Node.Box<Msg> fact(Kit<Msg> k, String label, lotus.api.Color tone, int rank, boolean name) {
-        var text = k.text(label, Type.XS).color(tone);
-        return item(k, name ? text.keepEnd() : text.noWrap(), rank);
-    }
-
-    /** What the status bar says of a text document: caret, language, encoding, line ends, indent, edits, code. */
-    private static void textFacts(Model m, Pad.Doc d, Kit<Msg> k, List<Node<Msg>> parts) {
-        var t = k.theme();
-        var c = d.caret();
-        var at = "Ln " + c.line() + ", Col " + c.column() + (c.selected() > 0 ? " (" + c.selected() + " selected)" : "");
-        var server = Code.serverState(m, d);
-        parts.add(fact(k, at, t.mutedForeground(), 0, false));
-        parts.add(fact(k, language(d), t.mutedForeground(), LANGUAGE, false));
-        parts.add(pressable(k, item(k, k.text(Disk.shortLabel(d.encoding()), Type.XS).color(t.mutedForeground()).noWrap(),
-                ENCODING), new Encodings.Show(d.dirty() || d.path().isEmpty() ? Pad.Panel.SAVE_ENCODING
-                        : Pad.Panel.REOPEN_ENCODING)));
-        parts.add(fact(k, d.eol().label(), t.mutedForeground(), ENDS, false));
-        parts.add(pressable(k, item(k, k.text(d.indent().label(), Type.XS).color(t.mutedForeground()).noWrap(), INDENT),
-                new Pad.CycleIndent()));
-        if (d.dirty()) {
-            parts.add(fact(k, "Edited", t.warning(), EDITED, false));
-        } else if (d.readOnly()) {
-            parts.add(fact(k, "Read-only", t.warning(), EDITED, false));
-        }
-        parts.add(item(k, Code.problemCounts(m, k), 0));
-        if (!server.isEmpty()) {
-            parts.add(item(k, k.text(server, Type.XS).color(t.mutedForeground()).maxLines(1), SERVER));
-        }
+        return StatusBar.view(m, k);
     }
 }
