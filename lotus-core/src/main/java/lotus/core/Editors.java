@@ -494,7 +494,7 @@ final class Editors {
                 while (col < raw.length() && !Character.isWhitespace(raw.charAt(col))) {
                     col++;
                 }
-                if (col > start) {
+                if (col > start && start < maxCols) { // a word that starts past the strip's edge shows nothing
                     int at = start + seg.from();
                     var colour = tokens.stream().filter(t -> Lines.expandedIndex(seg.raw(),
                                     Math.min(t.start(), seg.raw().length())) <= at
