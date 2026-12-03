@@ -2253,7 +2253,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         synchronized (this) {
             all = new ArrayList<>(servers.values());
             servers.clear();
-            down.clear(); // a restart waiting to happen does not
+            down.clear(); // and no stopped server is started again later
         }
         var stopping = new ArrayList<CompletableFuture<Void>>();
         for (var f : all) {
