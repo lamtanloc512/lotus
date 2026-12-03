@@ -761,7 +761,7 @@ final class Menus {
                         k.text("The model reads the whole session each time: the conversation, files it read, the"
                                 + " system prompt and tools. It has written " + HarnessView.tokens(used.output())
                                 + " tokens so far.", Type.XS).color(t.mutedForeground()),
-                        k.button("New session", new Harness.NewSession(), Kit.Variant.OUTLINE, Kit.Size.SM))
+                        k.button("New session", new Harness.NewSession(), Kit.Variant.SECONDARY, Kit.Size.SM))
                 .gap(t.space(2.5f)).width(width).padding(Insets.all(t.space(4))).radius(t.radiusLg())
                 .border(1, t.border()).background(t.card()).shadow(k.shadowLg());
         return k.popover(at, width, 330, panel, new CloseMenu());

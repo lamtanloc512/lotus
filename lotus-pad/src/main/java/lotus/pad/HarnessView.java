@@ -494,11 +494,11 @@ final class HarnessView {
         var t = k.theme();
         var or = ui.row(ui.column(k.separator()).grow(1), k.text("or", Type.XS).color(t.mutedForeground()),
                 ui.column(k.separator()).grow(1)).gap(t.space(3)).align(Align.CENTER);
-        var console = ui.row(k.button("Sign in with Anthropic", new Harness.SignIn(), Kit.Variant.OUTLINE),
+        var console = ui.row(k.button("Sign in with Anthropic", new Harness.SignIn(), Kit.Variant.SECONDARY),
                         k.text("Uses your Anthropic Console account (API usage), through the ant command line.", Type.XS)
                                 .color(t.mutedForeground()).grow(1))
                 .gap(t.space(3)).align(Align.CENTER);
-        var codex = ui.row(k.button("Use Codex with ChatGPT", new Harness.SignInCodex(), Kit.Variant.OUTLINE),
+        var codex = ui.row(k.button("Use Codex with ChatGPT", new Harness.SignInCodex(), Kit.Variant.SECONDARY),
                         k.text("Runs OpenAI's Codex command line on this folder; Codex signs in with your ChatGPT plan.",
                                 Type.XS).color(t.mutedForeground()).grow(1))
                 .gap(t.space(3)).align(Align.CENTER);

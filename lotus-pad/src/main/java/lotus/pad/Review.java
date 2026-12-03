@@ -700,7 +700,7 @@ final class Review {
                         k.button(working.filter(w -> w.startsWith("Committing")).orElse("Commit"), new Commit(),
                                 canCommit ? Kit.Variant.PRIMARY : Kit.Variant.SECONDARY, Kit.Size.SM),
                         k.button(working.filter(w -> w.startsWith("Pushing")).orElse("Create Pull Request"),
-                                new PullRequest(), Kit.Variant.OUTLINE, Kit.Size.SM))
+                                new PullRequest(), Kit.Variant.SECONDARY, Kit.Size.SM))
                 .gap(t.space(1.5f)).align(Align.CENTER);
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
         rows.add(send.key("send"));
