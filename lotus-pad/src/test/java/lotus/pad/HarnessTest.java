@@ -438,6 +438,8 @@ class HarnessTest {
         app.type("Say new").key("enter").settle().press("Deny").settle();
         assertThat(Files.readString(root.resolve("Greeting.java"))).contains("old");
         assertThat(app.state().harness().session().changes()).isEmpty();
+        assertThat(app.dump()).contains("text \"1 not run\"");
+        app.press("Edited Greeting.java").settle();
         assertThat(app.dump()).contains("text \"Not run\"");
     }
 
@@ -835,7 +837,8 @@ class HarnessTest {
         assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.IDLE);
         assertThat(app.dump()).doesNotContain("The agent wants to:").contains("text \"Fetched docs.oracle.com\"")
                 .doesNotContain(LONG_URL); // a finished card is closed to its header
-        app.press("Fetched docs.oracle.com").settle();
+        app.press("Fetched docs.oracle.com").settle(); // the group's line opens to the call's row
+        app.send(new Harness.Flip(Chat.card(app.state().harness().session().id(), "c1"))).settle();
         assertThat(app.dump()).contains(LONG_URL);
     }
 
@@ -903,7 +906,7 @@ class HarnessTest {
     void aDeniedFetchReadsAsNotRun() {
         var app = harness(fetching());
         app.type("Read the docs").key("enter").settle().press("Deny").settle();
-        assertThat(app.dump()).contains("text \"Not run\"").contains("text \"Fetched docs.oracle.com\"");
+        assertThat(app.dump()).contains("text \"1 not run\"").contains("text \"Fetched docs.oracle.com\"");
     }
 
     @Example

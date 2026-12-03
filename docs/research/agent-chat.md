@@ -31,7 +31,8 @@ changed, the composer chooses the model, and a side panel or footer counts conte
    the line). A reply streaming in keeps its nodes: blocks are keyed by place, and a fence not yet closed is code
    already. `Markdown.cached` remembers what it read lately (bounded in texts and characters), so a long transcript
    does not parse every reply each frame. Hover cards use the same reader and view.
-2. **Tool cards fold.** A card's header (chevron, icon, what it did, `+a −r`, its state) opens and closes it. A card
+2. **Tool cards fold.** (Since item 10 a card is the detail of a row in a group of steps; a sub-agent's `name › tool`
+   call still has its own card.) A card's header (chevron, icon, what it did, `+a −r`, its state) opens and closes it. A card
    is open while its tool runs, waits for an answer or failed, and closed once it ends well, until the user turns it
    (`Chat.flipped`: the press flips it from that default). Open, it shows the command and its output, the edit as a
    diff, or the output in the code font, clipped to 12 lines (a command's last 12) with "Show all N lines", and
@@ -104,6 +105,39 @@ changed, the composer chooses the model, and a side panel or footer counts conte
     ends before the model read a steer puts it first in the queue, so it is the next request; Stop gives unread steers
     back to the composer. The steer is `Session.Steer` (read or not) in the pure model, with its laws in
     `SteeringLawsTest`; how each backend delivers one is in [agent-harness.md](agent-harness.md), "Steering".
+
+11. **Steps as prose (task 8.2).** The transcript reads like Claude's desktop app: a request is a bubble on the right,
+   a reply is rendered Markdown with no card, and the tool calls between them fold into one muted line each ("Ran 4
+   commands, read README.md" and a chevron). The pure `Steps` cuts a session's items into parts, a partition:
+   a `Group` is a run of tool calls with the thinking, checkpoints and `todo_write` calls between them (it begins
+   with a call, and the call id of its first tool is its key); an `Agents` run is consecutive sub-agents (their card,
+   as before); every other item (a request, a reply, a notice, the plan, a summary, and a call a sub-agent made, named
+   `name › tool`) ends the run and stands alone. A request sent in the middle of a turn is such a wall, so it
+   splits the run into two groups. Streaming adds to the newest part only and never changes the key of an earlier
+   one, so nothing is re-keyed or reopened as a turn goes on. The line is `Steps.summary`: kinds counted in the
+   order they first appear (`Ran 4 commands`, `read README.md` or `read 3 files`, `edited Pad.java and 2 more`,
+   `searched 2 patterns`, `fetched github.com`, `used diagnostics 2 times`), the first word capitalised, then `1
+   failed` in the error colour and `1 not run` in the muted one. While the agent works in the newest group (the
+   session is running and the group is its last part, `HarnessView.lives`) the line is the live one: spinner, what
+   it does now (`doing`, `running`, with its ellipsis) and the clock; it becomes the summary when something follows
+   or the turn ends. The separate working line stays for the time between groups (the model thinking before its
+   first call, writing the answer after a run) and for a sub-agent's dialog when its newest part is not a group.
+   A group is closed until the user presses it, except while a call waits for an answer or failed
+   (`Steps.openByDefault`); open, it is a row per call (chevron, icon, what it did, `+a −r`, state; a command by
+   what it ran), and a press on a row opens the call's detail as the card's body was (command and output, diff,
+   Open file, Open diff), open by itself for a failed call (`Steps.rowOpenByDefault`). Both presses are `Chat.flipped`
+   keys, `Chat.steps(session, firstCall)` and `Chat.card(session, call)`. A call of a sub-agent shown as `name › tool`
+   keeps its card. The bubble is a row split 3 to 7 whose larger side holds the bubble against its right edge, so it
+   is at most 70% of the width and no wider than its text; Copy and Revert stay under it while the agent is idle.
+   Laws in `StepsLawsTest` (the parts in order are the items; a group holds no request, reply, notice, plan or
+   summary; adding an item changes only the newest part and keeps its key; the summary names each kind once in the
+   order of first appearance and counts failures; a group is open exactly when a call waits or failed) and views in
+   `StepsViewTest`; the pictures come from `StepsShotsTest` (`-Dlotus.shots=<dir>`).
+
+   ![A turn: replies between runs of steps, one run open with a failed call](../images/agent-steps.png)
+   ![The same in the dark look](../images/agent-steps-dark.png)
+   ![The newest run working: its live line with the clock](../images/agent-steps-live.png)
+   ![The same in the dark look](../images/agent-steps-live-dark.png)
 
 Kept from before: the working status line with its spinner, current step and clock; the queue of requests typed
 while the agent works (now with ⌘↩); Revert per request (checkpoints); approvals with previews.

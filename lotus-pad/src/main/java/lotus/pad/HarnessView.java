@@ -143,10 +143,10 @@ final class HarnessView {
         if (h.library().reopened().contains(s.id()) && !s.items().isEmpty()) {
             keyed.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()).key("reopened"));
         }
-        keyed.addAll(transcript(m, s, k));
+        keyed.addAll(transcript(m, s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k));
         if (s.phase() == Session.Phase.ASKING) {
             keyed.add(entering(approval(s, k), k).key("asking"));
-        } else if (s.phase() == Session.Phase.RUNNING) {
+        } else if (s.phase() == Session.Phase.RUNNING && !lives(s)) {
             keyed.add(entering(working(s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k), k).key("working"));
         }
         var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6)))
@@ -158,63 +158,123 @@ final class HarnessView {
     }
 
     /**
-     * Session {@code s}'s conversation, an item each keyed by the session and its place (the session's own, or a
-     * sub-agent's in its dialog): requests, replies, thinking, tool cards, the plan, notices and summaries, the
-     * sub-agents it started together as one card, and under each finished turn its end.
+     * Session {@code s}'s conversation as {@link Steps} cuts it, a part each keyed by what it is (the session and
+     * its first item, or for a group of steps its first call), in a session's own view or a sub-agent's dialog:
+     * requests as bubbles, replies as prose, a group of tool calls as one line that opens to a row per call (the
+     * newest group, while the agent works in it, as the live line with the clock {@code elapsed}), thinking, the
+     * plan, notices and summaries, the sub-agents it started together as one card, and under each finished turn its end.
      */
-    static List<Node.Keyed<Pad.Msg>> transcript(Pad.Model m, Session s, Kit<Pad.Msg> k) {
-        var ui = k.ui();
-        var t = k.theme();
+    static List<Node.Keyed<Pad.Msg>> transcript(Pad.Model m, Session s, Optional<Integer> elapsed, Kit<Pad.Msg> k) {
+        return transcript(m, s, elapsed, Optional.empty(), k);
+    }
+
+    /** {@link #transcript(Pad.Model, Session, Optional, Kit)} with what the backend says it does ({@code status}) on the live line. */
+    static List<Node.Keyed<Pad.Msg>> transcript(Pad.Model m, Session s, Optional<Integer> elapsed,
+                                                Optional<String> status, Kit<Pad.Msg> k) {
         var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
         var chat = m.harness().layout().chat();
-        var syntax = m.colours(t);
+        var syntax = m.colours(k.theme());
         var items = s.items();
-        for (int i = 0; i < items.size(); i++) {
-            var item = items.get(i);
-            if (item instanceof Session.Checkpoint || item instanceof Session.Tool tool && tool.name().equals("todo_write")) {
-                continue; // kept for rewinding; the plan shows as its own card
-            }
-            int first = i;
-            if (item instanceof Session.SubAgent) { // started together: one card, checkpoints between them unseen
-                var group = new ArrayList<Session.SubAgent>();
-                while (i < items.size() && (items.get(i) instanceof Session.SubAgent
-                        || items.get(i) instanceof Session.Checkpoint)) {
-                    if (items.get(i) instanceof Session.SubAgent a) {
-                        group.add(a);
-                    }
-                    i++;
-                }
-                i--;
-            }
-            Node<Pad.Msg> part = switch (item) {
-                case Session.User(var text) -> request(text, s, i, k);
-                case Session.Steer steer -> SteerView.steer(steer, k);
-                case Session.Reply(var _, var text) -> reply(text, syntax, k);
-                case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), i),
-                        chat.open(Chat.thought(s.id(), i), s.busy() && i == items.size() - 1), k);
-                case Session.Tool tool -> toolCard(tool, s, chat, k);
-                case Session.Notice(var text, var error) -> k.text(text, Type.SM)
-                        .color(error ? t.destructive() : t.mutedForeground());
-                case Session.Checkpoint _ -> ui.row();
-                case Session.Plan(var todos) -> plan(todos, k);
-                case Session.Summary(var text) -> ui.column(
-                                ui.row(k.icon(Icons.HISTORY, 14).color(t.mutedForeground()),
-                                        k.text("Conversation compacted. The agent goes on from this summary:", Type.XS)
-                                                .fontWeight(FontWeight.MEDIUM).color(t.mutedForeground())).gap(t.space(1.5f))
-                                        .align(Align.CENTER),
-                                k.text(text.strip(), Type.SM).color(t.mutedForeground()))
-                        .gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border());
-                case Session.SubAgent _ -> SubAgentsView.card(s, items.subList(first, i + 1).stream()
-                        .filter(x -> x instanceof Session.SubAgent).map(x -> (Session.SubAgent) x).toList(), k);
+        var parts = Steps.parts(items);
+        for (int p = 0; p < parts.size(); p++) {
+            var part = parts.get(p);
+            var shown = switch (part) {
+                case Steps.One(var at, var item) -> one(item, at, s, chat, syntax, k);
+                case Steps.Group g -> Optional.of(group(g, s.phase() == Session.Phase.RUNNING && p == parts.size() - 1,
+                        elapsed, status, s, chat, k));
+                case Steps.Agents a -> Optional.of(SubAgentsView.card(s, a.agents(), k));
             };
-            keyed.add(entering(part, k).key(s.id() + ":" + first));
-            boolean ends = i == items.size() - 1 ? !s.busy() : items.get(i + 1) instanceof Session.User;
+            var key = part instanceof Steps.Group g ? Chat.steps(s.id(), g.key()) : s.id() + ":" + part.first();
+            shown.ifPresent(node -> keyed.add(entering(node, k).key(key)));
+            int last = part.last();
+            boolean ends = last == items.size() - 1 ? !s.busy() : items.get(last + 1) instanceof Session.User;
             if (ends) {
-                var at = i;
-                turnEnd(s, i, k).ifPresent(end -> keyed.add(entering(end, k).key(s.id() + ":end:" + at)));
+                turnEnd(s, last, k).ifPresent(end -> keyed.add(entering(end, k).key(s.id() + ":end:" + last)));
             }
         }
         return keyed;
+    }
+
+    /** Whether the newest part of {@code s} is a group of steps the agent is working in: its line is the live one. */
+    static boolean lives(Session s) {
+        var parts = Steps.parts(s.items());
+        return s.phase() == Session.Phase.RUNNING && !parts.isEmpty() && parts.getLast() instanceof Steps.Group;
+    }
+
+    /** An item that stands alone, as drawn; nothing for what is kept and never shown (a checkpoint, the plan's tool). */
+    private static Optional<Node<Pad.Msg>> one(Session.Item item, int at, Session s, Chat chat,
+                                              lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        return Optional.<Node<Pad.Msg>>ofNullable(switch (item) {
+            case Session.User(var text) -> request(text, s, at, k);
+            case Session.Steer steer -> SteerView.steer(steer, k);
+            case Session.Reply(var _, var text) -> reply(text, syntax, k);
+            case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), at),
+                    chat.open(Chat.thought(s.id(), at), s.busy() && at == s.items().size() - 1), k);
+            case Session.Tool tool when Steps.role(tool) == Steps.Role.SILENT -> null;
+            case Session.Tool tool -> toolCard(tool, s, chat, k);
+            case Session.Notice(var text, var error) -> k.text(text, Type.SM)
+                    .color(error ? t.destructive() : t.mutedForeground());
+            case Session.Checkpoint _ -> null;
+            case Session.Plan(var todos) -> plan(todos, k);
+            case Session.Summary(var text) -> ui.column(
+                            ui.row(k.icon(Icons.HISTORY, 14).color(t.mutedForeground()),
+                                    k.text("Conversation compacted. The agent goes on from this summary:", Type.XS)
+                                            .fontWeight(FontWeight.MEDIUM).color(t.mutedForeground())).gap(t.space(1.5f))
+                                    .align(Align.CENTER),
+                            k.text(text.strip(), Type.SM).color(t.mutedForeground()))
+                    .gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border());
+            case Session.SubAgent _ -> null;
+        });
+    }
+
+    /**
+     * A group of steps: one muted line that says what they were ("Ran 4 commands, read README.md", with how many
+     * failed in the error colour), or while the agent works in the group the live line (a spinner, what it does
+     * now, the clock); a press opens it to a row per call and per thought, and a press on a row to that call's
+     * detail. Open while a call waits for an answer or failed, until the user says otherwise ({@link Chat#open}).
+     */
+    private static Node<Pad.Msg> group(Steps.Group g, boolean live, Optional<Integer> elapsed, Optional<String> status,
+                                       Session s, Chat chat, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var key = Chat.steps(s.id(), g.key());
+        boolean open = chat.open(key, Steps.openByDefault(g));
+        var chevron = k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground());
+        var line = new ArrayList<Node<Pad.Msg>>();
+        if (live) {
+            line.addAll(liveLine(s, elapsed, status, k));
+        } else {
+            var sum = Steps.summary(g.tools());
+            line.add(k.text(sum.text(), Type.SM).color(t.mutedForeground()).maxLines(1).giveUp(1));
+            if (sum.failed() > 0) {
+                line.add(k.text(sum.failed() + " failed", Type.XS).color(t.destructive()).noWrap());
+            }
+            if (sum.denied() > 0) {
+                line.add(k.text(sum.denied() + " not run", Type.XS).color(t.mutedForeground()).noWrap());
+            }
+        }
+        line.add(chevron);
+        var head = ui.row(k.item(Kit.Size.XS, false, line).onPress(new Harness.Flip(key)));
+        if (!open) {
+            return head;
+        }
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (int j = 0; j < g.items().size(); j++) {
+            switch (g.items().get(j)) {
+                case Session.Tool tool when Steps.role(tool) == Steps.Role.CALL ->
+                        rows.add(step(tool, s, chat, k).key(tool.call()));
+                case Session.Thought(var _, var text) -> {
+                    var at = Chat.thought(s.id(), g.first() + j);
+                    rows.add(thought(text, at, chat.open(at, false), k).key("thought-" + j));
+                }
+                default -> {
+                }
+            }
+        }
+        return ui.column(head.key("head"), ui.column(rows).gap(t.space(0.5f))
+                .padding(Insets.of(0, 0, 0, t.space(3))).key("rows"));
     }
 
     // ---- the working status --------------------------------------------------------------------
@@ -236,12 +296,19 @@ final class HarnessView {
      * the backend gave (a silent process, a request tried again) is the label's text as it is.
      */
     static Node<Pad.Msg> working(Session s, Optional<Integer> elapsed, Optional<String> status, Kit<Pad.Msg> k) {
+        var line = liveLine(s, elapsed, status, k);
+        return k.ui().row(line.get(0), line.get(1), line.get(2)).gap(k.theme().space(2)).align(Align.CENTER);
+    }
+
+    /** The live line's parts: the spinner, what the session does now in a shimmering label, the clock. */
+    private static List<Node<Pad.Msg>> liveLine(Session s, Optional<Integer> elapsed, Optional<String> status,
+                                               Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var label = k.shimmer(k.text(status.orElseGet(() -> doing(s) + "…"), Type.SM).color(t.mutedForeground()).maxLines(1)).giveUp(1).clip();
         Node<Pad.Msg> time = elapsed.<Node<Pad.Msg>>map(n -> k.text(clock(n), Type.XS).color(t.mutedForeground())
                 .fontFamily(t.fonts().mono()).noWrap()).orElseGet(ui::row);
-        return ui.row(k.spinner(14, t.mutedForeground()), label, time).gap(t.space(2)).align(Align.CENTER);
+        return List.of(k.spinner(14, t.mutedForeground()), label, time);
     }
 
     /**
@@ -557,15 +624,16 @@ final class HarnessView {
     }
 
     /**
-     * A request in its bubble, and under it, when the agent is not working, quiet text buttons: copy it, and go back
-     * to before it.
+     * A request in its bubble, right-aligned and at most 70% of the width (a row split 3 to 7 whose larger side
+     * holds the bubble against its right edge), and under it, when the agent is not working, quiet text buttons:
+     * copy it, and go back to before it.
      */
     private static Node<Pad.Msg> request(String text, Session s, int index, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var bubble = ui.row(ui.spacer(), ui.column(prose(text, k))
-                .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f))).radius(t.radiusLg())
-                .background(t.muted()).maxWidth(620));
+        var bubble = ui.row(ui.row().grow(3), ui.row(ui.spacer(), ui.column(prose(text, k))
+                        .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f))).radius(t.radiusLg())
+                        .background(t.muted())).width(0).grow(7));
         if (s.busy()) {
             return bubble;
         }
@@ -824,6 +892,13 @@ final class HarnessView {
         };
     }
 
+    /** How a call reads as a row of an open group: a command by its first line, any other call as {@link #summary}. */
+    static String stepLabel(Session.Tool tool) {
+        return tool.name().equals("execute")
+                ? "Ran " + cut(shown(tool.input(), "command").strip().lines().findFirst().orElse("a command"))
+                : summary(tool);
+    }
+
     /** The host of an address, or the address itself (cut) when it has none. */
     static String host(String url) {
         var text = url.strip();
@@ -870,17 +945,60 @@ final class HarnessView {
         var t = k.theme();
         var key = Chat.card(s.id(), tool.call());
         boolean open = chat.open(key, Chat.openByDefault(tool));
-        var head = ui.row(k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground()),
-                        k.icon(icon(tool), 14),
-                        k.text(summary(tool), Type.SM).color(t.foreground()).maxLines(1).grow(1),
-                        badge(tool, s, k), toolState(tool, k))
-                .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
-                .hover(Style.empty().background(k.hover())).active(Style.empty().background(k.pressed()))
-                .transition(Kit.COLORS).onPress(new Harness.Flip(key));
+        var head = toolHead(tool, s, open, key, false, k);
         var card = ui.column(head).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
         if (!open) {
             return card;
         }
+        var body = new ArrayList<Node.Keyed<Pad.Msg>>();
+        body.add(head.key("head"));
+        body.add(k.separator().key("rule"));
+        body.addAll(toolParts(tool, s, chat, key, k));
+        return ui.column(body).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
+    }
+
+    /**
+     * One call of an open group of steps: a flat row (chevron, icon, what it did, its state) that a press opens to the
+     * call's detail, the card's body, under it in a bordered box; a failed call shows it until the user says otherwise.
+     */
+    private static Node<Pad.Msg> step(Session.Tool tool, Session s, Chat chat, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var key = Chat.card(s.id(), tool.call());
+        boolean open = chat.open(key, Steps.rowOpenByDefault(tool));
+        var head = toolHead(tool, s, open, key, true, k).height(t.space(7)).radius(t.radiusMd());
+        if (!open) {
+            return head;
+        }
+        var body = ui.column(toolParts(tool, s, chat, key, k)).radius(t.radiusMd()).border(1, t.border())
+                .background(t.card()).clip();
+        return ui.column(List.of(head.key("head"), body.key("body"))).gap(t.space(1));
+    }
+
+    /**
+     * A call's header row, which opens or closes its detail. As a row of a group ({@code row}) it is written in the
+     * quiet colour, a command by what it ran.
+     */
+    private static Node.Box<Pad.Msg> toolHead(Session.Tool tool, Session s, boolean open, String key, boolean row,
+                                              Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        return ui.row(k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground()),
+                        k.icon(icon(tool), 14),
+                        k.text(row ? stepLabel(tool) : summary(tool), Type.SM)
+                                .color(row ? t.mutedForeground() : t.foreground()).maxLines(1)
+                                .grow(1),
+                        badge(tool, s, k), toolState(tool, k))
+                .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
+                .hover(Style.empty().background(k.hover())).active(Style.empty().background(k.pressed()))
+                .transition(Kit.COLORS).onPress(new Harness.Flip(key));
+    }
+
+    /** What a call's detail shows: what it worked on and gave back, and quiet buttons to copy and open it. */
+    private static List<Node.Keyed<Pad.Msg>> toolParts(Session.Tool tool, Session s, Chat chat, String key,
+                                                       Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         var actions = new ArrayList<Node.Keyed<Pad.Msg>>();
         var output = tool.output().strip();
@@ -943,11 +1061,7 @@ final class HarnessView {
             parts.add(ui.row(actions).gap(t.space(0.5f)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(1.5f)))
                     .key("actions"));
         }
-        var body = new ArrayList<Node.Keyed<Pad.Msg>>();
-        body.add(head.key("head"));
-        body.add(k.separator().key("rule"));
-        body.addAll(parts);
-        return ui.column(body).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
+        return parts;
     }
 
     /**
