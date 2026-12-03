@@ -423,6 +423,18 @@ class ModelMenuTest {
     }
 
     @Example
+    void theWheelScrollsTheListInsideTheMenu() {
+        var port = new Fake();
+        port.catalog = zen();
+        var app = opened(port);
+        var at = where(app, "Claude Opus 4.5");
+        var before = where(app, "DeepSeek R1").y();
+        app.scroll(at.x(), at.y(), 120).idle();
+        assertThat(where(app, "DeepSeek R1").y()).isLessThan(before - 50);
+        assertThat(app.state().menu()).isPresent();
+    }
+
+    @Example
     void typingNarrowsTheRowsToTheModelsWithEveryWordAndEnterPicks() {
         var port = new Fake();
         port.catalog = zen();
