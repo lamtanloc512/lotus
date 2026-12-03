@@ -103,8 +103,11 @@ public final class ClaudeEvents {
         }
     }
 
-    /** The turn ended well, having written {@code output} tokens in all. */
-    public record Done(int output) implements Event {
+    /**
+     * The turn ended well, having written {@code output} tokens in all; {@code window} is the context window of
+     * the model that read most in the turn, as the result's {@code modelUsage} says ({@code 0}: it did not).
+     */
+    public record Done(int output, int window) implements Event {
     }
 
     /** The turn ended in an error, for {@code message}, having written {@code output} tokens. */
@@ -181,13 +184,18 @@ public final class ClaudeEvents {
             }
         }
         var usage = message.path("usage");
-        if (usage.isObject()) {
-            out.add(new Agent(new AgentEvent.Usage(context(usage), 0)));
+        if (usage.isObject() && !e.hasNonNull("parent_tool_use_id")) {
+            out.add(new Agent(new AgentEvent.Usage(context(usage), usage.path("cache_read_input_tokens").asInt(0), 0, 0)));
         }
         return out;
     }
 
-    /** The tokens a call read: the conversation as sent, cached or not. */
+    /**
+     * The tokens one message's call read: the conversation as sent. Anthropic reports the cache's two parts apart
+     * from {@code input_tokens}, so the three add up. This is one message's usage; a sub-agent's messages (they
+     * name a {@code parent_tool_use_id}) read a window of their own, and the {@code result}'s usage is the sum
+     * over the whole turn, so neither says what is in the session's window.
+     */
     static int context(JsonNode usage) {
         return usage.path("input_tokens").asInt(0) + usage.path("cache_creation_input_tokens").asInt(0)
                 + usage.path("cache_read_input_tokens").asInt(0);
@@ -235,10 +243,26 @@ public final class ClaudeEvents {
         return String.join("\n", parts);
     }
 
+    /** The window of the model in {@code modelUsage} that read the most, whose messages are the session's. */
+    static int window(JsonNode modelUsage) {
+        long most = -1;
+        int window = 0;
+        for (var model : modelUsage) {
+            long read = model.path("inputTokens").asLong(0) + model.path("cacheReadInputTokens").asLong(0)
+                    + model.path("cacheCreationInputTokens").asLong(0);
+            int size = Math.clamp(model.path("contextWindow").asLong(0), 0, Integer.MAX_VALUE);
+            if (read > most || read == most && size > window) {
+                most = read;
+                window = size;
+            }
+        }
+        return window;
+    }
+
     private static Event result(JsonNode e) {
         int output = e.path("usage").path("output_tokens").asInt(0);
         if (!e.path("is_error").asBoolean(false)) {
-            return new Done(output);
+            return new Done(output, window(e.path("modelUsage")));
         }
         var errors = new ArrayList<String>();
         for (var x : e.path("errors")) {

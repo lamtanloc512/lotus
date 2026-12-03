@@ -33,7 +33,8 @@ public final class Wire {
             }
             case AgentEvent.FileChanged(var path, var before, var after) ->
                     o.put("type", "file_changed").put("path", path).put("before", before).put("after", after);
-            case AgentEvent.Usage(var context, var output) -> o.put("type", "usage").put("context", context).put("output", output);
+            case AgentEvent.Usage(var context, var cached, var output, var window) -> o.put("type", "usage")
+                    .put("context", context).put("cached", cached).put("output", output).put("window", window);
             case AgentEvent.Note(var text) -> o.put("type", "note").put("text", text);
             case AgentEvent.Todos(var todos) -> {
                 o.put("type", "plan");

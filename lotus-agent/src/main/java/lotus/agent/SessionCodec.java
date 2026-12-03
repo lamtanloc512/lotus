@@ -15,7 +15,7 @@ import lotus.api.Result;
  *
  * <pre>
  * lotus-session  1
- * id  title  root  saved  phase  reply  mode  usage(context, output)  items(n)  changes(n)   one line each, key first
+ * id  title  root  saved  phase  reply  mode  usage(context, cached, output, window; version 3, before it context, output)  items(n)  changes(n)   one line each, key first
  * item  user|reply|thought|tool|notice|checkpoint|summary|plan  fields...  (the last three: version 2)
  * change  key  path  before  after  accepted   (accepted: version 2; before it, the same as before) n lines
  * end
@@ -36,7 +36,7 @@ public final class SessionCodec {
     }
 
     /** The format this code writes and the newest it reads. */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     private static final String MAGIC = "lotus-session";
     private static final String END = "end";
@@ -72,7 +72,8 @@ public final class SessionCodec {
         row(out, "phase", s.phase().name());
         row(out, "reply", s.reply());
         row(out, "mode", s.mode().name());
-        row(out, "usage", String.valueOf(s.usage().context()), String.valueOf(s.usage().output()));
+        row(out, "usage", String.valueOf(s.usage().context()), String.valueOf(s.usage().cached()),
+                String.valueOf(s.usage().output()), String.valueOf(s.usage().window()));
         row(out, "items", String.valueOf(s.items().size()));
         row(out, "changes", String.valueOf(s.changes().size()));
         for (var item : s.items()) {
@@ -230,8 +231,10 @@ public final class SessionCodec {
             var phase = choice(Session.Phase.class, fields("phase", 1)[0]);
             var reply = fields("reply", 1)[0];
             var mode = choice(Session.Mode.class, fields("mode", 1)[0]);
-            var fields = fields("usage", 2);
-            var usage = new Session.Usage(integer(fields[0]), integer(fields[1]));
+            var fields = fields("usage", version >= 3 ? 4 : 2);
+            var usage = version >= 3
+                    ? new Session.Usage(integer(fields[0]), integer(fields[1]), integer(fields[2]), integer(fields[3]))
+                    : new Session.Usage(integer(fields[0]), 0, integer(fields[1]), 0);
             var items = count(fields("items", 1)[0]);
             var changes = count(fields("changes", 1)[0]);
             if (!ok()) {

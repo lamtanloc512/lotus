@@ -60,6 +60,8 @@ class SessionCodecLawsTest {
         return Combinators.combine(text(), text(), item().list().ofMaxSize(8), Arbitraries.of(Session.Phase.class),
                         text(), changes, Arbitraries.of(Session.Mode.class),
                         Combinators.combine(Arbitraries.integers().between(0, Integer.MAX_VALUE),
+                                Arbitraries.integers().between(0, Integer.MAX_VALUE),
+                                Arbitraries.integers().between(0, Integer.MAX_VALUE),
                                 Arbitraries.integers().between(0, Integer.MAX_VALUE)).as(Session.Usage::new))
                 .as(Session::new);
     }
@@ -162,8 +164,8 @@ class SessionCodecLawsTest {
 
     /** A newer format is refused by name, whatever follows. */
     @Property(tries = 200)
-    void aNewerVersionIsRefused(@ForAll("saved") SavedSession s, @ForAll @net.jqwik.api.constraints.IntRange(min = 3, max = 99) int v) {
-        var text = SessionCodec.encode(s).replaceFirst("^lotus-session\t2\n", "lotus-session\t" + v + "\nsomething new\n");
+    void aNewerVersionIsRefused(@ForAll("saved") SavedSession s, @ForAll @net.jqwik.api.constraints.IntRange(min = 4, max = 99) int v) {
+        var text = SessionCodec.encode(s).replaceFirst("^lotus-session\t3\n", "lotus-session\t" + v + "\nsomething new\n");
         assertThat(SessionCodec.decode(text)).isInstanceOfSatisfying(Result.Err.class,
                 e -> assertThat(e.message()).contains("newer Lotuspad").contains("format " + v));
         assertThat(SessionCodec.summary(text)).isInstanceOf(Result.Err.class);
@@ -175,14 +177,14 @@ class SessionCodecLawsTest {
             new Session.Tool("c1", "edit_file", "{\"path\":\"a.txt\"}", "a.txt", Session.ToolState.DONE, "Edited"),
             new Session.Checkpoint("a.txt", "old\n"),
             new Session.Notice("Stopped", false)), Session.Phase.IDLE, "", java.util.Map.of(
-            "a.txt", new FileChange("a.txt", "old\n", "new\n")), Session.Mode.ACCEPT_EDITS, new Session.Usage(10, 2)),
+            "a.txt", new FileChange("a.txt", "old\n", "new\n")), Session.Mode.ACCEPT_EDITS, new Session.Usage(10, 4, 2, 258400)),
             "/work/app", 1700000000000L);
 
-    /** The format as the version 2 file: a change here is a change of format and needs a new version. */
+    /** The format as the version 3 file: a change here is a change of format and needs a new version. */
     @Example
-    void versionTwoLooksLikeThis() {
+    void versionThreeLooksLikeThis() {
         assertThat(SessionCodec.encode(SAMPLE)).isEqualTo("""
-                lotus-session\t2
+                lotus-session\t3
                 id\ts1
                 title\tFix "it"
                 root\t/work/app
@@ -190,7 +192,7 @@ class SessionCodecLawsTest {
                 phase\tIDLE
                 reply\t
                 mode\tACCEPT_EDITS
-                usage\t10\t2
+                usage\t10\t4\t2\t258400
                 items\t5
                 changes\t1
                 item\tuser\tFix it\\nplease
@@ -209,22 +211,32 @@ class SessionCodecLawsTest {
         assertMessage(text.replace("phase\tIDLE", "phase\tSLEEPING"), "line 6", "unknown phase");
         assertMessage(text.replace("items\t5", "items\t9"), "line 17", "expected item");
         assertMessage(text.replace("item\tuser\t", "item\twizard\t"), "line 12", "unknown item");
-        assertMessage(text.replace("usage\t10\t2", "usage\tten\t2"), "line 9", "not a number");
+        assertMessage(text.replace("usage\t10\t4", "usage\tten\t4"), "line 9", "not a number");
         assertMessage("", "line 1", "expected lotus-session");
         assertMessage("hello", "line 1", "expected lotus-session");
         assertMessage(text + "more\n", "text after end");
-        assertMessage(text.replace("lotus-session\t2", "lotus-session\t0"), "not a session file");
+        assertMessage(text.replace("lotus-session\t3", "lotus-session\t0"), "not a session file");
     }
 
     /** A file of version 1, which had no checkpoints, still reads. */
     @Example
     void versionOneStillReads() {
-        var one = SessionCodec.encode(SAMPLE).replace("lotus-session\t2", "lotus-session\t1")
+        var one = SessionCodec.encode(SAMPLE).replace("lotus-session\t3", "lotus-session\t1")
+                .replace("usage\t10\t4\t2\t258400", "usage\t10\t2")
                 .replace("item\tcheckpoint\ta.txt\told\\n\n", "").replace("items\t5", "items\t4")
                 .replace("\tnew\\n\told\\n\n", "\tnew\\n\n");
         var back = SessionCodec.decode(one);
         assertThat(back).isInstanceOf(Result.Ok.class);
         assertThat(back.fold(SavedSession::session, e -> null).items()).hasSize(4);
+    }
+
+    /** A file of version 2 had two numbers for the usage, the tokens read and written; it reads with no cache or window. */
+    @Example
+    void versionTwoStillReads() {
+        var two = SessionCodec.encode(SAMPLE).replace("lotus-session\t3", "lotus-session\t2")
+                .replace("usage\t10\t4\t2\t258400", "usage\t10\t2");
+        Session.Usage usage = SessionCodec.decode(two).fold(x -> x.session().usage(), e -> null);
+        assertThat(usage).isEqualTo(new Session.Usage(10, 0, 2, 0));
     }
 
     private static void assertMessage(String text, String... parts) {

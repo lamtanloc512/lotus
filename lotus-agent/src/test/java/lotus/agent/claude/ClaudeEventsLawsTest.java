@@ -96,7 +96,7 @@ class ClaudeEventsLawsTest {
         assertThat(parse(TEXT)).containsExactly(
                 new ClaudeEvents.Agent(new AgentEvent.Thinking("u1:0", "Let me look.")),
                 new ClaudeEvents.Agent(new AgentEvent.Text("u1:1", "Hello")),
-                new ClaudeEvents.Agent(new AgentEvent.Usage(1023, 0)));
+                new ClaudeEvents.Agent(new AgentEvent.Usage(1023, 1000, 0, 0)));
     }
 
     @Example
@@ -184,9 +184,31 @@ class ClaudeEventsLawsTest {
         assertThat(s.items().getLast()).isEqualTo(new Session.Notice("Claude Code: Credit balance is too low", true));
     }
 
+    /** A sub-agent's message reads a window of its own: it says nothing of the session's. */
+    @Example
+    void aSubAgentsMessageDoesNotCountTowardTheContext() {
+        var sub = TEXT.replace("\"type\":\"assistant\",", "\"type\":\"assistant\",\"parent_tool_use_id\":\"toolu_9\",");
+        assertThat(parse(sub)).noneMatch(e -> e instanceof ClaudeEvents.Agent(AgentEvent.Usage _));
+        var main = TEXT.replace("\"type\":\"assistant\",", "\"type\":\"assistant\",\"parent_tool_use_id\":null,");
+        assertThat(parse(main)).anyMatch(e -> e instanceof ClaudeEvents.Agent(AgentEvent.Usage _));
+    }
+
+    /** The result's usage sums the turn's calls: it is the tokens written, never the context. */
+    @Example
+    void aResultEndsTheTurnWithTheTokensWrittenAndTheWindowOfTheModelThatReadMost() {
+        var result = """
+                {"type":"result","subtype":"success","is_error":false,"result":"Hello","num_turns":3,
+                "session_id":"abc-123","usage":{"input_tokens":9,"cache_read_input_tokens":3000,"output_tokens":42},
+                "modelUsage":{"claude-haiku-4-5":{"inputTokens":500,"outputTokens":20,"cacheReadInputTokens":0,
+                "cacheCreationInputTokens":0,"contextWindow":200000},
+                "claude-opus-5-5[1m]":{"inputTokens":9,"outputTokens":22,"cacheReadInputTokens":3000,
+                "cacheCreationInputTokens":40,"contextWindow":1000000}}}""".replace("\n", "");
+        assertThat(parse(result)).containsExactly(new ClaudeEvents.Done(42, 1_000_000));
+    }
+
     @Example
     void aResultEndsTheTurnWithTheTokensWritten() {
-        assertThat(parse(DONE)).containsExactly(new ClaudeEvents.Done(42));
+        assertThat(parse(DONE)).containsExactly(new ClaudeEvents.Done(42, 0));
         assertThat(parse("{\"type\":\"result\",\"subtype\":\"error_max_turns\",\"is_error\":true}"))
                 .containsExactly(new ClaudeEvents.Failed("Claude Code: Claude Code stopped after its most turns", 0));
     }

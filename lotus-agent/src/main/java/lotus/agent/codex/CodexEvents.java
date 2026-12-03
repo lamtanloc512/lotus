@@ -67,8 +67,11 @@ public final class CodexEvents {
         ADD, DELETE, UPDATE
     }
 
-    /** The turn finished: the tokens it read (the context) and wrote. */
-    public record Done(int context, int output) implements Event {
+    /**
+     * The turn finished, having written {@code output} tokens. {@code codex exec} reports only the sum over every
+     * model call of the turn, which says nothing about what is in the window, so no context comes with it.
+     */
+    public record Done(int output) implements Event {
     }
 
     /** The turn failed, for {@code message}. */
@@ -97,8 +100,7 @@ public final class CodexEvents {
             case "thread.started" -> List.of(new Started(e.path("thread_id").asText()));
             case "turn.completed" -> {
                 var u = e.path("usage");
-                yield List.of(new Done(u.path("input_tokens").asInt() + u.path("cached_input_tokens").asInt(),
-                        u.path("output_tokens").asInt()));
+                yield List.of(new Done(u.path("output_tokens").asInt()));
             }
             case "turn.failed" -> List.of(new Failed(e.path("error").path("message").asText("Codex failed")));
             case "item.started" -> started(e.path("item"));

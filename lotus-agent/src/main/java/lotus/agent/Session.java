@@ -31,13 +31,33 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     /**
      * Token counts.
      *
-     * @param context the tokens the model read in its last call: the conversation so far, with the system
-     *                prompt and the tools
+     * @param context the tokens in the model's window after its last call, as its backend counts them: the
+     *                conversation so far, with the system prompt and the tools ({@code 0}: none counted yet)
+     * @param cached  the part of {@code context} the provider served from its cache
      * @param output  the tokens the model wrote in this session
+     * @param window  the size of the model's window as the backend last reported it ({@code 0}: never reported)
      */
-    public record Usage(int context, int output) {
+    public record Usage(int context, int cached, int output, int window) {
         /** Nothing used yet. */
-        public static final Usage NONE = new Usage(0, 0);
+        public static final Usage NONE = new Usage(0, 0, 0, 0);
+
+        public Usage {
+            context = Math.max(0, context);
+            cached = Math.clamp(cached, 0, context);
+            output = Math.max(0, output);
+            window = Math.max(0, window);
+        }
+
+        /**
+         * This usage after {@code call}: its count replaces the last one unless it measured none, what it wrote
+         * adds to {@code output}, and a window it reports replaces the one known.
+         */
+        public Usage after(AgentEvent.Usage call) {
+            boolean counted = call.context() > 0;
+            return new Usage(counted ? call.context() : context, counted ? call.cached() : cached,
+                    (int) Math.min(Integer.MAX_VALUE, (long) output + call.output()),
+                    call.window() > 0 ? call.window() : window);
+        }
     }
 
     public Session {
@@ -188,7 +208,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     public Session compacted(String summary) {
         var list = new ArrayList<>(items);
         list.add(new Summary(summary));
-        return new Session(id, title, list, Phase.IDLE, "", changes, mode, new Usage(0, usage.output()));
+        return new Session(id, title, list, Phase.IDLE, "", changes, mode, new Usage(0, 0, usage.output(), usage.window()));
     }
 
     /** The calls waiting for the user's answer. */
@@ -275,7 +295,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                 phase = Phase.ASKING;
                 reply = id;
             }
-            case AgentEvent.Usage(var context, var output) -> usage = new Usage(context, usage.output() + output);
+            case AgentEvent.Usage call -> usage = usage.after(call);
             case AgentEvent.Note(var text) -> items.add(new Notice(text, false));
             case AgentEvent.Todos(var todos) -> {
                 int at = -1; // this request's plan, if it has one already

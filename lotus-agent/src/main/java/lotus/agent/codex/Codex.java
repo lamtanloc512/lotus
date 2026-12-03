@@ -287,8 +287,8 @@ public final class Codex {
                                 }
                             }
                             case CodexEvents.Changed changed -> changed(dir, changed, emit);
-                            case CodexEvents.Done(var context, var output) -> {
-                                emit.accept(new AgentEvent.Usage(context, output));
+                            case CodexEvents.Done(var output) -> {
+                                emit.accept(new AgentEvent.Usage(0, 0, output, 0));
                                 emit.accept(new AgentEvent.Finished("", false));
                                 ended = true;
                             }
