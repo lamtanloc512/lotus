@@ -92,4 +92,21 @@ class TermFeedTest {
         feed.close();
         assertThat(frames).isEmpty();
     }
+
+    @Example
+    void aSynchronizedUpdateIsShownWhenItEnds() throws InterruptedException {
+        var frames = new CopyOnWriteArrayList<TermFeed.Frame>();
+        var feed = new TermFeed(Terminal.of(20, 3), 1_000_000L, System::nanoTime, frames::add);
+        Thread.sleep(5);
+        feed.accept(bytes("\u001b[?2026hhalf"), 0, bytes("\u001b[?2026hhalf").length);
+        Thread.sleep(40);
+        assertThat(frames).isEmpty(); // half drawn: held back
+        feed.accept(bytes(" whole\u001b[?2026l"), 0, bytes(" whole\u001b[?2026l").length);
+        long deadline = System.nanoTime() + 2_000_000_000L;
+        while (frames.isEmpty() && System.nanoTime() < deadline) {
+            Thread.sleep(2);
+        }
+        assertThat(frames.getFirst().terminal().screen().text()).isEqualTo("half whole");
+        feed.close();
+    }
 }

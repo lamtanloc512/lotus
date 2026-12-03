@@ -33,6 +33,9 @@ public final class TermFeed implements AutoCloseable {
     /** The bytes read but not yet parsed that a feed holds before its reader waits. */
     public static final int BUFFER = 256 * 1024;
 
+    /** The longest a program's synchronized update (mode 2026) holds the frame back, in nanoseconds. */
+    static final long SYNC_LIMIT = 150_000_000L;
+
     /** The most bytes one parse takes. */
     private static final int SLICE = 64 * 1024;
 
@@ -65,6 +68,7 @@ public final class TermFeed implements AutoCloseable {
     private boolean flushing;
     private boolean closed;
     private long last;
+    private long syncSince = -1;
     private byte[] bytes;
     private int head;
     private int size;
@@ -163,6 +167,11 @@ public final class TermFeed implements AutoCloseable {
             term = term.feed(data, off, len);
             owed.append(term.reply());
             dirty = true;
+            if (!term.screen().mode(Mode.SYNC_OUTPUT)) {
+                syncSince = -1;
+            } else if (syncSince < 0) {
+                syncSince = clock.getAsLong();
+            }
             due();
         } finally {
             lock.unlock();
@@ -243,24 +252,40 @@ public final class TermFeed implements AutoCloseable {
         }
     }
 
+    /**
+     * Publishes now if a frame is due, else when it will be. A program in a synchronized update (mode 2026, with an
+     * interval above zero) is not shown half drawn: its frame waits for the update's end, or {@link #SYNC_LIMIT}.
+     */
     private void due() {
+        if (!dirty && owed.isEmpty()) {
+            return;
+        }
         long now = clock.getAsLong();
-        if (now - last >= interval) {
+        long wait = last + interval - now;
+        if (interval > 0 && syncSince >= 0) {
+            wait = Math.max(wait, syncSince + SYNC_LIMIT - now);
+        }
+        if (wait <= 0) {
             send();
         } else if (!flushing) {
             flushing = true;
-            long wait = last + interval - now;
+            long sleep = wait;
             Thread.ofVirtual().name("term-feed-flush").start(() -> {
                 try {
-                    Thread.sleep(java.time.Duration.ofNanos(wait));
+                    Thread.sleep(java.time.Duration.ofNanos(sleep));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
                 lock.lock();
                 try {
                     flushing = false;
-                    if (!closed) {
-                        send();
+                    if (closed) {
+                        return;
+                    }
+                    if (syncSince >= 0 && clock.getAsLong() - syncSince < SYNC_LIMIT) {
+                        due(); // still mid-update: wait on
+                    } else {
+                        send(); // the interval is up
                     }
                 } finally {
                     lock.unlock();
