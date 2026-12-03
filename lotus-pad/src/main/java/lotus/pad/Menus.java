@@ -721,14 +721,9 @@ final class Menus {
         });
     }
 
-    /** {@code entries} as a context menu; one taller than the window room scrolls instead of running off it. */
+    /** {@code entries} as a context menu; one with less room than it needs scrolls inside the room it has. */
     private static lotus.api.Node<Pad.Msg> fitted(Anchor at, List<MenuEntry<Pad.Msg>> entries, Kit<Pad.Msg> k) {
-        float room = at.height() - 2 * k.theme().space(2);
-        if (k.menuHeight(entries) <= room) {
-            return k.contextMenu(at, new CloseMenu(), entries);
-        }
-        var scrolling = k.ui().column(k.menu(entries)).scrollY().height(room);
-        return k.popover(at, Kit.MENU_WIDTH, room, scrolling, new CloseMenu());
+        return k.contextMenu(at, new CloseMenu(), entries);
     }
 
     /** The colour of a context bar at {@code level}: calm, then the warning, then the danger of the theme. */

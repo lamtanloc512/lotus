@@ -153,6 +153,8 @@ final class PadCommands {
                 Command.send("view.syntax-from-theme", "Use Tab's Theme for Syntax Colours", "View", new Pad.UseSyntax()),
                 Command.when("tab.close-others", "Close Other Tabs", "Tab", m -> Optional.of(
                         m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())),
+                Command.when("edit.context-menu", "Open Context Menu at the Caret", "Edit", m -> m.doc().isEmpty()
+                        ? Optional.empty() : m.code().caretAt().map(at -> new Menus.ShowMenu(new Menus.Text(false), at))),
                 Command.when("tab.close-left", "Close Tabs to the Left", "Tab", m -> m.active() > 0
                         ? Optional.of(new Menus.CloseLeft(m.active())) : Optional.empty()),
                 Command.when("tab.close-right", "Close Tabs to the Right", "Tab", m -> m.active() >= 0

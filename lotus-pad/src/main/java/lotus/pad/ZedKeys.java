@@ -67,6 +67,7 @@ final class ZedKeys {
         app(out, "file.close-tab", "pane::CloseActiveItem", "mod-w", "mod-w|mod-f4");
         app(out, "file.rename", "", "shift-f2");
         app(out, "file.reveal", "editor::RevealInFileManager", "mod-k r");
+        app(out, "edit.context-menu", "project_panel::OpenContextMenu", "shift-f10");
         app(out, "tab.close-others", "pane::CloseOtherItems", "mod-alt-t", "mod-alt-t", "mod-shift-alt-t");
         app(out, "tab.close-left", "pane::CloseItemsToTheLeft", "mod-k e");
         app(out, "tab.close-right", "pane::CloseItemsToTheRight", "mod-k t");

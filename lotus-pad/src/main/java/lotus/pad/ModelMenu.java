@@ -547,7 +547,7 @@ final class ModelMenu {
         }
 
         float window = menu.at().height();
-        float cap = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, window * WINDOW_SHARE));
+        float cap = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.min(window * WINDOW_SHARE, menu.at().room(t.space(2)))));
         boolean several = open.backends().size() > 1;
         var efforts = efforts(m, open);
         boolean stacked = efforts.size() > 4; // too many for one row beside the label: the label goes above
@@ -614,10 +614,12 @@ final class ModelMenu {
         var panel = ui.column(parts).gap(gap).width(WIDTH).height(total).padding(Insets.all(pad)).radius(t.radiusLg())
                 .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();
         // a scrim under the panel closes the menu; a press on the panel's own blank parts is its own and closes nothing
-        var place = menu.at().place(WIDTH, total, t.space(2));
+        var place = menu.at().placement(WIDTH, total, t.space(2));
         var close = new Menus.CloseMenu();
-        var card = ui.row(panel.passThrough(false)).enter(lotus.kit.Motion.pop()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.pop()));
-        var placed = ui.column(card).padding(Insets.of(place[1], 0, 0, place[0])).passThrough(true);
+        var grow = lotus.kit.Motion.popFrom(place.originX(), place.originY(), place.width(), place.height());
+        var card = ui.row(panel.passThrough(false)).width(place.width()).height(place.height()).enter(grow)
+                .exit(lotus.kit.Motion.leave(grow));
+        var placed = ui.column(card).padding(Insets.of(place.top(), 0, 0, place.left())).passThrough(true);
         return ui.stack(ui.row().onPress(close).onContextMenu(a -> close), placed);
     }
 

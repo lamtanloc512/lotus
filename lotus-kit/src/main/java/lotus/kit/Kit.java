@@ -655,8 +655,10 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     }
 
     /**
-     * A menu opened at {@code at} (a right click), as a layer for {@link Ui#stack}: it opens right of and below
-     * the point, or the other way near the window's edges. A click anywhere outside it sends {@code close}.
+     * A menu opened at {@code at} (a right click, or a pressed button), as a layer for {@link Ui#stack}: its
+     * top-left corner is at the pointer, or it flips to the left of it, or opens upward from it, when there is no
+     * room (see {@link lotus.api.Anchor#placement}); one that fits neither above nor below scrolls inside the larger
+     * room. A click anywhere outside it sends {@code close}.
      */
     public Node.Box<M> contextMenu(lotus.api.Anchor at, M close, List<MenuEntry<M>> entries) {
         return contextMenu(at, close, entries, MENU_WIDTH);
@@ -664,18 +666,27 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /** {@link #contextMenu} {@code width} wide. */
     public Node.Box<M> contextMenu(lotus.api.Anchor at, M close, List<MenuEntry<M>> entries, float width) {
-        return popover(at, width, menuHeight(entries), menu(entries, width), close);
+        float height = menuHeight(entries);
+        var place = at.placement(width, height, theme.space(2));
+        if (place.height() < height) {
+            return popover(at, width, height, ui.column(menu(entries, width)).scrollY().height(place.height()), close);
+        }
+        return popover(at, width, height, menu(entries, width), close);
     }
 
     /**
      * {@code panel}, {@code width} by {@code height}, floating at {@code at} as a layer for {@link Ui#stack}; a
-     * click or a right click outside it sends {@code close}. It comes in and goes out as {@link Motion#pop}; key the
-     * layer by what it is, so a popover that takes another's place is not taken for it.
+     * click or a right click outside it sends {@code close}. It comes in and goes out growing from the anchor
+     * ({@link Motion#popFrom}); key the layer by what it is, so a popover that takes another's place is not taken
+     * for it. Where the window has less room than {@code height} the panel is as tall as the room: give it
+     * something that scrolls.
      */
     public Node.Box<M> popover(lotus.api.Anchor at, float width, float height, Node<M> panel, M close) {
-        var place = at.place(width, height, theme.space(2));
-        return ui.column(ui.row(panel).enter(Motion.pop()).exit(Motion.leave(Motion.pop())))
-                .padding(Insets.of(place[1], 0, 0, place[0])).onPress(close).onContextMenu(a -> close);
+        var place = at.placement(width, height, theme.space(2));
+        var grow = Motion.popFrom(place.originX(), place.originY(), place.width(), place.height());
+        return ui.column(ui.row(panel).width(place.width()).height(place.height()).enter(grow)
+                        .exit(Motion.leave(grow)))
+                .padding(Insets.of(place.top(), 0, 0, place.left())).onPress(close).onContextMenu(a -> close);
     }
 
     /**
