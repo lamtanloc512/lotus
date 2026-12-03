@@ -52,6 +52,22 @@ class SkiaTextCacheTest {
         }
     }
 
+    /** Long texts measured and drawn keep the paragraphs and glyph runs within their bounds in characters. */
+    @Example
+    void longTextsKeepTheCachesWithinTheirCharacters() {
+        try (var text = SkiaText.inter(); var surface = Surface.makeRaster(ImageInfo.makeN32Premul(400, 400))) {
+            for (int i = 0; i < 40; i++) {
+                var output = ("output " + i + " line\n").repeat(20_000);
+                text.measure(output, BODY, 380);
+                text.draw(surface.getCanvas(), output, BODY, 0xFF000000, 0, 0, 380);
+            }
+            var held = text.held();
+            assertThat(held[1]).as("characters of the paragraphs kept").isLessThanOrEqualTo(4_000_000);
+            assertThat(held[3]).as("characters of the glyph runs kept").isLessThanOrEqualTo(4_000_000);
+            assertThat(held[0]).as("paragraphs kept").isLessThan(40);
+        }
+    }
+
     /** A paragraph whose top is above the window still shows its lines that are on it, as drawn in full. */
     @Example
     void aTextPartlyOnScreenDrawsAsInFull() {

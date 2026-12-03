@@ -57,8 +57,13 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     /** Families tried in order after the requested one. */
     private static final List<String> FALLBACKS = List.of("Inter", "Helvetica Neue", "Segoe UI", "DejaVu Sans",
             "Liberation Sans", "Arial");
-    /** The most shaped paragraphs kept. */
+    /** The most shaped paragraphs kept, and of glyph runs to draw. */
     private static final int MAX_PARAGRAPHS = 512;
+    /**
+     * The most characters the kept paragraphs may hold between them, and the kept glyph runs: a paragraph's native
+     * memory grows with its text, and one tool output shown whole is hundreds of thousands of characters.
+     */
+    private static final long MAX_PARAGRAPH_CHARS = 4_000_000;
     /** The most measured sizes kept: layout measures every text of the tree each frame, so it needs them all. */
     private static final int MAX_SIZES = 65_536;
     /** The most characters of text the kept sizes may hold between them. */
@@ -76,6 +81,8 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     private int shaped;
     private int inked;
     private long shapes;
+    private long paragraphChars;
+    private long inkChars;
     private final LinkedHashMap<InkKey, List<Ink>> inks = new LinkedHashMap<>(64, 0.75f, true);
     private final java.util.HashMap<Face, Typeface> typefaces = new java.util.HashMap<>();
     private final Shaper shaper = Shaper.make(FontMgr.getDefault());
@@ -241,6 +248,11 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     /** The work done so far. */
     public Work work() {
         return new Work(shaped, inked, shapes);
+    }
+
+    /** What the caches hold: paragraphs and their characters, glyph runs and theirs, sizes. For tests. */
+    long[] held() {
+        return new long[] {cache.size(), paragraphChars, inks.size(), inkChars, sizes.map.size()};
     }
 
     /** Paragraphs shaped into glyph runs to draw so far. For tests. */
@@ -463,10 +475,13 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             ink = shapeLines(p, key, width);
             inked++;
             inks.put(new InkKey(key, width), ink);
-            if (inks.size() > MAX_PARAGRAPHS) {
-                var eldest = inks.entrySet().iterator().next();
+            inkChars += key.text().length();
+            var it = inks.entrySet().iterator();
+            while ((inks.size() > MAX_PARAGRAPHS || inkChars > MAX_PARAGRAPH_CHARS) && inks.size() > 1) {
+                var eldest = it.next();
                 eldest.getValue().forEach(i -> i.blob().close());
-                inks.remove(eldest.getKey());
+                inkChars -= eldest.getKey().key().text().length();
+                it.remove();
             }
         }
         float onPixel = snapY(canvas, y);
@@ -796,10 +811,16 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
                 var p = builder.build();
                 shaped++;
                 cache.put(key, p);
-                if (cache.size() > MAX_PARAGRAPHS) {
-                    var eldest = cache.entrySet().iterator().next();
+                paragraphChars += text.length();
+                var it = cache.entrySet().iterator();
+                while ((cache.size() > MAX_PARAGRAPHS || paragraphChars > MAX_PARAGRAPH_CHARS) && cache.size() > 1) {
+                    var eldest = it.next();
+                    if (eldest.getValue() == p) {
+                        break; // the one just made, which the caller is about to lay out
+                    }
                     eldest.getValue().close();
-                    cache.remove(eldest.getKey());
+                    paragraphChars -= eldest.getKey().text().length();
+                    it.remove();
                 }
                 return p;
             }
@@ -815,6 +836,8 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         closed = true;
         cache.values().forEach(Paragraph::close);
         cache.clear();
+        paragraphChars = 0;
+        inkChars = 0;
         sizes.clear();
         inks.values().forEach(list -> list.forEach(i -> i.blob().close()));
         inks.clear();
