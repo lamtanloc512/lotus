@@ -145,6 +145,19 @@ final class AgentFiles {
                     return next;
                 }
             }
+            case lotus.agent.AgentEvent.Within w -> { // a sub-agent's tool or file: what it made is the session's
+                var inner = w.event();
+                while (inner instanceof lotus.agent.AgentEvent.Within deeper) {
+                    inner = deeper.event();
+                }
+                if (!(inner instanceof lotus.agent.AgentEvent.ToolResult || inner instanceof lotus.agent.AgentEvent.FileChanged)) {
+                    return next;
+                }
+                paths = differing(before.harness().byId(id).orElse(now.get()), now.get());
+                if (paths.isEmpty()) {
+                    return next;
+                }
+            }
             default -> {
                 return next;
             }
