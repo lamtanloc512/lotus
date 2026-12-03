@@ -88,11 +88,13 @@ class MenuHandlersTest {
                                    @ForAll @FloatRange(min = 0, max = 600) float y,
                                    @ForAll @FloatRange(min = 20, max = 300) float w,
                                    @ForAll @FloatRange(min = 20, max = 300) float h) {
-        var place = new Anchor(x, y, 800, 600).place(w, h, 8);
+        var at = new Anchor(x, y, 800, 600).placement(w, h, 8);
+        var place = new float[] {at.left(), at.top()};
         assertThat(place[0]).isBetween(8f, 800 - w - 8 + 0.001f);
-        assertThat(place[1]).isBetween(8f, 600 - h - 8 + 0.001f);
-        if (x + w + 8 <= 800 && x >= 8) {
-            assertThat(place[0]).isEqualTo(x);
+        assertThat(place[1]).isGreaterThanOrEqualTo(8f);
+        assertThat(place[1] + at.height()).isLessThanOrEqualTo(600 - 8 + 0.001f);
+        if (x + Anchor.POINTER_GAP + w + 8 <= 800 && x + Anchor.POINTER_GAP >= 8) {
+            assertThat(place[0]).isEqualTo(x + Anchor.POINTER_GAP);
         }
     }
 

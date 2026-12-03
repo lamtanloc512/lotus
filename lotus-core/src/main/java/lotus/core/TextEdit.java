@@ -601,6 +601,44 @@ public record TextEdit(Rope text, int anchor, int caret, Optional<Composition> c
         return line.substring(cut);
     }
 
+    /** Indents every line the selection touches by one level, as ⌘] does (Tab inserts a tab with no selection). */
+    public TextEdit indentLines(lotus.api.Indent indent) {
+        return eachLine((line, out) -> out.append(indent.unit()).append(line));
+    }
+
+    /**
+     * Selects the lines the selection touches, with the line break after the last (⌘L); when that is already the
+     * selection, the next line joins it.
+     */
+    public TextEdit selectLines() {
+        int[] span = span();
+        int from = span[0];
+        int end = span[1] < text.length() ? span[1] + 1 : text.length();
+        if (selectionStart() == from && selectionEnd() == end && end < text.length()) {
+            int next = lineEnd(end);
+            end = next < text.length() ? next + 1 : text.length();
+        }
+        return with(text, from, end, Optional.empty());
+    }
+
+    /** A new line below the caret's line at the same indent, with the caret on it (⌘Enter). */
+    public TextEdit newlineBelow(lotus.api.Indent indent) {
+        int at = lineEnd(selectionEnd());
+        return with(text, at, at, Optional.empty()).newline(indent);
+    }
+
+    /** A new line above the caret's line at the same indent, with the caret on it (⇧⌘Enter). */
+    public TextEdit newlineAbove() {
+        int start = lineStart(selectionStart());
+        int end = start;
+        while (end < text.length() && (text.charAt(end) == ' ' || text.charAt(end) == '\t')) {
+            end++;
+        }
+        var leading = sub(start, end);
+        int at = start + leading.length();
+        return with(text.replace(start, start, Rope.of(leading + "\n")), at, at, Optional.empty());
+    }
+
     /**
      * Moves the selected lines one line down (or up) past the neighbouring line; the caret and selection
      * move with them. Nothing changes when there is no such line.

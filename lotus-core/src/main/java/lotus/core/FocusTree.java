@@ -125,6 +125,46 @@ public final class FocusTree {
         return out;
     }
 
+    /** The key bindings of each box with focus on {@code target} (or nothing focused), deepest box first; boxes with none are left out. */
+    static <M> List<List<Handler.OnKey<M>>> keyGroups(Measured<M> measured, Optional<Target<M>> target) {
+        var path = target.map(Target::path).orElse(List.of(measured.root()));
+        var out = new ArrayList<List<Handler.OnKey<M>>>();
+        for (int i = path.size() - 1; i >= 0; i--) {
+            if (path.get(i).content() instanceof Node.Box<M> b) {
+                var group = new ArrayList<Handler.OnKey<M>>();
+                for (var h : b.handlers()) {
+                    if (h instanceof Handler.OnKey<M> k) {
+                        group.add(k);
+                    }
+                }
+                if (!group.isEmpty()) {
+                    out.add(List.copyOf(group));
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** What the first box with an {@link Handler.OnChord} (in tree order) makes of the waiting strokes, if any box has one. */
+    static <M> Optional<Handler.OnChord<M>> chordSink(Measured<M> measured) {
+        var stack = new java.util.ArrayDeque<LayoutBox<M>>();
+        stack.push(measured.root());
+        while (!stack.isEmpty()) {
+            var box = stack.pop();
+            if (box.content() instanceof Node.Box<M> b) {
+                for (var h : b.handlers()) {
+                    if (h instanceof Handler.OnChord<M> sink) {
+                        return Optional.of(sink);
+                    }
+                }
+            }
+            for (int i = box.children().size() - 1; i >= 0; i--) {
+                stack.push(box.children().get(i));
+            }
+        }
+        return Optional.empty();
+    }
+
     private static <M> void walk(LayoutBox<M> box, NodeId id, List<LayoutBox<M>> path, List<Target<M>> out) {
         path.add(box);
         if (focusable(box)) {

@@ -306,7 +306,7 @@ class PanesTest {
         app.send(new Panes.In(left, Pad.Edit.of("alpha!\n"))).settle();
         assertThat(app.state().panes().focused()).isEqualTo(left);
         assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("alpha!\n");
-        app.key("ctrl-alt-right").settle();
+        TestKeys.press(app, "view.next-pane").settle();
         assertThat(app.state().tab().orElseThrow().id()).isEqualTo(b);
         app.key("ctrl-tab").settle(); // cycles through this pane's tabs
         assertThat(app.state().tab().orElseThrow().id()).isEqualTo(a);
@@ -337,7 +337,7 @@ class PanesTest {
     @Example
     void aPaneWithUnsavedChangesIsNotClosed() {
         var app = pad().doubleClick("a.txt").settle();
-        app.key("mod-shift-backslash").settle();
+        TestKeys.press(app, "view.split-down").settle();
         app.doubleClick("b.txt").settle();
         app.type("x").settle();
         app.key("ctrl-alt-backslash").settle();

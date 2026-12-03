@@ -66,6 +66,18 @@ public final class Motion {
         return Offstage.fade(QUICK).shifted(0, -DROP).scaled(POP_SCALE);
     }
 
+    /**
+     * A menu or popover of {@code width} by {@code height} that grows from where it was opened: fades in a touch
+     * smaller about the point ({@code originX}, {@code originY}) of its box, each from 0 (the left, the top) to 1,
+     * which stays where it is while the rest of the box comes out of it. Short, without bounce.
+     */
+    public static Offstage popFrom(float originX, float originY, float width, float height) {
+        float s = POP_SCALE;
+        // scaling about the box's centre, then moving by what puts the origin back where it was
+        return Offstage.fade(QUICK).scaled(s).shifted((1 - s) * (originX - 0.5f) * width,
+                (1 - s) * (originY - 0.5f) * height);
+    }
+
     /** A bar opening at the top of a pane (find, go to file): fades in, {@link #DROP} pixels above its place. */
     public static Offstage drop() {
         return Offstage.fade(QUICK).shifted(0, -DROP);

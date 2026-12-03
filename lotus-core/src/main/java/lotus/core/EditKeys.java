@@ -38,7 +38,23 @@ public final class EditKeys {
     /** What a key does to a text field. */
     public sealed interface Command permits Move, Delete, SelectAll, Copy, Cut, Paste, MoveLines, Newline, Indent,
             Outdent, Undo, Redo, MoveLine, DuplicateLines, DeleteLines, JoinLines, GoToBracket, ToggleComment,
-            AddNextMatch, SelectAllMatches, AddCaret, Fold {
+            AddNextMatch, SelectAllMatches, AddCaret, Fold, SelectLine, NewlineBelow, NewlineAbove, IndentLines {
+    }
+
+    /** Selects the caret's lines with their line break; again, one more line: ⌘L (Ctrl+L). */
+    public record SelectLine() implements Command {
+    }
+
+    /** A new line below the caret's line, at its indent: ⌘↩ (Ctrl+Enter where the inline assist does not have it). */
+    public record NewlineBelow() implements Command {
+    }
+
+    /** A new line above the caret's line, at its indent: ⇧⌘↩ (Ctrl+Shift+Enter). */
+    public record NewlineAbove() implements Command {
+    }
+
+    /** Indents the caret's lines one level, with or without a selection: ⌘] (Ctrl+]). */
+    public record IndentLines() implements Command {
     }
 
     /** Moves the caret {@code lines} lines down (negative: up), or that many pages when {@code pages}. */
@@ -162,36 +178,50 @@ public final class EditKeys {
         boolean none = m.isEmpty();
         boolean cmd = m.equals(Set.of(platform.command()));
         boolean mac = platform == Platform.MAC;
+        boolean linux = platform == Platform.LINUX;
+        boolean ctrl = m.equals(Set.of(Modifier.CONTROL));
         boolean alt = m.equals(Set.of(Modifier.ALT));
         boolean cmdAlt = m.equals(Set.of(platform.command(), Modifier.ALT));
+        boolean ctrlAlt = m.equals(Set.of(Modifier.CONTROL, Modifier.ALT));
+        // Zed's keys: add a caret is ⌥⌘↑ on macOS, Shift+Alt+↑ on Linux, Ctrl+Alt+↑ on Windows; duplicate a line is
+        // ⇧⌥↑ on macOS and Windows, Ctrl+Alt+Shift+↑ on Linux
+        boolean addCaret = mac ? cmdAlt && !shift : linux ? alt && shift : ctrlAlt && !shift;
+        boolean duplicate = linux ? ctrlAlt && shift : alt && shift;
+        boolean move = alt && !shift;
         return switch (k.key()) {
-            case UP -> cmdAlt && !shift ? new AddCaret(false)
+            case UP -> addCaret ? new AddCaret(false)
                     : none ? new MoveLines(-1, false, shift)
                     : cmd && mac ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift)
-                    : alt ? (shift ? new DuplicateLines(false) : new MoveLine(false)) : null;
-            case DOWN -> cmdAlt && !shift ? new AddCaret(true)
+                    : duplicate ? new DuplicateLines(false) : move ? new MoveLine(false) : null;
+            case DOWN -> addCaret ? new AddCaret(true)
                     : none ? new MoveLines(1, false, shift)
                     : cmd && mac ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift)
-                    : alt ? (shift ? new DuplicateLines(true) : new MoveLine(true)) : null;
-            case HOME -> cmd && !mac ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift) : null;
-            case END -> cmd && !mac ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift) : null;
+                    : duplicate ? new DuplicateLines(true) : move ? new MoveLine(true) : null;
+            case HOME -> cmd ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift) : null;
+            case END -> cmd ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift) : null;
             case PAGE_UP -> none ? new MoveLines(-1, true, shift) : null;
             case PAGE_DOWN -> none ? new MoveLines(1, true, shift) : null;
-            case ENTER -> none ? new Newline() : null;
+            case ENTER -> none ? new Newline()
+                    : cmd && mac ? (shift ? new NewlineAbove() : new NewlineBelow())
+                    : cmd && shift ? new NewlineAbove() : null; // Ctrl+Enter is the inline assist's off macOS
             case TAB -> none && !shift ? new Indent() : none ? new Outdent() : null;
             case Z -> cmd ? (shift ? new Redo() : new Undo()) : null;
             case Y -> cmd && !mac && !shift ? new Redo() : null;
             case SLASH -> cmd && !shift ? new ToggleComment() : null;
-            case M -> mac && !shift && m.equals(Set.of(Modifier.CONTROL)) ? new GoToBracket() : null;
-            case BACKSLASH -> !mac && shift && m.equals(Set.of(Modifier.CONTROL)) ? new GoToBracket() : null;
-            case J -> mac && !shift && m.equals(Set.of(Modifier.CONTROL)) ? new JoinLines() : null;
+            case M -> !platform.equals(Platform.WINDOWS) && !shift && ctrl ? new GoToBracket() : null;
+            case BACKSLASH -> shift && (mac ? cmd : ctrl) ? new GoToBracket() : null;
+            case J -> mac ? (!shift && ctrl ? new JoinLines() : null) : shift && ctrl ? new JoinLines() : null;
             case K -> shift && cmd ? new DeleteLines() : null;
             case D -> cmd && !shift ? new AddNextMatch() : null;
-            case BRACKET_LEFT -> cmdAlt ? new Fold(true, shift) : null;
-            case BRACKET_RIGHT -> cmdAlt ? new Fold(false, shift) : null;
-            case L -> cmd && shift ? new SelectAllMatches() : null;
-            case N -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(1, false, shift) : null;
-            case P -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(-1, false, shift) : null;
+            case BRACKET_LEFT -> cmdAlt ? new Fold(true, shift) : !mac && shift && ctrl ? new Fold(true, false)
+                    : cmd && !shift ? new Outdent() : null;
+            case BRACKET_RIGHT -> cmdAlt ? new Fold(false, shift) : !mac && shift && ctrl ? new Fold(false, false)
+                    : cmd && !shift ? new IndentLines() : null;
+            case L -> cmd ? (shift ? new SelectAllMatches() : new SelectLine()) : null;
+            case N -> mac && ctrl ? new MoveLines(1, false, shift)
+                    : mac && m.equals(Set.of(Modifier.META, Modifier.CONTROL)) && !shift ? new AddCaret(true) : null;
+            case P -> mac && ctrl ? new MoveLines(-1, false, shift)
+                    : mac && m.equals(Set.of(Modifier.META, Modifier.CONTROL)) && !shift ? new AddCaret(false) : null;
             default -> null;
         };
     }
@@ -228,6 +258,7 @@ public final class EditKeys {
             case H -> ctrl && !shift ? new Delete(BACKWARD, CHARACTER) : null;
             case D -> ctrl && !shift ? new Delete(FORWARD, CHARACTER) : null;
             case K -> ctrl && !shift ? new Delete(FORWARD, LINE) : null;
+            case W -> ctrl && !shift ? new Delete(BACKWARD, WORD) : null;
             case C -> cmd && !shift ? new Copy() : null;
             case X -> cmd && !shift ? new Cut() : null;
             case V -> cmd && !shift ? new Paste() : null;

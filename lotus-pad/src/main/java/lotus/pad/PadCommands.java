@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import lotus.pad.Pad.Model;
+import lotus.api.Platform;
 import lotus.pad.Pad.Msg;
 
 /** Lotuspad's commands, its default key map and its menu bar, as data. */
@@ -20,24 +21,26 @@ final class PadCommands {
     /** Every command Lotuspad has, in the order the palette lists them. */
     static final CommandRegistry<Model, Msg> REGISTRY = CommandRegistry.of(commands());
 
-    /** The default keys, all in {@code app}, in the order the window's root binds them. */
-    static final Keymap KEYS = Keymap.of(rules());
+    /** The default keys on the platform this runs on: Zed's, see {@link ZedKeys}. */
+    static final Keymap KEYS = keys(Platform.current());
 
-    /** The macOS menu bar's layout. */
+    /** The macOS menu bar's layout: commands with a one-stroke key there, which the menu presses. */
     static final MenuBar MENU_BAR = MenuBar.of(
             menu("Agent", item("file.new", "New Session"), item("agent.stop"), separator(), item("agent.show"),
-                    item("agent.show-editor")),
+                    item("agent.toggle")),
             menu("File", item("file.new"), item("file.open-folder"), item("file.go-to-file"), separator(),
-                    item("file.save"), item("file.save-as"), separator(), item("file.close-tab")),
+                    item("file.save"), item("file.save-as"), separator(), item("file.close-tab"),
+                    item("tab.close-others")),
             menu("Edit", item("edit.undo"), item("edit.redo"), separator(), item("edit.cut"), item("edit.copy"),
-                    item("edit.paste"), separator(), item("edit.select-all")),
+                    item("edit.paste"), separator(), item("edit.select-all"), item("edit.select-line"), separator(),
+                    item("edit.move-line-up"), item("edit.move-line-down"), item("edit.duplicate-line-down"),
+                    item("edit.delete-line"), item("edit.join-lines"), item("edit.toggle-comment")),
             menu("Find", item("find.show"), item("find.next"), item("find.previous"), item("find.in-files"), separator(),
                     item("find.match-case"), item("find.whole-word"), item("find.regex"), item("find.in-selection"),
                     separator(), item("go.line"), item("go.symbol-in-file"), item("go.symbol-in-project")),
             menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), item("view.terminal"), separator(),
                     item("view.next-tab"), item("view.previous-tab"), separator(), item("view.split-right"),
-                    item("view.split-down"), item("view.next-pane"), item("view.previous-pane"), item("view.close-pane"),
-                    separator(), item("view.syntax-from-theme")),
+                    item("view.close-pane")),
             menu("Terminal", item("terminal.new"), separator(), item("task.run"), item("task.rerun")));
 
     /**
@@ -53,9 +56,9 @@ final class PadCommands {
     static Optional<String> keyLabel(String id, Keymap keymap, lotus.api.Platform platform) {
         var command = Command.Id.of(id);
         return REGISTRY.find(command).flatMap(c -> switch (c.action()) {
-            case Command.Press<Model, Msg>(var key) -> Optional.of(key);
-            case Command.Send<Model, Msg> _ -> keymap.first(APP, command).map(Keymap.Keys::toString);
-        }).map(keys -> Keymap.Keys.parse(keys).resolve(platform).getFirst().label(platform));
+            case Command.Press<Model, Msg> press -> press.on(platform);
+            case Command.Send<Model, Msg> _ -> keymap.shownAnywhere(command).map(Keymap.Keys::toString);
+        }).map(keys -> Keymap.Keys.parse(keys).label(platform));
     }
 
     private static List<Command<Model, Msg>> commands() {
@@ -92,22 +95,35 @@ final class PadCommands {
                 Command.send("app.language-servers", "Language Servers…", "App", new Settings.Show(Settings.Section.SERVERS)),
                 Command.send("app.keymap", "Open Key Map", "App", new UserKeys.Edit()),
                 Command.send("app.quit", "Quit", "App", new Pad.Quit()),
-                Command.press("edit.undo", "Undo", "Edit", "mod-z"),
-                Command.press("edit.redo", "Redo", "Edit", "mod-shift-z"),
-                Command.press("edit.cut", "Cut", "Edit", "mod-x"),
-                Command.press("edit.copy", "Copy", "Edit", "mod-c"),
+                press("edit.undo", "Undo", "Edit"),
+                press("edit.redo", "Redo", "Edit"),
+                press("edit.cut", "Cut", "Edit"),
+                press("edit.copy", "Copy", "Edit"),
                 Command.when("edit.copy-trimmed", "Copy and Trim", "Edit", m -> m.doc()
                         .filter(d -> d.caret().selected() > 0).map(_ -> new Menus.CopyTrimmed())),
-                Command.press("edit.paste", "Paste", "Edit", "mod-v"),
-                Command.press("edit.select-all", "Select All", "Edit", "mod-a"),
-                Command.press("edit.add-next-match", "Add Next Occurrence", "Edit", "mod-d"),
-                Command.press("edit.select-all-matches", "Select All Occurrences", "Edit", "mod-shift-l"),
-                Command.press("edit.add-caret-above", "Add Caret Above", "Edit", "mod-alt-up"),
-                Command.press("edit.add-caret-below", "Add Caret Below", "Edit", "mod-alt-down"),
-                Command.press("edit.fold", "Fold", "Edit", "mod-alt-bracketleft"),
-                Command.press("edit.unfold", "Unfold", "Edit", "mod-alt-bracketright"),
-                Command.press("edit.fold-all", "Fold All", "Edit", "mod-alt-shift-bracketleft"),
-                Command.press("edit.unfold-all", "Unfold All", "Edit", "mod-alt-shift-bracketright"),
+                press("edit.paste", "Paste", "Edit"),
+                press("edit.select-all", "Select All", "Edit"),
+                press("edit.add-next-match", "Add Next Occurrence", "Edit"),
+                press("edit.select-all-matches", "Select All Occurrences", "Edit"),
+                press("edit.add-caret-above", "Add Caret Above", "Edit"),
+                press("edit.add-caret-below", "Add Caret Below", "Edit"),
+                press("edit.fold", "Fold", "Edit"),
+                press("edit.unfold", "Unfold", "Edit"),
+                press("edit.fold-all", "Fold All", "Edit"),
+                press("edit.unfold-all", "Unfold All", "Edit"),
+                press("edit.select-line", "Select Line", "Edit"),
+                press("edit.move-line-up", "Move Line Up", "Edit"),
+                press("edit.move-line-down", "Move Line Down", "Edit"),
+                press("edit.duplicate-line-up", "Duplicate Line Up", "Edit"),
+                press("edit.duplicate-line-down", "Duplicate Line Down", "Edit"),
+                press("edit.delete-line", "Delete Line", "Edit"),
+                press("edit.join-lines", "Join Lines", "Edit"),
+                press("edit.toggle-comment", "Toggle Comment", "Edit"),
+                press("edit.indent", "Indent Lines", "Edit"),
+                press("edit.outdent", "Outdent Lines", "Edit"),
+                press("edit.newline-below", "New Line Below", "Edit"),
+                press("edit.newline-above", "New Line Above", "Edit"),
+                press("edit.go-to-bracket", "Go to Matching Bracket", "Edit"),
                 Command.send("find.show", "Find and Replace…", "Find", new Pad.FindShow()),
                 Command.send("find.next", "Find Next", "Find", new Pad.FindNext()),
                 Command.send("find.previous", "Find Previous", "Find", new Pad.FindPrev()),
@@ -137,6 +153,33 @@ final class PadCommands {
                 Command.send("view.syntax-from-theme", "Use Tab's Theme for Syntax Colours", "View", new Pad.UseSyntax()),
                 Command.when("tab.close-others", "Close Other Tabs", "Tab", m -> Optional.of(
                         m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())),
+                Command.when("edit.context-menu", "Open Context Menu at the Caret", "Edit", m -> m.doc().isEmpty()
+                        ? Optional.empty() : m.code().caretAt().map(at -> new Menus.ShowMenu(new Menus.Text(false), at))),
+                Command.when("tab.close-left", "Close Tabs to the Left", "Tab", m -> m.active() > 0
+                        ? Optional.of(new Menus.CloseLeft(m.active())) : Optional.empty()),
+                Command.when("tab.close-right", "Close Tabs to the Right", "Tab", m -> m.active() >= 0
+                        && m.active() < m.docs().size() - 1 ? Optional.of(new Menus.CloseRight(m.active()))
+                        : Optional.empty()),
+                Command.when("tab.close-clean", "Close Saved Tabs", "Tab", m -> m.docs().isEmpty() ? Optional.empty()
+                        : Optional.of(new Menus.CloseSaved())),
+                Command.when("tab.close-all", "Close All Tabs", "Tab", m -> m.docs().isEmpty() ? Optional.empty()
+                        : Optional.of(new Menus.CloseAll())),
+                Command.when("view.tab-last", "Show Last Tab", "View", m -> m.docs().isEmpty() ? Optional.empty()
+                        : Optional.of(new Pad.Show(m.docs().size() - 1))),
+                Command.when("agent.toggle", "Toggle Agent and Editor", "Agent", m -> Optional.of(new Harness.ShowView(
+                        m.harness().view() == Harness.View.AGENT ? Harness.View.EDITOR : Harness.View.AGENT))),
+                Command.when("agent.allow", "Allow", "Agent", m -> asking(m) ? Optional.of(new Harness.Answer(true))
+                        : Optional.empty()),
+                Command.when("agent.allow-always", "Always Allow", "Agent", m -> asking(m)
+                        ? Optional.of(new Harness.AnswerAlways()) : Optional.empty()),
+                Command.when("agent.reject", "Deny", "Agent", m -> asking(m) ? Optional.of(new Harness.Answer(false))
+                        : Optional.empty()),
+                Command.when("terminal.clear", "Clear Terminal", "Terminal", m -> m.terminals().open()
+                        ? m.terminals().shown().map(t -> new Terminals.Input(t.id(), "\f")) : Optional.empty()),
+                Command.when("code.next-problem", "Go to Next Problem", "Code", m -> Hops.problem(m, true)),
+                Command.when("code.previous-problem", "Go to Previous Problem", "Code", m -> Hops.problem(m, false)),
+                Command.when("code.next-change", "Go to Next Change", "Code", m -> Hops.change(m, true)),
+                Command.when("code.previous-change", "Go to Previous Change", "Code", m -> Hops.change(m, false)),
                 Command.send("code.complete", "Show Completions", "Code", new Code.Complete()),
                 Command.send("code.definition", "Go to Definition", "Code", new Code.Define()),
                 Command.send("code.references", "Find References", "Code", new Code.FindReferences()),
@@ -187,72 +230,46 @@ final class PadCommands {
         for (int i = 1; i <= 9; i++) {
             out.add(Command.send("view.tab-" + i, "Show Tab " + i, "View", new Pad.Show(i - 1)));
         }
+        for (int i = 1; i <= 9; i++) {
+            int at = i - 1;
+            out.add(Command.when("view.pane-" + i, "Focus Pane " + i, "View", m -> at < m.panes().leaves().size()
+                    ? Optional.of(new Panes.Focus(m.panes().leaves().get(at).id())) : Optional.empty()));
+        }
         return out;
     }
 
-    private static List<Keymap.Rule> rules() {
-        var out = new ArrayList<Keymap.Rule>(List.of(
-                Keymap.bind(APP, "mod-n", "file.new"),
-                Keymap.bind(APP, "mod-shift-a", "agent.show"),
-                Keymap.bind(APP, "mod-shift-e", "agent.show-editor"),
-                Keymap.bind(APP, "mod-period", "agent.stop"),
-                Keymap.bind(APP, "mod-shift-period", "agent.add-selection"), // Zed's ⌘>
-                Keymap.bind(APP, "mod-comma", "app.settings"),
-                Keymap.bind(APP, "mod-o", "file.open-folder"),
-                Keymap.bind(APP, "mod-p", "file.go-to-file"),
-                Keymap.bind(APP, "mod-s", "file.save"),
-                Keymap.bind(APP, "mod-shift-s", "file.save-as"),
-                Keymap.bind(APP, "mod-w", "file.close-tab"),
-                Keymap.bind(APP, "mod-f", "find.show"),
-                Keymap.bind(APP, "mod-alt-f", "find.show"),
-                Keymap.bind(APP, "mod-g", "find.next"),
-                Keymap.bind(APP, "mod-shift-g", "find.previous"),
-                Keymap.bind(APP, "mod-b", "view.folder-panel"),
-                Keymap.bind(APP, "ctrl-backquote", "view.terminal"),
-                Keymap.bind(APP, "ctrl-shift-backquote", "terminal.new"),
-                Keymap.bind(APP, "alt-shift-t", "task.run"), // Zed's task: spawn
-                Keymap.bind(APP, "mod-shift-f", "find.in-files"), // as VS Code and Zed
-                Keymap.bind(APP, "alt-t", "task.rerun"), // and task: rerun
-                Keymap.bind(APP, "ctrl-tab", "view.next-tab"),
-                Keymap.bind(APP, "ctrl-shift-tab", "view.previous-tab"),
-                Keymap.bind(APP, "escape", "view.close-panel"),
-                Keymap.bind(APP, "mod-q", "app.quit"),
-                Keymap.bind(APP, "mod-shift-t", "view.syntax-from-theme"),
-                Keymap.bind(APP, "mod-shift-p", "view.command-palette"),
-                Keymap.bind(APP, "ctrl-space", "code.complete"),
-                Keymap.bind(APP, "f12", "code.definition"),
-                Keymap.bind(APP, "shift-f12", "code.references"),
-                Keymap.bind(APP, "alt-shift-f12", "code.references"), // Zed's, beside the one above
-                Keymap.bind(APP, "alt-shift-h", "code.incoming-calls"),
-                Keymap.bind(APP, "ctrl-minus", "code.back"),
-                Keymap.bind(APP, "ctrl-shift-minus", "code.forward"),
-                Keymap.bind(APP, "shift-alt-f", "code.format"),
-                Keymap.bind(APP, "mod-alt-b", "view.right-panel"),
-                Keymap.bind(APP, "mod-backslash", "view.split-right"), // VS Code's
-                Keymap.bind(APP, "mod-shift-backslash", "view.split-down"),
-                Keymap.bind(APP, "ctrl-alt-right", "view.next-pane"),
-                Keymap.bind(APP, "ctrl-alt-left", "view.previous-pane"),
-                Keymap.bind(APP, "ctrl-alt-backslash", "view.close-pane"),
-                Keymap.bind(APP, "mod-alt-t", "tab.close-others"),
-                Keymap.bind(APP, "f2", "file.rename"),
-                Keymap.bind(APP, "mod-shift-m", "code.problems"),
-                Keymap.bind(APP, "mod-alt-c", "find.match-case"),
-                Keymap.bind(APP, "mod-alt-w", "find.whole-word"),
-                Keymap.bind(APP, "mod-alt-r", "find.regex"),
-                Keymap.bind(APP, "mod-alt-l", "find.in-selection"),
-                Keymap.bind(APP, "mod-f12", "code.implementation"),
-                Keymap.bind(APP, "alt-f12", "code.type-definition"),
-                Keymap.bind(APP, "shift-mod-space", "code.signature"),
-                Keymap.bind(APP, "shift-f6", "code.rename-symbol"),
-                Keymap.bind(APP, "alt-enter", "code.quick-fix"),
-                // not ctrl-g: where Control is the command key that is Find Next's mod-g
-                Keymap.bind(APP, "mod-l", "go.line"),
-                Keymap.bind(APP, "mod-k", "agent.inline-assist"), // Zed's and Cursor's inline assist
-                Keymap.bind(APP, "mod-shift-o", "go.symbol-in-file"),
-                Keymap.bind(APP, "mod-t", "go.symbol-in-project")));
-        for (int i = 1; i <= 9; i++) {
-            out.add(Keymap.bind(APP, "mod-" + i, "view.tab-" + i));
+    private static boolean asking(Model m) {
+        return m.harness().session().phase() == lotus.agent.Session.Phase.ASKING;
+    }
+
+    /** A command that presses the editor's own key for it: the one {@link ZedKeys} has for each platform. */
+    private static Command<Model, Msg> press(String id, String title, String category) {
+        var row = ZedKeys.find(id).orElseThrow(() -> new IllegalStateException("no keys for " + id));
+        var mac = row.on(Platform.MAC);
+        var others = new java.util.EnumMap<Platform, Optional<String>>(Platform.class);
+        for (var p : List.of(Platform.LINUX, Platform.WINDOWS)) {
+            var keys = row.on(p);
+            others.put(p, keys.isEmpty() ? Optional.empty() : Optional.of(keys.getFirst().toString()));
         }
-        return out;
+        return Command.press(id, title, category, mac.isEmpty() ? others.values().stream().flatMap(Optional::stream)
+                .findFirst().orElseThrow() : mac.getFirst().toString(), others);
+    }
+
+    /**
+     * The default key map on {@code platform}: every row of {@link ZedKeys} for a command that is not an editor
+     * key, with each alternative key bound in the row's context.
+     */
+    static Keymap keys(Platform platform) {
+        var rules = new ArrayList<Keymap.Rule>();
+        for (var row : ZedKeys.ROWS) {
+            var command = REGISTRY.find(row.command());
+            if (command.isPresent() && command.get().action() instanceof Command.Press<Model, Msg>) {
+                continue;
+            }
+            for (var keys : row.on(platform)) {
+                rules.add(new Keymap.Bind(row.context(), keys, row.command()));
+            }
+        }
+        return Keymap.of(rules);
     }
 }

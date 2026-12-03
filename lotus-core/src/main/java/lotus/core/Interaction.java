@@ -125,6 +125,15 @@ public final class Interaction {
             return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach, sweep);
         }
 
+        State<M> withShortcut(Optional<KeyCode> shortcut) {
+            return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach, sweep);
+        }
+
+        /** The strokes of a binding of several that wait for the rest of its keys, empty when none does. */
+        public List<Keystroke> chord() {
+            return reach.chord().map(Chords.Pending::typed).orElse(List.of());
+        }
+
         State<M> withMotion(Motion motion) {
             return new State<>(pointer, focus, selecting, shortcut, blurred, scroll, hover, motion, areas, seen, clicks, rest, reach, sweep);
         }
@@ -205,18 +214,20 @@ public final class Interaction {
      * @param over  where the last {@code onOver} message said the pointer is
      * @param link  the pointer is over the link the program shows in that editor: the pointing hand
      * @param shown the mouse pointer's shape the host was last told to show
+     * @param chord the strokes of a binding of several, typed and waiting for the rest ({@link Chords})
      */
     public record Reach(java.util.Set<Modifier> held, Optional<Click> press, Optional<Over> over, boolean link,
-                        lotus.api.Cursor shown) {
-        /** No key held, nothing pressed or reported, the arrow shown. */
+                        lotus.api.Cursor shown, Optional<Chords.Pending> chord) {
+        /** No key held, nothing pressed or reported, the arrow shown, no chord waiting. */
         public static final Reach NONE = new Reach(java.util.Set.of(), Optional.empty(), Optional.empty(), false,
-                lotus.api.Cursor.ARROW);
+                lotus.api.Cursor.ARROW, Optional.empty());
 
         public Reach {
             held = java.util.Set.copyOf(held);
             Objects.requireNonNull(press, "press");
             Objects.requireNonNull(over, "over");
             Objects.requireNonNull(shown, "shown");
+            Objects.requireNonNull(chord, "chord");
         }
 
         /** The command key alone is held: Command on macOS, Control elsewhere. */
@@ -225,15 +236,19 @@ public final class Interaction {
         }
 
         Reach held(java.util.Set<Modifier> held) {
-            return new Reach(held, press, over, link, shown);
+            return new Reach(held, press, over, link, shown, chord);
         }
 
         Reach press(Optional<Click> press) {
-            return new Reach(held, press, over, link, shown);
+            return new Reach(held, press, over, link, shown, chord);
         }
 
         Reach shown(lotus.api.Cursor shown) {
-            return new Reach(held, press, over, link, shown);
+            return new Reach(held, press, over, link, shown, chord);
+        }
+
+        Reach chord(Optional<Chords.Pending> chord) {
+            return new Reach(held, press, over, link, shown, chord);
         }
     }
 
@@ -624,9 +639,12 @@ public final class Interaction {
             case Paste(var t) -> paste(state, measured, text, out, t);
             case Refresh() -> refresh(state, laidOut, measured, text);
             case Held(var modifiers) -> state.withReach(state.reach().held(modifiers));
-            case Tick(var now) -> hover(state.withMotion(state.motion().at(Math.max(now, state.now()))), measured, text, out);
+            case Tick(var now) -> chordDue(hover(state.withMotion(state.motion().at(Math.max(now, state.now()))), measured,
+                    text, out), measured, platform, out);
         };
         next = sync(next, state, laidOut);
+        next = chordKept(next);
+        chordTold(state, next, laidOut, out);
         caret(state, next, placed(next, laidOut), text, out);
         next = links(next, placed(next, laidOut), text, platform, out);
         next = showCursor(next, placed(next, laidOut), text, out);
@@ -809,7 +827,7 @@ public final class Interaction {
         var focus = s.focus();
         boolean selecting = s.selecting();
         boolean blurred = s.blurred();
-        var reach = e instanceof Pointer.Down ? s.reach().press(Optional.empty()) : s.reach();
+        var reach = e instanceof Pointer.Down ? s.reach().press(Optional.empty()).chord(Optional.empty()) : s.reach();
         var hover = switch (e) {
             case Pointer.Move(var at) -> Optional.of(at);
             case Pointer.Down(var at) -> Optional.of(at);
@@ -1194,7 +1212,7 @@ public final class Interaction {
         }
         boolean link = spot.isPresent() && target.get().editor().get().assist().links().shown()
                 .filter(r -> r.start() <= spot.get().index() && spot.get().index() < r.end()).isPresent();
-        return s.withReach(new Reach(reach.held(), reach.press(), over, link, reach.shown()));
+        return s.withReach(new Reach(reach.held(), reach.press(), over, link, reach.shown(), reach.chord()));
     }
 
     /**
@@ -1304,6 +1322,10 @@ public final class Interaction {
             out.add(new Copy<>(copied.get()));
             return state;
         }
+        var chorded = chord(state, k, target, measured, platform, out);
+        if (chorded.isPresent()) {
+            return chorded.get();
+        }
         if (editor.isPresent() && area.isPresent()) {
             if (area.get().edit().composing()) {
                 return state;
@@ -1319,7 +1341,8 @@ public final class Interaction {
                 return put(state, target.get().id(), area.get().single()); // back to one selection
             }
             boolean enter = k.key() == KeyCode.ENTER;
-            if (enter && ed.submit().isPresent() && k.modifiers().isEmpty()) { // a chat box: Enter sends
+            if (enter && ed.submit().isPresent() && (k.modifiers().isEmpty()
+                    || k.modifiers().equals(java.util.Set.of(platform.command())))) { // a chat box: Enter or ⌘Enter sends
                 out.add(new Send<>(ed.submit().get()));
                 return state;
             }
@@ -1387,6 +1410,73 @@ public final class Interaction {
         return state;
     }
 
+    // ---- chords -----------------------------------------------------------------------------
+
+    /**
+     * A key that is part of a binding of several strokes, or the start of one: waits for the rest, completes the
+     * binding, or (when one waits already) cancels it. A key that starts nothing is left to the rest of {@link #key}.
+     * While one waits the next key is always taken: it never types, and an unknown one only cancels the chord.
+     */
+    private static <M> Optional<State<M>> chord(State<M> s, Keystroke k, Optional<FocusTree.Target<M>> target,
+                                                Measured<M> measured, Platform platform, List<Effect<M>> out) {
+        boolean composing = s.focus().flatMap(Focus::edit).map(TextEdit::composing).orElse(false)
+                || s.area().map(a -> a.edit().composing()).orElse(false);
+        if (composing) {
+            return Optional.empty();
+        }
+        var focusId = s.focus().map(Focus::id);
+        var waiting = s.reach().chord().filter(c -> c.focus().equals(focusId));
+        if (waiting.isEmpty() && target.flatMap(FocusTree.Target::grid)
+                .flatMap(g -> g.on().key().flatMap(f -> f.apply(k))).isPresent()) {
+            return Optional.empty(); // a terminal's own keys come before the window's chords
+        }
+        var typed = new ArrayList<Keystroke>(waiting.map(Chords.Pending::typed).orElse(List.of()));
+        typed.add(k);
+        boolean cancel = waiting.isPresent() && k.key() == KeyCode.ESCAPE && k.modifiers().isEmpty();
+        var outcome = cancel ? new Chords.Miss<M>()
+                : Chords.resolve(FocusTree.keyGroups(measured, target), typed, platform);
+        var taken = s.withShortcut(Optional.of(k.key()));
+        return switch (outcome) {
+            case Chords.Wait<M> _ -> Optional.of(taken.withReach(taken.reach()
+                    .chord(Optional.of(new Chords.Pending(typed, s.now(), focusId)))));
+            case Chords.Fire<M>(var binding) when waiting.isPresent() -> {
+                out.add(new Send<>(binding.message()));
+                yield Optional.of(taken.withReach(taken.reach().chord(Optional.empty())));
+            }
+            case Chords.Fire<M> _, Chords.Miss<M> _ -> waiting.isPresent()
+                    ? Optional.of(taken.withReach(taken.reach().chord(Optional.empty()))) : Optional.empty();
+        };
+    }
+
+    /** After {@link Chords#REST} with no further stroke, the binding for exactly the waiting strokes fires, if there is one. */
+    private static <M> State<M> chordDue(State<M> s, Measured<M> measured, Platform platform, List<Effect<M>> out) {
+        var waiting = s.reach().chord();
+        if (waiting.isEmpty() || !Chords.due(waiting.get(), s.now())) {
+            return s;
+        }
+        var target = s.focus().flatMap(f -> FocusTree.find(measured, f.id()));
+        Chords.firstExact(FocusTree.keyGroups(measured, target), waiting.get().typed(), platform)
+                .ifPresent(b -> out.add(new Send<>(b.message())));
+        return s.withReach(s.reach().chord(Optional.empty()));
+    }
+
+    /** A waiting chord never outlives a change of focus. */
+    private static <M> State<M> chordKept(State<M> s) {
+        var waiting = s.reach().chord();
+        if (waiting.isEmpty() || waiting.get().focus().equals(s.focus().map(Focus::id))) {
+            return s;
+        }
+        return s.withReach(s.reach().chord(Optional.empty()));
+    }
+
+    /** Tells the program's {@link lotus.api.Handler.OnChord} when the waiting strokes changed. */
+    private static <M> void chordTold(State<M> before, State<M> after, Measured<M> laidOut, List<Effect<M>> out) {
+        if (before.chord().equals(after.chord())) {
+            return;
+        }
+        FocusTree.chordSink(laidOut).ifPresent(sink -> out.add(new Send<>(sink.message(after.chord()))));
+    }
+
     /**
      * What Copy ({@code k}) puts on the clipboard from the selection of rendered text: its text, when it holds some
      * and no focused field or editor has a selection of its own (that one is copied as before).
@@ -1428,9 +1518,11 @@ public final class Interaction {
             case EditKeys.Delete _, EditKeys.Cut _, EditKeys.Paste _, EditKeys.Newline _, EditKeys.Indent _,
                  EditKeys.Outdent _, EditKeys.Undo _, EditKeys.Redo _, EditKeys.MoveLine _,
                  EditKeys.DuplicateLines _, EditKeys.DeleteLines _, EditKeys.JoinLines _,
-                 EditKeys.ToggleComment _ -> true;
+                 EditKeys.ToggleComment _, EditKeys.NewlineBelow _, EditKeys.NewlineAbove _,
+                 EditKeys.IndentLines _ -> true;
             case EditKeys.Move _, EditKeys.MoveLines _, EditKeys.SelectAll _, EditKeys.Copy _, EditKeys.GoToBracket _,
-                 EditKeys.AddNextMatch _, EditKeys.SelectAllMatches _, EditKeys.AddCaret _, EditKeys.Fold _ -> false;
+                 EditKeys.AddNextMatch _, EditKeys.SelectAllMatches _, EditKeys.AddCaret _, EditKeys.Fold _,
+                 EditKeys.SelectLine _ -> false;
         };
     }
 
@@ -1460,7 +1552,8 @@ public final class Interaction {
             case EditKeys.MoveLines _, EditKeys.Newline _, EditKeys.Indent _, EditKeys.Outdent _, EditKeys.Undo _,
                  EditKeys.Redo _, EditKeys.MoveLine _, EditKeys.DuplicateLines _, EditKeys.DeleteLines _,
                  EditKeys.JoinLines _, EditKeys.GoToBracket _, EditKeys.ToggleComment _, EditKeys.AddNextMatch _,
-                 EditKeys.SelectAllMatches _, EditKeys.AddCaret _, EditKeys.Fold _ -> edit; // single-line fields never get these
+                 EditKeys.SelectAllMatches _, EditKeys.AddCaret _, EditKeys.Fold _, EditKeys.SelectLine _,
+                 EditKeys.NewlineBelow _, EditKeys.NewlineAbove _, EditKeys.IndentLines _ -> edit; // single-line fields never get these
         };
         return withEdit(s, next, edit, field, out);
     }
@@ -1711,6 +1804,10 @@ public final class Interaction {
             case EditKeys.Newline() -> ed.lists() ? edit.newlineInList() : edit.newline(ed.indent());
             case EditKeys.Indent() -> edit.indent(ed.indent());
             case EditKeys.Outdent() -> edit.outdent(ed.indent());
+            case EditKeys.IndentLines() -> edit.indentLines(ed.indent());
+            case EditKeys.SelectLine() -> edit.selectLines();
+            case EditKeys.NewlineBelow() -> edit.newlineBelow(ed.indent());
+            case EditKeys.NewlineAbove() -> edit.newlineAbove();
             case EditKeys.MoveLine(var down) -> edit.moveLines(down);
             case EditKeys.DuplicateLines(var down) -> edit.duplicateLines(down);
             case EditKeys.DeleteLines() -> edit.deleteLines();
@@ -2583,6 +2680,9 @@ public final class Interaction {
         }
         if (!state.rest().sent() && state.rest().at().isPresent()) {
             next = Math.min(next, state.rest().since() + HOVER_REST);
+        }
+        if (state.reach().chord().isPresent()) {
+            next = Math.min(next, state.reach().chord().get().since() + Chords.REST);
         }
         if (state.editing()) {
             double since = now - state.motion().caretSince();

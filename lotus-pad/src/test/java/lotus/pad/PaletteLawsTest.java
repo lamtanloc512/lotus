@@ -166,8 +166,8 @@ class PaletteLawsTest {
     @Example
     void aCommandWithSeveralBindingsShowsTheFirstAndOneWithNoneShowsNothing() {
         assertThat(Palette.keys(PadCommands.KEYS, Command.Id.of("find.show"), Platform.MAC)).contains("⌘F");
-        assertThat(Palette.keys(PadCommands.KEYS, Command.Id.of("agent.stop"), Platform.MAC)).contains("⌘.");
-        assertThat(Palette.keys(PadCommands.KEYS, Command.Id.of("file.rename"), Platform.WINDOWS)).contains("F2");
+        assertThat(Palette.keys(PadCommands.KEYS, Command.Id.of("agent.stop"), Platform.MAC)).contains("⌥⌘.");
+        assertThat(Palette.keys(PadCommands.KEYS, Command.Id.of("file.rename"), Platform.WINDOWS)).contains("Shift+F2");
         assertThat(Palette.keys(PadCommands.KEYS, Command.Id.of("edit.undo"), Platform.MAC)).isEmpty();
     }
 }

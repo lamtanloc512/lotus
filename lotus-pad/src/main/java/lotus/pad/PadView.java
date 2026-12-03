@@ -53,10 +53,11 @@ final class PadView {
         boolean agent = m.harness().view() == Harness.View.AGENT;
         // the inline assist's bar is always there, empty when unused, so the editor below keeps its place
         var assist = InlineEdit.view(m, k).orElse(ui.row());
-        var terminal = Terminals.view(m, k, look.terminal());
+        var terminal = Terminals.view(m, k, look.terminal()).map(n -> n instanceof Node.Box<Msg> b
+                ? (Node<Msg>) contextKeys(b, m, ZedKeys.TERMINAL) : n);
         Node<Msg> main;
         if (agent) { // the panel's place is always there, so the composer keeps its place in the tree and its focus
-            main = ui.column(HarnessView.main(m, k), terminal.orElse(ui.column())).grow(1);
+            main = contextKeys(ui.column(HarnessView.main(m, k), terminal.orElse(ui.column())), m, ZedKeys.AGENT).grow(1);
         } else { // the terminal panel sits between the text and the status bar, as in VS Code
             main = ui.column(panel(m, k), assist, body(m, k), terminal.orElse(ui.column()), status(m, k)).grow(1);
         }
@@ -107,9 +108,17 @@ final class PadView {
         return panel instanceof Node.Box<Msg> box ? box.shrinkTo(floor) : panel;
     }
 
-    /** The app's shortcuts, on the window's root so they work with nothing focused. */
+    /**
+     * The app's shortcuts, on the window's root so they work with nothing focused, and the program told which
+     * strokes of a sequence wait for the rest.
+     */
     private static Node.Box<Msg> keys(Node.Box<Msg> box, Model m) {
-        for (var k : PadCommands.REGISTRY.keys(m.keymap(), Keymap.Context.APP, m)) {
+        return contextKeys(box, m, Keymap.Context.APP).onChord(UserKeys.Waiting::new);
+    }
+
+    /** {@code box} with the keys of {@code context} bound on it: they hear a key before the window's. */
+    static Node.Box<Msg> contextKeys(Node.Box<Msg> box, Model m, Keymap.Context context) {
+        for (var k : PadCommands.REGISTRY.keys(m.keymap(), context, m)) {
             box = box.onKey(k.keystroke(), k.message());
         }
         return box;
@@ -141,7 +150,7 @@ final class PadView {
                         .color(t.mutedForeground()).maxLines(1).grow(1), GitPanel.switcher(m, k))
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
         if (m.projects().panel().shown()) {
-            return ui.column(header, GitPanel.view(m, k)).width(m.prefs().sidebar());
+            return contextKeys(ui.column(header, GitPanel.view(m, k)), m, ZedKeys.GIT).width(m.prefs().sidebar());
         }
         if (m.projects().search().shown()) {
             return ui.column(header, ProjectSearch.view(m, k)).width(m.prefs().sidebar());
@@ -638,6 +647,8 @@ final class PadView {
             parts.add(slash > 0 ? name.padding(Insets.of(0, t.space(2), 0, 0)) : name);
         }
         parts.add(ui.spacer());
+        m.keys().waitingLabel(lotus.api.Platform.current())
+                .ifPresent(label -> parts.add(item(k, k.text(label, Type.XS).color(t.foreground()).maxLines(1), 0)));
         m.tab().ifPresent(tab -> {
             switch (tab) {
                 case Pad.Doc d -> textFacts(m, d, k, parts);

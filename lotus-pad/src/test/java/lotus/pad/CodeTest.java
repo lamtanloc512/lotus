@@ -342,12 +342,12 @@ class CodeTest {
         port.types = List.of(new Lsp.Location(root.resolve("lib.py"),
                 new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9))));
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("mod-f12").settle();
+        app.key(TestKeys.of("code.implementation")).settle();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
         assertThat(app.state().found()).contains(new lotus.api.TextRange(17, 21));
         app.key("ctrl-minus").settle();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
-        app.key("alt-f12").settle();
+        app.key(TestKeys.of("code.type-definition")).settle();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
         assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
     }
@@ -357,11 +357,11 @@ class CodeTest {
     void aMissingOrFailingAnswerIsSaidNotFollowed() {
         var port = new Scripted();
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("mod-f12").settle();
+        app.key(TestKeys.of("code.implementation")).settle();
         assertThat(app.dump()).contains("No implementation found");
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
         port.failing = true;
-        app.key("alt-f12").settle();
+        app.key(TestKeys.of("code.type-definition")).settle();
         assertThat(app.dump()).contains("Go to type definition failed").contains("server gone");
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
     }
@@ -377,7 +377,7 @@ class CodeTest {
         assertThat(app.dump()).contains("text \"pathsep(sep: str) -> str\"").contains("Joins the paths.");
         app.key("escape").settle();
         assertThat(app.state().code().popup()).isEmpty();
-        app.key("shift-mod-space").settle();
+        app.key(TestKeys.of("code.signature")).settle();
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Signature.class);
         app.key("up").settle();
         assertThat(app.state().code().popup()).isEmpty();
@@ -423,7 +423,7 @@ class CodeTest {
         app.type(",").frame().settle();
         assertThat(app.state().code().popup()).isEmpty();
         assertThat(app.dump()).doesNotContain("Signature help failed");
-        app.key("shift-mod-space").settle();
+        app.key(TestKeys.of("code.signature")).settle();
         assertThat(app.dump()).contains("Signature help failed").contains("server gone");
         assertThat(app.state().code().popup()).isEmpty();
     }
@@ -519,7 +519,7 @@ class CodeTest {
     @Example
     void formattingAppliesTheServersEdits() {
         var app = pad(new Scripted()).doubleClick("main.py").settle();
-        app.key("shift-alt-f").settle();
+        app.key(TestKeys.of("code.format")).settle();
         assertThat(app.state().doc().orElseThrow().text()).startsWith("# formatted\nimport os");
     }
 
@@ -527,7 +527,7 @@ class CodeTest {
     @Example
     void referencesListPlacesAndBackComesBack() {
         var app = pad(new Scripted()).doubleClick("main.py").settle();
-        app.key("shift-f12").settle();
+        app.key(TestKeys.of("code.references")).settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
         assertThat(app.dump()).contains("text \"def greet():\"").contains("text \"os.\"");
         app.press("def greet():").settle();
@@ -565,7 +565,7 @@ class CodeTest {
         var port = new Scripted();
         port.renaming = osAndGreet();
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("down").key("shift-f6").settle();
+        app.key("down").key(TestKeys.of("code.rename-symbol")).settle();
         assertThat(port.asks).containsExactly("prepare main.py 1:0");
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.RENAME_SYMBOL);
         assertThat(app.state().query()).isEqualTo("os");
@@ -588,7 +588,7 @@ class CodeTest {
         var port = new Scripted();
         port.renaming = osAndGreet();
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("down").key("shift-f6").settle();
+        app.key("down").key(TestKeys.of("code.rename-symbol")).settle();
         assertThat(app.state().query()).isEqualTo("os");
         app.type("sys").frame().settle();
         assertThat(app.state().query()).isEqualTo("sys");
@@ -606,7 +606,7 @@ class CodeTest {
         app.key("down").key("end").key("left").settle();
         int before = app.state().doc().orElseThrow().caret().index();
         assertThat(before).isEqualTo(12); // the end of "os", before the dot
-        app.key("shift-f6").settle();
+        app.key(TestKeys.of("code.rename-symbol")).settle();
         app.send(new Code.RenameText("sys")).key("enter").settle();
         var d = app.state().doc().orElseThrow();
         assertThat(d.text().toString()).isEqualTo("import sys\nsys.\n");
@@ -623,17 +623,17 @@ class CodeTest {
         var port = new Scripted();
         port.preparation = new Lsp.Renamable(span(1, 0, 1, 2), "");
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("down").key("shift-f6").settle();
+        app.key("down").key(TestKeys.of("code.rename-symbol")).settle();
         assertThat(app.state().query()).isEqualTo("os"); // the text of the span
         app.key("escape").settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         assertThat(port.asks).containsExactly("prepare main.py 1:0");
         port.preparation = new Lsp.Renamable(span(1, 0, 1, 2), "operating system");
-        app.key("shift-f6").settle();
+        app.key(TestKeys.of("code.rename-symbol")).settle();
         assertThat(app.state().query()).isEqualTo("operating system");
         app.key("escape").settle();
         port.preparation = new Lsp.Unrenamable();
-        app.key("shift-f6").settle();
+        app.key(TestKeys.of("code.rename-symbol")).settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         assertThat(app.dump()).contains("Nothing to rename here");
     }
@@ -643,15 +643,15 @@ class CodeTest {
     void renameWithNoNewNameJustCloses() {
         var port = new Scripted();
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("down").key("shift-f6").settle();
+        app.key("down").key(TestKeys.of("code.rename-symbol")).settle();
         app.key("enter").settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
-        app.key("shift-f6").settle();
+        app.key(TestKeys.of("code.rename-symbol")).settle();
         app.send(new Code.RenameText("  ")).key("enter").settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         assertThat(port.asks).containsExactly("prepare main.py 1:0", "prepare main.py 1:0");
         assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\n");
-        app.key("down").key("shift-f6").settle(); // the caret is on an empty line
+        app.key("down").key(TestKeys.of("code.rename-symbol")).settle(); // the caret is on an empty line
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         assertThat(app.dump()).contains("Nothing to rename here");
     }
@@ -662,7 +662,7 @@ class CodeTest {
         var port = new Scripted();
         port.renamingFails = true;
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("down").key("shift-f6").settle();
+        app.key("down").key(TestKeys.of("code.rename-symbol")).settle();
         app.send(new Code.RenameText("sys")).settle();
         var asking = Pad.update(app.state(), new Code.RenameConfirm(), env(port));
         assertThat(asking.state().notice()).isEqualTo("Renaming os to sys\u2026");
@@ -671,7 +671,7 @@ class CodeTest {
         assertThat(app.dump()).contains("Rename failed").contains("cannot rename that");
         assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\n");
         port.failing = true;
-        app.key("shift-f6").settle();
+        app.key(TestKeys.of("code.rename-symbol")).settle();
         assertThat(app.dump()).contains("server gone");
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
     }
@@ -682,7 +682,7 @@ class CodeTest {
         var port = new Scripted();
         port.renaming = osAndGreet();
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("down").key("shift-f6").settle();
+        app.key("down").key(TestKeys.of("code.rename-symbol")).settle();
         app.send(Pad.Edit.of("import os\nos.x\n")).settle();
         app.send(new Code.RenameText("sys")).key("enter").settle();
         assertThat(port.asks).containsExactly("prepare main.py 1:0");
@@ -809,7 +809,7 @@ class CodeTest {
         var port = new Scripted();
         port.formatted = "# a\r\n# b\r# c\n";
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("shift-alt-f").settle();
+        app.key(TestKeys.of("code.format")).settle();
         assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("# a\n# b\n# c\nimport os\nos.\n");
     }
 
@@ -821,7 +821,7 @@ class CodeTest {
         var port = new Scripted();
         port.actions = List.of(action(1, "Fix and run", "quickfix", sysImport(), true));
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         app.key("enter").settle();
         assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import sys\nimport os\nos.\n");
         assertThat(port.order).contains("execute");
@@ -834,7 +834,7 @@ class CodeTest {
         var port = new Scripted();
         port.actions = List.of(action(1, "Just run", "", null, true));
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         app.key("enter").settle();
         assertThat(port.order).containsExactly("change 14", "execute"); // the file's text as it is, then the command
     }
@@ -845,7 +845,7 @@ class CodeTest {
         var port = new Scripted();
         port.renaming = osAndGreet();
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("down").key("shift-f6").settle();
+        app.key("down").key(TestKeys.of("code.rename-symbol")).settle();
         app.send(new Code.RenameText("sys")).key("enter").settle();
         assertThat(port.order).contains("disk [lib.py]");
         assertThat(port.order.stream().filter(o -> o.startsWith("disk"))).hasSize(1);
@@ -929,7 +929,7 @@ class CodeTest {
         var problem = new Lsp.Diagnostic(span(1, 0, 1, 2), Lsp.Severity.ERROR, "\"os.\" is incomplete", "Pyright");
         var far = new Lsp.Diagnostic(span(0, 0, 0, 6), Lsp.Severity.WARNING, "elsewhere", "Pyright");
         app.send(new Code.Event(new Lsp.Diagnostics(root.resolve("main.py"), List.of(problem, far)))).settle();
-        app.key("down").key("alt-enter").settle();
+        app.key("down").key(TestKeys.of("code.quick-fix")).settle();
         assertThat(port.asks).containsExactly("actions main.py 1:0-1:0 problems=1");
         var list = (Code.Actions) app.state().code().popup().orElseThrow();
         assertThat(list.all()).extracting(Lsp.Action::title).containsExactly("Import sys", "Remove os", "Extract variable");
@@ -951,12 +951,12 @@ class CodeTest {
                 action(2, "Import re", "quickfix", Lsp.WorkspaceEdit.of(root.resolve("main.py"),
                         List.of(edit(0, 0, 0, 0, "import re\n"))), false));
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         app.key("enter").settle();
         assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import sys\nimport os\nos.\n");
         assertThat(app.state().code().popup()).isEmpty();
         assertThat(app.dump()).contains("Import sys: 1 place in 1 file");
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         app.press("Import re").settle();
         assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import re\nimport sys\nimport os\nos.\n");
     }
@@ -966,7 +966,7 @@ class CodeTest {
     void aSelectionIsSentAsTheRange() {
         var port = new Scripted();
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("down").key("shift-right").key("shift-right").key("alt-enter").settle();
+        app.key("down").key("shift-right").key("shift-right").key(TestKeys.of("code.quick-fix")).settle();
         assertThat(port.asks).containsExactly("actions main.py 1:0-1:2 problems=0");
         assertThat(app.dump()).contains("No quick fixes here");
         assertThat(app.state().code().popup()).isEmpty();
@@ -979,24 +979,24 @@ class CodeTest {
         port.actions = List.of(action(1, "Fix and run", "quickfix", sysImport(), true),
                 action(2, "Just run", "", null, true), action(3, "Lazy", "refactor", null, false));
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         app.key("enter").settle();
         assertThat(app.state().doc().orElseThrow().text()).startsWith("import sys\n");
         assertThat(port.asks).containsExactly("actions main.py 0:0-0:0 problems=0", "execute 1");
         port.asks.clear();
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         app.key("down").key("enter").settle();
         assertThat(port.asks).containsExactly("actions main.py 0:0-0:0 problems=0", "execute 2");
         port.asks.clear();
         port.resolution = action(3, "Lazy", "refactor", Lsp.WorkspaceEdit.of(root.resolve("main.py"),
                 List.of(edit(0, 0, 0, 0, "# lazy\n"))), false);
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         app.key("down").key("down").key("enter").settle();
         assertThat(port.asks).containsExactly("actions main.py 0:0-0:0 problems=0", "resolve 3");
         assertThat(app.state().doc().orElseThrow().text()).startsWith("# lazy\n");
         port.resolution = null; // the server cannot resolve it: nothing to do, said
         port.asks.clear();
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         app.key("down").key("down").key("enter").settle();
         assertThat(app.dump()).contains("The server offered nothing to do for it.");
     }
@@ -1008,7 +1008,7 @@ class CodeTest {
         var refused = new Lsp.WorkspaceEdit(java.util.Map.of(), List.of("delete lib.py"));
         port.actions = List.of(action(1, "Dangerous", "quickfix", refused, true));
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         app.key("enter").settle();
         assertThat(port.asks).containsExactly("actions main.py 0:0-0:0 problems=0");
         assertThat(app.dump()).contains("Dangerous refused").contains("delete lib.py");
@@ -1023,7 +1023,7 @@ class CodeTest {
         var port = new Scripted();
         port.failing = true;
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         assertThat(app.dump()).contains("Quick fix failed").contains("server gone");
         assertThat(app.state().code().popup()).isEmpty();
         var doc = app.state().doc().orElseThrow();
@@ -1045,7 +1045,7 @@ class CodeTest {
         var port = new Scripted();
         port.actions = List.of(action(1, "Import sys", "quickfix", sysImport(), false));
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("alt-enter").settle();
+        app.key(TestKeys.of("code.quick-fix")).settle();
         app.send(new Code.Hovered(3, new lotus.api.Anchor(100, 100, 1200, 800, 0, 20))).settle();
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Actions.class);
         app.key("right").settle();

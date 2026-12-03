@@ -51,12 +51,12 @@ class FindBarTest {
     @Example
     void matchCaseWholeWordAndRegexNarrowTheCountFromTheKeys() {
         var app = find(pad(), "alpha");
-        app.key("mod-alt-c").frame().frame();
+        app.key(TestKeys.of("find.match-case")).frame().frame();
         assertThat(app.state().find().options().matchCase()).isTrue();
         assertThat(app.dump()).contains("text \"2 matches\"");
-        app.key("mod-alt-w").frame().frame();
+        app.key(TestKeys.of("find.whole-word")).frame().frame();
         assertThat(app.dump()).contains("text \"1 match\"");
-        app.key("mod-alt-w").key("mod-alt-c").frame().key("mod-alt-r").frame();
+        app.key(TestKeys.of("find.whole-word")).key(TestKeys.of("find.match-case")).frame().key(TestKeys.of("find.regex")).frame();
         app.key("mod-a").type("^a|b$").frame().frame();
         assertThat(app.state().find().options().regex()).isTrue();
         assertThat(app.dump()).contains("text \"3 matches\""); // a line starting with a, ignoring case
@@ -66,15 +66,15 @@ class FindBarTest {
     void anInvalidExpressionShowsItsReasonAndNothingBreaks() {
         var app = find(pad(), "(");
         assertThat(app.dump()).contains("text \"No matches\"").doesNotContain("Unclosed"); // as plain text it is fine
-        app.key("mod-alt-r").frame().frame();
+        app.key(TestKeys.of("find.regex")).frame().frame();
         assertThat(app.dump()).contains("Unclosed group");
-        app.key("enter").frame().key("mod-alt-r").frame().frame();
+        app.key("enter").frame().key(TestKeys.of("find.regex")).frame().frame();
         assertThat(app.dump()).doesNotContain("Unclosed group");
     }
 
     @Example
     void replaceUsesGroupsWithRegexAndTheOptionsEverywhere() {
-        var app = pad().key("mod-f").frame().key("mod-alt-r").frame().type("(\\w+)bet").frame();
+        var app = pad().key("mod-f").frame().key(TestKeys.of("find.regex")).frame().type("(\\w+)bet").frame();
         app.key("tab").type("$1-").frame();
         app.press("All").frame();
         assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("alpha\nbeta\nAlpha again\nalpha-\n");
@@ -85,7 +85,7 @@ class FindBarTest {
     void inSelectionSearchesOnlyTheSelectedTextAndReplaceStaysInIt() {
         var app = pad();
         app.key("cmd-down").key("cmd-up").key("shift-down").key("shift-down").frame(); // alpha\nbeta\n
-        app.key("mod-f").frame().key("mod-alt-l").frame(); // the span is taken as the bar opens, before find selects matches
+        app.key("mod-f").frame().key(TestKeys.of("find.in-selection")).frame(); // the span is taken as the bar opens, before find selects matches
         assertThat(app.state().find().options().within()).isPresent();
         app.type("a").frame().frame();
         assertThat(app.dump()).contains("text \"3 matches\""); // alpha has two, beta one; Alpha again is outside

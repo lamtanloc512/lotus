@@ -307,3 +307,16 @@ questions).
 8. The palette does not list `Press` commands (Undo, Redo, Cut, Copy, Paste, Select All), because nothing
    lets a program press a key for the field that will have focus once its own layer closes. A `Cmd` or
    `Effect` that presses a key after the next frame, in `lotus.api` and `lotus.core`, would let it list them.
+
+## Update (2026-12-03): sequences, platform keys and contexts
+
+The design above holds, with these changes ([keymap-zed.md](keymap-zed.md) has the table):
+
+- `keys` returns every binding in a context, of one stroke or of a sequence (`Box.onKey("mod-k mod-s", ...)`); the runtime
+  waits for the rest (`lotus.core.Chords`). `problems` still reports a conflict between a binding and a prefix of
+  another in one context.
+- The default key map is made for a platform, `PadCommands.keys(platform)`, from the one table `ZedKeys`; `Command.Press`
+  has a stroke per platform (an empty one where the editor has no key).
+- Keys have contexts that are boxes: `app`, `agent`, `terminal`, `git`. A menu item needs a one-stroke binding only on
+  macOS, the one platform with a menu bar. `Keymap.shown` and `shownAnywhere` give the keys to write beside a command:
+  the first one-stroke binding, else the first sequence, as `⌘K ⌘S`.

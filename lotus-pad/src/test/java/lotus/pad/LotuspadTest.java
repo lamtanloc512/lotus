@@ -69,7 +69,7 @@ class LotuspadTest {
         assertThat(app.dump()).contains("editor 2:18");
         app.press("notes.txt").settle();
         assertThat(app.dump()).contains("editor 1:1");
-        app.key("mod-1").frame(); // back to Main.java: its caret is where it was
+        app.key(TestKeys.of("view.tab-1")).frame(); // back to Main.java: its caret is where it was
         assertThat(app.dump()).contains("editor 2:18");
         app.key("ctrl-tab").frame();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("notes.txt");
@@ -151,7 +151,7 @@ class LotuspadTest {
     @Example
     void goToLineMovesTheCaretAndTextThatIsNoPlaceKeepsThePanel() {
         var app = pad().press("notes.txt").settle();
-        app.key("mod-l").frame();
+        app.key(TestKeys.of("go.line")).frame();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.GO_TO_LINE);
         app.type("x").key("enter").frame();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.GO_TO_LINE); // not a place: the bar stays
@@ -164,7 +164,7 @@ class LotuspadTest {
     void goToLineUsesTheColumnTheStatusBarShows() throws IOException {
         Files.writeString(root.resolve("tabbed.txt"), "alpha\n\tbeta gamma\n");
         var app = pad().press("tabbed.txt").settle();
-        app.key("mod-l").frame().type("2:5").frame().key("enter").settle();
+        app.key(TestKeys.of("go.line")).frame().type("2:5").frame().key("enter").settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         assertThat(app.dump()).contains("editor 2:5"); // the tab is columns 1-4: column 5 is "b"
     }
@@ -252,7 +252,7 @@ class LotuspadTest {
                   ],
                 }
                 """);
-        var app = pad().press("night.json").settle().key("mod-shift-t").frame();
+        var app = pad().press("night.json").settle().key("mod-k").key("mod-t").frame();
         assertThat(app.dump()).contains("Syntax colours: Night");
         var syntax = app.state().syntax().orElseThrow();
         assertThat(syntax.style("source.java", "keyword.control.java").color())
@@ -260,7 +260,7 @@ class LotuspadTest {
         app.press("src").settle().press("Main.java").settle();
         var editor = app.overlay().editors().keySet().iterator().next().content();
         assertThat(((lotus.api.Node.Editor<?>) editor).style().background()).contains(lotus.api.Color.hex(0x101020));
-        app.press("notes.txt").settle().key("mod-shift-t").frame(); // not a theme: back to the theme's own
+        app.press("notes.txt").settle().key("mod-k").key("mod-t").frame(); // not a theme: back to the theme's own
         assertThat(app.state().syntax()).isEmpty();
         assertThat(app.dump()).contains("the theme's own");
     }
@@ -359,7 +359,7 @@ class LotuspadTest {
         app.send(new Menus.NewFileIn(root.resolve("lib"))).settle().type("a.txt").key("enter").settle();
         assertThat(Files.exists(root.resolve("lib/a.txt"))).isTrue();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("a.txt");
-        app.key("f2").settle();
+        app.key(TestKeys.of("file.rename")).settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.RENAME);
         app.key("mod-a").type("b.txt").key("enter").settle();
         assertThat(Files.exists(root.resolve("lib/b.txt"))).isTrue();

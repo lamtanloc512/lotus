@@ -478,14 +478,14 @@ final class Menus {
             case Tab(var i) -> {
                 var d = m.docs().get(Math.clamp(i, 0, m.docs().size() - 1));
                 int n = m.docs().size();
-                out.add(item("Close", new Pad.Close(i)).shortcut("⌘W"));
-                out.add(item("Close Others", new CloseOthers(i)).enabled(n > 1).shortcut("⌥⌘T"));
+                out.add(command(m, "file.close-tab", "Close", new Pad.Close(i)));
+                out.add(command(m, "tab.close-others", "Close Others", new CloseOthers(i)).enabled(n > 1));
                 out.add(MenuEntry.separator());
-                out.add(item("Close Left", new CloseLeft(i)).enabled(i > 0));
-                out.add(item("Close Right", new CloseRight(i)).enabled(i < n - 1));
+                out.add(command(m, "tab.close-left", "Close Left", new CloseLeft(i)).enabled(i > 0));
+                out.add(command(m, "tab.close-right", "Close Right", new CloseRight(i)).enabled(i < n - 1));
                 out.add(MenuEntry.separator());
-                out.add(item("Close Clean", new CloseSaved()));
-                out.add(item("Close All", new CloseAll()));
+                out.add(command(m, "tab.close-clean", "Close Clean", new CloseSaved()));
+                out.add(command(m, "tab.close-all", "Close All", new CloseAll()));
                 out.add(MenuEntry.separator());
                 d.path().ifPresent(p -> {
                     out.add(item("Copy Path", new Copy(p.toString())).icon(Icons.COPY));
@@ -721,14 +721,9 @@ final class Menus {
         });
     }
 
-    /** {@code entries} as a context menu; one taller than the window room scrolls instead of running off it. */
+    /** {@code entries} as a context menu; one with less room than it needs scrolls inside the room it has. */
     private static lotus.api.Node<Pad.Msg> fitted(Anchor at, List<MenuEntry<Pad.Msg>> entries, Kit<Pad.Msg> k) {
-        float room = at.height() - 2 * k.theme().space(2);
-        if (k.menuHeight(entries) <= room) {
-            return k.contextMenu(at, new CloseMenu(), entries);
-        }
-        var scrolling = k.ui().column(k.menu(entries)).scrollY().height(room);
-        return k.popover(at, Kit.MENU_WIDTH, room, scrolling, new CloseMenu());
+        return k.contextMenu(at, new CloseMenu(), entries);
     }
 
     /** The colour of a context bar at {@code level}: calm, then the warning, then the danger of the theme. */

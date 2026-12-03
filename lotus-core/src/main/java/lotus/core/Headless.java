@@ -182,6 +182,11 @@ public final class Headless<S, M> {
         return this;
     }
 
+    /** The strokes of a binding of several that wait for the rest of their keys, empty when none does. */
+    public java.util.List<Keystroke> chord() {
+        return input.chord();
+    }
+
     /** Types {@code text} into the focused field, as the system's text input would deliver it. */
     public Headless<S, M> type(String typed) {
         feed(Interaction.TextInput.of(typed));

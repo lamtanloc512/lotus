@@ -68,7 +68,7 @@ final class InlineEdit {
     sealed interface Msg extends Pad.Msg permits Show, Text, Ask, Answered, Accept, Discard {
     }
 
-    /** Start the assist on the selection (⌘K). */
+    /** Start the assist on the selection (⌃↩, Ctrl+Enter). */
     record Show() implements Msg {
     }
 

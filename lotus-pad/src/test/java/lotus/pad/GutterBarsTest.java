@@ -143,7 +143,7 @@ class GutterBarsTest {
     void everyTabKeepsItsOwnMarks() {
         var app = open("a.txt").press("src").settle().doubleClick("b.txt").settle();
         assertThat(marks(app)).isEmpty();
-        app.key("mod-1").frame();
+        app.key(TestKeys.of("view.tab-1")).frame();
         assertThat(marks(app)).isNotEmpty();
     }
 

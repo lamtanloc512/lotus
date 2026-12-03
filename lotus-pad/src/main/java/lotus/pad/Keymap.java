@@ -121,6 +121,14 @@ record Keymap(List<Keymap.Rule> rules) {
             return strokes.stream().map(s -> Keystroke.parse(s, platform)).toList();
         }
 
+        /**
+         * These keys as the platform writes them: each stroke as {@link Keystroke#label} does ({@code ⇧⌘P},
+         * {@code Ctrl+Shift+P}), several strokes joined by a space as Zed shows them ({@code ⌘K ⌘F}).
+         */
+        String label(Platform platform) {
+            return resolve(platform).stream().map(k -> k.label(platform)).collect(java.util.stream.Collectors.joining(" "));
+        }
+
         /** The strokes in normal form, joined by one space. */
         @Override
         public String toString() {
@@ -294,6 +302,22 @@ record Keymap(List<Keymap.Rule> rules) {
                 .filter(b -> b.keys().strokes().size() == 1)
                 .map(Bind::keys)
                 .findFirst();
+    }
+
+    /**
+     * The keys to show for {@code command} in {@code context}: the first one-stroke binding, else the first binding
+     * of several strokes.
+     */
+    Optional<Keys> shown(Context context, Command.Id command) {
+        return first(context, command).or(() -> bindings().stream()
+                .filter(b -> b.context().equals(context) && b.command().equals(command))
+                .map(Bind::keys).findFirst());
+    }
+
+    /** The keys to show for {@code command}: {@link #shown} in {@code app}, else its first binding in any context. */
+    Optional<Keys> shownAnywhere(Command.Id command) {
+        return shown(Context.APP, command).or(() -> bindings().stream().filter(b -> b.command().equals(command))
+                .map(Bind::keys).findFirst());
     }
 
     /**

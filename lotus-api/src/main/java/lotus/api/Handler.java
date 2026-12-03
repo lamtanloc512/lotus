@@ -30,7 +30,8 @@ public sealed interface Handler<M> {
      * <p>The keystroke stays as written, so {@code mod} is read by the host that runs the program (Command
      * on macOS, Control elsewhere), not by the machine that built the view.
      *
-     * @param keystroke the keystroke as written, such as {@code mod-s}; checked when the handler is made
+     * @param keystroke the keystroke as written, such as {@code mod-s}, or several separated by spaces, such as
+     *                  {@code mod-k mod-s}; checked when the handler is made
      * @param message   the message to send
      * @param <M>       the message type
      */
@@ -42,12 +43,65 @@ public sealed interface Handler<M> {
         public OnKey {
             Objects.requireNonNull(keystroke, "keystroke");
             Objects.requireNonNull(message, "message");
-            Keystroke.parse(keystroke, Platform.MAC); // fail now, not at the first key press
+            strokes(keystroke, Platform.MAC); // fail now, not at the first key press
         }
 
-        /** {@code true} if {@code pressed} is this binding on {@code platform}. */
+        /** {@code true} if {@code pressed} is this binding on {@code platform}: a binding of one stroke only. */
         public boolean matches(Keystroke pressed, Platform platform) {
-            return Keystroke.parse(keystroke, platform).equals(pressed);
+            var strokes = strokes(platform);
+            return strokes.size() == 1 && strokes.getFirst().equals(pressed);
+        }
+
+        /**
+         * The keystrokes of this binding on {@code platform}: one for {@code mod-s}, several for a sequence such as
+         * {@code mod-k mod-s}, typed one after another.
+         */
+        public java.util.List<Keystroke> strokes(Platform platform) {
+            return strokes(keystroke, platform);
+        }
+
+        private static final java.util.Map<String, java.util.List<Keystroke>> READ =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
+        /** The strokes {@code keystroke} spells on {@code platform}, read once: a key press looks at every binding. */
+        private static java.util.List<Keystroke> strokes(String keystroke, Platform platform) {
+            var key = platform.ordinal() + keystroke;
+            var known = READ.get(key);
+            if (known != null) {
+                return known;
+            }
+            var words = keystroke.strip().split("\\s+");
+            var out = new java.util.ArrayList<Keystroke>(words.length);
+            for (var word : words) {
+                out.add(Keystroke.parse(word, platform));
+            }
+            var read = java.util.List.copyOf(out);
+            if (READ.size() >= 4096) {
+                READ.clear(); // bounded: a program binds a few hundred distinct keys
+            }
+            READ.put(key, read);
+            return read;
+        }
+    }
+
+    /**
+     * Sends {@code toMessage} of the keystrokes typed so far whenever a binding of several strokes
+     * ({@link OnKey}, {@code mod-k mod-s}) is waiting for the rest of its keys, and of an empty list when it stops
+     * waiting (completed, cancelled, timed out or the focus moved): for a status bar that shows {@code ⌘K …}. The
+     * first box in the tree with this handler hears it; it is the root's, so it is a window-wide notice.
+     *
+     * @param toMessage the message for the waiting keystrokes, empty when nothing waits
+     * @param <M>       the message type
+     */
+    record OnChord<M>(java.util.function.Function<java.util.List<Keystroke>, ? extends M> toMessage)
+            implements Handler<M> {
+        public OnChord {
+            Objects.requireNonNull(toMessage, "toMessage");
+        }
+
+        /** The message for the waiting {@code typed} keystrokes. */
+        public M message(java.util.List<Keystroke> typed) {
+            return Objects.requireNonNull(toMessage.apply(java.util.List.copyOf(typed)), "onChord returned null");
         }
     }
 

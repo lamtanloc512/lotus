@@ -282,6 +282,17 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             more.add(new Handler.OnKey<>(keystroke, message));
             return new Box<>(axis, children, style, more);
         }
+
+        /**
+         * Sends what {@code toMessage} makes of the keystrokes a binding of several strokes is waiting for; see
+         * {@link Handler.OnChord}.
+         */
+        public Box<M> onChord(java.util.function.Function<java.util.List<Keystroke>, ? extends M> toMessage) {
+            var more = new ArrayList<Handler<M>>(handlers.size() + 1);
+            more.addAll(handlers);
+            more.add(new Handler.OnChord<>(toMessage));
+            return new Box<>(axis, children, style, more);
+        }
     }
 
     /**
