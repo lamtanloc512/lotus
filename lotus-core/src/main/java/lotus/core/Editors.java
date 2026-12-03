@@ -429,13 +429,16 @@ final class Editors {
                 waves.add(new Interaction.Wave(r, q.color()));
             }
         }
+        var tints = new ArrayList<Rect>();
+        ed.assist().tint().map(lotus.api.Tint::range).filter(r -> r.end() <= edit.shown().length() && r.end() > r.start())
+                .ifPresent(r -> spans(map, r.start(), r.end(), first, last, m, b, area, text, tints, false));
         var links = new ArrayList<Rect>();
         ed.assist().links().shown().filter(r -> r.end() <= edit.shown().length() && r.end() > r.start())
                 .ifPresent(r -> spans(map, r.start(), r.end(), first, last, m, b, area, text, links, false));
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
                 brackets, caret, carets, composition, guides, waves, links, minimap(id, ed, map, area, m, b),
                 bars(ed, map, first, last, m, b, area), ghost(ed, edit, map, first, last, m, b, left, area, text),
-                ellipses, gutterView(m, b, rows, pointer));
+                ellipses, gutterView(m, b, rows, pointer), tints);
     }
 
     /**

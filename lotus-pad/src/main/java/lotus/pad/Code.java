@@ -203,35 +203,59 @@ final class Code {
             Objects.requireNonNull(asking, "asking");
             Objects.requireNonNull(known, "known");
         }
+
+        /** These links with the answers {@code a}. */
+        Links known(Answers a) {
+            return new Links(shown, asking, a);
+        }
     }
 
     /**
-     * What a server said of the names of one version of one document: for the start of each name whether it has a
-     * definition. The version is the text's identity, so any edit forgets them. Holds at most {@link #LIMIT}.
+     * What a server said of one version of one document: for the start of each name whether it has a definition, and
+     * the hover text of each word the pointer rested on (empty when the server had nothing), so moving back onto a
+     * word shows its card at once. The version is the text's identity, so any edit forgets them. Each holds at most
+     * {@link #LIMIT}.
      *
-     * @param doc   the document's id
-     * @param text  the text the answers are about
-     * @param found for each name's start, whether a definition was found
+     * @param doc    the document's id
+     * @param text   the text the answers are about
+     * @param found  for each name's start, whether a definition was found
+     * @param hovers for each hovered span, what the server's hover said
      */
-    record Answers(int doc, lotus.api.Rope text, Map<Integer, Boolean> found) {
+    record Answers(int doc, lotus.api.Rope text, Map<Integer, Boolean> found, Map<TextRange, String> hovers) {
         static final int LIMIT = 256;
-        static final Answers NONE = new Answers(-1, lotus.api.Rope.empty(), Map.of());
+        static final Answers NONE = new Answers(-1, lotus.api.Rope.empty(), Map.of(), Map.of());
 
         Answers {
             found = Map.copyOf(found);
+            hovers = Map.copyOf(hovers);
+        }
+
+        private boolean about(Pad.Doc d) {
+            return doc == d.id() && text == d.text();
         }
 
         /** What was said of the name starting at {@code start} in {@code d}'s current text, if anything. */
         Optional<Boolean> of(Pad.Doc d, int start) {
-            return doc == d.id() && text == d.text() ? Optional.ofNullable(found.get(start)) : Optional.empty();
+            return about(d) ? Optional.ofNullable(found.get(start)) : Optional.empty();
+        }
+
+        /** What the hover said of {@code span} in {@code d}'s current text (empty text: nothing to show), if it was asked. */
+        Optional<String> hover(Pad.Doc d, TextRange span) {
+            return about(d) ? Optional.ofNullable(hovers.get(span)) : Optional.empty();
         }
 
         /** These answers with {@code has} for the name at {@code start} of {@code d}, dropping all if the text is another. */
         Answers with(Pad.Doc d, int start, boolean has) {
-            var map = new HashMap<Integer, Boolean>(doc == d.id() && text == d.text() && found.size() < LIMIT
-                    ? found : Map.<Integer, Boolean>of());
+            var map = new HashMap<Integer, Boolean>(about(d) && found.size() < LIMIT ? found : Map.<Integer, Boolean>of());
             map.put(start, has);
-            return new Answers(d.id(), d.text(), map);
+            return new Answers(d.id(), d.text(), map, about(d) ? hovers : Map.of());
+        }
+
+        /** These answers with the hover text {@code said} for {@code span} of {@code d}, dropping all if the text is another. */
+        Answers withHover(Pad.Doc d, TextRange span, String said) {
+            var map = new HashMap<TextRange, String>(about(d) && hovers.size() < LIMIT ? hovers : Map.<TextRange, String>of());
+            map.put(span, said);
+            return new Answers(d.id(), d.text(), about(d) ? found : Map.of(), map);
         }
     }
 
@@ -341,9 +365,11 @@ final class Code {
      * @param away   the pointer is on neither the word nor the card, and {@link HoverGrace} number {@code leaves}
      *               closes the card unless it comes back
      * @param leaves how many times the pointer has left, so a timer from an earlier time does nothing
+     * @param name   the word is a name (not a keyword, string, comment or literal) in a document a server serves: it is
+     *               tinted from the moment the pointer rests on it, before the server answers
      */
     record Hover(int doc, String text, List<Lsp.Diagnostic> problems, Anchor at, TextRange over, boolean ready,
-                 boolean away, int leaves) implements Popup {
+                 boolean away, int leaves, boolean name) implements Popup {
         Hover {
             problems = List.copyOf(problems);
         }
@@ -354,17 +380,27 @@ final class Code {
         }
 
         Hover withAnswer(String said) {
-            return new Hover(doc, said, problems, at, over, true, away, leaves);
+            return new Hover(doc, said, problems, at, over, true, away, leaves, name);
+        }
+
+        /** There is something to draw as a card: text from the server, or problems. */
+        boolean visible() {
+            return ready && (!text.isEmpty() || !problems.isEmpty());
+        }
+
+        /** The span to tint: the name under the pointer, from its rest until the pointer leaves it. */
+        Optional<TextRange> tinted() {
+            return name && !away ? Optional.of(over) : Optional.empty();
         }
 
         /** The pointer left the word and the card. */
         Hover leaving() {
-            return new Hover(doc, text, problems, at, over, ready, true, leaves + 1);
+            return new Hover(doc, text, problems, at, over, ready, true, leaves + 1, name);
         }
 
         /** The pointer is back on the word or the card. */
         Hover staying() {
-            return new Hover(doc, text, problems, at, over, ready, false, leaves);
+            return new Hover(doc, text, problems, at, over, ready, false, leaves, name);
         }
     }
 
@@ -513,7 +549,7 @@ final class Code {
     }
 
     /** The server's hover text arrived. */
-    record HoverShown(int doc, int index, Anchor at, Result<Optional<String>> text) implements Msg {
+    record HoverShown(int doc, lotus.api.Rope version, TextRange span, int index, Anchor at, Result<Optional<String>> text) implements Msg {
     }
 
     /**
@@ -866,14 +902,18 @@ final class Code {
             case HoverGrace(var doc, var leaves) -> Next.of(hover(c).filter(h -> h.doc() == doc && h.away() && h.leaves() == leaves)
                     .map(_ -> m.code(c.popup(Optional.empty()))).orElse(m));
             case OpenLink(var target) -> openLink(m, target, env);
-            case HoverShown(var doc, var index, var at, var text) -> {
-                var h = hover(c).filter(x -> !x.ready() && x.covers(doc, index));
-                if (h.isEmpty() || m.doc().filter(x -> x.id() == doc).isEmpty()) {
-                    yield Next.of(m); // the pointer moved on, or the card closed, while the server thought
-                }
+            case HoverShown(var doc, var version, var span, var index, var _, var text) -> {
+                var shown = m.doc().filter(x -> x.id() == doc);
                 var said = text.fold(t -> t.map(String::strip).orElse(""), e -> "");
-                yield Next.of(said.isEmpty() && h.get().problems().isEmpty() ? m.code(c.popup(Optional.empty()))
-                        : m.code(c.popup(Optional.of(h.get().withAnswer(said)))));
+                var kept = shown.filter(x -> x.text() == version && text.isOk()) // a failure is no answer
+                        .map(x -> m.code(c.links(c.links().known(c.links().known().withHover(x, span, said))))).orElse(m);
+                var h = hover(kept.code()).filter(x -> !x.ready() && x.covers(doc, index));
+                if (h.isEmpty() || shown.isEmpty()) {
+                    yield Next.of(kept); // the pointer moved on, or the card closed, while the server thought
+                }
+                var answered = h.get().withAnswer(said);
+                yield Next.of(!answered.visible() && !answered.name() ? kept.code(kept.code().popup(Optional.empty()))
+                        : kept.code(kept.code().popup(Optional.of(answered))));
             }
             case LinkOver(var index, var _) -> linked(m, index, env);
             case LinkDue(var link, var text) -> probe(m, link, text, env);
@@ -1096,13 +1136,24 @@ final class Code {
         var over = overAt(d.text(), index, here, d);
         if (!served(d, env)) {
             return Next.of(here.isEmpty() ? m : m.code(c.popup(Optional.of(
-                    new Hover(d.id(), "", here, at, over, true, false, 0)))));
+                    new Hover(d.id(), "", here, at, over, true, false, 0, false)))));
+        }
+        boolean name = nameAt(d, index, env).isPresent(); // tinted at once, before the server answers
+        if (!name) { // a keyword, a literal, a string, a comment, a space: nothing to ask, nothing to tint
+            return Next.of(here.isEmpty() ? m : m.code(c.popup(Optional.of(
+                    new Hover(d.id(), "", here, at, over, true, false, 0, false)))));
+        }
+        var cached = c.links().known().hover(d, over);
+        if (cached.isPresent()) { // asked about this word in this version of the text: no request
+            var card = new Hover(d.id(), cached.get(), here, at, over, true, false, 0, name);
+            return Next.of(card.visible() || name ? m.code(c.popup(Optional.of(card))) : m);
         }
         var file = d.path().get();
         var pos = Lsp.pos(d.text(), index);
         var port = env.languages();
-        return Next.of(m.code(c.popup(Optional.of(new Hover(d.id(), "", here, at, over, false, false, 0)))),
-                Cmd.perform(() -> port.hover(file, pos), r -> new HoverShown(d.id(), index, at, r)));
+        var version = d.text();
+        return Next.of(m.code(c.popup(Optional.of(new Hover(d.id(), "", here, at, over, false, false, 0, name)))),
+                Cmd.perform(() -> port.hover(file, pos), r -> new HoverShown(d.id(), version, over, index, at, r)));
     }
 
     /** The word at {@code index} and the problems there, as the text indices a hover is for. */
@@ -1881,12 +1932,15 @@ final class Code {
         editor = editor.squiggles(squiggles).onCaretAt(CaretAt::new).onHover(Hovered::new)
                 .onHoverMove(HoverMoved::new).onCommandClick(CommandClicked::new).onCommandOver(LinkOver::new)
                 .link(m.code().link().filter(l -> l.doc() == d.id()).map(Link::range),
-                        lotus.api.Style.empty().color(t.info()));
+                        lotus.api.Style.empty().color(t.info()))
+                .tint(m.code().popup().filter(p -> p instanceof Hover).map(p -> (Hover) p)
+                        .filter(h -> h.doc() == d.id()).flatMap(Hover::tinted)
+                        .map(r -> new lotus.api.Tint(r, t.info().withAlpha(0.18))));
         var keys = new HashMap<String, Pad.Msg>(optionLetters(m));
         if (m.code().popup().filter(p -> p instanceof Completions).isPresent()) { // the list takes these keys
             keys.putAll(Map.of("up", new Move(-1), "down", new Move(1), "enter", new Accept(), "tab", new Accept(),
                     "escape", new Dismiss()));
-        } else if (m.code().popup().filter(p -> p instanceof Signature || p instanceof Hover).isPresent()) {
+        } else if (m.code().popup().filter(p -> p instanceof Signature || p instanceof Hover h && h.visible()).isPresent()) {
             keys.put("escape", new Dismiss());
         } else if (m.code().popup().filter(p -> p instanceof Actions).isPresent()) { // the action list, likewise
             keys.putAll(Map.of("up", new ActionMove(-1), "down", new ActionMove(1), "enter", new ActionPick(),
@@ -2057,7 +2111,7 @@ final class Code {
             }
             case Actions list -> Optional.of(actionList(list, k));
             case Signature shown -> Optional.of(signatureCard(shown, k));
-            case Hover hover -> hover.ready() && hover.doc() == d.id() ? Optional.of(hoverCard(hover, k)) : Optional.empty();
+            case Hover hover -> hover.visible() && hover.doc() == d.id() ? Optional.of(hoverCard(hover, k)) : Optional.empty();
         };
     }
 

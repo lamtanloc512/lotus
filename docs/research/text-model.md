@@ -239,15 +239,16 @@ edge, not at its line's indent.
 **Folding (1.9).** Built (2026-12-03), by indentation: `lotus.core.Folds` (pure) says a line heads a fold when
 the next line that is not blank is indented more, and the fold runs to the last line indented more before the
 first that is not (trailing blank lines stay out). An editor folds when it asks (`editor.folding(true)`) and
-shows line numbers: a chevron left in the gutter on each header (faint while open, a right-pointing one when
-closed) that a click toggles, a pill with three dots after a closed header's text, and keys: ⌥⌘[ ⌥⌘] (Ctrl+Alt+[
+shows line numbers: a chevron on each header, in a column of its own after the line numbers (faint while open and only while
+the pointer is over the gutter, a right-pointing one, always shown, when closed) that a click toggles, a pill
+with three dots after a closed header's text that a click opens, and keys: ⌥⌘[ ⌥⌘] (Ctrl+Alt+[
 and ]) close or open the innermost fold at the caret, with Shift every fold. The closed folds are runtime state
 in `Interaction.Area.folds`, never seen by the view; each edit, undo, redo and a text the program sets maps them
 through its delta (`Folds.map`): a fold moves with its lines, and one whose hidden lines the edit touches opens.
 A caret that lands in a hidden line (a selection, Go to Line, a search) opens the folds around it, and closing a
 fold over the caret moves it to the header's end. Laws in `FoldsLawsTest`: every fold `all` gives is the one
 `at` gives for its header and hides only deeper or blank lines; an edit above a fold moves it by the lines the
-edit adds; an edit inside what a fold hides opens it. `WrapFoldTest` drives wrap and folds in the editor.
+edit adds; an edit inside what a fold hides opens it. `WrapFoldTest` drives wrap and folds in the editor, `FoldColumnTest` the chevrons' column.
 Lotuspad folds in every code editor; Settings' "Wrap lines" (`Prefs.wrap`, off by default) and Toggle Word
 Wrap in the palette wrap them, and the palette lists Fold, Unfold, Fold All and Unfold All.
 

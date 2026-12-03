@@ -98,6 +98,8 @@ public final class TreeDump {
                         sep = ",";
                     }
                 }
+                ed.assist().tint().ifPresent(t -> out.append(" tint=").append(t.range().start()).append("..")
+                        .append(t.range().end()));
                 ed.assist().ghost().ifPresent(g -> out.append(" ghost=").append(g.at()).append(':')
                         .append(quote(g.text())));
                 if (ed.assist().minimap()) {

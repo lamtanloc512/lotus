@@ -294,6 +294,13 @@ public final class Painter {
         for (var m : view.marks()) {
             canvas.drawRect(rect(m), fill);
         }
+        ed.assist().tint().ifPresent(t -> { // the name under the pointer: a soft rounded background
+            fill.setColor(t.color().argb());
+            for (var w : view.tints()) {
+                canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(w.x() - 1, w.y() + 1, w.width() + 2,
+                        w.height() - 2, 3), fill);
+            }
+        });
         fill.setColor(ed.matchStyle().background().orElse(options.accent().withAlpha(0.3)).argb());
         for (var b : view.brackets()) {
             canvas.drawRect(rect(b), fill);

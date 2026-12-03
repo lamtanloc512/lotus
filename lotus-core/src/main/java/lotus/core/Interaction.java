@@ -181,8 +181,8 @@ public final class Interaction {
         public static final Rest NONE = new Rest(Optional.empty(), 0, true, Optional.empty());
     }
 
-    /** How long the pointer must rest over text before an editor reports a hover, in seconds. */
-    public static final double HOVER_REST = 0.5;
+    /** How long the pointer must rest over text before an editor reports a hover, in seconds (VS Code's 300 ms). */
+    public static final double HOVER_REST = 0.3;
 
     /**
      * The last press: where, when, and how many came in a row (2 for a double click).
@@ -2279,6 +2279,7 @@ public final class Interaction {
      *                    for the visible lines; none without line numbers
      * @param carets      the carets of the selections beside the primary (task 1.6), blinking with {@code caret}
      * @param ellipses    the markers after folded lines (task 1.9), where the hidden lines would be
+     * @param tints       the span {@link lotus.api.Tint} names, one rectangle per line, behind the text
      * @param gutterView  the gutter's columns: where the numbers end, the fold column, the pointer over it
      * @param ghost       the text shown but not held ({@link lotus.api.Ghost}), where it is drawn, when its line is visible
      */
@@ -2287,8 +2288,9 @@ public final class Interaction {
                              Optional<Rect> caret, List<Rect> carets,
                              Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
                              List<Rect> links, Optional<Minimap> minimap, List<Bar> bars, Optional<GhostText> ghost,
-                             List<Rect> ellipses, GutterView gutterView) {
+                             List<Rect> ellipses, GutterView gutterView, List<Rect> tints) {
         public EditorView {
+            tints = List.copyOf(tints);
             Objects.requireNonNull(gutterView, "gutterView");
             ellipses = List.copyOf(ellipses);
             Objects.requireNonNull(ghost, "ghost");
