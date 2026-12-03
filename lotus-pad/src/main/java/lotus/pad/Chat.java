@@ -1,0 +1,125 @@
+package lotus.pad;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import lotus.agent.Session;
+
+/**
+ * What the conversation and its right-hand panel show open, closed or how tall: view state the user sets by
+ * pressing, kept in the model and never in a session. Value type: immutable.
+ *
+ * <p>A part that opens and closes (a tool card, the model's thinking) has a way it shows by default, which
+ * follows what it is about (a card is open while its tool runs, waits or failed, closed once it is done); the
+ * user's press flips it from that default, so a card the user never touched closes by itself when its tool ends,
+ * and one the user opened stays open.
+ *
+ * @param flipped   the parts the user turned from their default, by key ({@link #card}, {@link #thought})
+ * @param unclipped the parts whose long text the user asked to see whole
+ * @param folded    the panel's sections closed to their header
+ * @param split     where the panel's divider is: the part of its height above the Changes section, in
+ *                  [{@link #SPLIT_MIN}, {@link #SPLIT_MAX}]
+ * @param models    the models the agent's service lists, as far as they were asked for
+ * @param backend   what runs the model, as the panel names it (a service's name, Codex, or a host)
+ * @param took      how long each session's last finished turn took, in whole seconds
+ */
+record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, float split, Settings.Models models,
+            String backend, Map<String, Integer> took) {
+
+    /** The least and most of the panel's height the sections above Changes take. */
+    static final float SPLIT_MIN = 0.15f, SPLIT_MAX = 0.85f;
+
+    Chat {
+        flipped = Set.copyOf(flipped);
+        unclipped = Set.copyOf(unclipped);
+        folded = Set.copyOf(folded);
+        split = Float.isNaN(split) ? 0.5f : Math.clamp(split, SPLIT_MIN, SPLIT_MAX);
+        Objects.requireNonNull(models, "models");
+        Objects.requireNonNull(backend, "backend");
+        took = Map.copyOf(took);
+    }
+
+    static final Chat EMPTY = new Chat(Set.of(), Set.of(), Set.of(), 0.5f, Settings.Models.NONE, "", Map.of());
+
+    /** The right-hand panel's sections, top to bottom. */
+    enum Section {
+        SESSION("Session"), PLAN("Plan"), COMMANDS("Commands"), CHANGES("Changes");
+
+        final String title;
+
+        Section(String title) {
+            this.title = title;
+        }
+    }
+
+    /** The key of tool call {@code call}'s card in session {@code session}. */
+    static String card(String session, String call) {
+        return session + ":tool:" + call;
+    }
+
+    /** The key of the thinking at item {@code index} of session {@code session}. */
+    static String thought(String session, int index) {
+        return session + ":thought:" + index;
+    }
+
+    /** Whether a tool's card shows its body when the user has not said: while it runs, waits for an answer or failed. */
+    static boolean openByDefault(Session.Tool tool) {
+        return switch (tool.state()) {
+            case RUNNING, ASKING, FAILED -> true;
+            case DONE, DENIED -> false;
+        };
+    }
+
+    /** Whether part {@code key}, shown {@code byDefault} when untouched, is open. */
+    boolean open(String key, boolean byDefault) {
+        return byDefault != flipped.contains(key);
+    }
+
+    /** Part {@code key} turned the other way. */
+    Chat flip(String key) {
+        var set = new HashSet<>(flipped);
+        if (!set.remove(key)) {
+            set.add(key);
+        }
+        return new Chat(set, unclipped, folded, split, models, backend, took);
+    }
+
+    /** Part {@code key}'s long text shown whole, or clipped again. */
+    Chat unclip(String key) {
+        var set = new HashSet<>(unclipped);
+        if (!set.remove(key)) {
+            set.add(key);
+        }
+        return new Chat(flipped, set, folded, split, models, backend, took);
+    }
+
+    /** Section {@code s} folded to its header, or opened again. */
+    Chat fold(Section s) {
+        var set = new HashSet<>(folded);
+        if (!set.remove(s)) {
+            set.add(s);
+        }
+        return new Chat(flipped, unclipped, set, split, models, backend, took);
+    }
+
+    Chat split(float at) {
+        return new Chat(flipped, unclipped, folded, at, models, backend, took);
+    }
+
+    Chat models(Settings.Models m) {
+        return new Chat(flipped, unclipped, folded, split, m, backend, took);
+    }
+
+    Chat backend(String b) {
+        return new Chat(flipped, unclipped, folded, split, models, b, took);
+    }
+
+    /** Session {@code id}'s last turn took {@code seconds}. */
+    Chat took(String id, int seconds) {
+        var map = new HashMap<>(took);
+        map.put(id, seconds);
+        return new Chat(flipped, unclipped, folded, split, models, backend, map);
+    }
+}

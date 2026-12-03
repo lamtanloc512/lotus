@@ -197,6 +197,26 @@ final class Languages {
 
     private static final Map<String, Syntax> SYNTAXES = new ConcurrentHashMap<>();
 
+    /** The language a fenced code block's info word names: {@code java}, {@code ts}, {@code python}, {@code bash}... */
+    static Language ofFence(String word) {
+        var w = word.strip().toLowerCase(Locale.ROOT);
+        var ext = switch (w) {
+            case "javascript", "node" -> "js";
+            case "typescript" -> "ts";
+            case "python", "python3", "py3" -> "py";
+            case "bash", "shell", "console", "shellsession", "zsh", "sh", "terminal" -> "sh";
+            case "rust" -> "rs";
+            case "kotlin" -> "kt";
+            case "c++" -> "cpp";
+            case "golang" -> "go";
+            case "markdown" -> "md";
+            case "yaml" -> "yml";
+            case "jsonc", "json5" -> "json";
+            default -> w;
+        };
+        return of("code." + ext);
+    }
+
     static Language of(String fileName) {
         var name = fileName.toLowerCase(Locale.ROOT);
         int dot = name.lastIndexOf('.');

@@ -564,10 +564,10 @@ class HarnessTest {
                 .send(new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.END, before - 50, 0, 900, 300)))
                 .settle();
         assertThat(app.state().harness().layout().right()).isFalse();
-        assertThat(app.dump()).doesNotContain("text \"Context limit\"");
+        assertThat(app.dump()).doesNotContain("text \"Runs on\"");
         app.key("mod-alt-b").settle();
         assertThat(app.state().prefs().panel()).isEqualTo(before);
-        assertThat(app.dump()).contains("text \"Context limit\"");
+        assertThat(app.dump()).contains("text \"Runs on\"");
     }
 
     /** Without a model, sending shows a warning in the corner whose button opens the settings. */
@@ -624,7 +624,7 @@ class HarnessTest {
     void theRightPanelShowsContextAndTheConversation() {
         var app = harness(new Scripted());
         app.key("mod-alt-b").settle();
-        assertThat(app.dump()).contains("text \"Context limit\"").contains("text \"Files changed\"");
+        assertThat(app.dump()).contains("text \"Runs on\"").contains("text \"Files\"");
         app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
         assertThat(app.dump()).contains("text \"Agent\"").contains("Ask the agent to do something");
         int before = app.state().prefs().panel();
@@ -801,7 +801,9 @@ class HarnessTest {
         app.press("Allow").settle();
         assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.IDLE);
         assertThat(app.dump()).doesNotContain("The agent wants to:").contains("text \"Fetched docs.oracle.com\"")
-                .contains(LONG_URL);
+                .doesNotContain(LONG_URL); // a finished card is closed to its header
+        app.press("Fetched docs.oracle.com").settle();
+        assertThat(app.dump()).contains(LONG_URL);
     }
 
     /** Asks to run the tool {@code name} with exactly this input text. */
