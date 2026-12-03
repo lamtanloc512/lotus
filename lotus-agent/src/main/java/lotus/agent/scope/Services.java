@@ -63,7 +63,7 @@ public final class Services {
 
     /** The named service at {@code address} for {@code provider}, matched by host. */
     public static Optional<Service> of(AgentSettings.Provider provider, String address) {
-        if (provider == AgentSettings.Provider.CODEX) {
+        if (provider.runsItself()) {
             return Optional.empty();
         }
         var host = AgentSettings.host(provider, address);
