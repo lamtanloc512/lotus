@@ -71,6 +71,128 @@ class CodexServerTest {
         assertThat(after.getLast()).isEqualTo(new AgentEvent.Finished("", false));
     }
 
+    private static Session folded(String request, List<AgentEvent> events) {
+        var s = Session.start("s1", Session.Mode.ASK).ask(request);
+        for (var e : events) {
+            s = Session.apply(s, e);
+        }
+        return s;
+    }
+
+    private static AgentEvent within(AgentEvent e) {
+        return new AgentEvent.Within("th2", e);
+    }
+
+    /**
+     * A sub-agent's thread speaks before its spawn ends and finishes after the turn's own thread: everything it does
+     * is reported as its own, in order, and the run ends only when it has.
+     */
+    @Example
+    void aSubAgentsWorkIsItsOwnAndTheRunWaitsForIt() {
+        var events = run("spawn a helper", c -> false);
+        assertThat(events).containsSubsequence(
+                new AgentEvent.SubAgent("th2", "", "", "Write the test", "gpt-x", Session.AgentState.RUNNING, ""),
+                new AgentEvent.SubAgent("th2", "Ada", "worker", "", "gpt-x", Session.AgentState.RUNNING, ""),
+                within(new AgentEvent.ToolCall("c2", "execute", "{\"command\":\"mvn test\"}", "")),
+                within(new AgentEvent.ToolResult("c2", "BUILD SUCCESS", AgentEvent.Outcome.DONE)),
+                within(new AgentEvent.Text("cm1", "Tests pass.")),
+                new AgentEvent.Text("m1", "I spawned 1 agent."),
+                new AgentEvent.Usage(13, 2, 3, 1000),
+                within(new AgentEvent.Usage(55, 0, 5, 1000)),
+                within(new AgentEvent.Finished("", false)),
+                new AgentEvent.Finished("", false));
+        assertThat(events).filteredOn(e -> e instanceof AgentEvent.Finished).hasSize(1);
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.ToolCall);
+        var s = folded("spawn a helper", events);
+        var ada = s.agent("th2").orElseThrow();
+        assertThat(List.of(ada.label(), ada.role(), ada.task(), ada.model())).containsExactly("Ada", "worker",
+                "Write the test", "gpt-x");
+        assertThat(ada.state()).isEqualTo(Session.AgentState.DONE);
+        assertThat(ada.session().items()).containsExactly(
+                new Session.Tool("c2", "execute", "{\"command\":\"mvn test\"}", "", Session.ToolState.DONE, "BUILD SUCCESS"),
+                new Session.Reply("cm1", "Tests pass."));
+        assertThat(s.items()).hasSize(3).last().isEqualTo(new Session.Reply("m1", "I spawned 1 agent."));
+        assertThat(s.usage().context()).isEqualTo(13);
+    }
+
+    /** A call a sub-agent asks about waits for the user like the agent's own, and the answer reaches its thread. */
+    @Example
+    void aSubAgentsQuestionIsTheUsersAndTheAnswerGoesBack() {
+        var events = run("spawn and ask", c -> false);
+        assertThat(events).contains(within(new AgentEvent.ToolCall("c3", "execute", "{\"command\":\"make clean\"}", "")));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Approval("s1", List.of("c3")));
+        var s = folded("spawn and ask", events);
+        assertThat(s.phase()).isEqualTo(Session.Phase.ASKING);
+        assertThat(s.asking()).extracting(Session.Tool::call).containsExactly("c3");
+
+        var after = new ArrayList<AgentEvent>();
+        server.answer("s1", Map.of("c3", true), after::add);
+        assertThat(after).containsSubsequence(within(new AgentEvent.ToolResult("c3", "cleaned", AgentEvent.Outcome.DONE)),
+                within(new AgentEvent.Finished("", false)), new AgentEvent.Finished("", false));
+        var done = s.answered();
+        for (var e : after) {
+            done = Session.apply(done, e);
+        }
+        assertThat(done.agent("th2").orElseThrow().state()).isEqualTo(Session.AgentState.DONE);
+        assertThat(done.busy()).isFalse();
+    }
+
+    /** A sub-agent whose end never comes does not hold the run open: once all is quiet, its thread is asked. */
+    @Example
+    void aSilentSubAgentIsAskedAboutOnceAllIsQuiet() {
+        var quick = new CodexServer(new Codex(dir.resolve("codex")), java.time.Duration.ofMillis(200));
+        try {
+            var events = new ArrayList<AgentEvent>();
+            quick.run(root, "s1", "spawn silent", Session.Mode.ASK, "", "low", c -> false, events::add);
+            assertThat(events).containsSubsequence(within(new AgentEvent.Text("cm1", "Tests pass.")),
+                    AgentEvent.SubAgent.state("th2", Session.AgentState.DONE), new AgentEvent.Finished("", false));
+            assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        } finally {
+            quick.close();
+        }
+    }
+
+    @Example
+    void spawnsAreReadFromEveryShape() throws IOException {
+        var json = new ObjectMapper();
+        var started = json.readTree("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"k\",\"agentNickname\":"
+                + "\"Bo\",\"source\":{\"subAgent\":{\"thread_spawn\":{\"parent_thread_id\":\"th1\",\"depth\":1,"
+                + "\"agent_role\":\"explorer\"}}}}}}");
+        assertThat(AppServerEvents.thread(started)).isEqualTo("th1");
+        assertThat(AppServerEvents.spawned(started)).containsExactly(new AppServerEvents.Spawn("th1", "k"));
+        assertThat(AppServerEvents.read(started, "th1")).containsExactly(new AppServerEvents.Agent(
+                new AgentEvent.SubAgent("k", "Bo", "explorer", "", "", Session.AgentState.RUNNING, "")));
+        assertThat(AppServerEvents.read(started, "other")).isEmpty();
+        var activity = json.readTree("{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th1\",\"item\":{"
+                + "\"type\":\"subAgentActivity\",\"id\":\"a\",\"kind\":\"started\",\"agentThreadId\":\"v2\","
+                + "\"agentPath\":\"/root/health_check\",\"model\":\"m\"}}}");
+        assertThat(AppServerEvents.spawned(activity)).containsExactly(new AppServerEvents.Spawn("th1", "v2"));
+        assertThat(AppServerEvents.read(activity, "th1")).containsExactly(new AppServerEvents.Agent(
+                new AgentEvent.SubAgent("v2", "health_check", "", "", "m", Session.AgentState.RUNNING, "")));
+        var waited = json.readTree("{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th1\",\"item\":{"
+                + "\"type\":\"collabAgentToolCall\",\"id\":\"w\",\"tool\":\"wait\",\"status\":\"completed\","
+                + "\"senderThreadId\":\"th1\",\"receiverThreadIds\":[\"a\",\"b\"],\"agentsStates\":{\"a\":{\"status\":"
+                + "\"completed\",\"message\":\"done\"},\"b\":{\"status\":\"errored\",\"message\":\"quota\"}}}}}");
+        assertThat(AppServerEvents.read(waited, "th1")).containsExactly(
+                new AppServerEvents.Agent(AgentEvent.SubAgent.state("a", Session.AgentState.DONE)),
+                new AppServerEvents.Agent(new AgentEvent.SubAgent("b", "", "", "", "", Session.AgentState.FAILED, "quota")));
+    }
+
+    /** Any message about sub-agents, of any shape, reads without throwing. */
+    @Property
+    void anySpawnShapeReadsWithoutThrowing(@ForAll String a, @ForAll String b) throws IOException {
+        var json = new ObjectMapper();
+        for (var type : List.of("collabAgentToolCall", "subAgentActivity")) {
+            var msg = json.createObjectNode().put("method", "item/completed");
+            var item = msg.putObject("params").put("threadId", a).putObject("item").put("type", type)
+                    .put("agentThreadId", b).put("tool", b).put("kind", a);
+            item.putArray("receiverThreadIds").add(b).add(a);
+            item.putObject("agentsStates").putObject(b).put("status", a);
+            assertThat(AppServerEvents.read(msg, a)).isNotNull();
+            assertThat(AppServerEvents.spawned(msg)).allMatch(s -> !s.child().equals(s.parent()));
+        }
+    }
+
     @Example
     void aCommandTheUsersRulesAllowRunsWithoutAsking() {
         var events = run("run it", c -> c.tool().equals("execute") && c.command().equals("touch made.txt"));

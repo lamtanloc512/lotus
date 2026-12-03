@@ -169,6 +169,51 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         }
     }
 
+    /** Where a sub-agent is. */
+    public enum AgentState {
+        /** Working, or waiting for the user's answer. */
+        RUNNING,
+        /** Finished its task. */
+        DONE,
+        /** Ended in an error. */
+        FAILED,
+        /** Stopped before it finished. */
+        STOPPED
+    }
+
+    /**
+     * A sub-agent the agent started, where it started it: what it is and was asked, where it is, how many seconds
+     * it has worked ({@link #tick}), and its own conversation, a session folded by the same {@link #apply} from the
+     * events {@link AgentEvent.Within} carries.
+     */
+    public record SubAgent(String id, String name, String role, String task, String model, AgentState state,
+                           int seconds, Session session) implements Item {
+        public SubAgent {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(role, "role");
+            Objects.requireNonNull(task, "task");
+            Objects.requireNonNull(model, "model");
+            Objects.requireNonNull(state, "state");
+            seconds = Math.max(0, seconds);
+            Objects.requireNonNull(session, "session");
+        }
+
+        SubAgent session(Session s) {
+            return new SubAgent(id, name, role, task, model, state, seconds, s);
+        }
+
+        /** Whether this sub-agent is {@code agent} or has it among its own, at any depth. */
+        public boolean holds(String agent) {
+            return id.equals(agent) || session.agent(agent).isPresent();
+        }
+
+        /** What people call it: its name, else its role, else "Subagent". */
+        public String label() {
+            return !name.isBlank() ? name : !role.isBlank() ? role : "Subagent";
+        }
+    }
+
     /** A new, empty session. */
     public static Session start(String id, Mode mode) {
         return new Session(id, "New session", List.of(), Phase.IDLE, "", Map.of(), mode, Usage.NONE);
@@ -187,13 +232,59 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         return new Session(id, title, items, phase, reply, changes, m, usage);
     }
 
-    /** The user answered the approval: the asked calls run again (or are marked denied by their results). */
+    /**
+     * The user answered the approval: the asked calls run again (or are marked denied by their results), in this
+     * session and in the sub-agents that asked.
+     */
     public Session answered() {
         var list = new ArrayList<Item>(items.size());
         for (var item : items) {
-            list.add(item instanceof Tool t && t.state() == ToolState.ASKING ? t.with(ToolState.RUNNING, t.output()) : item);
+            list.add(switch (item) {
+                case Tool t when t.state() == ToolState.ASKING -> t.with(ToolState.RUNNING, t.output());
+                case SubAgent a when a.session().phase() == Phase.ASKING -> a.session(a.session().answered());
+                default -> item;
+            });
         }
         return new Session(id, title, list, Phase.RUNNING, "", changes, mode, usage);
+    }
+
+    /** This session working: busy, with no reply to answer. */
+    private Session working() {
+        return new Session(id, title, items, Phase.RUNNING, "", changes, mode, usage);
+    }
+
+    /** A second later: every sub-agent that is working, at any depth, has worked one second more. */
+    public Session tick() {
+        if (items.stream().noneMatch(i -> i instanceof SubAgent)) {
+            return this;
+        }
+        var list = new ArrayList<Item>(items.size());
+        for (var item : items) {
+            list.add(item instanceof SubAgent a ? new SubAgent(a.id(), a.name(), a.role(), a.task(), a.model(), a.state(),
+                    a.state() == AgentState.RUNNING ? a.seconds() + 1 : a.seconds(), a.session().tick()) : item);
+        }
+        return new Session(id, title, list, phase, reply, changes, mode, usage);
+    }
+
+    /** Sub-agent {@code agent} of this session, at any depth. */
+    public java.util.Optional<SubAgent> agent(String agent) {
+        for (var item : items) {
+            if (item instanceof SubAgent a) {
+                if (a.id().equals(agent)) {
+                    return java.util.Optional.of(a);
+                }
+                var inner = a.session().agent(agent);
+                if (inner.isPresent()) {
+                    return inner;
+                }
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
+    /** The sub-agents this session started itself, in the order started. */
+    public List<SubAgent> agents() {
+        return items.stream().filter(i -> i instanceof SubAgent).map(i -> (SubAgent) i).toList();
     }
 
     /** This session while the model sums it up: busy, so nothing is sent meanwhile. */
@@ -211,10 +302,18 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         return new Session(id, title, list, Phase.IDLE, "", changes, mode, new Usage(0, 0, usage.output(), usage.window()));
     }
 
-    /** The calls waiting for the user's answer. */
+    /** The calls waiting for the user's answer, its own and its sub-agents'. */
     public List<Tool> asking() {
-        return items.stream().filter(i -> i instanceof Tool t && t.state() == ToolState.ASKING).map(i -> (Tool) i)
-                .toList();
+        var out = new ArrayList<Tool>();
+        for (var item : items) {
+            switch (item) {
+                case Tool t when t.state() == ToolState.ASKING -> out.add(t);
+                case SubAgent a -> out.addAll(a.session().asking());
+                default -> {
+                }
+            }
+        }
+        return List.copyOf(out);
     }
 
     /** What a session that was working when its app closed says, once it is read back. */
@@ -282,18 +381,54 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                     case FAILED -> ToolState.FAILED;
                     case DENIED -> ToolState.DENIED;
                 };
+                int agent = lastIndex(items, i -> i instanceof SubAgent a && a.id().equals(call));
                 if (at >= 0) {
                     items.set(at, ((Tool) items.get(at)).with(state, output));
+                } else if (agent >= 0) { // the call that ran a sub-agent (Claude Code's Task) gave its answer
+                    items.set(agent, update((SubAgent) items.get(agent), new AgentEvent.SubAgent(call, "", "", "", "",
+                            switch (outcome) {
+                                case DONE -> AgentState.DONE;
+                                case FAILED -> AgentState.FAILED;
+                                case DENIED -> AgentState.STOPPED;
+                            }, outcome == AgentEvent.Outcome.FAILED ? output : "")));
                 }
             }
             case AgentEvent.Approval(var id, var calls) -> {
                 for (int i = 0; i < items.size(); i++) {
-                    if (items.get(i) instanceof Tool t && calls.contains(t.call())) {
-                        items.set(i, t.with(ToolState.ASKING, t.output()));
+                    switch (items.get(i)) {
+                        case Tool t when calls.contains(t.call()) -> items.set(i, t.with(ToolState.ASKING, t.output()));
+                        case SubAgent a when a.session().calls(calls) -> items.set(i, a.session(apply(a.session(), event)));
+                        default -> {
+                        }
                     }
                 }
                 phase = Phase.ASKING;
                 reply = id;
+            }
+            case AgentEvent.SubAgent e -> {
+                int at = holder(items, e.id());
+                if (at < 0) {
+                    items.add(update(fresh(e.id(), s.mode()), e));
+                } else {
+                    var a = (SubAgent) items.get(at);
+                    items.set(at, a.id().equals(e.id()) ? update(a, e) : a.session(apply(a.session(), e)));
+                }
+            }
+            case AgentEvent.Within(var agent, var inner) -> {
+                int at = holder(items, agent);
+                if (at < 0) { // heard of only now: it joins where the agent is
+                    items.add(fresh(agent, s.mode()));
+                    at = items.size() - 1;
+                }
+                var a = (SubAgent) items.get(at);
+                items.set(at, a.id().equals(agent) ? enter(a, inner) : a.session(apply(a.session(), event)));
+                // what the sub-agent changed is this session's change too, and what it asks pauses this session
+                if (inner instanceof AgentEvent.Approval(var id, var _)) {
+                    phase = Phase.ASKING;
+                    reply = id;
+                }
+                var next = new Session(s.id(), s.title(), items, phase, reply, changes, s.mode(), usage);
+                return inner instanceof AgentEvent.FileChanged ? apply(next, inner) : next;
             }
             case AgentEvent.Usage call -> usage = usage.after(call);
             case AgentEvent.Note(var text) -> items.add(new Notice(text, false));
@@ -332,6 +467,9 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                     if (items.get(i) instanceof Tool t && (t.state() == ToolState.RUNNING || t.state() == ToolState.ASKING)) {
                         items.set(i, t.with(stopped ? ToolState.DENIED : ToolState.FAILED,
                                 stopped ? "Stopped" : t.output()));
+                    } else if (items.get(i) instanceof SubAgent a && a.state() == AgentState.RUNNING) {
+                        items.set(i, update(a, AgentEvent.SubAgent.state(a.id(), stopped ? AgentState.STOPPED
+                                : error.isEmpty() ? AgentState.DONE : AgentState.FAILED)));
                     }
                 }
                 if (stopped) {
@@ -433,6 +571,65 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
             map.put(change.path(), change);
         }
         return new Session(id, title, items, phase, reply, map, mode, usage);
+    }
+
+    /** A sub-agent heard of for the first time: working, with nothing known of it yet. */
+    private static SubAgent fresh(String id, Mode mode) {
+        return new SubAgent(id, "", "", "", "", AgentState.RUNNING, 0, start(id, mode).working());
+    }
+
+    /**
+     * {@code a} after {@code e}: fields it names replace the known ones, and its own session follows the state; a
+     * sub-agent that finished or failed and is then closed stays finished or failed.
+     */
+    private static SubAgent update(SubAgent a, AgentEvent.SubAgent e) {
+        var child = a.session();
+        if (e.state() == AgentState.STOPPED && (a.state() == AgentState.DONE || a.state() == AgentState.FAILED)) {
+            e = new AgentEvent.SubAgent(e.id(), e.name(), e.role(), e.task(), e.model(), a.state(), ""); // closed once done
+        }
+        if (e.state() == AgentState.RUNNING) {
+            child = child.busy() ? child : child.working();
+        } else if (child.busy()) {
+            child = apply(child, new AgentEvent.Finished(e.state() != AgentState.FAILED ? ""
+                    : e.error().isBlank() ? "The subagent failed" : e.error(), e.state() == AgentState.STOPPED));
+        }
+        return new SubAgent(a.id(), or(e.name(), a.name()), or(e.role(), a.role()), or(e.task(), a.task()),
+                or(e.model(), a.model()), e.state(), a.seconds(), child);
+    }
+
+    private static String or(String given, String known) {
+        return given.isEmpty() ? known : given;
+    }
+
+    /** {@code a} after an event of its own: its conversation goes on, and its end ends it. */
+    private static SubAgent enter(SubAgent a, AgentEvent inner) {
+        var child = apply(a.session(), inner);
+        if (inner instanceof AgentEvent.Finished(var error, var stopped)) {
+            return new SubAgent(a.id(), a.name(), a.role(), a.task(), a.model(), stopped ? AgentState.STOPPED
+                    : error.isEmpty() ? AgentState.DONE : AgentState.FAILED, a.seconds(), child);
+        }
+        return a.session(child);
+    }
+
+    /** The index of the sub-agent in {@code items} that is {@code agent} or holds it, or -1. */
+    private static int holder(List<Item> items, String agent) {
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i) instanceof SubAgent a && a.holds(agent)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Whether one of {@code calls} is in this session or one of its sub-agents'. */
+    private boolean calls(List<String> calls) {
+        for (var item : items) {
+            if (item instanceof Tool t && calls.contains(t.call())
+                    || item instanceof SubAgent a && a.session().calls(calls)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int lastIndex(List<Item> items, java.util.function.Predicate<Item> test) {

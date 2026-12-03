@@ -92,6 +92,7 @@ public final class ClaudeCode implements AutoCloseable {
         final Map<String, Control.Ask> asking = new LinkedHashMap<>(); // call → the question to answer
         final Set<String> denied = new HashSet<>(); // calls the user said no to
         final Set<String> shown = new HashSet<>(); // calls on a card
+        final Set<String> tasks = new HashSet<>(); // Task calls: sub-agents
 
         Proc(Process process, Path root, String model, String effort, Session.Mode mode) {
             this.process = process;
@@ -509,13 +510,21 @@ public final class ClaudeCode implements AutoCloseable {
                     }
                 }
                 case ClaudeEvents.Agent(var event) -> {
-                    switch (event) {
+                    var agent = event instanceof AgentEvent.Within w ? w.agent() : "";
+                    Consumer<AgentEvent> out = agent.isEmpty() ? emit : x -> emit.accept(new AgentEvent.Within(agent, x));
+                    switch (event instanceof AgentEvent.Within w ? w.event() : event) {
                         case AgentEvent.ToolCall call -> {
                             synchronized (p) {
                                 p.names.put(call.call(), call.name());
                                 p.shown.add(call.call());
                             }
-                            emit.accept(call);
+                            out.accept(call);
+                        }
+                        case AgentEvent.SubAgent sub -> {
+                            synchronized (p) {
+                                p.tasks.add(sub.id());
+                            }
+                            out.accept(sub);
                         }
                         case AgentEvent.ToolResult result -> {
                             boolean no;
@@ -524,13 +533,13 @@ public final class ClaudeCode implements AutoCloseable {
                                 no = p.denied.remove(result.call());
                                 name = p.names.getOrDefault(result.call(), "");
                             }
-                            emit.accept(no ? new AgentEvent.ToolResult(result.call(), result.output(),
+                            out.accept(no ? new AgentEvent.ToolResult(result.call(), result.output(),
                                     AgentEvent.Outcome.DENIED) : result);
                             if (CHANGING.contains(name) && !no) {
-                                changes(p, emit);
+                                changes(p, out);
                             }
                         }
-                        default -> emit.accept(event);
+                        case AgentEvent inner -> out.accept(inner);
                     }
                 }
                 case ClaudeEvents.Edited(var call, var path, var before) -> {
@@ -544,7 +553,12 @@ public final class ClaudeCode implements AutoCloseable {
                         p.send(Control.answer(Control.Answer.deny(ask, refusal.get())));
                         return false;
                     }
-                    if (p.allowed.test(Permissions.Call.of(call.name(), call.input()))) {
+                    boolean task;
+                    synchronized (p) {
+                        task = p.tasks.contains(call.call()) || ClaudeEvents.TASKS.contains(ask.tool());
+                    }
+                    if (task || p.allowed.test(Permissions.Call.of(call.name(), call.input()))) {
+                        // starting a sub-agent changes nothing: what it does is asked about
                         p.send(Control.answer(Control.Answer.allow(ask))); // the user's rules allow it
                         return false;
                     }

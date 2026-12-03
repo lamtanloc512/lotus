@@ -35,8 +35,12 @@ final class Harness {
     }
 
     /** A window over the conversation. */
-    sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, Settings.Open, GitPanel.Diff,
-            Review.Open {
+    sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, AgentView, Settings.Open,
+            GitPanel.Diff, Review.Open {
+    }
+
+    /** What sub-agent {@code agent} of session {@code session} was asked and is doing, as it happens. */
+    record AgentView(String session, String agent) implements Dialog {
     }
 
     /**
@@ -366,6 +370,10 @@ final class Harness {
     sealed interface Msg extends Pad.Msg {
     }
 
+    /** Open sub-agent {@code agent} of session {@code session} in its dialog. */
+    record OpenAgent(String session, String agent) implements Msg {
+    }
+
     /** Show the conversation or the editor. */
     record ShowView(View view) implements Msg {
     }
@@ -664,7 +672,9 @@ final class Harness {
                 if (!h.layout().elapsed(id).equals(Optional.of(seconds - 1))) {
                     yield Next.of(m);
                 }
-                yield Next.of(m.harness(h.layout(h.layout().elapsed(id, Optional.of(seconds)))),
+                // its sub-agents at work have worked a second more
+                var ticked = h.byId(id).map(s -> h.put(s.tick())).orElse(h);
+                yield Next.of(m.harness(ticked.layout(h.layout().elapsed(id, Optional.of(seconds)))),
                         Cmd.after(SECOND, new Second(id, seconds + 1)));
             }
             case Draft(var text) -> {
@@ -810,6 +820,7 @@ final class Harness {
             case FileLoaded(var path, var text) -> Next.of(m.harness(h.dialog(Optional.of(new FileView(path,
                     text.fold(t -> t, e -> "Could not read " + path + ": " + e))))));
             case OpenDiff(var path) -> Next.of(m.harness(h.dialog(Optional.of(new DiffView(path)))));
+            case OpenAgent(var session, var agent) -> Next.of(m.harness(h.dialog(Optional.of(new AgentView(session, agent)))));
             case CloseDialog() -> Next.of(m.harness(h.dialog(Optional.empty())));
             case AcceptHunk(var id, var path, var hunk) -> {
                 var s = h.byId(id).filter(x -> !x.busy() && x.changes().containsKey(path));

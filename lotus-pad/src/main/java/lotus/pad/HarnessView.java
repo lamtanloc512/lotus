@@ -143,13 +143,48 @@ final class HarnessView {
         if (h.library().reopened().contains(s.id()) && !s.items().isEmpty()) {
             keyed.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()).key("reopened"));
         }
-        var chat = h.layout().chat();
+        keyed.addAll(transcript(m, s, k));
+        if (s.phase() == Session.Phase.ASKING) {
+            keyed.add(entering(approval(s, k), k).key("asking"));
+        } else if (s.phase() == Session.Phase.RUNNING) {
+            keyed.add(entering(working(s, h.layout().elapsed(s.id()), k), k).key("working"));
+        }
+        var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6)))
+                        .selectable())
+                .align(Align.CENTER).grow(1).scrollY(lotus.api.ScrollAnchor.END);
+        // what went wrong or finished shows as a notification in the corner, not as a line here
+        return ui.column(header(m, k).key("header"), transcript.key("transcript-" + s.id()), composer(m, k).key("composer"))
+                .grow(1);
+    }
+
+    /**
+     * Session {@code s}'s conversation, an item each keyed by the session and its place (the session's own, or a
+     * sub-agent's in its dialog): requests, replies, thinking, tool cards, the plan, notices and summaries, the
+     * sub-agents it started together as one card, and under each finished turn its end.
+     */
+    static List<Node.Keyed<Pad.Msg>> transcript(Pad.Model m, Session s, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
+        var chat = m.harness().layout().chat();
         var syntax = m.colours(t);
         var items = s.items();
         for (int i = 0; i < items.size(); i++) {
             var item = items.get(i);
             if (item instanceof Session.Checkpoint || item instanceof Session.Tool tool && tool.name().equals("todo_write")) {
                 continue; // kept for rewinding; the plan shows as its own card
+            }
+            int first = i;
+            if (item instanceof Session.SubAgent) { // started together: one card, checkpoints between them unseen
+                var group = new ArrayList<Session.SubAgent>();
+                while (i < items.size() && (items.get(i) instanceof Session.SubAgent
+                        || items.get(i) instanceof Session.Checkpoint)) {
+                    if (items.get(i) instanceof Session.SubAgent a) {
+                        group.add(a);
+                    }
+                    i++;
+                }
+                i--;
             }
             Node<Pad.Msg> part = switch (item) {
                 case Session.User(var text) -> request(text, s, i, k);
@@ -168,25 +203,17 @@ final class HarnessView {
                                         .align(Align.CENTER),
                                 k.text(text.strip(), Type.SM).color(t.mutedForeground()))
                         .gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border());
+                case Session.SubAgent _ -> SubAgentsView.card(s, items.subList(first, i + 1).stream()
+                        .filter(x -> x instanceof Session.SubAgent).map(x -> (Session.SubAgent) x).toList(), k);
             };
-            keyed.add(entering(part, k).key(s.id() + ":" + i));
+            keyed.add(entering(part, k).key(s.id() + ":" + first));
             boolean ends = i == items.size() - 1 ? !s.busy() : items.get(i + 1) instanceof Session.User;
             if (ends) {
                 var at = i;
                 turnEnd(s, i, k).ifPresent(end -> keyed.add(entering(end, k).key(s.id() + ":end:" + at)));
             }
         }
-        if (s.phase() == Session.Phase.ASKING) {
-            keyed.add(entering(approval(s, k), k).key("asking"));
-        } else if (s.phase() == Session.Phase.RUNNING) {
-            keyed.add(entering(working(s, h.layout().elapsed(s.id()), k), k).key("working"));
-        }
-        var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6)))
-                        .selectable())
-                .align(Align.CENTER).grow(1).scrollY(lotus.api.ScrollAnchor.END);
-        // what went wrong or finished shows as a notification in the corner, not as a line here
-        return ui.column(header(m, k).key("header"), transcript.key("transcript-" + s.id()), composer(m, k).key("composer"))
-                .grow(1);
+        return keyed;
     }
 
     // ---- the working status --------------------------------------------------------------------
@@ -230,6 +257,10 @@ final class HarnessView {
                 }
                 case Session.Thought _ -> {
                     return "Thinking";
+                }
+                case Session.SubAgent _ -> {
+                    long n = SubAgentsView.running(s);
+                    return n > 0 ? SubAgentsView.waiting(n) : "Waiting for the model";
                 }
                 case Session.Reply _ -> {
                     return "Writing the answer";
@@ -334,6 +365,11 @@ final class HarnessView {
             upper.add(section(k, chat, Chat.Section.PLAN, done + "/" + todos.size(), ui.row(), todoRows(todos, k))
                     .key("plan"));
         });
+        if (!s.agents().isEmpty()) {
+            var all = SubAgentsView.all(s).stream().map(SubAgentsView.Placed::agent).toList();
+            upper.add(section(k, chat, Chat.Section.AGENTS, SubAgentsView.tally(all), ui.row(),
+                    SubAgentsView.panelRows(s, k)).key("agents"));
+        }
         var commands = s.items().stream().filter(i -> i instanceof Session.Tool tool && tool.name().equals("execute"))
                 .map(i -> (Session.Tool) i).toList();
         if (!commands.isEmpty()) {
@@ -998,7 +1034,8 @@ final class HarnessView {
                 k.text(rules.isEmpty() ? "“Edits” mode allows file edits without asking"
                         : "Always: " + String.join(", ", rules), Type.XS).color(t.mutedForeground()).maxLines(1))
                 .gap(t.space(2)).align(Align.CENTER);
-        return ui.column(k.text("The agent wants to:", Type.SM).fontWeight(FontWeight.SEMI_BOLD).color(t.foreground()),
+        return ui.column(k.text(SubAgentsView.asker(s, s.asking()), Type.SM).fontWeight(FontWeight.SEMI_BOLD)
+                                .color(t.foreground()),
                         ui.column(previews).gap(t.space(3)), buttons)
                 .gap(t.space(3)).padding(Insets.all(t.space(4))).radius(t.radiusLg()).border(1, t.warning())
                 .background(t.warning().withAlpha(0.06)).onKey("mod-enter", new Harness.Answer(true));
@@ -1184,6 +1221,9 @@ final class HarnessView {
         if (d instanceof Harness.RewindView r) {
             return rewindDialog(m, r, k, theme);
         }
+        if (d instanceof Harness.AgentView v) {
+            return SubAgentsView.dialog(m, v, k, theme);
+        }
         if (d instanceof GitPanel.Diff g) {
             return GitPanel.dialog(m, g, k, theme);
         }
@@ -1198,6 +1238,7 @@ final class HarnessView {
         switch (d) {
             case Settings.Open _ -> throw new IllegalStateException("drawn by SettingsView");
             case Harness.RewindView _ -> throw new IllegalStateException("drawn by rewindDialog");
+            case Harness.AgentView _ -> throw new IllegalStateException("drawn by SubAgentsView");
             case GitPanel.Diff _ -> throw new IllegalStateException("drawn by GitPanel");
             case Review.Open _ -> throw new IllegalStateException("drawn by Review");
             case Harness.HeadView(var change, var head) -> {

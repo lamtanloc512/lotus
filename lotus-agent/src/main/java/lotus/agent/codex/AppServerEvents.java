@@ -5,12 +5,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import lotus.agent.AgentEvent;
+import lotus.agent.Session;
 import lotus.agent.Todo;
 
 /**
  * What a message of {@code codex app-server} (its JSON-RPC protocol, version 2) means for a session: the thread's
  * notifications ({@code item/started}, {@code item/completed}, deltas, the plan, token use, {@code turn/completed})
- * and its requests for approval read as Lotuspad's events. Pure: no I/O; a message it does not know means nothing,
+ * and its requests for approval read as Lotuspad's events, and its sub-agents: which thread started which
+ * ({@link #spawned}: a spawn's receivers, a multi-agent v2 activity, a new thread's parent) and what the calls of its
+ * agent tools say of them ({@link AgentEvent.SubAgent}), never a tool card. Pure: no I/O; a message it does not know means nothing,
  * so a newer Codex that says more still works.
  */
 public final class AppServerEvents {
@@ -81,10 +84,100 @@ public final class AppServerEvents {
         }
     }
 
+    /** Thread {@code parent} started thread {@code child}, which a sub-agent runs in. */
+    public record Spawn(String parent, String child) {
+        public Spawn {
+            Objects.requireNonNull(parent, "parent");
+            Objects.requireNonNull(child, "child");
+        }
+    }
+
+    /**
+     * The thread {@code msg} is about: its {@code threadId}, or for {@code thread/started} the thread that started
+     * the new one ({@code ""} when it says none).
+     */
+    public static String thread(JsonNode msg) {
+        var params = msg.path("params");
+        if (msg.path("method").asText("").equals("thread/started")) {
+            return parent(params.path("thread"));
+        }
+        return params.path("threadId").asText("");
+    }
+
+    /** The threads {@code msg} says one thread started for a sub-agent: a spawn's receivers, an activity, a new thread. */
+    public static List<Spawn> spawned(JsonNode msg) {
+        var params = msg.path("params");
+        var out = new ArrayList<Spawn>();
+        switch (msg.path("method").asText("")) {
+            case "item/started", "item/completed" -> {
+                var item = params.path("item");
+                var from = params.path("threadId").asText("");
+                switch (item.path("type").asText("")) {
+                    case "collabAgentToolCall" -> {
+                        var sender = item.path("senderThreadId").asText(from);
+                        for (var r : item.path("receiverThreadIds")) {
+                            if (!sender.isEmpty() && !r.asText("").isEmpty() && !r.asText().equals(sender)) {
+                                out.add(new Spawn(sender, r.asText()));
+                            }
+                        }
+                    }
+                    case "subAgentActivity" -> {
+                        var child = item.path("agentThreadId").asText("");
+                        if (!from.isEmpty() && !child.isEmpty() && !child.equals(from)) {
+                            out.add(new Spawn(from, child));
+                        }
+                    }
+                    default -> {
+                    }
+                }
+            }
+            case "thread/started" -> {
+                var t = params.path("thread");
+                var parent = parent(t);
+                var id = t.path("id").asText("");
+                if (!parent.isEmpty() && !id.isEmpty() && !id.equals(parent)) {
+                    out.add(new Spawn(parent, id));
+                }
+            }
+            default -> {
+            }
+        }
+        return out;
+    }
+
+    /** The thread that started {@code thread}, from its {@code parentThreadId} or its source ({@code ""}: none). */
+    private static String parent(JsonNode thread) {
+        var direct = thread.path("parentThreadId").asText("");
+        return !direct.isEmpty() ? direct
+                : thread.path("source").path("subAgent").path("thread_spawn").path("parent_thread_id").asText("");
+    }
+
+    /**
+     * What a thread's description ({@code thread/read}'s answer, {@code thread/started}'s thread) says of the
+     * sub-agent that runs in it: its nickname, role and model, and with {@code task} its first message as its task.
+     */
+    public static AgentEvent.SubAgent described(JsonNode thread, boolean task) {
+        var spawn = thread.path("source").path("subAgent").path("thread_spawn");
+        return new AgentEvent.SubAgent(thread.path("id").asText(""),
+                text(thread.path("agentNickname"), spawn.path("agent_nickname")),
+                text(thread.path("agentRole"), spawn.path("agent_role")),
+                task ? thread.path("preview").asText("").strip() : "", thread.path("model").asText(""),
+                Session.AgentState.RUNNING, "");
+    }
+
+    private static String text(JsonNode first, JsonNode second) {
+        return first.isTextual() && !first.asText().isBlank() ? first.asText() : second.isTextual() ? second.asText() : "";
+    }
+
     /** What {@code msg} says for thread {@code thread}; nothing for another thread's messages. */
     public static List<Event> read(JsonNode msg, String thread) {
         var method = msg.path("method").asText("");
         var params = msg.path("params");
+        if (method.equals("thread/started")) {
+            var t = params.path("thread");
+            return parent(t).equals(thread) && !t.path("id").asText("").isEmpty()
+                    ? List.of(new Agent(described(t, false))) : List.of();
+        }
         if (!params.path("threadId").asText(thread).equals(thread)) {
             return List.of();
         }
@@ -168,8 +261,63 @@ public final class AppServerEvents {
             case "webSearch" -> List.of(new Agent(new AgentEvent.ToolCall(id, "web_search",
                     CodexEvents.object("query", item.path("query").asText()), "")));
             case "fileChange" -> List.of(new Patching(id, changes(item)));
+            case "collabAgentToolCall" -> collab(item, true);
             default -> List.of();
         };
+    }
+
+    /**
+     * A call of Codex's tools for sub-agents: a spawn names the new agent, its task and model; the others say where
+     * the agents they reach are ({@code agentsStates}), and sending one work sets it working.
+     */
+    private static List<Event> collab(JsonNode item, boolean started) {
+        var tool = item.path("tool").asText("");
+        var states = item.path("agentsStates");
+        var out = new ArrayList<Event>();
+        for (var r : item.path("receiverThreadIds")) {
+            var id = r.asText("");
+            if (id.isEmpty()) {
+                continue;
+            }
+            var known = states.path(id);
+            var state = known.isObject() ? state(known.path("status").asText("")) : null;
+            var error = state == Session.AgentState.FAILED ? known.path("message").asText("") : "";
+            if (tool.equals("spawnAgent")) {
+                out.add(new Agent(new AgentEvent.SubAgent(id, "", "", item.path("prompt").asText("").strip(),
+                        item.path("model").asText(""), state == null ? Session.AgentState.RUNNING : state, error)));
+            } else if (state != null) {
+                out.add(new Agent(new AgentEvent.SubAgent(id, "", "", "", "", state, error)));
+            } else if (started && List.of("sendInput", "sendMessage", "followupTask", "resumeAgent").contains(tool)) {
+                out.add(new Agent(AgentEvent.SubAgent.state(id, Session.AgentState.RUNNING)));
+            }
+        }
+        return out;
+    }
+
+    /** A sub-agent's status as Codex names it. */
+    private static Session.AgentState state(String status) {
+        return switch (status) {
+            case "completed" -> Session.AgentState.DONE;
+            case "errored", "notFound" -> Session.AgentState.FAILED;
+            case "interrupted", "shutdown" -> Session.AgentState.STOPPED;
+            default -> Session.AgentState.RUNNING; // pendingInit, running
+        };
+    }
+
+    /** A sub-agent's activity (multi-agent v2): started or spoken to, it works; interrupted, it stopped. */
+    private static List<Event> activity(JsonNode item) {
+        var id = item.path("agentThreadId").asText("");
+        if (id.isEmpty()) {
+            return List.of();
+        }
+        var path = item.path("agentPath").asText("");
+        var name = path.substring(path.lastIndexOf('/') + 1);
+        var state = switch (item.path("kind").asText("")) {
+            case "interrupted" -> Session.AgentState.STOPPED;
+            case "completed" -> Session.AgentState.DONE;
+            default -> Session.AgentState.RUNNING;
+        };
+        return List.of(new Agent(new AgentEvent.SubAgent(id, name, "", "", item.path("model").asText(""), state, "")));
     }
 
     private static List<CodexEvents.Change> changes(JsonNode item) {
@@ -211,6 +359,8 @@ public final class AppServerEvents {
                 case "declined" -> AgentEvent.Outcome.DENIED;
                 default -> AgentEvent.Outcome.FAILED;
             }));
+            case "collabAgentToolCall" -> collab(item, false);
+            case "subAgentActivity" -> activity(item);
             default -> List.of(); // messages come as deltas; the rest is Codex's own
         };
     }

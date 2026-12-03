@@ -184,11 +184,13 @@ class ClaudeEventsLawsTest {
         assertThat(s.items().getLast()).isEqualTo(new Session.Notice("Claude Code: Credit balance is too low", true));
     }
 
-    /** A sub-agent's message reads a window of its own: it says nothing of the session's. */
+    /** A sub-agent's message is its own, and reads a window of its own: it says nothing of the session's. */
     @Example
     void aSubAgentsMessageDoesNotCountTowardTheContext() {
         var sub = TEXT.replace("\"type\":\"assistant\",", "\"type\":\"assistant\",\"parent_tool_use_id\":\"toolu_9\",");
         assertThat(parse(sub)).noneMatch(e -> e instanceof ClaudeEvents.Agent(AgentEvent.Usage _));
+        assertThat(parse(sub)).isNotEmpty().allMatch(e -> e instanceof ClaudeEvents.Agent(AgentEvent.Within w)
+                && w.agent().equals("toolu_9"));
         var main = TEXT.replace("\"type\":\"assistant\",", "\"type\":\"assistant\",\"parent_tool_use_id\":null,");
         assertThat(parse(main)).anyMatch(e -> e instanceof ClaudeEvents.Agent(AgentEvent.Usage _));
     }
