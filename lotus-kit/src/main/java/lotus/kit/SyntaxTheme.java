@@ -30,9 +30,10 @@ import lotus.api.Style;
  * @param background the editor's background, if set
  * @param selection  the selection's colour, if set
  * @param guides     the indent guides' colour, if set
+ * @param lineNumbers the line numbers' colour, if set
  */
 public record SyntaxTheme(String name, List<Rule> rules, Optional<Color> foreground, Optional<Color> background,
-                          Optional<Color> selection, Optional<Color> guides) {
+                          Optional<Color> selection, Optional<Color> guides, Optional<Color> lineNumbers) {
 
     public SyntaxTheme {
         Objects.requireNonNull(name, "name");
@@ -41,6 +42,13 @@ public record SyntaxTheme(String name, List<Rule> rules, Optional<Color> foregro
         Objects.requireNonNull(background, "background");
         Objects.requireNonNull(selection, "selection");
         Objects.requireNonNull(guides, "guides");
+        Objects.requireNonNull(lineNumbers, "lineNumbers");
+    }
+
+    /** A theme with no line number colour: the editor takes its own. */
+    public SyntaxTheme(String name, List<Rule> rules, Optional<Color> foreground, Optional<Color> background,
+                       Optional<Color> selection, Optional<Color> guides) {
+        this(name, rules, foreground, background, selection, guides, Optional.empty());
     }
 
     /**
@@ -253,10 +261,10 @@ public record SyntaxTheme(String name, List<Rule> rules, Optional<Color> foregro
         var g = global;
         return Result.ok(new SyntaxTheme(name, rules, colour(g.get("foreground")),
                 colour(g.get("background")), colour(g.get("selection")),
-                colour(g.get("guide")).or(() -> colour(g.get("invisibles")))));
+                colour(g.get("guide")).or(() -> colour(g.get("invisibles"))), Optional.empty()));
     }
 
-    private static Result<SyntaxTheme> fromVsCode(Object root, String fallbackName) {
+    static Result<SyntaxTheme> fromVsCode(Object root, String fallbackName) {
         if (!(root instanceof Map<?, ?> dict)) {
             return Result.err("not a VS Code theme: not a JSON object");
         }
@@ -287,7 +295,8 @@ public record SyntaxTheme(String name, List<Rule> rules, Optional<Color> foregro
                 colour(colours.get("editor.background")).or(() -> colour(g.get("background"))),
                 colour(colours.get("editor.selectionBackground")),
                 colour(colours.get("editorIndentGuide.background1"))
-                        .or(() -> colour(colours.get("editorIndentGuide.background")))));
+                        .or(() -> colour(colours.get("editorIndentGuide.background"))),
+                colour(colours.get("editorLineNumber.foreground"))));
     }
 
     private static Optional<Rule> rule(Object scope, Map<?, ?> look) {

@@ -18,7 +18,7 @@ class ButtonLawsTest {
 
     @Provide
     Arbitrary<Theme> themes() {
-        return Arbitraries.of(Theme.light(), Theme.dark());
+        return Arbitraries.of(Look.bundled().stream().map(Look::theme).toList());
     }
 
     @Provide
