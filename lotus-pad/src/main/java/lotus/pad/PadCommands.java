@@ -31,7 +31,7 @@ final class PadCommands {
                     item("file.save"), item("file.save-as"), separator(), item("file.close-tab")),
             menu("Edit", item("edit.undo"), item("edit.redo"), separator(), item("edit.cut"), item("edit.copy"),
                     item("edit.paste"), separator(), item("edit.select-all")),
-            menu("Find", item("find.show"), item("find.next"), item("find.previous"), separator(),
+            menu("Find", item("find.show"), item("find.next"), item("find.previous"), item("find.in-files"), separator(),
                     item("find.match-case"), item("find.whole-word"), item("find.regex"), item("find.in-selection"),
                     separator(), item("go.line"), item("go.symbol-in-file"), item("go.symbol-in-project")),
             menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), item("view.terminal"), separator(),
@@ -98,6 +98,7 @@ final class PadCommands {
                 Command.send("view.terminal", "Terminal", "View", new Terminals.Toggle()),
                 Command.send("terminal.new", "New Terminal", "Terminal", new Terminals.NewShell(Optional.empty())),
                 Command.send("task.run", "Run Task…", "Terminal", new Tasks.Show()),
+                Command.send("find.in-files", "Find in Files…", "Find", new ProjectSearch.Show()),
                 Command.send("task.tests", "Run Tests", "Terminal", new Tasks.RunTests()),
                 Command.send("task.rerun", "Rerun Last Task", "Terminal", new Tasks.RerunLast()),
                 Command.send("view.command-palette", "Command Palette…", "View", new Palette.Show()),
@@ -179,6 +180,7 @@ final class PadCommands {
                 Keymap.bind(APP, "ctrl-backquote", "view.terminal"),
                 Keymap.bind(APP, "ctrl-shift-backquote", "terminal.new"),
                 Keymap.bind(APP, "alt-shift-t", "task.run"), // Zed's task: spawn
+                Keymap.bind(APP, "mod-shift-f", "find.in-files"), // as VS Code and Zed
                 Keymap.bind(APP, "alt-t", "task.rerun"), // and task: rerun
                 Keymap.bind(APP, "ctrl-tab", "view.next-tab"),
                 Keymap.bind(APP, "ctrl-shift-tab", "view.previous-tab"),

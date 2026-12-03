@@ -61,7 +61,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | ID | Task | Cỡ | Model | Cần | Trạng thái |
 |---|---|---|---|---|---|
 | 2.1 | Find: regex, hoa thường, whole word, trong vùng chọn | S | S | | merged |
-| 2.2 | Tìm và thay thế toàn dự án (`Cmd.stream`, tôn trọng `.gitignore`) | M | S | | todo |
+| 2.2 | Tìm và thay thế toàn dự án (`Cmd.stream`, tôn trọng `.gitignore`) | M | S | | merged: trang Search của sidebar (`ProjectSearch`, ⇧⌘F) chạy truy vấn khi ngừng gõ, trên các file đã index trừ file git bỏ qua, file đang mở lấy theo nội dung trong editor, kết quả đến theo từng file; bấm vào để mở chỗ khớp; Replace All đi qua `Code.applyEdit` (file đang mở sửa trong bộ nhớ, file khác trên đĩa); luật: các edit cho ra đúng văn bản của `replaceAll` dù kiểu xuống dòng nào |
 | 2.3 | Thiết kế command registry: lệnh là dữ liệu, dùng chung cho menu, phím, palette | M | O | | merged |
 | 2.4 | Command palette | S | S | 2.3 | merged (⇧⌘P). Undo, Redo, Cut, Copy, Paste và Select All không có trong danh sách: chưa bấm được phím cho ô đang giữ focus (câu hỏi mở số 8 của `command-registry.vi.md`) |
 | 2.5 | Keymap người dùng sửa được | M | S | 2.3 | todo |

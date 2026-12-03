@@ -73,8 +73,9 @@ final class Projects {
      *                 of what Lotuspad knows of git
      */
     record State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes,
-                 GitPanel.State panel) {
+                 GitPanel.State panel, ProjectSearch.State search) {
         State {
+            Objects.requireNonNull(search, "search");
             roots = List.copyOf(roots);
             git = Map.copyOf(git);
             expanded = Set.copyOf(expanded);
@@ -83,7 +84,7 @@ final class Projects {
         }
 
         State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes) {
-            this(roots, git, expanded, changes, GitPanel.State.EMPTY);
+            this(roots, git, expanded, changes, GitPanel.State.EMPTY, ProjectSearch.State.EMPTY);
         }
 
         State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded) {
@@ -91,7 +92,12 @@ final class Projects {
         }
 
         State panel(GitPanel.State p) {
-            return new State(roots, git, expanded, changes, p);
+            return new State(roots, git, expanded, changes, p, search);
+        }
+
+        /** The sidebar's search page. */
+        State search(ProjectSearch.State s) {
+            return new State(roots, git, expanded, changes, panel, s);
         }
 
         static State of(List<Path> roots) {
@@ -99,7 +105,7 @@ final class Projects {
         }
 
         State changes(Changes.State c) {
-            return new State(roots, git, expanded, c, panel);
+            return new State(roots, git, expanded, c, panel, search);
         }
 
         /** These projects with {@code root} among them (at the end, if new). */
@@ -109,7 +115,7 @@ final class Projects {
             }
             var list = new ArrayList<>(roots);
             list.add(root);
-            return new State(list, git, expanded, changes, panel);
+            return new State(list, git, expanded, changes, panel, search);
         }
 
         /** The project {@code folder} belongs to: itself, or the repository it is a worktree of. */
@@ -251,7 +257,7 @@ final class Projects {
                     map.remove(root);
                     return false;
                 });
-                yield Next.of(m.projects(new State(s.roots(), map, s.expanded(), s.changes(), s.panel())));
+                yield Next.of(m.projects(new State(s.roots(), map, s.expanded(), s.changes(), s.panel(), s.search())));
             }
             case Open(var folder) -> Pad.update(m, new Pad.FolderChosen(Result.ok(Optional.of(folder))), env);
             case Add() -> Next.of(m, Cmd.perform(() -> env.chooseFolder().call(),
@@ -262,14 +268,14 @@ final class Projects {
                 list.remove(root);
                 var expanded = new HashSet<>(s.expanded());
                 expanded.remove(root);
-                yield kept(m, new State(list, s.git(), expanded, s.changes(), s.panel()), env, Cmd.none());
+                yield kept(m, new State(list, s.git(), expanded, s.changes(), s.panel(), s.search()), env, Cmd.none());
             }
             case Toggle(var root) -> {
                 var expanded = new HashSet<>(s.expanded());
                 if (!expanded.remove(root)) {
                     expanded.add(root);
                 }
-                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel())));
+                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel(), s.search())));
             }
         };
     }

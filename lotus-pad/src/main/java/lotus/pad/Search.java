@@ -182,6 +182,34 @@ final class Search {
         });
     }
 
+    /** One match and what it becomes. */
+    record Replacement(TextRange range, String text) {
+    }
+
+    /**
+     * Each match in {@code text} with what {@link #replaceAll} puts in its place, in order (law: putting each in
+     * gives {@link #replaceAll}'s text).
+     */
+    static Result<java.util.List<Replacement>> replacements(String text, Find find, String with) {
+        if (find.isEmpty()) {
+            return Result.ok(java.util.List.of());
+        }
+        return run(text, find, m -> {
+            var out = new java.util.ArrayList<Replacement>();
+            var sb = new StringBuilder();
+            int last = 0;
+            while (m.find()) {
+                if (m.end() > m.start()) {
+                    int before = sb.length() + (m.start() - last);
+                    m.appendReplacement(sb, replacement(find, with));
+                    out.add(new Replacement(new TextRange(m.start(), m.end()), sb.substring(before)));
+                    last = m.end();
+                }
+            }
+            return java.util.List.copyOf(out);
+        });
+    }
+
     private static String replacement(Find find, String with) {
         return find.options().regex() ? with : Matcher.quoteReplacement(with);
     }

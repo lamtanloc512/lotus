@@ -1083,7 +1083,7 @@ final class Code {
     // ---- rename and code actions -------------------------------------------------------------
 
     /** The text of every open file that has a path: what the servers were last told, as a request is made. */
-    private static Map<Path, String> snapshot(Pad.Model m) {
+    static Map<Path, String> snapshot(Pad.Model m) {
         var out = new HashMap<Path, String>();
         for (var d : m.texts()) {
             d.path().ifPresent(p -> out.put(p, d.text()));

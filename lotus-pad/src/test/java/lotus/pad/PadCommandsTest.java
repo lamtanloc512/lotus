@@ -92,7 +92,7 @@ class PadCommandsTest {
                         lotus.api.Menu.item("Close Tab", "mod-w")),
                 lotus.api.Menu.edit(),
                 lotus.api.Menu.of("Find", lotus.api.Menu.item("Find and Replace…", "mod-f"),
-                        lotus.api.Menu.item("Find Next", "mod-g"), lotus.api.Menu.item("Find Previous", "mod-shift-g"),
+                        lotus.api.Menu.item("Find Next", "mod-g"), lotus.api.Menu.item("Find Previous", "mod-shift-g"), lotus.api.Menu.item("Find in Files…", "mod-shift-f"),
                         lotus.api.Menu.separator(), lotus.api.Menu.item("Match Case", "mod-alt-c"),
                         lotus.api.Menu.item("Whole Word", "mod-alt-w"), lotus.api.Menu.item("Regular Expression", "mod-alt-r"),
                         lotus.api.Menu.item("In Selection", "mod-alt-l"), lotus.api.Menu.separator(),
@@ -218,6 +218,7 @@ class PadCommandsTest {
         box.add(Map.entry("ctrl-backquote", new Terminals.Toggle()));
         box.add(Map.entry("ctrl-shift-backquote", new Terminals.NewShell(java.util.Optional.empty())));
         box.add(Map.entry("alt-shift-t", new Tasks.Show()));
+        box.add(Map.entry("mod-shift-f", new ProjectSearch.Show())); // find in files (2.2)
         box.add(Map.entry("alt-t", new Tasks.RerunLast()));
         if (m.doc().flatMap(Pad.Doc::path).isPresent()) {
             box.add(Map.entry("mod-shift-period", new Harness.MentionLines())); // Add to Agent Thread, ⌘>

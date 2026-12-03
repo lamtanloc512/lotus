@@ -297,7 +297,8 @@ final class GitPanel {
         var git = env.git();
         var top = repo(m).map(Changes.Repo::top);
         return switch (msg) {
-            case Show(var shown) -> Next.of(with(m.sidebar(true), s.shown(shown)));
+            case Show(var shown) -> Next.of(ProjectSearch.with(with(m.sidebar(true), s.shown(shown)),
+                    ProjectSearch.state(m).shown(false))); // Files or Git: not the search page
             case Message(var text) -> Next.of(with(m, s.message(text)));
             case Amend() -> Next.of(with(m, s.amend(!s.amend())));
             case Stage(var paths) when top.isPresent() && !paths.isEmpty() ->
@@ -438,11 +439,13 @@ final class GitPanel {
         var ui = k.ui();
         var t = k.theme();
         boolean git = state(m).shown();
+        boolean search = ProjectSearch.state(m).shown();
         var count = repo(m).map(r -> lists(r.status()).size()).orElse(0);
-        var files = k.segment("Files", !git, new Show(false), Kit.Size.XS);
+        var files = k.segment("Files", !git && !search, new Show(false), Kit.Size.XS);
         // a no-break space: the label stays on one line when the folder's name takes the room
         var changes = k.segment(count == 0 ? "Git" : "Git\u00a0" + count, git, new Show(true), Kit.Size.XS);
-        return ui.row(files, changes).gap(t.space(0.5f)).align(Align.CENTER);
+        var find = k.segment("Search", search, new ProjectSearch.Show(), Kit.Size.XS);
+        return ui.row(files, changes, find).gap(t.space(0.5f)).align(Align.CENTER);
     }
 
     /** The panel: the branch, the message and Commit, then the groups of changes. */

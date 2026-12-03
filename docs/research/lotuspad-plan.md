@@ -61,7 +61,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | ID | Task | Size | Model | Needs | Status |
 |---|---|---|---|---|---|
 | 2.1 | Find: regex, case, whole word, in selection | S | S | | merged |
-| 2.2 | Find and replace across the project (`Cmd.stream`, honouring `.gitignore`) | M | S | | todo |
+| 2.2 | Find and replace across the project (`Cmd.stream`, honouring `.gitignore`) | M | S | | merged: the sidebar's Search page (`ProjectSearch`, ⇧⌘F) runs the query as typing rests over the indexed files less those git ignores, open files as the editor has them, matches arriving by file; a click opens the match; Replace All goes through `Code.applyEdit` (open files in memory, others on disk); laws: the edits give `replaceAll`'s text whatever the line ends |
 | 2.3 | Design the command registry: commands as data, shared by menus, keys and the palette | M | O | | merged |
 | 2.4 | Command palette | S | S | 2.3 | merged (⇧⌘P). Undo, Redo, Cut, Copy, Paste and Select All are not listed: a key cannot be pressed for the field that had the focus (open question 8 of `command-registry.md`) |
 | 2.5 | Key map the user can edit | M | S | 2.3 | todo |

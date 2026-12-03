@@ -122,6 +122,9 @@ final class PadView {
         if (m.projects().panel().shown()) {
             return ui.column(header, GitPanel.view(m, k)).width(m.prefs().sidebar());
         }
+        if (m.projects().search().shown()) {
+            return ui.column(header, ProjectSearch.view(m, k)).width(m.prefs().sidebar());
+        }
         var tree = ui.column(ui.each(rows, r -> r.path().toString(), r -> {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
             var guides = new ArrayList<Node.Keyed<Msg>>();
