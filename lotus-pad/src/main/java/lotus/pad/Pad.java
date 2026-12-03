@@ -1136,9 +1136,12 @@ public final class Pad {
             case Palette.Msg x -> Palette.update(m, x, env);
             case ModelMenu.Msg x -> ModelMenu.update(m, x, env);
             case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));
-            case OpenFolder() -> Next.of(m, Cmd.perform(env.chooseFolder(), FolderChosen::new));
+            case OpenFolder() -> {
+                var choose = env.chooseFolder();
+                yield Next.of(m, Cmd.perform(() -> choose.call().filter(java.nio.file.Files::isDirectory), FolderChosen::new)); // the stat here: on a slow mount it must not stall the window
+            }
             case FolderChosen(var chosen) -> chosen.fold(
-                    folder -> folder.filter(java.nio.file.Files::isDirectory).map(f -> {
+                    folder -> folder.map(f -> {
                         var root = f.toAbsolutePath().normalize();
                         return Projects.joined(Next.of(m.rooted(root).notice(""), Cmd.batch(start(root), Cmd.perform(() -> {
                             env.remember().accept(root);
