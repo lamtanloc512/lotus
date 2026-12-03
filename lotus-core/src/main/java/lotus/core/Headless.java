@@ -91,7 +91,10 @@ public final class Headless<S, M> {
     /**
      * The tree on screen as text (see {@link TreeDump}), then a line per scrolling box that overflows, such as
      * {@code scroll /1/2 120/840} (offset / how far it can go), then, if something is focused, a line such
-     * as {@code focus /1/0 input "hel|lo"} where {@code |} is the caret and {@code [..]} the selection.
+     * as {@code focus /1/0 input "hel|lo"} where {@code |} is the caret and {@code [..]} the selection. A box drawn
+     * other than as it is now (fading, entering, turning, pulsing, shimmering) adds a line such as
+     * {@code layer /1/0 opacity=0.42 offset=0,3.5 turn=120}, and a box leaving one such as
+     * {@code ghost /1/2 opacity=0.3}, so tests read motion at a moment of the virtual clock.
      */
     public String dump() {
         var out = new StringBuilder(TreeDump.of(measured()));
@@ -102,6 +105,7 @@ public final class Headless<S, M> {
                         .append('/').append(TreeDump.num(max)).append('\n');
             }
         });
+        out.append(Stage.describe(overlay(), input.motion().stage()));
         input.focus().ifPresent(f -> {
             out.append("focus ").append(f.id());
             FocusTree.find(loop.measured(), f.id()).ifPresent(t -> out.append(' ').append(

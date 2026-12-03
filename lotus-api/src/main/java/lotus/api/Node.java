@@ -178,6 +178,26 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().transition(spring));
         }
 
+        /** Draws this box and everything in it at {@code value}, 0 to 1; see {@link Style#opacity}. */
+        public Box<M> opacity(float value) {
+            return style(Style.empty().opacity(value));
+        }
+
+        /** Brings this box in from {@code from} when it first appears; see {@link Style#enter}. */
+        public Box<M> enter(Offstage from) {
+            return style(Style.empty().enter(from));
+        }
+
+        /** Takes this box out to {@code to} when it is gone from the view; see {@link Style#exit}. */
+        public Box<M> exit(Offstage to) {
+            return style(Style.empty().exit(to));
+        }
+
+        /** Keeps this box moving by itself while on screen; see {@link Style#cycle}. */
+        public Box<M> cycle(Cycle value) {
+            return style(Style.empty().cycle(value));
+        }
+
         /** This box, sending {@code message} when pressed. */
         public Box<M> onPress(M message) {
             var more = new ArrayList<Handler<M>>(handlers.size() + 1);

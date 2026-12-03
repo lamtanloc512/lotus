@@ -55,6 +55,10 @@ public final class Style {
     private final Integer giveUp;
     private final Boolean keepEnd;
     private final Float sheen;
+    private final Float opacity;
+    private final Offstage enter;
+    private final Offstage exit;
+    private final Cycle cycle;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -88,6 +92,10 @@ public final class Style {
         giveUp = b.giveUp;
         keepEnd = b.keepEnd;
         sheen = b.sheen;
+        opacity = b.opacity;
+        enter = b.enter;
+        exit = b.exit;
+        cycle = b.cycle;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -133,6 +141,10 @@ public final class Style {
             if (other.giveUp != null) b.giveUp = other.giveUp;
             if (other.keepEnd != null) b.keepEnd = other.keepEnd;
             if (other.sheen != null) b.sheen = other.sheen;
+            if (other.opacity != null) b.opacity = other.opacity;
+            if (other.enter != null) b.enter = other.enter;
+            if (other.exit != null) b.exit = other.exit;
+            if (other.cycle != null) b.cycle = other.cycle;
         });
     }
 
@@ -354,9 +366,9 @@ public final class Style {
     }
 
     /**
-     * Animates changes of this box's background and border colour (from hover, or from a new view) on
-     * {@code spring}, like a CSS {@code transition}. Colours move in OKLab, so a fade looks even. Nothing
-     * animates when the box first appears.
+     * Animates changes of this box's background and border colour and its {@link #opacity} (from hover, or from
+     * a new view) on {@code spring}, like a CSS {@code transition}. Colours move in OKLab, so a fade looks even.
+     * Nothing animates when the box first appears: that is {@link #enter}.
      */
     public Style transition(Spring spring) {
         Objects.requireNonNull(spring, "spring");
@@ -458,6 +470,68 @@ public final class Style {
     /** The light from above over the background, if set. */
     public OptionalDouble sheen() {
         return optional(sheen);
+    }
+
+    /**
+     * How opaque the box and everything in it are drawn, 0 (invisible) to 1 (the default), as CSS {@code opacity}:
+     * the box is drawn as one layer, then blended at this strength. A {@link #transition} animates changes of it.
+     * Only the drawing changes: an invisible box still takes its room and the pointer.
+     *
+     * @throws IllegalArgumentException if {@code value} is not between 0 and 1
+     */
+    public Style opacity(float value) {
+        if (!(value >= 0 && value <= 1)) {
+            throw new IllegalArgumentException("opacity must be between 0 and 1, got " + value);
+        }
+        return with(b -> b.opacity = value);
+    }
+
+    /** The opacity, if set. */
+    public OptionalDouble opacity() {
+        return optional(opacity);
+    }
+
+    /**
+     * How the box comes onto the screen: when its node first appears in the tree (by its identity, so a box that
+     * only changes, such as a reply whose text grows, does not come in again), it is drawn from {@code from} to its
+     * place on {@code from}'s spring. Nothing enters on the first frame of a window, and with reduced motion a box is
+     * at its place at once. The runtime does it; the view only says how.
+     */
+    public Style enter(Offstage from) {
+        Objects.requireNonNull(from, "from");
+        return with(b -> b.enter = from);
+    }
+
+    /** How the box enters, if it does. */
+    public Optional<Offstage> enter() {
+        return Optional.ofNullable(enter);
+    }
+
+    /**
+     * How the box leaves the screen: when its node is gone from the tree, the runtime goes on drawing it as it was
+     * last drawn, moving to {@code to} on {@code to}'s spring, then forgets it. While it leaves it takes no room
+     * and no input: the next view is laid out and answers the pointer as if it were gone. It is drawn over its
+     * former siblings, inside the nearest box that is still there. With reduced motion it is gone at once.
+     */
+    public Style exit(Offstage to) {
+        Objects.requireNonNull(to, "to");
+        return with(b -> b.exit = to);
+    }
+
+    /** How the box leaves, if it does. */
+    public Optional<Offstage> exit() {
+        return Optional.ofNullable(exit);
+    }
+
+    /** Motion that goes on by itself while the box is on screen: a spin, a pulse or a shimmer; see {@link Cycle}. */
+    public Style cycle(Cycle value) {
+        Objects.requireNonNull(value, "cycle");
+        return with(b -> b.cycle = value);
+    }
+
+    /** The motion that goes on by itself, if any. */
+    public Optional<Cycle> cycle() {
+        return Optional.ofNullable(cycle);
     }
 
     /** Whether the pointer passes through the box, if set. */
@@ -618,14 +692,18 @@ public final class Style {
                 && Objects.equals(wraps, s.wraps)
                 && Objects.equals(giveUp, s.giveUp)
                 && Objects.equals(keepEnd, s.keepEnd)
-                && Objects.equals(sheen, s.sheen);
+                && Objects.equals(sheen, s.sheen)
+                && Objects.equals(opacity, s.opacity)
+                && Objects.equals(enter, s.enter)
+                && Objects.equals(exit, s.exit)
+                && Objects.equals(cycle, s.cycle);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, hover, active,
-                transition, clip, passThrough, noWrap, wraps, giveUp, keepEnd, sheen);
+                transition, clip, passThrough, noWrap, wraps, giveUp, keepEnd, sheen, opacity, enter, exit, cycle);
     }
 
     @Override
@@ -662,6 +740,10 @@ public final class Style {
         append(b, "giveUp", giveUp);
         append(b, "keepEnd", keepEnd);
         append(b, "sheen", sheen);
+        append(b, "opacity", opacity);
+        append(b, "enter", enter);
+        append(b, "exit", exit);
+        append(b, "cycle", cycle);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -725,6 +807,10 @@ public final class Style {
         Integer giveUp;
         Boolean keepEnd;
         Float sheen;
+        Float opacity;
+        Offstage enter;
+        Offstage exit;
+        Cycle cycle;
 
         Builder() {
         }
@@ -761,6 +847,10 @@ public final class Style {
             giveUp = s.giveUp;
             keepEnd = s.keepEnd;
             sheen = s.sheen;
+            opacity = s.opacity;
+            enter = s.enter;
+            exit = s.exit;
+            cycle = s.cycle;
         }
 
         Style build() {

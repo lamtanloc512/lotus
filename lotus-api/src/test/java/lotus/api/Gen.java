@@ -100,8 +100,19 @@ final class Gen {
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.7).map(c -> c == null ? s : s.noWrap(c)))
                 .flatMap(s -> Arbitraries.integers().between(0, 6).injectNull(0.7).map(r -> r == null ? s : s.giveUp(r)))
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.7).map(c -> c == null ? s : s.keepEnd(c)))
+                .flatMap(s -> Arbitraries.of(0f, 0.5f, 1f).injectNull(0.7).map(o -> o == null ? s : s.opacity(o)))
+                .flatMap(s -> offstages().injectNull(0.7).map(o -> o == null ? s : s.enter(o)))
+                .flatMap(s -> offstages().injectNull(0.7).map(o -> o == null ? s : s.exit(o)))
+                .flatMap(s -> Arbitraries.<Cycle>of(new Cycle.Spin(0.8), new Cycle.Pulse(0.4f, 1, 1.2),
+                        new Cycle.Shimmer(Color.WHITE, 40, 1.5)).injectNull(0.7).map(c -> c == null ? s : s.cycle(c)))
                 .flatMap(s -> hovers().injectNull(0.6).map(h -> h == null ? s : s.hover(h)))
                 .flatMap(s -> hovers().injectNull(0.7).map(h -> h == null ? s : s.active(h)));
+    }
+
+    /** A few ways to come in or go out. */
+    static Arbitrary<Offstage> offstages() {
+        return Arbitraries.of(Offstage.fade(lotus.motion.Spring.smooth()),
+                Offstage.fade(lotus.motion.Spring.snappy()).shifted(0, 4), Offstage.fade(lotus.motion.Spring.smooth()).scaled(0.96f));
     }
 
     /** Small hover styles: a background, a colour or a border. */
