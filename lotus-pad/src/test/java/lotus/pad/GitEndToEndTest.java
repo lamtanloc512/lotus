@@ -30,7 +30,7 @@ import net.jqwik.api.lifecycle.BeforeTry;
  */
 class GitEndToEndTest {
 
-    private static final Theme THEME = Theme.light();
+    private static final Theme THEME = lotus.kit.Look.modern(false).theme(); // what a light system gets by default
 
     private Path root;
     private Path home;

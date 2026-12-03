@@ -220,6 +220,25 @@ final class Settings {
     record SetAppearance(Prefs.Appearance appearance) implements Msg {
     }
 
+    /** Use another look: a bundled one, or the imported file's. The syntax colours follow it. */
+    record SetTheme(ThemeChoice choice) implements Msg {
+    }
+
+    /** Ask for a VS Code theme file to import. */
+    record ImportTheme() implements Msg {
+    }
+
+    /** The files the user chose in the import dialog: none when they cancelled. */
+    record ThemeChosen(Result<java.util.List<java.nio.file.Path>> files) implements Msg {
+    }
+
+    /**
+     * A theme file read. {@code chosen}: the user imported it just now, so it becomes the look; else it was read at
+     * launch, and applies only if the settings still name that file.
+     */
+    record ThemeRead(java.nio.file.Path file, Result<lotus.kit.Look> look, boolean chosen) implements Msg {
+    }
+
     /** The workbench's text size. */
     record SetUiSize(int size) implements Msg {
     }
@@ -386,6 +405,11 @@ final class Settings {
         if (msg instanceof ToggleWrap()) { // the same
             return keep(m, m.prefs().wrap(!m.prefs().wrap()), env, false);
         }
+        if (msg instanceof ThemeRead(var file, var look, var chosen)) {
+            return look.fold(l -> chosen ? imported(m, file, l, env) : Next.<Pad.Model, Pad.Msg>of(
+                            m.prefs().theme().equals(new ThemeChoice.Imported(file)) ? m.imported(Optional.of(l)) : m),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not read the theme", file.getFileName() + ": " + e));
+        }
         if (msg instanceof Saved(var note)) {
             return Next.of(note.fold(n -> n.isEmpty() ? m : m.notice(n), e -> m.notice("Could not save settings: " + e)));
         }
@@ -437,6 +461,13 @@ final class Settings {
             case Pick(var section) -> section == Section.SERVERS ? looked(Next.of(with(m, o.section(section))), env)
                     : Next.of(with(m, o.section(section)));
             case SetAppearance(var a) -> keep(m, p.appearance(a), env, false);
+            case SetTheme(var choice) -> keep(m.syntax(Optional.empty()), p.theme(choice), env, false);
+            case ImportTheme() -> Next.of(m, Cmd.perform(() -> env.chooseFiles().call(), ThemeChosen::new));
+            case ThemeChosen(var files) -> files.fold(list -> list.isEmpty() ? Next.<Pad.Model, Pad.Msg>of(m)
+                    : Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> Themes.read(list.getFirst()),
+                            r -> new ThemeRead(list.getFirst().toAbsolutePath().normalize(), r, true))),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not choose a theme", e));
+            case ThemeRead x -> Next.of(m); // answered above, whether or not the dialog is open
             case SetCodeSize(var size) -> keep(m, p.codeSize(size), env, false);
             case SetUiSize(var size) -> keep(m, p.uiSize(size), env, false);
             case SetUiFont(var font) -> keep(m, p.uiFont(font), env, false);
@@ -552,6 +583,20 @@ final class Settings {
         var port = env.agent();
         return Next.of(with(m, o.models(new Models(host, true, o.models().entries(), ""))),
                 Cmd.perform(() -> port.models(settings), r -> new ModelsLoaded(host, r)));
+    }
+
+    /** The look read from {@code file}, now the user's choice: kept, with the syntax colours it brings. */
+    private static Next<Pad.Model, Pad.Msg> imported(Pad.Model m, java.nio.file.Path file, lotus.kit.Look look, Pad.Env env) {
+        return keep(m.imported(Optional.of(look)).syntax(Optional.empty()), m.prefs().theme(new ThemeChoice.Imported(file)),
+                env, false);
+    }
+
+    /** The command that reads the imported theme at launch, if the settings name one. */
+    static Cmd<Pad.Msg> loadTheme(Prefs prefs) {
+        if (prefs.theme() instanceof ThemeChoice.Imported(var file)) {
+            return Cmd.perform(() -> Themes.read(file), r -> new ThemeRead(file, r, false));
+        }
+        return Cmd.none();
     }
 
     /** {@code m} with {@code prefs}, saved, and given to the agent when its options changed. */

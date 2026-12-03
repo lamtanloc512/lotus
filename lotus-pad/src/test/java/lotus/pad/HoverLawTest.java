@@ -54,8 +54,20 @@ class HoverLawTest {
         return Headless.start(Lotuspad.program(root, theme), WINDOW, TextMeasurer.monospace(), Platform.MAC).settle();
     }
 
+    /** The app drawn in the bundled look {@code look}, whatever the system's appearance is. */
+    private Headless<Model, Msg> start(lotus.kit.Look look) {
+        var prefs = Prefs.DEFAULT.theme(new ThemeChoice.Bundled(look.id()));
+        return Headless.start(Lotuspad.program(root, Theme.light(), java.util.Optional.empty(),
+                Pad.Env.quitting(() -> { }), PadView.Chrome.PLAIN, prefs), WINDOW, TextMeasurer.monospace(), Platform.MAC)
+                .settle();
+    }
+
     private Headless<Model, Msg> editor(Theme theme) {
-        var app = start(theme).send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        return editor(start(theme));
+    }
+
+    private Headless<Model, Msg> editor(Headless<Model, Msg> started) {
+        var app = started.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
         app.send(new Pad.Toggle(root.resolve("src"))).settle();
         app.doubleClick("A.java").settle().clickOn("B.md").settle();
         app.send(new Pad.Open(root.resolve(".lotuspad/sources/jdk/String.java"), true)).settle();
@@ -135,12 +147,14 @@ class HoverLawTest {
     }
 
     @Example
-    void theEditorWithTabsAndTheFolder() {
-        for (var theme : List.of(Theme.light(), Theme.dark())) {
-            var app = editor(theme);
-            assertNoBare("editor, tabs, folder", app);
+    void theEditorWithTabsAndTheFolderInEveryBundledLook() {
+        for (var look : lotus.kit.Look.bundled()) {
+            var app = editor(start(look));
+            assertNoBare(look.name() + ": editor, tabs, folder", app);
             app.send(new Harness.ToggleRight()).settle();
-            assertNoBare("editor, right panel", app);
+            assertNoBare(look.name() + ": editor, right panel", app);
+            app.send(new Settings.Show(Settings.Section.APPEARANCE)).settle();
+            assertNoBare(look.name() + ": the appearance page and its theme list", app);
         }
         everyStateWasClean();
     }

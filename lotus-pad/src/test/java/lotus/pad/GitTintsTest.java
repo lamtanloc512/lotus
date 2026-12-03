@@ -24,7 +24,7 @@ import net.jqwik.api.lifecycle.BeforeTry;
 /** Git's status in the folder panel, headless, with a scripted git: tints, folders, and how often status runs. */
 class GitTintsTest {
 
-    private static final Theme THEME = Theme.light();
+    private static final Theme THEME = lotus.kit.Look.modern(false).theme(); // what a light system gets by default
 
     private Path root;
     private ScriptedGit git;

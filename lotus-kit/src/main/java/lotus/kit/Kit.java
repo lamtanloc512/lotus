@@ -250,7 +250,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /**
      * A quiet pressable row of {@code size}: its height, radius, side padding and gap, nothing on it until the
-     * pointer comes (the accent) and a step more when pressed. {@code shown} raises it on the border colour as a
+     * pointer comes (the accent) and a step more when pressed. {@code shown} raises it on the selected colour as a
      * tab is. A list row, a panel's tab or a chip of a toolbar is this; add {@code onPress} and the rest.
      */
     public Node.Box<M> item(Size size, boolean shown, List<Node<M>> content) {
@@ -259,7 +259,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                 .padding(Insets.symmetric(0, m.padding())).radius(m.radius())
                 .hover(Style.empty().background(shown ? hoverShown() : hover()))
                 .active(Style.empty().background(shown ? pressedShown() : pressed())).transition(COLORS);
-        return shown ? row.background(theme.border()) : row;
+        return shown ? row.background(theme.selected()) : row;
     }
 
     /**
@@ -285,14 +285,17 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         return theme.darkMode() ? Color.rgba(255, 255, 255, 36) : Color.rgba(0, 0, 0, 26);
     }
 
-    /** The background of a raised (shown, current) quiet control under the pointer: a step past its border-coloured rest. */
+    /**
+     * The background of a raised (shown, current) quiet control under the pointer: its selected-colour rest with the
+     * {@link #hover} veil over it, so it is a step past its rest whatever colour the theme's selected is.
+     */
     public Color hoverShown() {
-        return theme.darkMode() ? Color.rgba(255, 255, 255, 40) : Color.rgba(0, 0, 0, 38);
+        return Colors.over(hover(), theme.selected());
     }
 
-    /** The background of a raised quiet control while it is pressed. */
+    /** The background of a raised quiet control while it is pressed: its rest under the {@link #pressed} veil. */
     public Color pressedShown() {
-        return theme.darkMode() ? Color.rgba(255, 255, 255, 52) : Color.rgba(0, 0, 0, 50);
+        return Colors.over(pressed(), theme.selected());
     }
 
     /**
@@ -369,7 +372,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /** The colour of a tab's text and icon: the foreground for the shown tab, muted for the others. */
     public Color tabInk(boolean shown) {
-        return shown ? theme.foreground() : theme.mutedForeground();
+        return shown ? theme.selectedForeground() : theme.mutedForeground();
     }
 
     /** A tab's label: a control's text at {@link Size#SM} in the tab's ink, on one line. */
@@ -431,7 +434,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     /**
      * A tab, the shape every control follows: a quiet pill of {@link Size#SM} holding {@code lead} (an icon, a
      * dot), the label ({@code italic} for a preview) and {@code trail} (a close button, a {@link #slot}). The
-     * shown tab is raised on the border colour; the others show the accent on hover and a step more when pressed.
+     * shown tab is raised on the selected colour; the others show the accent on hover and a step more when pressed.
      */
     public Node.Box<M> tab(Node<M> lead, String text, boolean shown, boolean italic, Node<M> trail, M onPress) {
         var m = metrics(Size.SM);
@@ -441,7 +444,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                 .padding(Insets.of(0, (m.height() - metrics(Size.XS).height()) / 2, 0, m.padding())).radius(m.radius())
                 .hover(Style.empty().background(shown ? hoverShown() : hover()))
                 .active(Style.empty().background(shown ? pressedShown() : pressed())).transition(COLORS).onPress(onPress);
-        return shown ? pill.background(theme.border()) : pill;
+        return shown ? pill.background(theme.selected()) : pill;
     }
 
     /** A pill-shaped label of {@code variant}. */
@@ -558,8 +561,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         var m = metrics(size);
         return ui.row(content).align(Align.CENTER)
                 .height(m.height()).padding(Insets.symmetric(0, m.padding()))
-                .radius(m.radius()).border(1, theme.darkMode() ? Color.rgba(255, 255, 255, 30) : Color.rgba(0, 0, 0, 30))
-                .background(theme.darkMode() ? Color.rgba(255, 255, 255, 10) : theme.background());
+                .radius(m.radius()).border(1, theme.fieldBorder()).background(theme.fieldBackground());
     }
 
     /** Initials in a circle. */
@@ -606,7 +608,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         Objects.requireNonNull(meta, "meta");
         var parts = new ArrayList<Node<M>>(lead);
         parts.add(label(label, metrics(Size.DEFAULT)).fontWeight(current ? FontWeight.MEDIUM : FontWeight.REGULAR)
-                .color(current ? theme.accentForeground() : theme.foreground()).maxLines(1).grow(1));
+                .color(current ? theme.selectedForeground() : theme.foreground()).maxLines(1).grow(1));
         if (!meta.isEmpty()) {
             parts.add(text(meta, Type.XS).color(theme.mutedForeground()));
         }
@@ -615,7 +617,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
                 .padding(Insets.symmetric(0, m.padding())).radius(m.radius())
                 .hover(Style.empty().background(current ? hoverShown() : hover()))
                 .active(Style.empty().background(current ? pressedShown() : pressed())).transition(COLORS).onPress(onPress);
-        return current ? row.background(theme.border()) : row;
+        return current ? row.background(theme.selected()) : row;
     }
 
     // ---- menus -----------------------------------------------------------------------------------

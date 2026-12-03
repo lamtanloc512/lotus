@@ -28,11 +28,12 @@ class ThemeTest {
                 new Pair("success on background", t.success(), t.background()),
                 new Pair("warning on background", t.warning(), t.background()),
                 new Pair("destructive on background", t.destructive(), t.background()),
-                new Pair("info on background", t.info(), t.background()));
+                new Pair("info on background", t.info(), t.background()),
+                new Pair("selected text on selected", t.selectedForeground(), Colors.over(t.selected(), t.muted())));
     }
 
     @Example
-    void everyTextPairKeepsFourAndAHalfToOneInBothThemes() {
+    void everyTextPairKeepsFourAndAHalfToOneInBothLotusThemes() {
         for (var theme : List.of(Theme.light(), Theme.dark())) {
             for (var pair : textPairs(theme)) {
                 assertThat(contrast(pair.text(), pair.ground()))
@@ -56,7 +57,8 @@ class ThemeTest {
         var r = new Theme(false, t.background(), t.foreground(), t.card(), t.cardForeground(), t.muted(),
                 t.mutedForeground(), t.accent(), t.accentForeground(), t.primary(), t.primaryForeground(),
                 t.secondary(), t.secondaryForeground(), t.border(), t.input(), t.ring(), t.success(), t.warning(),
-                t.destructive(), t.info(), radius, t.spacing(), t.fonts());
+                t.destructive(), t.info(), t.selected(), t.selectedForeground(), t.fieldBackground(), t.fieldBorder(),
+                t.statusBar(), radius, t.spacing(), t.fonts());
         assertThat(r.radiusSm()).isBetween(0f, (float) radius);
         assertThat(r.radiusMd()).isBetween(r.radiusSm(), (float) radius);
         assertThat(r.radius2xl()).isGreaterThan(r.radiusXl());

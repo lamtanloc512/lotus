@@ -11,7 +11,7 @@ import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 
 /**
- * Laws of the kit's hover colours: on every surface of the theme (the page, a card, the window's own grey) a quiet
+ * Laws of the kit's hover colours, for every bundled look: on every surface of the theme (the page, a card, the window's own grey) a quiet
  * control under the pointer is visibly different from its rest, and pressed is a further step.
  */
 class HoverLawsTest {
@@ -20,7 +20,7 @@ class HoverLawsTest {
 
     @Provide
     Arbitrary<Theme> themes() {
-        return Arbitraries.of(Theme.light(), Theme.dark());
+        return Arbitraries.of(Look.bundled().stream().map(Look::theme).toList());
     }
 
     private static int[] over(Color top, Color under) {
@@ -55,7 +55,7 @@ class HoverLawsTest {
     void aRaisedControlStillShowsHover(@ForAll("themes") Theme t) {
         var k = Kit.<String>of(t);
         for (var surface : surfaces(t)) {
-            var rest = over(t.border(), surface);
+            var rest = over(t.selected(), surface);
             assertThat(step(over(k.hoverShown(), surface), rest)).isGreaterThanOrEqualTo(VISIBLE);
         }
     }
@@ -67,7 +67,7 @@ class HoverLawsTest {
             int rest = luma(over(Color.TRANSPARENT, surface));
             assertThat(Math.abs(luma(over(k.pressed(), surface)) - rest))
                     .isGreaterThan(Math.abs(luma(over(k.hover(), surface)) - rest));
-            int raised = luma(over(t.border(), surface));
+            int raised = luma(over(t.selected(), surface));
             assertThat(Math.abs(luma(over(k.pressedShown(), surface)) - raised))
                     .isGreaterThan(Math.abs(luma(over(k.hoverShown(), surface)) - raised));
         }

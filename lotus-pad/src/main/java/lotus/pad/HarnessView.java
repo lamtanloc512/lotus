@@ -144,7 +144,7 @@ final class HarnessView {
             keyed.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()).key("reopened"));
         }
         var chat = h.layout().chat();
-        var syntax = m.syntax().orElseGet(() -> lotus.kit.SyntaxTheme.of(t));
+        var syntax = m.colours(t);
         var items = s.items();
         for (int i = 0; i < items.size(); i++) {
             var item = items.get(i);
@@ -1240,7 +1240,7 @@ final class HarnessView {
                         .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f)
                                 .color(t.foreground())).lineNumbers(m.prefs().lineNumbers())
                         .gutter(Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground()))
-                        .highlight(Languages.highlighter(Languages.of(p), theme))
+                        .highlight(Languages.highlighter(Languages.of(p), m.colours(t)))
                         .indent(lotus.api.Indent.detect(text, lotus.api.Indent.spaces(4)).guides(t.border()))
                         .key("dialog-file-" + p);
             }

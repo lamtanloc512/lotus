@@ -7,8 +7,9 @@ import lotus.api.Color;
  * The design tokens of the Auvyx components: colours for surfaces, text and meaning, one base radius and one
  * spacing unit. Every component reads these and nothing else, so a theme restyles a whole app.
  *
- * <p>{@link #light()} and {@link #dark()} are the library's own look ({@code components/bundle/tokens.css} in
- * auvyx-kits). Text colours keep 4.5:1 contrast on the surfaces they sit on.
+ * <p>{@link #light()} and {@link #dark()} are the library's own look, Lotus ({@code components/bundle/tokens.css} in
+ * auvyx-kits); {@link VsTheme#theme()} maps a VS Code theme onto the same tokens, and {@link Look} pairs a theme with
+ * the syntax colours that go with it. Text colours keep 4.5:1 contrast on the surfaces they sit on.
  *
  * <p>Value type: immutable and thread-safe.
  *
@@ -32,6 +33,11 @@ import lotus.api.Color;
  * @param warning             unsaved, waiting
  * @param destructive         errors to fix, dangerous actions
  * @param info                neutral notes
+ * @param selected            the current tab, row or page: raised on the window's grey, see-through or opaque
+ * @param selectedForeground  text on {@code selected}
+ * @param fieldBackground     the fill of text fields
+ * @param fieldBorder         the edge of text fields
+ * @param statusBar           the status bar's strip
  * @param radius              the base corner radius in logical pixels; see {@link #radiusSm()} and friends
  * @param spacing             the unit every padding and gap is a multiple of, in logical pixels
  * @param fonts               the families for text, code and headlines
@@ -46,6 +52,7 @@ public record Theme(
         Color secondary, Color secondaryForeground,
         Color border, Color input, Color ring,
         Color success, Color warning, Color destructive, Color info,
+        Color selected, Color selectedForeground, Color fieldBackground, Color fieldBorder, Color statusBar,
         float radius, float spacing, Fonts fonts, float textScale) {
 
     /** Nine units make a 32 px control: {@code calc(2rem / 9)} at a 16 px root. */
@@ -57,7 +64,8 @@ public record Theme(
     public Theme {
         for (var c : new Color[] {background, foreground, card, cardForeground, muted, mutedForeground, accent,
                 accentForeground, primary, primaryForeground, secondary, secondaryForeground, border, input, ring,
-                success, warning, destructive, info}) {
+                success, warning, destructive, info, selected, selectedForeground, fieldBackground, fieldBorder,
+                statusBar}) {
             Objects.requireNonNull(c, "every colour token must be set");
         }
         if (!Float.isFinite(radius) || radius < 0) {
@@ -76,16 +84,19 @@ public record Theme(
     public Theme(boolean darkMode, Color background, Color foreground, Color card, Color cardForeground, Color muted,
                  Color mutedForeground, Color accent, Color accentForeground, Color primary, Color primaryForeground,
                  Color secondary, Color secondaryForeground, Color border, Color input, Color ring, Color success,
-                 Color warning, Color destructive, Color info, float radius, float spacing, Fonts fonts) {
+                 Color warning, Color destructive, Color info, Color selected, Color selectedForeground,
+                 Color fieldBackground, Color fieldBorder, Color statusBar, float radius, float spacing, Fonts fonts) {
         this(darkMode, background, foreground, card, cardForeground, muted, mutedForeground, accent, accentForeground,
                 primary, primaryForeground, secondary, secondaryForeground, border, input, ring, success, warning,
-                destructive, info, radius, spacing, fonts, 1f);
+                destructive, info, selected, selectedForeground, fieldBackground, fieldBorder, statusBar, radius,
+                spacing, fonts, 1f);
     }
 
-    /** The Auvyx components' default light look, set in the platform's UI fonts. */
+    /** Lotus light: the Auvyx components' default light look, set in the platform's UI fonts. */
     public static Theme light() {
         var foreground = Color.hex(0x09090B);
         var muted = Color.hex(0xF4F4F5);
+        var border = Color.rgba(0, 0, 0, 26);
         return new Theme(false,
                 Color.WHITE, foreground,
                 Color.WHITE, foreground,
@@ -93,16 +104,18 @@ public record Theme(
                 muted, foreground,
                 Color.hex(0x18181B), Color.WHITE,
                 Color.oklch(0.97, 0, 0), Color.oklch(0.205, 0, 0),
-                Color.rgba(0, 0, 0, 26), Color.hex(0xD4D4D8), Color.hex(0x71717A),
+                border, Color.hex(0xD4D4D8), Color.hex(0x71717A),
                 Color.oklch(0.527, 0.154, 150.069), Color.oklch(0.555, 0.163, 48.998),
                 Color.oklch(0.577, 0.245, 27.325), Color.oklch(0.488, 0.243, 264.376),
+                border, foreground, Color.WHITE, Color.rgba(0, 0, 0, 30), muted.withAlpha(0.5),
                 10f, DEFAULT_SPACING, Fonts.platform());
     }
 
-    /** The Auvyx components' default dark look, set in the platform's UI fonts. */
+    /** Lotus dark: the Auvyx components' default dark look, set in the platform's UI fonts. */
     public static Theme dark() {
         var foreground = Color.hex(0xFAFAFA);
         var muted = Color.hex(0x171717);
+        var border = Color.rgba(255, 255, 255, 26);
         return new Theme(true,
                 Color.hex(0x0A0A0A), foreground,
                 Color.hex(0x0F0F10), foreground,
@@ -110,9 +123,10 @@ public record Theme(
                 muted, foreground,
                 Color.hex(0xFAFAFA), Color.hex(0x18181B),
                 Color.oklch(0.269, 0, 0), Color.oklch(0.985, 0, 0),
-                Color.rgba(255, 255, 255, 26), Color.hex(0x3F3F46), Color.hex(0xA1A1AA),
+                border, Color.hex(0x3F3F46), Color.hex(0xA1A1AA),
                 Color.oklch(0.792, 0.209, 151.711), Color.oklch(0.828, 0.189, 84.429),
                 Color.oklch(0.704, 0.191, 22.216), Color.oklch(0.707, 0.165, 254.624),
+                border, foreground, Color.rgba(255, 255, 255, 10), Color.rgba(255, 255, 255, 30), muted.withAlpha(0.5),
                 10f, DEFAULT_SPACING, Fonts.platform());
     }
 
@@ -120,7 +134,8 @@ public record Theme(
     public Theme withFonts(Fonts fonts) {
         return new Theme(darkMode, background, foreground, card, cardForeground, muted, mutedForeground, accent,
                 accentForeground, primary, primaryForeground, secondary, secondaryForeground, border, input, ring,
-                success, warning, destructive, info, radius, spacing, fonts, textScale);
+                success, warning, destructive, info, selected, selectedForeground, fieldBackground, fieldBorder,
+                statusBar, radius, spacing, fonts, textScale);
     }
 
     /**
@@ -130,7 +145,8 @@ public record Theme(
     public Theme withTextScale(float scale) {
         return new Theme(darkMode, background, foreground, card, cardForeground, muted, mutedForeground, accent,
                 accentForeground, primary, primaryForeground, secondary, secondaryForeground, border, input, ring,
-                success, warning, destructive, info, radius, spacing, fonts, scale);
+                success, warning, destructive, info, selected, selectedForeground, fieldBackground, fieldBorder,
+                statusBar, radius, spacing, fonts, scale);
     }
 
     /** {@code type}'s size in this theme, in logical pixels. */

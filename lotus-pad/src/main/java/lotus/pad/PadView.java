@@ -47,7 +47,7 @@ final class PadView {
     static final float CONTENT_BASIS = 360;
 
     static Node<Msg> view(Model m, Ui<Msg> ui, Theme system, Chrome chrome) {
-        var t = m.prefs().theme(system); // the system's look unless the user chose light or dark
+        var t = m.look(system).theme(); // VS Code's Modern as the system is, unless the user chose a look
         var k = new Kit<>(ui, t);
         boolean agent = m.harness().view() == Harness.View.AGENT;
         // the inline assist's bar is always there, empty when unused, so the editor below keeps its place
@@ -265,7 +265,7 @@ final class PadView {
                         agent ? k.iconMenuButton(Icons.HISTORY, at -> new Menus.ShowMenu(new Menus.History(), at),
                                 Kit.Size.SM) : ui.row(),
                         ui.spacer(), m.harness().layout().right()
-                                ? right.background(t.border()).hover(Style.empty().background(k.hoverShown())) : right,
+                                ? right.background(t.selected()).hover(Style.empty().background(k.hoverShown())) : right,
                         ui.row().width(t.space(1)))
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
                 .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)));
@@ -522,7 +522,7 @@ final class PadView {
     private static Node<Msg> editor(Model m, Pad.Doc d, Kit<Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var syntax = m.syntax().orElseGet(() -> lotus.kit.SyntaxTheme.of(t));
+        var syntax = m.colours(t);
         var ink = syntax.foreground().orElse(t.foreground());
         var editorStyle = Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f)
                 .color(ink);
@@ -530,7 +530,7 @@ final class PadView {
         if (syntax.background().isPresent()) { // an imported theme brings its own page
             var page = syntax.background().get();
             editorStyle = editorStyle.background(page);
-            gutter = gutter.background(page).color(ink.withAlpha(0.45));
+            gutter = gutter.background(page).color(syntax.lineNumbers().orElse(ink.withAlpha(0.45)));
         }
         var indent = d.indent().opens(Languages.of(d.name()).opens());
         if (m.prefs().guides()) {
@@ -574,7 +574,7 @@ final class PadView {
     private static Node<Msg> beside(Model m, int leaf, Pad.Doc d, Kit<Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var syntax = m.syntax().orElseGet(() -> lotus.kit.SyntaxTheme.of(t));
+        var syntax = m.colours(t);
         var ink = syntax.foreground().orElse(t.foreground());
         var editorStyle = Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f)
                 .color(ink);
@@ -582,7 +582,7 @@ final class PadView {
         if (syntax.background().isPresent()) {
             var page = syntax.background().get();
             editorStyle = editorStyle.background(page);
-            gutter = gutter.background(page).color(ink.withAlpha(0.45));
+            gutter = gutter.background(page).color(syntax.lineNumbers().orElse(ink.withAlpha(0.45)));
         }
         var indent = d.indent().opens(Languages.of(d.name()).opens());
         if (m.prefs().guides()) {
@@ -654,7 +654,7 @@ final class PadView {
             keyed.add(parts.get(i).key(i));
         }
         return ui.column(k.separator(), ui.row(keyed).align(Align.CENTER)
-                .height(t.space(7)).padding(Insets.of(0, t.space(1), 0, t.space(1))).background(t.muted().withAlpha(0.5)));
+                .height(t.space(7)).padding(Insets.of(0, t.space(1), 0, t.space(1))).background(t.statusBar()));
     }
 
     /** A status item: its side padding makes the gaps, so an item that gives up takes its gap with it. */

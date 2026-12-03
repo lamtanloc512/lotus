@@ -80,7 +80,7 @@ public final class Lotuspad {
         var status = Changes.started(start, env);
         start = status.state();
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
-        begin = begin.combine(Projects.readAll(projects, env)).combine(Harness.listStored(env)).combine(status.cmd());
+        begin = begin.combine(Settings.loadTheme(prefs)).combine(Projects.readAll(projects, env)).combine(Harness.listStored(env)).combine(status.cmd());
         if (env.languages() != LanguagePort.NONE) {
             begin = begin.combine(Code.events(env));
         }
@@ -120,12 +120,13 @@ public final class Lotuspad {
             System.exit(2);
         }
         remember(folder.toAbsolutePath().normalize());
-        var theme = flags.contains("--dark") ? Theme.dark() : Theme.light();
+        var theme = flags.contains("--dark") ? Theme.dark() : Theme.light(); // the system's appearance: light unless told
         if (flags.contains("--auvyx-fonts")) {
             theme = theme.withFonts(Fonts.auvyx());
         }
         boolean mac = lotus.api.Platform.current() == lotus.api.Platform.MAC;
         var prefs = loadPrefs();
+        var launch = prefs.look(theme, launchImport(prefs)).theme(); // what the window is first drawn in
         var keys = loadKeys();
         var path = SearchPath.ofLoginShell(); // where servers, git, ant, codex and claude are, as a terminal finds them
         var languages = new LspClients(path);
@@ -146,7 +147,7 @@ public final class Lotuspad {
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
                 languages, SessionFiles.home(), git(path), lotus.process.Processes.local(), HotExit.FileBackups.home());
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
-                .colors(theme.background(), theme.foreground(), theme.ring())
+                .colors(launch.background(), launch.foreground(), launch.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN)
                 .menus(PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, keys.merged()));
         try (var text = SkiaText.of(theme.fonts().sans())) {
@@ -178,6 +179,18 @@ public final class Lotuspad {
 
     /** The menu bar: each item presses the shortcut the editor already binds. */
     static final List<lotus.api.Menu> MENUS = PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, PadCommands.KEYS);
+
+    /** The imported theme the settings name, read now so the window opens in its colours; empty if none or unreadable. */
+    private static java.util.Optional<lotus.kit.Look> launchImport(Prefs prefs) {
+        if (prefs.theme() instanceof ThemeChoice.Imported(var file)) {
+            try {
+                return java.util.Optional.of(Themes.read(file));
+            } catch (java.io.IOException e) {
+                System.err.println("lotuspad: " + file + ": " + e.getMessage());
+            }
+        }
+        return java.util.Optional.empty();
+    }
 
     /** The user's key map, read once at launch; a file that does not read leaves the defaults alone. */
     private static UserKeys loadKeys() {
