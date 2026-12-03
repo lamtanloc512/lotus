@@ -142,7 +142,7 @@ class EncodingsTest {
         app.send(new Encodings.First()).settle();
         var d = app.state().doc().orElseThrow();
         assertThat(d.encoding()).isEqualTo("windows-1252");
-        assertThat(d.text()).isEqualTo(new String("naïve!日\n".getBytes(StandardCharsets.UTF_8), "windows-1252"));
+        assertThat(d.text().toString()).isEqualTo(new String("naïve!日\n".getBytes(StandardCharsets.UTF_8), "windows-1252"));
         assertThat(d.dirty()).isFalse();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
     }

@@ -333,7 +333,7 @@ class HarnessTest {
         assertThat(agent.summarized.getLast()).contains("The user asks: shout it").contains("<selection>\n    String text");
         assertThat(app.dump()).contains("text \"Accept\"").contains("NEW");
         app.send(new InlineEdit.Accept()).settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("class Greeting {\n    String text = \"NEW\";\n}\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("class Greeting {\n    String text = \"NEW\";\n}\n");
         assertThat(app.state().code().inline()).isEmpty();
     }
 

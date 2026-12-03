@@ -15,7 +15,7 @@ package lotus.pad;
 record SelectedLines(int first, int last, int from, int to) {
 
     /** The lines the selection from {@code start} to {@code end} (any order, clamped to the text) touches in {@code text}. */
-    static SelectedLines of(String text, int start, int end) {
+    static SelectedLines of(CharSequence text, int start, int end) {
         int a = Math.clamp(Math.min(start, end), 0, text.length());
         int b = Math.clamp(Math.max(start, end), 0, text.length());
         if (b > a && text.charAt(b - 1) == '\n') {
@@ -26,38 +26,38 @@ record SelectedLines(int first, int last, int from, int to) {
     }
 
     /** The text of the lines, without the line break after the last. */
-    String in(String text) {
-        return text.substring(from, to);
+    String in(CharSequence text) {
+        return Chars.substring(text, from, to);
     }
 
     /** The lines as a span in the servers' terms: from the start of the first to the end of the last. */
-    Lsp.Span span(String text) {
+    Lsp.Span span(CharSequence text) {
         return new Lsp.Span(Lsp.pos(text, from), Lsp.pos(text, to));
     }
 
-    private static int lineOf(String text, int index) {
+    private static int lineOf(CharSequence text, int index) {
         int n = 0;
-        for (int i = text.indexOf('\n'); i >= 0 && i < index; i = text.indexOf('\n', i + 1)) {
+        for (int i = Chars.indexOf(text, '\n'); i >= 0 && i < index; i = Chars.indexOf(text, '\n', i + 1)) {
             n++;
         }
         return n;
     }
 
     /** The line breaks in {@code text} from {@code a} up to but not including index {@code b}. */
-    private static int count(String text, int a, int b) {
+    private static int count(CharSequence text, int a, int b) {
         int n = 0;
-        for (int i = text.indexOf('\n', a); i >= 0 && i < b; i = text.indexOf('\n', i + 1)) {
+        for (int i = Chars.indexOf(text, '\n', a); i >= 0 && i < b; i = Chars.indexOf(text, '\n', i + 1)) {
             n++;
         }
         return n;
     }
 
-    private static int lineStart(String text, int index) {
-        return index == 0 ? 0 : text.lastIndexOf('\n', index - 1) + 1;
+    private static int lineStart(CharSequence text, int index) {
+        return index == 0 ? 0 : Chars.lastIndexOf(text, '\n', index - 1) + 1;
     }
 
-    private static int lineEnd(String text, int index) {
-        int end = text.indexOf('\n', index);
+    private static int lineEnd(CharSequence text, int index) {
+        int end = Chars.indexOf(text, '\n', index);
         return end < 0 ? text.length() : end;
     }
 }

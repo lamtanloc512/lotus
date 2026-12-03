@@ -58,7 +58,7 @@ final class HotExit {
         }
 
         static Kept of(Pad.Doc d) {
-            return new Kept(d.path(), d.name(), d.text(), d.eol(), d.caret().index(), d.encoding());
+            return new Kept(d.path(), d.name(), d.text().toString(), d.eol(), d.caret().index(), d.encoding());
         }
     }
 
@@ -195,7 +195,7 @@ final class HotExit {
     }
 
     /** Typing rested in document {@code id} while it held {@code text}: save it if it still does. */
-    record Autosave(int id, String text) implements Msg {
+    record Autosave(int id, lotus.api.Rope text) implements Msg {
     }
 
     /** What the backup for the folder held at launch, each with the text of its file on disk now. */
@@ -304,13 +304,13 @@ final class HotExit {
         if (open.isPresent()) {
             return m.replaced(open.get().text(k.text()).caret(caret));
         }
-        var doc = new Pad.Doc(m.nextId(), k.path(), k.name(), k.text(), f.disk().orElse(""), k.eol(), caret,
+        var doc = new Pad.Doc(m.nextId(), k.path(), k.name(), lotus.api.Rope.of(k.text()), lotus.api.Rope.of(f.disk().orElse("")), k.eol(), caret,
                 lotus.api.Indent.detect(k.text(), m.prefs().indent()), false, false, k.encoding());
         return m.added(doc);
     }
 
     /** The caret at {@code index} of {@code text}: its line and column counted from 1. */
-    static Position at(String text, int index) {
+    static Position at(CharSequence text, int index) {
         int i = Math.clamp(index, 0, text.length());
         int line = 1;
         int start = 0;

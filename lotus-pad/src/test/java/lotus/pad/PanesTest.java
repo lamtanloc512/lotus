@@ -303,9 +303,9 @@ class PanesTest {
 
         // typing in the pane that is not focused focuses it and edits its file
         int left = p.leaves().get(0).id();
-        app.send(new Panes.In(left, new Pad.Edit("alpha!\n"))).settle();
+        app.send(new Panes.In(left, Pad.Edit.of("alpha!\n"))).settle();
         assertThat(app.state().panes().focused()).isEqualTo(left);
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("alpha!\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("alpha!\n");
         app.key("ctrl-alt-right").settle();
         assertThat(app.state().tab().orElseThrow().id()).isEqualTo(b);
         app.key("ctrl-tab").settle(); // cycles through this pane's tabs

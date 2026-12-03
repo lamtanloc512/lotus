@@ -250,8 +250,8 @@ final class Code {
         }
 
         /** What matches the word typed so far in {@code text}, with the caret at {@code caret}. */
-        List<Lsp.Completion> shown(String text, int caret) {
-            var typed = caret >= from && caret <= text.length() ? text.substring(from, caret) : "";
+        List<Lsp.Completion> shown(CharSequence text, int caret) {
+            var typed = caret >= from && caret <= text.length() ? Chars.substring(text, from, caret) : "";
             return Lsp.filter(all, typed, 200);
         }
     }
@@ -497,7 +497,7 @@ final class Code {
     /**
      * The other uses of the symbol at the caret came back, for document {@code doc} as it was asked: text and caret.
      */
-    record Highlighted(int doc, String text, int caret, Result<List<Lsp.Span>> spans) implements Msg {
+    record Highlighted(int doc, lotus.api.Rope text, int caret, Result<List<Lsp.Span>> spans) implements Msg {
     }
 
     /** Show the signature of the call the caret is in (Shift-Command-Space). */
@@ -508,7 +508,7 @@ final class Code {
      * The signature for document {@code doc} as it was when asked: text and caret. {@code byHand} when the user
      * asked with the key: only then is a failure said, not after every bracket typed.
      */
-    record Signed(int doc, String text, int caret, boolean byHand, Result<Optional<Lsp.Signature>> sig)
+    record Signed(int doc, lotus.api.Rope text, int caret, boolean byHand, Result<Optional<Lsp.Signature>> sig)
             implements Msg {
     }
 
@@ -521,7 +521,7 @@ final class Code {
     }
 
     /** The formatting edits for document {@code doc}, computed for {@code before}. */
-    record Formatted(int doc, String before, Result<List<Lsp.Edit>> edits) implements Msg {
+    record Formatted(int doc, lotus.api.Rope before, Result<List<Lsp.Edit>> edits) implements Msg {
     }
 
     /** Show the problems list. */
@@ -548,7 +548,7 @@ final class Code {
      * The calls the server named for the thing at the caret of document {@code doc}, asked when its text was
      * {@code text} and the caret at {@code caret}; the answer is dropped when either has changed since.
      */
-    record Called(int doc, String text, int caret, boolean incoming, String symbol, Result<List<Lsp.Call>> calls)
+    record Called(int doc, lotus.api.Rope text, int caret, boolean incoming, String symbol, Result<List<Lsp.Call>> calls)
             implements Msg {
     }
 
@@ -566,7 +566,7 @@ final class Code {
      * What the rename bar renames: the place it was opened at, in the document as it was then (the bar's answer
      * is dropped when the text has changed since), and the name the place had.
      */
-    record Renaming(int doc, String text, Lsp.Pos at, String name) {
+    record Renaming(int doc, lotus.api.Rope text, Lsp.Pos at, String name) {
     }
 
     /**
@@ -609,7 +609,7 @@ final class Code {
     }
 
     /** The server's answer about renaming at the caret of document {@code doc}, asked for {@code text}. */
-    record RenamePrepared(int doc, String text, int caret, Result<Lsp.Preparation> answer) implements Msg {
+    record RenamePrepared(int doc, lotus.api.Rope text, int caret, Result<Lsp.Preparation> answer) implements Msg {
     }
 
     /** The rename bar's text changed. */
@@ -625,7 +625,7 @@ final class Code {
     }
 
     /** The actions for document {@code doc} as it was asked: text and caret; {@code asked} is every open file's text. */
-    record ActionsFound(int doc, String text, int caret, Map<Path, String> asked, Result<List<Lsp.Action>> actions)
+    record ActionsFound(int doc, lotus.api.Rope text, int caret, Map<Path, String> asked, Result<List<Lsp.Action>> actions)
             implements Msg {
     }
 
@@ -671,7 +671,7 @@ final class Code {
     /** The name of the symbol the caret is in or at the end of, or {@code ""}. */
     private static String symbolAt(Pad.Doc d) {
         int caret = Math.clamp(d.caret().index(), 0, d.text().length());
-        return d.text().substring(Lsp.wordStart(d.text(), caret), Lsp.wordEnd(d.text(), caret));
+        return Chars.substring(d.text(), Lsp.wordStart(d.text(), caret), Lsp.wordEnd(d.text(), caret));
     }
 
     /** {@code what}, then {@code preposition} and {@code symbol} when there is one: {@code Incoming calls to greet}. */
@@ -868,7 +868,7 @@ final class Code {
                 if (d.isEmpty() || list.isEmpty()) {
                     return Next.<Pad.Model, Pad.Msg>of(m.notice(list.isEmpty() ? "Already formatted" : ""));
                 }
-                return Next.<Pad.Model, Pad.Msg>of(m.doc(d.get().text(Lsp.apply(before, Lsp.forDocument(list)))).notice("Formatted"));
+                return Next.<Pad.Model, Pad.Msg>of(m.doc(d.get().text(Lsp.apply(before.toString(), Lsp.forDocument(list)))).notice("Formatted"));
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not format", e));
             case ShowProblems() -> Next.of(m.panel(Pad.Panel.PROBLEMS));
             case FindReferences() -> m.doc().filter(d -> served(d, env)).map(d -> {
@@ -877,7 +877,7 @@ final class Code {
                 var symbol = symbolAt(d);
                 var open = new HashMap<Path, String>();
                 for (var x : m.texts()) {
-                    x.path().ifPresent(p -> open.put(p, x.text()));
+                    x.path().ifPresent(p -> open.put(p, x.text().toString()));
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> lines(port.references(file, pos), open),
                         r -> new Referenced(symbol, r)));
@@ -1028,7 +1028,7 @@ final class Code {
     }
 
     /** The word at {@code index} and the problems there, as the text indices a hover is for. */
-    private static TextRange overAt(String text, int index, List<Lsp.Diagnostic> problems, Pad.Doc d) {
+    private static TextRange overAt(CharSequence text, int index, List<Lsp.Diagnostic> problems, Pad.Doc d) {
         int at = Math.clamp(index, 0, text.length());
         int from = Lsp.wordStart(text, at);
         int to = at;
@@ -1195,7 +1195,7 @@ final class Code {
     static Map<Path, String> snapshot(Pad.Model m) {
         var out = new HashMap<Path, String>();
         for (var d : m.texts()) {
-            d.path().ifPresent(p -> out.put(p, d.text()));
+            d.path().ifPresent(p -> out.put(p, d.text().toString()));
         }
         return out;
     }
@@ -1216,7 +1216,7 @@ final class Code {
     }
 
     /** The server's answer about the caret's place: say it cannot be renamed, or open the rename bar on its name. */
-    private static Next<Pad.Model, Pad.Msg> prepared(Pad.Model m, int doc, String text, int caret,
+    private static Next<Pad.Model, Pad.Msg> prepared(Pad.Model m, int doc, lotus.api.Rope text, int caret,
                                                      Result<Lsp.Preparation> answer) {
         var quiet = m.notice("");
         var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
@@ -1225,11 +1225,11 @@ final class Code {
         }
         return answer.fold(found -> switch (found) {
             case Lsp.Unrenamable _ -> nothingToRename(quiet, "The language server says this cannot be renamed.");
-            case Lsp.Unprepared _ -> renameBar(quiet, d.get(), text.substring(Lsp.wordStart(text, caret), Lsp.wordEnd(text, caret)));
+            case Lsp.Unprepared _ -> renameBar(quiet, d.get(), Chars.substring(text, Lsp.wordStart(text, caret), Lsp.wordEnd(text, caret)));
             case Lsp.Renamable(var span, var name) -> {
                 int from = Lsp.index(text, span.start());
                 int to = Math.max(from, Lsp.index(text, span.end()));
-                yield renameBar(quiet, d.get(), name.isEmpty() ? text.substring(from, to) : name);
+                yield renameBar(quiet, d.get(), name.isEmpty() ? Chars.substring(text, from, to) : name);
             }
         }, e -> Toasts.show(quiet, lotus.kit.Kit.Tone.ERROR, "Rename failed", e));
     }
@@ -1330,7 +1330,7 @@ final class Code {
             if (d != null && port.language(file).isPresent()) {
                 long n = ++seq;
                 var text = d.text();
-                told.add(() -> port.change(root, file, text, n));
+                told.add(() -> port.change(root, file, text.toString(), n));
             }
         }
         return Next.of(m.code(m.code().seq(seq)), Cmd.perform(() -> {
@@ -1390,7 +1390,7 @@ final class Code {
             }
             var d = docs.get(at).asText().orElseThrow();
             var plain = Lsp.forDocument(entry.getValue());
-            docs.set(at, d.text(Lsp.apply(d.text(), plain)));
+            docs.set(at, d.text(Lsp.apply(d.text().toString(), plain)));
             if (at == m.active()) { // the caret keeps its place in the text, not its index
                 int i = Lsp.mapIndex(d.text(), plain, d.caret().index());
                 caret = Optional.of(new TextRange(i, i));
@@ -1500,7 +1500,7 @@ final class Code {
         if (i < 0 || i >= shown.size()) {
             return Next.of(m.code(m.code().popup(Optional.empty())));
         }
-        var done = Lsp.accept(d.get().text(), list.from(), d.get().caret().index(), shown.get(i));
+        var done = Lsp.accept(d.get().text().toString(), list.from(), d.get().caret().index(), shown.get(i));
         var typed = m.doc(d.get().text(done.text())).code(m.code().popup(Optional.empty()).typed(false));
         return Next.of(typed.found(Optional.of(new TextRange(done.caret(), done.caret()))));
     }
@@ -1531,8 +1531,9 @@ final class Code {
         Cmd<Pad.Msg> cmd = next.cmd().combine(synced.cmd());
         var c = m.code();
         switch (msg) {
-            case Pad.Edit(var text) -> {
-                var was = before.doc().map(Pad.Doc::text).orElse("");
+            case Pad.Edit(var change) -> {
+                var was = before.doc().map(Pad.Doc::text).orElse(lotus.api.Rope.empty());
+                var text = change.after();
                 var pairs = before.doc().filter(_ -> before.prefs().autoClose())
                         .map(d -> Languages.of(d.name()).syntax()).orElse(lotus.api.Syntax.NONE);
                 m = m.code(c.typed(typedOne(was, text, pairs)).highlights(Optional.empty())); // the old uses are stale
@@ -1551,7 +1552,7 @@ final class Code {
                     var asked = complete(m, d.get(), env);
                     return Next.of(asked.state(), cmd.combine(asked.cmd()));
                 }
-                var text = d.map(Pad.Doc::text).orElse("");
+                var text = d.map(Pad.Doc::text).orElse(lotus.api.Rope.empty());
                 int index = Math.clamp(at.index(), 0, text.length());
                 char prev = index > 0 ? text.charAt(index - 1) : '\0';
                 if (c.popup().filter(p -> p instanceof Signature).isPresent()) {
@@ -1599,21 +1600,20 @@ final class Code {
      * Whether {@code now} is {@code was} with one character typed: one character longer, or two longer when
      * the two are an opener and the closer typing added with it, or a quote and its twin.
      */
-    static boolean typedOne(String was, String now, lotus.api.Syntax pairs) {
+    static boolean typedOne(CharSequence was, CharSequence now, lotus.api.Syntax pairs) {
         if (now.length() == was.length() + 1) {
             return true;
         }
         if (now.length() != was.length() + 2) {
             return false;
         }
-        int common = 0;
-        while (common < was.length() && was.charAt(common) == now.charAt(common)) {
-            common++;
-        }
+        var w = Chars.rope(was);
+        var n = Chars.rope(now);
+        int common = w.commonPrefix(n);
         for (int at = Math.max(0, common - 1); at <= common; at++) {
-            char c = now.charAt(at);
-            if ((pairs.isOpener(c) || pairs.isQuote(c)) && now.charAt(at + 1) == pairs.closerOf(c)
-                    && now.substring(0, at).concat(now.substring(at + 2)).equals(was)) {
+            char c = n.charAt(at);
+            if ((pairs.isOpener(c) || pairs.isQuote(c)) && n.charAt(at + 1) == pairs.closerOf(c)
+                    && n.slice(0, at).concat(n.slice(at + 2, n.length())).equals(w)) {
                 return true;
             }
         }
@@ -1649,11 +1649,11 @@ final class Code {
             var root = after.root();
             if (old == null) {
                 long n = ++seq;
-                work.add(() -> port.open(root, file, d.text(), n));
+                work.add(() -> port.open(root, file, d.text().toString(), n));
             } else {
                 if (!old.text().equals(d.text())) {
                     long n = ++seq;
-                    work.add(() -> port.change(root, file, d.text(), n));
+                    work.add(() -> port.change(root, file, d.text().toString(), n));
                 }
                 if (!old.saved().equals(d.saved()) && !d.dirty()) {
                     long n = ++seq;

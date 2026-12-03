@@ -171,8 +171,8 @@ class HotExitTest {
         Files.writeString(root.resolve("a.txt"), "changed\n");
         var again = pad(Prefs.Saving.NONE);
         var d = again.state().texts().getFirst();
-        assertThat(d.text()).isEqualTo("xalpha\n");
-        assertThat(d.saved()).isEqualTo("changed\n");
+        assertThat(d.text().toString()).isEqualTo("xalpha\n");
+        assertThat(d.saved().toString()).isEqualTo("changed\n");
     }
 
     @Example

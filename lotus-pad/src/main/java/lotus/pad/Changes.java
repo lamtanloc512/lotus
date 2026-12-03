@@ -140,7 +140,7 @@ final class Changes {
     /**
      * Its text in HEAD, and where the buffer differs. The marks follow each edit and are exact again after a pause.
      */
-    record Based(String base, List<Gutter.Mark> marks) implements File {
+    record Based(lotus.api.Rope base, List<Gutter.Mark> marks) implements File {
         public Based {
             Objects.requireNonNull(base, "base");
             marks = List.copyOf(marks);
@@ -210,7 +210,7 @@ final class Changes {
     }
 
     /** What git said of {@code file}'s base, asked when its text was {@code text}. */
-    record Fetched(Path file, String text, Result<Answer> answer) implements Msg {
+    record Fetched(Path file, lotus.api.Rope text, Result<Answer> answer) implements Msg {
     }
 
     /** What {@link #fetch} found. */
@@ -218,7 +218,7 @@ final class Changes {
     }
 
     /** The base text, and the marks of the text it was asked with. */
-    record Found(String base, List<Gutter.Mark> marks) implements Answer {
+    record Found(lotus.api.Rope base, List<Gutter.Mark> marks) implements Answer {
     }
 
     /** Not in HEAD. */
@@ -230,11 +230,11 @@ final class Changes {
     }
 
     /** Typing paused on {@code text} of {@code file}: time to make its marks exact. */
-    record Settled(Path file, String text) implements Msg {
+    record Settled(Path file, lotus.api.Rope text) implements Msg {
     }
 
     /** The exact marks of {@code text}. */
-    record Compared(Path file, String text, List<Gutter.Mark> marks) implements Msg {
+    record Compared(Path file, lotus.api.Rope text, List<Gutter.Mark> marks) implements Msg {
     }
 
     // ---- start ----------------------------------------------------------------------------------
@@ -386,12 +386,41 @@ final class Changes {
      * The edit of lines from {@code before} to {@code after}. The marks count real lines, and the empty line after a
      * final break is not one (a line diff has none), so typing on it is a new line, not a changed one.
      */
-    static Gutter.Edit edit(String before, String after) {
-        return Gutter.Edit.between(withoutFinalBreak(before), withoutFinalBreak(after));
+    static Gutter.Edit edit(CharSequence before, CharSequence after) {
+        if (before instanceof lotus.api.Rope a && after instanceof lotus.api.Rope b) {
+            return between(withoutFinalBreak(a), withoutFinalBreak(b));
+        }
+        return Gutter.Edit.between(withoutFinalBreak(before.toString()), withoutFinalBreak(after.toString()));
+    }
+
+    /**
+     * {@link Gutter.Edit#between} for two versions of a rope, read from their common start and end: the lines both
+     * begin and end with, without reading the text the two share.
+     */
+    private static Gutter.Edit between(lotus.api.Rope a, lotus.api.Rope b) {
+        int la = a.length();
+        int lb = b.length();
+        int p = Math.min(a.commonPrefix(b), Math.min(la, lb));
+        int k = a.lineOf(p);
+        boolean whole = (p == la || a.charAt(p) == '\n') && (p == lb || b.charAt(p) == '\n');
+        int head = k + (whole ? 1 : 0);
+        int q = Math.min(a.commonSuffix(b), Math.min(la, lb));
+        int ta = la - q;
+        int tb = lb - q;
+        int line = a.lineOf(ta);
+        boolean starts = a.lineStart(line) == ta && (tb == 0 || b.charAt(tb - 1) == '\n');
+        int tail = a.lineCount() - 1 - line + (starts ? 1 : 0);
+        tail = Math.min(tail, Math.min(a.lineCount(), b.lineCount()) - head);
+        return new Gutter.Edit(head, a.lineCount() - tail, b.lineCount() - tail - head);
     }
 
     private static String withoutFinalBreak(String text) {
         return text.endsWith("\n") ? text.substring(0, text.length() - 1) : text;
+    }
+
+    private static lotus.api.Rope withoutFinalBreak(lotus.api.Rope text) {
+        int n = text.length();
+        return n > 0 && text.charAt(n - 1) == '\n' ? text.slice(0, n - 1) : text;
     }
 
     private static Cmd<Pad.Msg> ask(Pad.Doc d, GitPort git) {
@@ -403,7 +432,7 @@ final class Changes {
     /**
      * {@code file}'s text in HEAD and the marks of {@code text} against it. Reads git: run it in a command.
      */
-    static Answer fetch(GitPort git, Path file, String text) throws IOException {
+    static Answer fetch(GitPort git, Path file, lotus.api.Rope text) throws IOException {
         if (text.length() > MAX_CHARS) {
             return new Unfit();
         }
@@ -424,13 +453,13 @@ final class Changes {
             return new Unfit();
         }
         var normal = base.get().replace("\r\n", "\n").replace('\r', '\n');
-        return new Found(normal, marks(normal, text));
+        return new Found(lotus.api.Rope.of(normal), marks(normal, text));
     }
 
     /** The marks of {@code text} against {@code base}, exact. Pure. */
-    static List<Gutter.Mark> marks(String base, String text) {
+    static List<Gutter.Mark> marks(String base, CharSequence text) {
         var script = new ArrayList<Patch.Line>();
-        for (var l : Diff.lines(base, text)) {
+        for (var l : Diff.lines(base, text.toString())) {
             script.add(new Patch.Line(switch (l.kind()) {
                 case SAME -> Patch.Kind.SAME;
                 case REMOVED -> Patch.Kind.REMOVED;
@@ -486,7 +515,7 @@ final class Changes {
                 var current = m.texts().stream().filter(d -> d.path().equals(Optional.of(file)))
                         .anyMatch(d -> d.text().equals(text));
                 var base = s.files().get(file);
-                yield current && base instanceof Based b ? Next.of(m, Cmd.perform(() -> marks(b.base(), text),
+                yield current && base instanceof Based b ? Next.of(m, Cmd.perform(() -> marks(b.base().toString(), text),
                         r -> new Compared(file, text, r.fold(marks -> marks, err -> b.marks())))) : Next.of(m);
             }
             case Compared(var file, var text, var marks) -> {
@@ -512,7 +541,8 @@ final class Changes {
             return b.marks();
         }
         if (file instanceof New && newToGit(s, d.path().orElseThrow())) {
-            int lines = d.text().isEmpty() ? 0 : d.text().split("\n", -1).length - (d.text().endsWith("\n") ? 1 : 0);
+            var t = d.text();
+            int lines = t.length() == 0 ? 0 : t.lineCount() - (t.charAt(t.length() - 1) == '\n' ? 1 : 0);
             return lines == 0 ? List.of() : List.of(new Gutter.Mark(0, lines, Gutter.Kind.ADDED));
         }
         return List.of();

@@ -31,7 +31,7 @@ final class Saves {
     }
 
     /** The server's formatting of document {@code id} as it was ({@code before}), to save as {@code file}. */
-    record Formatted(int id, Path file, String before, Map<String, String> config, Result<List<Lsp.Edit>> edits)
+    record Formatted(int id, Path file, lotus.api.Rope before, Map<String, String> config, Result<List<Lsp.Edit>> edits)
             implements Msg {
         Formatted {
             config = Map.copyOf(config);
@@ -77,7 +77,7 @@ final class Saves {
                 // a server that fails or answers late does not stop the save; its edit applies to the text it saw
                 var list = edits.fold(l -> l, e -> List.<Lsp.Edit>of());
                 var formatted = d.text().equals(before) && !list.isEmpty()
-                        ? d.text(Lsp.apply(before, Lsp.forDocument(list))) : d;
+                        ? d.text(Lsp.apply(before.toString(), Lsp.forDocument(list))) : d;
                 return write(m, formatted, file, config);
             }).orElse(Next.of(m.notice("")));
             case Opened(var id, var config) -> Next.of(doc(m, id).map(d -> {
@@ -90,8 +90,8 @@ final class Saves {
 
     /** Makes the fixes to the document, then writes it. */
     private static Next<Pad.Model, Pad.Msg> write(Pad.Model m, Pad.Doc d, Path file, Map<String, String> config) {
-        var fixed = SaveFixes.of(m.prefs(), config).apply(d.text());
-        var ready = d.text().equals(fixed) ? d : d.text(fixed);
+        var fixed = SaveFixes.of(m.prefs(), config).apply(d.text().toString());
+        var ready = fixed.contentEquals(d.text()) ? d : d.text(fixed);
         ready = EditorConfig.eol(config).map(ready::eol).orElse(ready);
         ready = EditorConfig.charset(config).map(ready::encoding).orElse(ready);
         return Next.of(replace(m, ready), Pad.write(ready, file));

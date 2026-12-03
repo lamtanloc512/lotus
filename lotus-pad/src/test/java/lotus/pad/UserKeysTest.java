@@ -112,7 +112,7 @@ class UserKeysTest {
         assertThat(Files.readString(file)).isEqualTo(UserKeys.TEMPLATE);
         var d = app.state().doc().orElseThrow();
         assertThat(d.path()).contains(file);
-        app.send(new Pad.Edit("alt-shift-b = view.folder-panel\nmod-b = -\n")).key("mod-s").settle();
+        app.send(Pad.Edit.of("alt-shift-b = view.folder-panel\nmod-b = -\n")).key("mod-s").settle();
         assertThat(app.state().keys().keys().rules()).hasSize(2);
         assertThat(app.dump()).contains("Key map applied");
         app.key("mod-b").settle();
@@ -122,11 +122,11 @@ class UserKeysTest {
         // the menus and the palette show the user's keys
         assertThat(PadCommands.keyLabel("view.folder-panel", app.state().keymap(), Platform.MAC)).contains("⌥⇧B");
         // a key map with a problem still applies, and says what is wrong
-        app.send(new Pad.Edit("alt-shift-b = view.folder-panel\nalt-j = nope.nothing\n")).key("mod-s").settle();
+        app.send(Pad.Edit.of("alt-shift-b = view.folder-panel\nalt-j = nope.nothing\n")).key("mod-s").settle();
         assertThat(app.dump()).contains("1 problem in the key map", "nope.nothing");
         assertThat(app.state().keys().problems()).hasSize(1);
         // one that does not read leaves the defaults alone
-        app.send(new Pad.Edit("this is not a rule\n")).key("mod-s").settle();
+        app.send(Pad.Edit.of("this is not a rule\n")).key("mod-s").settle();
         assertThat(app.state().keys().keys()).isEqualTo(Keymap.empty());
         app.key("mod-b").settle();
         assertThat(app.state().sidebar()).isEqualTo(shown); // ⌘B toggles again

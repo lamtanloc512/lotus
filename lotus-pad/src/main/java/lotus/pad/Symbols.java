@@ -54,7 +54,7 @@ final class Symbols {
      * @param doc  the document's id
      * @param text its text
      */
-    record InFile(int doc, String text) implements Scope {
+    record InFile(int doc, lotus.api.Rope text) implements Scope {
         InFile {
             Objects.requireNonNull(text, "text");
         }
@@ -223,7 +223,7 @@ final class Symbols {
     }
 
     /** The symbols of document {@code doc}, as its {@code text} was, for bar {@code id}. */
-    record FileAnswer(int id, int doc, String text, Result<List<Lsp.Symbol>> symbols) implements Msg {
+    record FileAnswer(int id, int doc, lotus.api.Rope text, Result<List<Lsp.Symbol>> symbols) implements Msg {
     }
 
     /** The project's symbols matching {@code query}, for bar {@code id}. */

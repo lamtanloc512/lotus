@@ -97,12 +97,12 @@ record UserKeys(Optional<Path> file, Keymap keys, List<String> problems) {
      * After a save of {@code file} with {@code text}: when it is the key map file, its rules apply from now on and a
      * notification says how it went. The menu bar shows the new keys after a restart.
      */
-    static lotus.api.Next<Pad.Model, Pad.Msg> saved(Pad.Model m, Path file, String text) {
+    static lotus.api.Next<Pad.Model, Pad.Msg> saved(Pad.Model m, Path file, CharSequence text) {
         if (m.keys().file().filter(f -> f.toAbsolutePath().normalize().equals(file.toAbsolutePath().normalize()))
                 .isEmpty()) {
             return lotus.api.Next.of(m);
         }
-        var read = read(m.keys().file(), text, Platform.current());
+        var read = read(m.keys().file(), text.toString(), Platform.current());
         var next = m.keys(read);
         int rules = read.keys().rules().size();
         return read.problems().isEmpty()

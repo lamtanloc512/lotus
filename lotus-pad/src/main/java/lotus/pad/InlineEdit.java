@@ -96,14 +96,14 @@ final class InlineEdit {
      * The lines a selection from {@code start} to {@code end} touches in {@code text}: from the start of the first
      * to the end of the last (its line break included); the caret's line when nothing is selected. Pure.
      */
-    static int[] lines(String text, int start, int end) {
+    static int[] lines(CharSequence text, int start, int end) {
         int a = Math.max(0, Math.min(start, end));
         int b = Math.min(text.length(), Math.max(start, end));
         if (b > a && text.charAt(b - 1) == '\n') {
             b--; // a selection that ends at a line's start does not take that line
         }
-        int from = text.lastIndexOf('\n', a - 1) + 1;
-        int nl = text.indexOf('\n', b);
+        int from = Chars.lastIndexOf(text, '\n', a - 1) + 1;
+        int nl = Chars.indexOf(text, '\n', b);
         int to = nl < 0 ? text.length() : nl + 1;
         return new int[] {from, to};
     }
@@ -163,7 +163,7 @@ final class InlineEdit {
                 }
                 var doc = d.get();
                 var range = lines(doc.text(), doc.caret().start(), doc.caret().end());
-                var p = new Pending(doc.path().get(), range[0], range[1], doc.text().substring(range[0], range[1]), "",
+                var p = new Pending(doc.path().get(), range[0], range[1], Chars.substring(doc.text(), range[0], range[1]), "",
                         Phase.TYPING, "");
                 yield Next.of(m.code(code.inline(Optional.of(p))));
             }
@@ -178,7 +178,7 @@ final class InlineEdit {
                     yield Next.of(m.code(code.inline(Optional.empty())));
                 }
                 var rel = p.file().startsWith(m.root()) ? m.root().relativize(p.file()).toString() : p.file().toString();
-                var prompt = prompt(rel, d.get().text(), p.start(), p.end(), p.instruction());
+                var prompt = prompt(rel, d.get().text().toString(), p.start(), p.end(), p.instruction());
                 var port = env.agent();
                 var root = m.root();
                 yield Next.of(m.code(code.inline(Optional.of(p.phase(Phase.ASKING, "")))),
@@ -204,13 +204,13 @@ final class InlineEdit {
                 var closed = m.code(code.inline(Optional.empty()));
                 var d = m.texts().stream().filter(x -> x.path().equals(Optional.of(p.file()))).findFirst();
                 if (d.isEmpty() || d.get().text().length() < p.end()
-                        || !d.get().text().substring(p.start(), p.end()).equals(p.original())) {
+                        || !Chars.substring(d.get().text(), p.start(), p.end()).equals(p.original())) {
                     yield Toasts.show(closed, lotus.kit.Kit.Tone.WARNING, "Not applied",
                             "The lines changed while the model was answering.");
                 }
                 var text = d.get().text();
                 var edit = new Lsp.Edit(new Lsp.Span(Lsp.pos(text, p.start()), Lsp.pos(text, p.end())), p.proposal());
-                yield Code.applyEdit(closed, "Inline edit", Map.of(p.file(), text),
+                yield Code.applyEdit(closed, "Inline edit", Map.of(p.file(), text.toString()),
                         new Lsp.WorkspaceEdit(Map.of(p.file(), List.of(edit)), List.of(), Map.of()), Optional.empty(), env);
             }
             case Discard() -> Next.of(m.code(code.inline(Optional.empty())));

@@ -329,7 +329,7 @@ final class ProjectSearch {
             case Show() -> {
                 // the sidebar shows this page and not git's; a selection on one line is the query, as in VS Code
                 var p = m.projects().panel().shown(false);
-                var picked = m.doc().map(d -> d.text().substring(d.caret().start(), d.caret().end()))
+                var picked = m.doc().map(d -> Chars.substring(d.text(), d.caret().start(), d.caret().end()))
                         .filter(t -> !t.isEmpty() && t.indexOf('\n') < 0);
                 var shown = m.sidebar(true).projects(m.projects().panel(p));
                 if (picked.isPresent() && !picked.get().equals(s.query())) {

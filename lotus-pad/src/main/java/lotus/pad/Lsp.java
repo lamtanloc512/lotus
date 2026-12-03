@@ -216,7 +216,7 @@ final class Lsp {
      * its end. A leading U+FEFF (a byte order mark) is not counted: servers drop it when they read a file, and
      * Lotuspad does not send it, so column 0 of the first line is the index after it.
      */
-    static int index(String text, Pos p) {
+    static int index(CharSequence text, Pos p) {
         int at = bomLength(text);
         for (int line = 0; line < p.line(); line++) {
             int end = lineEnd(text, at);
@@ -232,7 +232,7 @@ final class Lsp {
      * The position of index {@code i} in {@code text}, counted as {@link #index} counts. An index inside a CRLF has
      * no position of its own: it is the end of its line. An index inside the byte order mark is the line's start.
      */
-    static Pos pos(String text, int i) {
+    static Pos pos(CharSequence text, int i) {
         int at = Math.clamp(i, 0, text.length());
         int line = 0;
         int start = bomLength(text);
@@ -254,12 +254,12 @@ final class Lsp {
     }
 
     /** 1 when {@code text} starts with a byte order mark, which the protocol does not count; else 0. */
-    private static int bomLength(String text) {
+    private static int bomLength(CharSequence text) {
         return !text.isEmpty() && text.charAt(0) == '\uFEFF' ? 1 : 0;
     }
 
     /** The index of the first line end at or after {@code from}, or the text's length when there is none. */
-    private static int lineEnd(String text, int from) {
+    private static int lineEnd(CharSequence text, int from) {
         for (int i = from; i < text.length(); i++) {
             char c = text.charAt(i);
             if (c == '\n' || c == '\r') {
@@ -270,7 +270,7 @@ final class Lsp {
     }
 
     /** How long the line end at {@code end} is: 2 for CRLF, else 1. */
-    private static int terminatorLength(String text, int end) {
+    private static int terminatorLength(CharSequence text, int end) {
         return text.charAt(end) == '\r' && end + 1 < text.length() && text.charAt(end + 1) == '\n' ? 2 : 1;
     }
 
@@ -319,7 +319,7 @@ final class Lsp {
     }
 
     /** The non-empty ranges of {@code text} that {@code spans} cover, in their order, clamped into the text. */
-    static List<TextRange> ranges(String text, List<Span> spans) {
+    static List<TextRange> ranges(CharSequence text, List<Span> spans) {
         var out = new ArrayList<TextRange>();
         for (var s : spans) {
             int from = index(text, s.start());
@@ -405,7 +405,7 @@ final class Lsp {
     // ---- completion ------------------------------------------------------------------------------
 
     /** Where the word before {@code caret} starts: what a completion replaces. */
-    static int wordStart(String text, int caret) {
+    static int wordStart(CharSequence text, int caret) {
         int i = Math.clamp(caret, 0, text.length());
         while (i > 0 && isWord(text.charAt(i - 1))) {
             i--;
@@ -617,7 +617,7 @@ final class Lsp {
      * Where the caret at {@code caret} goes when {@code edits} are applied to {@code text}: shifted by the edits
      * before it, kept at the same distance into a span replaced under it, at the end of a span it was at the end of.
      */
-    static int mapIndex(String text, List<Edit> edits, int caret) {
+    static int mapIndex(CharSequence text, List<Edit> edits, int caret) {
         int shift = 0;
         for (var e : ordered(edits)) {
             int from = index(text, e.span().start());
@@ -634,7 +634,7 @@ final class Lsp {
     }
 
     /** The word that character {@code index} is part of; none when it is not a word character or is outside the text. */
-    static java.util.Optional<lotus.api.TextRange> wordAt(String text, int index) {
+    static java.util.Optional<lotus.api.TextRange> wordAt(CharSequence text, int index) {
         if (index < 0 || index >= text.length() || !isWord(text.charAt(index))) {
             return java.util.Optional.empty();
         }
@@ -642,7 +642,7 @@ final class Lsp {
     }
 
     /** Where the word at {@code caret} ends: the end of the word the caret is in or at the end of. */
-    static int wordEnd(String text, int caret) {
+    static int wordEnd(CharSequence text, int caret) {
         int i = Math.clamp(caret, 0, text.length());
         while (i < text.length() && isWord(text.charAt(i))) {
             i++;

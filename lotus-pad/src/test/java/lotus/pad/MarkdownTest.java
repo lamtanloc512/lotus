@@ -177,7 +177,7 @@ class MarkdownTest {
                 && t.link().isPresent()).map(s -> (Text) s).toList();
         assertThat(linked).hasSize(1);
         assertThat(linked.getFirst().link()).contains(address);
-        assertThat(linked.getFirst().text()).isEqualTo(label);
+        assertThat(linked.getFirst().text().toString()).isEqualTo(label);
     }
 
     @Provide

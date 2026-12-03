@@ -107,7 +107,7 @@ class LotuspadTest {
         app.key("cmd-down").type("f").type("(").type("\"").frame();
         assertThat(app.state().doc().orElseThrow().text()).endsWith("f(\"\")");
         app.key("mod-z").frame();
-        assertThat(app.state().doc().orElseThrow().text()).as("one undo").endsWith("}\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).as("one undo").endsWith("}\n");
         app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.EDITOR)).settle();
         assertThat(app.dump()).contains("text \"Close brackets and quotes\"");
         app.send(new Settings.ToggleAutoClose()).settle();
@@ -137,15 +137,15 @@ class LotuspadTest {
     void commandSlashTogglesTheCommentOfTheCaretLineInCodeAndDoesNothingInPlainText() throws IOException {
         var app = pad().press("src").settle().doubleClick("Main.java").settle();
         app.key("down").key("end").key("mod-slash").frame();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("class Main {\n    // void run() {}\n}\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("class Main {\n    // void run() {}\n}\n");
         app.key("mod-slash").frame();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("class Main {\n    void run() {}\n}\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("class Main {\n    void run() {}\n}\n");
         app.key("mod-slash").key("mod-z").frame();
-        assertThat(app.state().doc().orElseThrow().text()).as("one undo").isEqualTo("class Main {\n    void run() {}\n}\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).as("one undo").isEqualTo("class Main {\n    void run() {}\n}\n");
         app.press("notes.txt").settle().key("mod-slash").frame();
         assertThat(app.state().doc().orElseThrow().text()).startsWith("alpha\nbeta");
         app.press("docs").settle().press("readme.md").settle().key("mod-slash").frame();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("<!-- # Readme -->\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("<!-- # Readme -->\n");
     }
 
     @Example
@@ -179,7 +179,7 @@ class LotuspadTest {
         app.key("mod-f").frame().type("alpha").frame();
         app.key("tab").type("omega").frame(); // tab to the replace field
         app.press("All").frame();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("omega\nbeta\nomega again\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("omega\nbeta\nomega again\n");
         app.key("mod-w").frame();
         assertThat(app.state().docs()).hasSize(1);
         assertThat(app.dump()).contains("unsaved changes");
@@ -206,7 +206,7 @@ class LotuspadTest {
         app.press("All").frame().frame();
         assertThat(app.state().doc().orElseThrow().text()).startsWith("omega");
         app.key("escape").frame().frame().key("mod-z").frame(); // back in the text: undo
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("alpha\nbeta\nalpha again\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("alpha\nbeta\nalpha again\n");
     }
 
     @Example
@@ -318,7 +318,7 @@ class LotuspadTest {
         Files.writeString(root.resolve("notes.txt"), "rewritten\n");
         Files.writeString(root.resolve("added.txt"), "new\n");
         app.send(new Pad.Changed(java.util.Set.of(root))).settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("rewritten\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("rewritten\n");
         assertThat(app.dump()).contains("text \"added.txt\"");
         app.type("mine ").frame();
         Files.writeString(root.resolve("notes.txt"), "again\n");

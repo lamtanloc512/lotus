@@ -122,9 +122,9 @@ class GutterBarsTest {
     void theMarksClearWhenTheTextReturnsToTheBase() {
         var app = open("a.txt");
         assertThat(marks(app)).isNotEmpty();
-        app.send(new Pad.Edit(BASE)).frame();
+        app.send(Pad.Edit.of(BASE)).frame();
         assertThat(marks(app)).isEmpty();
-        app.send(new Pad.Edit(BASE + "more\n")).frame();
+        app.send(Pad.Edit.of(BASE + "more\n")).frame();
         assertThat(marks(app)).isEqualTo(mark(4, 5, THEME.success()));
         app.advance(Changes.SETTLE.plusMillis(1)).settle();
         assertThat(marks(app)).isEqualTo(mark(4, 5, THEME.success()));

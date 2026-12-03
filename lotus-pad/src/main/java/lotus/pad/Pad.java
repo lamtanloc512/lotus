@@ -7,11 +7,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Position;
+import lotus.api.Rope;
 import lotus.api.Result;
 import lotus.api.TextRange;
 import lotus.pad.Disk.Entry;
@@ -164,8 +166,11 @@ public final class Pad {
     static Tab tab(int id, Path file, Disk.Contents contents, boolean preview, lotus.api.Indent fallback) {
         var name = file.getFileName().toString();
         return switch (contents) {
-            case Disk.Text(var text, var eol, var encoding) -> new Doc(id, Optional.of(file), name, text, text, eol,
-                    new Position(1, 1, 0, 0), lotus.api.Indent.detect(text, fallback), preview, false, encoding);
+            case Disk.Text(var text, var eol, var encoding) -> {
+                var rope = Rope.of(text); // one rope for both: an untouched document compares at once
+                yield new Doc(id, Optional.of(file), name, rope, rope, eol, new Position(1, 1, 0, 0),
+                        lotus.api.Indent.detect(text, fallback), preview, false, encoding);
+            }
             case Disk.Picture(var image, var size) -> new Picture(id, file, name, image, size, preview, false);
             case Disk.Other(var size, var why) -> new Other(id, file, name, size, why, preview, false);
         };
@@ -183,7 +188,7 @@ public final class Pad {
         var text = tab.asText();
         return switch (now) {
             case Disk.Text(var disk, var _, var _) when text.isPresent() ->
-                    text.get().saved().equals(disk) ? text.get() : text.get().reloaded(disk);
+                    disk.contentEquals(text.get().saved()) ? text.get() : text.get().reloaded(Rope.of(disk));
             case Disk.Text _, Disk.Picture _, Disk.Other _ -> {
                 var fresh = tab(tab.id(), file, now, tab.preview(), fallback);
                 var same = tab.pinned() ? fresh.pinned(true) : fresh;
@@ -207,25 +212,34 @@ public final class Pad {
      *                replaced by the next file opened that way until it is kept (a double click, an edit)
      * @param pinned  pinned to the left: Close Others, Left, Right and All leave it
      */
-    public record Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
+    public record Doc(int id, Optional<Path> path, String name, Rope text, Rope saved, Eol eol, Position caret,
                       lotus.api.Indent indent, boolean preview, boolean pinned, String encoding) implements Tab {
 
+        public Doc {
+            Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(saved, "saved");
+        }
+
         /** A tab in UTF-8. */
-        public Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
-                   lotus.api.Indent indent, boolean preview, boolean pinned) {
-            this(id, path, name, text, saved, eol, caret, indent, preview, pinned, Disk.UTF_8);
+        public Doc(int id, Optional<Path> path, String name, CharSequence text, CharSequence saved, Eol eol,
+                   Position caret, lotus.api.Indent indent, boolean preview, boolean pinned) {
+            this(id, path, name, rope(text), rope(saved), eol, caret, indent, preview, pinned, Disk.UTF_8);
         }
 
         /** A tab that stays. */
-        public Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
-                   lotus.api.Indent indent) {
+        public Doc(int id, Optional<Path> path, String name, CharSequence text, CharSequence saved, Eol eol,
+                   Position caret, lotus.api.Indent indent) {
             this(id, path, name, text, saved, eol, caret, indent, false, false);
         }
 
         /** A tab, not pinned. */
-        public Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
-                   lotus.api.Indent indent, boolean preview) {
+        public Doc(int id, Optional<Path> path, String name, CharSequence text, CharSequence saved, Eol eol,
+                   Position caret, lotus.api.Indent indent, boolean preview) {
             this(id, path, name, text, saved, eol, caret, indent, preview, false);
+        }
+
+        private static Rope rope(CharSequence s) {
+            return s instanceof Rope r ? r : Rope.of(s);
         }
 
         @Override
@@ -251,8 +265,13 @@ public final class Pad {
             return !text.equals(saved);
         }
 
-        Doc text(String t) {
+        Doc text(Rope t) {
             return new Doc(id, path, name, t, saved, eol, caret, indent, preview && t.equals(text), pinned, encoding);
+        }
+
+        /** {@link #text(Rope)} for a text made as a string. */
+        Doc text(String t) {
+            return text(Rope.of(t));
         }
 
         Doc caret(Position p) {
@@ -274,7 +293,7 @@ public final class Pad {
             return new Doc(id, path, name, text, saved, eol, caret, indent, preview, pinned, charset);
         }
 
-        Doc savedAs(Path p, String written) {
+        Doc savedAs(Path p, Rope written) {
             return new Doc(id, Optional.of(p), p.getFileName().toString(), text, written, eol, caret, indent, false, pinned, encoding);
         }
 
@@ -284,7 +303,7 @@ public final class Pad {
         }
 
         /** {@code disk} is what its file holds now: taken in when it has no unsaved changes. */
-        Doc reloaded(String disk) {
+        Doc reloaded(Rope disk) {
             return dirty() ? this : new Doc(id, path, name, disk, disk, eol, caret, indent, preview, pinned, encoding);
         }
 
@@ -630,7 +649,13 @@ public final class Pad {
     }
 
     /** The shown document's text changed. */
-    public record Edit(String text) implements Msg {
+    public record Edit(lotus.api.Change change) implements Msg {
+
+        /** The text became {@code text}, as a whole: for a program or a test that sets it. */
+        public static Edit of(String text) {
+            var after = Rope.of(text);
+            return new Edit(lotus.api.Change.of(Rope.empty(), lotus.api.Delta.replace(0, 0, 0, after)));
+        }
     }
 
     /** The shown document's caret moved. */
@@ -662,7 +687,7 @@ public final class Pad {
     }
 
     /** A document was written: {@code text} is what was written. */
-    public record Saved(int id, Path file, String text, Result<Path> result) implements Msg {
+    public record Saved(int id, Path file, Rope text, Result<Path> result) implements Msg {
     }
 
     /** Ask where to save the shown document. */
@@ -1080,7 +1105,7 @@ public final class Pad {
                     }).orElse(Next.of(m)),
                     err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open the folder", err));
             case Remembered() -> Next.of(m);
-            case UseSyntax() -> Next.of(m.doc().map(d -> lotus.kit.SyntaxTheme.parse(d.text(), baseName(d.name())).fold(
+            case UseSyntax() -> Next.of(m.doc().map(d -> lotus.kit.SyntaxTheme.parse(d.text().toString(), baseName(d.name())).fold(
                     theme -> m.syntax(Optional.of(theme)).notice("Syntax colours: " + theme.name()),
                     err -> m.syntax(Optional.empty()).notice("Syntax colours: the theme's own (" + d.name() + " is "
                             + err + ")"))).orElse(m));
@@ -1159,7 +1184,7 @@ public final class Pad {
                 for (var d : m.docs()) {
                     if (d.id() == id && d.path().isPresent()) {
                         boolean differs = switch (now) {
-                            case Disk.Text(var text, var _, var _) -> d.asText().filter(x -> x.saved().equals(text)).isEmpty();
+                            case Disk.Text(var text, var _, var _) -> d.asText().filter(x -> text.contentEquals(x.saved())).isEmpty();
                             case Disk.Picture _, Disk.Other _ -> d.asText().isPresent();
                         };
                         if (d.dirty() && differs) {
@@ -1191,8 +1216,8 @@ public final class Pad {
             case FileGit.Msg f -> FileGit.update(m, f, env);
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Msg t -> Toasts.update(m, t);
-            case Edit(var text) -> {
-                var edited = m.doc().map(d -> m.doc(d.text(text)).armed(false)).orElse(m);
+            case Edit(var change) -> {
+                var edited = m.doc().map(d -> m.doc(d.text(change.after())).armed(false)).orElse(m);
                 yield Next.of(edited, Predict.typed(edited).combine(HotExit.typed(edited)));
             }
             case Caret(var at) -> Next.of(m.doc().map(d -> m.doc(d.caret(at))).orElse(m));
@@ -1298,7 +1323,7 @@ public final class Pad {
 
     static Cmd<Msg> write(Doc d, Path file) {
         var text = d.text();
-        return Cmd.perform(() -> Disk.write(file, text, d.eol(), d.encoding()), r -> new Saved(d.id(), file, text, r));
+        return Cmd.perform(() -> Disk.write(file, text.toString(), d.eol(), d.encoding()), r -> new Saved(d.id(), file, text, r));
     }
 
     private static Next<Model, Msg> close(Model m, int i) {

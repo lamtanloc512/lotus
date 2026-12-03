@@ -224,7 +224,7 @@ class GitTintsTest {
     void aFailedSaveDoesNotReadTheStatus() {
         var app = pad().doubleClick("fresh.txt").settle();
         int before = git.statusReads;
-        app.send(new Pad.Saved(1, root.resolve("fresh.txt"), "x", lotus.api.Result.err("disk full"))).settle();
+        app.send(new Pad.Saved(1, root.resolve("fresh.txt"), lotus.api.Rope.of("x"), lotus.api.Result.err("disk full"))).settle();
         assertThat(git.statusReads).isEqualTo(before);
     }
 

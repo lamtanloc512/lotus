@@ -280,7 +280,7 @@ class CodeTest {
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
         assertThat(app.dump()).contains("text \"path\"").contains("text \"pathsep\"").doesNotContain("text \"getcwd\"");
         app.key("down").frame().key("enter").frame().settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.pathsep\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.pathsep\n");
         assertThat(app.state().code().popup()).isEmpty();
         app.type(" ").frame().settle(); // a space asks for nothing
         assertThat(app.state().code().popup()).isEmpty();
@@ -378,7 +378,7 @@ class CodeTest {
             }
             assertThat(app.state().prefs().autoClose()).isEqualTo(autoClose);
             app.key("down").key("end").type("(").frame().settle();
-            assertThat(app.state().doc().orElseThrow().text()).as("auto " + autoClose)
+            assertThat(app.state().doc().orElseThrow().text().toString()).as("auto " + autoClose)
                     .isEqualTo(autoClose ? "import os\nos.()\n" : "import os\nos.(\n");
             assertThat(app.state().code().popup()).as("open, auto " + autoClose)
                     .containsInstanceOf(Code.Signature.class);
@@ -420,7 +420,7 @@ class CodeTest {
         app.key("down").key("end").type("(").frame().settle();
         var before = app.state().code().popup();
         var doc = app.state().doc().orElseThrow();
-        app.send(new Code.Signed(doc.id(), "import os\nos.\n", doc.caret().index(), true,
+        app.send(new Code.Signed(doc.id(), lotus.api.Rope.of("import os\nos.\n"), doc.caret().index(), true,
                 lotus.api.Result.ok(Optional.of(new Lsp.Signature("other", ""))))).settle();
         assertThat(app.state().code().popup()).isEqualTo(before);
         app.type("p").frame().settle();
@@ -472,7 +472,7 @@ class CodeTest {
         var before = app.state().code().highlights();
         var doc = app.state().doc().orElseThrow();
         var late = List.of(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 1)));
-        app.send(new Code.Highlighted(doc.id(), "import os\nos.x\n", doc.caret().index(),
+        app.send(new Code.Highlighted(doc.id(), lotus.api.Rope.of("import os\nos.x\n"), doc.caret().index(),
                 lotus.api.Result.ok(late))).settle();
         app.send(new Code.Highlighted(doc.id(), doc.text(), doc.caret().index() + 1,
                 lotus.api.Result.ok(late))).settle();
@@ -556,7 +556,7 @@ class CodeTest {
         app.send(new Code.RenameText("sys")).key("enter").settle();
         assertThat(port.asks).containsExactly("prepare main.py 1:0", "rename main.py 1:0 sys");
         var d = app.state().doc().orElseThrow();
-        assertThat(d.text()).isEqualTo("import sys\nsys.\n");
+        assertThat(d.text().toString()).isEqualTo("import sys\nsys.\n");
         assertThat(d.dirty()).isTrue(); // edited in memory, not saved
         assertThat(disk("main.py")).isEqualTo("import os\nos.\n");
         assertThat(disk("lib.py")).isEqualTo("def hello():\n    pass\n");
@@ -592,12 +592,12 @@ class CodeTest {
         app.key("shift-f6").settle();
         app.send(new Code.RenameText("sys")).key("enter").settle();
         var d = app.state().doc().orElseThrow();
-        assertThat(d.text()).isEqualTo("import sys\nsys.\n");
+        assertThat(d.text().toString()).isEqualTo("import sys\nsys.\n");
         assertThat(d.caret().index()).isEqualTo(14); // still before the dot
         app.key("mod-z").settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\n");
         app.key("mod-shift-z").settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import sys\nsys.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import sys\nsys.\n");
     }
 
     /** The server's own check names the place and the word; it may also say the place cannot be renamed. */
@@ -633,7 +633,7 @@ class CodeTest {
         app.send(new Code.RenameText("  ")).key("enter").settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         assertThat(port.asks).containsExactly("prepare main.py 1:0", "prepare main.py 1:0");
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\n");
         app.key("down").key("shift-f6").settle(); // the caret is on an empty line
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         assertThat(app.dump()).contains("Nothing to rename here");
@@ -652,7 +652,7 @@ class CodeTest {
         app.key("enter").settle();
         assertThat(app.state().notice()).isEmpty();
         assertThat(app.dump()).contains("Rename failed").contains("cannot rename that");
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\n");
         port.failing = true;
         app.key("shift-f6").settle();
         assertThat(app.dump()).contains("server gone");
@@ -666,7 +666,7 @@ class CodeTest {
         port.renaming = osAndGreet();
         var app = pad(port).doubleClick("main.py").settle();
         app.key("down").key("shift-f6").settle();
-        app.send(new Pad.Edit("import os\nos.x\n")).settle();
+        app.send(Pad.Edit.of("import os\nos.x\n")).settle();
         app.send(new Code.RenameText("sys")).key("enter").settle();
         assertThat(port.asks).containsExactly("prepare main.py 1:0");
         assertThat(app.dump()).contains("Rename cancelled");
@@ -674,7 +674,7 @@ class CodeTest {
         var main = root.resolve("main.py");
         var olderTexts = java.util.Map.of(main, "import os\nos.\n");
         app.send(new Code.Edited("Rename", olderTexts, lotus.api.Result.ok(osAndGreet()), Optional.empty())).settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.x\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.x\n");
         assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
         assertThat(app.dump()).contains("Rename dropped").contains("main.py changed").contains("Try again");
         // a file that was not open when asked and is now (or the reverse) is stale too
@@ -696,7 +696,7 @@ class CodeTest {
         assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
         var twice = Lsp.WorkspaceEdit.of(main, List.of(edit(0, 7, 0, 9, "a"), edit(0, 8, 1, 0, "b")));
         app.send(new Code.Edited("Quick fix", asked, lotus.api.Result.ok(twice), Optional.empty())).settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\n");
         assertThat(app.dump()).contains("Quick fix refused").contains("same text of main.py twice");
     }
 
@@ -710,7 +710,7 @@ class CodeTest {
                 root.resolve("gone.py"), List.of(edit(0, 0, 0, 0, "x"))), List.of());
         app.send(new Code.Edited("Rename", java.util.Map.of(main, "import os\nos.\n"), lotus.api.Result.ok(edit),
                 Optional.empty())).settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nsys.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nsys.\n");
         assertThat(disk("lib.py")).isEqualTo("def hello():\n    pass\n");
         assertThat(Files.exists(root.resolve("gone.py"))).isFalse();
         assertThat(app.dump()).contains("Rename: 2 places in 2 files").contains("Could not change gone.py");
@@ -784,7 +784,7 @@ class CodeTest {
         app.send(new Code.Edited("Quick fix", java.util.Map.of(main, "import os\nos.\n"), lotus.api.Result.ok(
                 Lsp.WorkspaceEdit.of(main, List.of(edit(0, 0, 0, 0, "import re\r\nimport io\rimport sys\r\n")))),
                 Optional.empty())).settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import re\nimport io\nimport sys\nimport os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import re\nimport io\nimport sys\nimport os\nos.\n");
     }
 
     @Example
@@ -793,7 +793,7 @@ class CodeTest {
         port.formatted = "# a\r\n# b\r# c\n";
         var app = pad(port).doubleClick("main.py").settle();
         app.key("shift-alt-f").settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("# a\n# b\n# c\nimport os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("# a\n# b\n# c\nimport os\nos.\n");
     }
 
     // ---- order and company of what is sent -------------------------------------------------------
@@ -806,7 +806,7 @@ class CodeTest {
         var app = pad(port).doubleClick("main.py").settle();
         app.key("alt-enter").settle();
         app.key("enter").settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import sys\nimport os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import sys\nimport os\nos.\n");
         assertThat(port.order).contains("execute");
         assertThat(port.order.subList(0, port.order.indexOf("execute"))).contains("change 25");
     }
@@ -857,14 +857,14 @@ class CodeTest {
     void aServersOwnEditForTextTheUserTypedOverIsDropped() {
         var app = pad(new Scripted()).doubleClick("main.py").settle();
         var main = root.resolve("main.py");
-        app.send(new Pad.Edit("import os\nos.x\n")).settle();
+        app.send(Pad.Edit.of("import os\nos.x\n")).settle();
         app.send(new Code.Event(new Lsp.ApplyEdit("Organize imports", sysImport(), java.util.Map.of(main, "import os\nos.\n"))))
                 .settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.x\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.x\n");
         assertThat(app.dump()).contains("Organize imports dropped").contains("main.py changed");
         app.send(new Code.Event(new Lsp.ApplyEdit("Organize imports", sysImport(), java.util.Map.of(main, "import os\nos.x\n"))))
                 .settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import sys\nimport os\nos.x\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import sys\nimport os\nos.x\n");
     }
 
     /** An empty edit changes nothing and says so. */
@@ -923,7 +923,7 @@ class CodeTest {
         assertThat(((Code.Actions) app.state().code().popup().orElseThrow()).selected()).isEqualTo(2);
         app.key("escape").settle();
         assertThat(app.state().code().popup()).isEmpty();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\n");
     }
 
     /** Enter and a click run an action: its edit applies as a rename's does, with one notification. */
@@ -936,12 +936,12 @@ class CodeTest {
         var app = pad(port).doubleClick("main.py").settle();
         app.key("alt-enter").settle();
         app.key("enter").settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import sys\nimport os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import sys\nimport os\nos.\n");
         assertThat(app.state().code().popup()).isEmpty();
         assertThat(app.dump()).contains("Import sys: 1 place in 1 file");
         app.key("alt-enter").settle();
         app.press("Import re").settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import re\nimport sys\nimport os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import re\nimport sys\nimport os\nos.\n");
     }
 
     /** The caret keeps its place in the text when an action inserts before it. */
@@ -1011,14 +1011,14 @@ class CodeTest {
         assertThat(app.state().code().popup()).isEmpty();
         var doc = app.state().doc().orElseThrow();
         var list = List.of(action(1, "Import sys", "quickfix", sysImport(), false));
-        app.send(new Code.ActionsFound(doc.id(), "other text", doc.caret().index(), java.util.Map.of(),
+        app.send(new Code.ActionsFound(doc.id(), lotus.api.Rope.of("other text"), doc.caret().index(), java.util.Map.of(),
                 lotus.api.Result.ok(list))).settle();
         assertThat(app.state().code().popup()).isEmpty();
         app.send(new Code.ActionsFound(doc.id(), doc.text(), doc.caret().index(),
                 java.util.Map.of(root.resolve("main.py"), "older"), lotus.api.Result.ok(list))).settle();
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Actions.class);
         app.key("enter").settle(); // the text is not what the list was made for
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\n");
         assertThat(app.dump()).contains("Import sys dropped");
     }
 
@@ -1114,7 +1114,7 @@ class CodeTest {
         moveTo(app, 1, 2).advance(SECOND).settle(); // and back to the word
         assertThat(app.state().code().popup()).hasValueSatisfying(h -> {
             var now = (Code.Hover) h;
-            assertThat(now.text()).isEqualTo(opened.text());
+            assertThat(now.text().toString()).isEqualTo(opened.text());
             assertThat(now.over()).isEqualTo(opened.over());
             assertThat(now.away()).isFalse();
         });

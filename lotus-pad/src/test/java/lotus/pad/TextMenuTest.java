@@ -286,7 +286,7 @@ class TextMenuTest {
         var app = pad(new Scripted()).doubleClick("main.py").settle();
         var d = app.state().doc().orElseThrow();
         var calls = lotus.api.Result.ok(List.of(call("greet", "lib.py", 0)));
-        app.send(new Code.Called(d.id(), "import os\n", d.caret().index(), true, "os", calls)).settle();
+        app.send(new Code.Called(d.id(), lotus.api.Rope.of("import os\n"), d.caret().index(), true, "os", calls)).settle();
         app.send(new Code.Called(d.id(), d.text(), d.caret().index() + 1, true, "os", calls)).settle();
         app.send(new Code.Called(d.id() + 1, d.text(), d.caret().index(), true, "os", calls)).settle();
         assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
@@ -358,10 +358,10 @@ class TextMenuTest {
         port.rangeEdits = List.of(edit(1, 0, 1, 3, "os.\r\n"), edit(2, 0, 2, 9, "print( os )"));
         var app = selectedForwards(port);
         app.send(new Code.FormatSelection()).settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\n\nprint( os )\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\n\nprint( os )\n");
         assertThat(app.state().notice()).isEqualTo("Formatted");
         app.key("mod-z").settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("import os\nos.\nprint(os)\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\nprint(os)\n");
     }
 
     @Example
@@ -383,7 +383,7 @@ class TextMenuTest {
         var port = new Scripted();
         var app = selectedForwards(port);
         var d = app.state().doc().orElseThrow();
-        app.send(new Code.Formatted(d.id(), "something else", lotus.api.Result.ok(List.of(edit(0, 0, 0, 0, "# x\n")))))
+        app.send(new Code.Formatted(d.id(), lotus.api.Rope.of("something else"), lotus.api.Result.ok(List.of(edit(0, 0, 0, 0, "# x\n")))))
                 .settle();
         assertThat(app.state().doc().orElseThrow().text()).isEqualTo(d.text());
         port.failing = true;
@@ -637,7 +637,7 @@ class TextMenuTest {
         assertThat(app.dump()).contains("Could not make a permalink").contains("scripted failure");
         var d = app.state().doc().orElseThrow();
         var ready = lotus.api.Result.<FileGit.Found>ok(new FileGit.Ready("git@github.com:o/r.git", HEAD, "main.py", false));
-        app.send(new FileGit.Linked(d.id(), "other text", d.caret().start(), d.caret().end(), 1, 1, ready)).settle();
+        app.send(new FileGit.Linked(d.id(), lotus.api.Rope.of("other text"), d.caret().start(), d.caret().end(), 1, 1, ready)).settle();
         app.send(new FileGit.Linked(d.id(), d.text(), d.caret().start() + 1, d.caret().end() + 1, 1, 1, ready)).settle();
         assertThat(desk.copied).isEmpty();
         app.send(new FileGit.Linked(d.id(), d.text(), d.caret().start(), d.caret().end(), 1, 1, ready)).settle();

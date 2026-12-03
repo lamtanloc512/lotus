@@ -609,7 +609,7 @@ class LspLawsTest {
     void acceptingReplacesTheWordBeforeTheCaret() {
         var c = new Lsp.Completion("path", "module", "path", Lsp.Kind.MODULE, Optional.empty(), "a");
         var done = Lsp.accept("os.pa\n", 3, 5, c);
-        assertThat(done.text()).isEqualTo("os.path\n");
+        assertThat(done.text().toString()).isEqualTo("os.path\n");
         assertThat(done.caret()).isEqualTo(7);
     }
 

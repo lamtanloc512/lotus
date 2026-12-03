@@ -40,18 +40,18 @@ final class Blame {
 
     /** What is known of one file's blame, and for which text and HEAD. */
     sealed interface Entry permits Asking, Known, Failed {
-        String text();
+        lotus.api.Rope text();
 
         String head();
 
         /** Whether this is about {@code text} at {@code head}. */
-        default boolean about(String text, String head) {
+        default boolean about(lotus.api.Rope text, String head) {
             return text().equals(text) && head().equals(head);
         }
     }
 
     /** Asked for (or about to be, once the text rests). */
-    record Asking(String text, String head) implements Entry {
+    record Asking(lotus.api.Rope text, String head) implements Entry {
         Asking {
             Objects.requireNonNull(text, "text");
             Objects.requireNonNull(head, "head");
@@ -59,7 +59,7 @@ final class Blame {
     }
 
     /** The commit of each line of {@code text}. */
-    record Known(String text, String head, List<Git.Commit> lines) implements Entry {
+    record Known(lotus.api.Rope text, String head, List<Git.Commit> lines) implements Entry {
         Known {
             Objects.requireNonNull(text, "text");
             Objects.requireNonNull(head, "head");
@@ -68,7 +68,7 @@ final class Blame {
     }
 
     /** Git could not say: shown as nothing, asked again when the text or HEAD changes. */
-    record Failed(String text, String head) implements Entry {
+    record Failed(lotus.api.Rope text, String head) implements Entry {
         Failed {
             Objects.requireNonNull(text, "text");
             Objects.requireNonNull(head, "head");
@@ -80,11 +80,11 @@ final class Blame {
     }
 
     /** {@code file}'s text rested on {@code text}: ask, if nothing changed since. */
-    record Due(Path file, String text) implements Msg {
+    record Due(Path file, lotus.api.Rope text) implements Msg {
     }
 
     /** Git's blame of {@code text}, asked at {@code head}. */
-    record Blamed(Path file, String text, String head, Result<List<Git.Commit>> lines) implements Msg {
+    record Blamed(Path file, lotus.api.Rope text, String head, Result<List<Git.Commit>> lines) implements Msg {
     }
 
     /** Open the commit that last changed the caret's line. */
@@ -110,7 +110,7 @@ final class Blame {
     }
 
     /** The line (from 0) that index {@code at} of {@code text} is on. Pure. */
-    static int lineOf(String text, int at) {
+    static int lineOf(CharSequence text, int at) {
         int line = 0;
         int end = Math.min(Math.max(at, 0), text.length());
         for (int i = 0; i < end; i++) {
@@ -122,8 +122,8 @@ final class Blame {
     }
 
     /** The index of the end of the line {@code at} is on: its line break, or the text's end. Pure. */
-    static int endOfLine(String text, int at) {
-        int nl = text.indexOf('\n', Math.min(Math.max(at, 0), text.length()));
+    static int endOfLine(CharSequence text, int at) {
+        int nl = Chars.indexOf(text, '\n', Math.min(Math.max(at, 0), text.length()));
         return nl < 0 ? text.length() : nl;
     }
 
@@ -189,7 +189,7 @@ final class Blame {
                 var top = at.get().top();
                 var path = at.get().path();
                 var head = at.get().head();
-                yield Next.of(m, Cmd.perform(() -> git.blame(top, path, text), r -> new Blamed(file, text, head, r)));
+                yield Next.of(m, Cmd.perform(() -> git.blame(top, path, text.toString()), r -> new Blamed(file, text, head, r)));
             }
             case Blamed(var file, var text, var head, var lines) -> {
                 var entry = entries.get(file);
@@ -228,7 +228,7 @@ final class Blame {
                 }
                 yield switch (m.projects().changes().files().get(file.get())) {
                     case Changes.Based b -> Next.of(m.harness(m.harness().dialog(Optional.of(new Harness.HeadView(
-                            new FileChange(path.get(), b.base(), d.get().text()), repo.get().head())))));
+                            new FileChange(path.get(), b.base().toString(), d.get().text().toString()), repo.get().head())))));
                     case Changes.New _ -> Toasts.show(m, Kit.Tone.INFO, "Not in HEAD",
                             "HEAD has no such file: all of it is new.");
                     case null, default -> Toasts.show(m, Kit.Tone.INFO, "Nothing to compare",

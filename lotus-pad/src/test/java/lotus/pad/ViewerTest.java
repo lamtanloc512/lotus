@@ -121,7 +121,7 @@ class ViewerTest {
         Files.write(root.resolve("picture.txt"), bands(9, 6));
         Files.writeString(root.resolve("icon.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>\n");
         var app = pad().send(new Pad.Open(root.resolve("fake.png"), true)).settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("not a picture\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("not a picture\n");
         app.send(new Pad.Open(root.resolve("picture.txt"), true)).settle();
         assertThat(app.dump()).contains("picture png 9x6");
         app.send(new Pad.Open(root.resolve("icon.svg"), true)).settle();
@@ -141,7 +141,7 @@ class ViewerTest {
         assertThat(picture(app).preview()).as("still a kept tab").isFalse();
         Files.writeString(root.resolve("bands.png"), "now text\n");
         app.send(new Pad.Changed(Set.of(root))).settle();
-        assertThat(app.state().doc().orElseThrow().text()).as("a file that became text opens as text")
+        assertThat(app.state().doc().orElseThrow().text().toString()).as("a file that became text opens as text")
                 .isEqualTo("now text\n");
     }
 
@@ -156,7 +156,7 @@ class ViewerTest {
         app.key("mod-l").frame();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         app.key("shift-alt-f").settle().key("mod-shift-o").settle();
-        app.send(new Pad.Edit("typed into nothing")).send(new Pad.FindNext()).send(new Pad.ReplaceAll()).settle();
+        app.send(Pad.Edit.of("typed into nothing")).send(new Pad.FindNext()).send(new Pad.ReplaceAll()).settle();
         assertThat(Files.readAllBytes(root.resolve("bands.png"))).isEqualTo(bytes);
         assertThat(app.state().toasts().shown()).isEmpty();
         assertThat(app.state().tab().orElseThrow()).isInstanceOf(Pad.Picture.class);

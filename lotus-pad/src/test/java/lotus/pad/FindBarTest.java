@@ -77,7 +77,7 @@ class FindBarTest {
         var app = pad().key("mod-f").frame().key("mod-alt-r").frame().type("(\\w+)bet").frame();
         app.key("tab").type("$1-").frame();
         app.press("All").frame();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("alpha\nbeta\nAlpha again\nalpha-\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("alpha\nbeta\nAlpha again\nalpha-\n");
         assertThat(app.dump()).contains("Replaced 1 match");
     }
 
@@ -90,6 +90,6 @@ class FindBarTest {
         app.type("a").frame().frame();
         assertThat(app.dump()).contains("text \"3 matches\""); // alpha has two, beta one; Alpha again is outside
         app.key("tab").type("#").frame().press("All").frame();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("#lph#\nbet#\nAlpha again\nalphabet\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("#lph#\nbet#\nAlpha again\nalphabet\n");
     }
 }

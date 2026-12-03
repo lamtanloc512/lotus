@@ -26,7 +26,7 @@ final class GoToLine {
      * @param text  the document
      * @return the place, or empty when {@code input} is not a number or number:number
      */
-    static Optional<Position> target(String input, String text) {
+    static Optional<Position> target(String input, CharSequence text) {
         var m = PLACE.matcher(input.strip());
         if (!m.matches()) {
             return Optional.empty();
@@ -41,7 +41,7 @@ final class GoToLine {
         int col = 0;
         int k = start;
         while (k < end) {
-            int cp = text.codePointAt(k);
+            int cp = Character.codePointAt(text, k);
             int next = col + width(cp, col);
             if (next > wanted) {
                 break;
@@ -58,7 +58,7 @@ final class GoToLine {
     }
 
     /** How many lines the text has: one more than its line breaks. */
-    static int lineCount(String text) {
+    static int lineCount(CharSequence text) {
         int n = 1;
         for (int i = 0; i < text.length(); i++) {
             if (text.charAt(i) == '\n') {
@@ -69,10 +69,10 @@ final class GoToLine {
     }
 
     /** The index where the 1-based {@code line} starts. */
-    static int lineStart(String text, int line) {
+    static int lineStart(CharSequence text, int line) {
         int at = 0;
         for (int l = 1; l < line; l++) {
-            int nl = text.indexOf('\n', at);
+            int nl = Chars.indexOf(text, '\n', at);
             if (nl < 0) {
                 return text.length();
             }
@@ -82,8 +82,8 @@ final class GoToLine {
     }
 
     /** The index of the line break that ends the line starting at {@code start}, or the text's end. */
-    private static int lineEnd(String text, int start) {
-        int nl = text.indexOf('\n', start);
+    private static int lineEnd(CharSequence text, int start) {
+        int nl = Chars.indexOf(text, '\n', start);
         return nl < 0 ? text.length() : nl;
     }
 

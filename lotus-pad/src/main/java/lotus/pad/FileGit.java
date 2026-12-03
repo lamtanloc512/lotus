@@ -78,7 +78,7 @@ final class FileGit {
      * Git answered for the lines {@code first} to {@code last} of document {@code doc}, asked when its text was
      * {@code text} and its selection {@code from} to {@code to}; the answer is dropped when any has changed since.
      */
-    record Linked(int doc, String text, int from, int to, int first, int last, Result<Found> found) implements Msg {
+    record Linked(int doc, lotus.api.Rope text, int from, int to, int first, int last, Result<Found> found) implements Msg {
     }
 
     /** List the commits that changed the shown file. */

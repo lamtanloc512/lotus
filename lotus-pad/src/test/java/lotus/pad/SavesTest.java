@@ -158,7 +158,7 @@ class SavesTest {
         assertThat(d.eol()).isEqualTo(Disk.Eol.CRLF);
         app.key("mod-s").settle();
         assertThat(Files.readString(root.resolve("a.txt"))).isEqualTo("one\r\ntwo\r\n");
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("one\ntwo\n"); // the editor shows it
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("one\ntwo\n"); // the editor shows it
         assertThat(app.state().doc().orElseThrow().dirty()).isFalse();
     }
 
@@ -192,7 +192,7 @@ class SavesTest {
         var app = pad(new Prefs.Saving(false, false, true), server).doubleClick("c.py").settle();
         app.key("mod-s").settle();
         assertThat(Files.readString(root.resolve("c.py"))).isEqualTo("# formatted\nx=1\n");
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("# formatted\nx=1\n");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("# formatted\nx=1\n");
         // off: written as it is
         Files.writeString(root.resolve("d.py"), "y=2\n");
         var off = pad(Prefs.Saving.NONE, new CodeTest().new Scripted()).doubleClick("d.py").settle();

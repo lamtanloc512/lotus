@@ -261,7 +261,7 @@ class SymbolsTest {
         var doc = app.state().doc().orElseThrow();
         var other = List.of(symbol("main.py", "stale", Lsp.SymbolKind.CLASS, "", 0, 0, 0));
         app.send(new Symbols.FileAnswer(asked.id() + 1, doc.id(), doc.text(), Result.ok(other)));
-        app.send(new Symbols.FileAnswer(asked.id(), doc.id(), "changed", Result.ok(other)));
+        app.send(new Symbols.FileAnswer(asked.id(), doc.id(), lotus.api.Rope.of("changed"), Result.ok(other)));
         app.send(new Symbols.FileAnswer(asked.id(), doc.id() + 1, doc.text(), Result.ok(other)));
         app.settle();
         assertThat(app.state().code().symbols()).isEqualTo(asked);
@@ -288,7 +288,7 @@ class SymbolsTest {
         var app = pad(new Scripted()).doubleClick("main.py").settle();
         app.key("mod-shift-o").settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.SYMBOLS);
-        app.send(new Pad.Edit("# new first line\n" + MAIN)).settle();
+        app.send(Pad.Edit.of("# new first line\n" + MAIN)).settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
     }
 
@@ -414,7 +414,7 @@ class SymbolsTest {
         app.clickOn("runner").settle();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
-        int runner = app.state().doc().orElseThrow().text().indexOf("runner");
+        int runner = app.state().doc().orElseThrow().text().toString().indexOf("runner");
         assertThat(app.state().found()).contains(new TextRange(runner, runner + 6));
     }
 

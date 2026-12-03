@@ -94,7 +94,7 @@ final class Search {
     private static final String WORD = "[\\p{L}\\p{N}_]";
 
     /** The matches of {@code find} in {@code text}, left to right, not overlapping, at most {@code limit}. */
-    static Result<List<TextRange>> all(String text, Find find, int limit) {
+    static Result<List<TextRange>> all(CharSequence text, Find find, int limit) {
         return run(text, find, m -> {
             var out = new ArrayList<TextRange>();
             while (out.size() < limit && m.find()) {
@@ -107,7 +107,7 @@ final class Search {
     }
 
     /** The first match starting at or after {@code from}, else the first from the top. */
-    static Result<Optional<TextRange>> next(String text, Find find, int from) {
+    static Result<Optional<TextRange>> next(CharSequence text, Find find, int from) {
         return run(text, find, m -> {
             TextRange first = null;
             while (m.find()) {
@@ -125,7 +125,7 @@ final class Search {
     }
 
     /** The last match starting at or before {@code from}, else the last from the bottom. */
-    static Result<Optional<TextRange>> previous(String text, Find find, int from) {
+    static Result<Optional<TextRange>> previous(CharSequence text, Find find, int from) {
         return run(text, find, m -> {
             TextRange last = null;
             TextRange before = null;
@@ -231,7 +231,7 @@ final class Search {
     }
 
     /** Runs {@code body} on a matcher over {@code text}, set up for {@code find}; an empty find matches nothing. */
-    private static <T> Result<T> run(String text, Find find, Function<Matcher, T> body) {
+    private static <T> Result<T> run(CharSequence text, Find find, Function<Matcher, T> body) {
         if (find.isEmpty()) {
             return Result.ok(body.apply(Pattern.compile("(?!)").matcher("")));
         }
@@ -261,10 +261,10 @@ final class Search {
 
     /** A text that stops being read after a number of steps. Local mutation: one search, one thread. */
     private static final class Budgeted implements CharSequence {
-        private final String text;
+        private final CharSequence text;
         private long left;
 
-        Budgeted(String text, long budget) {
+        Budgeted(CharSequence text, long budget) {
             this.text = text;
             this.left = budget;
         }
@@ -289,7 +289,7 @@ final class Search {
 
         @Override
         public String toString() {
-            return text;
+            return text.toString();
         }
     }
 

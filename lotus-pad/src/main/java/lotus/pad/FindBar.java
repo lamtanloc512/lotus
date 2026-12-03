@@ -101,7 +101,7 @@ final class FindBar {
         }
         var d = m.doc().get();
         var r = m.found().get();
-        return Search.replaceOne(d.text(), m.find(), r, m.replace()).fold(replaced -> replaced.map(text -> {
+        return Search.replaceOne(d.text().toString(), m.find(), r, m.replace()).fold(replaced -> replaced.map(text -> {
             int delta = text.length() - d.text().length();
             var after = m.doc(d.text(text)).texts(m.find().options(shift(m.find().options(), delta)), m.replace(),
                     m.query(), m.saveAs());
@@ -116,7 +116,7 @@ final class FindBar {
             return m;
         }
         var d = m.doc().get();
-        return Search.replaceAll(d.text(), m.find(), m.replace()).fold(done -> {
+        return Search.replaceAll(d.text().toString(), m.find(), m.replace()).fold(done -> {
             int delta = done.text().length() - d.text().length();
             return m.doc(d.text(done.text())).texts(m.find().options(shift(m.find().options(), delta)), m.replace(),
                             m.query(), m.saveAs()).found(Optional.empty())

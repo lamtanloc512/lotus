@@ -176,7 +176,7 @@ class ProjectSearchTest {
                 .settle();
         var d = app.state().doc().orElseThrow();
         assertThat(d.path()).contains(b.file());
-        assertThat(d.text().substring(d.caret().start(), d.caret().end())).isEqualTo("ALPHA");
+        assertThat(d.text().toString().substring(d.caret().start(), d.caret().end())).isEqualTo("ALPHA");
         // the options run it again
         app.send(new ProjectSearch.Toggle(FindBar.Option.MATCH_CASE)).settle();
         assertThat(state(app).count()).isEqualTo(2);
@@ -205,7 +205,7 @@ class ProjectSearchTest {
         app.send(new ProjectSearch.Replace("omega")).send(new ProjectSearch.ReplaceAll()).settle();
         var open = app.state().texts().stream().filter(d -> d.path().filter(p -> p.endsWith("a.txt")).isPresent())
                 .findFirst().orElseThrow();
-        assertThat(open.text()).isEqualTo("omega\nbeta omega\n");
+        assertThat(open.text().toString()).isEqualTo("omega\nbeta omega\n");
         assertThat(Files.readString(root.resolve("a.txt"))).isEqualTo("alpha\nbeta alpha\n"); // edited, not saved
         assertThat(Files.readString(root.resolve("src/b.txt"))).isEqualTo("gamma\r\nomega\r\n"); // line ends kept
         assertThat(state(app).results()).isEmpty(); // out of date until the query runs again

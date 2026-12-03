@@ -112,10 +112,10 @@ class PredictTest {
         assertThat(model.asked).hasSize(1);
         assertThat(model.asked.getFirst()).contains("greet.py", "def greet(<caret/>");
         assertThat(app.dump()).contains("ghost=10:");
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("def greet(");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("def greet(");
 
         app = app.key("tab").settle();
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("def greet(name):");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("def greet(name):");
         assertThat(app.state().doc().orElseThrow().caret().index()).isEqualTo(16);
         assertThat(app.dump()).doesNotContain("ghost=");
     }
@@ -133,9 +133,9 @@ class PredictTest {
         var app = rest(pad(new Guess("name):"), true).type("def greet("));
         app.key("escape").settle();
         assertThat(app.dump()).doesNotContain("ghost=");
-        assertThat(app.state().doc().orElseThrow().text()).isEqualTo("def greet(");
+        assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("def greet(");
         app.key("tab").settle();
-        assertThat(app.state().doc().orElseThrow().text()).as("Tab indents again once the guess is gone")
+        assertThat(app.state().doc().orElseThrow().text().toString()).as("Tab indents again once the guess is gone")
                 .isNotEqualTo("def greet(name):").startsWith("def greet(");
     }
 
