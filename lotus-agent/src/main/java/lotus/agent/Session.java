@@ -16,6 +16,10 @@ import java.util.Objects;
  * twice shows one change from the first text to the last, and none when it is back where it started; a
  * call the user is asked about is waiting until answered.
  *
+ * <p>Steering ({@code SteeringLawsTest}): a request sent into a running turn ({@link #steer}) is in exactly one place
+ * (read in the transcript, waiting last in it, taken back by a refusal, or given back when the turn ends), so it is
+ * never lost and never read twice, and steers keep the order they were sent in.
+ *
  * @param id      stable id, also the agent library's session id
  * @param title   what the list shows: the start of the first request
  * @param items   the transcript, oldest first

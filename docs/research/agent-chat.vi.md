@@ -88,8 +88,19 @@ Ghi chú này không tải trang nào: nó viết từ những gì các công c�
    lưu trong tệp phiên (định dạng 4); các thread con của Codex được chuyển vào lượt chạy ngay khi lệnh spawn nêu tên
    chúng, kèm những gì chúng đã nói trước đó, và lượt chạy chỉ kết thúc khi chúng đã xong (CLAUDE.md, "Sub-agents").
 
+10. **Lái giữa chừng (steering, task 8.1).** Khi agent đang làm, Enter gửi yêu cầu vào chính lượt đang chạy, như
+    ứng dụng desktop của Claude: model đọc nó ở bước kế tiếp (sau khi công cụ đang chạy xong, trước lần gọi model
+    sau), lượt chạy vẫn tiếp tục, và yêu cầu hiện trong bản hội thoại như lời của người dùng, ở cuối, kèm một dòng mờ
+    "Sending at the next step" bên dưới cho tới khi backend báo model đã nhận; sau đó nó nằm yên ở chỗ đó và những gì
+    đến sau nằm sau nó. ⌘↩ (Ctrl+Enter) thì xếp hàng, và chữ gợi ý của ô soạn nói vậy khi agent đang làm ("Message the
+    agent as it works · ⌘↩ to queue"); khi rảnh, cả hai phím đều gửi. Backend không nhận một lần lái (không có lượt
+    nào chạy, lượt review hoặc compact của Codex, `codex exec`) thì đưa nó vào hàng đợi phía trên ô soạn; lượt chạy
+    kết thúc trước khi model đọc thì đặt nó lên đầu hàng đợi, thành yêu cầu kế tiếp; Stop trả các lần lái chưa đọc về
+    ô soạn. Lần lái là `Session.Steer` (đã đọc hay chưa) trong mô hình thuần, có luật trong `SteeringLawsTest`; mỗi
+    backend chuyển nó thế nào nằm trong [agent-harness.vi.md](agent-harness.vi.md), mục "Lái giữa chừng".
+
 Giữ từ trước: dòng trạng thái đang làm với vòng quay, bước hiện tại và đồng hồ; hàng đợi các yêu cầu gõ khi agent
-đang làm; Revert theo từng yêu cầu (checkpoint); xin phép kèm xem trước.
+đang làm (giờ bằng ⌘↩); Revert theo từng yêu cầu (checkpoint); xin phép kèm xem trước.
 
 ## Còn lại gì
 
@@ -109,3 +120,7 @@ Giữ từ trước: dòng trạng thái đang làm với vòng quay, bước hi
   và một server theo kịch bản; chưa chạy một lượt multi-agent thật (tốn token). Công cụ `task` riêng của AgentScope
   vẫn hiện lời gọi thành thẻ `name › tool` chứ chưa phải sub-agent.
 - **Bảng.** Các cột chia đều bề ngang; chưa canh lề theo hàng `:---:`.
+- **Lái kèm hình.** Một lần lái được gửi dạng chữ: hình nó nhắc tới (`@mock.png`) chỉ được gửi thành ảnh khi đi
+  cùng một yêu cầu riêng.
+- **Lần lái đã gửi không sửa được.** Ứng dụng của Claude cho sửa hoặc bỏ một tin đang chờ; ở đây một lần lái đang
+  chờ bước kế chỉ lấy lại được bằng Stop.

@@ -94,8 +94,19 @@ changed, the composer chooses the model, and a side panel or footer counts conte
    kept in the session file (format 4); Codex's child threads are routed into the turn from the moment their
    spawn names them, with what they said before, and the turn ends only when they have (CLAUDE.md, "Sub-agents").
 
+10. **Steering (task 8.1).** While the agent works, Enter sends the request into the running turn, as Claude's
+    desktop app does: the model reads it at its next step (after the tool that runs ends, before its next call), the
+    turn goes on, and the request shows in the transcript as the user's, last, with a quiet "Sending at the next
+    step" under it until the backend says the model has it; then it stays where it stands and what follows comes
+    after it. ⌘↩ (Ctrl+Enter) queues instead, and the composer's placeholder says so while the agent works
+    ("Message the agent as it works · ⌘↩ to queue"); idle, both keys send. A backend that will not take a steer
+    (none running, a Codex review or compact turn, `codex exec`) puts it in the queue above the composer; a turn that
+    ends before the model read a steer puts it first in the queue, so it is the next request; Stop gives unread steers
+    back to the composer. The steer is `Session.Steer` (read or not) in the pure model, with its laws in
+    `SteeringLawsTest`; how each backend delivers one is in [agent-harness.md](agent-harness.md), "Steering".
+
 Kept from before: the working status line with its spinner, current step and clock; the queue of requests typed
-while the agent works; Revert per request (checkpoints); approvals with previews.
+while the agent works (now with ⌘↩); Revert per request (checkpoints); approvals with previews.
 
 ## What is left
 
@@ -115,3 +126,7 @@ while the agent works; Revert per request (checkpoints); approvals with previews
   scripted server; a real multi-agent turn (which costs tokens) has not been run. AgentScope's own `task` tool still
   shows its calls as `name › tool` cards rather than a sub-agent.
 - **Tables.** Columns share the width evenly; no alignment from the `:---:` row.
+- **Steering with pictures.** A steer goes as text: a picture it mentions (`@mock.png`) is sent as an image only
+  with a request of its own.
+- **A steer is not editable once sent.** Claude's app lets a pending message be edited or removed; here a steer
+  waiting for the next step can only be given back by Stop.
