@@ -2,8 +2,8 @@
 
 > Vietnamese reader copy: [lotuspad-gaps.vi.md](lotuspad-gaps.vi.md).
 
-What Lotuspad lacks next to [Zed](https://zed.dev) as a code editor and [opencode](https://opencode.ai) as
-an agentic development environment. December 2026, at commit `a1c3d76`.
+What Lotuspad lacks as a code editor, and next to [opencode](https://opencode.ai) as an agentic development
+environment. December 2026, at commit `a1c3d76`.
 
 Method: reading `lotus-pad`, `lotus-agent` and the editor in `lotus-core` and `lotus-api`, and searching
 the sources by keyword. The app was not run for this list, so a feature present under an unexpected name
@@ -41,7 +41,7 @@ Updated 2026-12-02. Three things closed or changed some items; each one is marke
 One item was wrong when written: B14 said providers other than the default needed the properties file.
 The settings screen already offers Anthropic, OpenAI-compatible (with an address) and Codex.
 
-## A. Next to Zed (code editor)
+## A. As a code editor
 
 ### Editor core (`Node.Editor`, `Interaction.Area`, `TextEdit`)
 

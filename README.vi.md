@@ -231,6 +231,16 @@ Mỗi tài liệu có bản tiếng Anh và bản tiếng Việt (`*.vi.md`) n�
 Chào đón issue và pull request. [CONTRIBUTING.vi.md](CONTRIBUTING.vi.md) hướng dẫn cách build, chạy test và gửi
 thay đổi.
 
+## Cảm hứng
+
+Mô hình runtime của Lotus học từ hai dự án Rust.
+[GPUI](https://www.gpui.rs), framework UI của trình soạn thảo [Zed](https://zed.dev), định hình cách điều phối bàn
+phím qua ngữ cảnh phím và action, focus là một giá trị, hit test nằm giữa dàn trang và vẽ, và cache dàn trang.
+[Rune](https://github.com/anomalyco/rune) định hình view là hàm bình thường trên cây có khóa, handler xếp hàng giữa
+các frame, animation bằng quỹ đạo lò xo không bao giờ chạy lại view, máy trạng thái tường minh, và host không cửa
+sổ trước tiên. Trình soạn thảo của Lotuspad theo Zed ở vài chỗ: nhóm và thứ tự của menu văn bản, một số phím tắt,
+language server tự tải và tự quản lý, và blame cạnh con trỏ. Cảm ơn cả hai nhóm.
+
 ## Xây dựng trên
 
 [Skia](https://skia.org) qua [Skija](https://github.com/HumbleUI/Skija) ·

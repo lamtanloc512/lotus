@@ -102,7 +102,7 @@ for either replaces a default for the other.
 `then` replaces each rule of the base whose context and keys the overlay also has, in place, and appends
 the overlay's other rules. An `Unbind` stays in the result even when it removed nothing, so that `then` is
 associative. A user who moves Save from ⌘S to ⌘⇧X writes two rules, `Unbind(app, mod-s)` and
-`Bind(app, mod-shift-x, file.save)`. Key map editors in VS Code and Zed write the same two entries.
+`Bind(app, mod-shift-x, file.save)`. VS Code's key map editor writes the same two entries.
 
 `match` walks the active contexts from the innermost. In each context, an exact binding returns `Run` (the
 first in rule order, and before any longer binding), a binding that `typed` starts returns `Pending`, and
@@ -270,7 +270,7 @@ WINDOWS`.
 
 | Alternative | Why not |
 |---|---|
-| The default keystroke as a field of `Command` | A command can have several keys (⌘F and ⌥⌘F open Find), keys differ by context and later by platform, and the user's key map needs a format anyway. One rule format for defaults and user, as Zed and VS Code do it |
+| The default keystroke as a field of `Command` | A command can have several keys (⌘F and ⌥⌘F open Find), keys differ by context and later by platform, and the user's key map needs a format anyway. One rule format for defaults and user, as VS Code does it |
 | `enabled` as a predicate beside a message function | Two facts that must agree. The `PanelClose` fallbacks for F2 and ⌥⌘T exist because a disabled key still had to name a message |
 | Commands as `Msg` records listed in a table | Several messages depend on the state (`CloseOthers(active)`), runtime editing has no message, and extensions cannot add records to a sealed `Msg` |
 | A new dispatch path: `Handler.OnCommand`, or menu items sending command ids | Needs changes to `lotus.api`, `lotus.core` and `lotus.desktop`, and `onKey` bubbling already dispatches. Worth doing when menus must show disabled items or follow a changed key map at run time |

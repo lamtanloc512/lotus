@@ -2,8 +2,8 @@
 
 > Bản tiếng Anh cho agent: [lotuspad-gaps.md](lotuspad-gaps.md).
 
-Những gì Lotuspad còn thiếu so với [Zed](https://zed.dev) (code editor) và [opencode](https://opencode.ai)
-(môi trường phát triển agentic). Tháng 12 năm 2026, tại commit `a1c3d76`.
+Những gì Lotuspad còn thiếu khi là một code editor, và so với [opencode](https://opencode.ai) khi là
+môi trường phát triển agentic. Tháng 12 năm 2026, tại commit `a1c3d76`.
 
 Cách làm: đọc `lotus-pad`, `lotus-agent` và phần editor trong `lotus-core`, `lotus-api`, rồi tìm trong mã
 nguồn theo từ khóa. App chưa được chạy để lập danh sách này, nên một tính năng có sẵn dưới tên khác có thể
@@ -39,7 +39,7 @@ Cập nhật 2026-12-02. Ba việc đã đóng hoặc làm thay đổi một s�
 Một mục đã sai ngay khi viết: B14 nói các provider khác phải sửa file properties. Màn hình settings đã có
 sẵn Anthropic, OpenAI-compatible (kèm địa chỉ) và Codex.
 
-## A. So với Zed (code editor)
+## A. Là một code editor
 
 ### Lõi editor (`Node.Editor`, `Interaction.Area`, `TextEdit`)
 

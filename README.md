@@ -231,6 +231,16 @@ Every document has a Vietnamese copy beside it (`*.vi.md`).
 Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and send a
 change.
 
+## Inspiration
+
+Lotus's runtime model learned from two Rust projects.
+[GPUI](https://www.gpui.rs), the UI framework of the [Zed](https://zed.dev) editor, shaped keyboard dispatch
+through key contexts and actions, focus as a value, hit testing between layout and paint, and the layout cache.
+[Rune](https://github.com/anomalyco/rune) shaped views as plain functions over a keyed tree, handlers queued
+between frames, animation by spring tracks that never run views again, explicit state machines, and a headless
+host first. Lotuspad's editor follows Zed in places: the groups and order of the text menu, several key bindings,
+language servers that it fetches and manages itself, and blame beside the caret. Thank you to both teams.
+
 ## Built with
 
 [Skia](https://skia.org) through [Skija](https://github.com/HumbleUI/Skija) ·

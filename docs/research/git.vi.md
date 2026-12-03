@@ -295,7 +295,7 @@ hai, tạo nhánh mới từ ô nhập và quay lại qua menu, và một hook p
 
 ## Blame và diff với HEAD (task 4.5)
 
-`lotus.pad.Blame` đặt git cạnh caret, như Zed và GitLens. State của nó là `Changes.State.blame`, một `Blame.Entry`
+`lotus.pad.Blame` đặt git cạnh caret, như GitLens. State của nó là `Changes.State.blame`, một `Blame.Entry`
 cho mỗi file (`Asking`, `Known` với một commit cho mỗi dòng, hoặc `Failed`), mỗi entry nói về một nội dung và một
 HEAD.
 

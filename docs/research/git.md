@@ -296,7 +296,7 @@ on the second press, a new branch from the field and back through the menu, and 
 
 ## Blame and the diff against HEAD (task 4.5)
 
-`lotus.pad.Blame` puts git beside the caret, as Zed and GitLens do. Its state is `Changes.State.blame`, one
+`lotus.pad.Blame` puts git beside the caret, as GitLens does. Its state is `Changes.State.blame`, one
 `Blame.Entry` per file (`Asking`, `Known` with a commit per line, or `Failed`), each about one text and one HEAD.
 
 - **The caret's line.** Who last changed it and when, faintly after its text: `Author, 2026-11-30 · subject` (the

@@ -51,7 +51,7 @@ một `Cmd` ở luồng khác đọc được một phiên bản trong lúc ngư
 | Piece table (piece tree của VS Code) | Nó ghi thêm vào một add-buffer mà mọi phiên bản dùng chung. Buffer đó là state khả biến giấu trong một giá trị, nên đọc từ luồng khác phải cẩn thận. Piece table bền vững vẫn cần một cây cân bằng trên các piece kèm tóm tắt dòng, tức là một rope có lá trỏ vào buffer. Điểm mạnh chính của nó, mở file mà không sao chép, không dùng được ở đây, vì đằng nào ta cũng giải mã UTF-8 sang UTF-16 khi đọc. |
 | Gap buffer (Emacs) | Khả biến. Chỉ nhanh quanh một điểm, nên chống lại nhiều con trỏ ở xa nhau. Phiên bản cũ là bản sao đầy đủ. |
 | Mảng dòng bền vững | Truy cập dòng trực tiếp, nhưng một file minified 10 MB là một dòng, và mỗi lần sửa nó sao chép 10 MB. Muốn chặn điều đó phải chia khúc trong dòng, tức là lại thành rope. |
-| Sum tree tổng quát (`SumTree` của Zed) | Cùng ý tưởng, tổng quát hoá theo kiểu tóm tắt. Hiện một kiểu tóm tắt là đủ. Display map (1.7) có thể cần cây tổng quát; tách nó ra lúc đó không đổi kiểu public nào. |
+| Sum tree tổng quát | Cùng ý tưởng, tổng quát hoá theo kiểu tóm tắt. Hiện một kiểu tóm tắt là đủ. Display map (1.7) có thể cần cây tổng quát; tách nó ra lúc đó không đổi kiểu public nào. |
 
 Task 1.1 giao một `Rope` dựa trên `String` (một `String` và một `int[]` các điểm bắt đầu dòng, mỗi lần
 sửa tốn O(n)) làm **bản cài đặt tham chiếu**. Task 1.2 thay phần bên trong lớp, giữ nguyên các phương

@@ -100,7 +100,7 @@ người dùng viết theo cách nào cũng thay được luật mặc định v
 `then` thay tại chỗ mỗi luật của key map gốc mà lớp chồng cũng có cùng context và phím, rồi nối thêm các
 luật còn lại của lớp chồng. Một `Unbind` vẫn ở lại trong kết quả kể cả khi nó không gỡ gì, để `then` có
 tính kết hợp. Người dùng muốn chuyển Save từ ⌘S sang ⌘⇧X sẽ viết hai luật, `Unbind(app, mod-s)` và
-`Bind(app, mod-shift-x, file.save)`. Trình sửa key map của VS Code và Zed cũng ghi đúng hai mục như vậy.
+`Bind(app, mod-shift-x, file.save)`. Trình sửa key map của VS Code cũng ghi đúng hai mục như vậy.
 
 `match` đi qua các context đang hoạt động từ trong ra ngoài. Ở mỗi context, binding khớp chính xác trả về
 `Run` (binding đầu tiên theo thứ tự luật, và trước mọi binding dài hơn), binding mà `typed` là phần đầu của nó trả về `Pending`, còn không thì đi tiếp ra ngoài. Không khớp gì
@@ -263,7 +263,7 @@ phím, `LotuspadTest` và `CodeTest` đều qua với các phần thêm ở trê
 
 | Phương án | Vì sao không |
 |---|---|
-| Phím tắt mặc định là một field của `Command` | Một lệnh có thể có nhiều phím (⌘F và ⌥⌘F đều mở Find), phím khác nhau theo context và sau này theo nền tảng, và key map của người dùng đằng nào cũng cần một định dạng. Một định dạng luật chung cho mặc định và người dùng, như Zed và VS Code làm |
+| Phím tắt mặc định là một field của `Command` | Một lệnh có thể có nhiều phím (⌘F và ⌥⌘F đều mở Find), phím khác nhau theo context và sau này theo nền tảng, và key map của người dùng đằng nào cũng cần một định dạng. Một định dạng luật chung cho mặc định và người dùng, như VS Code làm |
 | `enabled` là một predicate bên cạnh hàm message | Hai sự thật phải khớp nhau. Các fallback `PanelClose` cho F2 và ⌥⌘T tồn tại vì phím bị tắt vẫn phải nêu ra một message |
 | Lệnh là các record `Msg` liệt kê trong một bảng | Nhiều message phụ thuộc vào state (`CloseOthers(active)`), việc soạn text của runtime không có message, và extension không thêm record vào một `Msg` sealed được |
 | Một đường điều phối mới: `Handler.OnCommand`, hoặc item menu gửi id lệnh | Phải sửa `lotus.api`, `lotus.core` và `lotus.desktop`, trong khi cơ chế đẩy phím lên của `onKey` đã điều phối được rồi. Đáng làm khi menu cần hiện item bị tắt hoặc theo key map đổi lúc đang chạy |

@@ -1,12 +1,12 @@
 ---
 name: ui-architecture
-description: The lotus-ui runtime model, adopted from GPUI and Rune and adapted to Java 25. Use when writing views, handlers, keys, the Model-Update-View loop, state machines, animation, input dispatch, focus, the frame pipeline, the headless host, or anything in lotus.core, lotus.motion or lotus.render. Keywords - view, Node, Ui, key, Keyed, handler, Update, Msg, Program, Next, state machine, step, attempt, spring, Live, frame, measure, hit test, action, keymap, focus, headless.
+description: The lotus-ui runtime model in Java 25. Use when writing views, handlers, keys, the Model-Update-View loop, state machines, animation, input dispatch, focus, the frame pipeline, the headless host, or anything in lotus.core, lotus.motion or lotus.render. Keywords - view, Node, Ui, key, Keyed, handler, Update, Msg, Program, Next, state machine, step, attempt, spring, Live, frame, measure, hit test, action, keymap, focus, headless.
 ---
 
-# UI architecture (from GPUI and Rune)
+# UI architecture
 
 > Vietnamese reader copy: [SKILL.vi.md](SKILL.vi.md). Keep both in sync in the same commit.
-> Background and sources: [`docs/research/gpui-rune.md`](../../../docs/research/gpui-rune.md).
+> The decisions behind it: [`docs/research/runtime-model.md`](../../../docs/research/runtime-model.md).
 
 ## 1. Views and handlers
 

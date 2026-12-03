@@ -158,8 +158,7 @@ là kiểu. tree-sitter parse cả hai file không có nút lỗi nào trước 
   thắng". Các nơi dùng khác theo quy tắc khác, nên query ta kèm theo phải viết cho quy tắc của ta.
 - **Chất lượng query.** Query trong repository của grammar rất nhỏ (2 KB cho Java). Chúng không đánh dấu
   truy cập field hay khai báo. Query đầy đủ hơn có ở nvim-treesitter (Apache-2.0, với predicate chỉ Neovim
-  có như `#lua-match?` và `; inherits:`) và Helix (MPL-2.0). Query của Zed là GPL-3.0-or-later
-  (`crates/languages`), nên ta không chép được.
+  có như `#lua-match?` và `; inherits:`).
 
 ### B. Grammar TextMate bằng Java thuần
 
