@@ -695,7 +695,8 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /**
      * A notification card, as Sonner and shadcn/ui draw toasts: an icon in the tone's colour, a title, a
-     * message, an optional action button, and a close button sending {@code close}.
+     * message, an optional action button, and a close button sending {@code close}. It slides in from the right
+     * ({@link Motion#slide}) and goes out the same way, quicker; key each card by its notification.
      *
      * @param action the action's label and message, if it has one
      */
