@@ -18,7 +18,7 @@ import net.jqwik.api.Example;
 class NoColourLiteralsTest {
 
     private static final Pattern LITERAL = Pattern.compile("Color\\.(hex|oklch)\\(|Color\\.(WHITE|BLACK)\\b");
-    private static final List<String> ALLOWED = List.of("Theme.java", "VsDefaults.java", "Terminals.java", "Languages.java",
+    private static final List<String> ALLOWED = List.of("Theme.java", "VsDefaults.java", "TermColors.java", "Languages.java",
             "Colors.java", "VsTheme.java");
 
     private static List<Path> sources(String module) throws IOException {

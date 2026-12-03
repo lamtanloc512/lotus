@@ -24,9 +24,22 @@ public final class TermCells {
      * @param ansi       black, red, green, yellow, blue, magenta, cyan, white, then their bright forms
      * @param cursor     the cursor's colour
      * @param selection  a selected cell's background
+     * @param contrast   the least contrast ratio text keeps with its cell (1 changes no colour; VS Code's
+     *                   {@code minimumContrastRatio}, 4.5 by default, the WCAG AA level): a program's colours that
+     *                   do not reach it are moved toward black or white until they do, so a light theme's white text
+     *                   on its yellow still reads
      */
     public record Palette(lotus.api.Color foreground, lotus.api.Color background, List<lotus.api.Color> ansi,
-                          lotus.api.Color cursor, lotus.api.Color selection) {
+                          lotus.api.Color cursor, lotus.api.Color selection, double contrast) {
+
+        /** The ratio VS Code keeps by default. */
+        public static final double CONTRAST = 4.5;
+
+        /** A palette that keeps {@link #CONTRAST}. */
+        public Palette(lotus.api.Color foreground, lotus.api.Color background, List<lotus.api.Color> ansi,
+                       lotus.api.Color cursor, lotus.api.Color selection) {
+            this(foreground, background, ansi, cursor, selection, CONTRAST);
+        }
 
         /**
          * @throws IllegalArgumentException unless there are 16 ANSI colours
@@ -330,16 +343,72 @@ public final class TermCells {
             fg = bg.orElse(palette.background());
             bg = Optional.of(was);
         }
+        if (selected) {
+            bg = Optional.of(palette.selection());
+        }
+        var ground = over(bg.orElse(palette.background()), palette.background());
+        fg = readable(fg, ground, palette.contrast());
         if (a.faint()) {
             fg = fg.withAlpha(0.6);
         }
         if (a.invisible()) {
             fg = bg.orElse(palette.background());
         }
-        if (selected) {
-            bg = Optional.of(palette.selection());
-        }
         return new Cells.Look(fg, bg, a.bold(), a.italic(), a.underline(), a.strike());
+    }
+
+    /** {@code c} drawn over the opaque {@code ground}, as one opaque colour. */
+    static lotus.api.Color over(lotus.api.Color c, lotus.api.Color ground) {
+        double a = c.alpha() / 255.0;
+        return lotus.api.Color.rgb((int) Math.round(c.red() * a + ground.red() * (1 - a)),
+                (int) Math.round(c.green() * a + ground.green() * (1 - a)),
+                (int) Math.round(c.blue() * a + ground.blue() * (1 - a)));
+    }
+
+    /** WCAG relative luminance of an opaque colour. */
+    static double luminance(lotus.api.Color c) {
+        return 0.2126 * linear(c.red()) + 0.7152 * linear(c.green()) + 0.0722 * linear(c.blue());
+    }
+
+    private static double linear(int channel) {
+        double v = channel / 255.0;
+        return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    }
+
+    /** WCAG contrast ratio of two opaque colours, 1 to 21. */
+    static double contrast(lotus.api.Color a, lotus.api.Color b) {
+        double x = luminance(a);
+        double y = luminance(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    }
+
+    /**
+     * {@code fg} moved toward black or white, whichever the ground leaves more room for, just far enough to keep
+     * {@code ratio} with {@code ground} (as far as it can). A colour that already reads is returned as it is.
+     */
+    static lotus.api.Color readable(lotus.api.Color fg, lotus.api.Color ground, double ratio) {
+        if (ratio <= 1 || contrast(over(fg, ground), ground) >= ratio) {
+            return fg;
+        }
+        var solid = over(fg, ground);
+        var toward = luminance(ground) > 0.18 ? lotus.api.Color.BLACK : lotus.api.Color.WHITE;
+        double lo = 0;
+        double hi = 1;
+        for (int i = 0; i < 12; i++) {
+            double mid = (lo + hi) / 2;
+            if (contrast(mix(solid, toward, mid), ground) >= ratio) {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        return mix(solid, toward, hi);
+    }
+
+    private static lotus.api.Color mix(lotus.api.Color a, lotus.api.Color b, double t) {
+        return lotus.api.Color.rgb((int) Math.round(a.red() + (b.red() - a.red()) * t),
+                (int) Math.round(a.green() + (b.green() - a.green()) * t),
+                (int) Math.round(a.blue() + (b.blue() - a.blue()) * t));
     }
 
     /**

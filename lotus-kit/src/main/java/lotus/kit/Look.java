@@ -18,14 +18,21 @@ import lotus.api.Result;
  * @param name   what the user sees
  * @param theme  the tokens, in the platform's fonts
  * @param syntax the syntax colours
+ * @param terminal the terminal's colours
  */
-public record Look(String id, String name, Theme theme, SyntaxTheme syntax) {
+public record Look(String id, String name, Theme theme, SyntaxTheme syntax, TermColors terminal) {
 
     public Look {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(theme, "theme");
         Objects.requireNonNull(syntax, "syntax");
+        Objects.requireNonNull(terminal, "terminal");
+    }
+
+    /** A look whose terminal takes its colours from the tokens ({@link TermColors#of}). */
+    public Look(String id, String name, Theme theme, SyntaxTheme syntax) {
+        this(id, name, theme, syntax, TermColors.of(theme));
     }
 
     /** The bundled looks in the order a picker lists them: VS Code's, then Lotus's. */
@@ -50,7 +57,7 @@ public record Look(String id, String name, Theme theme, SyntaxTheme syntax) {
 
     /** This look in {@code fonts} and at {@code scale} times the type scale. */
     public Look with(Fonts fonts, float scale) {
-        return new Look(id, name, theme.withFonts(fonts).withTextScale(scale), syntax);
+        return new Look(id, name, theme.withFonts(fonts).withTextScale(scale), syntax, terminal);
     }
 
     private static final class Bundled {
@@ -64,7 +71,7 @@ public record Look(String id, String name, Theme theme, SyntaxTheme syntax) {
             return switch (VsTheme.parse(text, file, name -> resource(name.replaceFirst("^\\./", "")))) {
                 case Result.Ok<VsTheme>(var theme) -> {
                     var look = theme.look();
-                    yield new Look(id, look.name(), look.theme(), look.syntax());
+                    yield new Look(id, look.name(), look.theme(), look.syntax(), look.terminal());
                 }
                 case Result.Err<VsTheme>(var message) -> throw new IllegalStateException(file + ": " + message);
             };

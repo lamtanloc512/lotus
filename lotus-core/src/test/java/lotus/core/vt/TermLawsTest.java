@@ -31,7 +31,7 @@ class TermLawsTest {
             ansi.add(lotus.api.Color.rgb(i * 10, i * 5, 255 - i * 10));
         }
         PALETTE = new TermCells.Palette(lotus.api.Color.rgb(220, 220, 220), lotus.api.Color.rgb(20, 20, 20), ansi,
-                lotus.api.Color.rgb(255, 200, 0), lotus.api.Color.rgb(60, 90, 160));
+                lotus.api.Color.rgb(255, 200, 0), lotus.api.Color.rgb(60, 90, 160), 1);
     }
 
     @Provide
@@ -79,6 +79,31 @@ class TermLawsTest {
         TermCells.of(after, other, scroll, Optional.empty(), true); // another palette forgets every row
         var cold = TermCells.of(after, PALETTE, scroll, Optional.empty(), true);
         assertThat(warm).isEqualTo(cold);
+    }
+
+    /** Law: with a least contrast, every run's text keeps it with its cell (unless the program hides it). */
+    @Property(tries = 300)
+    void textKeepsTheLeastContrast(@ForAll("output") String text, @ForAll boolean dark) {
+        var light = new ArrayList<lotus.api.Color>();
+        for (int c : new int[] {0x000000, 0xCD3131, 0x00BC00, 0x949800, 0x0451A5, 0xBC05BC, 0x0598BC, 0x555555,
+                0x666666, 0xCD3131, 0x14CE14, 0xB5BA00, 0x0451A5, 0xBC05BC, 0x0598BC, 0xA5A5A5}) {
+            light.add(lotus.api.Color.hex(c));
+        }
+        var ground = dark ? lotus.api.Color.hex(0x1F1F1F) : lotus.api.Color.hex(0xFFFFFF);
+        var palette = new TermCells.Palette(dark ? lotus.api.Color.hex(0xCCCCCC) : lotus.api.Color.hex(0x3B3B3B), ground,
+                light, lotus.api.Color.hex(0x005FB8), lotus.api.Color.hex(0xADD6FF), 4.5);
+        var screen = Vt.screen(20, 6, text);
+        var cells = TermCells.of(screen, palette, 0, Optional.empty(), true);
+        for (var line : cells.lines()) {
+            for (var run : line.runs()) {
+                var bg = TermCells.over(run.look().background().orElse(ground), ground);
+                var fg = TermCells.over(run.look().foreground(), bg);
+                if (!run.look().foreground().equals(run.look().background().orElse(ground))
+                        && run.look().foreground().alpha() == 255) {
+                    assertThat(TermCells.contrast(fg, bg)).as("%s on %s", fg, bg).isGreaterThanOrEqualTo(4.49);
+                }
+            }
+        }
     }
 
     /** Law: scrolled back n rows, row r of the view is row r - n of the screen, or the scrollback's. */

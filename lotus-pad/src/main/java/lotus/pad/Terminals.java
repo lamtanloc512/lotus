@@ -652,16 +652,12 @@ final class Terminals {
 
     /** The colours of terminals in {@code t}: its page and text, VS Code's ANSI colours for a dark or light page. */
     static TermCells.Palette palette(Theme t) {
-        int[] dark = {0x000000, 0xCD3131, 0x0DBC79, 0xE5E510, 0x2472C8, 0xBC3FBC, 0x11A8CD, 0xE5E5E5,
-                0x666666, 0xF14C4C, 0x23D18B, 0xF5F543, 0x3B8EEA, 0xD670D6, 0x29B8DB, 0xE5E5E5};
-        int[] light = {0x000000, 0xCD3131, 0x00BC00, 0x949800, 0x0451A5, 0xBC05BC, 0x0598BC, 0x555555,
-                0x666666, 0xCD3131, 0x14CE14, 0xB5BA00, 0x0451A5, 0xBC05BC, 0x0598BC, 0xA5A5A5};
-        var ansi = new ArrayList<lotus.api.Color>();
-        for (int c : t.darkMode() ? dark : light) {
-            ansi.add(lotus.api.Color.hex(c));
-        }
-        return new TermCells.Palette(t.foreground(), t.background(), ansi, t.foreground(),
-                t.primary().withAlpha(t.darkMode() ? 0.45 : 0.25));
+        return palette(lotus.kit.TermColors.of(t));
+    }
+
+    /** The colours of terminals in a look ({@code terminal.*} keys), keeping VS Code's least contrast. */
+    static TermCells.Palette palette(lotus.kit.TermColors c) {
+        return new TermCells.Palette(c.foreground(), c.background(), c.ansi(), c.cursor(), c.selection());
     }
 
     /** What a key in tab {@code tab} sends its program, if the terminal takes the key. */
@@ -678,7 +674,7 @@ final class Terminals {
     }
 
     /** The panel, when it is open: tab pills over the shown terminal, under an edge that drags its height. */
-    static Optional<Node<Pad.Msg>> view(Pad.Model m, Kit<Pad.Msg> k) {
+    static Optional<Node<Pad.Msg>> view(Pad.Model m, Kit<Pad.Msg> k, lotus.kit.TermColors colours) {
         var s = m.terminals();
         if (!s.open() || s.shown().isEmpty()) {
             return Optional.empty();
@@ -706,12 +702,12 @@ final class Terminals {
                         k.iconButton(Icons.PLUS, new NewShell(Optional.empty()), Kit.Size.XS), ui.spacer(), note,
                         k.iconButton(Icons.X, new Toggle(), Kit.Size.XS))
                 .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
-        var cells = TermCells.of(tab.term().screen(), palette(t), tab.scroll(), tab.selection(), true);
+        var cells = TermCells.of(tab.term().screen(), palette(colours), tab.scroll(), tab.selection(), true);
         int id = tab.id();
         var platform = Platform.current();
         var grid = ui.grid(cells)
                 .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.3f)
-                        .background(t.background()).padding(Insets.symmetric(t.space(1), t.space(3))))
+                        .background(colours.background()).padding(Insets.symmetric(t.space(1), t.space(3))))
                 .onKey(key -> key(tab, key, platform))
                 .onText(text -> new Typed(id, text))
                 .onPaste(text -> new Pasted(id, text))
