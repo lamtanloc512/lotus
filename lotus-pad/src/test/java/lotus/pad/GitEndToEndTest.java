@@ -318,4 +318,57 @@ class GitEndToEndTest {
             Files.deleteIfExists(bin);
         }
     }
+
+    private static String ghost(Headless<Pad.Model, Pad.Msg> app) {
+        var dump = app.dump();
+        int at = dump.indexOf(" ghost=");
+        return at < 0 ? "" : dump.substring(at + 7, dump.indexOf('\n', at));
+    }
+
+    @Example
+    void theCaretsLineIsBlamedAndTheBufferComparesWithHead() throws IOException {
+        var app = pad();
+        app.doubleClick("a.txt").settle();
+        assertThat(ghost(app)).as("asked once the text rests").isEmpty();
+        app.advance(Blame.REST).settle();
+        var today = FileGit.date(java.time.Instant.now());
+        assertThat(ghost(app)).startsWith("3:      Lotus Test, " + today + " · first");
+
+        app.key("down").frame(); // "TWO" is changed on disk since the commit
+        assertThat(ghost(app)).startsWith("7:      You, not committed yet");
+        assertThat(Blame.hasLineCommit(app.state())).isFalse();
+
+        app.key("up").frame().send(new Blame.ShowLineCommit()).settle();
+        assertThat(app.state().harness().dialog()).get().isInstanceOf(Harness.CommitView.class);
+        app.send(new Harness.CloseDialog()).settle();
+
+        app.type("x").frame(); // an edit hides the blame until the text rests again, then it is the buffer's
+        assertThat(ghost(app)).isEmpty();
+        app.advance(Blame.REST).settle();
+        assertThat(ghost(app)).startsWith("4:      You, not committed yet");
+
+        app.send(new Blame.CompareWithHead()).settle();
+        var shown = app.state().harness().dialog().orElseThrow();
+        assertThat(shown).isInstanceOf(Harness.HeadView.class);
+        var change = ((Harness.HeadView) shown).change();
+        assertThat(change.before()).isEqualTo("one\ntwo\nthree\n");
+        assertThat(change.after()).isEqualTo("xone\nTWO\nthree\nfour\n");
+        assertThat(app.dump()).contains("text \"HEAD\"");
+        app.send(new Harness.CloseDialog()).settle();
+
+        app.send(new Settings.ToggleBlame()).settle();
+        assertThat(app.state().prefs().blame()).isFalse();
+        assertThat(ghost(app)).as("off in Settings").isEmpty();
+    }
+
+    @Example
+    void aFileHeadLacksIsAllUncommittedAndHasNothingToCompare() {
+        var app = pad();
+        app.doubleClick("fresh.txt").settle();
+        app.advance(Blame.REST).settle();
+        assertThat(ghost(app)).startsWith("3:      You, not committed yet");
+        app.send(new Blame.CompareWithHead()).settle();
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(app.dump()).contains("Not in HEAD");
+    }
 }

@@ -35,7 +35,7 @@ final class Harness {
     }
 
     /** A window over the conversation. */
-    sealed interface Dialog permits FileView, DiffView, CommitView, RewindView, Settings.Open, GitPanel.Diff,
+    sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, Settings.Open, GitPanel.Diff,
             Review.Open {
     }
 
@@ -59,6 +59,10 @@ final class Harness {
      * had it to the file as the commit has it.
      */
     record CommitView(lotus.git.Git.Commit commit, lotus.agent.FileChange change) implements Dialog {
+    }
+
+    /** The buffer of a file against its text in HEAD, commit {@code head} (task 4.5). */
+    record HeadView(lotus.agent.FileChange change, String head) implements Dialog {
     }
 
     /**

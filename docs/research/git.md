@@ -294,6 +294,32 @@ commit, a blank message (but when amending), a conflict or while busy; one hunk 
 `GitEndToEndTest` runs it on a real repository: stage, commit from the keyboard, stage one hunk of two, a discard
 on the second press, a new branch from the field and back through the menu, and a pre-commit hook that refuses.
 
+## Blame and the diff against HEAD (task 4.5)
+
+`lotus.pad.Blame` puts git beside the caret, as Zed and GitLens do. Its state is `Changes.State.blame`, one
+`Blame.Entry` per file (`Asking`, `Known` with a commit per line, or `Failed`), each about one text and one HEAD.
+
+- **The caret's line.** Who last changed it and when, faintly after its text: `Author, 2026-11-30 · subject` (the
+  subject cut at 60 characters), or "You, not committed yet" for a line changed in the editor or on disk. It is a
+  `Ghost` (task 6.6) at the line's end, so it moves nothing; a predicted rest of the line comes first, and a
+  selection hides it.
+- **When git is asked.** After each message `Blame.follow` checks the shown file: when its entry is not about the
+  text and HEAD it becomes `Asking` and a `Due` comes 500 ms later; a `Due` for a text typed on since asks nothing.
+  It is the buffer's blame (`GitPort.blame` reads the text from its input, `--contents -`), so the lines never drift
+  from the text and unsaved lines are not committed. Only a file `Changes` has read (in HEAD or new) is asked:
+  nothing outside a repository, for a binary or above 2 million characters. A failure shows nothing.
+- **Show Commit for Line** opens the commit that last changed the caret's line in the commit dialog of the file's
+  history (`FileGit.OpenCommit`); for a line not committed yet it says so.
+- **Compare with HEAD** opens the buffer, saved or not, against the base the gutter already holds
+  (`Harness.HeadView`, with the hunks and counts); a file HEAD lacks says so.
+- Both are in the text menu, after View File History, and in the palette, with Toggle Line Blame. Settings'
+  "Blame the caret's line" (`Prefs.blame`, on by default) turns it off.
+
+Laws (`BlameLawsTest`): the label is one line, the author first, bounded by its subject; the end of a line is on that
+line, at a line break or the text's end. `GitEndToEndTest` runs it on a real repository: a committed line names its
+author and commit, a changed one is not committed, an edit hides the blame until the text rests, Show Commit for
+Line and Compare with HEAD open their dialogs, and the setting turns it off.
+
 ## Reviewing a session (task 4.11)
 
 `lotus.pad.Review` is a dialog over a whole session: a pure model (`Review.Open`, a `Harness.Dialog`: the session,
@@ -335,7 +361,7 @@ session's file alone, a pull request refused on `main` and then pushed from a br
 | 4.2 status, diff, branches | builds the command line `GitPort`; adds `GitPort git` to `Pad.Env` with `GitPort.NONE` as default; `status`, `branches`, `diff` |
 | 4.3 gutter marks, tree status | on opening or saving a file, and when HEAD or the index change: `show(root, Rev.INDEX, path)` for the base text. On each edit: `Gutter.follow` at once in `update`, then a latest-wins command diffs base and buffer (`lotus.agent.Diff.lines` to `Patch.Line`, then `Patch.of(script, 0)` and `Gutter.marks`). The folder panel: `tints(status)` |
 | 4.4 stage, commit, switch branch | `status` split by `staged()` and `unstaged()`; `stage` and `unstage` per file; `diff(root, compare, path, 3)` then `apply(.., STAGE / UNSTAGE / DISCARD)` per hunk; `commit`; `branches` and `switchTo` |
-| 4.5 blame, diff against HEAD | `blame(root, path, bufferText)`, so unsaved lines show as not committed; `diff(root, HEAD, path, 3)` or `show(root, Rev.HEAD, path)` against the buffer |
+| 4.5 blame, diff against HEAD | `blame(root, path, bufferText)`, so unsaved lines show as not committed; the base `show(root, Rev.HEAD, path)` that the gutter already holds, against the buffer |
 | 4.10 a worktree per agent session | `addWorktree(root, at, "lotus/<session>", "HEAD")` (locked), the session's agent gets `at` as its root; `worktrees` for the projects panel; `removeWorktree` when the session is closed |
 | 4.11 review and commit from a session | the session's own `FileChange`s for the diffs; `root`, `status`, `stage` and `commit` in the session's folder; `remotes` and `push` for the pull request |
 

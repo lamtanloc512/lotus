@@ -103,7 +103,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 4.2 | Build `GitPort`: status, diff, branches | M | S | 4.1 | merged (`GitCli`, reads only: the seven write methods throw until 4.4) |
 | 4.3 | Diff marks in the gutter, git status in the folder tree | M | S | 4.2 | merged (against HEAD; an edit inside a collapsed folder is not seen until something else refreshes) |
 | 4.4 | Panel to stage, commit and switch branch | M | S | 4.2 | merged: the sidebar's "Git" page (`GitPanel`) lists conflicts, staged and other changes, stages and unstages files, opens a file's diff where each hunk is staged, unstaged or discarded (two presses), commits with a message or amends, and switches or makes branches from a menu; `GitCli` writes, one at a time per repository |
-| 4.5 | Blame, diff against HEAD | S | S | 4.2 | todo |
+| 4.5 | Blame, diff against HEAD | S | S | 4.2 | merged: the caret's line shows its author, date and subject faintly after its text (`Blame`, the buffer's blame, asked once the text rests); Show Commit for Line and Compare with HEAD (`Harness.HeadView`) in the text menu and the palette; a setting turns blame off |
 | 4.6 | Decide the PTY (pty4j or FFM) and the process port | S | O | | merged |
 | 4.7 | Pure VT parser, with property tests | M | S | | merged |
 | 4.8 | Terminal grid node in `lotus.api`, `lotus.core`, `lotus.render` | L | O | 4.6, 4.7 | todo |

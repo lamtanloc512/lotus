@@ -49,7 +49,8 @@ class SettingsTest {
                 .flatMap(p -> Combinators.combine(Arbitraries.of(Prefs.UI_SIZES), Arbitraries.of(Prefs.UiFont.class))
                         .as((ui, font) -> p.uiSize(ui).uiFont(font)))
                 .flatMap(p -> Arbitraries.integers().between(Prefs.PANEL_MIN, Prefs.PANEL_MAX).map(p::panel))
-                .flatMap(p -> Arbitraries.of(true, false).map(p::predict));
+                .flatMap(p -> Arbitraries.of(true, false).map(p::predict))
+                .flatMap(p -> Arbitraries.of(true, false).map(p::blame));
     }
 
     @Property(tries = 300)
@@ -63,6 +64,14 @@ class SettingsTest {
         assertThat(Prefs.parse(Prefs.DEFAULT.print().lines().filter(l -> !l.startsWith("predict"))
                 .collect(java.util.stream.Collectors.joining("\n"))).predict()).isFalse();
         assertThat(Prefs.parse(Prefs.DEFAULT.predict(true).print()).predict()).isTrue();
+    }
+
+    @Example
+    void blameIsOnUntilTurnedOff() {
+        assertThat(Prefs.DEFAULT.blame()).isTrue();
+        assertThat(Prefs.parse(Prefs.DEFAULT.print().lines().filter(l -> !l.startsWith("blame"))
+                .collect(java.util.stream.Collectors.joining("\n"))).blame()).isTrue();
+        assertThat(Prefs.parse(Prefs.DEFAULT.blame(false).print()).blame()).isFalse();
     }
 
     @Example

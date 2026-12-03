@@ -480,7 +480,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -895,7 +895,7 @@ public final class Pad {
                  Harness.Done _, Harness.Kept _, Harness.StoredListed _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
                  Code.Highlighted _, Code.Called _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
-                 Code.EditWritten _, Code.Commanded _, Toasts.Close _, Changes.Msg _ -> true;
+                 Code.EditWritten _, Code.Commanded _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _ -> true;
             default -> false;
         };
     }
@@ -921,7 +921,7 @@ public final class Pad {
         if (m.menu().isPresent() && !(msg instanceof Menus.ShowMenu) && !background(msg)) {
             m = m.menu(Optional.empty()); // whatever the user does next, the menu closes
         }
-        var next = Changes.follow(m, msg, Code.follow(m, msg, react(m, msg, env), env), env);
+        var next = Blame.follow(Changes.follow(m, msg, Code.follow(m, msg, react(m, msg, env), env), env), env);
         var folders = watched(next.state());
         if (env.watcher() == Watcher.NONE || folders.equals(watched(m)) && !(msg instanceof FolderChosen)) {
             return next;
@@ -1073,6 +1073,7 @@ public final class Pad {
             case Changes.Msg g -> Changes.update(m, g, env);
             case GitPanel.Msg g -> GitPanel.update(m, g, env);
             case Review.Msg r -> Review.update(m, r, env);
+            case Blame.Msg b -> Blame.update(m, b, env);
             case FileGit.Msg f -> FileGit.update(m, f, env);
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Msg t -> Toasts.update(m, t);

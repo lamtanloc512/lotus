@@ -670,6 +670,10 @@ final class Menus {
                 .enabled(FileGit.hasRemote(m)));
         out.add(command("git.file-history", "View File History", new FileGit.ShowHistory())
                 .enabled(FileGit.inRepository(m)));
+        out.add(command("git.line-commit", "Show Commit for Line", new Blame.ShowLineCommit())
+                .enabled(Blame.hasLineCommit(m)));
+        out.add(command("git.compare-head", "Compare with HEAD", new Blame.CompareWithHead())
+                .enabled(FileGit.inRepository(m)));
         return out;
     }
 

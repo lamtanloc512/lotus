@@ -114,6 +114,11 @@ final class PadCommands {
                         .filter(FileGit::hasRemote).map(_ -> new FileGit.CopyPermalink())),
                 Command.when("git.file-history", "View File History", "Git", m -> Optional.of(m)
                         .filter(FileGit::inRepository).map(_ -> new FileGit.ShowHistory())),
+                Command.when("git.line-commit", "Show Commit for Line", "Git", m -> Optional.of(m)
+                        .filter(Blame::hasLineCommit).map(_ -> new Blame.ShowLineCommit())),
+                Command.when("git.compare-head", "Compare with HEAD", "Git", m -> Optional.of(m)
+                        .filter(FileGit::inRepository).map(_ -> new Blame.CompareWithHead())),
+                Command.send("git.toggle-blame", "Toggle Line Blame", "Git", new Settings.ToggleBlame()),
                 Command.send("git.panel", "Show Git Panel", "Git", new GitPanel.Show(true)),
                 Command.when("review.open", "Review Session Changes", "Agent", m -> m.harness().session().changes()
                         .isEmpty() ? Optional.empty() : Optional.of(new Review.Show())),

@@ -235,6 +235,10 @@ final class Settings {
     record TogglePredict() implements Msg {
     }
 
+    /** Show the caret line's blame, or not. */
+    record ToggleBlame() implements Msg {
+    }
+
     /** Turn closing brackets and quotes on or off. */
     record ToggleAutoClose() implements Msg {
     }
@@ -334,6 +338,9 @@ final class Settings {
                     Models.NONE);
             return Next.of(with(m, o), saved.provider() == AgentSettings.Provider.CODEX ? codexStatus(env) : Cmd.none());
         }
+        if (msg instanceof ToggleBlame()) { // also a command in the palette, with the dialog closed
+            return keep(m, m.prefs().blame(!m.prefs().blame()), env, false);
+        }
         if (msg instanceof Saved(var note)) {
             return Next.of(note.fold(n -> n.isEmpty() ? m : m.notice(n), e -> m.notice("Could not save settings: " + e)));
         }
@@ -345,7 +352,7 @@ final class Settings {
         var p = m.prefs();
         var agent = p.agent();
         return switch (msg) {
-            case Show _, Saved _ -> Next.of(m);
+            case Show _, Saved _, ToggleBlame _ -> Next.of(m); // handled above
             case CodexStatus(var status) -> Next.of(with(m, o.codex(status.fold(x -> x, e -> "Could not ask Codex: " + e))));
             case SetService(var service) -> {
                 var d = o.draft();

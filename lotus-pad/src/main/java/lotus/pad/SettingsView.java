@@ -309,6 +309,8 @@ final class SettingsView {
                 k.toggle(p.autoClose(), new Settings.ToggleAutoClose())));
         out.add(row(k, "Predict the rest of the line", "As you type, the model suggests how the line goes on; Tab "
                 + "takes it. Each suggestion is a request to the model.", k.toggle(p.predict(), new Settings.TogglePredict())));
+        out.add(row(k, "Blame the caret's line", "Who last changed the line and when, faintly after it, in a git "
+                + "repository.", k.toggle(p.blame(), new Settings.ToggleBlame())));
         return out;
     }
 }

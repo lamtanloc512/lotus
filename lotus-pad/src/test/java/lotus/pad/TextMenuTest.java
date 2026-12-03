@@ -655,6 +655,7 @@ class TextMenuTest {
         git.versions.put(C1 + ":main.py", "import os\n");
         git.versions.put(C2 + "^:main.py", "import os\n");
         git.versions.put(C2 + ":main.py", "import os\nos.\n");
+        git.blamedBy = commit(C2, "Use os in main");
         return git;
     }
 
@@ -730,7 +731,8 @@ class TextMenuTest {
                     "Go to Symbol in Project…", "Go Back", "Go Forward", "Show Problems"),
             List.of("Rename Symbol…", "Format Document", "Format Selection", "Quick Fix…", "Add to Agent Thread"),
             List.of("Cut", "Copy", "Copy and Trim", "Paste", "Select All", "Find and Replace…"),
-            List.of(Menus.finder(), "Open in Terminal", "Copy Permalink to Line", "View File History"));
+            List.of(Menus.finder(), "Open in Terminal", "Copy Permalink to Line", "View File History",
+                    "Show Commit for Line", "Compare with HEAD"));
 
     private static List<List<MenuEntry.Item<Pad.Msg>>> groups(Pad.Model m, boolean served) {
         var out = new ArrayList<List<MenuEntry.Item<Pad.Msg>>>();
@@ -768,7 +770,8 @@ class TextMenuTest {
         var bare = pad(port).doubleClick("notes.txt").settle();
         assertThat(enabled(bare.state(), false)).containsExactly("Show Problems", "Add to Agent Thread", "Paste",
                 "Select All", "Find and Replace…", Menus.finder(), "Open in Terminal");
-        var full = inRepository(withHistory(), new Desk()).key("down").key("shift-down").settle();
+        var full = inRepository(withHistory(), new Desk()).key("down").key("shift-down").settle()
+                .advance(Blame.REST).settle(); // the line's blame is known once the text rests
         assertThat(enabled(full.state(), true)).containsExactlyElementsOf(GROUPS.stream().flatMap(List::stream)
                 .filter(l -> !l.equals("Go Back") && !l.equals("Go Forward")).toList());
         var shape = Menus.text(bare.state(), false).stream().map(e -> e instanceof MenuEntry.Item<Pad.Msg> i ? i.label() : "-").toList();
@@ -817,6 +820,8 @@ class TextMenuTest {
         ids.put("Open in Terminal", "file.open-terminal");
         ids.put("Copy Permalink to Line", "git.permalink");
         ids.put("View File History", "git.file-history");
+        ids.put("Show Commit for Line", "git.line-commit");
+        ids.put("Compare with HEAD", "git.compare-head");
         ids.put(Menus.finder(), "file.reveal");
         var pressed = java.util.Map.of("Cut", "mod-x", "Copy", "mod-c", "Paste", "mod-v", "Select All", "mod-a");
         var app = inRepository(withHistory(), new Desk());
@@ -849,7 +854,8 @@ class TextMenuTest {
                 .containsEntry("Add to Agent Thread", key.apply("mod-shift-period"))
                 .containsEntry("Go to Declaration", "").containsEntry("Show Outgoing Calls", "")
                 .containsEntry("Format Selection", "").containsEntry("Copy and Trim", "")
-                .containsEntry("Copy Permalink to Line", "").containsEntry("View File History", "");
+                .containsEntry("Copy Permalink to Line", "").containsEntry("View File History", "")
+                .containsEntry("Show Commit for Line", "").containsEntry("Compare with HEAD", "");
     }
 
     /** What Zed binds that Lotuspad could not: none of those keys are invented, and what Lotuspad had keeps its key. */

@@ -451,7 +451,7 @@ final class PadView {
         if (m.found().isPresent()) {
             editor = editor.select(m.found().get(), m.token());
         }
-        editor = Predict.decorate(Code.decorate(editor, m, d, t), m, d, t).minimap(true).gutterMarks(Changes.bars(m.projects().changes(), d, t));
+        editor = Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t).minimap(true).gutterMarks(Changes.bars(m.projects().changes(), d, t));
         return ui.column(editor.key("doc-" + d.id())).grow(1)
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
     }

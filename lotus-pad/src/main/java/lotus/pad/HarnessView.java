@@ -815,6 +815,23 @@ final class HarnessView {
             case Harness.RewindView _ -> throw new IllegalStateException("drawn by rewindDialog");
             case GitPanel.Diff _ -> throw new IllegalStateException("drawn by GitPanel");
             case Review.Open _ -> throw new IllegalStateException("drawn by Review");
+            case Harness.HeadView(var change, var head) -> {
+                path = change.path();
+                var n = change.counts();
+                badge = ui.row(k.text("+" + n[0], Type.SM).color(t.success()), k.text("−" + n[1], Type.SM)
+                        .color(t.destructive())).gap(t.space(1.5f));
+                var summary = ui.row(k.text("HEAD", Type.XS).fontFamily(t.fonts().mono()).color(t.info()),
+                                k.text(head.isEmpty() ? "" : FileGit.shortId(head), Type.XS).fontFamily(t.fonts().mono())
+                                        .color(t.mutedForeground()),
+                                k.text("against the editor's text, saved or not", Type.SM).color(t.foreground())
+                                        .maxLines(1).grow(1))
+                        .gap(t.space(2)).align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(4)));
+                body = ui.column(summary, k.separator(),
+                        change.before().equals(change.after()) ? k.muted("The text is as it is in HEAD.")
+                                : ui.column(diffView(change, Optional.empty(), k)).grow(1).scrollY()
+                                        .key("dialog-head-" + change.path()))
+                        .grow(1);
+            }
             case Harness.CommitView(var commit, var change) -> {
                 path = change.path();
                 var n = change.counts();

@@ -33,6 +33,8 @@ final class ScriptedGit implements GitPort {
     final Map<String, List<Git.Commit>> history = new HashMap<>();
     /** The text of a file in a revision other than HEAD, by {@code rev:path} as {@link Git.Rev#object} writes it. */
     final Map<String, String> versions = new HashMap<>();
+    /** The commit {@code blame} gives every line, or nothing to refuse it. */
+    Git.Commit blamedBy;
     final List<String> asked = new ArrayList<>();
     /** Called inside {@code status}, to see how many run at once or to hold one. */
     Runnable duringStatus = () -> { };
@@ -129,7 +131,11 @@ final class ScriptedGit implements GitPort {
 
     @Override
     public List<Git.Commit> blame(Path r, String path, String text) {
-        throw nope();
+        if (blamedBy == null) {
+            throw nope();
+        }
+        asked.add("blame " + path);
+        return text.lines().map(l -> blamedBy).toList();
     }
 
     @Override

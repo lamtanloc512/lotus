@@ -293,6 +293,32 @@ khi không có gì để commit, message trống (trừ khi amend), có xung đ�
 đó. `GitEndToEndTest` chạy trên kho thật: stage, commit bằng bàn phím, stage một trong hai hunk, huỷ ở lần bấm thứ
 hai, tạo nhánh mới từ ô nhập và quay lại qua menu, và một hook pre-commit từ chối.
 
+## Blame và diff với HEAD (task 4.5)
+
+`lotus.pad.Blame` đặt git cạnh caret, như Zed và GitLens. State của nó là `Changes.State.blame`, một `Blame.Entry`
+cho mỗi file (`Asking`, `Known` với một commit cho mỗi dòng, hoặc `Failed`), mỗi entry nói về một nội dung và một
+HEAD.
+
+- **Dòng có caret.** Ai đổi nó lần cuối và khi nào, hiện mờ sau chữ: `Author, 2026-11-30 · subject` (tiêu đề cắt ở
+  60 ký tự), hoặc "You, not committed yet" cho dòng đã đổi trong editor hoặc trên đĩa. Đó là một `Ghost` (task 6.6)
+  ở cuối dòng, nên không đẩy gì đi; phần dự đoán cuối dòng được ưu tiên, và vùng chọn che nó đi.
+- **Khi nào hỏi git.** Sau mỗi message, `Blame.follow` xem file đang hiện: khi entry không nói về nội dung và HEAD
+  hiện tại, nó thành `Asking` và một `Due` tới sau 500 ms; `Due` cho nội dung đã gõ tiếp thì không hỏi gì. Đây là
+  blame của buffer (`GitPort.blame` đọc nội dung từ input, `--contents -`), nên các dòng không bao giờ lệch khỏi nội
+  dung và dòng chưa lưu là chưa commit. Chỉ file mà `Changes` đã đọc (có trong HEAD hoặc mới) mới được hỏi: không hỏi
+  ngoài kho, cho file nhị phân hoặc trên 2 triệu ký tự. Lỗi thì không hiện gì.
+- **Show Commit for Line** mở commit đổi dòng có caret lần cuối trong dialog commit của lịch sử file
+  (`FileGit.OpenCommit`); dòng chưa commit thì báo như vậy.
+- **Compare with HEAD** mở buffer, đã lưu hay chưa, so với bản gốc mà gutter đã giữ (`Harness.HeadView`, kèm các
+  hunk và số dòng); file không có trong HEAD thì báo như vậy.
+- Cả hai có trong menu chuột phải, sau View File History, và trong palette, cùng Toggle Line Blame. "Blame the
+  caret's line" trong Settings (`Prefs.blame`, mặc định bật) tắt nó.
+
+Luật (`BlameLawsTest`): nhãn là một dòng, tác giả đứng đầu, dài không quá giới hạn của tiêu đề; cuối dòng nằm trên
+dòng đó, ở dấu xuống dòng hoặc cuối nội dung. `GitEndToEndTest` chạy trên kho thật: dòng đã commit ghi tác giả và
+commit, dòng đã đổi là chưa commit, một lần sửa che blame cho tới khi nội dung đứng yên, Show Commit for Line và
+Compare with HEAD mở dialog của chúng, và setting tắt nó.
+
 ## Review một phiên (task 4.11)
 
 `lotus.pad.Review` là một dialog cho cả phiên: model và update thuần (`Review.Open`, một `Harness.Dialog`: phiên,
@@ -333,7 +359,7 @@ push từ một nhánh và mở trang của nó.
 | 4.2 status, diff, nhánh | dựng `GitPort` chạy dòng lệnh; thêm `GitPort git` vào `Pad.Env` với mặc định `GitPort.NONE`; `status`, `branches`, `diff` |
 | 4.3 dấu ở gutter, trạng thái cây | khi mở hoặc lưu file, và khi HEAD hay index đổi: `show(root, Rev.INDEX, path)` lấy văn bản gốc. Mỗi lần sửa: `Gutter.follow` ngay trong `update`, rồi một command latest-wins diff văn bản gốc với buffer (`lotus.agent.Diff.lines` sang `Patch.Line`, rồi `Patch.of(script, 0)` và `Gutter.marks`). Panel thư mục: `tints(status)` |
 | 4.4 stage, commit, đổi nhánh | `status` chia theo `staged()` và `unstaged()`; `stage` và `unstage` theo file; `diff(root, compare, path, 3)` rồi `apply(.., STAGE / UNSTAGE / DISCARD)` theo hunk; `commit`; `branches` và `switchTo` |
-| 4.5 blame, diff với HEAD | `blame(root, path, bufferText)`, để các dòng chưa lưu hiện là chưa commit; `diff(root, HEAD, path, 3)` hoặc `show(root, Rev.HEAD, path)` so với buffer |
+| 4.5 blame, diff với HEAD | `blame(root, path, bufferText)`, để các dòng chưa lưu hiện là chưa commit; bản gốc `show(root, Rev.HEAD, path)` mà gutter đã giữ, so với buffer |
 | 4.10 mỗi phiên agent một worktree | `addWorktree(root, at, "lotus/<session>", "HEAD")` (bị khoá), agent của phiên nhận `at` làm gốc; `worktrees` cho panel projects; `removeWorktree` khi đóng phiên |
 | 4.11 review và commit từ một phiên | các `FileChange` của chính phiên cho diff; `root`, `status`, `stage` và `commit` trong thư mục của phiên; `remotes` và `push` cho pull request |
 

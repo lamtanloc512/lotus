@@ -161,26 +161,36 @@ final class Changes {
      * @param repo  the last status read of the open folder, once there is one (a plain folder never has one)
      * @param run   the status machine
      * @param files the open files with a path, by path
+     * @param blame the commit of each line of the files whose blame was asked for ({@link Blame}), by path
      */
-    record State(Optional<Repo> repo, Run run, Map<Path, File> files) {
+    record State(Optional<Repo> repo, Run run, Map<Path, File> files, Map<Path, Blame.Entry> blame) {
         State {
             Objects.requireNonNull(repo, "repo");
             Objects.requireNonNull(run, "run");
             files = Map.copyOf(files);
+            blame = Map.copyOf(blame);
+        }
+
+        State(Optional<Repo> repo, Run run, Map<Path, File> files) {
+            this(repo, run, files, Map.of());
         }
 
         static final State EMPTY = new State(Optional.empty(), Run.IDLE, Map.of());
 
         State repo(Optional<Repo> r) {
-            return new State(r, run, files);
+            return new State(r, run, files, blame);
         }
 
         State run(Run r) {
-            return new State(repo, r, files);
+            return new State(repo, r, files, blame);
         }
 
         State files(Map<Path, File> f) {
-            return new State(repo, run, f);
+            return new State(repo, run, f, blame);
+        }
+
+        State blame(Map<Path, Blame.Entry> b) {
+            return new State(repo, run, files, b);
         }
 
         /** The git folders to follow beside the folders the panel shows. */
