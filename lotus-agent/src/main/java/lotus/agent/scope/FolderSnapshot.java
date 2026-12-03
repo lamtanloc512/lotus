@@ -92,6 +92,8 @@ public final class FolderSnapshot {
             if (after.isPresent() && before.isPresent()) {
                 if (!before.get().equals(after.get())) {
                     events.add(new AgentEvent.FileChanged(path, before.get(), after.get()));
+                } else if (!files.containsKey(path) && now.containsKey(path)) {
+                    unknown.add(path); // a new empty file: nothing to diff, but it exists
                 }
             } else {
                 unknown.add(path);
@@ -117,7 +119,23 @@ public final class FolderSnapshot {
             var names = new ArrayList<String>();
             files.forEach(f -> names.add(f.path()));
             names.addAll(unknown);
-            return names.isEmpty() ? "" : "Files changed by the command: " + String.join(", ", names);
+            return names.isEmpty() ? "" : NOTE + String.join(", ", names);
+        }
+
+        /** What {@link #note} starts with. */
+        public static final String NOTE = "Files changed by the command: ";
+
+        /**
+         * The files a command's output names in its {@link #note}, in order; empty when it has none. A name that
+         * itself holds a comma and a space is cut there. Pure; the law is that the names of a note read back.
+         */
+        public static List<String> named(String output) {
+            int at = output.lastIndexOf(NOTE);
+            if (at < 0 || at > 0 && output.charAt(at - 1) != '\n') {
+                return List.of();
+            }
+            var line = output.substring(at + NOTE.length()).lines().findFirst().orElse("");
+            return line.isBlank() ? List.of() : List.of(line.split(", "));
         }
     }
 
