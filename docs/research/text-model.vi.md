@@ -184,6 +184,16 @@ một vị trí head. 1.5 phải gộp các vùng chồng hoặc chạm nhau tr�
 thay thế cho mỗi vùng chọn, và phép kiểm thứ tự của hàm dựng canh luật gộp. Sau mỗi delta, hai đầu của mỗi
 vùng chọn dời bằng `map`: con trỏ vừa gõ dùng `AFTER`, để nó nằm sau văn bản của chính nó.
 
+Đã làm (2026-12-03) thành `lotus.core.Selections`, một giá trị: các vùng gồm anchor và head, đã sắp xếp,
+không chồng cũng không chạm nhau (hàm dựng từ chối mọi thứ khác; `Selections.of` tạo dạng chuẩn), và một vùng
+chính. Vùng gộp quay theo hướng của vùng chính nếu nó chứa vùng chính, nếu không thì theo hướng của vùng đầu
+tiên. `replace` và `type` dựng một `Delta` với một thay thế cho mỗi vùng và để một con trỏ sau mỗi chỗ;
+`map` dời con trỏ với `AFTER` và giữ hai đầu của vùng chọn bên trong phần nó chọn. Luật trong
+`SelectionsLawsTest`: dạng chuẩn đã sắp xếp, tách rời, luỹ đẳng và không phụ thuộc thứ tự đưa vào, và phủ đúng
+phần đã phủ; vùng chính chứa vùng chính được đưa vào; gõ ở mọi vùng bằng gõ ở từng vùng, từ cuối lên; gõ dời
+con trỏ như ánh xạ qua delta của nó; ánh xạ qua thay đổi rỗng không đổi gì. Editor vẫn giữ một vùng chọn; 1.6
+đưa `Selections` vào `TextEdit` và thêm các lệnh.
+
 **Display map (1.7).** Display map đổi dòng văn bản thành hàng trên màn hình, cho wrap và fold. Nó là hàm
 thuần của rope, các fold, bề rộng wrap và cỡ tab. Delta cho biết các dòng bị chạm: từ
 `before.lineOf(r.from())` tới `before.lineOf(r.to())` cho mỗi thay thế, ánh xạ sang văn bản mới. Các hàng

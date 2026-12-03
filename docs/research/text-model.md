@@ -185,6 +185,16 @@ offset. 1.5 must merge overlapping or touching selections first. Then typing bui
 replacement per selection, and the constructor's ordering check guards the merge law. After any delta,
 each selection's ends move by `map`: the caret that typed uses `AFTER`, so it lands after its own text.
 
+Built (2026-12-03) as `lotus.core.Selections`, a value: ranges of anchor and head, sorted, neither
+overlapping nor touching (the constructor refuses anything else; `Selections.of` makes the normal form), and a
+primary. A joined selection points the way the primary does if it holds it, else the way the first of them
+does. `replace` and `type` build one `Delta` with a replacement per selection and leave a caret after each;
+`map` moves a caret with `AFTER` and keeps a selection's ends inside what it selected. Laws in
+`SelectionsLawsTest`: the normal form is sorted, apart, idempotent and independent of the order given, and
+covers what was covered; the primary holds the given primary; typing at every selection is typing at each,
+last first; typing moves carets as mapping through its delta does; mapping through no change changes nothing.
+The editor still keeps one selection; 1.6 puts `Selections` in `TextEdit` and adds the commands.
+
 **The display map (1.7).** The display map turns text lines into screen rows, for wrap and fold. It is a
 pure function of the rope, the folds, the wrap width and the tab size. The delta gives the touched lines:
 from `before.lineOf(r.from())` to `before.lineOf(r.to())` for each replacement, mapped into the new text.

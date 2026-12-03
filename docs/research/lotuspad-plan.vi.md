@@ -45,7 +45,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 1.2 | Cài buffer và property test | M | S | 1.1 | merged (B-tree bất biến trong `Rope`, `Rope.builder()`, số đo trong `text-model.vi.md`) |
 | 1.3 | Undo theo delta, gộp các lần gõ liền nhau | M | S | 1.2 | done |
 | 1.4 | Chuyển `Editor`, `Interaction`, `Editors`, `Highlights`, `Pad.Doc` sang buffer mới | L | O | 1.2 | done |
-| 1.5 | Mô hình nhiều selection và luật gộp chồng lấn | M | O | 1.4 | todo |
+| 1.5 | Mô hình nhiều selection và luật gộp chồng lấn | M | O | 1.4 | done |
 | 1.6 | Lệnh multi-cursor: ⌘D, thêm caret trên hoặc dưới, chọn theo cột | M | S | 1.5 | todo |
 | 1.7 | Thiết kế display map (dòng văn bản sang dòng màn hình) dùng chung cho wrap và fold | M | O | 1.4 | todo |
 | 1.8 | Soft wrap: hình học, di chuyển caret, gutter, minimap | L | O | 1.7 | todo |
