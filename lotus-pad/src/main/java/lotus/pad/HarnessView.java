@@ -1219,9 +1219,12 @@ final class HarnessView {
                         k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.ModePick(), a));
         var model = k.item(Kit.Size.DEFAULT, false, List.of(k.text(shownModel(h), Type.XS).color(t.foreground()).maxLines(1),
-                        k.text(ModelMenu.effortLabel(h.effort()), Type.XS).color(t.mutedForeground()).maxLines(1),
                         k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
                 .onPressAt(Harness.ShowModels::new);
+        // the effort has a chip of its own beside the model's, for a model that takes more than one
+        var effort = k.item(Kit.Size.DEFAULT, false, List.of(k.text(ModelMenu.effortLabel(h.effort()), Type.XS)
+                                .color(t.mutedForeground()).maxLines(1), k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
+                .onPressAt(ModelMenu.ShowEffort::new);
         var use = ContextUse.of(h);
         // the ring is a square like the buttons beside it, so the row's gaps are even and its centres in line
         float cell = k.metrics(Kit.Size.DEFAULT).height();
@@ -1237,7 +1240,8 @@ final class HarnessView {
         // send and stop are two buttons in one place: keyed apart, one grows in as the other fades out
         var send = ui.row(List.of(button.enter(lotus.kit.Motion.swap()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.swap()))
                 .key(s.busy() ? "stop" : "send")));
-        var tools = ui.row(plus, mode, ui.spacer(), model, ring, send).gap(t.space(1)).align(Align.CENTER).height(cell);
+        var tools = (ModelMenu.efforts(m).size() > 1 ? ui.row(plus, mode, ui.spacer(), model, effort, ring, send)
+                : ui.row(plus, mode, ui.spacer(), model, ring, send)).gap(t.space(1)).align(Align.CENTER).height(cell);
         // the box's corners are concentric with the send button in its corner: radius = button + inset
         float inset = t.space(2.5f);
         var box = ui.column(ui.column(field).padding(Insets.symmetric(0, t.space(1))), tools)

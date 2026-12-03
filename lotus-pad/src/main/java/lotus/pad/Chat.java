@@ -21,12 +21,13 @@ import lotus.agent.Session;
  * @param folded    the panel's sections closed to their header
  * @param split     where the panel's divider is: the part of its height above the Changes section, in
  *                  [{@link #SPLIT_MIN}, {@link #SPLIT_MAX}]
- * @param models    the models the agent's service lists, as far as they were asked for
- * @param backend   what runs the model, as the panel names it (a service's name, Codex, or a host)
+ * @param catalogs  the models each provider lists, by host, as far as they were asked for: loading, failed or listed
+ * @param running   what runs the model now: its name as the panel shows it (a service's name, Codex, or a host), its
+ *                  protocol and its address
  * @param took      how long each session's last finished turn took, in whole seconds
  */
-record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, float split, Settings.Models models,
-            String backend, Map<String, Integer> took) {
+record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, float split,
+            Map<String, Settings.Models> catalogs, ModelMenu.Backend running, Map<String, Integer> took) {
 
     /** The least and most of the panel's height the sections above Changes take. */
     static final float SPLIT_MIN = 0.15f, SPLIT_MAX = 0.85f;
@@ -36,12 +37,13 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         unclipped = Set.copyOf(unclipped);
         folded = Set.copyOf(folded);
         split = Float.isNaN(split) ? 0.5f : Math.clamp(split, SPLIT_MIN, SPLIT_MAX);
-        Objects.requireNonNull(models, "models");
-        Objects.requireNonNull(backend, "backend");
+        catalogs = Map.copyOf(catalogs);
+        Objects.requireNonNull(running, "running");
         took = Map.copyOf(took);
     }
 
-    static final Chat EMPTY = new Chat(Set.of(), Set.of(), Set.of(), 0.5f, Settings.Models.NONE, "", Map.of());
+    static final Chat EMPTY = new Chat(Set.of(), Set.of(), Set.of(), 0.5f, Map.of(),
+            new ModelMenu.Backend("", lotus.agent.scope.AgentSettings.Provider.OPENAI, ""), Map.of());
 
     /** The right-hand panel's sections, top to bottom. */
     enum Section {
@@ -88,7 +90,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(key)) {
             set.add(key);
         }
-        return new Chat(set, unclipped, folded, split, models, backend, took);
+        return new Chat(set, unclipped, folded, split, catalogs, running, took);
     }
 
     /** Part {@code key}'s long text shown whole, or clipped again. */
@@ -97,7 +99,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(key)) {
             set.add(key);
         }
-        return new Chat(flipped, set, folded, split, models, backend, took);
+        return new Chat(flipped, set, folded, split, catalogs, running, took);
     }
 
     /** Section {@code s} folded to its header, or opened again. */
@@ -106,25 +108,44 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(s)) {
             set.add(s);
         }
-        return new Chat(flipped, unclipped, set, split, models, backend, took);
+        return new Chat(flipped, unclipped, set, split, catalogs, running, took);
     }
 
     Chat split(float at) {
-        return new Chat(flipped, unclipped, folded, at, models, backend, took);
+        return new Chat(flipped, unclipped, folded, at, catalogs, running, took);
     }
 
+    /** The models {@code host} lists, as far as they were asked for: none for a host nobody asked. */
+    Settings.Models models(String host) {
+        return catalogs.getOrDefault(host, Settings.Models.NONE);
+    }
+
+    /** The models the running provider lists. */
+    Settings.Models models() {
+        return models(running.host());
+    }
+
+    /** These with {@code m} as what its host lists. */
     Chat models(Settings.Models m) {
-        return new Chat(flipped, unclipped, folded, split, m, backend, took);
+        var map = new HashMap<>(catalogs);
+        map.put(m.host(), m);
+        return new Chat(flipped, unclipped, folded, split, map, running, took);
     }
 
-    Chat backend(String b) {
-        return new Chat(flipped, unclipped, folded, split, models, b, took);
+    /** These with {@code b} as what runs the model. */
+    Chat running(ModelMenu.Backend b) {
+        return new Chat(flipped, unclipped, folded, split, catalogs, b, took);
+    }
+
+    /** What runs the model, as the panel names it. */
+    String backend() {
+        return running.name();
     }
 
     /** Session {@code id}'s last turn took {@code seconds}. */
     Chat took(String id, int seconds) {
         var map = new HashMap<>(took);
         map.put(id, seconds);
-        return new Chat(flipped, unclipped, folded, split, models, backend, map);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, map);
     }
 }
