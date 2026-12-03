@@ -16,7 +16,7 @@ import lotus.agent.Session;
  * user's press flips it from that default, so a card the user never touched closes by itself when its tool ends,
  * and one the user opened stays open.
  *
- * @param flipped   the parts the user turned from their default, by key ({@link #card}, {@link #thought})
+ * @param flipped   the parts the user turned from their default, by key ({@link #card}, {@link #thought}, {@link #steps})
  * @param unclipped the parts whose long text the user asked to see whole
  * @param folded    the panel's sections closed to their header
  * @param split     where the panel's divider is: the part of its height above the Changes section, in
@@ -57,6 +57,11 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
     /** The key of tool call {@code call}'s card in session {@code session}. */
     static String card(String session, String call) {
         return session + ":tool:" + call;
+    }
+
+    /** The key of the group of steps whose first tool call is {@code call} in session {@code session} ({@link Steps}). */
+    static String steps(String session, String call) {
+        return session + ":steps:" + call;
     }
 
     /** The key of the thinking at item {@code index} of session {@code session}. */

@@ -22,7 +22,7 @@ public final class AppServerEvents {
     }
 
     /** What a message says. */
-    public sealed interface Event permits Agent, Patching, Changed, Ask, CommandStarted, Done, Failed {
+    public sealed interface Event permits Agent, Patching, Changed, Ask, CommandStarted, Input, Done, Failed {
     }
 
     /** An event for the transcript as it is. */
@@ -71,6 +71,16 @@ public final class AppServerEvents {
 
     /** A command started: what it changes in the folder is looked for when it ends. */
     public record CommandStarted(String call) implements Event {
+    }
+
+    /**
+     * The user's words went into the thread (a {@code userMessage} item), under the client id they were sent with:
+     * {@code turn/steer}'s {@code clientUserMessageId}, or {@code ""} for none (a turn's own request).
+     */
+    public record Input(String client) implements Event {
+        public Input {
+            Objects.requireNonNull(client, "client");
+        }
     }
 
     /** The turn finished. */
@@ -253,6 +263,7 @@ public final class AppServerEvents {
     private static List<Event> started(JsonNode item) {
         var id = item.path("id").asText();
         return switch (item.path("type").asText()) {
+            case "userMessage" -> List.of(new Input(item.path("clientId").asText("")));
             case "commandExecution" -> List.of(new Agent(new AgentEvent.ToolCall(id, "execute",
                     CodexEvents.object("command", item.path("command").asText()), "")), new CommandStarted(id));
             case "mcpToolCall" -> List.of(new Agent(new AgentEvent.ToolCall(id,

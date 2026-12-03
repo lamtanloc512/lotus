@@ -199,11 +199,15 @@ class AgentChatTest {
         var port = new Port();
         port.output = "total 3\nGreeting.java";
         var app = asked(port);
-        assertThat(app.dump()).contains("text \"Ran a command\"").doesNotContain("$ ls -la");
-        app.press("Ran a command").settle();
+        assertThat(app.dump()).contains("text \"Ran a command\"").doesNotContain("$ ls -la").doesNotContain("Ran ls -la");
+        app.press("Ran a command").settle(); // the group opens to a row for the call
+        assertThat(app.dump()).contains("text \"Ran ls -la\"").doesNotContain("$ ls -la");
+        app.press("Ran ls -la").settle(); // and the row to the call's detail
         assertThat(app.dump()).contains("$ ls -la\ntotal 3\nGreeting.java");
+        app.press("Ran ls -la").settle();
+        assertThat(app.dump()).doesNotContain("$ ls -la").contains("text \"Ran ls -la\"");
         app.press("Ran a command").settle();
-        assertThat(app.dump()).doesNotContain("$ ls -la");
+        assertThat(app.dump()).doesNotContain("Ran ls -la");
     }
 
     @Example
@@ -224,7 +228,9 @@ class AgentChatTest {
         }
         port.output = lines.toString();
         var app = asked(port);
-        app.press("Read Greeting.java").settle();
+        app.press("Read Greeting.java").settle(); // the group's line, then the call's row (the same words)
+        var id = app.state().harness().session().id();
+        app.send(new Harness.Flip(Chat.card(id, "c1"))).settle();
         assertThat(app.dump()).contains("line 12\n… 28 more lines").contains("Show all 40 lines");
         app.press("Show all 40 lines").settle();
         assertThat(app.dump()).contains("line 40").contains("Show less");

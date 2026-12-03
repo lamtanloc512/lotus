@@ -10,6 +10,12 @@ stream-json and control protocol from a script chosen by the request's words, in
   broke    Claude Code's own error message and an error result (a spent credit balance)
   die      ends the process without a result
   stall    says one thing and then nothing, whatever it is sent
+  steer    Bash `sleep 1`, then waits for a user line with a uuid (a steer): it is `queued`, `started` after the
+           tool's result, and the reply says what it heard
+  steer late  a reply, then waits for a steer, ends the turn, and runs the steer as a turn of its own
+  steer stop  Bash `sleep 1`, a steer, then answers cancel_async_message (`cancelled`) until an interrupt
+
+With `--log FILE`, every line it reads is also appended to FILE.input.
 
 `auth status [--text]` says Ann is signed in. `--log FILE` (before Claude Code's arguments) appends each command line to FILE; `--resume ID` is the session's id.
 """
@@ -42,7 +48,65 @@ def out(o):
 
 def read():
     line = sys.stdin.readline()
+    if line and log:
+        with open(log + ".input", "a") as f:
+            f.write(line)
     return json.loads(line) if line else None
+
+
+pending = []  # (uuid, text) of steers read and not taken in yet
+
+
+def lifecycle(uuid, state):
+    out({"type": "command_lifecycle", "command_uuid": uuid, "state": state, "uuid": "lc-" + state,
+         "session_id": session})
+
+
+def controlled(msg):
+    """Answers a control request read during a turn; True for an interrupt."""
+    sub = msg["request"].get("subtype")
+    body = {}
+    if sub == "cancel_async_message":
+        uuid = msg["request"].get("message_uuid")
+        found = [p for p in pending if p[0] == uuid]
+        for p in found:
+            pending.remove(p)
+            lifecycle(uuid, "cancelled")
+        body = {"cancelled": bool(found)}
+    elif sub == "interrupt":
+        body = {"still_queued": [p[0] for p in pending]}
+    out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"],
+                                                  "response": body}})
+    if sub == "interrupt":
+        out({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": session})
+        return True
+    return False
+
+
+def steered(until_interrupt=False):
+    """Reads during a turn until a steer comes (or, with until_interrupt, an interrupt): the steer's text."""
+    text = None
+    while True:
+        msg = read()
+        if msg is None:
+            sys.exit(0)
+        if msg.get("type") == "user" and msg.get("uuid"):
+            lifecycle(msg["uuid"], "queued")
+            pending.append((msg["uuid"], msg["message"]["content"]))
+            text = msg["message"]["content"]
+            if not until_interrupt:
+                return text
+        elif msg.get("type") == "control_request" and controlled(msg):
+            return text
+
+
+def take():
+    """The steers read so far, taken in by the model now."""
+    taken = list(pending)
+    pending.clear()
+    for uuid, _ in taken:
+        lifecycle(uuid, "started")
+    return taken
 
 
 def init():
@@ -158,6 +222,28 @@ def turn(text):
     elif "die" in text:
         sys.stderr.write("something broke\n")
         sys.exit(3)
+    elif "steer late" in text:
+        assistant([{"type": "text", "text": "Almost done"}])
+        heard = steered()
+        result()
+        taken = take()
+        init()
+        assistant([{"type": "text", "text": "heard: " + heard}], 3)
+        result()
+        for uuid, _ in taken:
+            lifecycle(uuid, "completed")
+    elif "steer stop" in text:
+        assistant([{"type": "tool_use", "id": "toolu_8", "name": "Bash", "input": {"command": "sleep 1"}}])
+        steered(until_interrupt=True)
+    elif "steer" in text:
+        assistant([{"type": "tool_use", "id": "toolu_8", "name": "Bash", "input": {"command": "sleep 1"}}])
+        heard = steered()
+        tool_result("toolu_8", "slept")
+        taken = take()
+        assistant([{"type": "text", "text": "heard: " + heard}], 2)
+        result()
+        for uuid, _ in taken:
+            lifecycle(uuid, "completed")
     elif "stall" in text:
         assistant([{"type": "text", "text": "thinking"}])
         import time

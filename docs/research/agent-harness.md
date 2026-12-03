@@ -93,6 +93,70 @@ Claude Code is a third backend: Lotuspad drives the user's own `claude` program 
 one process per session, and its questions become approval cards. The design, the permission protocol and what
 does not apply inside Claude Code are in [claude-code-backend.md](claude-code-backend.md).
 
+## Steering
+
+A request written while the agent works goes into the running turn (task 8.1): the model reads it at its next
+step instead of after the turn. The design rests on three things.
+
+- **The model.** `Session.steer(text)` adds a `Session.Steer(id, text, delivered=false)`: it is always among the last
+  items (what the turn does meanwhile goes before it) until `AgentEvent.Steered(id)` marks it, and every steer sent
+  before it, read; it then stays where it stands. A steer is part of the turn it was sent into, so it starts no turn
+  of its own (the plan card, checkpoints and the turn's end look past it). `Session.end(s, finished)` takes the
+  unread ones out of the transcript, in order (`Session.Unsent`); `Session.withdraw(id)` takes back a refused steer
+  and the ones after it. Laws (`SteeringLawsTest`, jqwik over any sequence of sends, answers, reads and agent events
+  in a turn): a steer is in exactly one place (read in the transcript, waiting, refused, or given back by the end),
+  so it is never lost and never read twice; the order of steers is kept in each of those places; the end gives back
+  exactly what was waiting; reading twice changes nothing. The session file (format 5) keeps a read steer as an
+  `item steer` line and never writes an unread one: like the queue, it is the user's words in flight.
+- **The port.** `AgentPort.steer(root, session, id, text)` answers whether the backend took the steer into the turn.
+  Lotuspad asks about one steer at a time per session (`Harness.Layout.sending`), so a backend gets them in the order
+  sent; a refusal sends that steer and every later one to the end of the queue; when the turn ends, unread steers go
+  first in the queue (finished or failed) or back into the composer (stopped), `Harness.ended`, with its laws in
+  `SteerEndLawsTest`. A backend never keeps a steer it took for a later turn, so what the turn did not read is the
+  caller's to send.
+- **The backends.**
+  - Codex's app server: `turn/steer` with `threadId`, `expectedTurnId` and the input, and the steer's id as
+    `clientUserMessageId`. The schema of codex-cli 0.173.0 (`codex app-server generate-json-schema`) gives the answer
+    (`TurnSteerResponse { turnId }`) and the errors (`activeTurnNotSteerable` with `NonSteerableTurnKind` review or
+    compact, an `expectedTurnId` that is not the active turn, no active turn); the input comes back as a
+    `userMessage` thread item whose `clientId` is that id, and that `item/started` is the `Steered`. A real run
+    (three `sleep 3` commands, a steer during the first) showed the item right after the answer, while the command
+    still ran, and the model's final sentence carried the code word the steer asked for. `codex exec` cannot be
+    steered.
+  - Claude Code 2.1.307: a second `{"type":"user","uuid":…}` line on the input of the running `claude -p` process.
+    Measured (see below): Claude Code takes it in at the next tool boundary, inside the turn, and writes
+    `command_lifecycle` lines for that uuid (`queued` when read, `started` when the model takes it in, `completed`);
+    `started` is the `Steered`. A steer the turn ends before taking in is run by Claude Code as a turn of its own right
+    after the `result`, so the run goes on into that turn instead of ending (else it would run twice). Stop first
+    sends `cancel_async_message` for each unread steer (`cancelled: true`, and no turn runs for it), then the interrupt;
+    without the cancel, Claude Code runs it after the interrupt (`still_queued`).
+  - AgentScope 2.0.5: a per-session inbox, drained by a middleware (`MiddlewareBase.onReasoning`) before each
+    reasoning step into the conversation (this call's input and the agent state's context, so later steps keep it),
+    then `Steered`. The `Hook` and `PreReasoningEvent` API is marked for removal in 2.0.5, so a middleware is used. A
+    steer that arrives during the last step stays unread: the inbox is closed when the run ends and Lotuspad sends it
+    as the next request.
+
+What Claude Code does with a second user line was measured with the real `claude` 2.1.307 binary and Lotuspad's own
+flags (`ClaudeCodeRealTest.aSteerReachesTheModelMidTurn`), against a stand-in model server on localhost
+(`-Dlotus.claudeBaseUrl`), because the account at hand had no credit for a real model call. The stand-in asked for
+three `sleep 3` Bash calls one by one and logged each request. The steer was written right after the first
+`tool_use`; the second model request already held it, after the first `tool_result`, as "The user sent a new message
+while you were working: …", and Claude Code's output was:
+
+```
+{"type":"command_lifecycle","command_uuid":"66dc95a1-…","state":"queued",…}     (as the steer was read)
+{"type":"user","message":{"content":[{"tool_use_id":"toolu_1…","type":"tool_result",…}]},…}
+{"type":"command_lifecycle","command_uuid":"66dc95a1-…","state":"started",…}    (before the second model call)
+{"type":"assistant",…"tool_use"… "sleep 3" …}                                    (calls 2 and 3 follow)
+{"type":"command_lifecycle","command_uuid":"66dc95a1-…","state":"completed",…}
+{"type":"result","subtype":"success",…}
+```
+
+A steer written after the last `tool_result` (the model's final call under way) got `queued`, then the turn's
+`result`, then `started` and a second turn with its own `result`. A steer followed by an interrupt got
+`still_queued: [uuid]` and ran as a new turn after it; with `cancel_async_message` first it got `cancelled` and
+nothing ran.
+
 Checkpoints: the first change a request makes to a file keeps the file's text before the request in the session
 (`Session.Checkpoint`). "Revert" under a request puts every file changed from there on back and removes the
 transcript from there; where the user edited a file since, only the agent's changes are undone (`Merge.three`).

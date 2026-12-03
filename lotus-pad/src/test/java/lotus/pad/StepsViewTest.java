@@ -1,0 +1,213 @@
+package lotus.pad;
+
+import static lotus.pad.StepsFixtures.emit;
+import static lotus.pad.StepsFixtures.id;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.regex.Pattern;
+import lotus.agent.AgentEvent;
+import lotus.agent.Session;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.kit.Theme;
+import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterTry;
+import net.jqwik.api.lifecycle.BeforeTry;
+
+/**
+ * The agent's transcript as prose: a line for each run of steps that opens to a row per call, replies without cards,
+ * requests as bubbles, and the live line while the agent works in the newest run.
+ */
+class StepsViewTest {
+
+    private static final Size SIZE = Size.of(1300, 1300);
+
+    private Path root;
+
+    @BeforeTry
+    void folder() throws IOException {
+        root = Files.createTempDirectory("steps");
+    }
+
+    @AfterTry
+    void clean() throws IOException {
+        try (var walk = Files.walk(root)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        }
+    }
+
+    private Headless<Pad.Model, Pad.Msg> app(String request, int seconds) {
+        return StepsFixtures.start(Theme.light(), TextMeasurer.monospace(), SIZE, root, request, seconds);
+    }
+
+    private static long count(Headless<Pad.Model, Pad.Msg> app, String text) {
+        return app.dump().lines().filter(l -> l.strip().startsWith("text \"" + text + "\"")).count();
+    }
+
+    private static void flip(Headless<Pad.Model, Pad.Msg> app, String key) {
+        app.send(new Harness.Flip(key)).settle();
+    }
+
+    @Example
+    void aTurnReadsAsProseWithOneLineForEachRunOfSteps() {
+        var app = app("can you make an impressive README for lotus?", 0);
+        StepsFixtures.readme(app);
+        var dump = app.dump();
+        assertThat(dump).contains("text \"Ran 4 commands, read README.md\"").contains("text \"Ran 3 commands\"")
+                .contains("text \"Searched 2 patterns, read 2 files, edited README.md and overview.md, ran a command\"")
+                .contains("text \"1 failed\"");
+        assertThat(dump).contains("I am surveying the repo").contains("One thing only you can decide");
+        assertThat(dump).doesNotContain("text \"Ran ls -la\"").doesNotContain("text \"Ran git status --short\"");
+        // the run with a failed call is open, and its failed call shows what went wrong
+        assertThat(dump).contains("text \"Ran mvn -q verify\"").contains("$ mvn -q verify\n[ERROR] Tests run: 3");
+        assertThat(dump).contains("text \"Edited README.md\"").doesNotContain("# Lotus"); // its other rows stay shut
+    }
+
+    @Example
+    void aPressOpensTheGroupToItsRowsAndARowToItsDetail() {
+        var app = app("go", 0);
+        StepsFixtures.readme(app);
+        app.press("Ran 4 commands, read README.md").settle();
+        assertThat(app.dump()).contains("text \"Ran ls -la\"").contains("text \"Read README.md\"")
+                .doesNotContain("$ ls -la");
+        app.press("Ran ls -la").settle();
+        assertThat(app.dump()).contains("$ ls -la\nREADME.md\nLICENSE.txt");
+        app.press("Ran ls -la").settle();
+        assertThat(app.dump()).doesNotContain("$ ls -la");
+        app.press("Ran 4 commands, read README.md").settle();
+        assertThat(app.dump()).doesNotContain("text \"Ran ls -la\"");
+    }
+
+    @Example
+    void aRunTheUserOpenedStaysOpenWhenMoreStepsArriveAndKeepsItsKey() {
+        var app = app("go", 0);
+        emit(app, StepsFixtures.call("c1", "execute", "{\"command\":\"ls\"}", "", "a", AgentEvent.Outcome.DONE));
+        var key = "key=" + id(app) + ":steps:c1 ";
+        assertThat(app.dump().lines().filter(l -> l.strip().startsWith(key))).hasSize(1);
+        flip(app, Chat.steps(id(app), "c1"));
+        assertThat(app.dump()).contains("text \"Ran ls\"");
+        emit(app, StepsFixtures.call("c2", "execute", "{\"command\":\"pwd\"}", "", "/", AgentEvent.Outcome.DONE));
+        emit(app, new AgentEvent.ToolCall("c3", "read_file", "{\"path\":\"A.java\"}", "A.java"));
+        assertThat(app.dump().lines().filter(l -> l.strip().startsWith(key))).hasSize(1);
+        assertThat(app.dump()).contains("text \"Ran ls\"").contains("text \"Ran pwd\"").contains("text \"Read A.java\"");
+        emit(app, new AgentEvent.Text("b", "Done."));
+        assertThat(app.dump()).contains("text \"Ran ls\"").contains("text \"Ran 2 commands, read A.java\"");
+    }
+
+    @Example
+    void whileTheAgentWorksInTheNewestRunItsLineIsTheLiveLine() {
+        var app = app("go", 65);
+        assertThat(count(app, "Waiting for the model…")).isEqualTo(1);
+        assertThat(app.dump()).contains("key=working");
+        emit(app, new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"mvn -q verify\"}", ""));
+        assertThat(count(app, "Running mvn -q verify…")).isEqualTo(1);
+        assertThat(count(app, "1m 05s")).isEqualTo(1);
+        assertThat(app.dump()).doesNotContain("key=working").doesNotContain("Waiting for the model");
+        assertThat(app.dump()).contains("icon chevron-right");
+
+        emit(app, new AgentEvent.ToolResult("c1", "ok", AgentEvent.Outcome.DONE),
+                new AgentEvent.Text("b", "It passes."));
+        assertThat(count(app, "Ran a command")).isEqualTo(1); // the run ended, and reads as its summary
+        assertThat(count(app, "Writing the answer…")).isEqualTo(1); // between runs, the line at the end
+        assertThat(app.dump()).contains("key=working");
+
+        emit(app, new AgentEvent.Finished("", false));
+        assertThat(app.dump()).doesNotContain("key=working").doesNotContain("Writing the answer");
+        assertThat(count(app, "Ran a command")).isEqualTo(1);
+    }
+
+    @Example
+    void theLiveLineOpensToItsRowsToo() {
+        var app = app("go", 0);
+        emit(app, StepsFixtures.call("c1", "read_file", "{\"path\":\"A.java\"}", "A.java", "x", AgentEvent.Outcome.DONE));
+        emit(app, new AgentEvent.ToolCall("c2", "execute", "{\"command\":\"make\"}", ""));
+        assertThat(app.dump()).doesNotContain("text \"Read A.java\"");
+        app.press("Running make…").settle();
+        assertThat(app.dump()).contains("text \"Read A.java\"").contains("text \"Ran make\"");
+    }
+
+    @Example
+    void aCallThatWaitsForAnAnswerOpensItsGroup() {
+        var app = app("go", 0);
+        emit(app, new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"rm -rf build\"}", ""),
+                new AgentEvent.Approval("r1", List.of("c1")));
+        var dump = app.dump();
+        assertThat(dump).contains("The agent wants to:").contains("text \"Needs your OK\"").contains("text \"Ran rm -rf build\"");
+        assertThat(dump).doesNotContain("Waiting for the model").doesNotContain("key=working");
+    }
+
+    @Example
+    void aRequestIsABubbleOnTheRightAtMostSeventyPercentOfTheWidth() {
+        var long_ = ("Please read the whole repository and then write a README that explains what Lotus is, who it is for, "
+                + "how to build it, and what the modules do, with screenshots of each view and a short note on the licence. ")
+                .repeat(2).strip();
+        var app = app(long_, 0);
+        emit(app, new AgentEvent.Finished("", false));
+        var width = widthOf(app, long_.substring(0, 20));
+        assertThat(width).isLessThanOrEqualTo(0.7f * 820f);
+        assertThat(width).isGreaterThan(0.4f * 820f);
+        var shortApp = StepsFixtures.start(Theme.light(), TextMeasurer.monospace(), SIZE, root, "short one", 0);
+        emit(shortApp, new AgentEvent.Finished("", false));
+        assertThat(widthOf(shortApp, "short one")).isLessThan(120f);
+        assertThat(shortApp.dump()).contains("text \"Copy\"").contains("text \"Revert\"");
+    }
+
+    private static float widthOf(Headless<Pad.Model, Pad.Msg> app, String start) {
+        var m = Pattern.compile("text \"" + Pattern.quote(start) + "[^\\n]*? \\[(-?[\\d.]+),(-?[\\d.]+) ([\\d.]+)x([\\d.]+)\\]")
+                .matcher(app.dump());
+        String width = null; // the last text that starts so is the one in the transcript, after the tab's and the header's
+        while (m.find()) {
+            width = m.group(3);
+        }
+        assertThat(width).as(start).isNotNull();
+        return Float.parseFloat(width);
+    }
+
+    @Example
+    void aRequestSentWhileTheAgentWorksEndsTheRunAndStartsAnother() {
+        var app = StepsFixtures.start(Theme.light(), TextMeasurer.monospace(), SIZE, root, s -> {
+            var first = Session.apply(s.ask("go"), new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"ls\"}", ""));
+            first = Session.apply(first, new AgentEvent.ToolResult("c1", "a", AgentEvent.Outcome.DONE));
+            var steered = Session.apply(first.ask("and also this"),
+                    new AgentEvent.ToolCall("c2", "execute", "{\"command\":\"pwd\"}", ""));
+            return steered;
+        }, 3);
+        var dump = app.dump();
+        assertThat(count(app, "Ran a command")).isEqualTo(1);
+        assertThat(count(app, "Running pwd…")).isEqualTo(1);
+        assertThat(dump.indexOf("text \"Ran a command\"")).isLessThan(dump.indexOf("text \"and also this\""));
+        assertThat(dump.indexOf("text \"and also this\"")).isLessThan(dump.indexOf("text \"Running pwd…\""));
+    }
+
+    @Example
+    void subAgentsKeepTheirOwnCardAndAreNotFolded() {
+        var app = StepsFixtures.start(Theme.light(), TextMeasurer.monospace(), SIZE, root, s -> {
+            var t = Session.apply(s.ask("go"), new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"ls\"}", ""));
+            t = Session.apply(t, new AgentEvent.ToolResult("c1", "a", AgentEvent.Outcome.DONE));
+            t = Session.apply(t, new AgentEvent.SubAgent("a1", "Ada", "worker", "Write a file", "",
+                    Session.AgentState.RUNNING, ""));
+            return Session.apply(t, new AgentEvent.ToolCall("c2", "read_file", "{\"path\":\"A.java\"}", "A.java"));
+        }, 0);
+        assertThat(app.dump()).contains("text \"Subagents\"").contains("text \"Ada\"");
+        assertThat(count(app, "Ran a command")).isEqualTo(1);
+        assertThat(count(app, "Reading A.java…")).isEqualTo(1);
+    }
+
+    @Example
+    void theLiveGroupIsTheNewestPartOfARunningSession() {
+        var s = Session.start("s", Session.Mode.ASK).ask("go");
+        assertThat(HarnessView.lives(s)).isFalse();
+        s = Session.apply(s, new AgentEvent.ToolCall("c1", "execute", "{}", ""));
+        assertThat(HarnessView.lives(s)).isTrue();
+        s = Session.apply(s, new AgentEvent.Text("b", "so"));
+        assertThat(HarnessView.lives(s)).isFalse();
+        s = Session.apply(s, new AgentEvent.ToolCall("c2", "execute", "{}", ""));
+        assertThat(HarnessView.lives(s)).isTrue();
+        assertThat(HarnessView.lives(Session.apply(s, new AgentEvent.Finished("", false)))).isFalse();
+    }
+}

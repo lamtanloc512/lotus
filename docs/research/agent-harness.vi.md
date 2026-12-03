@@ -93,6 +93,66 @@ Claude Code là backend thứ ba: Lotuspad điều khiển chương trình `clau
 stream-json của nó, một tiến trình cho mỗi phiên, và các câu hỏi của nó thành thẻ xin duyệt. Thiết kế, giao thức hỏi
 quyền và những gì không áp dụng bên trong Claude Code nằm trong [claude-code-backend.vi.md](claude-code-backend.vi.md).
 
+## Lái giữa chừng
+
+Một yêu cầu viết khi agent đang làm sẽ đi vào lượt đang chạy (task 8.1): model đọc nó ở bước kế tiếp thay vì sau khi
+lượt kết thúc. Thiết kế dựa trên ba phần.
+
+- **Mô hình.** `Session.steer(text)` thêm một `Session.Steer(id, text, delivered=false)`: nó luôn nằm trong các mục
+  cuối cùng (những gì lượt chạy làm trong lúc đó đứng trước nó) cho tới khi `AgentEvent.Steered(id)` đánh dấu nó, và
+  mọi lần lái gửi trước nó, là đã đọc; sau đó nó nằm yên tại chỗ. Lần lái thuộc về lượt nó được gửi vào, nên nó không
+  mở lượt mới (thẻ kế hoạch, checkpoint và phần kết lượt nhìn qua nó). `Session.end(s, finished)` lấy các lần lái chưa
+  đọc ra khỏi bản hội thoại, theo thứ tự (`Session.Unsent`); `Session.withdraw(id)` lấy lại một lần lái bị từ chối cùng
+  các lần sau nó. Luật (`SteeringLawsTest`, jqwik trên mọi chuỗi gửi, trả lời, đọc và sự kiện của agent trong một
+  lượt): mỗi lần lái ở đúng một chỗ (đã đọc trong bản hội thoại, đang chờ, bị từ chối, hoặc được trả lại khi lượt kết
+  thúc), nên không bao giờ mất và không bao giờ bị đọc hai lần; thứ tự các lần lái được giữ ở mỗi chỗ đó; phần kết
+  trả lại đúng những gì đang chờ; đọc hai lần không đổi gì thêm. Tệp phiên (định dạng 5) giữ lần lái đã đọc thành một
+  dòng `item steer` và không bao giờ ghi lần lái chưa đọc: giống hàng đợi, đó là lời người dùng đang trên đường đi.
+- **Cổng.** `AgentPort.steer(root, session, id, text)` trả lời backend có nhận lần lái vào lượt không. Lotuspad hỏi
+  từng lần lái một cho mỗi phiên (`Harness.Layout.sending`), nên backend nhận chúng đúng thứ tự gửi; bị từ chối thì lần
+  lái đó và mọi lần sau đi vào cuối hàng đợi; khi lượt kết thúc, các lần lái chưa đọc lên đầu hàng đợi (xong hoặc lỗi)
+  hoặc trở về ô soạn (bị dừng), `Harness.ended`, có luật trong `SteerEndLawsTest`. Backend không bao giờ giữ một lần
+  lái đã nhận cho lượt sau, nên những gì lượt chạy chưa đọc là phần của bên gọi gửi tiếp.
+- **Các backend.**
+  - App server của Codex: `turn/steer` với `threadId`, `expectedTurnId` và input, cùng id của lần lái làm
+    `clientUserMessageId`. Schema của codex-cli 0.173.0 (`codex app-server generate-json-schema`) cho câu trả lời
+    (`TurnSteerResponse { turnId }`) và các lỗi (`activeTurnNotSteerable` với `NonSteerableTurnKind` review hoặc
+    compact, `expectedTurnId` không phải lượt đang chạy, không có lượt nào chạy); input quay lại thành một thread item
+    `userMessage` có `clientId` là id đó, và `item/started` đó là `Steered`. Một lần chạy thật (ba lệnh `sleep 3`, lái
+    trong lệnh đầu) cho thấy item đến ngay sau câu trả lời, khi lệnh vẫn đang chạy, và câu cuối của model có từ mã mà
+    lần lái yêu cầu. `codex exec` không lái được.
+  - Claude Code 2.1.307: một dòng `{"type":"user","uuid":…}` thứ hai vào input của tiến trình `claude -p` đang chạy.
+    Đã đo (xem dưới): Claude Code nhận nó ở ranh giới công cụ kế tiếp, ngay trong lượt, và ghi các dòng
+    `command_lifecycle` cho uuid đó (`queued` khi đọc, `started` khi model nhận, `completed`); `started` là `Steered`.
+    Lần lái mà lượt chạy kết thúc trước khi nhận thì Claude Code chạy thành một lượt riêng ngay sau `result`, nên lần
+    chạy đi tiếp vào lượt đó thay vì kết thúc (nếu không nó sẽ chạy hai lần). Stop trước hết gửi
+    `cancel_async_message` cho mỗi lần lái chưa đọc (`cancelled: true`, và không lượt nào chạy cho nó), rồi mới ngắt;
+    không có bước hủy đó thì Claude Code chạy nó sau khi bị ngắt (`still_queued`).
+  - AgentScope 2.0.5: một hộp thư cho mỗi phiên, được một middleware (`MiddlewareBase.onReasoning`) rút ra trước mỗi
+    bước suy luận vào cuộc hội thoại (input của lần gọi này và context trong trạng thái agent, để các bước sau vẫn
+    giữ), rồi `Steered`. API `Hook` và `PreReasoningEvent` bị đánh dấu sẽ gỡ trong 2.0.5, nên dùng middleware. Lần lái
+    đến trong bước cuối thì vẫn chưa đọc: hộp thư đóng khi lần chạy kết thúc và Lotuspad gửi nó làm yêu cầu kế tiếp.
+
+Claude Code làm gì với dòng user thứ hai được đo bằng chính binary `claude` 2.1.307 và các cờ của Lotuspad
+(`ClaudeCodeRealTest.aSteerReachesTheModelMidTurn`), với một server model đóng thế trên localhost
+(`-Dlotus.claudeBaseUrl`), vì tài khoản đang có không còn credit cho một lần gọi model thật. Server đóng thế yêu cầu
+ba lệnh Bash `sleep 3` lần lượt và ghi lại mỗi request. Lần lái được viết ngay sau `tool_use` đầu tiên; request thứ hai
+tới model đã chứa nó, sau `tool_result` đầu tiên, dạng "The user sent a new message while you were working: …", và
+output của Claude Code là:
+
+```
+{"type":"command_lifecycle","command_uuid":"66dc95a1-…","state":"queued",…}     (khi đọc lần lái)
+{"type":"user","message":{"content":[{"tool_use_id":"toolu_1…","type":"tool_result",…}]},…}
+{"type":"command_lifecycle","command_uuid":"66dc95a1-…","state":"started",…}    (trước lần gọi model thứ hai)
+{"type":"assistant",…"tool_use"… "sleep 3" …}                                    (lần gọi 2 và 3 theo sau)
+{"type":"command_lifecycle","command_uuid":"66dc95a1-…","state":"completed",…}
+{"type":"result","subtype":"success",…}
+```
+
+Lần lái viết sau `tool_result` cuối (lần gọi model cuối đang chạy) nhận `queued`, rồi `result` của lượt, rồi
+`started` và một lượt thứ hai với `result` riêng. Lần lái kèm theo một lệnh ngắt nhận `still_queued: [uuid]` và chạy
+thành lượt mới sau đó; có `cancel_async_message` trước thì nhận `cancelled` và không có gì chạy.
+
 Checkpoint: lần đầu một yêu cầu sửa một file thì phiên giữ nội dung file trước yêu cầu đó (`Session.Checkpoint`).
 Nút "Revert" dưới một yêu cầu đưa mọi file bị sửa từ đó trở đi về như cũ và bỏ phần hội thoại từ đó; nếu người
 dùng đã tự sửa file sau đó thì chỉ phần agent sửa bị gỡ (`Merge.three`). Hộp diff cho chấp nhận hoặc từ chối từng

@@ -128,6 +128,91 @@ class AgentsTest {
         }
     }
 
+    /** A model that reads Greeting.java twice, then answers; {@code during} runs inside call {@code at}. */
+    static Model reading(List<List<String>> seen, int at, Runnable during) {
+        var calls = new AtomicInteger();
+        return new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                int n = calls.incrementAndGet();
+                seen.add(messages.stream().filter(m -> m.getRole() == io.agentscope.core.message.MsgRole.USER)
+                        .map(Msg::getTextContent).toList());
+                if (n == at) {
+                    during.run();
+                }
+                if (n <= 2) {
+                    var read = ToolUseBlock.builder().id("call_" + n).name("read_file")
+                            .input(Map.of("path", "Greeting.java")).content("{\"path\":\"Greeting.java\"}").build();
+                    return Flux.just(response(read));
+                }
+                boolean heard = messages.stream().anyMatch(m -> m.getTextContent().contains("PERIWINKLE"));
+                return Flux.just(response(TextBlock.builder().text(heard ? "Done, PERIWINKLE." : "Done.").build()));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+        };
+    }
+
+    /**
+     * A steer given while a tool runs joins the conversation before the model's next step, stays in it for the steps
+     * after, and the run says when it was read.
+     */
+    @Example
+    void aSteerJoinsTheConversationBeforeTheNextStep() {
+        var seen = new ArrayList<List<String>>();
+        var steered = new java.util.concurrent.atomic.AtomicBoolean();
+        var holder = new java.util.concurrent.atomic.AtomicReference<Agents>();
+        try (var agents = new Agents(root, reading(seen, 1, () -> steered.set(holder.get().steer("s1", "steer-1",
+                "Say PERIWINKLE at the end"))), AgentOptions.DEFAULT, userFolder)) {
+            holder.set(agents);
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "Read the greeting", Session.Mode.ASK, events::add);
+            assertThat(steered).isTrue();
+            assertThat(seen.get(0)).doesNotContain("Say PERIWINKLE at the end");
+            assertThat(seen.get(1)).endsWith("Say PERIWINKLE at the end");
+            assertThat(seen.get(2)).containsOnlyOnce("Say PERIWINKLE at the end");
+            assertThat(events).containsSubsequence(new AgentEvent.ToolCall("call_1", "read_file",
+                    "{\"path\":\"Greeting.java\"}", "Greeting.java"), new AgentEvent.Steered("steer-1"));
+            assertThat(events.indexOf(new AgentEvent.Steered("steer-1")))
+                    .isLessThan(events.indexOf(new AgentEvent.ToolCall("call_2", "read_file", "{\"path\":\"Greeting.java\"}",
+                            "Greeting.java")));
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.Text t && t.delta().contains("PERIWINKLE"));
+            assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+            assertThat(agents.steer("s1", "steer-2", "Too late")).isFalse();
+        }
+    }
+
+    /**
+     * A steer given during the model's last step, when no step follows, is not read in that run and not kept for the
+     * next: the run ends without it, so Lotuspad sends it as the next request.
+     */
+    @Example
+    void aSteerDuringTheLastStepIsLeftForTheNextRequest() {
+        var seen = new ArrayList<List<String>>();
+        var steered = new java.util.concurrent.atomic.AtomicBoolean();
+        var holder = new java.util.concurrent.atomic.AtomicReference<Agents>();
+        try (var agents = new Agents(root, reading(seen, 3, () -> steered.set(holder.get().steer("s1", "steer-1",
+                "Say PERIWINKLE at the end"))), AgentOptions.DEFAULT, userFolder)) {
+            holder.set(agents);
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "Read the greeting", Session.Mode.ASK, events::add);
+            assertThat(steered).isTrue();
+            assertThat(events).noneMatch(e -> e instanceof AgentEvent.Steered);
+            assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+            var session = Session.start("s1", Session.Mode.ASK).ask("Read the greeting").steer("Say PERIWINKLE at the end");
+            var end = Session.end(fold(events.subList(0, events.size() - 1), session), (AgentEvent.Finished) events.getLast());
+            assertThat(end.requests()).containsExactly("Say PERIWINKLE at the end");
+
+            var next = new ArrayList<AgentEvent>();
+            seen.clear();
+            agents.run("s1", "Go on", Session.Mode.ASK, next::add);
+            assertThat(seen).allSatisfy(user -> assertThat(user).doesNotContain("Say PERIWINKLE at the end"));
+        }
+    }
+
     /** An MCP server's tools reach the agent: asked about in Ask mode, run in Auto mode. */
     @Example
     void anMcpServersToolsReachTheAgent() throws Exception {

@@ -78,6 +78,74 @@ class ClaudeCodeTest {
         return out;
     }
 
+    /** {@code request} run on a thread of its own, its events gathered as they come, once {@code ready} holds. */
+    private Thread running(String request, List<AgentEvent> events, Predicate<AgentEvent> ready) throws InterruptedException {
+        var t = Thread.ofVirtual().start(() -> claude.run(root, "s1", request, Session.Mode.AUTO, "sonnet", "low",
+                c -> true, events::add));
+        long deadline = System.nanoTime() + 10_000_000_000L;
+        while (events.stream().noneMatch(ready) && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        return t;
+    }
+
+    private List<String> input() throws IOException {
+        var file = Path.of(log + ".input");
+        return Files.exists(file) ? Files.readAllLines(file) : List.of();
+    }
+
+    /** A steer is a user line with a uuid; Claude Code takes it in after the running tool, and the turn says so. */
+    @Example
+    void aSteerReachesTheModelAtItsNextStep() throws Exception {
+        var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+        var t = running("steer", events, e -> e instanceof AgentEvent.ToolCall);
+        assertThat(claude.steer("s1", "steer-2", "add a test")).isTrue();
+        t.join(10_000);
+        assertThat(events).containsSubsequence(new AgentEvent.ToolResult("toolu_8", "slept", AgentEvent.Outcome.DONE),
+                new AgentEvent.Steered("steer-2"), new AgentEvent.Text("u2:0", "heard: add a test"),
+                new AgentEvent.Finished("", false));
+        assertThat(events.stream().filter(e -> e instanceof AgentEvent.Finished)).hasSize(1);
+        assertThat(input()).anyMatch(l -> l.contains("\"uuid\"") && l.contains("add a test"));
+        assertThat(claude.steer("s1", "steer-9", "too late")).isFalse();
+    }
+
+    /** A steer the turn ended before taking in runs as Claude Code's next turn, and the run goes on into it. */
+    @Example
+    void aSteerTheTurnEndsBeforeRunsNextAndTheRunGoesOn() throws Exception {
+        var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+        var t = running("steer late", events, e -> e instanceof AgentEvent.Text);
+        assertThat(claude.steer("s1", "steer-2", "add a test")).isTrue();
+        t.join(10_000);
+        assertThat(events).containsSubsequence(new AgentEvent.Text("u1:0", "Almost done"),
+                new AgentEvent.Steered("steer-2"), new AgentEvent.Text("u3:0", "heard: add a test"));
+        assertThat(events.stream().filter(e -> e instanceof AgentEvent.Finished)).hasSize(1);
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    /** Stop drops the steers Claude Code has not taken in, before it interrupts, so none runs after the stop. */
+    @Example
+    void stoppingDropsTheSteersNotTakenIn() throws Exception {
+        var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+        var t = running("steer stop", events, e -> e instanceof AgentEvent.ToolCall);
+        assertThat(claude.steer("s1", "steer-2", "add a test")).isTrue();
+        claude.stop("s1");
+        t.join(10_000);
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", true));
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Steered);
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (input().stream().noneMatch(l -> l.contains("\"interrupt\"")) && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        var lines = input();
+        int cancel = -1;
+        int interrupt = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            cancel = lines.get(i).contains("cancel_async_message") ? i : cancel;
+            interrupt = lines.get(i).contains("\"interrupt\"") ? i : interrupt;
+        }
+        assertThat(cancel).isNotNegative().isLessThan(interrupt);
+    }
+
     @Example
     void aReplyAndTheTokensItTook() {
         var events = run("hello", Session.Mode.ASK, c -> false);

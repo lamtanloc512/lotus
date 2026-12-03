@@ -294,6 +294,27 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public boolean steer(Path root, String session, String id, String text) {
+        var provider = settings().provider();
+        if (provider == AgentSettings.Provider.CLAUDE_CODE) {
+            return claude().map(c -> c.steer(session, id, text)).orElse(false);
+        }
+        java.util.Optional<lotus.agent.codex.CodexServer> app;
+        Agents agent;
+        synchronized (this) {
+            app = server;
+            agent = agents.get(root.toAbsolutePath().normalize());
+        }
+        if (onServer.contains(session)) {
+            return app.map(s -> s.steer(session, id, text)).orElse(false);
+        }
+        if (provider == AgentSettings.Provider.CODEX) {
+            return false; // codex exec reads nothing more once it runs
+        }
+        return agent != null && agent.steer(session, id, text);
+    }
+
+    @Override
     public synchronized void stop(String session) {
         codex.ifPresent(c -> c.stop(session)); // only one that was found can be running
         server.ifPresent(s -> s.stop(session));

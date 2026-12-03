@@ -92,7 +92,72 @@ public final class Agents implements AutoCloseable {
     private final java.time.Duration stopGrace;
     /** How many times each session was forgotten: the model's memory of it is kept under a new name each time. */
     private final Map<String, Integer> generations = new ConcurrentHashMap<>();
+    /** The steers each running session was given, by the model's name for it, until its run ends. */
+    private final Map<String, Inbox> inboxes = new ConcurrentHashMap<>();
     private volatile AgentOptions options;
+
+    /**
+     * A running session's steers the model has not read yet: taken before its next reasoning step ({@link Steering}),
+     * and dropped unread when the run ends, so the caller sends them as the next request. Thread-safe.
+     */
+    private static final class Inbox {
+        private final List<Map.Entry<String, String>> steers = new ArrayList<>(); // id → text, oldest first
+        private boolean open = true;
+        volatile Consumer<AgentEvent> emit;
+
+        Inbox(Consumer<AgentEvent> emit) {
+            this.emit = emit;
+        }
+
+        synchronized boolean put(String id, String text) {
+            if (open) {
+                steers.add(Map.entry(id, text));
+            }
+            return open;
+        }
+
+        synchronized List<Map.Entry<String, String>> take() {
+            var taken = List.copyOf(steers);
+            steers.clear();
+            return taken;
+        }
+
+        synchronized void close() {
+            open = false;
+            steers.clear();
+        }
+    }
+
+    /**
+     * Before each reasoning step of the agent, the steers its session was given join the conversation as the user's
+     * messages, for this call and the ones after it, and the session hears they were read. A middleware, as AgentScope
+     * 2.0.5 has its {@code Hook} and {@code PreReasoningEvent} marked for removal.
+     */
+    private final class Steering implements io.agentscope.core.middleware.MiddlewareBase {
+        @Override
+        public reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent> onReasoning(
+                io.agentscope.core.agent.Agent agent, RuntimeContext ctx, io.agentscope.core.middleware.ReasoningInput input,
+                java.util.function.Function<io.agentscope.core.middleware.ReasoningInput,
+                        reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent>> next) {
+            return reactor.core.publisher.Flux.defer(() -> {
+                var inbox = ctx == null ? null : inboxes.get(ctx.getSessionId());
+                var taken = inbox == null ? List.<Map.Entry<String, String>>of() : inbox.take();
+                if (taken.isEmpty()) {
+                    return next.apply(input);
+                }
+                var context = RuntimeContext.resolveAgentState(ctx, agent).contextMutable();
+                var messages = new ArrayList<>(input.messages());
+                for (var steer : taken) {
+                    var msg = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(steer.getValue()).build())
+                            .build();
+                    messages.add(msg); // this call reads it
+                    context.add(msg); // and the conversation keeps it
+                }
+                inbox.emit.accept(new AgentEvent.Steered(taken.getLast().getKey()));
+                return next.apply(new io.agentscope.core.middleware.ReasoningInput(messages, input.tools(), input.options()));
+            });
+        }
+    }
 
     /** An agent on {@code root} answering with {@code model}, with the default options. */
     public Agents(Path root, Model model) {
@@ -148,7 +213,7 @@ public final class Agents implements AutoCloseable {
         var resilient = this.model;
         this.build = () -> ReActAgent.builder().name("lotus").sysPrompt(system).model(resilient).toolkit(toolkit)
                 .modelExecutionConfig(io.agentscope.core.model.ExecutionConfig.builder().maxAttempts(1).build()) // Resilient retries
-                .permissionContext(permissions.build()).maxIters(options.maxSteps()).build();
+                .permissionContext(permissions.build()).maxIters(options.maxSteps()).middleware(new Steering()).build();
         this.agent = build.get();
     }
 
@@ -383,7 +448,31 @@ public final class Agents implements AutoCloseable {
                     new io.agentscope.core.message.Base64Source(picture.mediaType(), picture.base64())).build());
         }
         var msg = Msg.builder().role(MsgRole.USER).content(content).build();
+        var inbox = new Inbox(emit);
+        var old = inboxes.put(memory(sessionId), inbox);
+        if (old != null) {
+            old.close();
+        }
         drive(sessionId, msg, mode, emit);
+    }
+
+    /**
+     * Sends {@code text} into session {@code sessionId}'s running turn as steer {@code id}: it joins the conversation
+     * as the user's message before the model's next reasoning step, and the run reports {@link AgentEvent.Steered}
+     * then. {@code false} when no turn runs. A steer given during the last step stays unread when the run ends; the
+     * caller sends it as the next request.
+     */
+    public boolean steer(String sessionId, String id, String text) {
+        var inbox = inboxes.get(memory(sessionId));
+        return inbox != null && inbox.put(id, text);
+    }
+
+    /** Session {@code key}'s run is over: steers it was given and never read are dropped. */
+    private void over(String key) {
+        var inbox = inboxes.remove(key);
+        if (inbox != null) {
+            inbox.close();
+        }
     }
 
     /**
@@ -393,6 +482,7 @@ public final class Agents implements AutoCloseable {
     public void answer(String sessionId, Map<String, Boolean> allowed, Session.Mode mode, Consumer<AgentEvent> emit) {
         var waiting = paused.remove(sessionId);
         if (waiting == null || waiting.isEmpty()) {
+            over(memory(sessionId));
             emit.accept(new AgentEvent.Finished("", false));
             return;
         }
@@ -442,6 +532,10 @@ public final class Agents implements AutoCloseable {
         agent.setPermissionMode(USER, key, permission(mode));
         stopping.remove(sessionId);
         tools.listen(key, emit);
+        var inbox = inboxes.get(key);
+        if (inbox != null) {
+            inbox.emit = emit; // an answer's run reports through its own stream
+        }
         var cut = reactor.core.publisher.Sinks.<Boolean>one();
         cuts.put(sessionId, cut);
         live.put(sessionId, emit);
@@ -468,9 +562,11 @@ public final class Agents implements AutoCloseable {
                     }
                 }
             }
+            over(key);
             told(sessionId, emit);
             emit.accept(new AgentEvent.Finished("", stopping.remove(sessionId)));
         } catch (RuntimeException e) {
+            over(key);
             boolean stopped = stopping.remove(sessionId);
             told(sessionId, emit);
             emit.accept(new AgentEvent.Finished(stopped ? "" : message(e), stopped));

@@ -1,0 +1,196 @@
+package lotus.pad;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import lotus.agent.AgentEvent;
+import lotus.agent.Session;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.kit.Theme;
+import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterTry;
+import net.jqwik.api.lifecycle.BeforeTry;
+
+/**
+ * Steering in the composer, headless: while the agent works Enter sends the request into the running turn and ⌘↩
+ * queues it; idle, both send. A backend that will not take a steer has it queued, a turn that ends before the model
+ * read a steer sends it next, and Stop gives it back to the composer.
+ */
+class SteeringTest {
+
+    private Path root;
+
+    @BeforeTry
+    void folder() throws IOException {
+        root = Files.createTempDirectory("steering");
+    }
+
+    @AfterTry
+    void clean() throws IOException {
+        try (var walk = Files.walk(root)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        }
+    }
+
+    /** A backend that takes steers when {@code takes} says so, and records what it was asked. */
+    static final class Steerable extends WorkingStatusTest.IdleAgent {
+        final List<String> requests = new ArrayList<>();
+        final List<String> steers = new ArrayList<>();
+        boolean takes = true;
+
+        @Override
+        public void run(Path folder, String session, String request, Session.Mode mode,
+                        java.util.function.Consumer<AgentEvent> emit) {
+            requests.add(request);
+        }
+
+        @Override
+        public boolean steer(Path folder, String session, String id, String text) {
+            steers.add(id + " " + text);
+            return takes;
+        }
+    }
+
+    /** Lotuspad with its shown session working on "Fix the build", a command running. */
+    private Headless<Pad.Model, Pad.Msg> working(Steerable agent) {
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent);
+        var base = Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN);
+        var start = base.init();
+        var h = start.harness();
+        var s = Session.apply(h.session().ask("Fix the build"),
+                new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"mvn -q verify\"}", ""));
+        var running = start.harness(h.put(s).layout(h.layout().elapsed(s.id(), Optional.of(0))));
+        var program = new Program<>(running, base.initCmd(), base.view(), base.update());
+        return Headless.start(program, Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC, true).settle();
+    }
+
+    private static Session session(Headless<Pad.Model, Pad.Msg> app) {
+        return app.state().harness().session();
+    }
+
+    private static List<String> queue(Headless<Pad.Model, Pad.Msg> app) {
+        return app.state().harness().layout().queue(session(app).id());
+    }
+
+    private static void emit(Headless<Pad.Model, Pad.Msg> app, AgentEvent event) {
+        app.send(new Harness.Event(session(app).id(), event)).settle();
+    }
+
+    @Example
+    void enterWhileTheAgentWorksSendsIntoTheTurnAndTheLineGoesOnceTheModelReadsIt() {
+        var agent = new Steerable();
+        var app = working(agent);
+        assertThat(app.dump()).contains("text \"Message the agent as it works · ⌘↩ to queue\"");
+        app.type("Also add a test").key("enter").settle();
+        var waiting = session(app).waiting();
+        assertThat(waiting).extracting(Session.Steer::text).containsExactly("Also add a test");
+        assertThat(agent.steers).containsExactly(waiting.getFirst().id() + " Also add a test");
+        assertThat(app.dump()).contains("text \"Also add a test\"").contains("text \"" + SteerView.WAITING + "\"");
+        assertThat(queue(app)).isEmpty();
+        assertThat(app.state().harness().draft()).isEmpty();
+
+        emit(app, new AgentEvent.ToolResult("c1", "BUILD SUCCESS", AgentEvent.Outcome.DONE));
+        assertThat(session(app).items().getLast()).as("still last, still waiting").isInstanceOf(Session.Steer.class);
+        emit(app, new AgentEvent.Steered(waiting.getFirst().id()));
+        emit(app, new AgentEvent.Text("b1", "Adding the test."));
+        assertThat(app.dump()).contains("text \"Also add a test\"").doesNotContain(SteerView.WAITING);
+        emit(app, new AgentEvent.Finished("", false));
+        assertThat(agent.requests).as("it went into the turn, not as a request of its own").isEmpty();
+        assertThat(session(app).items()).extracting(i -> i.getClass().getSimpleName())
+                .containsExactly("User", "Tool", "Steer", "Reply");
+    }
+
+    @Example
+    void commandReturnWhileTheAgentWorksQueuesForTheTurnsEnd() {
+        var agent = new Steerable();
+        var app = working(agent);
+        app.type("Then update the changelog").key("mod-enter").settle();
+        assertThat(agent.steers).isEmpty();
+        assertThat(queue(app)).containsExactly("Then update the changelog");
+        assertThat(app.dump()).contains("text \"Next\"");
+        emit(app, new AgentEvent.Finished("", false));
+        assertThat(agent.requests).containsExactly("Then update the changelog");
+    }
+
+    @Example
+    void idleBothKeysSend() {
+        var agent = new Steerable();
+        var app = working(agent);
+        emit(app, new AgentEvent.Finished("", false));
+        app.type("First").key("enter").settle();
+        app.type("Second").key("mod-enter").settle();
+        assertThat(agent.requests).containsExactly("First", "Second");
+        assertThat(agent.steers).isEmpty();
+    }
+
+    @Example
+    void aSteerTheBackendWillNotTakeWaitsInTheQueue() {
+        var agent = new Steerable();
+        agent.takes = false;
+        var app = working(agent);
+        app.type("Also add a test").key("enter").settle();
+        assertThat(session(app).waiting()).isEmpty();
+        assertThat(queue(app)).containsExactly("Also add a test");
+        assertThat(app.dump()).doesNotContain(SteerView.WAITING);
+        emit(app, new AgentEvent.Finished("", false));
+        assertThat(agent.requests).containsExactly("Also add a test");
+    }
+
+    @Example
+    void steersAreHandedOverOneAtATimeInOrder() {
+        var agent = new Steerable();
+        var app = working(agent);
+        var id = session(app).id();
+        // two steers written while the first is still being handed over: the second waits for its answer
+        var s = session(app).steer("one").steer("two");
+        var state = app.state();
+        var h = state.harness().put(s).layout(state.harness().layout().sending(id, Optional.of(s.waiting().getFirst().id())));
+        var next = Harness.update(state.harness(h), new Harness.SteerAnswered(id, s.waiting().getFirst().id(), true),
+                new Pad.Env(() -> { }, Optional::empty, p -> { }, agent));
+        assertThat(next.state().harness().layout().sending(id)).contains(s.waiting().get(1).id());
+        var refused = Harness.update(next.state(), new Harness.SteerAnswered(id, s.waiting().get(1).id(), false),
+                new Pad.Env(() -> { }, Optional::empty, p -> { }, agent)).state().harness();
+        assertThat(refused.byId(id).orElseThrow().waiting()).extracting(Session.Steer::text).containsExactly("one");
+        assertThat(refused.layout().queue(id)).containsExactly("two");
+        assertThat(refused.layout().sending(id)).isEmpty();
+    }
+
+    @Example
+    void aTurnThatEndsBeforeTheModelReadsASteerSendsItNext() {
+        var agent = new Steerable();
+        var app = working(agent);
+        app.type("Later").key("mod-enter").settle();
+        app.type("Also add a test").key("enter").settle();
+        app.type("And the docs").key("enter").settle();
+        assertThat(agent.steers).hasSize(2);
+        emit(app, new AgentEvent.Finished("", false));
+        assertThat(agent.requests).as("first in line, ahead of what was queued").containsExactly("Also add a test");
+        assertThat(queue(app)).containsExactly("And the docs", "Later");
+        assertThat(session(app).items()).filteredOn(i -> i instanceof Session.User)
+                .extracting(i -> ((Session.User) i).text()).containsExactly("Fix the build", "Also add a test");
+        assertThat(session(app).items()).noneMatch(i -> i instanceof Session.Steer);
+    }
+
+    @Example
+    void stoppingGivesUnreadSteersBackToTheComposer() {
+        var agent = new Steerable();
+        var app = working(agent);
+        app.type("Also add a test").key("enter").settle();
+        app.type("And the docs").key("enter").settle();
+        app.type("half written").settle();
+        emit(app, new AgentEvent.Finished("", true));
+        assertThat(app.state().harness().draft()).isEqualTo("Also add a test\n\nAnd the docs\n\nhalf written");
+        assertThat(queue(app)).isEmpty();
+        assertThat(agent.requests).isEmpty();
+        assertThat(session(app).waiting()).isEmpty();
+    }
+}

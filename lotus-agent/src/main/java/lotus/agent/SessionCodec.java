@@ -17,12 +17,16 @@ import lotus.api.Result;
  * <pre>
  * lotus-session  1
  * id  title  root  saved  phase  reply  mode  usage(context, cached, output, window; version 3, before it context, output)  items(n)  changes(n)   one line each, key first
- * item  user|reply|thought|tool|notice|checkpoint|summary|plan|subagent  fields...  (checkpoint, summary, plan:
- *       version 2; subagent: version 4, its fields, its session's id, title, phase, reply, mode, usage and counts,
- *       followed by its session's own item and change lines, nested no deeper than 32)
+ * item  user|reply|thought|tool|notice|checkpoint|summary|plan|subagent|steer  fields...  (checkpoint, summary,
+ *       plan: version 2; subagent: version 4, its fields, its session's id, title, phase, reply, mode, usage and
+ *       counts, followed by its session's own item and change lines, nested no deeper than 32; steer: version 5,
+ *       its id and text, a request the model read inside a running turn)
  * change  key  path  before  after  accepted   (accepted: version 2; before it, the same as before) n lines
  * end
  * </pre>
+ *
+ * <p>A steer the model has not read yet is not written: it is the user's words in flight, like the queue, and a
+ * session read back is {@linkplain Session#interrupted() interrupted}, which drops it anyway.
  *
  * <p>Laws ({@code SessionCodecLawsTest}), for every saved session {@code s}:
  * <ul>
@@ -39,7 +43,7 @@ public final class SessionCodec {
     }
 
     /** The format this code writes and the newest it reads. */
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
 
     private static final String MAGIC = "lotus-session";
     private static final String END = "end";
@@ -77,11 +81,16 @@ public final class SessionCodec {
         row(out, "mode", s.mode().name());
         row(out, "usage", String.valueOf(s.usage().context()), String.valueOf(s.usage().cached()),
                 String.valueOf(s.usage().output()), String.valueOf(s.usage().window()));
-        row(out, "items", String.valueOf(s.items().size()));
+        row(out, "items", String.valueOf(kept(s.items())));
         row(out, "changes", String.valueOf(s.changes().size()));
         body(out, s);
         row(out, END);
         return out.toString();
+    }
+
+    /** How many of {@code items} are written: all but the steers still waiting. */
+    private static int kept(List<Session.Item> items) {
+        return (int) items.stream().filter(i -> !(i instanceof Session.Steer st && !st.delivered())).count();
     }
 
     /** {@code s}'s items, each sub-agent followed by its own, then its changes. */
@@ -89,6 +98,11 @@ public final class SessionCodec {
         for (var item : s.items()) {
             switch (item) {
                 case Session.User(var text) -> row(out, "item", "user", text);
+                case Session.Steer(var id, var text, var delivered) -> {
+                    if (delivered) {
+                        row(out, "item", "steer", id, text);
+                    }
+                }
                 case Session.Reply(var block, var text) -> row(out, "item", "reply", block, text);
                 case Session.Thought(var block, var text) -> row(out, "item", "thought", block, text);
                 case Session.Tool(var call, var name, var input, var path, var state, var output) ->
@@ -103,7 +117,7 @@ public final class SessionCodec {
                     row(out, "item", "subagent", a.id(), a.name(), a.role(), a.task(), a.model(), a.state().name(),
                             String.valueOf(a.seconds()), c.id(), c.title(), c.phase().name(), c.reply(), c.mode().name(),
                             String.valueOf(u.context()), String.valueOf(u.cached()), String.valueOf(u.output()),
-                            String.valueOf(u.window()), String.valueOf(c.items().size()), String.valueOf(c.changes().size()));
+                            String.valueOf(u.window()), String.valueOf(kept(c.items())), String.valueOf(c.changes().size()));
                     body(out, c);
                 }
             }
@@ -325,6 +339,7 @@ public final class SessionCodec {
                 case "summary" -> sized(cols, 3) ? new Session.Summary(cols[2]) : bad();
                 case "plan" -> sized(cols, 3) ? new Session.Plan(Todo.parse(cols[2])) : bad();
                 case "subagent" -> subAgent(cols, depth);
+                case "steer" -> sized(cols, 4) ? new Session.Steer(cols[2], cols[3], true) : bad();
                 default -> {
                     fail("unknown item " + shown(cols[1]));
                     yield bad();

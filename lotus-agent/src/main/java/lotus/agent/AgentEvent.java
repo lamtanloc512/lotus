@@ -126,6 +126,16 @@ public sealed interface AgentEvent {
         }
     }
 
+    /**
+     * The model has read steer {@code id} ({@link Session#steer}) and every steer sent into the turn before it: the
+     * backend put it into the conversation at its next step. A steer the session no longer waits on changes nothing.
+     */
+    record Steered(String id) implements AgentEvent {
+        public Steered {
+            Objects.requireNonNull(id, "id");
+        }
+    }
+
     /** The agent set its plan for the request: the steps and how far along each is. */
     record Todos(List<Todo> todos) implements AgentEvent {
         public Todos {

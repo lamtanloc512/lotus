@@ -232,6 +232,7 @@ public final class CodexServer implements AutoCloseable {
         final Map<String, String> childTurns = new ConcurrentHashMap<>(); // a sub-agent's thread → its turn
         final java.util.Set<String> described = new java.util.HashSet<>(); // sub-agents whose thread was read
         final java.util.Set<String> tasked = new java.util.HashSet<>(); // sub-agents whose task is known
+        final java.util.Set<String> steers = ConcurrentHashMap.newKeySet(); // steers taken, not yet in the thread
         boolean ended; // the turn's own thread finished; its sub-agents still work
 
         Turn(Path root, Predicate<Permissions.Call> allowed) {
@@ -661,6 +662,43 @@ public final class CodexServer implements AutoCloseable {
         });
     }
 
+    /**
+     * Sends {@code text} into {@code session}'s running turn as steer {@code id} ({@code turn/steer}, with {@code id}
+     * as its client message id): the model reads it at its next step, and the turn reports {@link AgentEvent.Steered}
+     * once Codex puts it into the thread (a {@code userMessage} item carrying that id). {@code false} when there is no
+     * turn to steer or Codex refuses: the turn ended, it is a review or compact turn, or another turn runs on the
+     * thread. A turn still starting is waited for, as long as Codex has to answer a request.
+     */
+    public boolean steer(String session, String id, String text) {
+        var turn = turns.get(session);
+        long deadline = System.nanoTime() + answerLimit.toNanos();
+        while (turn != null && turn.id.isEmpty() && !turn.stopped && turns.get(session) == turn) {
+            if (System.nanoTime() - deadline > 0) {
+                return false;
+            }
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        if (turn == null || turn.stopped || turns.get(session) != turn || turn.proc == null) {
+            return false;
+        }
+        var params = JSON.createObjectNode().put("threadId", turn.thread).put("expectedTurnId", turn.id)
+                .put("clientUserMessageId", id);
+        params.putArray("input").addObject().put("type", "text").put("text", text);
+        turn.steers.add(id); // before the call: the item can come before the answer
+        try {
+            turn.proc.call("turn/steer", params, answerLimit, () -> turn.stopped);
+            return true;
+        } catch (IOException e) {
+            turn.steers.remove(id);
+            return false;
+        }
+    }
+
     /** Forgets {@code session}'s thread: its next request starts a new one. */
     public void forget(String session) {
         threads.remove(session);
@@ -822,6 +860,12 @@ public final class CodexServer implements AutoCloseable {
                         turn.running.remove(sub.id());
                         return over(session, turn, emit);
                     }
+                }
+                return false;
+            }
+            case AppServerEvents.Input(var client) -> {
+                if (agent.isEmpty() && turn.steers.remove(client)) {
+                    emit.accept(new AgentEvent.Steered(client));
                 }
                 return false;
             }

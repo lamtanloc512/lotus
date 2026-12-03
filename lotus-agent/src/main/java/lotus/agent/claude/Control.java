@@ -98,6 +98,21 @@ public final class Control {
         return o.toString();
     }
 
+    /**
+     * A user message Claude Code tracks by {@code uuid}: written while a turn runs, the model reads it at its next
+     * step (after the tool that runs ends), and {@code command_lifecycle} lines say when ({@link ClaudeEvents.Queued}).
+     */
+    public static String user(String text, String uuid) {
+        var o = JSON.createObjectNode().put("type", "user").put("uuid", uuid);
+        o.putObject("message").put("role", "user").put("content", text);
+        return o.toString();
+    }
+
+    /** Asks Claude Code to drop user message {@code uuid} if it has not taken it in yet. */
+    public static String cancel(String request, String uuid) {
+        return request(request, JSON.createObjectNode().put("subtype", "cancel_async_message").put("message_uuid", uuid));
+    }
+
     /** The host's {@code initialize} request, which Claude Code answers with its models, commands and account. */
     public static String initialize(String request) {
         return request(request, JSON.createObjectNode().put("subtype", "initialize"));
