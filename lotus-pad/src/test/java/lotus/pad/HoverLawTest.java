@@ -256,6 +256,36 @@ class HoverLawTest {
         everyStateWasClean();
     }
 
+    @Example
+    void theAgentViewsFilePanelInEveryState() throws IOException {
+        Files.writeString(root.resolve("Greeting.java"), "class Greeting {\n    String text = \"old\";\n}\n");
+        Files.write(root.resolve("logo.png"), AgentFilesTest.PNG);
+        Files.write(root.resolve("blob.bin"), new byte[] {0, 1, 2, (byte) 0xff, (byte) 0xfe, 0, 0, 9});
+        for (var look : List.of(lotus.kit.Look.modern(false), lotus.kit.Look.modern(true))) {
+            var env = new Pad.Env(() -> { }, java.util.Optional::empty, p -> { }, new AgentFilesTest.Making(), p -> { },
+                    Pad.Watcher.NONE, Pad.Shell.NONE, List::of);
+            var prefs = Prefs.DEFAULT.theme(new ThemeChoice.Bundled(look.id()));
+            var app = Headless.start(Lotuspad.program(root, Theme.light(), java.util.Optional.empty(), env,
+                    PadView.Chrome.PLAIN, prefs), WINDOW, TextMeasurer.monospace(), Platform.MAC).settle();
+            app.type("Make Fresh").key("enter").settle();
+            app.send(new Harness.ToggleRight()).settle();
+            assertNoBare(look.name() + ": the panel's overview", app);
+            app.send(new Harness.OpenDiff("Greeting.java")).settle();
+            assertNoBare(look.name() + ": a changed file's diff, with its tab strip", app);
+            app.send(new Harness.PreviewMode("Greeting.java", FilePreview.Mode.FILE)).settle();
+            assertNoBare(look.name() + ": a changed file's text", app);
+            app.send(new Harness.OpenChatLink("A.java:2")).settle();
+            assertNoBare(look.name() + ": a file a link named, its line marked", app);
+            app.send(new Harness.OpenFile("logo.png")).settle();
+            assertNoBare(look.name() + ": a picture", app);
+            app.send(new Harness.OpenFile("blob.bin")).settle();
+            assertNoBare(look.name() + ": a file it cannot show", app);
+            app.send(new Harness.OpenFile("gone.txt")).settle();
+            assertNoBare(look.name() + ": a file that is not there", app);
+        }
+        everyStateWasClean();
+    }
+
     /** The pictures of one kind of file are one size in the tabs and in the folder rows. */
     @Example
     void aFileIconIsTheSameSizeInTheTabsAndInTheFolderRows() {
