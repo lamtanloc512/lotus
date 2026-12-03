@@ -181,6 +181,7 @@ class WorkspaceTest {
         assertThat(a.caret().backwards()).isTrue();
         assertThat(was.live().views().get(a.id()).top()).isGreaterThan(0);
         var firstLine = editors(app).getFirst().rows().getFirst().number();
+        assertThat(firstLine).as("the left editor is scrolled").isGreaterThan(1);
 
         app.send(new Pad.Quit()).settle();
         assertThat(quits.get()).isEqualTo(1);

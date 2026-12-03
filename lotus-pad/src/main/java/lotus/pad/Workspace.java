@@ -812,23 +812,17 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
     }
 
     /**
-     * {@code m} on another folder {@code root} ({@code Open Folder}): the window of the folder it leaves is written now,
-     * its tabs without unsaved changes close, and the folder's own window is read, as at launch. Unsaved files stay.
+     * {@code m} on another folder {@code root} ({@code Open Folder}): the window of the folder it leaves is written now
+     * and the folder's own is read, as at launch, and put back over what is open: the tabs stay, as they do without
+     * workspaces, and a file or a session already open is not opened twice.
      */
     static Next<Pad.Model, Pad.Msg> switched(Pad.Model m, Path root, Pad.Env env) {
         if (root.equals(m.root())) {
             return Next.of(m);
         }
         var write = keeping(m, env);
-        var kept = m.docs().stream().filter(Pad.Tab::dirty).toList();
-        var shown = m.tab().filter(kept::contains).map(kept::indexOf).orElse(kept.isEmpty() ? -1 : 0);
-        var left = m.docs(kept, shown).panes(Panes.ONE).rooted(root);
-        var views = new HashMap<>(left.live().views());
-        views.keySet().removeIf(id -> kept.stream().noneMatch(t -> t.id() == id));
-        var pending = new HashMap<>(left.live().pending());
-        pending.keySet().removeIf(id -> kept.stream().noneMatch(t -> t.id() == id));
         boolean reading = restores(env, m.prefs());
-        var model = left.live(new Live(views, pending, left.live().seen(), left.live().changes(), reading, false));
+        var model = m.rooted(root).live(m.live().restoring(reading));
         return Next.of(model, reading ? write.combine(restore(env, root)) : write);
     }
 
