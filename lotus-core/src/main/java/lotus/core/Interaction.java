@@ -624,6 +624,7 @@ public final class Interaction {
         };
         next = sync(next, state, laidOut);
         caret(state, next, placed(next, laidOut), text, out);
+        viewed(state, next, placed(next, laidOut), text, out);
         next = links(next, placed(next, laidOut), text, platform, out);
         next = showCursor(next, placed(next, laidOut), text, out);
         if (event instanceof Refresh) {
@@ -1950,10 +1951,16 @@ public final class Interaction {
             var request = ed.select();
             if (request.isPresent() && !area.applied().equals(Optional.of(request.get().token()))) {
                 var r = request.get().range();
-                var selected = area.edit().select(Math.min(r.start(), area.edit().text().length()),
-                        Math.min(r.end(), area.edit().text().length()));
+                int length = area.edit().text().length();
+                int from = Math.min(r.start(), length);
+                int to = Math.min(r.end(), length);
+                var selected = request.get().backwards() ? area.edit().select(to, from) : area.edit().select(from, to);
                 var opened = area.single().with(selected); // a find opens the fold it lands in
-                area = Editors.centre(opened.folded(revealed(opened.folds(), selected, List.of())), m, box, text);
+                if (request.get().view().isPresent()) {
+                    area = restored(opened, selected, request.get().view().get(), m, box, text);
+                } else {
+                    area = Editors.centre(opened.folded(revealed(opened.folds(), selected, List.of())), m, box, text);
+                }
                 area = new Area(area.edit(), area.history(), -1, area.scrollX(),
                         area.scrollY(), Optional.of(request.get().token()), area.usedAt()).folded(area.folds());
             }
@@ -1967,6 +1974,59 @@ public final class Interaction {
         return new State<>(s.pointer(), focus, s.selecting() && focus.isPresent(), s.shortcut(), s.blurred(),
                 s.scroll(), s.hover(), s.motion(), s.areas(), seen, s.clicks(), s.rest(), s.reach(),
                 TextSelections.kept(s.sweep(), measured));
+    }
+
+    /**
+     * {@code area} put back as {@code view} left it: those of its folds that still head one closed (the selection
+     * {@code selected} opens any it lies in), and its top line at the top, as far as the text goes.
+     */
+    private static Area restored(Area area, TextEdit selected, lotus.api.Viewport view, Editors.Metrics m, Rect box,
+                                 TextMeasurer text) {
+        var lines = Lines.of(selected.shown());
+        var folds = new java.util.ArrayList<DisplayMap.Fold>();
+        for (int header : view.folds()) {
+            if (header < lines.count()) {
+                Folds.at(lines, header).ifPresent(folds::add);
+            }
+        }
+        var closed = area.folded(revealed(folds, selected, List.of()));
+        var map = Editors.map(closed, m, box);
+        int top = Math.min(view.top(), lines.count() - 1);
+        return Editors.clamp(closed.scrolled(closed.scrollX(), map.firstRow(top) * m.lineHeight()), m, box);
+    }
+
+    /**
+     * Tells the program each editor's {@link lotus.api.Viewport} when it changed, as {@link #caret} does the caret: the
+     * line at the top and the closed folds. An editor seen for the first time says nothing.
+     */
+    private static <M> void viewed(State<M> before, State<M> after, Measured<M> placed, TextMeasurer text,
+                                   List<Effect<M>> out) {
+        for (var t : FocusTree.focusables(placed)) {
+            if (t.editor().isEmpty() || t.editor().get().assist().onView().isEmpty()) {
+                continue;
+            }
+            var then = before.areas().get(t.id());
+            var now = after.areas().get(t.id());
+            if (then == null || now == null || then.scrollY() == now.scrollY() && then.folds().equals(now.folds())
+                    && then.edit().text() == now.edit().text()) {
+                continue;
+            }
+            var ed = t.editor().get();
+            var box = t.box().bounds();
+            var was = viewport(then, ed, box, text);
+            var is = viewport(now, ed, box, text);
+            if (!was.equals(is)) {
+                out.add(new Send<>(Objects.requireNonNull(ed.assist().onView().get().apply(is), "onView returned null")));
+            }
+        }
+    }
+
+    private static lotus.api.Viewport viewport(Area area, Node.Editor<?> ed, Rect box, TextMeasurer text) {
+        var m = Editors.metrics(ed, Lines.of(area.edit().shown()).count(), text);
+        var map = Editors.map(area, m, box);
+        int row = Math.clamp((long) Math.floor(area.scrollY() / m.lineHeight()), 0, Math.max(0, map.rows() - 1));
+        return new lotus.api.Viewport(map.row(row).line(),
+                m.folding() ? area.folds().stream().map(DisplayMap.Fold::header).toList() : List.of());
     }
 
     // ---- scrolling ----------------------------------------------------------------------------
