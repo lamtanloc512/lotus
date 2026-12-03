@@ -132,10 +132,10 @@ class PaletteTest {
 
     @Example
     void aCommandWithSeveralKeysShowsOnlyTheFirst() {
-        var app = agent().key("mod-shift-p").settle().type("find and").settle();
+        var app = agent().key("mod-shift-p").settle().type("next tab").settle();
         var platform = Platform.current();
-        assertThat(app.dump()).contains("text \"" + Palette.keys(PadCommands.KEYS, Command.Id.of("find.show"), platform).orElseThrow() + "\"")
-                .doesNotContain("text \"" + lotus.api.Keystroke.parse("mod-alt-f", platform).label(platform) + "\"");
+        assertThat(app.dump()).contains("text \"" + Palette.keys(PadCommands.KEYS, Command.Id.of("view.next-tab"), platform).orElseThrow() + "\"")
+                .doesNotContain("text \"" + lotus.api.Keystroke.parse("ctrl-tab", platform).label(platform) + "\"");
     }
 
     // ---- filtering -------------------------------------------------------------------------------

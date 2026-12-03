@@ -242,7 +242,7 @@ class TextMenuTest {
         var port = new Scripted();
         port.incoming = List.of(call("greet", "lib.py", 0), call("main", "main.py", 2));
         var app = pad(port).doubleClick("main.py").settle();
-        app.key("down").key("right").key("alt-shift-h").settle();
+        TestKeys.press(app.key("down").key("right"), "code.incoming-calls").settle();
         assertThat(port.asks).containsExactly("incoming main.py 1:1");
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
         assertThat(app.dump()).contains("text \"Incoming calls to os\"").contains("text \"greet\"")
@@ -408,7 +408,12 @@ class TextMenuTest {
     @Example
     void shiftOptionFStillFormatsWithTheEditorFocused() {
         var port = new Scripted();
-        var app = pad(port).doubleClick("main.py").settle().key("down").key("shift-alt-f").settle();
+        var user = UserKeys.parse("alt-shift-f = code.format").fold(k -> new UserKeys(Optional.empty(), k, List.of()),
+                e -> { throw new AssertionError(e); });
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env(port), PadView.Chrome.PLAIN,
+                        Prefs.DEFAULT, user), Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC)
+                .send(new Harness.ShowView(Harness.View.EDITOR)).settle().doubleClick("main.py").settle().key("down")
+                .key("alt-shift-f").settle();
         assertThat(port.asks).containsExactly("format");
     }
 
@@ -440,7 +445,7 @@ class TextMenuTest {
         var app = pad(new Scripted()).doubleClick("main.py").settle().key("mod-shift-period").settle();
         assertThat(app.state().harness().draft()).isEqualTo("@main.py:1 ");
         assertThat(PadCommands.KEYS.first(Keymap.Context.APP, Command.Id.of("agent.stop")).map(Object::toString))
-                .contains("mod-period");
+                .contains("mod-alt-period");
     }
 
     @Example
@@ -831,10 +836,8 @@ class TextMenuTest {
             if (pressed.containsKey(item.label())) {
                 expected = Keymap.Keys.parse(pressed.get(item.label())).resolve(platform).getFirst().label(platform);
             } else {
-                var bound = PadCommands.KEYS.bindings().stream()
-                        .filter(b -> b.command().value().equals(ids.get(item.label()))
-                                && b.keys().strokes().size() == 1).findFirst();
-                expected = bound.map(b -> b.keys().resolve(platform).getFirst().label(platform)).orElse("");
+                expected = PadCommands.KEYS.shownAnywhere(Command.Id.of(ids.get(item.label())))
+                        .map(k -> k.label(platform)).orElse("");
             }
             assertThat(item.shortcut()).as(item.label()).isEqualTo(expected);
             checked++;
@@ -842,38 +845,35 @@ class TextMenuTest {
         assertThat(checked).isEqualTo(GROUPS.stream().mapToInt(List::size).sum());
         var shown = groups(app.state(), true).stream().flatMap(List::stream)
                 .collect(java.util.stream.Collectors.toMap(MenuEntry.Item::label, MenuEntry.Item::shortcut));
-        var key = (java.util.function.Function<String, String>) k -> Keymap.Keys.parse(k).resolve(platform).getFirst().label(platform);
+        var key = (java.util.function.Function<String, String>) k -> Keymap.Keys.parse(k).label(platform);
         assertThat(shown).containsEntry("Go to Definition", key.apply("f12"))
-                .containsEntry("Find References", key.apply("shift-f12"))
-                .containsEntry("Go to Type Definition", key.apply("alt-f12"))
-                .containsEntry("Go to Implementation", key.apply("mod-f12"))
-                .containsEntry("Rename Symbol…", key.apply("shift-f6"))
-                .containsEntry("Quick Fix…", key.apply("alt-enter"))
-                .containsEntry("Format Document", key.apply("shift-alt-f"))
-                .containsEntry("Show Incoming Calls", key.apply("alt-shift-h"))
+                .containsEntry("Find References", key.apply("alt-shift-f12"))
+                .containsEntry("Go to Implementation", platform == Platform.WINDOWS ? key.apply("mod-f12") : key.apply("shift-f12"))
+                .containsEntry("Rename Symbol…", key.apply("f2"))
+                .containsEntry("Quick Fix…", key.apply("mod-period"))
+                .containsEntry("Show Incoming Calls", key.apply("mod-k mod-h"))
                 .containsEntry("Add to Agent Thread", key.apply("mod-shift-period"))
-                .containsEntry("Go to Declaration", "").containsEntry("Show Outgoing Calls", "")
-                .containsEntry("Format Selection", "").containsEntry("Copy and Trim", "")
+                .containsEntry("Copy and Trim", "").containsEntry("Show Outgoing Calls", "")
                 .containsEntry("Copy Permalink to Line", "").containsEntry("View File History", "")
                 .containsEntry("Show Commit for Line", "").containsEntry("Compare with HEAD", "");
     }
 
-    /** What Zed binds that Lotuspad could not: none of those keys are invented, and what Lotuspad had keeps its key. */
+    /** Zed's keys are in place: the ones the menu shows, the sequences, and what Lotuspad has that Zed lacks. */
     @Example
-    void noBindingThatExistedBeforeChangedAndTheChordsHaveNoKeyBecauseTheRuntimeDeliversOneStrokeOnly() {
+    void zedsKeysAreInPlaceAndNothingConflicts() {
         var keys = PadCommands.KEYS;
-        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("file.rename"))).map(Object::toString).contains("f2");
-        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("agent.stop"))).map(Object::toString).contains("mod-period");
-        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("code.rename-symbol"))).map(Object::toString).contains("shift-f6");
-        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("code.quick-fix"))).map(Object::toString).contains("alt-enter");
-        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("code.references"))).map(Object::toString).contains("shift-f12");
-        for (var chord : List.of("code.format-selection", "file.reveal", "code.declaration")) {
-            assertThat(keys.bindings()).as(chord).noneMatch(b -> b.command().value().equals(chord));
-        }
-        assertThat(keys.bindings()).noneMatch(b -> b.keys().strokes().size() > 1);
+        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("file.rename"))).map(Object::toString).contains("shift-f2");
+        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("code.rename-symbol"))).map(Object::toString).contains("f2");
+        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("agent.stop"))).map(Object::toString).contains("mod-alt-period");
+        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("code.quick-fix"))).map(Object::toString).contains("mod-period");
+        assertThat(keys.first(Keymap.Context.APP, Command.Id.of("code.references"))).map(Object::toString)
+                .contains("alt-shift-f12");
+        assertThat(keys.shown(Keymap.Context.APP, Command.Id.of("file.reveal"))).map(Object::toString).contains("mod-k r");
+        assertThat(keys.bindings()).anyMatch(b -> b.command().value().equals("code.incoming-calls")
+                && b.keys().strokes().size() == 2);
         for (var p : Platform.values()) {
-            assertThat(keys.conflicts(p)).as("%s", p).isEmpty();
-            assertThat(PadCommands.REGISTRY.problems(keys, PadCommands.MENU_BAR, p)).as("%s", p).isEmpty();
+            assertThat(PadCommands.keys(p).conflicts(p)).as("%s", p).isEmpty();
+            assertThat(PadCommands.REGISTRY.problems(PadCommands.keys(p), PadCommands.MENU_BAR, p)).as("%s", p).isEmpty();
         }
     }
 }

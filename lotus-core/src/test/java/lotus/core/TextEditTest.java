@@ -171,14 +171,49 @@ class TextEditTest {
         for (var p : Platform.values()) {
             assertThat(EditKeys.of(Keystroke.parse("alt-up", p), p, true)).contains(new EditKeys.MoveLine(false));
             assertThat(EditKeys.of(Keystroke.parse("alt-down", p), p, true)).contains(new EditKeys.MoveLine(true));
-            assertThat(EditKeys.of(Keystroke.parse("shift-alt-down", p), p, true))
-                    .contains(new EditKeys.DuplicateLines(true));
+            assertThat(EditKeys.of(Keystroke.parse(p == Platform.LINUX ? "ctrl-alt-shift-down" : "shift-alt-down", p), p,
+                    true)).contains(new EditKeys.DuplicateLines(true)); // Zed's: Ctrl+Alt+Shift+↓ on Linux
             assertThat(EditKeys.of(Keystroke.parse("shift-mod-k", p), p, true)).contains(new EditKeys.DeleteLines());
             assertThat(EditKeys.of(Keystroke.parse("alt-up", p), p, false)).isEmpty(); // not in a one-line field
         }
         assertThat(EditKeys.of(Keystroke.parse("ctrl-j", Platform.MAC), Platform.MAC, true))
                 .contains(new EditKeys.JoinLines());
         assertThat(EditKeys.of(Keystroke.parse("ctrl-j", Platform.WINDOWS), Platform.WINDOWS, true)).isEmpty();
+        for (var p : new Platform[] {Platform.WINDOWS, Platform.LINUX}) {
+            assertThat(EditKeys.of(Keystroke.parse("ctrl-shift-j", p), p, true)).contains(new EditKeys.JoinLines());
+        }
+    }
+
+    /** Zed's keys for the new line commands, platform by platform. */
+    @Example
+    void selectLineIndentAndTheNewLinesFollowZed() {
+        for (var p : Platform.values()) {
+            assertThat(EditKeys.of(Keystroke.parse("mod-l", p), p, true)).contains(new EditKeys.SelectLine());
+            assertThat(EditKeys.of(Keystroke.parse("mod-l", p), p, false)).isEmpty();
+            assertThat(EditKeys.of(Keystroke.parse("mod-bracketright", p), p, true))
+                    .contains(new EditKeys.IndentLines());
+            assertThat(EditKeys.of(Keystroke.parse("mod-bracketleft", p), p, true)).contains(new EditKeys.Outdent());
+            assertThat(EditKeys.of(Keystroke.parse("mod-shift-enter", p), p, true))
+                    .contains(new EditKeys.NewlineAbove());
+        }
+        assertThat(EditKeys.of(Keystroke.parse("cmd-enter", Platform.MAC), Platform.MAC, true))
+                .contains(new EditKeys.NewlineBelow());
+        for (var p : new Platform[] {Platform.WINDOWS, Platform.LINUX}) { // Ctrl+Enter is the inline assist's there
+            assertThat(EditKeys.of(Keystroke.parse("ctrl-enter", p), p, true)).isEmpty();
+        }
+        var mac = Platform.MAC;
+        assertThat(EditKeys.of(Keystroke.parse("ctrl-w", mac), mac, false)).contains(
+                new EditKeys.Delete(TextEdit.Direction.BACKWARD, TextEdit.Unit.WORD));
+        assertThat(EditKeys.of(Keystroke.parse("cmd-ctrl-n", mac), mac, true)).contains(new EditKeys.AddCaret(true));
+        assertThat(EditKeys.of(Keystroke.parse("cmd-ctrl-p", mac), mac, true)).contains(new EditKeys.AddCaret(false));
+        for (var p : Platform.values()) { // add a caret: ⌥⌘↑ on macOS, Alt+Shift+↑ on Linux, Ctrl+Alt+↑ on Windows
+            var key = switch (p) {
+                case MAC -> "cmd-alt-up";
+                case LINUX -> "alt-shift-up";
+                case WINDOWS -> "ctrl-alt-up";
+            };
+            assertThat(EditKeys.of(Keystroke.parse(key, p), p, true)).as("%s", p).contains(new EditKeys.AddCaret(false));
+        }
     }
 
     /** Going to the partner bracket: Control-M on macOS, Control-Shift-\\ on Windows and Linux, in editors only. */
@@ -188,14 +223,17 @@ class TextEditTest {
         assertThat(EditKeys.of(Keystroke.parse("ctrl-m", mac), mac, true)).contains(new EditKeys.GoToBracket());
         assertThat(EditKeys.of(Keystroke.parse("ctrl-m", mac), mac, false)).isEmpty();
         assertThat(EditKeys.of(Keystroke.parse("ctrl-shift-backslash", mac), mac, true)).isEmpty();
+        assertThat(EditKeys.of(Keystroke.parse("cmd-shift-backslash", mac), mac, true)).contains(new EditKeys.GoToBracket());
         assertThat(EditKeys.of(Keystroke.parse("cmd-m", mac), mac, true)).isEmpty();
         for (var p : new Platform[] {Platform.WINDOWS, Platform.LINUX}) {
             assertThat(EditKeys.of(Keystroke.parse("ctrl-shift-backslash", p), p, true))
                     .contains(new EditKeys.GoToBracket());
             assertThat(EditKeys.of(Keystroke.parse("ctrl-shift-backslash", p), p, false)).isEmpty();
             assertThat(EditKeys.of(Keystroke.parse("ctrl-backslash", p), p, true)).isEmpty();
-            assertThat(EditKeys.of(Keystroke.parse("ctrl-m", p), p, true)).isEmpty();
         }
+        assertThat(EditKeys.of(Keystroke.parse("ctrl-m", Platform.LINUX), Platform.LINUX, true))
+                .contains(new EditKeys.GoToBracket()); // Zed's Linux has Ctrl+M too
+        assertThat(EditKeys.of(Keystroke.parse("ctrl-m", Platform.WINDOWS), Platform.WINDOWS, true)).isEmpty();
     }
 
     /** Toggle comment: the command key and the slash, in editors only. */

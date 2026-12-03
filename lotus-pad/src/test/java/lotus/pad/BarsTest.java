@@ -66,7 +66,7 @@ class BarsTest {
         var root = Files.createTempDirectory("bars");
         Files.writeString(root.resolve("a.txt"), "alpha\nbeta\n");
         check(root, "mod-f");
-        check(root, "mod-l");
+        check(root, TestKeys.of("go.line"));
         check(root, "mod-p");
     }
 }

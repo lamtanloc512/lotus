@@ -153,9 +153,9 @@ class ViewerTest {
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
         app.key("mod-f").frame();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
-        app.key("mod-l").frame();
+        app.key(TestKeys.of("go.line")).frame();
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
-        app.key("shift-alt-f").settle().key("mod-shift-o").settle();
+        app.key(TestKeys.of("code.format")).settle().key("mod-shift-o").settle();
         app.send(Pad.Edit.of("typed into nothing")).send(new Pad.FindNext()).send(new Pad.ReplaceAll()).settle();
         assertThat(Files.readAllBytes(root.resolve("bands.png"))).isEqualTo(bytes);
         assertThat(app.state().toasts().shown()).isEmpty();
@@ -179,9 +179,9 @@ class ViewerTest {
         app.send(new Pad.Open(root.resolve("notes.txt"), true)).send(new Pad.Open(root.resolve("bands.png"), true))
                 .send(new Pad.Open(root.resolve("lib.jar"), true)).settle();
         assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("notes.txt", "bands.png", "lib.jar");
-        app.key("mod-1").frame();
+        app.key(TestKeys.of("view.tab-1")).frame();
         assertThat(app.dump()).contains("editor ");
-        app.key("mod-2").frame();
+        app.key(TestKeys.of("view.tab-2")).frame();
         assertThat(app.dump()).contains("picture png");
         app.send(new Menus.Pin(1, true)).settle();
         assertThat(app.state().docs().getFirst().name()).isEqualTo("bands.png");

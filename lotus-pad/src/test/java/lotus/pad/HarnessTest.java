@@ -356,7 +356,7 @@ class HarnessTest {
         var file = root.resolve("Greeting.java");
         app.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Pad.Open(file)).settle();
         app.send(new Pad.Caret(new lotus.api.Position(2, 5, 20, 0))).settle(); // the caret on line 2
-        app.key("mod-k").settle();
+        app.key(TestKeys.of("agent.inline-assist")).settle();
         var pending = app.state().code().inline().orElseThrow();
         assertThat(pending.original()).isEqualTo("    String text = \"old\";\n");
         app.send(new InlineEdit.Text("shout it")).send(new InlineEdit.Ask()).settle();

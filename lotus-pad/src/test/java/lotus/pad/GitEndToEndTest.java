@@ -151,7 +151,7 @@ class GitEndToEndTest {
         app.doubleClick("fresh.txt").settle();
         assertThat(marks(app)).isEqualTo("0..2=" + hex(THEME.success()));
 
-        app.key("mod-1").frame().key("mod-z").frame(); // back in a.txt, the typed word undone
+        app.key(TestKeys.of("view.tab-1")).frame().key("mod-z").frame(); // back in a.txt, the typed word undone
         git("add", "-A");
         git("commit", "-q", "-m", "second");
         app.send(new Pad.Changed(Set.of(root))).settle();
