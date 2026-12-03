@@ -139,6 +139,8 @@ changed, the composer chooses the model, and a side panel or footer counts conte
    ![The newest run working: its live line with the clock](../images/agent-steps-live.png)
    ![The same in the dark look](../images/agent-steps-live-dark.png)
 
+12. **Files open in the panel (2026-12-04).** The conversation should stay in view while a file is looked at; Lotuspad used to leave the Agent view for the Editor on every file click. Now a click on a file in the Agent view (a link in a reply, a tool row's Open file or Open diff, a turn's file chip, a Changes row) shows it in the right-hand panel, under a strip of tabs: Overview, then one per open file (`FilePreview`, at most 8, the file shown least recently closed first, each session with its own). The viewer is a read-only editor in the look's colours with the session's changed lines in the gutter; a file the session changed has a File | Diff switch (Diff is the hunks of the diff dialog, with accept and reject). A link with `:12` reveals and marks the line for 1.6 s. Pictures, files that cannot be shown and files that are gone each say so. Copy path, Open in Editor (and a double press on a tab, or a command-click) go to the Editor view at the line. The file is read again when a tool or a turn ends and keeps its scroll; a file open in the Editor shows its unsaved text. Escape returns the keyboard to the composer, ⌘W and Close File Preview close the shown file. The panel widens for a file (600 px, up to 1400) while the conversation keeps its 360 px basis, and its own width is remembered apart from the overview's. Laws in `FilePreviewLawsTest`, flows in `FilePreviewTest`, hover and splitter laws in `HoverLawTest` and `PanelWidthLawsTest`.
+
 Kept from before: the working status line with its spinner, current step and clock; the queue of requests typed
 while the agent works (now with ⌘↩); Revert per request (checkpoints); approvals with previews.
 
@@ -164,3 +166,4 @@ while the agent works (now with ⌘↩); Revert per request (checkpoints); appro
   with a request of its own.
 - **A steer is not editable once sent.** Claude's app lets a pending message be edited or removed; here a steer
   waiting for the next step can only be given back by Stop.
+- **Viewer not seen in a real window by the author.** The viewer is checked headless and in rendered PNGs; the feel of dragging the wider panel and of Escape in a live window is not.
