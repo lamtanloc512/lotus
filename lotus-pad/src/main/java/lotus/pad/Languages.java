@@ -123,6 +123,11 @@ final class Languages {
                     + "readonly echo exit set unset"),
             "css", words("important inherit initial unset auto none"));
 
+    /** Scala's: its own words, not Java's. */
+    private static final Set<String> SCALA = words("abstract case catch class def do else enum export extends false final "
+            + "finally for forSome given if implicit import lazy match new null object override package private protected "
+            + "return sealed super then this throw trait true try type val var while with yield using");
+
     private static Set<String> words(String all) {
         return Set.of(all.split(" "));
     }
@@ -204,7 +209,7 @@ final class Languages {
         return switch (ext) {
             case "java" -> new Language("Java", "c", "java");
             case "kt", "kts" -> new Language("Kotlin", "c", "kotlin");
-            case "scala" -> new Language("Scala", "c", "java");
+            case "scala", "sc", "sbt" -> new Language("Scala", "c", "scala");
             case "js", "mjs", "cjs", "jsx" -> new Language("JavaScript", "c", "js");
             case "ts", "tsx" -> new Language("TypeScript", "c", "js");
             case "c", "h" -> new Language("C", "c", "c");
@@ -236,9 +241,9 @@ final class Languages {
     static Highlighter highlighter(Language language, SyntaxTheme syntax) {
         return MADE.computeIfAbsent(List.of(language, syntax), k -> {
             var p = Palette.of(syntax, language.scope());
-            var keywords = KEYWORDS.getOrDefault(language.keywords(), Set.of());
+            var keywords = language.keywords().equals("scala") ? SCALA : KEYWORDS.getOrDefault(language.keywords(), Set.of());
             return switch (language.lexer()) {
-                case "c" -> clike(keywords, p, language.keywords().equals("java"));
+                case "c" -> clike(keywords, p, Set.of("java", "scala", "kotlin").contains(language.keywords()));
                 case "hash" -> hash(keywords, p);
                 case "json" -> json(p);
                 case "md" -> markdown(p);

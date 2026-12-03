@@ -44,12 +44,13 @@ final class Code {
      * @param symbols    the symbol picker: what it lists and which row is chosen
      * @param link       the name shown as a link while the command key is held over it, in the document it is in
      * @param palette    the command palette: whether it is open and the commands run from it
+     * @param servers    the language servers Lotuspad installs itself: what is installed, and fetches under way
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, Listing refs,
                  List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
                  Optional<Renaming> renaming, Symbols.Picker symbols, Optional<Link> link, Palette.State palette,
-                 Optional<InlineEdit.Pending> inline, Optional<Predict.Shown> predict) {
+                 Optional<InlineEdit.Pending> inline, Optional<Predict.Shown> predict, Servers.State servers) {
 
         State {
             Objects.requireNonNull(link, "link");
@@ -66,67 +67,74 @@ final class Code {
             Objects.requireNonNull(palette, "palette");
             Objects.requireNonNull(inline, "inline");
             Objects.requireNonNull(predict, "predict");
+            Objects.requireNonNull(servers, "servers");
+        }
+
+        /** With the language servers' installs {@code s}. */
+        State servers(Servers.State s) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
+                    renaming, symbols, link, palette, inline, predict, s);
         }
 
         /** With the predicted rest of the line {@code p}, or none. */
         State predict(Optional<Predict.Shown> p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, link, palette, inline, p);
+                    renaming, symbols, link, palette, inline, p, servers);
         }
 
         /** With the inline assist {@code i} under way, or none. */
         State inline(Optional<InlineEdit.Pending> i) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, link, palette, i, predict);
+                    renaming, symbols, link, palette, i, predict, servers);
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
                 Optional.empty(), 0, Places.NONE, List.of(), List.of(), Optional.empty(), Optional.empty(),
-                Symbols.Picker.IDLE, Optional.empty(), Palette.State.CLOSED, Optional.empty(), Optional.empty());
+                Symbols.Picker.IDLE, Optional.empty(), Palette.State.CLOSED, Optional.empty(), Optional.empty(), Servers.State.EMPTY);
 
         State refs(Listing r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State highlights(Optional<Highlights> h) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State symbols(Symbols.Picker p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, p, link, palette, inline, predict);
+                    renaming, p, link, palette, inline, predict, servers);
         }
 
         State palette(Palette.State p) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, p, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, p, inline, predict, servers);
         }
 
         State renaming(Optional<Renaming> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, link, palette, inline, predict, servers);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -136,27 +144,27 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State statuses(Map<String, String> all) {
-            return new State(problems, popup, caretAt, all, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, all, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         /** With no problems listed: the servers that found them are gone. */
         State problemsCleared() {
-            return new State(Map.of(), popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(Map.of(), popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, link, palette, inline, predict, servers);
         }
 
         State link(Optional<Link> l) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, l, palette, inline, predict);
+                    renaming, symbols, l, palette, inline, predict, servers);
         }
 
         /** The problems of {@code file}, worst first, then in order. */
@@ -1671,7 +1679,7 @@ final class Code {
                 work.add(() -> port.close(file, n));
             }
         }
-        var told = told(after, missing.values());
+        var told = told(after, missing.values(), env);
         if (work.isEmpty()) {
             return told;
         }
@@ -1688,15 +1696,29 @@ final class Code {
      * Says, once per language, that no server serves a file just opened, with a button that installs one where
      * Lotuspad knows how on this platform.
      */
-    private static Next<Pad.Model, Pad.Msg> told(Pad.Model m, java.util.Collection<LanguagePort.Missing> missing) {
+    private static Next<Pad.Model, Pad.Msg> told(Pad.Model m, java.util.Collection<LanguagePort.Missing> missing,
+                                                 Pad.Env env) {
         Next<Pad.Model, Pad.Msg> out = Next.of(m);
         for (var x : missing) {
+            if (x.auto()) { // built in: fetched by itself, with a toast that shows how far it is
+                var fetching = Servers.begin(out.state(), x.language(), env);
+                out = Next.of(fetching.state(), out.cmd().combine(fetching.cmd()));
+                continue;
+            }
             var noted = out.state().code(out.state().code().status(x.language(),
                     Lsp.Status.missing(x.language(), x.install().orElse("install " + x.server())).text()));
-            var toast = Toasts.show(noted, lotus.kit.Kit.Tone.INFO, "No language server for " + x.language(),
-                    x.install().map(line -> "Lotuspad can install " + x.server() + " with: " + line)
-                            .orElse("Install " + x.server() + " and Lotuspad starts it for these files."),
-                    x.install().map(line -> new Toasts.Action("Install", new InstallServer(x.language(), line))));
+            Next<Pad.Model, Pad.Msg> toast;
+            if (x.managed()) { // Lotuspad can fetch it, when the user says so
+                var name = ServerSources.of(x.language()).map(ServerSources.Source::name).orElse(x.server());
+                toast = Toasts.show(noted, lotus.kit.Kit.Tone.INFO, "No language server for " + x.language(),
+                        "Lotuspad can download " + name + " and keep it up to date.",
+                        Optional.of(new Toasts.Action("Install", new Servers.Install(x.language()))));
+            } else {
+                toast = Toasts.show(noted, lotus.kit.Kit.Tone.INFO, "No language server for " + x.language(),
+                        x.install().map(line -> "Lotuspad can install " + x.server() + " with: " + line)
+                                .orElse("Install " + x.server() + " and Lotuspad starts it for these files."),
+                        x.install().map(line -> new Toasts.Action("Install", new InstallServer(x.language(), line))));
+            }
             out = Next.of(toast.state(), out.cmd().combine(toast.cmd()));
         }
         return out;

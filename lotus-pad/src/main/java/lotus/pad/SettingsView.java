@@ -38,6 +38,7 @@ final class SettingsView {
             case AGENT -> agentSection(m, o, k);
             case APPEARANCE -> appearance(m, k);
             case EDITOR -> editor(m, k);
+            case SERVERS -> servers(m, k);
         };
         var header = ui.row(k.text(o.section().title, Type.LG).fontWeight(FontWeight.SEMI_BOLD).color(t.foreground()).grow(1),
                         k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM))
@@ -62,6 +63,7 @@ final class SettingsView {
             case AGENT -> Icons.TERMINAL;
             case APPEARANCE -> Icons.SUN;
             case EDITOR -> Icons.FILE_CODE;
+            case SERVERS -> Icons.SERVER;
         };
     }
 
@@ -282,6 +284,75 @@ final class SettingsView {
         out.add(row(k, "Syntax colours", "Open a TextMate .tmTheme or VS Code theme .json and press ⇧⌘T to use it.",
                 k.text(syntax, Type.SM).color(k.theme().mutedForeground())));
         return out;
+    }
+
+    // ---- language servers ------------------------------------------------------------------------------
+
+    /**
+     * Every language Lotuspad has a server for: what serves it now, and what can be done: install, update or remove the
+     * server Lotuspad keeps itself (Java, Scala and Kotlin are built in), choose it or the one on the {@code PATH}, or copy
+     * the command that installs one by hand.
+     */
+    private static List<Node<Pad.Msg>> servers(Pad.Model m, Kit<Pad.Msg> k) {
+        var servers = m.code().servers();
+        var out = new ArrayList<Node<Pad.Msg>>();
+        out.add(row(k, "Install built-in servers automatically", "Java, Scala and Kotlin work with nothing installed:"
+                + " when one of their files opens and no server is found, Lotuspad downloads one into"
+                + " ~/.lotuspad/servers and starts it with its own Java.",
+                k.toggle(servers.inventory().autoInstall(), new Servers.SetAuto(!servers.inventory().autoInstall()))));
+        var rows = Servers.rows(servers, lotus.api.Platform.current());
+        if (rows.isEmpty()) {
+            out.add(k.text("Looking at what is installed…", Type.SM).color(k.theme().mutedForeground()));
+        }
+        for (var r : rows) {
+            out.add(serverRow(r, k));
+        }
+        return out;
+    }
+
+    private static Node<Pad.Msg> serverRow(Servers.Row r, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var buttons = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (var a : r.actions()) {
+            switch (a) {
+                case INSTALL -> buttons.add(k.button("Install", new Servers.Install(r.id()), Kit.Variant.OUTLINE, Kit.Size.SM)
+                        .key("install"));
+                case UPDATE -> buttons.add(k.button("Update", new Servers.Install(r.id()), Kit.Variant.OUTLINE, Kit.Size.SM)
+                        .key("update"));
+                case REMOVE -> buttons.add(k.button("Remove", new Servers.Remove(r.id()), Kit.Variant.GHOST, Kit.Size.SM)
+                        .key("remove"));
+                case COPY -> buttons.add(k.button("Copy command", new Menus.Copy(r.command().orElse("")), Kit.Variant.GHOST,
+                        Kit.Size.SM).key("copy"));
+            }
+        }
+        var tone = r.busy() ? t.foreground() : r.ok() ? t.foreground() : t.mutedForeground();
+        var head = ui.row(k.text(r.title(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()),
+                k.text(r.server(), Type.XS).color(t.mutedForeground()).noWrap()).gap(t.space(2)).align(Align.CENTER);
+        var mark = r.busy() ? k.spinner(14, t.info()) : r.ok() ? k.icon(Icons.CHECK, 14) : ui.row().size(14, 14);
+        var status = ui.row(mark,
+                k.text(r.status(), Type.XS).color(r.status().startsWith("Could not") ? t.destructive() : tone))
+                .gap(t.space(1.5f)).align(Align.CENTER);
+        var body = new ArrayList<Node.Keyed<Pad.Msg>>();
+        body.add(head.key("head"));
+        body.add(status.key("status"));
+        if (!r.detail().isEmpty()) {
+            body.add(k.text(r.detail(), Type.XS).color(t.mutedForeground()).key("detail"));
+        }
+        r.command().ifPresent(c -> body.add(k.text(c, Type.XS).fontFamily(t.fonts().mono()).color(t.mutedForeground())
+                .key("command")));
+        if (r.choice()) {
+            body.add(k.segmented(
+                    k.segment("Automatic", r.source() == ServerConfig.Source.AUTO,
+                            new Servers.Choose(r.id(), ServerConfig.Source.AUTO), Kit.Size.XS),
+                    k.segment("Use the one on PATH", r.source() == ServerConfig.Source.PATH,
+                            new Servers.Choose(r.id(), ServerConfig.Source.PATH), Kit.Size.XS),
+                    k.segment("Use managed", r.source() == ServerConfig.Source.MANAGED,
+                            new Servers.Choose(r.id(), ServerConfig.Source.MANAGED), Kit.Size.XS)).key("choice"));
+        }
+        return ui.column(ui.row(ui.column(body).gap(t.space(1.5f)).grow(1), ui.row(buttons).gap(t.space(1)))
+                        .gap(t.space(4)).padding(Insets.symmetric(t.space(3), 0)), k.separator())
+                .key("server-" + r.id());
     }
 
     private static Node<Pad.Msg> segments(Kit<Pad.Msg> k, List<Node<Pad.Msg>> parts) {

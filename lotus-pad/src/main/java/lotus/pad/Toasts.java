@@ -91,6 +91,50 @@ final class Toasts {
                 .orElse(Next.of(next));
     }
 
+    /**
+     * {@code m} showing a notification that stays until {@link #replace} changes it or the user closes it: for work under way
+     * (a download). Its id is {@code m.toasts().next()} as {@code m} was.
+     */
+    static Next<Pad.Model, Pad.Msg> pin(Pad.Model m, Kit.Tone tone, String title, String message) {
+        var s = m.toasts();
+        var list = new ArrayList<>(s.shown());
+        list.add(new Toast(s.next(), tone, title, message, Optional.empty()));
+        while (list.size() > MAX) {
+            list.removeFirst();
+        }
+        return Next.of(m.toasts(new State(list, s.next() + 1)));
+    }
+
+    /**
+     * Notification {@code id} with a new tone, text and action, in its place. While {@code pinned} it stays; otherwise it
+     * hides after the tone's time as any does. When the user closed it meanwhile, a pinned update says nothing and a final one
+     * shows as a new notification.
+     */
+    static Next<Pad.Model, Pad.Msg> replace(Pad.Model m, int id, Kit.Tone tone, String title, String message,
+                                            Optional<Action> action, boolean pinned) {
+        var s = m.toasts();
+        var list = new ArrayList<>(s.shown());
+        int at = -1;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).id() == id) {
+                at = i;
+            }
+        }
+        if (at < 0) {
+            return pinned ? Next.of(m) : show(m, tone, title, message, action);
+        }
+        list.set(at, new Toast(id, tone, title, message, action));
+        var next = m.toasts(new State(list, s.next()));
+        return pinned ? Next.of(next) : stays(tone).map(d -> Next.<Pad.Model, Pad.Msg>of(next, Cmd.after(d, new Close(id))))
+                .orElse(Next.of(next));
+    }
+
+    /** {@link #replace} without an action. */
+    static Next<Pad.Model, Pad.Msg> replace(Pad.Model m, int id, Kit.Tone tone, String title, String message,
+                                            boolean pinned) {
+        return replace(m, id, tone, title, message, Optional.empty(), pinned);
+    }
+
     /** {@link #show} without an action. */
     static Next<Pad.Model, Pad.Msg> show(Pad.Model m, Kit.Tone tone, String title, String message) {
         return show(m, tone, title, message, Optional.empty());
