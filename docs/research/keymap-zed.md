@@ -148,6 +148,7 @@ editor key (Zed's ⌘K ⌘0, fold all) is not supported: a sequence runs a comma
 | `code.previous-change` | Go to Previous Change | `editor::GoToPreviousHunk` | ⇧⌘F8 | Alt+, | Alt+, | - | New command. |
 | `agent.inline-assist` | Inline Assist | `assistant::InlineAssist` | ⌃↩ | Ctrl+Enter | Ctrl+Enter | ⌘K | Control+Enter on macOS (⌘K is a prefix now). |
 | `agent.add-selection` | Add to Agent Thread | `agent::AddSelectionToThread` | ⇧⌘. | Ctrl+Shift+. | Ctrl+Shift+. | ⇧⌘. | Zed's ⌘>. |
+| `agent.effort-cycle` | Change Effort | none | ⇧⌘D | Ctrl+Shift+D | Ctrl+Shift+D | - | Context `agent`. New command: the next effort the running model takes, as opencode's variant cycle (⇧⌘D) does. |
 | `agent.stop` | Stop | none | ⌘. | Ctrl+. | Ctrl+. | ⌘. | Context `agent`. Zed has no stop key. In the agent view ⌘. stops (agent context); ⌥⌘. stops anywhere, because ⌘. is Zed's quick fix in the editor. |
 | `agent.stop` | Stop | none | ⌥⌘. | Ctrl+Alt+. | Ctrl+Alt+. | ⌘. | Zed has no stop key. In the agent view ⌘. stops (agent context); ⌥⌘. stops anywhere, because ⌘. is Zed's quick fix in the editor. |
 | `agent.allow` | Allow | `agent::AllowOnce` | ⌘Y | Alt+Shift+A | Alt+Shift+A | - | Context `agent`. New command: answers the approval card, in the agent view. |

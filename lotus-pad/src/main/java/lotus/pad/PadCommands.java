@@ -82,6 +82,7 @@ final class PadCommands {
                 Command.when("file.open-terminal", "Open in Terminal", "File", m -> m.doc().flatMap(Pad.Doc::path)
                         .map(p -> new Menus.OpenTerminal(p.getParent()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
+                Command.send("agent.effort-cycle", "Change Effort", "Agent", new ModelMenu.CycleEffort()),
                 Command.send("agent.compact", "Compact Conversation", "Agent", new Harness.Compact()),
                 Command.send("agent.new-worktree-session", "New Session in a Worktree", "Agent",
                         new Harness.NewWorktreeSession()),

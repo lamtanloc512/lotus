@@ -1224,7 +1224,7 @@ final class HarnessView {
         // the effort has a chip of its own beside the model's, for a model that takes more than one
         var effort = k.item(Kit.Size.DEFAULT, false, List.of(k.text(ModelMenu.effortLabel(h.effort()), Type.XS)
                                 .color(t.mutedForeground()).maxLines(1), k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
-                .onPressAt(ModelMenu.ShowEffort::new);
+                .onPressAt(ModelMenu.ShowEffort::new).giveUp(1).clip();
         var use = ContextUse.of(h);
         // the ring is a square like the buttons beside it, so the row's gaps are even and its centres in line
         float cell = k.metrics(Kit.Size.DEFAULT).height();

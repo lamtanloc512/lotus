@@ -256,6 +256,7 @@ final class ModelMenu {
         }
         var recents = new ArrayList<Model>();
         if (leading) {
+            all.stream().filter(m -> m.key().equals(running) && !favourites.contains(m)).findFirst().ifPresent(recents::add);
             for (var stored : recent) {
                 all.stream().filter(m -> m.is(stored) && !favourites.contains(m) && !recents.contains(m)).findFirst()
                         .ifPresent(recents::add);
@@ -451,9 +452,15 @@ final class ModelMenu {
      * @param current  the provider that runs the model now
      * @param folded   the ids of the sections folded to their header
      * @param managing whether the rows choose which models the list shows, instead of picking one
+     * @param stepped  whether the keys moved the chosen row last, so the list follows it; a menu that has just opened
+     *                 or been typed in starts at the top, and the pointer moves the row where it already is
      */
     record Open(String typed, String active, List<Backend> backends, Backend current, Set<String> folded,
-                boolean managing) {
+                boolean managing, boolean stepped) {
+        Open(String typed, String active, List<Backend> backends, Backend current, Set<String> folded, boolean managing) {
+            this(typed, active, backends, current, folded, managing, false);
+        }
+
         Open {
             Objects.requireNonNull(typed, "typed");
             Objects.requireNonNull(active, "active");
@@ -463,11 +470,15 @@ final class ModelMenu {
         }
 
         Open typed(String text) {
-            return new Open(text, "", backends, current, folded, managing);
+            return new Open(text, "", backends, current, folded, managing, false);
         }
 
         Open active(String key) {
-            return new Open(typed, key, backends, current, folded, managing);
+            return new Open(typed, key, backends, current, folded, managing, false);
+        }
+
+        Open stepTo(String key) {
+            return new Open(typed, key, backends, current, folded, managing, true);
         }
 
         Open fold(String id) {
@@ -475,11 +486,11 @@ final class ModelMenu {
             if (!set.remove(id)) {
                 set.add(id);
             }
-            return new Open(typed, active, backends, current, set, managing);
+            return new Open(typed, active, backends, current, set, managing, stepped);
         }
 
         Open managing(boolean on) {
-            return new Open("", active, backends, current, folded, on);
+            return new Open("", active, backends, current, folded, on, false);
         }
     }
 
@@ -526,7 +537,7 @@ final class ModelMenu {
 
     /** Messages of the model menu. */
     sealed interface Msg extends Pad.Msg permits Typed, Move, Confirm, Close, Pick, Activate, ToggleFavourite,
-            FavouriteActive, Fold, Manage, ToggleHidden, ShowEffort, SetEffort {
+            FavouriteActive, Fold, Manage, ToggleHidden, ShowEffort, SetEffort, CycleEffort {
     }
 
     /** The search field's text changed. */
@@ -585,10 +596,23 @@ final class ModelMenu {
     record SetEffort(AgentSettings.Effort effort) implements Msg {
     }
 
+    /** Think at the next effort the running model takes, the lowest after the highest (⇧⌘D). */
+    record CycleEffort() implements Msg {
+    }
+
+    /** The effort after {@code now} among {@code supported}, wrapping round; {@code now} when there is none to change to. */
+    static AgentSettings.Effort next(AgentSettings.Effort now, List<AgentSettings.Effort> supported) {
+        if (supported.size() < 2) {
+            return now;
+        }
+        int at = supported.indexOf(now);
+        return at < 0 ? fit(now, supported) : supported.get((at + 1) % supported.size());
+    }
+
     /** Whether {@code msg} leaves the open menu open: all but a pick, a close and the effort's own menu. */
     static boolean background(Msg msg) {
         return !(msg instanceof Close) && !(msg instanceof Pick) && !(msg instanceof ShowEffort)
-                && !(msg instanceof SetEffort);
+                && !(msg instanceof SetEffort) && !(msg instanceof CycleEffort);
     }
 
     /** The menu for the composer's chip at {@code at}, asking each provider for its models when they are not known. */
@@ -650,7 +674,7 @@ final class ModelMenu {
             }
             case Move(var delta) -> Next.of(open(m).map(o -> {
                 var rows = rows(sections(m, o));
-                return rows.isEmpty() ? m : with(m, o.active(rows.get(move(chosen(rows, o.active()), delta, rows.size())).key()));
+                return rows.isEmpty() ? m : with(m, o.stepTo(rows.get(move(chosen(rows, o.active()), delta, rows.size())).key()));
             }).orElse(m));
             case Activate(var key) -> Next.of(open(m).filter(o -> !o.active().equals(key)
                     && rows(sections(m, o)).stream().anyMatch(r -> r.key().equals(key))).map(o -> with(m, o.active(key))).orElse(m));
@@ -682,6 +706,8 @@ final class ModelMenu {
             case Manage() -> Next.of(open(m).map(o -> with(m, o.managing(!o.managing()))).orElse(m));
             case ToggleHidden(var key) -> save(m, m.prefs().picks().toggleHidden(key), env);
             case ShowEffort(var at) -> Menus.update(m, new Menus.ShowMenu(new Menus.EffortPick(efforts(m)), at), env);
+            case CycleEffort() -> Harness.configure(m, port, port.settings().withModel(h.model())
+                    .withEffort(next(h.effort(), efforts(m))));
             case SetEffort(var effort) -> Harness.configure(m, port, port.settings().withModel(h.model()).withEffort(effort));
         };
     }
@@ -723,8 +749,8 @@ final class ModelMenu {
                 var line = model(k, model, section.kind(), query, on, model.key().equals(running), picks, open.managing());
                 // the chosen row asks to be scrolled into view when it appears; its place is in its key, so it appears
                 // again, and the list follows it, when it moves (a list that arrives above it, a star, a fold)
-                lines.add(new Line(on ? "active-" + lines.size() + "-" + model.key() : "model-" + model.key(),
-                        on ? line.revealed() : line, row));
+                lines.add(new Line(on && open.stepped() ? "active-" + lines.size() + "-" + model.key() : "model-" + model.key(),
+                        on && open.stepped() ? line.revealed() : line, row));
             }
             if (!section.folded() && section.note().isPresent()) {
                 float height = section.note().get().failed() ? row * 1.6f : row;
@@ -937,7 +963,7 @@ final class ModelMenu {
         var t = k.theme();
         var ui = k.ui();
         return ui.row(k.text(label, Type.XS).color(t.mutedForeground()).noWrap(), ui.spacer(),
-                        ui.row(k.text(value, Type.XS).color(t.foreground()).maxLines(2)).maxWidth(DETAILS_WIDTH * 0.6f))
+                        ui.row(k.text(value, Type.XS).color(t.foreground()).maxLines(2)).maxWidth(DETAILS_WIDTH * 0.74f))
                 .gap(t.space(3)).align(Align.START);
     }
 

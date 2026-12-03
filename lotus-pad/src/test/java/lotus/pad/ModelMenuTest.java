@@ -273,6 +273,36 @@ class ModelMenuTest {
         }
     }
 
+    @Property
+    void cyclingTheEffortVisitsEveryEffortTheModelTakesAndComesBack(@ForAll @IntRange(min = 2, max = 6) int count,
+                                                                     @ForAll @IntRange(min = 0, max = 5) int from) {
+        var supported = List.of(AgentSettings.Effort.values()).subList(0, count);
+        var start = supported.get(from % count);
+        var seen = new ArrayList<AgentSettings.Effort>();
+        var now = start;
+        for (int i = 0; i < count; i++) {
+            seen.add(now);
+            now = ModelMenu.next(now, supported);
+        }
+        assertThat(seen).containsExactlyInAnyOrderElementsOf(supported);
+        assertThat(now).isEqualTo(start);
+        assertThat(ModelMenu.next(AgentSettings.Effort.HIGH, List.of(AgentSettings.Effort.HIGH))).isEqualTo(AgentSettings.Effort.HIGH);
+        assertThat(ModelMenu.next(AgentSettings.Effort.ULTRA, List.of(AgentSettings.Effort.LOW, AgentSettings.Effort.HIGH)))
+                .isEqualTo(AgentSettings.Effort.HIGH); // one it does not take goes to the nearest it does
+    }
+
+    @Example
+    void aKeyStepsThroughTheEffortsFromTheKeyboard() {
+        var port = multi();
+        var app = app(port, Theme.light(), 1300, 900);
+        assertThat(app.state().harness().effort()).isEqualTo(AgentSettings.Effort.MEDIUM);
+        app.key("mod-shift-d").settle();
+        assertThat(port.configured.getLast().effort()).isEqualTo(AgentSettings.Effort.HIGH);
+        app.key("mod-shift-d").settle(); // Zen's models stop at high: round to the lowest
+        assertThat(port.configured.getLast().effort()).isEqualTo(AgentSettings.Effort.LOW);
+        assertThat(shows(app, "Low")).isTrue();
+    }
+
     @Example
     void aModelIsFreeWhenItsIdOrNameSaysSo() {
         assertThat(ModelMenu.free(entry("grok-code-free"))).isTrue();
@@ -563,9 +593,26 @@ class ModelMenuTest {
     }
 
     @Example
-    void theRunningModelIsChosenAndScrolledToWhenTheMenuOpens() {
+    void aMenuThatJustOpenedStartsAtItsTopWithTheRunningModelChosenUnderRecent() {
         var app = opened(multi());
         var panel = panelOf(app);
+        var search = where(app, "Search models…");
+        var recent = where(app, "Recent");
+        assertThat(recent.y()).isGreaterThan(search.bottom());
+        var running = rowOf(app, "opencode.ai|gpt-a");
+        assertThat(running.y()).isGreaterThan(recent.y()).isLessThan(panel.bottom());
+        assertThat(running.bottom()).isLessThanOrEqualTo(panel.bottom());
+        assertThat(ModelMenu.chosen(app.state(), ((Menus.ModelPick) app.state().menu().orElseThrow().target()).open())
+                .orElseThrow().key()).isEqualTo("opencode.ai|gpt-a");
+    }
+
+    @Example
+    void theKeysCarryTheChosenRowIntoViewAndTheListFollowsIt() {
+        var app = opened(multi());
+        var panel = panelOf(app);
+        for (int i = 0; i < 25; i++) {
+            app.send(new ModelMenu.Move(1)).settle().idle();
+        }
         var active = activeRow(app.measured().root()).orElseThrow(() -> new AssertionError(app.dump()));
         assertThat(active.y()).isGreaterThan(panel.y()).isLessThan(panel.bottom());
         assertThat(active.bottom()).isLessThanOrEqualTo(panel.bottom());
