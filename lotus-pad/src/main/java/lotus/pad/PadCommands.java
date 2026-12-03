@@ -214,6 +214,16 @@ final class PadCommands {
                 Command.when("git.compare-head", "Compare with HEAD", "Git", m -> Optional.of(m)
                         .filter(FileGit::inRepository).map(_ -> new Blame.CompareWithHead())),
                 Command.send("git.toggle-blame", "Toggle Line Blame", "Git", new Settings.ToggleBlame()),
+                Command.when("git.toggle-change", "Show or Hide Change at Caret", "Git",
+                        m -> Hunks.command(m, new Hunks.ToggleAtCaret(), true)),
+                Command.when("git.expand-changes", "Expand All Changes", "Git",
+                        m -> Hunks.command(m, new Hunks.ExpandAll(), false)),
+                Command.when("git.collapse-changes", "Collapse All Changes", "Git",
+                        m -> Hunks.command(m, new Hunks.CollapseAll(), false)),
+                Command.when("git.stage-change", "Stage Change at Caret", "Git",
+                        m -> Hunks.command(m, new Hunks.StageAtCaret(), true)),
+                Command.when("git.restore-change", "Restore Change at Caret", "Git",
+                        m -> Hunks.command(m, new Hunks.RestoreAtCaret(), true)),
                 Command.send("git.panel", "Show Git Panel", "Git", new GitPanel.Show(true)),
                 Command.when("review.open", "Review Session Changes", "Agent", m -> m.harness().session().changes()
                         .isEmpty() ? Optional.empty() : Optional.of(new Review.Show())),

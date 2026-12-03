@@ -162,35 +162,42 @@ final class Changes {
      * @param run   the status machine
      * @param files the open files with a path, by path
      * @param blame the commit of each line of the files whose blame was asked for ({@link Blame}), by path
+     * @param open  the changes shown inline ({@link Hunks}), by path: each by the first base line of its mark
      */
-    record State(Optional<Repo> repo, Run run, Map<Path, File> files, Map<Path, Blame.Entry> blame) {
+    record State(Optional<Repo> repo, Run run, Map<Path, File> files, Map<Path, Blame.Entry> blame,
+                 Map<Path, java.util.Set<Integer>> open) {
         State {
             Objects.requireNonNull(repo, "repo");
             Objects.requireNonNull(run, "run");
             files = Map.copyOf(files);
             blame = Map.copyOf(blame);
+            open = Hunks.carry(open, files);
         }
 
         State(Optional<Repo> repo, Run run, Map<Path, File> files) {
-            this(repo, run, files, Map.of());
+            this(repo, run, files, Map.of(), Map.of());
         }
 
         static final State EMPTY = new State(Optional.empty(), Run.IDLE, Map.of());
 
         State repo(Optional<Repo> r) {
-            return new State(r, run, files, blame);
+            return new State(r, run, files, blame, open);
         }
 
         State run(Run r) {
-            return new State(repo, r, files, blame);
+            return new State(repo, r, files, blame, open);
         }
 
         State files(Map<Path, File> f) {
-            return new State(repo, run, f, blame);
+            return new State(repo, run, f, blame, open);
         }
 
         State blame(Map<Path, Blame.Entry> b) {
-            return new State(repo, run, files, b);
+            return new State(repo, run, files, b, open);
+        }
+
+        State open(Map<Path, java.util.Set<Integer>> o) {
+            return new State(repo, run, files, blame, o);
         }
 
         /** The git folders to follow beside the folders the panel shows. */

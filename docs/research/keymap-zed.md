@@ -157,6 +157,11 @@ editor key (Zed's ⌘K ⌘0, fold all) is not supported: a sequence runs a comma
 | `task.run` | Run Task… | `task::Spawn` | ⇧⌘R | Alt+Shift+T | Alt+Shift+T | ⌥⇧T |  |
 | `task.rerun` | Rerun Last Task | `task::Rerun` | ⌥⌘R | Alt+T, Ctrl+Shift+R | Alt+T, Ctrl+Shift+R | ⌥T | Ctrl+Shift+R as well on Linux and Windows. |
 | `git.toggle-blame` | Toggle Line Blame | `git::Blame` | ⌥⌘G B | Alt+G B | Alt+G B | - | Zed's `git::Blame` toggles its blame gutter; here it toggles the caret line's blame. |
+| `git.toggle-change` | Show or Hide Change at Caret | `editor::ToggleSelectedDiffHunks` | ⌘' | Ctrl+' | Ctrl+' | - | New command: opens the change at the caret inline (its removed lines above it), or closes it. A press on the gutter's bar does the same. |
+| `git.expand-changes` | Expand All Changes | `editor::ExpandAllDiffHunks` | ⇧⌘' | Ctrl+Shift+' | Ctrl+Shift+' | - | New command. |
+| `git.collapse-changes` | Collapse All Changes | `editor::CollapseAllDiffHunks` | - | - | - | - | New command; Zed has no key for it. |
+| `git.stage-change` | Stage Change at Caret | `git::ToggleStaged` | ⌥⌘Y | Ctrl+Alt+Y | Ctrl+Alt+Y | - | New command. In the agent view ⌥⌘Y is Always Allow (agent context). |
+| `git.restore-change` | Restore Change at Caret | `git::Restore` | ⌥⌘Z | Ctrl+Alt+Z | Ctrl+Alt+Z | - | New command: puts the base lines back, one undo step. In the agent view ⌥⌘Z is Deny (agent context). |
 | `git.commit` | Commit | `git::Commit` | ⌘↩ | Ctrl+Enter | Ctrl+Enter | - | Context `git`. In the Git panel (git context). |
 | `git.stage-all` | Stage All Changes | `git::StageAll` | ⌃⌘Y | Ctrl+Space | Ctrl+Space | - | Context `git`. In the Git panel. |
 | `git.unstage-all` | Unstage All Changes | `git::UnstageAll` | ⌃⇧⌘Y | Ctrl+Shift+Space | Ctrl+Shift+Space | - | Context `git`. In the Git panel. |

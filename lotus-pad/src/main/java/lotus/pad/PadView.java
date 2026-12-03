@@ -607,9 +607,9 @@ final class PadView {
         if (m.found().isPresent()) {
             editor = editor.select(m.found().get(), m.token());
         }
-        editor = Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
+        editor = Hunks.decorate(Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
                 .minimap(m.prefs().minimap()).wrap(m.prefs().wrap()).folding(true)
-                .gutterMarks(Changes.bars(m.projects().changes(), d, t));
+                .gutterMarks(Changes.bars(m.projects().changes(), d, t)), m, d, t);
         return ui.column(editor.key(editorKey(m, m.panes().focusedLeaf().id(), d))).grow(1)
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
     }
@@ -651,6 +651,7 @@ final class PadView {
                 .minimap(m.prefs().minimap()).wrap(m.prefs().wrap()).folding(true).readOnly(d.readOnly())
                 .gutterMarks(Changes.bars(m.projects().changes(), d, t))
                 .onView(v -> new Workspace.Viewed(d.id(), v));
+        editor = Hunks.decorate(editor, m, d, t);
         var back = m.live().pending().get(d.id());
         if (back != null && peek.isEmpty()) { // a place the user just asked for beats the one the last run left
             editor = editor.restore(back.range(), back.backwards(), back.view(), "restore-" + d.id());
