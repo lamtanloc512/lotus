@@ -52,6 +52,7 @@ class SessionCodecLawsTest {
         var t = text();
         return Arbitraries.oneOf(
                 t.map(Session.User::new),
+                Combinators.combine(t, t).as((id, text) -> new Session.Steer(id, text, true)),
                 Combinators.combine(t, t).as(Session.Reply::new),
                 Combinators.combine(t, t).as(Session.Thought::new),
                 Combinators.combine(t, t, t, t, Arbitraries.of(Session.ToolState.class), t).as(Session.Tool::new),
@@ -188,8 +189,8 @@ class SessionCodecLawsTest {
 
     /** A newer format is refused by name, whatever follows. */
     @Property(tries = 200)
-    void aNewerVersionIsRefused(@ForAll("saved") SavedSession s, @ForAll @net.jqwik.api.constraints.IntRange(min = 5, max = 99) int v) {
-        var text = SessionCodec.encode(s).replaceFirst("^lotus-session\t4\n", "lotus-session\t" + v + "\nsomething new\n");
+    void aNewerVersionIsRefused(@ForAll("saved") SavedSession s, @ForAll @net.jqwik.api.constraints.IntRange(min = 6, max = 99) int v) {
+        var text = SessionCodec.encode(s).replaceFirst("^lotus-session\t5\n", "lotus-session\t" + v + "\nsomething new\n");
         assertThat(SessionCodec.decode(text)).isInstanceOfSatisfying(Result.Err.class,
                 e -> assertThat(e.message()).contains("newer Lotuspad").contains("format " + v));
         assertThat(SessionCodec.summary(text)).isInstanceOf(Result.Err.class);
@@ -204,10 +205,10 @@ class SessionCodecLawsTest {
             "a.txt", new FileChange("a.txt", "old\n", "new\n")), Session.Mode.ACCEPT_EDITS, new Session.Usage(10, 4, 2, 258400)),
             "/work/app", 1700000000000L);
 
-    /** The format as the version 4 file: a change here is a change of format and needs a new version. */
+    /** The version 4 file, as it was written before steers: it reads as the session it was. */
     @Example
-    void versionFourLooksLikeThis() {
-        assertThat(SessionCodec.encode(SAMPLE)).isEqualTo("""
+    void versionFourStillReads() {
+        assertThat(SessionCodec.decode("""
                 lotus-session\t4
                 id\ts1
                 title\tFix "it"
@@ -226,7 +227,43 @@ class SessionCodecLawsTest {
                 item\tnotice\tStopped\tfalse
                 change\ta.txt\ta.txt\told\\n\tnew\\n\told\\n
                 end
+                """)).isEqualTo(Result.ok(SAMPLE));
+    }
+
+    /** A session that was steered: the steer the model read is a line of its own; the one it never read is not kept. */
+    private static final SavedSession STEERED = new SavedSession(new Session("s1", "Fix it", List.of(
+            new Session.User("Fix it"),
+            new Session.Tool("c1", "execute", "{\"command\":\"make\"}", "", Session.ToolState.DONE, "ok"),
+            new Session.Steer("steer-2", "Also add a test", true),
+            new Session.Reply("b1", "Adding it."),
+            new Session.Steer("steer-4", "And the docs", false)), Session.Phase.RUNNING, "", java.util.Map.of(),
+            Session.Mode.AUTO, Session.Usage.NONE), "/work/app", 1700000000000L);
+
+    /** The format as the version 5 file: a change here is a change of format and needs a new version. */
+    @Example
+    void versionFiveLooksLikeThis() {
+        assertThat(SessionCodec.encode(STEERED)).isEqualTo("""
+                lotus-session\t5
+                id\ts1
+                title\tFix it
+                root\t/work/app
+                saved\t1700000000000
+                phase\tRUNNING
+                reply\t
+                mode\tAUTO
+                usage\t0\t0\t0\t0
+                items\t4
+                changes\t0
+                item\tuser\tFix it
+                item\ttool\tc1\texecute\t{"command":"make"}\t\tDONE\tok
+                item\tsteer\tsteer-2\tAlso add a test
+                item\treply\tb1\tAdding it.
+                end
                 """);
+        var back = SessionCodec.decode(SessionCodec.encode(STEERED)).fold(SavedSession::session, e -> null);
+        assertThat(back).isEqualTo(STEERED.session().interrupted());
+        assertThat(back.items()).contains(new Session.Steer("steer-2", "Also add a test", true));
+        assertThat(back.waiting()).isEmpty();
     }
 
     @Example
@@ -239,13 +276,13 @@ class SessionCodecLawsTest {
         assertMessage("", "line 1", "expected lotus-session");
         assertMessage("hello", "line 1", "expected lotus-session");
         assertMessage(text + "more\n", "text after end");
-        assertMessage(text.replace("lotus-session\t4", "lotus-session\t0"), "not a session file");
+        assertMessage(text.replace("lotus-session\t5", "lotus-session\t0"), "not a session file");
     }
 
     /** A file of version 1, which had no checkpoints, still reads. */
     @Example
     void versionOneStillReads() {
-        var one = SessionCodec.encode(SAMPLE).replace("lotus-session\t4", "lotus-session\t1")
+        var one = SessionCodec.encode(SAMPLE).replace("lotus-session\t5", "lotus-session\t1")
                 .replace("usage\t10\t4\t2\t258400", "usage\t10\t2")
                 .replace("item\tcheckpoint\ta.txt\told\\n\n", "").replace("items\t5", "items\t4")
                 .replace("\tnew\\n\told\\n\n", "\tnew\\n\n");
@@ -257,7 +294,7 @@ class SessionCodecLawsTest {
     /** A file of version 2 had two numbers for the usage, the tokens read and written; it reads with no cache or window. */
     @Example
     void versionTwoStillReads() {
-        var two = SessionCodec.encode(SAMPLE).replace("lotus-session\t4", "lotus-session\t2")
+        var two = SessionCodec.encode(SAMPLE).replace("lotus-session\t5", "lotus-session\t2")
                 .replace("usage\t10\t4\t2\t258400", "usage\t10\t2");
         Session.Usage usage = SessionCodec.decode(two).fold(x -> x.session().usage(), e -> null);
         assertThat(usage).isEqualTo(new Session.Usage(10, 0, 2, 0));
@@ -266,7 +303,7 @@ class SessionCodecLawsTest {
     /** A file of version 3, which had no subagents, reads as it was written. */
     @Example
     void versionThreeStillReads() {
-        var three = SessionCodec.encode(SAMPLE).replace("lotus-session\t4", "lotus-session\t3");
+        var three = SessionCodec.encode(SAMPLE).replace("lotus-session\t5", "lotus-session\t3");
         assertThat(SessionCodec.decode(three)).isEqualTo(Result.ok(SAMPLE));
     }
 

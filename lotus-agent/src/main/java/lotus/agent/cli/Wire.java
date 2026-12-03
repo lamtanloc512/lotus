@@ -37,6 +37,7 @@ public final class Wire {
                     .put("context", context).put("cached", cached).put("output", output).put("window", window);
             case AgentEvent.Note(var text) -> o.put("type", "note").put("text", text);
             case AgentEvent.Status(var text) -> o.put("type", "status").put("text", text);
+            case AgentEvent.Steered(var id) -> o.put("type", "steered").put("id", id);
             case AgentEvent.Todos(var todos) -> {
                 o.put("type", "plan");
                 var a = o.putArray("todos");

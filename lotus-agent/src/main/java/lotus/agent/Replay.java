@@ -51,6 +51,11 @@ public final class Replay {
             switch (item) {
                 case Session.Summary(var text) -> lines.add("Summary of the conversation before: " + text.strip());
                 case Session.User(var text) -> lines.add("User: " + text.strip());
+                case Session.Steer(var _, var text, var delivered) -> {
+                    if (delivered) {
+                        lines.add("User, while the agent worked: " + text.strip());
+                    }
+                }
                 case Session.Reply(var b, var text) -> {
                     if (!text.isBlank()) {
                         lines.add("Agent: " + text.strip());

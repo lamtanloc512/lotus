@@ -101,6 +101,34 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     public record User(String text) implements Item {
     }
 
+    /**
+     * A request the user sent into the running turn ({@link #steer}). While {@code delivered} is false the model has
+     * not read it yet: it stays last in the transcript, after whatever the turn does meanwhile, until the backend says
+     * the model has it ({@link AgentEvent.Steered}) and it stays where it then stands. It belongs to the turn it was
+     * sent into, so it starts no turn of its own (a plan, checkpoints and the turn's end look past it).
+     *
+     * @param id        the name the backend confirms it by
+     * @param text      what the user wrote
+     * @param delivered whether the model has read it
+     */
+    public record Steer(String id, String text, boolean delivered) implements Item {
+        public Steer {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(text, "text");
+        }
+    }
+
+    /**
+     * Steers that left the transcript without reaching the model, in the order they were sent, and the session
+     * without them: the caller sends them later (the queue) or gives them back to the user (the composer).
+     */
+    public record Unsent(Session session, List<String> requests) {
+        public Unsent {
+            Objects.requireNonNull(session, "session");
+            requests = List.copyOf(requests);
+        }
+    }
+
     /** The agent's answer text, as streamed so far. */
     public record Reply(String block, String text) implements Item {
     }
@@ -232,6 +260,59 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         return new Session(id, name, list, Phase.RUNNING, "", changes, mode, usage);
     }
 
+    /**
+     * This session with {@code request} sent into its running turn, waiting for the model to read it at its next
+     * step; the new steer is the last of {@link #waiting}.
+     *
+     * @throws IllegalStateException if the session is idle: an idle session takes a request ({@link #ask})
+     */
+    public Session steer(String request) {
+        if (!busy()) {
+            throw new IllegalStateException("no turn to steer in session " + id);
+        }
+        var list = new ArrayList<>(items);
+        list.add(new Steer("steer-" + items.size(), request, false));
+        return new Session(id, title, list, phase, reply, changes, mode, usage);
+    }
+
+    /** The steers the model has not read yet, in the order sent: always the last items of the transcript. */
+    public List<Steer> waiting() {
+        int at = items.size();
+        while (at > 0 && items.get(at - 1) instanceof Steer st && !st.delivered()) {
+            at--;
+        }
+        return items.subList(at, items.size()).stream().map(i -> (Steer) i).toList();
+    }
+
+    /**
+     * Steer {@code steer} and the steers sent after it taken back, unread (the backend would not take it into the
+     * turn, so none after it may go first); nothing when it is not waiting.
+     */
+    public Unsent withdraw(String steer) {
+        var tail = waiting();
+        int from = -1;
+        for (int i = 0; i < tail.size() && from < 0; i++) {
+            from = tail.get(i).id().equals(steer) ? i : -1;
+        }
+        if (from < 0) {
+            return new Unsent(this, List.of());
+        }
+        int keep = items.size() - tail.size() + from;
+        return new Unsent(new Session(id, title, items.subList(0, keep), phase, reply, changes, mode, usage),
+                tail.subList(from, tail.size()).stream().map(Steer::text).toList());
+    }
+
+    /**
+     * {@code s} after its turn ended with {@code end} ({@link #apply}), and the steers the model never read: they
+     * leave the transcript, in the order sent, for the caller to send next or give back.
+     */
+    public static Unsent end(Session s, AgentEvent.Finished end) {
+        var tail = s.waiting();
+        var base = tail.isEmpty() ? s : new Session(s.id, s.title, s.items.subList(0, s.items.size() - tail.size()),
+                s.phase, s.reply, s.changes, s.mode, s.usage);
+        return new Unsent(step(base, end), tail.stream().map(Steer::text).toList());
+    }
+
     /** This session in {@code m}. */
     public Session mode(Mode m) {
         return new Session(id, title, items, phase, reply, changes, m, usage);
@@ -342,11 +423,51 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         return line.isEmpty() ? "New session" : line.length() > 60 ? line.substring(0, 59) + "…" : line;
     }
 
-    /** {@code s} after {@code event}. Pure. */
+    /**
+     * {@code s} after {@code event}. Pure. Steers still waiting stay last whatever the turn adds; the end of the turn
+     * drops them ({@link #end} says which), and {@link AgentEvent.Steered} marks them read, in order.
+     */
     public static Session apply(Session s, AgentEvent event) {
         Objects.requireNonNull(s, "s");
         Objects.requireNonNull(event, "event");
-        if (event instanceof AgentEvent.Status) {
+        var tail = s.waiting();
+        switch (event) {
+            case AgentEvent.Finished f -> {
+                return end(s, f).session();
+            }
+            case AgentEvent.Steered(var steer) -> {
+                int upTo = -1;
+                for (int i = 0; i < tail.size(); i++) {
+                    upTo = tail.get(i).id().equals(steer) ? i : upTo;
+                }
+                if (upTo < 0) {
+                    return s;
+                }
+                var list = new ArrayList<>(s.items);
+                int at = list.size() - tail.size();
+                for (int i = 0; i <= upTo; i++) {
+                    var st = tail.get(i);
+                    list.set(at + i, new Steer(st.id(), st.text(), true));
+                }
+                return new Session(s.id, s.title, list, s.phase, s.reply, s.changes, s.mode, s.usage);
+            }
+            default -> {
+            }
+        }
+        if (tail.isEmpty()) {
+            return step(s, event);
+        }
+        var base = new Session(s.id, s.title, s.items.subList(0, s.items.size() - tail.size()), s.phase, s.reply,
+                s.changes, s.mode, s.usage);
+        var next = step(base, event);
+        var list = new ArrayList<>(next.items);
+        list.addAll(tail);
+        return new Session(next.id, next.title, list, next.phase, next.reply, next.changes, next.mode, next.usage);
+    }
+
+    /** {@code s}, which has no steer waiting, after {@code event}. */
+    private static Session step(Session s, AgentEvent event) {
+        if (event instanceof AgentEvent.Status || event instanceof AgentEvent.Steered) {
             return s; // what the backend is doing now is shown while it lasts, never kept
         }
         var items = new ArrayList<>(s.items());
@@ -470,7 +591,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                     changes.put(path, new FileChange(path, first, after, seen));
                 }
             }
-            case AgentEvent.Status _ -> {
+            case AgentEvent.Status _, AgentEvent.Steered _ -> {
             }
             case AgentEvent.Finished(var error, var stopped) -> {
                 for (int i = 0; i < items.size(); i++) {
