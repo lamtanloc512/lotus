@@ -19,7 +19,7 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import net.jqwik.api.Example;
 
-/** A diff bar's pixels are where the gutter is: right of the numbers, left of the text, on the marked lines. */
+/** A diff bar's pixels are where the gutter is: at the gutter's left edge, left of the numbers, on the marked lines. */
 class GutterMarksTest {
 
     private static final Color PAPER = Color.hex(0xFFFFFF);
@@ -62,14 +62,14 @@ class GutterMarksTest {
         var image = draw(overlay);
         float edge = view.box().bounds().x() + view.gutter();
         float line = view.lineHeight();
-        float middle = edge - 1.5f;
-        assertThat(rgb(image, middle, 2 * line + 1)).isEqualTo(GREEN.argb() & 0xFFFFFF);
-        assertThat(rgb(image, middle, 4 * line - 1)).isEqualTo(GREEN.argb() & 0xFFFFFF);
+        float middle = view.box().bounds().x() + 2.5f;
+        assertThat(rgb(image, middle, 2 * line + 2)).isEqualTo(GREEN.argb() & 0xFFFFFF);
+        assertThat(rgb(image, middle, 4 * line - 2)).isEqualTo(GREEN.argb() & 0xFFFFFF);
         assertThat(rgb(image, middle, 8 * line + line / 2)).isEqualTo(BLUE.argb() & 0xFFFFFF);
         assertThat(rgb(image, middle, 1 * line + line / 2)).as("a line above the mark").isEqualTo(0xFFFFFF);
         assertThat(rgb(image, middle, 4 * line + line / 2)).as("a line below the mark").isEqualTo(0xFFFFFF);
         assertThat(rgb(image, edge + 1, 3 * line)).as("the text area is not painted over").isEqualTo(0xFFFFFF);
-        assertThat(rgb(image, edge - 6, 3 * line)).as("beside the bar, in the gutter").isEqualTo(0xFFFFFF);
+        assertThat(rgb(image, middle + 4, 3 * line)).as("beside the bar, in the gutter").isEqualTo(0xFFFFFF);
     }
 
     @Example
@@ -79,8 +79,9 @@ class GutterMarksTest {
         var image = draw(overlay);
         float edge = view.box().bounds().x() + view.gutter();
         float boundary = 5 * view.lineHeight();
-        assertThat(rgb(image, edge - 4.5f, boundary)).isEqualTo(RED.argb() & 0xFFFFFF);
-        assertThat(rgb(image, edge - 4.5f, boundary - view.lineHeight() / 2)).isEqualTo(0xFFFFFF);
+        float left = view.box().bounds().x();
+        assertThat(rgb(image, left + 3, boundary)).isEqualTo(RED.argb() & 0xFFFFFF);
+        assertThat(rgb(image, left + 3, boundary - view.lineHeight() / 2)).isEqualTo(0xFFFFFF);
     }
 
     @Example
@@ -98,9 +99,8 @@ class GutterMarksTest {
         var overlay = frame(List.of(), false);
         var view = overlay.editors().values().iterator().next();
         var image = draw(overlay);
-        float edge = view.box().bounds().x() + view.gutter();
         for (int row = 0; row < 8; row++) {
-            assertThat(rgb(image, edge - 1.5f, row * view.lineHeight() + 2)).isEqualTo(0xFFFFFF);
+            assertThat(rgb(image, view.box().bounds().x() + 2.5f, row * view.lineHeight() + 2)).isEqualTo(0xFFFFFF);
         }
     }
 }

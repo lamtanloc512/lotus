@@ -31,7 +31,22 @@ final class Editors {
      */
     record Metrics(TextSpec spec, float lineHeight, float advance, float textLeft, float gutter, boolean wrap,
                    boolean folding, boolean minimap) {
+        /** The width of the fold column, between the numbers and the text; 0 when lines do not fold. */
+        float foldColumn() {
+            return folding && gutter > 0 ? FOLD_COLUMN * advance : 0;
+        }
+
+        /** Where the line numbers end, from the editor's left edge: right-aligned, the fold column after them. */
+        float numbersRight() {
+            return gutter - foldColumn() - NUMBERS_AFTER * advance;
+        }
     }
+
+    /**
+     * The gutter, left to right, in characters: {@link #NUMBERS_BEFORE} (where the diff bar sits), the numbers,
+     * {@link #NUMBERS_AFTER}, then, when lines fold, the fold column of {@link #FOLD_COLUMN}.
+     */
+    static final float NUMBERS_BEFORE = 1, NUMBERS_AFTER = 1, FOLD_COLUMN = 1;
 
     static Metrics metrics(Node.Editor<?> ed, int lineCount, TextMeasurer text) {
         var spec = TextSpec.of(ed.style()).singleLine();
@@ -41,7 +56,7 @@ final class Editors {
         float gutter = 0;
         if (ed.lineNumbers()) {
             int digits = Math.max(3, String.valueOf(lineCount).length());
-            gutter = (digits + 2 + (folding ? 1 : 0)) * advance;
+            gutter = (digits + NUMBERS_BEFORE + NUMBERS_AFTER + (folding ? FOLD_COLUMN : 0)) * advance;
         }
         return new Metrics(spec, lineHeight, advance, gutter + advance, gutter, ed.assist().wrap(), folding,
                 ed.assist().minimap());
@@ -300,7 +315,7 @@ final class Editors {
 
     /** The editor as drawn: visible rows, caret, selection, marks, matched brackets and composition, in window coordinates. */
     static Interaction.EditorView view(NodeId id, LayoutBox<?> box, Node.Editor<?> ed, Interaction.Area area,
-                                       boolean focused, boolean caretOn, TextMeasurer text) {
+                                       boolean focused, boolean caretOn, Optional<Point> pointer, TextMeasurer text) {
         var edit = area.edit();
         var lines = Lines.of(edit.shown());
         var m = metrics(ed, lines.count(), text);
@@ -337,8 +352,7 @@ final class Editors {
             float y = b.y() + i * m.lineHeight() - area.scrollY();
             rows.add(new Interaction.Row(r.line() + 1, seg.shown(), y, runs, !firstRow, fold));
             if (closed.contains(r.line()) && r.end() == lines.end(r.line())) { // a folded line ends in a marker
-                float x0 = left + text.caretX(seg.shown(), m.spec(), seg.shown().length()) + m.advance() / 2;
-                ellipses.add(new Rect(x0, y + m.lineHeight() * 0.2f, 3 * m.advance(), m.lineHeight() * 0.6f));
+                ellipses.add(ellipsis(b, m, area, map, i, text));
             }
         }
         var selection = new ArrayList<Rect>();
@@ -421,7 +435,37 @@ final class Editors {
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
                 brackets, caret, carets, composition, guides, waves, links, minimap(id, ed, map, area, m, b),
                 bars(ed, map, first, last, m, b, area), ghost(ed, edit, map, first, last, m, b, left, area, text),
-                ellipses);
+                ellipses, gutterView(m, b, rows, pointer));
+    }
+
+    /**
+     * The gutter's columns as drawn: where the numbers end, the fold column, whether the pointer is over the gutter
+     * (the open folds' chevrons show then, faintly) and the chevron it is on.
+     */
+    private static Interaction.GutterView gutterView(Metrics m, Rect b, List<Interaction.Row> rows,
+                                                     Optional<Point> pointer) {
+        var column = new Rect(b.x() + m.gutter() - m.foldColumn(), b.y(), m.foldColumn(), b.height());
+        boolean over = m.gutter() > 0 && pointer.filter(p -> p.x() >= b.x() && p.x() < b.x() + m.gutter()
+                && p.y() >= b.y() && p.y() < b.bottom()).isPresent();
+        Optional<Rect> hot = Optional.empty();
+        if (over && m.foldColumn() > 0) {
+            for (var row : rows) {
+                var cell = new Rect(column.x(), row.y(), column.width(), m.lineHeight());
+                if (row.fold() != Interaction.FoldMark.NONE && cell.contains(pointer.get())) {
+                    hot = Optional.of(cell);
+                }
+            }
+        }
+        return new Interaction.GutterView(b.x() + m.numbersRight(), column, over, hot);
+    }
+
+    /** The marker after the closed fold's header shown on row {@code row}: a pill, three characters wide. */
+    static Rect ellipsis(Rect b, Metrics m, Interaction.Area area, DisplayMap map, int row, TextMeasurer text) {
+        var seg = segment(map, map.row(row));
+        float left = b.x() + m.textLeft() - area.scrollX();
+        float y = b.y() + row * m.lineHeight() - area.scrollY();
+        float x0 = left + text.caretX(seg.shown(), m.spec(), seg.shown().length()) + m.advance() / 2;
+        return new Rect(x0, y + m.lineHeight() * 0.2f, 3 * m.advance(), m.lineHeight() * 0.6f);
     }
 
     /**
@@ -449,8 +493,11 @@ final class Editors {
 
     // ---- diff bars --------------------------------------------------------------------------------
 
-    /** How wide a diff bar is, and how tall the zone of a removal's triangle. */
-    static final float BAR_WIDTH = 3, POINT_HEIGHT = 7;
+    /**
+     * How wide a diff bar is and how far it sits from the gutter's left edge, and how wide and tall a removal's
+     * triangle is.
+     */
+    static final float BAR_WIDTH = 3, BAR_INSET = 1, POINT_WIDTH = 5, POINT_HEIGHT = 8;
 
     /** Whether {@code mark} lies beyond the text: a removal may sit just below the last line, a bar may not. */
     private static boolean past(lotus.api.GutterMark mark, Lines lines) {
@@ -459,8 +506,8 @@ final class Editors {
 
     /**
      * The gutter's diff bars for lines {@code first} to {@code last}: each {@link lotus.api.GutterMark} as a bar at the
-     * gutter's right edge, from its first line's top to its last line's bottom. It sits in the space between the
-     * numbers and the text, so the text does not move when marks come and go. A mark past the text is dropped.
+     * gutter's left edge, from its first line's top to its last line's bottom. It sits in the room the numbers leave
+     * ({@link #NUMBERS_BEFORE}), so the text does not move when marks come and go. A mark past the text is dropped.
      */
     private static List<Interaction.Bar> bars(Node.Editor<?> ed, DisplayMap map, int first, int last, Metrics m,
                                               Rect b, Interaction.Area area) {
@@ -469,7 +516,7 @@ final class Editors {
             return out;
         }
         var lines = map.lines();
-        float x = b.x() + m.gutter() - BAR_WIDTH;
+        float x = b.x() + BAR_INSET;
         for (var mark : ed.assist().gutterMarks()) {
             if (past(mark, lines)) {
                 continue;
@@ -481,7 +528,7 @@ final class Editors {
             }
             float top = b.y() + from * m.lineHeight() - area.scrollY();
             if (mark.point()) {
-                out.add(new Interaction.Bar(new Rect(x - 2, top - POINT_HEIGHT / 2, BAR_WIDTH + 2, POINT_HEIGHT),
+                out.add(new Interaction.Bar(new Rect(x, top - POINT_HEIGHT / 2, POINT_WIDTH, POINT_HEIGHT),
                         mark.color(), true));
             } else {
                 out.add(new Interaction.Bar(new Rect(x, top, BAR_WIDTH, (to - from) * m.lineHeight()),
@@ -592,8 +639,8 @@ final class Editors {
         if (!m.folding() || m.gutter() <= 0) {
             return Optional.empty();
         }
-        return Optional.of(new Rect(b.x() + m.advance() * 0.25f, b.y() + row * m.lineHeight() - area.scrollY(),
-                m.advance() * 1.5f, m.lineHeight()));
+        return Optional.of(new Rect(b.x() + m.gutter() - m.foldColumn(), b.y() + row * m.lineHeight() - area.scrollY(),
+                m.foldColumn(), m.lineHeight()));
     }
 
     /** How far to look for a non-blank line around a blank one, for its guides. */

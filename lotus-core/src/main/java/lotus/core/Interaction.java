@@ -1706,7 +1706,8 @@ public final class Interaction {
 
     /**
      * The editor after a press at {@code at} on a fold marker in its gutter (task 1.9): the fold that line heads
-     * closed, or opened if it was closed. Empty when the press is not on a marker that does something.
+     * closed, or opened if it was closed; a press on the {@code ⋯} after a closed fold's header opens it. Empty when
+     * the press is not on a marker that does something.
      */
     private static <M> Optional<Area> foldClick(State<M> s, FocusTree.Target<M> target, Node.Editor<M> ed, Point at,
                                                 TextMeasurer text) {
@@ -1719,14 +1720,17 @@ public final class Interaction {
         var box = target.box().bounds();
         var map = Editors.map(area, m, box);
         int row = (int) Math.floor((at.y() - box.y() + area.scrollY()) / m.lineHeight());
-        if (row < 0 || row >= map.rows() || Editors.foldMarker(m, box, area, row).filter(r -> r.contains(at)).isEmpty()) {
+        if (row < 0 || row >= map.rows()) {
             return Optional.empty();
         }
         var r = map.row(row);
-        if (!r.first(lines)) {
+        var closed = area.folds().stream().filter(f -> f.header() == r.line()).findFirst();
+        boolean onMarker = r.first(lines) && Editors.foldMarker(m, box, area, row).filter(c -> c.contains(at)).isPresent();
+        boolean onEllipsis = closed.isPresent() && r.end() == lines.end(r.line())
+                && Editors.ellipsis(box, m, area, map, row, text).contains(at);
+        if (!onMarker && !onEllipsis) {
             return Optional.empty();
         }
-        var closed = area.folds().stream().filter(f -> f.header() == r.line()).findFirst();
         if (closed.isPresent()) {
             var folds = new java.util.ArrayList<>(area.folds());
             folds.remove(closed.get());
@@ -2275,6 +2279,7 @@ public final class Interaction {
      *                    for the visible lines; none without line numbers
      * @param carets      the carets of the selections beside the primary (task 1.6), blinking with {@code caret}
      * @param ellipses    the markers after folded lines (task 1.9), where the hidden lines would be
+     * @param gutterView  the gutter's columns: where the numbers end, the fold column, the pointer over it
      * @param ghost       the text shown but not held ({@link lotus.api.Ghost}), where it is drawn, when its line is visible
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
@@ -2282,8 +2287,9 @@ public final class Interaction {
                              Optional<Rect> caret, List<Rect> carets,
                              Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
                              List<Rect> links, Optional<Minimap> minimap, List<Bar> bars, Optional<GhostText> ghost,
-                             List<Rect> ellipses) {
+                             List<Rect> ellipses, GutterView gutterView) {
         public EditorView {
+            Objects.requireNonNull(gutterView, "gutterView");
             ellipses = List.copyOf(ellipses);
             Objects.requireNonNull(ghost, "ghost");
             carets = List.copyOf(carets);
@@ -2296,6 +2302,22 @@ public final class Interaction {
             marks = List.copyOf(marks);
             brackets = List.copyOf(brackets);
             guides = List.copyOf(guides);
+        }
+    }
+
+    /**
+     * The columns of an editor's gutter, in window coordinates: the diff bars at its left edge, the numbers
+     * right-aligned to {@code numbersRight}, and after them the fold column, whose chevrons are the folds' markers.
+     *
+     * @param numbersRight where the line numbers end
+     * @param folds        the fold column (zero width when lines do not fold)
+     * @param hovered      the pointer is over the gutter: the chevrons of open folds show, faintly
+     * @param hot          the cell of the fold marker the pointer is on, if it is on one
+     */
+    public record GutterView(float numbersRight, Rect folds, boolean hovered, Optional<Rect> hot) {
+        public GutterView {
+            Objects.requireNonNull(folds, "folds");
+            Objects.requireNonNull(hot, "hot");
         }
     }
 
@@ -2463,7 +2485,7 @@ public final class Interaction {
             t.editor().ifPresent(ed -> {
                 var area = areaFor(state, t.id(), ed);
                 boolean focused = state.focus().map(Focus::id).equals(Optional.of(t.id()));
-                editors.put(t.box(), Editors.view(t.id(), t.box(), ed, area, focused, blinkOn, text));
+                editors.put(t.box(), Editors.view(t.id(), t.box(), ed, area, focused, blinkOn, state.hover(), text));
             });
         }
         for (var g : state.motion().stage().ghosts()) { // an editor leaving shows the lines it showed
@@ -2495,7 +2517,7 @@ public final class Interaction {
             var id = new NodeId(steps);
             var area = state.areas().get(id);
             editors.put(box, Editors.view(id, box, ed, area != null ? area : Area.of(ed.text(), state.now()), false,
-                    false, text));
+                    false, Optional.empty(), text));
         }
         for (int i = 0; i < box.children().size(); i++) {
             steps.add(Scrolling.step(box.children().get(i), i));
