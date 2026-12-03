@@ -93,6 +93,7 @@ final class Saves {
         var fixed = SaveFixes.of(m.prefs(), config).apply(d.text());
         var ready = d.text().equals(fixed) ? d : d.text(fixed);
         ready = EditorConfig.eol(config).map(ready::eol).orElse(ready);
+        ready = EditorConfig.charset(config).map(ready::encoding).orElse(ready);
         return Next.of(replace(m, ready), Pad.write(ready, file));
     }
 

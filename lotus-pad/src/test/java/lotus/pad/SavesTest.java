@@ -163,6 +163,18 @@ class SavesTest {
     }
 
     @Example
+    void anEditorconfigCharsetIsTheEncodingASaveWrites() throws IOException {
+        Files.writeString(root.resolve(".editorconfig"), "root = true\n[*.txt]\ncharset = latin1\n");
+        Files.writeString(root.resolve("a.txt"), "caf\n");
+        var app = pad(Prefs.Saving.NONE, LanguagePort.NONE).doubleClick("a.txt").settle();
+        app.key("end").type("é").key("mod-s").settle();
+        assertThat(Files.readAllBytes(root.resolve("a.txt"))).isEqualTo("café\n".getBytes("ISO-8859-1"));
+        assertThat(app.state().doc().orElseThrow().encoding()).isEqualTo("ISO-8859-1");
+        assertThat(EditorConfig.charset(java.util.Map.of("charset", "utf-16le"))).contains("UTF-16LE");
+        assertThat(EditorConfig.charset(java.util.Map.of("charset", "ebcdic"))).isEmpty();
+    }
+
+    @Example
     void settingsTrimAndEndTheTextWithoutAnEditorconfig() throws IOException {
         Files.writeString(root.resolve("b.txt"), "x \ny");
         var app = pad(new Prefs.Saving(true, true, false), LanguagePort.NONE).doubleClick("b.txt").settle();

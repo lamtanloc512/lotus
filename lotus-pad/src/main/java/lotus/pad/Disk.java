@@ -59,8 +59,66 @@ public final class Disk {
     public sealed interface Contents permits Text, Picture, Other {
     }
 
-    /** A file's text and how its lines ended. */
-    public record Text(String text, Eol eol) implements Contents {
+    /**
+     * A file's text, how its lines ended and the character set it was read in (task 1.13).
+     *
+     * @param encoding a Java charset name: {@link #UTF_8}, or the one a file that is not UTF-8 was read in
+     */
+    public record Text(String text, Eol eol, String encoding) implements Contents {
+
+        /** UTF-8 text. */
+        public Text(String text, Eol eol) {
+            this(text, eol, UTF_8);
+        }
+    }
+
+    /** The charset name of UTF-8, which Lotuspad reads first and writes new files in. */
+    static final String UTF_8 = "UTF-8";
+
+    /** What a text that is not UTF-8 and has no byte order mark is read as: Windows' Western code page. */
+    static final String FALLBACK = "windows-1252";
+
+    /**
+     * A character set a file can be reopened or saved in: its Java name and how people know it.
+     *
+     * @param charset the Java charset name
+     * @param label   the name shown: the region, then the charset ({@code Western (Windows 1252)})
+     */
+    record Encoding(String charset, String label) {
+    }
+
+    /** The character sets offered, Unicode first, those this Java lacks left out. */
+    static final List<Encoding> ENCODINGS = java.util.stream.Stream.of(
+                    new Encoding(UTF_8, "Unicode (UTF-8)"),
+                    new Encoding("UTF-16LE", "Unicode (UTF-16 LE)"),
+                    new Encoding("UTF-16BE", "Unicode (UTF-16 BE)"),
+                    new Encoding("windows-1252", "Western (Windows 1252)"),
+                    new Encoding("ISO-8859-1", "Western (ISO 8859-1)"),
+                    new Encoding("ISO-8859-15", "Western (ISO 8859-15)"),
+                    new Encoding("x-MacRoman", "Western (Mac Roman)"),
+                    new Encoding("windows-1250", "Central European (Windows 1250)"),
+                    new Encoding("ISO-8859-2", "Central European (ISO 8859-2)"),
+                    new Encoding("windows-1251", "Cyrillic (Windows 1251)"),
+                    new Encoding("KOI8-R", "Cyrillic (KOI8-R)"),
+                    new Encoding("windows-1253", "Greek (Windows 1253)"),
+                    new Encoding("windows-1254", "Turkish (Windows 1254)"),
+                    new Encoding("windows-1255", "Hebrew (Windows 1255)"),
+                    new Encoding("windows-1256", "Arabic (Windows 1256)"),
+                    new Encoding("windows-1257", "Baltic (Windows 1257)"),
+                    new Encoding("windows-1258", "Vietnamese (Windows 1258)"),
+                    new Encoding("x-windows-874", "Thai (Windows 874)"),
+                    new Encoding("Shift_JIS", "Japanese (Shift JIS)"),
+                    new Encoding("EUC-JP", "Japanese (EUC-JP)"),
+                    new Encoding("GB18030", "Simplified Chinese (GB 18030)"),
+                    new Encoding("GBK", "Simplified Chinese (GBK)"),
+                    new Encoding("Big5", "Traditional Chinese (Big5)"),
+                    new Encoding("EUC-KR", "Korean (EUC-KR)"))
+            .filter(e -> java.nio.charset.Charset.isSupported(e.charset())).toList();
+
+    /** How the status bar names {@code charset}: {@code UTF-8}, {@code UTF-16 LE}, {@code Windows 1252}. */
+    static String shortLabel(String charset) {
+        return ENCODINGS.stream().filter(e -> e.charset().equalsIgnoreCase(charset)).findFirst()
+                .map(e -> e.label().substring(e.label().indexOf('(') + 1, e.label().length() - 1)).orElse(charset);
     }
 
     /**
@@ -143,17 +201,64 @@ public final class Disk {
         if (size > MAX_BYTES) {
             return tooLarge(size);
         }
+        return decode(bytes, size);
+    }
+
+    /**
+     * The text of {@code bytes}: UTF-16 when a byte order mark says so (the mark kept as the text's first
+     * character, as UTF-8's is), else UTF-8 when it reads as UTF-8, else {@link #FALLBACK}; {@link Other} when a
+     * text in a one-byte charset holds a NUL, which is binary. Pure.
+     */
+    static Contents decode(byte[] bytes, long size) {
+        if (bytes.length >= 2 && (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xfe) {
+            return decoded(bytes, "UTF-16LE", size);
+        }
+        if (bytes.length >= 2 && (bytes[0] & 0xff) == 0xfe && (bytes[1] & 0xff) == 0xff) {
+            return decoded(bytes, "UTF-16BE", size);
+        }
+        var utf8 = decoded(bytes, UTF_8, size);
+        if (utf8 instanceof Text || !CANNOT_SHOW.equals(((Other) utf8).why()) || binary(bytes)) {
+            return utf8;
+        }
+        var fallback = decoded(bytes, FALLBACK, size);
+        return fallback instanceof Text ? fallback : decoded(bytes, "ISO-8859-1", size); // 1252 leaves five bytes out
+    }
+
+    /** The text of {@code bytes} read in {@code charset}, or {@link Other} when they are not text in it. Pure. */
+    static Contents decoded(byte[] bytes, String charset, long size) {
         String raw;
         try {
-            raw = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
-        } catch (CharacterCodingException e) {
+            raw = java.nio.charset.Charset.forName(charset).newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException | IllegalArgumentException e) {
             return new Other(size, CANNOT_SHOW);
         }
         if (raw.indexOf('\0') >= 0) {
             return new Other(size, CANNOT_SHOW);
         }
         var eol = raw.contains("\r\n") ? Eol.CRLF : Eol.LF;
-        return new Text(raw.replace("\r\n", "\n").replace('\r', '\n'), eol);
+        return new Text(raw.replace("\r\n", "\n").replace('\r', '\n'), eol, charset);
+    }
+
+    /** Whether {@code bytes} look binary: a NUL among the first few thousand. */
+    private static boolean binary(byte[] bytes) {
+        for (int i = 0; i < Math.min(bytes.length, 8192); i++) {
+            if (bytes[i] == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * What a file holds read in {@code charset}, for Reopen with Encoding: its text, or {@link Other} when it is not
+     * text in that charset or is too large.
+     */
+    static Contents read(Path file, String charset) throws IOException {
+        long size = Files.size(file);
+        return size > MAX_BYTES ? tooLarge(size) : decoded(Files.readAllBytes(file), charset, size);
     }
 
     private static Other tooLarge(long size) {
@@ -162,11 +267,60 @@ public final class Disk {
 
     /** Writes {@code text} as UTF-8 with {@code eol} line ends, creating folders as needed. */
     static Path write(Path file, String text, Eol eol) throws IOException {
+        return write(file, text, eol, UTF_8);
+    }
+
+    /**
+     * Writes {@code text} in {@code charset} with {@code eol} line ends, creating folders as needed; nothing is written
+     * when a character has no place in the charset.
+     *
+     * @throws IOException naming the first character the charset cannot hold and its line, or what the disk said
+     */
+    static Path write(Path file, String text, Eol eol, String charset) throws IOException {
+        var bytes = encode(eol == Eol.LF ? text : text.replace("\n", eol.bytes), charset);
         if (file.getParent() != null) {
             Files.createDirectories(file.getParent());
         }
-        Files.writeString(file, eol == Eol.LF ? text : text.replace("\n", eol.bytes), StandardCharsets.UTF_8);
+        Files.write(file, bytes);
         return file;
+    }
+
+    /**
+     * {@code text} in {@code charset}.
+     *
+     * @throws IOException naming the first character it cannot hold, and the line it is on
+     */
+    static byte[] encode(String text, String charset) throws IOException {
+        java.nio.charset.Charset cs;
+        try {
+            cs = java.nio.charset.Charset.forName(charset);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Java does not know the character set " + charset);
+        }
+        var encoder = cs.newEncoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+        for (int i = 0; i < text.length(); ) {
+            int c = text.codePointAt(i);
+            if (!encoder.canEncode(new String(Character.toChars(c))) && !(c == 0xFEFF && charset.startsWith("UTF"))) {
+                int line = 1;
+                for (int j = 0; j < i; j++) {
+                    if (text.charAt(j) == '\n') {
+                        line++;
+                    }
+                }
+                throw new IOException(shortLabel(charset) + " has no place for \u201c" + new String(Character.toChars(c))
+                        + "\u201d (U+" + String.format("%04X", c) + ") on line " + line);
+            }
+            i += Character.charCount(c);
+        }
+        try {
+            var out = encoder.encode(java.nio.CharBuffer.wrap(text));
+            var bytes = new byte[out.remaining()];
+            out.get(bytes);
+            return bytes;
+        } catch (CharacterCodingException e) {
+            throw new IOException(shortLabel(charset) + " cannot hold this text: " + e.getMessage());
+        }
     }
 
     /**

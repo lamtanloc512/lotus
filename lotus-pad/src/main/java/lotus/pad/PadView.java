@@ -324,6 +324,7 @@ final class PadView {
             case RENAME_SYMBOL -> Code.renameBar(m, k);
             case SYMBOLS -> Symbols.bar(m, k);
             case TASKS -> Tasks.bar(m, k);
+            case REOPEN_ENCODING, SAVE_ENCODING -> Encodings.bar(m, k);
             case NEW_FILE, NEW_FOLDER, RENAME -> {
                 var target = m.nameFor().map(p -> m.root().relativize(p).toString()).orElse("");
                 var what = switch (m.panel()) {
@@ -544,7 +545,9 @@ final class PadView {
         var server = Code.serverState(m, d);
         parts.add(fact(k, at, t.mutedForeground(), 0, false));
         parts.add(fact(k, language(d), t.mutedForeground(), LANGUAGE, false));
-        parts.add(fact(k, "UTF-8", t.mutedForeground(), ENCODING, false));
+        parts.add(item(k, k.text(Disk.shortLabel(d.encoding()), Type.XS).color(t.mutedForeground()).noWrap(), ENCODING)
+                .onPress(new Encodings.Show(d.dirty() || d.path().isEmpty() ? Pad.Panel.SAVE_ENCODING
+                        : Pad.Panel.REOPEN_ENCODING)));
         parts.add(fact(k, d.eol().label(), t.mutedForeground(), ENDS, false));
         parts.add(item(k, k.text(d.indent().label(), Type.XS).color(t.mutedForeground()).noWrap(), INDENT)
                 .onPress(new Pad.CycleIndent()));

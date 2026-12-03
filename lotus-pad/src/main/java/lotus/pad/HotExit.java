@@ -32,7 +32,7 @@ final class HotExit {
     static final java.time.Duration AUTOSAVE = java.time.Duration.ofSeconds(1);
 
     /** The first line of a backup: its format and version. */
-    static final String HEADER = "lotuspad-unsaved 1";
+    static final String HEADER = "lotuspad-unsaved 2";
 
     /**
      * One unsaved document, as kept.
@@ -42,14 +42,23 @@ final class HotExit {
      * @param text  the unsaved text
      * @param eol   the line ends it is written with
      * @param caret where the caret was, an index into {@code text}
+     * @param encoding the charset it is written in, a Java charset name without spaces
      */
-    record Kept(Optional<Path> path, String name, String text, Disk.Eol eol, int caret) {
+    record Kept(Optional<Path> path, String name, String text, Disk.Eol eol, int caret, String encoding) {
         Kept {
             caret = Math.clamp(caret, 0, text.length());
+            if (encoding.isEmpty() || encoding.contains(" ") || encoding.contains("\n")) {
+                throw new IllegalArgumentException("not a charset name: " + encoding);
+            }
+        }
+
+        /** Kept in UTF-8. */
+        Kept(Optional<Path> path, String name, String text, Disk.Eol eol, int caret) {
+            this(path, name, text, eol, caret, Disk.UTF_8);
         }
 
         static Kept of(Pad.Doc d) {
-            return new Kept(d.path(), d.name(), d.text(), d.eol(), d.caret().index());
+            return new Kept(d.path(), d.name(), d.text(), d.eol(), d.caret().index(), d.encoding());
         }
     }
 
@@ -125,7 +134,7 @@ final class HotExit {
 
     /**
      * {@code docs} as a backup: the header, then for each a line {@code doc <eol> <caret> <path length or -1>
-     * <name length> <text length>} followed by the path, the name and the text, lengths in chars. Pure.
+     * <name length> <text length> <charset>} followed by the path, the name and the text, lengths in chars. Pure.
      */
     static String encode(List<Kept> docs) {
         var out = new StringBuilder(HEADER).append('\n');
@@ -133,7 +142,7 @@ final class HotExit {
             var path = k.path().map(Path::toString);
             out.append("doc ").append(k.eol().name()).append(' ').append(k.caret()).append(' ')
                     .append(path.map(String::length).orElse(-1)).append(' ').append(k.name().length()).append(' ')
-                    .append(k.text().length()).append('\n');
+                    .append(k.text().length()).append(' ').append(k.encoding()).append('\n');
             path.ifPresent(out::append);
             out.append(k.name()).append(k.text());
         }
@@ -153,7 +162,7 @@ final class HotExit {
                 return Result.err("a document's line has no end");
             }
             var words = text.substring(at, end).split(" ", -1);
-            if (words.length != 6 || !words[0].equals("doc")) {
+            if (words.length != 7 || !words[0].equals("doc")) {
                 return Result.err("not a document's line: " + text.substring(at, end));
             }
             try {
@@ -171,7 +180,7 @@ final class HotExit {
                 from += Math.max(path, 0);
                 var n = text.substring(from, from + name);
                 from += name;
-                out.add(new Kept(file, n, text.substring(from, from + length), eol, caret));
+                out.add(new Kept(file, n, text.substring(from, from + length), eol, caret, words[6]));
                 at = from + length;
             } catch (IllegalArgumentException e) { // a bad number, line end or path
                 return Result.err("not a document's line: " + text.substring(at, end));
@@ -237,7 +246,9 @@ final class HotExit {
                     for (var k : ((Result.Ok<List<Kept>>) kept).value()) {
                         Optional<String> disk = Optional.empty();
                         if (k.path().isPresent() && Files.isRegularFile(k.path().get())) {
-                            disk = Disk.read(k.path().get()) instanceof Disk.Text(var t, var eol)
+                            var read = k.encoding().equals(Disk.UTF_8) ? Disk.read(k.path().get())
+                                    : Disk.read(k.path().get(), k.encoding());
+                            disk = read instanceof Disk.Text(var t, var eol, var enc)
                                     ? Optional.of(t) : Optional.empty();
                         }
                         out.add(new Found(k, disk));
@@ -294,7 +305,7 @@ final class HotExit {
             return m.replaced(open.get().text(k.text()).caret(caret));
         }
         var doc = new Pad.Doc(m.nextId(), k.path(), k.name(), k.text(), f.disk().orElse(""), k.eol(), caret,
-                lotus.api.Indent.detect(k.text(), m.prefs().indent()));
+                lotus.api.Indent.detect(k.text(), m.prefs().indent()), false, false, k.encoding());
         return m.added(doc);
     }
 

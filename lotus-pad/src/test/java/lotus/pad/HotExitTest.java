@@ -32,12 +32,13 @@ class HotExitTest {
 
     @Provide
     Arbitrary<List<HotExit.Kept>> kept() {
-        var piece = Arbitraries.of("a", " ", "\n", "\r\n", "doc LF 1 2 3 4\n", "é", "😀", "\t", "-1", "lotuspad-unsaved 1");
+        var piece = Arbitraries.of("a", " ", "\n", "\r\n", "doc LF 1 2 3 4\n", "é", "😀", "\t", "-1", "lotuspad-unsaved 2");
         var text = piece.list().ofMaxSize(12).map(l -> String.join("", l));
         var path = Arbitraries.of("/p/a.txt", "/p/dir with space/b.md", "/p/ünï/c 1.py").map(Path::of)
                 .optional(0.7);
         var one = Combinators.combine(path, text, text, Arbitraries.of(Disk.Eol.class),
-                Arbitraries.integers().between(-3, 40)).as(HotExit.Kept::new);
+                Arbitraries.integers().between(-3, 40), Arbitraries.of("UTF-8", "UTF-16LE", "Shift_JIS"))
+                .as(HotExit.Kept::new);
         return one.list().ofMaxSize(5);
     }
 

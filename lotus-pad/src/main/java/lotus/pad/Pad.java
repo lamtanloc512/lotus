@@ -164,8 +164,8 @@ public final class Pad {
     static Tab tab(int id, Path file, Disk.Contents contents, boolean preview, lotus.api.Indent fallback) {
         var name = file.getFileName().toString();
         return switch (contents) {
-            case Disk.Text(var text, var eol) -> new Doc(id, Optional.of(file), name, text, text, eol,
-                    new Position(1, 1, 0, 0), lotus.api.Indent.detect(text, fallback), preview);
+            case Disk.Text(var text, var eol, var encoding) -> new Doc(id, Optional.of(file), name, text, text, eol,
+                    new Position(1, 1, 0, 0), lotus.api.Indent.detect(text, fallback), preview, false, encoding);
             case Disk.Picture(var image, var size) -> new Picture(id, file, name, image, size, preview, false);
             case Disk.Other(var size, var why) -> new Other(id, file, name, size, why, preview, false);
         };
@@ -182,7 +182,7 @@ public final class Pad {
         }
         var text = tab.asText();
         return switch (now) {
-            case Disk.Text(var disk, var _) when text.isPresent() ->
+            case Disk.Text(var disk, var _, var _) when text.isPresent() ->
                     text.get().saved().equals(disk) ? text.get() : text.get().reloaded(disk);
             case Disk.Text _, Disk.Picture _, Disk.Other _ -> {
                 var fresh = tab(tab.id(), file, now, tab.preview(), fallback);
@@ -208,7 +208,13 @@ public final class Pad {
      * @param pinned  pinned to the left: Close Others, Left, Right and All leave it
      */
     public record Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
-                      lotus.api.Indent indent, boolean preview, boolean pinned) implements Tab {
+                      lotus.api.Indent indent, boolean preview, boolean pinned, String encoding) implements Tab {
+
+        /** A tab in UTF-8. */
+        public Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
+                   lotus.api.Indent indent, boolean preview, boolean pinned) {
+            this(id, path, name, text, saved, eol, caret, indent, preview, pinned, Disk.UTF_8);
+        }
 
         /** A tab that stays. */
         public Doc(int id, Optional<Path> path, String name, String text, String saved, Eol eol, Position caret,
@@ -224,12 +230,12 @@ public final class Pad {
 
         @Override
         public Doc pinned(boolean on) {
-            return new Doc(id, path, name, text, saved, eol, caret, indent, false, on);
+            return new Doc(id, path, name, text, saved, eol, caret, indent, false, on, encoding);
         }
 
         @Override
         public Doc moved(Path p) {
-            return new Doc(id, Optional.of(p), p.getFileName().toString(), text, saved, eol, caret, indent, preview, pinned);
+            return new Doc(id, Optional.of(p), p.getFileName().toString(), text, saved, eol, caret, indent, preview, pinned, encoding);
         }
 
         /** New files indent with four spaces. */
@@ -246,35 +252,40 @@ public final class Pad {
         }
 
         Doc text(String t) {
-            return new Doc(id, path, name, t, saved, eol, caret, indent, preview && t.equals(text), pinned);
+            return new Doc(id, path, name, t, saved, eol, caret, indent, preview && t.equals(text), pinned, encoding);
         }
 
         Doc caret(Position p) {
-            return new Doc(id, path, name, text, saved, eol, p, indent, preview, pinned);
+            return new Doc(id, path, name, text, saved, eol, p, indent, preview, pinned, encoding);
         }
 
         /** This document indented by {@code i} (an {@code .editorconfig} says how). */
         Doc indent(lotus.api.Indent i) {
-            return new Doc(id, path, name, text, saved, eol, caret, i, preview, pinned);
+            return new Doc(id, path, name, text, saved, eol, caret, i, preview, pinned, encoding);
         }
 
         /** This document written with line ends {@code e} from now on. */
         Doc eol(Eol e) {
-            return new Doc(id, path, name, text, saved, e, caret, indent, preview, pinned);
+            return new Doc(id, path, name, text, saved, e, caret, indent, preview, pinned, encoding);
+        }
+
+        /** This document written in {@code charset} from now on. */
+        Doc encoding(String charset) {
+            return new Doc(id, path, name, text, saved, eol, caret, indent, preview, pinned, charset);
         }
 
         Doc savedAs(Path p, String written) {
-            return new Doc(id, Optional.of(p), p.getFileName().toString(), text, written, eol, caret, indent, false, pinned);
+            return new Doc(id, Optional.of(p), p.getFileName().toString(), text, written, eol, caret, indent, false, pinned, encoding);
         }
 
         @Override
         public Doc kept() {
-            return new Doc(id, path, name, text, saved, eol, caret, indent, false, pinned);
+            return new Doc(id, path, name, text, saved, eol, caret, indent, false, pinned, encoding);
         }
 
         /** {@code disk} is what its file holds now: taken in when it has no unsaved changes. */
         Doc reloaded(String disk) {
-            return dirty() ? this : new Doc(id, path, name, disk, disk, eol, caret, indent, preview, pinned);
+            return dirty() ? this : new Doc(id, path, name, disk, disk, eol, caret, indent, preview, pinned, encoding);
         }
 
         /** The next indent unit after this one's, for a click on the status bar. */
@@ -286,7 +297,7 @@ public final class Pad {
                 }
             }
             return new Doc(id, path, name, text, saved, eol, caret, INDENTS.get((at + 1) % INDENTS.size()), preview,
-                    pinned);
+                    pinned, encoding);
         }
     }
 
@@ -299,7 +310,11 @@ public final class Pad {
         /** The bar that renames the symbol at the caret in code (not the file: that is {@link #RENAME}). */
         RENAME_SYMBOL,
         /** The task runner's bar: the project's tasks, filtered by the query. */
-        TASKS
+        TASKS,
+        /** The encodings to read the file in again, filtered by the query. */
+        REOPEN_ENCODING,
+        /** The encodings to write the file in, filtered by the query. */
+        SAVE_ENCODING
     }
 
     /**
@@ -521,7 +536,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -964,6 +979,7 @@ public final class Pad {
             case Saves.Msg s -> Saves.background(s);
             case HotExit.Msg h -> HotExit.background(h);
             case UserKeys.Msg u -> UserKeys.background(u);
+            case Encodings.Msg e -> Encodings.background(e);
             default -> false;
         };
     }
@@ -1114,7 +1130,10 @@ public final class Pad {
                 for (var d : m.docs()) {
                     if (d.path().isPresent() && folders.contains(d.path().get().getParent())) {
                         var file = d.path().get();
-                        cmds.add(Cmd.perform(() -> Disk.read(file), r -> new Reloaded(d.id(), r)));
+                        // a file reopened in a charset of the user's choosing is read in it again
+                        var charset = d.asText().map(Doc::encoding).filter(e -> !e.equals(Disk.UTF_8));
+                        cmds.add(Cmd.perform(() -> charset.isPresent() ? Disk.read(file, charset.get()) : Disk.read(file),
+                                r -> new Reloaded(d.id(), r)));
                     }
                 }
                 if (!cmds.isEmpty()) {
@@ -1132,7 +1151,7 @@ public final class Pad {
                 for (var d : m.docs()) {
                     if (d.id() == id && d.path().isPresent()) {
                         boolean differs = switch (now) {
-                            case Disk.Text(var text, var _) -> d.asText().filter(x -> x.saved().equals(text)).isEmpty();
+                            case Disk.Text(var text, var _, var _) -> d.asText().filter(x -> x.saved().equals(text)).isEmpty();
                             case Disk.Picture _, Disk.Other _ -> d.asText().isPresent();
                         };
                         if (d.dirty() && differs) {
@@ -1159,6 +1178,7 @@ public final class Pad {
             case Saves.Msg x -> Saves.update(m, x, env);
             case HotExit.Msg x -> HotExit.update(m, x, env);
             case UserKeys.Msg x -> UserKeys.update(m, x, env);
+            case Encodings.Msg x -> Encodings.update(m, x, env);
             case FileGit.Msg f -> FileGit.update(m, f, env);
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Msg t -> Toasts.update(m, t);
@@ -1261,7 +1281,7 @@ public final class Pad {
         return d.caret().start();
     }
 
-    private static Next<Model, Msg> saveAsShow(Model m, Doc d) {
+    static Next<Model, Msg> saveAsShow(Model m, Doc d) {
         var suggestion = d.path().map(p -> m.root().relativize(p.toAbsolutePath()).toString())
                 .orElse(d.name().toLowerCase(Locale.ROOT).replace(' ', '-') + ".txt");
         return Next.of(m.panel(Panel.SAVE_AS).texts(m.find(), m.replace(), m.query(), suggestion));
@@ -1269,7 +1289,7 @@ public final class Pad {
 
     static Cmd<Msg> write(Doc d, Path file) {
         var text = d.text();
-        return Cmd.perform(() -> Disk.write(file, text, d.eol()), r -> new Saved(d.id(), file, text, r));
+        return Cmd.perform(() -> Disk.write(file, text, d.eol(), d.encoding()), r -> new Saved(d.id(), file, text, r));
     }
 
     private static Next<Model, Msg> close(Model m, int i) {

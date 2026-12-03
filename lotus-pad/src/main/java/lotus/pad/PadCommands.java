@@ -63,6 +63,10 @@ final class PadCommands {
                 Command.send("file.open-folder", "Open Folder…", "File", new Pad.OpenFolder()),
                 Command.send("file.go-to-file", "Go to File…", "File", new Pad.QuickShow()),
                 Command.send("file.save", "Save", "File", new Pad.Save()),
+                Command.send("file.reopen-encoding", "Reopen with Encoding…", "File",
+                        new Encodings.Show(Pad.Panel.REOPEN_ENCODING)),
+                Command.send("file.save-encoding", "Save with Encoding…", "File",
+                        new Encodings.Show(Pad.Panel.SAVE_ENCODING)),
                 Command.send("file.save-as", "Save As…", "File", new Pad.SaveAsShow()),
                 Command.send("file.close-tab", "Close Tab", "File", new Pad.CloseActive()),
                 Command.when("file.rename", "Rename…", "File", m -> Optional.of(

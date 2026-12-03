@@ -252,6 +252,20 @@ record EditorConfig(boolean root, List<Section> sections) {
         };
     }
 
+    /**
+     * The character set the properties ask for, as a Java charset name: {@code latin1}, {@code utf-8},
+     * {@code utf-8-bom} (UTF-8; a mark the text holds is kept), {@code utf-16be} or {@code utf-16le}.
+     */
+    static Optional<String> charset(Map<String, String> p) {
+        return switch (p.getOrDefault("charset", "")) {
+            case "latin1" -> Optional.of("ISO-8859-1");
+            case "utf-8", "utf-8-bom" -> Optional.of(Disk.UTF_8);
+            case "utf-16be" -> Optional.of("UTF-16BE");
+            case "utf-16le" -> Optional.of("UTF-16LE");
+            default -> Optional.empty();
+        };
+    }
+
     /** A yes or no property: present only when it says {@code true} or {@code false}. */
     static Optional<Boolean> flag(Map<String, String> p, String key) {
         return switch (p.getOrDefault(key, "")) {
