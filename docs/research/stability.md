@@ -1,0 +1,175 @@
+# Stability: crashes, timeouts and hangs (2026-12-04)
+
+> Vietnamese reader copy: [stability.vi.md](stability.vi.md). Keep both in sync in the same commit.
+
+The owner reported that Lotuspad "often crashes, times out, and hangs". They run the packaged macOS app (Metal, JWM) on a large multi-module Maven project (ezyfox-server), with jdtls from Homebrew and the Codex backend with sub-agents. This note lists the evidence, what was measured, what changed, and what is still unknown.
+
+## Evidence
+
+1. **One exception froze the window for good.** `~/Library/Logs/Lotuspad.log` held 527 copies of `IllegalArgumentException: width must be finite and >= 0`, thrown from `Editors.minimap` inside `Interaction.overlay` inside `Host.paint`, once per frame, on Dec 2. The bug itself was fixed by 56d90ee. The lesson is the failure mode: one exception in view, layout, overlay or paint was thrown on every frame, nothing was drawn, and the user was told nothing. The log had no timestamps on exceptions, and since that fix it holds no Java exception at all, so whatever hangs today leaves no trace.
+2. **An 8 s hang in text shaping.** `/Library/Logs/DiagnosticReports/Lotuspad_2026-12-02-210609_*.hang`: the main thread was unresponsive for 8 s, CPU-bound in Skia's `Shaper.shape` → `ParagraphImpl.layout` → `FontMgrRunIterator` → ICU `ubrk_open`, with a 1.5 GB footprint.
+3. **Language servers.** Every LSP request waited 10 s (`TIMEOUT_S`), nothing was ever cancelled, and the pointer starts several questions per rest (hover, link probe, highlights). jdtls's `language/status` and `language/eventNotification` were ignored, so LSP4J logged 290 and 55 "Unsupported notification method" warnings.
+4. **Agent backend.** `CodexServer.call` said "Codex did not answer <method>" after 60 s.
+5. **Disk writes.** A `java` process wrote 34 GB in 10 h on Dec 3 (`java_2026-12-03-134914_*.diag`), running from the owner's SDKMAN JDK.
+6. **A menu crash.** `~/Library/Logs/DiagnosticReports/java-2026-12-02-202241.ips` is a SIGABRT in `-[NSApplication setMainMenu:]` → `-[NSMenu _setMenuName:]`, from a development run.
+
+## What was measured, and what changed
+
+### Faults (evidence 1)
+
+Nothing that throws stops the loop any more. `Loop` turns every throw into a `lotus.api.Fault`:
+
+- An `update` that throws keeps the state from before the message, and its work never starts.
+- A view or layout that throws keeps the last good tree on screen. `Loop.stale()` says so, and the window draws a line along its bottom.
+- A command that throws past its `Result` (an `Error`, its outcome function, a null message) sends nothing.
+
+The host logs each fault through `Report`. The first time it logs the whole stack, then one line on the 2nd, 4th, 8th... time, then the stack again after 60 s of quiet. Lotuspad shows it as one error toast with Copy details. The window host also survives an input step, an overlay or a paint that throws: it draws the last good overlay, or a plain error surface. `Report.catchUncaught()` logs every thread that dies.
+
+A dev run with a view that throws on every other state logged the stack once and "again, 2 times", "again, 4 times", and the window kept drawing the good states. Before, the same program threw on every frame and drew nothing.
+
+Laws in `FaultLawsTest` cover this: for any script of messages with failing updates and views injected at random steps, the loop keeps answering and its state is the last good one.
+
+### The UI thread's time (new)
+
+`Watchdog` times every phase on the UI thread. When one piece of work passes 250 ms, it logs the thread's stack with the phase and the message's class, again every 5 s while the stall lasts, and once more when it ends. Commands slower than 3 s are logged, and a table of where the time went is logged at exit.
+
+A 25 s idle launch on a copy of ezyfox gave this table:
+
+| phase | count | mean ms | max ms |
+|---|---|---|---|
+| frame | 101 | 1.86 | 34.8 |
+| event | 115 | 0.21 | 14.7 |
+| update | 6 | 1.50 | 7.4 |
+
+### Text shaping and frame cost (evidence 2)
+
+`FrameBench` was extended with heavy cases and runs the real `SkiaText`. A CPU raster paint at 2400x1600 costs about 6 to 7 ms of each figure below.
+
+| Case | Before | After |
+|---|---|---|
+| Open a 300,000-character line, no wrap | did not finish in 30 min | 10.7 ms |
+| Open the same line, wrapped | over 60 s | 18.8 ms |
+| Type in that line | not measurable | 7.3 ms (1.5 ms without paint) |
+| Open a 30,000-line Java file | 85 ms cold | 14.8 ms |
+| Type in that file | 10.0 ms | 8.8 ms (2.2 ms without paint) |
+| 300-item transcript with 20,000-line tool outputs: first frame | 5,084 ms | 204 ms cold, 40 ms warm |
+| Same transcript, streaming | at least 5 s a frame | 16.7 ms |
+| Show 2,000 references | 236 ms (8,004 paragraphs shaped) | 124 ms (4,004) |
+| Open a review of 80 files | 344 ms | 124 ms |
+| Expanded 5,000-file folder, frame | 62.8 ms (p95 110.8) | 18.9 ms (p95 22.1) |
+
+These are the causes found:
+
+- **The likeliest cause of the 8 s hang.** An editor row was laid out 1,000,000 px wide with one line. The ellipsis then shaped every prefix of it, one grapheme at a time. It now halves its way to the cut. The hang report has no Java frames, so this link is likely but not proven.
+- **Wrapping recounted columns.** It counted columns from the line's start at every cut; it now carries the column along.
+- **Long rows are cells.** A row over 1,000 characters is laid out in cells of the font's advance and drawn only where it shows. Lines over 20,000 characters are not lexed, which is VS Code's limit.
+- **The transcript recomputed every frame.** Every edit card ran a Myers diff on every frame. Every finished turn searched each command's output on every frame. `Diffs` and `AgentFiles.named` now remember both.
+- **The paragraph cache thrashed.** A list longer than SkiaText's 512 kept paragraphs was shaped twice per frame. A text measured at least as wide as its lines now reuses its unbounded size.
+- **Steady frames shape nothing.** Rest frames shape 0 paragraphs, glyph runs or shaper calls.
+
+### Blocking on the UI thread
+
+- **`ScopeAgents` held its lock while connecting MCP servers.** That took up to 40 s per server. The UI thread read `settings()`, `model()`, `ready()` and `canUseCodex()` under the same monitor, so a menu or Settings froze. They are now lock-free reads.
+- **Launch waited for the login shell's `PATH`.** It took 1.3 s here, and up to 20 s when a shell rc file hangs. Launch now waits at most 3 s, then uses the `PATH` the last launch kept.
+- **git status walked ignored folders.** `git status --ignored` walked `node_modules` on every refresh: 180 ms against 40 ms with `--ignored=matching`. The read went from 226 to 261 ms down to 78 to 103 ms on a 58,000-file project.
+- **The folder panel had no limit.** It now shows 1,000 entries of a folder and says how many more there are.
+- **The watcher stays small.** It registers the root, the expanded folders, the open files' folders and git's folders: 4 for the test project, whatever its size.
+- **Everything else stays off the UI thread.** The audit grepped `env.*`, `Files`, `ProcessBuilder` and futures in update paths. All of them run inside `Cmd.perform` or `Cmd.stream`, apart from a few single `stat` calls.
+
+### Language servers (evidence 3)
+
+These numbers come from `RealProjectTest` on a copy of ezyfox with jdtls 1.63, two runs before the change and two after.
+
+| | Before | After |
+|---|---|---|
+| Pointer questions in flight at once | 18 and 29 | 4 |
+| Slowest pointer question | 5.7 and 7.8 s | 0.6 s |
+| Pointer questions cancelled | 0 | 24 and 25 |
+| "Unsupported notification" warnings | 12 and 14 | 0 |
+| Find References of `EzyPacket` (151 places) | 8.5 and 10.9 s | 11.0 and 11.8 s |
+
+These are the causes:
+
+- **Pointer questions piled up.** Nothing was cancelled, so they waited behind each other.
+- **A dead server stayed dead.** The question in flight waited 10 s for "TimeoutException: null", and every later one failed with "Stream closed" until a restart by hand.
+- **Questions could go to the wrong server.** With two folders open, a question could reach the other folder's server.
+- **jdtls's progress was ignored.** The status bar said "ready" while jdtls was still importing.
+
+The policy is now data (`LspPolicy`):
+
+- **Passive questions** wait 10 s and are quiet whatever happens. At most one of each kind is in flight per server, and the next one cancels the last.
+- **Explicit questions** wait 60 s and show progress in the status bar. Escape cancels them. While the server loads, they answer "jdtls is still loading the project".
+- **A server that dies** is told once and restarted after 1, 5 and 30 s, then left stopped.
+- **At quit,** each server and its child processes are ended.
+
+### Agent backends (evidence 4)
+
+These are the causes, found by reading the code:
+
+- `CodexServer` waited on `inbox.take()` with no limit, so a silent app server hung the turn forever.
+- `call()` waited 60 s under a monitor that `initialize` also held, so Stop and approvals queued behind a start.
+- Claude Code's reader also waited on `take()` with no limit.
+- AgentScope retried every error, a 401 as well as a 429, and had no stall limit.
+- `FolderSnapshot`'s git calls read their output before waiting, so their timeout never applied.
+
+Now:
+
+- **A dying process** ends the turn with its exit code and stderr. The next request resumes the thread.
+- **A silent backend** shows "Waiting for Codex… 45 s" from 15 s and is given up after 10 min.
+- **Stop** ends the turn at once.
+- **AgentScope** retries 429, 5xx, overloaded and dropped connections up to 5 times, from 2 s to 30 s, said in the status line.
+
+Every case runs against scripted fake processes. No real turn was started.
+
+Tool outputs are kept to 64 KB, head and tail. For a session of 300 outputs, 100 of them 20,000 lines long:
+
+| | Before | After |
+|---|---|---|
+| File size | 218 MB | 6.7 MB |
+| Encode | 605 to 789 ms | 12 to 27 ms |
+| Write | 178 to 233 ms | 7 to 13 ms |
+
+### Memory
+
+`SoakTest` measures the heap after `System.gc()`:
+
+- **500 files** opened, edited and closed: 17.2 → 19.5 MB.
+- **Two sessions of 1,000 items,** streamed then deleted: 18.3, then 24.8 MB.
+- **100,000 terminal lines:** flat.
+
+The long mode, `-Dlotus.soak.long=true`, plateaus at about 26 MB.
+
+These caches were bounded in characters as well as entries:
+
+- the runtime's editor states, 32M characters (a closed tab kept its whole text until 64 others replaced it);
+- the highlighting memo, 16M;
+- SkiaText's paragraphs and glyph runs, 4M;
+- the view memos, 8M each.
+
+### The menu crash (evidence 6)
+
+The abort is `NSInternalInconsistencyException`, "setting the main menu on a non-main thread". It was reproduced with the same frames by running `MacApp.keepMenus` in a JVM started without `-XstartOnFirstThread`. `MacApp` now changes AppKit only on the main thread and not while a menu is tracked; otherwise it logs one line and skips. The packaged app already passes the flag.
+
+## Still unknown
+
+- **The owner's actual hang or crash may be none of the above.** The Dec 3 builds left no Java exception, and no hang report exists after Dec 2. The next one will leave a trace in `~/Library/Logs/Lotuspad.log`:
+  - `lotus: the UI thread has been busy for N ms in <phase> <subject>` with a stack. The subject is a message class such as `Code.Hovered`, or an event such as `EventFrameSkija`. Read the topmost `lotus.` frames.
+  - `lotus: <phase> failed (<subject>): <exception>` with a stack, for a fault Lotuspad survived.
+  - `lotus: slow command: <message> took N s`, for background work that is slow but harmless to the window.
+  - A table of where the UI thread's time went, at each exit.
+  - If the log ends without that table, the process died without running its shutdown hooks. That points to a native crash or a kill; look in `~/Library/Logs/DiagnosticReports` for a `Lotuspad*.ips` at that time.
+  - Copy Diagnostics in the palette puts the table and the newest 100 lines on the clipboard.
+- **The 34 GB of writes is not explained.** The report's path fits the owner's SDKMAN JDK, which jdtls, Maven, Lotuspad run from a terminal, and Zed's jdtls all run on. Zed's jdtls was seen running on this machine with `-data ~/Library/Caches/jdtls/...`. Lotuspad's jdtls data folders are stable per project (`~/.lotuspad/jdtls/<hash>`, 0.5 to 103 MB), and no loop that re-imports was found.
+- **The minutes-long jdtls import did not reproduce.** A cold import of the ezyfox copy was ready at 4 to 5 s and done building at about 8 s.
+- **Still over the 50 ms budget:**
+  - the first frame of a heavy transcript, 204 ms cold, once per session opened;
+  - showing 2,000 references, 124 ms, and typing with the list open, 27.6 ms (the list lays out every row: it needs a windowed list);
+  - opening a review of 80 files, 124 ms.
+- **The transcript's cost grows with its length.** Every item is viewed and laid out each frame: 500 items stream at 20 ms a frame.
+- **Not done:**
+  - the per-request `codex exec` fallback has no stall limit;
+  - the full text of a capped tool output is not kept anywhere;
+  - `Diff.myers` copies its frontier at every step, so very large diffs cost memory;
+  - every watcher `Changed` reads every open file of the folder again;
+  - `Code.sync` asks `LspClients.language()` for every open document on every message (1.5 ms at 60 tabs).
+- **Not checked on a real GPU window.** The paint costs above were measured on a CPU raster.

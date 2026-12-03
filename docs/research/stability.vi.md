@@ -1,0 +1,175 @@
+# Ổn định: crash, hết giờ và treo (2026-12-04)
+
+> Bản đọc tiếng Việt của [stability.md](stability.md). Sửa cả hai trong cùng một commit.
+
+Người dùng báo Lotuspad "hay crash, timeout và treo". Họ chạy app macOS đã đóng gói (Metal, JWM) trên một project Maven nhiều module lớn (ezyfox-server), với jdtls từ Homebrew và backend Codex có sub-agent. Ghi chú này liệt kê bằng chứng, những gì đã đo, những gì đã đổi, và những gì vẫn chưa biết.
+
+## Bằng chứng
+
+1. **Một ngoại lệ làm đóng băng cửa sổ vĩnh viễn.** `~/Library/Logs/Lotuspad.log` có 527 bản `IllegalArgumentException: width must be finite and >= 0`, ném từ `Editors.minimap` bên trong `Interaction.overlay` bên trong `Host.paint`, mỗi frame một lần, ngày 2/12. Bản thân lỗi đã được sửa ở 56d90ee. Bài học là kiểu hỏng: một ngoại lệ trong view, layout, overlay hay paint bị ném ở mọi frame, không gì được vẽ, và người dùng không được báo gì. Ngoại lệ trong log không có giờ, và từ bản sửa đó log không còn ngoại lệ Java nào, nên cái gì treo hôm nay cũng không để lại dấu vết.
+2. **Treo 8 s khi shape chữ.** `/Library/Logs/DiagnosticReports/Lotuspad_2026-12-02-210609_*.hang`: luồng chính không phản hồi 8 s, bận CPU trong `Shaper.shape` → `ParagraphImpl.layout` → `FontMgrRunIterator` → ICU `ubrk_open` của Skia, footprint 1,5 GB.
+3. **Language server.** Mỗi yêu cầu LSP chờ 10 s (`TIMEOUT_S`), không gì bị hủy, và con trỏ khởi động vài câu hỏi mỗi lần dừng (hover, dò link, highlight). `language/status` và `language/eventNotification` của jdtls bị bỏ qua, nên LSP4J ghi 290 và 55 cảnh báo "Unsupported notification method".
+4. **Backend agent.** `CodexServer.call` báo "Codex did not answer <method>" sau 60 s.
+5. **Ghi đĩa.** Một tiến trình `java` ghi 34 GB trong 10 giờ ngày 3/12 (`java_2026-12-03-134914_*.diag`), chạy từ JDK SDKMAN của người dùng.
+6. **Crash menu.** `~/Library/Logs/DiagnosticReports/java-2026-12-02-202241.ips` là SIGABRT trong `-[NSApplication setMainMenu:]` → `-[NSMenu _setMenuName:]`, từ một lần chạy khi đang phát triển.
+
+## Đã đo gì, và đã đổi gì
+
+### Fault (bằng chứng 1)
+
+Không gì ném ra làm dừng vòng lặp nữa. `Loop` biến mọi lần ném thành một `lotus.api.Fault`:
+
+- `update` ném thì giữ trạng thái trước message, và việc của nó không bao giờ khởi động.
+- View hay layout ném thì cây tốt cuối cùng vẫn ở trên màn hình. `Loop.stale()` nói vậy, và cửa sổ vẽ một dòng dọc đáy.
+- Command ném vượt qua `Result` của nó (một `Error`, hàm kết quả, message null) thì không gửi gì.
+
+Host ghi từng fault qua `Report`. Lần đầu nó ghi cả stack, rồi một dòng ở lần thứ 2, 4, 8..., rồi stack lại sau 60 s yên. Lotuspad hiện nó thành một toast lỗi có Copy details. Host cửa sổ cũng sống sót khi một bước input, overlay hay paint ném: nó vẽ overlay tốt cuối cùng, hoặc một màn hình lỗi đơn giản. `Report.catchUncaught()` ghi mọi luồng chết.
+
+Một lần chạy thử với view ném ở mỗi trạng thái lẻ đã ghi stack một lần và "again, 2 times", "again, 4 times", và cửa sổ vẫn vẽ các trạng thái tốt. Trước đây, cùng chương trình đó ném ở mọi frame và không vẽ gì.
+
+Các luật trong `FaultLawsTest` phủ phần này: với mọi kịch bản message có update và view hỏng chèn ngẫu nhiên, vòng lặp vẫn trả lời và trạng thái là trạng thái tốt cuối cùng.
+
+### Thời gian của luồng UI (mới)
+
+`Watchdog` đo giờ từng pha trên luồng UI. Khi một việc vượt 250 ms, nó ghi stack của luồng kèm pha và lớp của message, lại mỗi 5 s khi còn nghẽn, và thêm một lần khi xong. Command chậm hơn 3 s được ghi, và một bảng thời gian đi đâu được ghi khi thoát.
+
+Một lần khởi động nhàn rỗi 25 s trên bản sao ezyfox cho bảng này:
+
+| pha | số lần | trung bình ms | tối đa ms |
+|---|---|---|---|
+| frame | 101 | 1,86 | 34,8 |
+| event | 115 | 0,21 | 14,7 |
+| update | 6 | 1,50 | 7,4 |
+
+### Shape chữ và chi phí frame (bằng chứng 2)
+
+`FrameBench` được mở rộng với các trường hợp nặng và chạy `SkiaText` thật. Paint raster CPU ở 2400x1600 tốn khoảng 6 tới 7 ms của mỗi con số dưới đây.
+
+| Trường hợp | Trước | Sau |
+|---|---|---|
+| Mở một dòng 300.000 ký tự, không wrap | không xong sau 30 phút | 10,7 ms |
+| Mở cùng dòng đó, có wrap | hơn 60 s | 18,8 ms |
+| Gõ trong dòng đó | không đo được | 7,3 ms (1,5 ms không tính paint) |
+| Mở file Java 30.000 dòng | 85 ms lúc lạnh | 14,8 ms |
+| Gõ trong file đó | 10,0 ms | 8,8 ms (2,2 ms không tính paint) |
+| Transcript 300 mục với output tool 20.000 dòng: frame đầu | 5.084 ms | 204 ms lúc lạnh, 40 ms lúc nóng |
+| Cùng transcript, đang stream | ít nhất 5 s một frame | 16,7 ms |
+| Hiện 2.000 tham chiếu | 236 ms (8.004 paragraph được shape) | 124 ms (4.004) |
+| Mở review 80 file | 344 ms | 124 ms |
+| Thư mục 5.000 file đang mở, một frame | 62,8 ms (p95 110,8) | 18,9 ms (p95 22,1) |
+
+Đây là các nguyên nhân tìm được:
+
+- **Nguyên nhân khả dĩ nhất của lần treo 8 s.** Một dòng editor được dàn rộng 1.000.000 px với một dòng. Dấu ba chấm sau đó shape mọi tiền tố của nó, từng grapheme một. Giờ nó chia đôi dần tới chỗ cắt. Báo cáo treo không có frame Java, nên mối liên hệ này khả dĩ nhưng chưa chứng minh.
+- **Wrap đếm lại cột.** Nó đếm cột từ đầu dòng ở mỗi chỗ cắt; giờ nó mang cột theo.
+- **Dòng dài là các ô.** Dòng dài hơn 1.000 ký tự được dàn theo ô bằng bước tiến của font và chỉ vẽ phần hiện ra. Dòng dài hơn 20.000 ký tự không được lex, đúng giới hạn của VS Code.
+- **Transcript tính lại mỗi frame.** Mỗi thẻ sửa file chạy một diff Myers ở mọi frame. Mỗi lượt đã xong tìm trong output của từng lệnh ở mọi frame. `Diffs` và `AgentFiles.named` giờ nhớ cả hai.
+- **Cache paragraph bị xóa liên tục.** Một danh sách dài hơn 512 paragraph SkiaText giữ bị shape hai lần mỗi frame. Chữ được đo ở bề rộng ít nhất bằng các dòng của nó giờ dùng lại kích thước không giới hạn.
+- **Frame ổn định không shape gì.** Frame nghỉ shape 0 paragraph, 0 glyph run và 0 lần gọi shaper.
+
+### Chặn luồng UI
+
+- **`ScopeAgents` giữ khóa khi kết nối MCP server.** Việc đó mất tới 40 s mỗi server. Luồng UI đọc `settings()`, `model()`, `ready()` và `canUseCodex()` dưới cùng monitor, nên một menu hay Settings bị đóng băng. Giờ chúng là các lần đọc không khóa.
+- **Khởi động chờ `PATH` của login shell.** Nó mất 1,3 s ở đây, và tới 20 s khi một file rc của shell treo. Giờ khởi động chờ tối đa 3 s, rồi dùng `PATH` lần khởi động trước đã giữ.
+- **git status đi qua thư mục bị ignore.** `git status --ignored` đi qua `node_modules` ở mỗi lần làm mới: 180 ms so với 40 ms với `--ignored=matching`. Lần đọc giảm từ 226 tới 261 ms xuống 78 tới 103 ms trên một project 58.000 file.
+- **Panel thư mục không có giới hạn.** Giờ nó hiện 1.000 mục của một thư mục và nói còn bao nhiêu nữa.
+- **Watcher vẫn nhỏ.** Nó đăng ký thư mục gốc, các thư mục đang mở, thư mục của các file đang mở và thư mục của git: 4 cho project thử, bất kể kích thước.
+- **Mọi thứ khác vẫn ở ngoài luồng UI.** Cuộc rà soát đã grep `env.*`, `Files`, `ProcessBuilder` và future trong các đường update. Tất cả chạy trong `Cmd.perform` hoặc `Cmd.stream`, trừ vài lần gọi `stat` đơn lẻ.
+
+### Language server (bằng chứng 3)
+
+Các số này lấy từ `RealProjectTest` trên bản sao ezyfox với jdtls 1.63, hai lần chạy trước thay đổi và hai lần sau.
+
+| | Trước | Sau |
+|---|---|---|
+| Câu hỏi của con trỏ đang bay cùng lúc | 18 và 29 | 4 |
+| Câu hỏi của con trỏ chậm nhất | 5,7 và 7,8 s | 0,6 s |
+| Câu hỏi của con trỏ bị hủy | 0 | 24 và 25 |
+| Cảnh báo "Unsupported notification" | 12 và 14 | 0 |
+| Find References của `EzyPacket` (151 chỗ) | 8,5 và 10,9 s | 11,0 và 11,8 s |
+
+Đây là các nguyên nhân:
+
+- **Câu hỏi của con trỏ chồng chất.** Không gì bị hủy, nên chúng chờ sau nhau.
+- **Server chết thì chết luôn.** Câu hỏi đang bay chờ 10 s để nhận "TimeoutException: null", và mọi câu sau thất bại với "Stream closed" cho tới khi khởi động lại bằng tay.
+- **Câu hỏi có thể đi nhầm server.** Khi mở hai thư mục, một câu hỏi có thể tới server của thư mục kia.
+- **Tiến độ của jdtls bị bỏ qua.** Thanh trạng thái báo "ready" khi jdtls còn đang import.
+
+Chính sách giờ là dữ liệu (`LspPolicy`):
+
+- **Câu hỏi thụ động** chờ 10 s và im lặng dù có chuyện gì. Mỗi loại tối đa một câu đang bay mỗi server, và câu sau hủy câu trước.
+- **Câu hỏi chủ động** chờ 60 s và hiện tiến độ trên thanh trạng thái. Escape hủy chúng. Khi server đang nạp, chúng trả lời "jdtls is still loading the project".
+- **Server chết** được báo một lần và khởi động lại sau 1, 5 và 30 s, rồi để dừng.
+- **Khi thoát,** mỗi server và các tiến trình con của nó bị kết thúc.
+
+### Backend agent (bằng chứng 4)
+
+Đây là các nguyên nhân, tìm được khi đọc code:
+
+- `CodexServer` chờ `inbox.take()` không giới hạn, nên một app server im lặng làm lượt treo mãi.
+- `call()` chờ 60 s dưới một monitor mà `initialize` cũng giữ, nên Stop và các phê duyệt xếp hàng sau một lần khởi động.
+- Bộ đọc của Claude Code cũng chờ `take()` không giới hạn.
+- AgentScope thử lại mọi lỗi, cả 401 lẫn 429, và không có giới hạn khi nghẽn.
+- Các lệnh git của `FolderSnapshot` đọc output trước khi chờ, nên giới hạn thời gian của chúng không bao giờ có tác dụng.
+
+Giờ:
+
+- **Tiến trình chết** kết thúc lượt kèm mã thoát và stderr. Yêu cầu sau tiếp tục thread.
+- **Backend im lặng** hiện "Waiting for Codex… 45 s" từ giây thứ 15 và bị bỏ cuộc sau 10 phút.
+- **Stop** kết thúc lượt ngay.
+- **AgentScope** thử lại 429, 5xx, quá tải và rớt kết nối tối đa 5 lần, từ 2 s tới 30 s, nói trên dòng trạng thái.
+
+Mọi trường hợp chạy với tiến trình giả có kịch bản. Không lượt thật nào được khởi động.
+
+Output của tool được giữ tối đa 64 KB, đầu và đuôi. Với một phiên 300 output, 100 cái dài 20.000 dòng:
+
+| | Trước | Sau |
+|---|---|---|
+| Kích thước file | 218 MB | 6,7 MB |
+| Mã hóa | 605 tới 789 ms | 12 tới 27 ms |
+| Ghi | 178 tới 233 ms | 7 tới 13 ms |
+
+### Bộ nhớ
+
+`SoakTest` đo heap sau `System.gc()`:
+
+- **500 file** mở, sửa và đóng: 17,2 → 19,5 MB.
+- **Hai phiên 1.000 mục,** stream rồi xóa: 18,3, rồi 24,8 MB.
+- **100.000 dòng terminal:** phẳng.
+
+Chế độ dài, `-Dlotus.soak.long=true`, chững lại ở khoảng 26 MB.
+
+Các cache này được giới hạn theo ký tự lẫn số mục:
+
+- trạng thái editor của runtime, 32 triệu ký tự (tab đã đóng giữ cả văn bản cho tới khi 64 cái khác thay chỗ);
+- memo highlight, 16 triệu;
+- paragraph và glyph run của SkiaText, 4 triệu;
+- các memo của view, mỗi cái 8 triệu.
+
+### Crash menu (bằng chứng 6)
+
+Lần abort là `NSInternalInconsistencyException`, "setting the main menu on a non-main thread". Nó được tái hiện với đúng các frame đó bằng cách chạy `MacApp.keepMenus` trong một JVM khởi động không có `-XstartOnFirstThread`. `MacApp` giờ chỉ đổi AppKit trên luồng chính và không khi menu đang được theo dõi; nếu không thì nó ghi một dòng và bỏ qua. App đóng gói vốn đã truyền cờ đó.
+
+## Vẫn chưa biết
+
+- **Lần treo hay crash thật của người dùng có thể không thuộc điều nào ở trên.** Các bản build ngày 3/12 không để lại ngoại lệ Java nào, và không có báo cáo treo nào sau ngày 2/12. Lần tới sẽ để lại dấu vết trong `~/Library/Logs/Lotuspad.log`:
+  - `lotus: the UI thread has been busy for N ms in <pha> <chủ thể>` kèm stack. Chủ thể là lớp của message như `Code.Hovered`, hoặc một event như `EventFrameSkija`. Đọc các frame `lotus.` trên cùng.
+  - `lotus: <pha> failed (<chủ thể>): <ngoại lệ>` kèm stack, cho một fault Lotuspad đã sống sót qua.
+  - `lotus: slow command: <message> took N s`, cho việc nền chậm nhưng vô hại với cửa sổ.
+  - Một bảng thời gian của luồng UI đi đâu, mỗi lần thoát.
+  - Nếu log kết thúc mà không có bảng đó, tiến trình đã chết mà không chạy shutdown hook. Điều đó chỉ tới một crash native hoặc bị kill; xem `~/Library/Logs/DiagnosticReports` tìm `Lotuspad*.ips` vào lúc đó.
+  - Copy Diagnostics trong bảng lệnh đưa bảng đó và 100 dòng mới nhất vào clipboard.
+- **34 GB ghi đĩa chưa giải thích được.** Đường dẫn trong báo cáo khớp với JDK SDKMAN của người dùng, mà jdtls, Maven, Lotuspad chạy từ terminal, và jdtls của Zed đều chạy trên đó. jdtls của Zed đã được thấy chạy trên máy này với `-data ~/Library/Caches/jdtls/...`. Thư mục dữ liệu jdtls của Lotuspad ổn định theo project (`~/.lotuspad/jdtls/<hash>`, 0,5 tới 103 MB), và không tìm thấy vòng lặp nào import lại.
+- **Lần import jdtls kéo dài vài phút không tái hiện được.** Import lạnh bản sao ezyfox sẵn sàng sau 4 tới 5 s và build xong sau khoảng 8 s.
+- **Vẫn vượt ngân sách 50 ms:**
+  - frame đầu của một transcript nặng, 204 ms lúc lạnh, một lần mỗi phiên được mở;
+  - hiện 2.000 tham chiếu, 124 ms, và gõ khi danh sách đang mở, 27,6 ms (danh sách dàn mọi hàng: cần một danh sách theo cửa sổ);
+  - mở review 80 file, 124 ms.
+- **Chi phí của transcript tăng theo độ dài.** Mọi mục được view và dàn mỗi frame: 500 mục stream ở 20 ms một frame.
+- **Chưa làm:**
+  - đường dự phòng `codex exec` theo từng yêu cầu chưa có giới hạn khi nghẽn;
+  - toàn văn của một output tool bị cắt không được giữ ở đâu;
+  - `Diff.myers` sao chép frontier ở mỗi bước, nên diff rất lớn tốn bộ nhớ;
+  - mỗi `Changed` của watcher đọc lại mọi file đang mở của thư mục;
+  - `Code.sync` hỏi `LspClients.language()` cho mọi tài liệu đang mở ở mỗi message (1,5 ms với 60 tab).
+- **Chưa kiểm trên cửa sổ GPU thật.** Chi phí paint ở trên được đo trên raster CPU.
