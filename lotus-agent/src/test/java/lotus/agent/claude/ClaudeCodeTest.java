@@ -214,7 +214,8 @@ class ClaudeCodeTest {
     void aProcessThatDiesSaysWhyAndTheNextRequestResumes() throws IOException {
         run("hello", Session.Mode.ASK, c -> false);
         var events = run("die", Session.Mode.ASK, c -> false);
-        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("Claude Code ended: something broke", false));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished(
+                "Claude Code stopped unexpectedly (exit 3: something broke). Send your request again to carry on.", false));
         run("hello", Session.Mode.ASK, c -> false);
         var lines = commandLines();
         assertThat(lines).hasSize(2);

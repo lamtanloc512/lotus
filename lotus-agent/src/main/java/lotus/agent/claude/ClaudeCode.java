@@ -25,7 +25,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import lotus.agent.AgentEvent;
+import lotus.agent.Patience;
 import lotus.agent.Permissions;
+import lotus.core.Report;
 import lotus.agent.Session;
 import lotus.agent.scope.Catalog;
 import lotus.agent.scope.FolderSnapshot;
@@ -49,6 +51,10 @@ import lotus.agent.scope.FolderSnapshot;
  * ({@code ~/.claude}, the project's {@code .claude} and {@code CLAUDE.md}, hooks, plugins, MCP servers) apply
  * as in a terminal.
  *
+ * <p>A process that goes wrong ends the turn instead of hanging it: one that dies says so and why (its last line on
+ * standard error), the next request starts it again with {@code --resume}; a silent one is shown as waiting and, after
+ * {@link Patience#limit()}, its process is ended and the turn given up; Stop ends the turn at once.
+ *
  * <p>Engine (OOP): owns the processes and their reader threads; thread-safe. {@link #close} ends them all.
  */
 public final class ClaudeCode implements AutoCloseable {
@@ -67,6 +73,7 @@ public final class ClaudeCode implements AutoCloseable {
 
     private final Path claude;
     private final List<Path> path;
+    private final Patience patience;
     private final Map<String, Proc> procs = new ConcurrentHashMap<>(); // Lotuspad session → its process
     private final Map<String, String> ids = new ConcurrentHashMap<>(); // Lotuspad session → Claude Code's session
     private final AtomicLong requests = new AtomicLong();
@@ -108,25 +115,39 @@ public final class ClaudeCode implements AutoCloseable {
             out.flush();
         }
 
-        /** The last line Claude Code wrote to its errors, once it has ended. */
-        String why() {
+        /**
+         * Why the process ended, for a notice: {@code Claude Code stopped unexpectedly (exit 3: the last line it said)}.
+         */
+        String endedWhy() {
             try {
                 process.waitFor(2, TimeUnit.SECONDS);
                 errors.join(java.time.Duration.ofSeconds(2));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
+            String last;
             synchronized (err) {
-                var lines = err.toString().lines().filter(l -> !l.isBlank()).toList();
-                return lines.isEmpty() ? "" : lines.getLast().strip();
+                last = err.toString().lines().filter(l -> !l.isBlank()).reduce((a, b) -> b).orElse("").strip();
             }
+            if (last.length() > 200) {
+                last = last.substring(0, 200) + "…";
+            }
+            var detail = String.join(": ", java.util.stream.Stream.of(process.isAlive() ? "" : "exit "
+                    + process.exitValue(), last).filter(x -> !x.isEmpty()).toList());
+            return "Claude Code stopped unexpectedly" + (detail.isEmpty() ? "" : " (" + detail + ")");
         }
     }
 
     /** Running the {@code claude} program at {@code claude} with {@code path} as its {@code PATH} (after its folder). */
     public ClaudeCode(Path claude, List<Path> path) {
+        this(claude, path, Patience.DEFAULT);
+    }
+
+    /** As above, waiting for a silent process as {@code patience} says. */
+    ClaudeCode(Path claude, List<Path> path, Patience patience) {
         this.claude = Objects.requireNonNull(claude, "claude");
         this.path = List.copyOf(path);
+        this.patience = Objects.requireNonNull(patience, "patience");
     }
 
     /** The {@code claude} program in one of {@code dirs}, if it is installed. */
@@ -363,6 +384,9 @@ public final class ClaudeCode implements AutoCloseable {
             }
         } catch (IOException e) {
             // the process went away
+        } catch (Throwable e) {
+            Report.line("Claude Code's reader died: " + e);
+            p.process.destroyForcibly();
         } finally {
             p.lines.add(Optional.empty());
         }
@@ -412,27 +436,30 @@ public final class ClaudeCode implements AutoCloseable {
         pump(session, p, emit);
     }
 
-    /** Stops {@code session}'s turn: Claude Code is interrupted and its process ended; the next request resumes. */
+    /**
+     * Stops {@code session}'s turn: the turn being read ends at once, Claude Code is asked to interrupt and its process
+     * ended (killed after three seconds if it does not go); the next request resumes the conversation.
+     */
     public void stop(String session) {
         var p = procs.remove(session);
         if (p == null) {
             return;
         }
         p.stopped = true;
-        try {
-            p.send(Control.interrupt("stop-" + requests.incrementAndGet()));
-            p.out.close();
-        } catch (IOException e) {
-            // it ended already
-        }
         p.lines.add(Optional.empty()); // a turn being read ends now
-        Thread.ofVirtual().start(() -> {
+        Thread.ofVirtual().name("claude-code-stop").start(() -> {
+            try {
+                p.send(Control.interrupt("stop-" + requests.incrementAndGet()));
+                p.out.close();
+            } catch (IOException e) {
+                // it ended already
+            }
             try {
                 if (!p.process.waitFor(3, TimeUnit.SECONDS)) {
-                    p.process.destroy();
+                    p.process.destroyForcibly();
                 }
             } catch (InterruptedException e) {
-                p.process.destroy();
+                p.process.destroyForcibly();
             }
         });
     }
@@ -462,14 +489,41 @@ public final class ClaudeCode implements AutoCloseable {
 
     /** Reads {@code p}'s lines until the turn ends or waits for an answer. */
     private void pump(String session, Proc p, Consumer<AgentEvent> emit) {
+        long heard = System.nanoTime();
+        boolean shown = false;
         try {
             while (true) {
-                var line = p.lines.take();
+                var line = p.lines.poll(patience.tick().toMillis(), TimeUnit.MILLISECONDS);
+                if (line == null) {
+                    var silent = Duration.ofNanos(System.nanoTime() - heard);
+                    switch (patience.judge(silent)) {
+                        case FINE -> {
+                        }
+                        case WAITING -> {
+                            emit.accept(new AgentEvent.Status(Patience.waiting("Claude Code", silent)));
+                            shown = true;
+                        }
+                        case GIVE_UP -> {
+                            Report.line("Claude Code said nothing for " + silent.toSeconds() + " s: ending its process");
+                            if (shown) {
+                                emit.accept(new AgentEvent.Status(""));
+                            }
+                            stop(session); // the next request resumes the conversation in a new process
+                            emit.accept(new AgentEvent.Finished(patience.gaveUp("Claude Code"), false));
+                            return;
+                        }
+                    }
+                    continue;
+                }
+                heard = System.nanoTime();
+                if (shown) {
+                    emit.accept(new AgentEvent.Status(""));
+                    shown = false;
+                }
                 if (line.isEmpty()) {
                     procs.remove(session, p);
-                    var why = p.stopped ? "" : p.why();
-                    emit.accept(p.stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(
-                            "Claude Code ended" + (why.isEmpty() ? "" : ": " + why), false));
+                    emit.accept(p.stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(p.endedWhy()
+                            + ". Send your request again to carry on.", false));
                     return;
                 }
                 for (var e : ClaudeEvents.parse(line.get(), p.root)) {
