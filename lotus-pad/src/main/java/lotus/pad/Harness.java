@@ -1545,10 +1545,13 @@ final class Harness {
      */
     static String chatLink(Path root, String target) {
         var text = target.strip();
-        if (text.matches("^[a-zA-Z][a-zA-Z0-9+.-]*:.*") && !text.matches("^[a-zA-Z]:[\\\\/].*")) {
+        var line = LINE_END.matcher(text);
+        // a name with a line ("Chat.java:12") is a path, though "Chat.java" is also what a scheme looks like
+        var bare = line.find() ? text.substring(0, line.start()) : text;
+        if (bare.matches("^[a-zA-Z][a-zA-Z0-9+.-]*:.*") && !bare.matches("^[a-zA-Z]:[\\\\/].*")) {
             return text;
         }
-        var line = LINE_END.matcher(text);
+        line.reset();
         String at = "";
         if (line.find()) {
             at = "#L" + (line.group(1) != null ? line.group(1) : line.group(2));

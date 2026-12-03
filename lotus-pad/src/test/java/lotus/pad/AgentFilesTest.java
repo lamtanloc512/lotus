@@ -54,10 +54,12 @@ class AgentFilesTest {
     }
 
     /** Creates src/app/Fresh.java, edits Greeting.java and writes a picture with a command. */
-    final class Making implements AgentPort {
+    static final class Making implements AgentPort {
         /** How the model names the file it writes: as it is, with ./ in front, or absolute. */
         String style = "plain";
         boolean command;
+        /** What the agent says at the end. */
+        String reply = "Made [Fresh](src/app/Fresh.java) and edited Greeting.java.";
 
         @Override
         public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
@@ -95,7 +97,7 @@ class AgentFilesTest {
                 emit.accept(new AgentEvent.ToolResult("c3", "Exit code 0\nFiles changed by the command: logo.png",
                         AgentEvent.Outcome.DONE));
             }
-            emit.accept(new AgentEvent.Text("b1", "Made [Fresh](src/app/Fresh.java) and edited Greeting.java."));
+            emit.accept(new AgentEvent.Text("b1", reply));
             emit.accept(new AgentEvent.Finished("", false));
         }
 
@@ -165,49 +167,63 @@ class AgentFilesTest {
         return app.state().docs().stream().map(d -> d.name()).toList().toString();
     }
 
+    private static FilePreview preview(Headless<Pad.Model, Pad.Msg> app) {
+        var h = app.state().harness();
+        return h.layout().chat().preview(h.session().id());
+    }
+
     @Example
-    void theRightPanelRowOpensTheNewFilesDiff() {
+    void theRightPanelRowOpensTheNewFilesDiffInThePanel() {
         var app = made();
         app.send(new Harness.ToggleRight()).settle();
         assertThat(texts(app)).contains("\"src/app/Fresh.java\"");
         app.press("src/app/Fresh.java").settle();
-        assertThat(app.state().harness().dialog()).containsInstanceOf(Harness.DiffView.class);
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+        assertThat(preview(app).shown()).contains("src/app/Fresh.java");
+        assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
         assertThat(texts(app)).contains("\"    int answer = 42;\"", "\"+\"");
     }
 
     @Example
-    void theTurnChipOpensTheNewFilesDiff() {
+    void theTurnChipOpensTheNewFilesDiffInThePanel() {
         var app = made();
         app.press("Fresh.java").settle();
-        assertThat(app.state().harness().dialog()).containsInstanceOf(Harness.DiffView.class);
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(app.state().harness().layout().right()).isTrue();
+        assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
         assertThat(texts(app)).contains("\"    int answer = 42;\"");
     }
 
     @Example
-    void theDiffDialogOpensTheFileInTheEditor() {
+    void theViewerOpensTheFileInTheEditor() {
         var app = made();
         app.press("Fresh.java").settle();
         app.press("Open in Editor").settle();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
         assertThat(tabs(app)).contains("Fresh.java");
         assertThat(shown(app)).isEqualTo(NEW);
     }
 
     @Example
-    void theToolCardOpensTheDiffOfAFileItMade() {
+    void theToolCardOpensTheDiffOfAFileItMadeInThePanel() {
         var app = made();
         app.press("Wrote Fresh.java, edited Greeting.java").settle(); // the group opens to a row, which opens to its detail
         app.press("Wrote src/app/Fresh.java").settle();
         app.press("Open diff").settle();
-        assertThat(app.state().harness().dialog()).containsInstanceOf(Harness.DiffView.class);
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
         assertThat(texts(app)).contains("\"    int answer = 42;\"");
     }
 
     @Example
-    void theLinkInTheReplyOpensTheFile() {
+    void theLinkInTheReplyOpensTheFileInThePanelAndTheConversationStays() {
         var app = made();
         app.press("Fresh ").settle();
-        assertThat(tabs(app)).contains("Fresh.java");
-        assertThat(shown(app)).isEqualTo(NEW);
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+        assertThat(tabs(app)).isEqualTo("[]"); // nothing opened in the editor
+        assertThat(preview(app).shown()).contains("src/app/Fresh.java");
+        assertThat(FilePreviewTest.editor(app).text().toString()).isEqualTo(NEW);
     }
 
     @Example
@@ -241,20 +257,22 @@ class AgentFilesTest {
             app.press("Wrote Fresh.java, edited Greeting.java").settle();
             app.press(card).settle();
             app.press("Open diff").settle();
-            assertThat(app.state().harness().dialog()).as(style).containsInstanceOf(Harness.DiffView.class);
+            assertThat(preview(app).shown()).as(style).contains("src/app/Fresh.java");
+            assertThat(preview(app).current().orElseThrow().mode()).as(style).isEqualTo(FilePreview.Mode.DIFF);
             assertThat(texts(app)).contains("\"    int answer = 42;\"");
         }
     }
 
     @Example
-    void aPictureACommandMadeOpensInATab() {
+    void aPictureACommandMadeOpensInThePanel() {
         var port = new Making();
         port.command = true;
         var app = made(port);
         app.press("logo.png").settle();
         assertThat(app.state().harness().dialog()).isEmpty();
-        assertThat(tabs(app)).contains("logo.png");
-        assertThat(app.state().tab().orElseThrow()).isInstanceOf(Pad.Picture.class);
+        assertThat(tabs(app)).isEqualTo("[]");
+        assertThat(preview(app).shown()).contains("logo.png");
+        assertThat(app.dump()).contains("picture png");
     }
 
     @Example
@@ -265,7 +283,7 @@ class AgentFilesTest {
         app.press("Wrote Fresh.java, edited Greeting.java, ran a command").settle();
         app.press("Ran make logo").settle();
         app.press("Open logo.png").settle();
-        assertThat(tabs(app)).contains("logo.png");
+        assertThat(preview(app).shown()).contains("logo.png");
     }
 
     @Example
@@ -277,7 +295,7 @@ class AgentFilesTest {
             assertThat(app.state().root()).isEqualTo(other);
             app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
             app.send(new Harness.OpenFile("src/app/Fresh.java")).settle();
-            assertThat(app.state().harness().dialog()).containsInstanceOf(Harness.FileView.class);
+            assertThat(FilePreviewTest.editor(app).text().toString()).isEqualTo(NEW); // read from the session's folder
             app.send(new Harness.OpenInEditor("src/app/Fresh.java")).settle();
             assertThat(shown(app)).isEqualTo(NEW);
         } finally {

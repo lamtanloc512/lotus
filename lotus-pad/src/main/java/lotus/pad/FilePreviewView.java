@@ -101,8 +101,13 @@ final class FilePreviewView {
             return ui.column(k.muted("Everything the agent changed here is reviewed.")).padding(Insets.all(t.space(4))).grow(1);
         }
         var n = Diffs.counts(change);
-        var totals = ui.row(k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS).color(t.destructive()))
-                .gap(t.space(1.5f)).padding(Insets.symmetric(t.space(1.5f), t.space(3)));
+        var review = s.busy() ? ui.row() : ui.row(
+                k.button("Reject all", new Harness.RejectHunk(s.id(), tab.path(), -1), Kit.Variant.GHOST, Kit.Size.XS),
+                k.button("Accept all", new Harness.AcceptHunk(s.id(), tab.path(), -1), Kit.Variant.GHOST, Kit.Size.XS))
+                .gap(t.space(1));
+        var totals = ui.row(k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS).color(t.destructive()),
+                        ui.spacer(), review)
+                .gap(t.space(1.5f)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(3)));
         var hunks = HarnessView.diffView(change, s.busy() ? Optional.empty() : Optional.of(s.id()), k);
         return ui.column(totals.key("totals"), ui.column(hunks).grow(1).scrollY().key("diff-" + tab.path()))
                 .grow(1);

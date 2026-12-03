@@ -85,7 +85,8 @@ class ClaudeCodeSessionTest {
         assertThat(s.usage().output()).isEqualTo(7);
 
         app.send(new Harness.OpenDiff("notes.txt")).settle();
-        assertThat(app.state().harness().dialog()).contains(new Harness.DiffView("notes.txt"));
+        assertThat(app.state().harness().layout().chat().preview(app.state().harness().session().id()).shown())
+                .contains("notes.txt");
     }
 
     @Example
