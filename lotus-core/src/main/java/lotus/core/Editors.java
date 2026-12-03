@@ -150,6 +150,7 @@ final class Editors {
      * @param base  where the line starts in the text
      * @param from  where the row begins in the expanded line
      * @param shown the row's text, expanded
+     * @param tabs  whether the line has a tab: without one, indices in the line and the expanded line are the same
      */
     record Segment(String raw, int base, int from, String shown, boolean tabs) {
         /** The index in {@code shown} of text offset {@code i}. */
