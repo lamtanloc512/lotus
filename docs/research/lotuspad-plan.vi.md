@@ -162,8 +162,8 @@ nhắn gửi trong lúc agent đang làm sẽ tới agent ở bước kế tiế
 
 | ID | Task | Cỡ | Model | Cần | Trạng thái |
 |---|---|---|---|---|---|
-| 8.1 | Steering: tin nhắn gửi lúc agent đang làm tới model ở bước kế tiếp, trên cả ba backend (Codex `turn/steer`, stdin của Claude Code, một hook của AgentScope trước mỗi bước suy luận); composer gửi bằng Enter và xếp hàng bằng ⌘↩ | L | O | 3.7 | xong trên `integrate/chat` |
-| 8.2 | Transcript dạng văn xuôi: một loạt tool gập thành một dòng tóm tắt, mở ra thành mỗi lời gọi một dòng, dòng đang chạy ("Writing Showcase.java 3m 0s") nằm trên nhóm đang chạy, yêu cầu của người dùng là bong bóng | M | S | | xong trên `integrate/chat` |
+| 8.1 | Steering: tin nhắn gửi lúc agent đang làm tới model ở bước kế tiếp, trên cả ba backend (Codex `turn/steer`, stdin của Claude Code, một hook của AgentScope trước mỗi bước suy luận); composer gửi bằng Enter và xếp hàng bằng ⌘↩ | L | O | 3.7 | merged |
+| 8.2 | Transcript dạng văn xuôi: một loạt tool gập thành một dòng tóm tắt, mở ra thành mỗi lời gọi một dòng, dòng đang chạy ("Writing Showcase.java 3m 0s") nằm trên nhóm đang chạy, yêu cầu của người dùng là bong bóng | M | S | | merged |
 | 8.3 | Câu hỏi agent đặt ra hiện thành thẻ có lựa chọn trong transcript (AskUserQuestion của Claude Code, yêu cầu nhập của Codex) | M | S | 8.2 | todo |
 | 8.4 | Thao tác dưới tin nhắn khi rê chuột (copy, thời gian) | S | S | 8.2 | todo. Cần hover của một box làm hiện các con của nó (`agent-chat.vi.md`, "Còn lại") |
 
@@ -327,8 +327,7 @@ E8, bắt đầu 2026-12-03:
   kiểm, và 8.1 phải tìm ra.
 
 **E8 xong 2026-12-03** trên `integrate/chat` tại `47efe36` (worktree `../lotus-ui-worktrees/integrate-chat`):
-`task/steering` đã merge `task/chat-steps` vào. Chưa vào `main`, chưa push. Nhánh này mang theo `task/stability`
-và `stab/agents`, nên merge sau hai nhánh đó, hoặc thay cho chúng nếu chúng đã xong. Khi merge, một steer là
+`task/steering` đã merge `task/chat-steps` vào. Đã vào `main` từ `e8af67f`, chưa push. Khi merge, một steer là
 vách ngăn giữa các nhóm bước giống như một yêu cầu, và dòng đang chạy của nhóm hiện trạng thái do backend báo
 như dòng working. Trên nhánh này, `lotus-pad` chạy 996 test và `lotus-agent` 359 test, không test nào hỏng;
 `lotus-render` hỏng bốn test font và `GridPaintTest`, test này cần DejaVu Sans Mono.
