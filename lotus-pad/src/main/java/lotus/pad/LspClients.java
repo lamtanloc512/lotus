@@ -1511,8 +1511,7 @@ final class LspClients implements LanguagePort, AutoCloseable {
         events.add(Lsp.Status.starting(spec.id(), name));
         var args = new ArrayList<>(command);
         if (spec.id().equals("java")) { // jdtls keeps its index in a data folder, one per project
-            var data = Path.of(System.getProperty("user.home"), ".lotuspad", "jdtls",
-                    Integer.toHexString(root.toString().hashCode()));
+            var data = home.resolve(".lotuspad").resolve("jdtls").resolve(Integer.toHexString(root.toString().hashCode()));
             Files.createDirectories(data);
             args.add("-data");
             args.add(data.toString());
