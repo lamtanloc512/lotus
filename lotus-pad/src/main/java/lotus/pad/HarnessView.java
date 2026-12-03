@@ -156,6 +156,7 @@ final class HarnessView {
             keyed.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()).key("reopened"));
         }
         var chat = h.layout().chat();
+        var syntax = m.syntax().orElseGet(() -> lotus.kit.SyntaxTheme.of(t));
         var items = s.items();
         for (int i = 0; i < items.size(); i++) {
             var item = items.get(i);
@@ -164,7 +165,7 @@ final class HarnessView {
             }
             Node<Pad.Msg> part = switch (item) {
                 case Session.User(var text) -> request(text, s, i, k);
-                case Session.Reply(var _, var text) -> reply(text, s.id() + ":" + i, m, k);
+                case Session.Reply(var _, var text) -> reply(text, syntax, k);
                 case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), i),
                         chat.open(Chat.thought(s.id(), i), s.busy() && i == items.size() - 1), k);
                 case Session.Tool tool -> toolCard(tool, s, chat, k);
@@ -647,10 +648,19 @@ final class HarnessView {
      * The agent's answer, its Markdown drawn ({@link MarkdownView}); links open in the browser or the editor, and
      * code blocks are coloured as the editor colours their language.
      */
-    private static Node<Pad.Msg> reply(String text, String key, Pad.Model m, Kit<Pad.Msg> k) {
-        var look = new MarkdownView.Look(Type.SM, (f, i) -> codeBlock(f, m, k), Harness.OpenChatLink::new);
-        return MarkdownView.blocks(Markdown.cached(text), look, k);
+    private static Node<Pad.Msg> reply(String text, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+        return REPLIES.get(new Drawn(text, k.theme(), syntax), d -> {
+            var look = new MarkdownView.Look(Type.SM, (f, i) -> codeBlock(f, d.syntax(), k), Harness.OpenChatLink::new);
+            return MarkdownView.blocks(Markdown.cached(d.text()), look, k);
+        });
     }
+
+    /** A reply as it is drawn: its text in a theme and a syntax theme. */
+    private record Drawn(String text, lotus.kit.Theme theme, lotus.kit.SyntaxTheme syntax) {
+    }
+
+    /** Replies drawn lately: a long conversation builds only the reply that changes each frame. */
+    private static final Memo<Drawn, Node<Pad.Msg>> REPLIES = new Memo<>(512, 4_000_000, d -> d.text().length());
 
     /** The code font's size in the conversation, and its line height. */
     private static final float CODE = 13, CODE_LINE = 1.5f;
@@ -660,11 +670,10 @@ final class HarnessView {
      * the editor's highlighter in the syntax theme, as tall as its lines, so it selects, copies and scrolls sideways
      * as code does in the editor.
      */
-    static Node<Pad.Msg> codeBlock(Markdown.Fence f, Pad.Model m, Kit<Pad.Msg> k) {
+    static Node<Pad.Msg> codeBlock(Markdown.Fence f, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var language = Languages.ofFence(f.language());
-        var syntax = m.syntax().orElseGet(() -> lotus.kit.SyntaxTheme.of(t));
         int lines = Math.max(1, f.text().split("\n", -1).length);
         var editor = ui.editor(f.text(), x -> new Harness.Done()).readOnly(true).lineNumbers(false)
                 .highlight(Languages.highlighter(language, syntax))

@@ -157,39 +157,15 @@ final class Markdown {
     /** Quotes inside quotes inside quotes stop being read as quotes at this depth. */
     private static final int QUOTES = 8;
 
-    /** The most texts {@link #cached} keeps, and the most characters among them. */
-    private static final int CACHED = 512, CACHED_CHARS = 4_000_000;
-
-    /** Texts read lately and their blocks, the least lately used first. Guarded by itself. */
-    private static final java.util.LinkedHashMap<String, List<Block>> READ = new java.util.LinkedHashMap<>(64, 0.75f, true);
-    private static int readChars;
+    /** Texts read lately and their blocks: at most 512 texts and 4 million characters. */
+    private static final Memo<String, List<Block>> READ = new Memo<>(512, 4_000_000, String::length);
 
     /**
      * {@link #read}, remembered for the texts read lately: a conversation draws every reply each frame, and a reply
-     * that does not change is not read again. Bounded in texts and characters; the same answer as {@link #read}.
+     * that does not change is not read again. The same answer as {@link #read}.
      */
     static List<Block> cached(String text) {
-        synchronized (READ) {
-            var known = READ.get(text);
-            if (known != null) {
-                return known;
-            }
-        }
-        var blocks = read(text);
-        if (text.length() > CACHED_CHARS / 8) {
-            return blocks;
-        }
-        synchronized (READ) {
-            if (READ.put(text, blocks) == null) {
-                readChars += text.length();
-            }
-            var it = READ.entrySet().iterator();
-            while ((READ.size() > CACHED || readChars > CACHED_CHARS) && it.hasNext()) {
-                readChars -= it.next().getKey().length();
-                it.remove();
-            }
-        }
-        return blocks;
+        return READ.get(text, Markdown::read);
     }
 
     /** The blocks of {@code text}. Never throws. */
