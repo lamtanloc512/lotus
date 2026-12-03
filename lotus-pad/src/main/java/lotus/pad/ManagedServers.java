@@ -117,10 +117,24 @@ final class ManagedServers {
         this.jvm = jvm;
     }
 
-    /** The Java this process runs on: {@code java.home/bin/java}. */
+    /**
+     * The Java this process runs on: {@code java.home/bin/java}, or, when the runtime has no {@code bin} (the packaged
+     * app keeps its runtime in {@code Contents/} and its launcher, a copy of {@code java}, in {@code Contents/MacOS}), the
+     * program that is running now, which finds the same runtime the same way.
+     */
     static Path ownJava() {
-        var name = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows") ? "java.exe" : "java";
-        return Path.of(System.getProperty("java.home"), "bin", name);
+        return ownJava(Path.of(System.getProperty("java.home")), ProcessHandle.current().info().command(),
+                Files::isExecutable, System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows"));
+    }
+
+    /** {@link #ownJava()} for a given {@code java.home}, running program and test of what can run; pure. */
+    static Path ownJava(Path javaHome, Optional<String> running, java.util.function.Predicate<Path> executable,
+                        boolean windows) {
+        var inHome = javaHome.resolve("bin").resolve(windows ? "java.exe" : "java");
+        if (executable.test(inHome)) {
+            return inHome;
+        }
+        return running.map(Path::of).filter(executable).orElse(inHome);
     }
 
     /** The folder {@code language}'s versions are in. */

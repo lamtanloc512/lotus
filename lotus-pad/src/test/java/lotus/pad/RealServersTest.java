@@ -18,7 +18,8 @@ import org.junit.jupiter.api.Test;
  * this test runs on, answers {@code initialize}, and gives the definition of a name in a tiny file. Prints sizes and times.
  *
  * <p>Opt-in: {@code -Dlotus.realDownloads=true} (it downloads about 450 MB and starts three servers, minutes in all).
- * {@code -Dlotus.realHome=/tmp/lsp-home} keeps the installs between runs, so only the first run downloads.
+ * {@code -Dlotus.realHome=/tmp/lsp-home} keeps the installs between runs, so only the first run downloads;
+ * {@code -Dlotus.realJava=/path/to/bin/java} runs the Java servers on that Java instead (a JRE, as the packaged app has).
  */
 @Tag("real-server")
 class RealServersTest {
@@ -49,7 +50,10 @@ class RealServersTest {
         var root = Files.createTempDirectory("real-" + id).toRealPath();
         var file = root.resolve(fileName);
         Files.writeString(file, text);
-        var clients = new LspClients(List.of(), home);
+        var jvm = System.getProperty("lotus.realJava");
+        var clients = jvm == null ? new LspClients(List.of(), home)
+                : new LspClients(List.of(), home, new ManagedServers(home, new HttpTransport(),
+                        ManagedServers.Runner.system(), ServerSources.Target.current(), Path.of(jvm)));
         try {
             if (clients.servers().scan().entries().get(id).managed().isEmpty()) {
                 assertThat(clients.language(file)).as("nothing on the search path serves it").isEmpty();
@@ -114,5 +118,34 @@ class RealServersTest {
     void kotlinIsFetchedAndServes() throws Exception {
         var text = "fun one(): Int = 1\n\nfun two(): Int = one() + 1\n";
         run("kotlin", "Main.kt", text, "one", 1, 0, 8);
+    }
+
+    /** A managed binary (rust-analyzer, clangd) is fetched, checked, unpacked and runs: it says its version. */
+    private void binary(String id, String file) throws Exception {
+        assumeTrue(Boolean.getBoolean("lotus.realDownloads"), "real downloads are off: -Dlotus.realDownloads=true");
+        var home = home();
+        var clients = new LspClients(List.of(), home);
+        long t0 = System.nanoTime();
+        var version = clients.install(id, p -> { });
+        var dir = home.resolve(".lotuspad/servers").resolve(id).resolve(version);
+        System.out.printf("[%s] installed %s in %.1f s, %.1f MB on disk%n", id, version, (System.nanoTime() - t0) / 1e9,
+                size(dir) / 1e6);
+        var command = new java.util.ArrayList<>(clients.command(LspClients.spec(Path.of(file)).orElseThrow()).orElseThrow());
+        command.add("--version");
+        var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        var said = new String(process.getInputStream().readAllBytes()).strip();
+        assertThat(process.waitFor()).as(said).isZero();
+        System.out.println("[" + id + "] " + said.lines().findFirst().orElse(""));
+        assertThat(said).isNotBlank();
+    }
+
+    @Test
+    void rustAnalyzerIsFetchedAndRuns() throws Exception {
+        binary("rust", "lib.rs");
+    }
+
+    @Test
+    void clangdIsFetchedAndRuns() throws Exception {
+        binary("c", "main.c");
     }
 }

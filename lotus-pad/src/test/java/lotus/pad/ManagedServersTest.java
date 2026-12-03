@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import lotus.api.Platform;
@@ -295,6 +296,24 @@ class ManagedServersTest {
         assertThat(servers.installed("scala")).isEmpty();
         assertThat(Files.list(home.resolve(".lotuspad/servers/scala")).map(p -> p.getFileName().toString()).toList())
                 .containsExactly(".lock");
+    }
+
+    @Example
+    void theJavaTheAppRunsOnIsFoundEvenWhenItsRuntimeHasNoBinFolder() {
+        var home = Path.of("/Applications/Lotuspad.app/Contents");
+        var launcher = Path.of("/Applications/Lotuspad.app/Contents/MacOS/Lotuspad");
+        // a JDK: java.home/bin/java
+        assertThat(ManagedServers.ownJava(Path.of("/jdk"), Optional.of("/jdk/bin/java"),
+                p -> p.equals(Path.of("/jdk/bin/java")), false)).isEqualTo(Path.of("/jdk/bin/java"));
+        // the packaged app: no bin, the launcher is the java
+        assertThat(ManagedServers.ownJava(home, Optional.of(launcher.toString()), p -> p.equals(launcher), false))
+                .isEqualTo(launcher);
+        // neither: the path that would have been, so the failure names it
+        assertThat(ManagedServers.ownJava(home, Optional.empty(), p -> false, false)).isEqualTo(home.resolve("bin/java"));
+        assertThat(ManagedServers.ownJava(Path.of("C:/jdk"), Optional.empty(), p -> false, true).getFileName().toString())
+                .isEqualTo("java.exe");
+        // this very process
+        assertThat(Files.isExecutable(ManagedServers.ownJava())).isTrue();
     }
 
     @Example
