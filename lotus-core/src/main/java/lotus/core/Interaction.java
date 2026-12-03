@@ -610,7 +610,11 @@ public final class Interaction {
                         (e, ed) -> start < 0 && e.composition().isEmpty() ? e.type(t, ed.indent(), ed.syntax())
                                 : e.commit(t, start, end));
             }
-            case Compose _ when focusedGrid(state, measured).isPresent() -> state; // a grid hears the commit only
+            case Compose(var t, var cursor, var start, var end) when focusedGrid(state, measured).isPresent() -> {
+                // a grid shows what is composed itself (at its cursor); the commit comes as text
+                focusedGrid(state, measured).get().on().compose().ifPresent(f -> out.add(new Send<>(f.apply(t))));
+                yield state;
+            }
             case Paste(var t) when focusedGrid(state, measured).isPresent() -> {
                 focusedGrid(state, measured).get().on().paste().ifPresent(f -> out.add(new Send<>(f.apply(t))));
                 yield state;
@@ -629,6 +633,7 @@ public final class Interaction {
         if (event instanceof Refresh) {
             resizeGrids(placed(next, laidOut), text, out);
         }
+        gridFocus(state, measured, next, placed(next, laidOut), out);
         boolean typing = next.editing() || focusedGrid(next, placed(next, laidOut)).isPresent();
         boolean typed = state.editing() || focusedGrid(state, measured).isPresent();
         if (typing != typed) {
@@ -638,6 +643,20 @@ public final class Interaction {
     }
 
     // ---- grids --------------------------------------------------------------------------------
+
+    /** Tells a grid that hears its focus when it took it or lost it in this step. */
+    private static <M> void gridFocus(State<M> before, Measured<M> then, State<M> after, Measured<M> now,
+                                      List<Effect<M>> out) {
+        var was = before.focus().map(Focus::id);
+        var is = after.focus().map(Focus::id);
+        if (was.equals(is)) {
+            return;
+        }
+        was.flatMap(id -> FocusTree.find(then, id)).flatMap(FocusTree.Target::grid)
+                .flatMap(g -> g.on().focus()).ifPresent(f -> out.add(new Send<>(f.apply(false))));
+        is.flatMap(id -> FocusTree.find(now, id)).flatMap(FocusTree.Target::grid)
+                .flatMap(g -> g.on().focus()).ifPresent(f -> out.add(new Send<>(f.apply(true))));
+    }
 
     /** The focused grid, if the focus is on one that hears keys. */
     private static <M> Optional<Node.Grid<M>> focusedGrid(State<M> s, Measured<M> measured) {

@@ -11,9 +11,13 @@
  *   <li>{@link lotus.core.vt.Terminal} is the two together, with what the host needs to write back to the
  *       program ({@code reply}) and the actions of the last feed.
  * </ul>
- * The host owns the pty, the threads and the clock; it calls {@code terminal = terminal.feed(bytes)} for
- * each read and {@code terminal.resize(cols, rows)} for each window size, and writes {@code reply} to the
- * pty. Laws (all jqwik properties in {@code VtLawsTest}): any chunking of a stream gives the same screen
+ * {@link lotus.core.vt.TermFeed} is the one engine here: it parses a program's output off the UI thread (a
+ * parser thread behind a 256 KB buffer, the pty's own buffer being the back-pressure) and hands the UI the
+ * newest terminal as an immutable frame at most once per interval, with the replies owed. {@link
+ * lotus.core.vt.TermCells} draws a screen as a grid's cells (palette, least contrast, selection, cursor, an
+ * input method's composition, links under a ⌘-click), remembering the rows it drew by identity.
+ * The host owns the pty and the threads; it calls {@code feed.accept(bytes)} for each read and {@code
+ * feed.resize(cols, rows)} for each window size, and writes the frame's replies to the pty. Laws (all jqwik properties in {@code VtLawsTest}): any chunking of a stream gives the same screen
  * and replies; any bytes parse and apply without an exception and leave the cursor in the grid; plain text
  * reads back as itself; resize keeps the grid and the cursor sound; the alternate screen restores the
  * primary one; {@code ESC c} gives a blank screen; {@code apply} never changes its input.
@@ -47,33 +51,49 @@
  * 1004, 1006, 1007, 2004 (bracketed paste), 2026 (synchronized output). The screen records them; the host
  * reads {@code Screen.modes()} to encode keys and mouse events.
  *
- * <p>OSC 0 and 2 set the title. Every other OSC reaches the host through {@code Terminal.actions()}.
+ * <p>OSC 0 and 2 set the title; OSC 7 the working folder ({@code Screen.cwd}); OSC 8 a hyperlink on the cells
+ * printed after it ({@code Line.link}, kept in the scrollback and through a reflow); OSC 52 a clipboard write
+ * ({@code Screen.clipboardWrites} and {@code clipboard}; a read, {@code ?}, is never answered). BEL is counted
+ * ({@code Screen.bells}). Counts rather than events, so frames that coalesce many reads lose none. Every other
+ * OSC reaches the host through {@code Terminal.actions()}.
  *
  * <p>Text: valid UTF-8 only (a bad byte becomes U+FFFD). Wide characters (East Asian wide and emoji
- * presentation) take two cells; combining marks, ZWJ and variation selectors attach to the cell before
- * them. A wide character that does not fit at the right edge wraps whole. Autowrap uses the VT100
- * "last column" state ({@link lotus.core.vt.Cursor#pendingWrap}), as zsh, vim and ncurses expect.
+ * presentation) take two cells, and a cell is wide exactly when the next is its tail; combining marks and
+ * variation selectors attach to the cell before them; a pictograph after a ZWJ joins its sequence and a
+ * flag's second regional indicator joins the first, so 👩‍👩‍👧 and 🇻🇳 take one wide cell; VS16 widens a narrow
+ * emoji (❤️) when the cell after it is free. A wide character that does not fit at the right edge wraps whole,
+ * and the blank it leaves is marked ({@code Line.padded}) so the joined text has no stray space. Autowrap uses
+ * the VT100 "last column" state ({@link lotus.core.vt.Cursor#pendingWrap}), as zsh, vim and ncurses expect.
  *
- * <p>Replies: DA {@code ESC [ ? 62 ; 22 c}, secondary DA {@code ESC [ > 0 ; 0 ; 0 c}, DSR 5 and 6.
+ * <p>Resize wraps the primary screen and its scrollback again (reflow, {@code Reflow}): rows that wrapped are
+ * joined into their logical line and cut again at the new width; the screen shows the last rows, so the prompt
+ * stays at the bottom, the cursor keeps its character and growing taller brings rows back from the scrollback.
+ * The alternate screen is cut or padded. Laws: reflow keeps every character in order; resizing and back keeps
+ * the text; the cursor stays on its character.
+ *
+ * <p>Synchronized output (mode 2026): a {@code TermFeed} with an interval holds the frame while the program is
+ * mid-update, up to 150 ms.
+ *
+ * <p>Replies: DA {@code ESC [ ? 62 ; 22 c}, secondary DA {@code ESC [ > 0 ; 0 ; 0 c}, DSR 5 and 6, DECRQM
+ * ({@code CSI ? Ps $ p} and {@code CSI Ps $ p}: 1 set, 2 reset, 0 unknown, for every mode listed above).
  *
  * <h2>Left out</h2>
  * <ul>
  *   <li>DCS, SOS, PM and APC strings (sixel, tmux passthrough, kitty graphics, XTGETTCAP, DECRQSS) are
  *       consumed and dropped.
- *   <li>Reflow on resize: columns are cut or padded, wrapped rows stay as they are (the {@code wrapped}
- *       flag is kept for a later reflow). Growing a screen does not pull rows back from the scrollback.
  *   <li>The alternate screen's contents are not kept between two visits (mode 47 and 1047 behave like
  *       1049 without the cursor save); it has no scrollback.
  *   <li>Left and right margins (DECLRMM), double-width and double-height lines, DECCOLM, soft scroll,
  *       character sets other than ASCII and DEC line drawing (the others read as ASCII), 8-bit controls as raw bytes (UTF-8 mode only),
  *       the mouse encodings other than the SGR flag (the host encodes), OSC 4, 10 and 11 colour queries,
- *       DECRQM, XTWINOPS ({@code CSI t}), the icon title and the title stack, hyperlinks (OSC 8),
- *       underline colour (SGR 58 is read and dropped), overline, and any bell handling beyond reporting it.
+ *       XTWINOPS ({@code CSI t}), XTVERSION, the icon title and the title stack, underline colour (SGR 58 is
+ *       read and dropped), overline, and blinking (SGR 5 and the cursor's blink are read, never drawn).
  *   <li>Rectangular operations (DECCRA, DECFRA, DECERA).
  * </ul>
  * Unknown or unsupported sequences are parsed to the end and ignored, never an exception.
  *
  * <p>Speed: {@code VtBench} (test sources) measures it; on an Apple M-series laptop the parser alone takes
- * 230 to 610 MB/s and parser plus screen about 90 to 110 MB/s.
+ * 230 to 610 MB/s and parser plus screen about 75 to 115 MB/s. A scrollback row is flat ({@code int} codes,
+ * trimmed, no look array when plain): about 350 bytes plain and 800 coloured ({@code ScrollbackBench}).
  */
 package lotus.core.vt;

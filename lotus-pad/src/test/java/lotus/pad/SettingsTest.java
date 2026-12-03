@@ -61,7 +61,9 @@ class SettingsTest {
                         Arbitraries.of(lotus.kit.Look.bundled()).map(l -> (ThemeChoice) new ThemeChoice.Bundled(l.id())),
                         Arbitraries.of("a.json", "my theme.json", "x/y.json").map(
                                 f -> (ThemeChoice) new ThemeChoice.Imported(java.nio.file.Path.of("/themes", f))))
-                        .map(p::theme));
+                        .map(p::theme))
+                .flatMap(p -> Combinators.combine(Arbitraries.integers().between(0, 1_000_000),
+                        Arbitraries.of(true, false), Arbitraries.of(true, false)).as(TermPrefs::new).map(p::terminal));
     }
 
     @Property(tries = 300)

@@ -51,10 +51,15 @@ final class Terminals {
     static final float HEIGHT = 260;
     static final float MIN = 120;
     static final float MAX = 1200;
+    /** What a drag leaves above the panel: the title bar, the tabs and a few lines of the editor. */
+    static final float TOP_ROOM = 160;
 
     /** A tab's first size, until the panel's layout tells the real one. */
     static final int COLUMNS = 80;
     static final int ROWS = 24;
+
+    /** The key held to follow a link with a click: ⌘ on macOS, Ctrl elsewhere. */
+    static final Modifier COMMAND = Platform.current() == Platform.MAC ? Modifier.META : Modifier.CONTROL;
 
     /** Whether Alt (Option) with a key sends Escape first: not on macOS, where Option types characters. */
     static final boolean ALT_SENDS_ESCAPE = Platform.current() != Platform.MAC;
@@ -85,10 +90,17 @@ final class Terminals {
      * @param status    running or ended
      * @param outbox    input waiting to be written
      * @param writing   whether a write is under way
+     * @param asked     the size the grid last asked for, which the screen takes from its feed a moment later
+     * @param preedit   what an input method is composing, shown at the cursor until it commits
+     * @param unseen    whether the program printed or rang the bell since the tab was last shown
+     * @param focused   whether its grid has the keyboard (else its cursor is an outline)
      */
     record Tab(int id, String title, Path folder, boolean shell, Terminal term, int scroll, float wheel,
-               Optional<TermCells.Selection> selection, Status status, String outbox, boolean writing) {
+               Optional<TermCells.Selection> selection, Status status, String outbox, boolean writing,
+               WindowSize asked, String preedit, boolean unseen, boolean focused) {
         Tab {
+            Objects.requireNonNull(asked, "asked");
+            Objects.requireNonNull(preedit, "preedit");
             Objects.requireNonNull(title, "title");
             Objects.requireNonNull(folder, "folder");
             Objects.requireNonNull(term, "term");
@@ -106,28 +118,54 @@ final class Terminals {
         }
 
         Tab term(Terminal t) {
-            return new Tab(id, title, folder, shell, t, scroll, wheel, selection, status, outbox, writing);
+            return new Tab(id, title, folder, shell, t, scroll, wheel, selection, status, outbox, writing, asked, preedit,
+                    unseen, focused);
         }
 
         Tab title(String t) {
-            return new Tab(id, t, folder, shell, term, scroll, wheel, selection, status, outbox, writing);
+            return new Tab(id, t, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked, preedit,
+                    unseen, focused);
         }
 
         Tab scrolled(int s, float w) {
             int at = Math.max(0, Math.min(s, TermCells.maxScroll(term.screen())));
-            return new Tab(id, title, folder, shell, term, at, w, selection, status, outbox, writing);
+            return new Tab(id, title, folder, shell, term, at, w, selection, status, outbox, writing, asked, preedit,
+                    unseen, focused);
         }
 
         Tab selection(Optional<TermCells.Selection> s) {
-            return new Tab(id, title, folder, shell, term, scroll, wheel, s, status, outbox, writing);
+            return new Tab(id, title, folder, shell, term, scroll, wheel, s, status, outbox, writing, asked, preedit,
+                    unseen, focused);
         }
 
         Tab status(Status s) {
-            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, s, outbox, writing);
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, s, outbox, writing, asked, preedit,
+                    unseen, focused);
         }
 
         Tab outbox(String o, boolean w) {
-            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, o, w);
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, o, w, asked, preedit,
+                    unseen, focused);
+        }
+
+        Tab asked(WindowSize size) {
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, size,
+                    preedit, unseen, focused);
+        }
+
+        Tab preedit(String text) {
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
+                    text, unseen, focused);
+        }
+
+        Tab unseen(boolean u) {
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
+                    preedit, u, focused);
+        }
+
+        Tab focused(boolean f) {
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
+                    preedit, unseen, f);
         }
 
         boolean running() {
@@ -194,8 +232,20 @@ final class Terminals {
 
     // ---- messages ---------------------------------------------------------------------------------
 
-    sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Gone, Input, Typed,
-            Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize {
+    sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Shown, Gone, Input,
+            Typed, Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear, Focused, Composed {
+    }
+
+    /** Tab {@code id}'s grid took the keyboard, or lost it. */
+    record Focused(int id, boolean focused) implements Msg {
+    }
+
+    /** An input method is composing {@code text} in tab {@code id} ({@code ""}: it stopped). */
+    record Composed(int id, String text) implements Msg {
+    }
+
+    /** Clear tab {@code id}'s screen and scrollback, keeping the prompt (⌘K); the program is not told. */
+    record Clear(int id) implements Msg {
     }
 
     /** Show or hide the panel; shown with no tab, it starts a shell. */
@@ -221,8 +271,12 @@ final class Terminals {
     record Close(int id) implements Msg {
     }
 
-    /** What tab {@code id}'s program did. */
+    /** What tab {@code id}'s program did: started or ended (its output comes as {@link Shown}). */
     record Event(int id, ProcessEvent event) implements Msg {
+    }
+
+    /** Tab {@code id}'s screen now, parsed off the UI thread ({@link Consoles}), and what it owes the program. */
+    record Shown(int id, lotus.core.vt.TermFeed.Frame frame) implements Msg {
     }
 
     /** The port let go of tab {@code id}'s program. */
@@ -271,7 +325,8 @@ final class Terminals {
 
     /** Whether {@code msg} comes from work in the background. */
     static boolean background(Pad.Msg msg) {
-        return msg instanceof Event || msg instanceof Gone || msg instanceof Wrote || msg instanceof Copied;
+        return msg instanceof Event || msg instanceof Shown || msg instanceof Gone || msg instanceof Wrote
+                || msg instanceof Copied;
     }
 
     // ---- the shell --------------------------------------------------------------------------------
@@ -286,6 +341,65 @@ final class Terminals {
     /** What every terminal's program finds in its environment. */
     static final Map<String, String> ENVIRONMENT = Map.of("TERM", "xterm-256color", "COLORTERM", "truecolor",
             "TERM_PROGRAM", "Lotuspad");
+
+    /**
+     * What a terminal's program finds in its environment over {@code inherited}: {@link #ENVIRONMENT}, and a UTF-8
+     * locale when none is set (an app opened from the Finder has no {@code LANG}, and programs would then print
+     * accents as {@code ?}). Pure.
+     */
+    static Map<String, String> environment(Map<String, String> inherited) {
+        var out = new java.util.HashMap<>(ENVIRONMENT);
+        boolean locale = java.util.stream.Stream.of("LC_ALL", "LC_CTYPE", "LANG")
+                .anyMatch(k -> inherited.getOrDefault(k, "").strip().length() > 0);
+        if (!locale) {
+            out.put("LANG", "en_US.UTF-8");
+        }
+        return Map.copyOf(out);
+    }
+
+    private static final java.util.regex.Pattern FILE_AT = java.util.regex.Pattern.compile("^(.+?)(?::(\\d+)(?::\\d+)?)?$");
+
+    /**
+     * Where a link in a terminal goes, as {@link Code.OpenLink} reads it: an address as it is, a file reference
+     * ({@code src/A.java:12:5}) as the file's address under {@code here} (the terminal's folder) with {@code #L12}.
+     * Pure.
+     */
+    static String target(Path here, String link) {
+        if (link.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")) {
+            return link;
+        }
+        var m = FILE_AT.matcher(link);
+        if (!m.matches()) {
+            return link;
+        }
+        try {
+            var file = here.resolve(m.group(1)).toAbsolutePath().normalize();
+            return file.toUri() + (m.group(2) == null ? "" : "#L" + m.group(2));
+        } catch (java.nio.file.InvalidPathException e) {
+            return link;
+        }
+    }
+
+    /**
+     * The folder a program last said it is in (OSC 7, {@code file://host/path}, percent-encoded), as a path. Pure; a
+     * malformed or foreign address gives none.
+     */
+    static Optional<Path> folder(String cwd) {
+        if (!cwd.startsWith("file://")) {
+            return Optional.empty();
+        }
+        int slash = cwd.indexOf('/', "file://".length());
+        if (slash < 0) {
+            return Optional.empty();
+        }
+        try {
+            var path = java.net.URLDecoder.decode(cwd.substring(slash).replace("+", "%2B"),
+                    StandardCharsets.UTF_8);
+            return Optional.of(Path.of(path));
+        } catch (IllegalArgumentException e) { // a bad escape, or a path this system cannot name
+            return Optional.empty();
+        }
+    }
 
     /** The name a command shows: its program's file name. */
     static String name(List<String> command) {
@@ -309,13 +423,29 @@ final class Terminals {
                 }
                 yield Next.of(m.terminals(s.open(true)));
             }
-            case NewShell(var folder) -> {
+            case NewShell(var folder) -> { // in the shown terminal's folder when its shell says where it is
                 var command = shell(System.getenv(), Platform.current());
-                yield start(m, env, name(command), folder.orElse(m.root()), command, true);
+                var here = folder.or(() -> s.shown().flatMap(t -> folder(t.term().screen().cwd())));
+                yield start(m, env, name(command), here.orElse(m.root()), command, true);
             }
             case Run(var title, var folder, var command) -> start(m, env, title, folder, command, false);
             case Pick(var id) -> s.tab(id).isEmpty() ? Next.of(m)
-                    : Next.of(m.terminals(new State(true, s.tabs(), id, s.nextId(), s.height(), s.grab(), s.tasks(), s.last())));
+                    : Next.of(m.terminals(new State(true, s.tabs(), id, s.nextId(), s.height(), s.grab(), s.tasks(),
+                    s.last()).with(s.tab(id).get().unseen(false))));
+            case Clear(var id) -> {
+                var tab = s.tab(id);
+                if (tab.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var consoles = env.consoles();
+                var cleared = tab.get().term(new Terminal(tab.get().term().parser(),
+                        tab.get().term().screen().cleared(), "", List.of())).selection(Optional.empty());
+                yield Next.of(m.terminals(s.with(cleared.scrolled(0, 0))), tab.get().running()
+                        ? Cmd.perform(() -> {
+                            consoles.clear(Tab.pid(id));
+                            return true;
+                        }, r -> new Wrote(-1, r)) : Cmd.none());
+            }
             case Close(var id) -> {
                 var tab = s.tab(id);
                 if (tab.isEmpty()) {
@@ -335,18 +465,14 @@ final class Terminals {
                 }
                 yield switch (event) {
                     case ProcessEvent.Started _ -> { // the grid's size may have come before the program was there
-                        var screen = tab.get().term().screen();
-                        var port = env.terminals();
-                        var size = new WindowSize(screen.cols(), screen.rows());
-                        yield Next.of(m, Cmd.<Boolean, Pad.Msg>perform(() -> {
-                            port.resize(Tab.pid(id), size);
-                            return true;
-                        }, r -> new Wrote(-1, r)));
+                        var size = tab.get().asked();
+                        yield Next.of(m, resize(env, id, size.columns(), size.rows()));
                     }
-                    case ProcessEvent.Output(var pid, var bytes) -> output(m, env, tab.get(), bytes);
+                    case ProcessEvent.Output _ -> Next.of(m); // output reaches the model parsed, as Shown
                     case ProcessEvent.Ended(var pid, var exit) -> ended(m, tab.get(), exit, env);
                 };
             }
+            case Shown(var id, var frame) -> s.tab(id).map(t -> shown(m, env, t, frame)).orElseGet(() -> Next.of(m));
             case Gone(var id, var result) -> {
                 var tab = s.tab(id);
                 if (tab.isEmpty() || !tab.get().running() || result.isOk()) {
@@ -355,7 +481,20 @@ final class Terminals {
                 yield ended(m, tab.get(), new Exit.NotStarted(result.fold(v -> "", e -> e)), env);
             }
             case Input(var id, var text) -> send(m, env, id, text, true);
-            case Typed(var id, var text) -> send(m, env, id, text, true);
+            case Typed(var id, var text) -> send(s.tab(id).map(t -> m.terminals(s.with(t.preedit(""))))
+                    .orElse(m), env, id, text, true);
+            case Composed(var id, var text) -> s.tab(id)
+                    .map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(s.with(t.preedit(text)))))
+                    .orElseGet(() -> Next.of(m));
+            case Focused(var id, var focused) -> { // a program that asked (mode 1004) hears it too
+                var tab = s.tab(id);
+                if (tab.isEmpty() || tab.get().focused() == focused) {
+                    yield Next.of(m);
+                }
+                var model = m.terminals(s.with(tab.get().focused(focused)));
+                yield tab.get().term().screen().mode(Mode.FOCUS_EVENTS)
+                        ? send(model, env, id, focused ? "\u001b[I" : "\u001b[O", false) : Next.of(model);
+            }
             case Pasted(var id, var text) -> {
                 var tab = s.tab(id);
                 yield tab.isEmpty() ? Next.of(m)
@@ -363,20 +502,18 @@ final class Terminals {
             }
             case Sized(var id, var columns, var rows) -> {
                 var tab = s.tab(id);
-                if (tab.isEmpty()) {
+                var size = new WindowSize(columns, rows);
+                if (tab.isEmpty() || tab.get().asked().equals(size)) {
                     yield Next.of(m);
                 }
-                var screen = tab.get().term().screen();
-                if (screen.cols() == columns && screen.rows() == rows) {
-                    yield Next.of(m);
+                // the feed wraps the screen again off this thread (a full scrollback takes milliseconds) and hands
+                // it over at once; a program that ended keeps its screen, wrapped here
+                var asked = tab.get().asked(size).selection(Optional.empty());
+                if (!asked.running()) {
+                    asked = asked.term(asked.term().resize(columns, rows));
                 }
-                var resized = tab.get().term(tab.get().term().resize(columns, rows)).selection(Optional.empty());
-                var port = env.terminals();
-                var tell = resized.running() ? Cmd.<Boolean, Pad.Msg>perform(() -> {
-                    port.resize(Tab.pid(id), new WindowSize(columns, rows));
-                    return true;
-                }, r -> new Wrote(-1, r)) : Cmd.<Pad.Msg>none();
-                yield Next.of(m.terminals(s.with(resized.scrolled(resized.scroll(), 0))), tell);
+                var tell = asked.running() ? resize(env, id, columns, rows) : Cmd.<Pad.Msg>none();
+                yield Next.of(m.terminals(s.with(asked.scrolled(asked.scroll(), 0))), tell);
             }
             case Mouse(var id, var mouse) -> s.tab(id).map(t -> mouse(m, env, t, mouse)).orElseGet(() -> Next.of(m));
             case Scroll(var id, var rows) -> s.tab(id).map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(
@@ -402,9 +539,12 @@ final class Terminals {
                 var done = tab.get().outbox(tab.get().outbox(), false);
                 yield flush(m.terminals(s.with(done)), env, done);
             }
-            case Resize(var drag) -> {
-                float base = s.grab().orElse(s.height());
-                float to = Math.max(MIN, Math.min(MAX, base - drag.dy()));
+            case Resize(var drag) -> { // 1:1 with the pointer, from the height shown, never above the window's top room
+                var room = drag.within();
+                float shown = room.height() > 0 ? Math.min(s.height(), room.height()) : s.height();
+                float base = s.grab().orElse(shown);
+                float most = room.height() > 0 ? Math.max(base, room.y() + room.height() - TOP_ROOM) : MAX;
+                float to = Math.max(MIN, Math.min(Math.min(MAX, most), base - drag.dy()));
                 var grab = drag.phase() == lotus.api.Drag.Phase.END ? Optional.<Float>empty() : Optional.of(base);
                 yield Next.of(m.terminals(new State(s.open(), s.tabs(), s.active(), s.nextId(), to, grab, s.tasks(), s.last())));
             }
@@ -433,29 +573,59 @@ final class Terminals {
         var s = m.terminals();
         int id = s.nextId();
         var tab = new Tab(id, title, folder, shell, Terminal.of(COLUMNS, ROWS), 0, 0, Optional.empty(), new Running(),
-                "", false);
+                "", false, new WindowSize(COLUMNS, ROWS), "", false, true);
         var tabs = new ArrayList<>(s.tabs());
         tabs.add(tab);
-        var port = env.terminals();
-        var launch = Launch.terminal(command, folder, new WindowSize(COLUMNS, ROWS)).withEnvironment(ENVIRONMENT);
-        Cmd<Pad.Msg> run = Cmd.stream(emit -> port.run(Tab.pid(id), launch, e -> emit.accept(new Event(id, e))),
-                r -> new Gone(id, r));
+        var consoles = env.consoles();
+        var launch = Launch.terminal(command, folder, new WindowSize(COLUMNS, ROWS))
+                .withEnvironment(environment(System.getenv()));
+        int scrollback = m.prefs().terminal().scrollback();
+        Cmd<Pad.Msg> run = Cmd.stream(emit -> consoles.run(Tab.pid(id), launch, scrollback,
+                e -> emit.accept(new Event(id, e)), f -> emit.accept(new Shown(id, f))), r -> new Gone(id, r));
         return Next.of(m.terminals(new State(true, tabs, id, id + 1, s.height(), s.grab(), s.tasks(), s.last())), run);
     }
 
-    /** {@code bytes} from the program: on the screen, the terminal's replies written back, the title followed. */
-    private static Next<Pad.Model, Pad.Msg> output(Pad.Model m, Pad.Env env, Tab tab, byte[] bytes) {
-        var before = tab.term().screen().scrollbackSize();
-        var term = tab.term().feed(bytes);
-        var next = tab.term(term);
+    /** Resizes tab {@code id}'s screen in its feed and its pseudo-terminal. */
+    private static Cmd<Pad.Msg> resize(Pad.Env env, int id, int columns, int rows) {
+        var consoles = env.consoles();
+        return Cmd.perform(() -> {
+            consoles.resize(Tab.pid(id), columns, rows);
+            return true;
+        }, r -> new Wrote(-1, r));
+    }
+
+    /**
+     * The program's screen now: shown, the terminal's replies written back, the title followed. A view scrolled
+     * back stays on the rows it shows while output goes on below (until the scrollback drops them).
+     */
+    private static Next<Pad.Model, Pad.Msg> shown(Pad.Model m, Pad.Env env, Tab tab, lotus.core.vt.TermFeed.Frame frame) {
+        var term = frame.terminal();
+        long pushed = term.screen().scrolledOff() - tab.term().screen().scrolledOff();
+        var s = m.terminals();
+        boolean seen = s.open() && s.active() == tab.id();
+        var next = tab.term(term).unseen(tab.unseen() || !seen);
         if (!term.screen().title().isBlank()) {
             next = next.title(term.screen().title());
         }
-        if (tab.scroll() > 0) { // keep the rows on view where they are while output goes on below
-            next = next.scrolled(tab.scroll() + term.screen().scrollbackSize() - before, tab.wheel());
+        if (tab.scroll() > 0) {
+            next = next.scrolled((int) Math.min(Integer.MAX_VALUE, Math.max(0, tab.scroll() + pushed)), tab.wheel());
+        } else {
+            next = next.scrolled(0, tab.wheel());
         }
         var model = m.terminals(m.terminals().with(next));
-        return term.reply().isEmpty() ? Next.of(model) : send(model, env, tab.id(), term.reply(), false);
+        Cmd<Pad.Msg> copy = Cmd.none();
+        if (m.prefs().terminal().clipboard()
+                && term.screen().clipboardWrites() > tab.term().screen().clipboardWrites()) {
+            var text = term.screen().clipboard(); // OSC 52, allowed in Settings: what tmux and vim copy over ssh
+            var shell = env.shell();
+            copy = Cmd.perform(() -> {
+                shell.copy(text);
+                return true;
+            }, Copied::new);
+        }
+        var replied = frame.replies().isEmpty() ? Next.<Pad.Model, Pad.Msg>of(model)
+                : send(model, env, tab.id(), frame.replies(), false);
+        return Next.of(replied.state(), replied.cmd().combine(copy));
     }
 
     /**
@@ -504,6 +674,14 @@ final class Terminals {
     private static Next<Pad.Model, Pad.Msg> mouse(Pad.Model m, Pad.Env env, Tab tab, Cells.Mouse mouse) {
         var s = m.terminals();
         var screen = tab.term().screen();
+        if (mouse instanceof Cells.Mouse.Press p && p.clicks() == 1 && p.modifiers().contains(COMMAND)) {
+            var at = new TermCells.Spot(TermCells.absolute(screen, tab.scroll(), p.row()), p.column());
+            var link = TermCells.linkAt(screen, at);
+            if (link.isPresent()) { // ⌘-click: an address in the browser, a file at its line in the editor
+                var here = folder(screen.cwd()).orElse(tab.folder());
+                return Code.update(m, new Code.OpenLink(target(here, link.get())), env);
+            }
+        }
         var modes = screen.modes();
         boolean shift = mouse instanceof Cells.Mouse.Press p && p.modifiers().contains(Modifier.SHIFT);
         if (mouse instanceof Cells.Mouse.Wheel w) {
@@ -545,20 +723,21 @@ final class Terminals {
 
     /** The colours of terminals in {@code t}: its page and text, VS Code's ANSI colours for a dark or light page. */
     static TermCells.Palette palette(Theme t) {
-        int[] dark = {0x000000, 0xCD3131, 0x0DBC79, 0xE5E510, 0x2472C8, 0xBC3FBC, 0x11A8CD, 0xE5E5E5,
-                0x666666, 0xF14C4C, 0x23D18B, 0xF5F543, 0x3B8EEA, 0xD670D6, 0x29B8DB, 0xE5E5E5};
-        int[] light = {0x000000, 0xCD3131, 0x00BC00, 0x949800, 0x0451A5, 0xBC05BC, 0x0598BC, 0x555555,
-                0x666666, 0xCD3131, 0x14CE14, 0xB5BA00, 0x0451A5, 0xBC05BC, 0x0598BC, 0xA5A5A5};
-        var ansi = new ArrayList<lotus.api.Color>();
-        for (int c : t.darkMode() ? dark : light) {
-            ansi.add(lotus.api.Color.hex(c));
-        }
-        return new TermCells.Palette(t.foreground(), t.background(), ansi, t.foreground(),
-                t.primary().withAlpha(t.darkMode() ? 0.45 : 0.25));
+        return palette(lotus.kit.TermColors.of(t));
+    }
+
+    /** The colours of terminals in a look ({@code terminal.*} keys), keeping VS Code's least contrast. */
+    static TermCells.Palette palette(lotus.kit.TermColors c) {
+        return new TermCells.Palette(c.foreground(), c.background(), c.ansi(), c.cursor(), c.selection());
     }
 
     /** What a key in tab {@code tab} sends its program, if the terminal takes the key. */
     static Optional<Pad.Msg> key(Tab tab, Keystroke k, Platform platform) {
+        return key(tab, k, platform, ALT_SENDS_ESCAPE);
+    }
+
+    /** What a key sends, with Option (Alt) as Meta when {@code meta} (Escape, then the key). */
+    static Optional<Pad.Msg> key(Tab tab, Keystroke k, Platform platform, boolean meta) {
         if (platform != Platform.MAC && k.has(Modifier.CONTROL) && k.has(Modifier.SHIFT)) {
             return Optional.empty(); // Ctrl+Shift is the app's on Windows and Linux (copy, paste, the palette)
         }
@@ -566,12 +745,12 @@ final class Terminals {
             int page = Math.max(1, tab.term().screen().rows() - 1);
             return Optional.of(new Scroll(tab.id(), k.key() == KeyCode.PAGE_UP ? page : -page));
         }
-        return TermKeys.key(k, tab.term().screen().modes(), ALT_SENDS_ESCAPE)
+        return TermKeys.key(k, tab.term().screen().modes(), meta)
                 .map(text -> (Pad.Msg) new Input(tab.id(), text));
     }
 
     /** The panel, when it is open: tab pills over the shown terminal, under an edge that drags its height. */
-    static Optional<Node<Pad.Msg>> view(Pad.Model m, Kit<Pad.Msg> k) {
+    static Optional<Node<Pad.Msg>> view(Pad.Model m, Kit<Pad.Msg> k, lotus.kit.TermColors colours) {
         var s = m.terminals();
         if (!s.open() || s.shown().isEmpty()) {
             return Optional.empty();
@@ -581,16 +760,17 @@ final class Terminals {
         var pills = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var tab : s.tabs()) {
             boolean shown = tab.id() == s.active();
-            Node<Pad.Msg> lead = tab.running() ? k.tabIcon(Icons.TERMINAL, shown)
-                    : k.tabDot(((Ended) tab.status()).exit().success() ? t.success() : t.destructive());
+            Node<Pad.Msg> lead = !tab.running()
+                    ? k.tabDot(((Ended) tab.status()).exit().success() ? t.success() : t.destructive())
+                    : tab.unseen() && !shown ? k.tabDot(t.info()) : k.tabIcon(Icons.TERMINAL, shown);
             var title = tab.title().length() > 24 ? tab.title().substring(0, 23) + "…" : tab.title();
             pills.add(k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Close(tab.id()), Kit.Size.XS),
                     new Pick(tab.id())).key("terminal-" + tab.id()));
         }
         var tab = s.shown().get();
         var note = switch (tab.status()) {
-            case Running _ -> tab.scroll() > 0 ? k.text(tab.scroll() + " lines back", Type.XS)
-                    .color(t.mutedForeground()) : ui.row();
+            case Running _ -> tab.scroll() > 0 ? HarnessView.quiet(k, Icons.ARROW_DOWN, tab.scroll() + " lines back",
+                    new Scroll(tab.id(), -tab.scroll())) : ui.row();
             case Ended(var exit) -> k.text(ended(exit), Type.XS).color(exit.success() ? t.mutedForeground()
                     : t.destructive());
         };
@@ -598,21 +778,28 @@ final class Terminals {
                         k.iconButton(Icons.PLUS, new NewShell(Optional.empty()), Kit.Size.XS), ui.spacer(), note,
                         k.iconButton(Icons.X, new Toggle(), Kit.Size.XS))
                 .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
-        var cells = TermCells.of(tab.term().screen(), palette(t), tab.scroll(), tab.selection(), true);
+        var palette = palette(colours);
+        var cells = TermCells.composing(TermCells.of(tab.term().screen(), palette, tab.scroll(), tab.selection(),
+                tab.focused()), tab.preedit(), palette);
         int id = tab.id();
         var platform = Platform.current();
         var grid = ui.grid(cells)
                 .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.3f)
-                        .background(t.background()).padding(Insets.symmetric(t.space(1), t.space(3))))
-                .onKey(key -> key(tab, key, platform))
+                        .background(colours.background()).padding(Insets.symmetric(t.space(1), t.space(3))))
+                .onKey(key -> key(tab, key, platform, m.prefs().terminal().optionAsMeta()))
                 .onText(text -> new Typed(id, text))
                 .onPaste(text -> new Pasted(id, text))
                 .onResize((columns, rows) -> new Sized(id, columns, rows))
                 .onMouse(mouse -> Optional.of(new Mouse(id, mouse)))
+                .onFocus(on -> new Focused(id, on))
+                .onCompose(text -> new Composed(id, text))
                 .autofocus().grow(1);
         var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(lotus.api.Axis.COLUMN, Resize::new);
-        var panel = ui.column(edge, k.separator(), bar, grid).height(s.height())
+        var panel = ui.column(edge, k.separator(), bar, grid).height(s.height()).shrinkTo(MIN)
                 .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
+        if (platform == Platform.MAC) { // Ctrl+K elsewhere is the shell's own (kill to the line's end)
+            panel = panel.onKey("mod-k", new Clear(id));
+        }
         return Optional.of(panel);
     }
 

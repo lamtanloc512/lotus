@@ -32,7 +32,8 @@ import lotus.api.Style;
  *       overflows. In a column, only growers give space back, never below zero.</li>
  *   <li>A child with a fixed width and a {@link Style#shrinkTo} gives width back like the others, down to that
  *       width, which is also all it counts for when an enclosing row works out its own minimum; a fixed width
- *       alone never shrinks.</li>
+ *       alone never shrinks. In a column, a child with a fixed height and a {@code shrinkTo} gives height back,
+ *       down to that height, once the growers have given theirs and the column still overflows.</li>
  *   <li>Children with a {@link Style#giveUp give-up rank} lose their width before the rest, highest rank
  *       first: each shrinks to its min-content width and, if the row still overflows, to nothing (so a
  *       ranked child adds nothing to its row's own min-content width). A text
@@ -473,6 +474,33 @@ public final class Layout {
             }
         }
 
+        /**
+         * A column that still overflows once its growers gave their room back takes {@code over} from its children
+         * with a fixed height and a {@link Style#shrinkTo} floor, in proportion to what each can give, down to their
+         * floors (a panel the user sized, which a short window squeezes before the column spills out of it).
+         */
+        private void giveHeightBack(List<Node<M>> children, float[] main, float over) {
+            if (over <= EPSILON) {
+                return;
+            }
+            float room = 0;
+            float[] can = new float[main.length];
+            for (int i = 0; i < main.length; i++) {
+                var s = style(children.get(i));
+                if (s.height().isPresent() && s.shrinkTo().isPresent()) {
+                    can[i] = Math.max(0, main[i] - (float) Math.min(s.height().getAsDouble(), s.shrinkTo().getAsDouble()));
+                    room += can[i];
+                }
+            }
+            if (room <= 0) {
+                return;
+            }
+            float share = Math.min(1, over / room);
+            for (int i = 0; i < main.length; i++) {
+                main[i] -= can[i] * share;
+            }
+        }
+
         /** Distributes {@code free} (negative when overflowing) among the growers; others keep their basis. */
         private float[] flex(List<Node<M>> children, float[] basis, float free) {
             float totalGrow = 0;
@@ -546,6 +574,7 @@ public final class Layout {
                     basis[i] = measure(child, cross[i]).height();
                 }
                 main = flex(children, basis, content.height() - sum(basis) - gaps(box));
+                giveHeightBack(children, main, sum(main) + gaps(box) - content.height());
             }
 
             var placed = new ArrayList<LayoutBox<M>>(n);

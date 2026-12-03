@@ -35,11 +35,19 @@ class TerminalsTest {
         final StringBuffer written = new StringBuffer();
         final List<WindowSize> sizes = Collections.synchronizedList(new ArrayList<>());
         final List<ProcessId> stopped = Collections.synchronizedList(new ArrayList<>());
+        final java.util.Map<ProcessId, Consumer<? super ProcessEvent>> programs =
+                new java.util.concurrent.ConcurrentHashMap<>();
 
         @Override
         public void run(ProcessId id, Launch launch, Consumer<? super ProcessEvent> emit) {
             launches.add(launch);
+            programs.put(id, emit);
             emit.accept(new ProcessEvent.Started(id, 42));
+        }
+
+        /** The program {@code id} does {@code event}, as the port's reader would report it. */
+        void emit(ProcessId id, ProcessEvent event) {
+            programs.get(id).accept(event);
         }
 
         @Override
@@ -76,10 +84,18 @@ class TerminalsTest {
 
     @AfterTry
     void clean() throws IOException {
-        Files.deleteIfExists(root);
+        try (var walk = Files.walk(root)) {
+            for (var p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(p);
+            }
+        }
     }
 
     private Headless<Pad.Model, Pad.Msg> pad() {
+        return pad(Consoles.immediate(port));
+    }
+
+    private Headless<Pad.Model, Pad.Msg> pad(Consoles consoles) {
         var shell = new Pad.Shell() {
             @Override
             public void reveal(Path file) {
@@ -95,15 +111,24 @@ class TerminalsTest {
             }
         };
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, AgentPort.NONE, p -> { }, Pad.Watcher.NONE,
-                shell, List::of, LanguagePort.NONE, SessionStore.NONE, lotus.git.GitPort.NONE, port);
+                shell, List::of, LanguagePort.NONE, SessionStore.NONE, lotus.git.GitPort.NONE, port,
+                HotExit.Backups.NONE, consoles);
         return Headless.start(Lotuspad.program(root, Theme.dark(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1200, 800), TextMeasurer.monospace(), Platform.LINUX)
                 .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
     }
 
-    private static Pad.Msg out(int id, String text) {
-        return new Terminals.Event(id, new ProcessEvent.Output(Terminals.Tab.pid(id),
+    /** Tab {@code id}'s program writes {@code text}. */
+    private void out(Headless<Pad.Model, Pad.Msg> app, int id, String text) {
+        port.emit(Terminals.Tab.pid(id), new ProcessEvent.Output(Terminals.Tab.pid(id),
                 text.getBytes(StandardCharsets.UTF_8)));
+        app.settle();
+    }
+
+    /** Tab {@code id}'s program ends with {@code exit}. */
+    private void end(Headless<Pad.Model, Pad.Msg> app, int id, Exit exit) {
+        port.emit(Terminals.Tab.pid(id), new ProcessEvent.Ended(Terminals.Tab.pid(id), exit));
+        app.settle();
     }
 
     private static Terminals.Tab shown(Headless<Pad.Model, Pad.Msg> app) {
@@ -140,7 +165,7 @@ class TerminalsTest {
         var app = pad();
         app.key("ctrl-backquote").settle();
         int id = shown(app).id();
-        app.send(out(id, "\u001b[32muser@host\u001b[0m:~$ ")).settle();
+        out(app, id, "\u001b[32muser@host\u001b[0m:~$ ");
         assertThat(app.dump()).contains("user@host:~$");
         app.type("ls -la");
         app.key("enter");
@@ -149,8 +174,27 @@ class TerminalsTest {
         app.settle();
         assertThat(port.written.toString()).isEqualTo("ls -la\r\u0003\u001b[A");
         // the program asks where the cursor is: the terminal answers
-        app.send(out(id, "\u001b[6n")).settle();
+        out(app, id, "\u001b[6n");
         assertThat(port.written.toString()).endsWith("\u001b[1;14R");
+    }
+
+    @Example
+    void aFloodBetweenTwoFramesIsOneMessageAndOneView() {
+        var app = pad(new Consoles(port, java.time.Duration.ofHours(1)));
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        var pid = Terminals.Tab.pid(id);
+        for (int i = 0; i < 5000; i++) {
+            port.emit(pid, new ProcessEvent.Output(pid, ("line " + i + "\r\n").getBytes(StandardCharsets.UTF_8)));
+        }
+        assertThat(app.pending()).isZero(); // the resize's screen went out just now: these wait for the interval
+        port.emit(pid, new ProcessEvent.Output(pid, "done\r\n".getBytes(StandardCharsets.UTF_8)));
+        port.emit(pid, new ProcessEvent.Ended(pid, new Exit.Exited(1)));
+        assertThat(app.pending()).isEqualTo(2); // the last screen, handed over as the program ends, then Ended
+        app.frame();
+        assertThat(app.pending()).isZero();
+        assertThat(shown(app).term().screen().text()).contains("line 4999").contains("done");
+        assertThat(shown(app).term().screen().scrollbackSize()).isPositive();
     }
 
     @Example
@@ -158,7 +202,7 @@ class TerminalsTest {
         var app = pad();
         app.key("ctrl-backquote").settle();
         int id = shown(app).id();
-        app.send(out(id, "\u001b[?2004h")).settle();
+        out(app, id, "\u001b[?2004h");
         app.clipboard("echo a\necho b");
         app.key("ctrl-v").settle();
         assertThat(port.written.toString()).isEqualTo("\u001b[200~echo a\recho b\u001b[201~");
@@ -173,9 +217,9 @@ class TerminalsTest {
         for (int i = 0; i < 60; i++) {
             lines.append("line ").append(i).append("\r\n");
         }
-        app.send(out(id, lines.toString())).settle();
+        out(app, id, lines.toString());
         var tab = shown(app);
-        int top = lotus.core.vt.TermCells.absolute(tab.term().screen(), 0, 0);
+        long top = lotus.core.vt.TermCells.absolute(tab.term().screen(), 0, 0);
         var sel = new lotus.core.vt.TermCells.Selection(new lotus.core.vt.TermCells.Spot(top, 0),
                 new lotus.core.vt.TermCells.Spot(top, 4));
         app.send(new Terminals.Mouse(id, new lotus.api.Cells.Mouse.Press(0, 0, 2, java.util.Set.of()))).settle();
@@ -203,13 +247,11 @@ class TerminalsTest {
         assertThat(s.active()).isEqualTo(second);
         app.send(new Terminals.Run("test", root, List.of("make", "test"))).settle();
         int task = app.state().terminals().active();
-        app.send(new Terminals.Event(task, new ProcessEvent.Ended(Terminals.Tab.pid(task), new Exit.Exited(2))))
-                .settle();
+        end(app, task, new Exit.Exited(2));
         assertThat(shown(app).status()).isEqualTo(new Terminals.Ended(new Exit.Exited(2)));
         assertThat(app.dump()).contains("Exited with code 2");
         // a shell that ends well closes its tab
-        app.send(new Terminals.Event(second, new ProcessEvent.Ended(Terminals.Tab.pid(second), new Exit.Exited(0))))
-                .settle();
+        end(app, second, new Exit.Exited(0));
         assertThat(app.state().terminals().tabs()).extracting(Terminals.Tab::id).containsExactly(first, task);
         app.send(new Terminals.Close(first)).settle();
         assertThat(port.stopped).containsExactly(Terminals.Tab.pid(first));
@@ -228,5 +270,191 @@ class TerminalsTest {
         app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, -100, 0, 400))).settle();
         assertThat(app.state().terminals().height()).isEqualTo(h + 100);
         assertThat(app.state().terminals().grab()).isEmpty();
+    }
+
+    /** The laid-out box of the shown terminal's grid. */
+    private static lotus.core.Rect gridBox(Headless<Pad.Model, Pad.Msg> app) {
+        var stack = new java.util.ArrayDeque<lotus.core.LayoutBox<Pad.Msg>>();
+        stack.push(app.laidOut().root());
+        while (!stack.isEmpty()) {
+            var box = stack.pop();
+            if (box.content() instanceof lotus.api.Node.Grid<Pad.Msg>) {
+                return box.bounds();
+            }
+            box.children().forEach(stack::push);
+        }
+        throw new AssertionError("no grid");
+    }
+
+    @Example
+    void thePanelStaysInsideAShortWindowAndItsEdgeFollowsThePointerOneForOne() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 0, 500))).settle();
+        app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, -400, 0, 100))).settle();
+        float tall = app.state().terminals().height();
+        app.resize(Size.of(1200, 420)).settle();
+        var grid = gridBox(app);
+        assertThat(grid.y() + grid.height()).as("the grid ends inside the window").isLessThanOrEqualTo(420f);
+        assertThat(grid.height()).isPositive();
+        // a drag starts from the height shown, not the height asked for, and moves with the pointer
+        var panel = gridBox(app);
+        var room = new lotus.api.Drag.Room(0, panel.y() - 40, 1200, panel.height() + 40);
+        float shownBefore = room.height();
+        app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 0, 300, room))).settle();
+        app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 30, 0, 330, room))).settle();
+        assertThat(app.state().terminals().height()).isEqualTo(Math.max(Terminals.MIN, Math.min(tall, shownBefore) - 30));
+    }
+
+    @Example
+    void aUtf8LocaleIsSetOnlyWhenNoneIs() {
+        assertThat(Terminals.environment(java.util.Map.of())).containsEntry("LANG", "en_US.UTF-8")
+                .containsEntry("TERM", "xterm-256color").containsEntry("COLORTERM", "truecolor")
+                .containsEntry("TERM_PROGRAM", "Lotuspad");
+        assertThat(Terminals.environment(java.util.Map.of("LANG", "vi_VN.UTF-8"))).doesNotContainKey("LANG");
+        assertThat(Terminals.environment(java.util.Map.of("LC_ALL", "C.UTF-8"))).doesNotContainKey("LANG");
+    }
+
+    @Example
+    void aNewShellOpensWhereTheShownOneSaysItIs() {
+        assertThat(Terminals.folder("file://mac.local/Users/me/My%20Dir")).contains(Path.of("/Users/me/My Dir"));
+        assertThat(Terminals.folder("file:///tmp/a+b")).contains(Path.of("/tmp/a+b"));
+        assertThat(Terminals.folder("http://x/y")).isEmpty();
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        out(app, id, "\u001b]7;file://host" + root.toAbsolutePath() + "/sub\u0007$ ");
+        app.send(new Terminals.NewShell(Optional.empty())).settle();
+        assertThat(port.launches.getLast().directory()).isEqualTo(root.toAbsolutePath().resolve("sub"));
+    }
+
+    @Example
+    void aTabThatPrintsWhileHiddenShowsADotUntilPicked() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int first = shown(app).id();
+        app.send(new Terminals.NewShell(Optional.empty())).settle();
+        int second = shown(app).id();
+        out(app, first, "build done\r\n");
+        assertThat(app.state().terminals().tab(first).orElseThrow().unseen()).isTrue();
+        assertThat(app.state().terminals().tab(second).orElseThrow().unseen()).isFalse();
+        app.send(new Terminals.Pick(first)).settle();
+        assertThat(app.state().terminals().tab(first).orElseThrow().unseen()).isFalse();
+    }
+
+    @Example
+    void commandKClearsTheScrollbackAndKeepsThePrompt() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        var lines = new StringBuilder();
+        for (int i = 0; i < 80; i++) {
+            lines.append("line ").append(i).append("\r\n");
+        }
+        out(app, id, lines + "$ ls");
+        app.send(new Terminals.Clear(id)).settle();
+        var screen = shown(app).term().screen();
+        assertThat(screen.scrollbackSize()).isZero();
+        assertThat(screen.text()).isEqualTo("$ ls");
+        assertThat(screen.cursor().row()).isZero();
+        assertThat(port.written.toString()).isEmpty(); // the program is not told
+    }
+
+    @Example
+    void scrolledBackAButtonGoesToTheNewestOutput() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        var lines = new StringBuilder();
+        for (int i = 0; i < 80; i++) {
+            lines.append("line ").append(i).append("\r\n");
+        }
+        out(app, id, lines.toString());
+        app.send(new Terminals.Scroll(id, 10)).settle();
+        assertThat(app.dump()).contains("10 lines back");
+        out(app, id, "more\r\n"); // output below keeps the rows in view
+        assertThat(shown(app).scroll()).isEqualTo(11);
+        app.clickOn("11 lines back").settle();
+        assertThat(shown(app).scroll()).isZero();
+    }
+
+    @Example
+    void vietnameseFormsAtTheCursorAndOnlyTheCommitIsWritten() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        out(app, id, "$ ");
+        app.compose("tie").compose("tiê").compose("tiế").settle();
+        assertThat(shown(app).preedit()).isEqualTo("tiế");
+        assertThat(app.dump()).contains("$ tiế");
+        assertThat(port.written.toString()).isEmpty();
+        app.type("tiếng ").settle();
+        assertThat(shown(app).preedit()).isEmpty();
+        assertThat(port.written.toString()).isEqualTo("tiếng ");
+    }
+
+    @Example
+    void anUnfocusedTerminalHasAnOutlinedCursorAndAProgramThatAskedHearsTheFocus() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        out(app, id, "\u001b[?1004h$ ");
+        app.send(new Terminals.Focused(id, false)).settle();
+        assertThat(port.written.toString()).isEqualTo("\u001b[O");
+        assertThat(shown(app).focused()).isFalse();
+        app.send(new Terminals.Focused(id, true)).settle();
+        assertThat(port.written.toString()).isEqualTo("\u001b[O\u001b[I");
+    }
+
+    @Example
+    void aLinkIsAnAddressOrAFileAtItsLineInTheTerminalsFolder() {
+        var here = Path.of("/w/p");
+        assertThat(Terminals.target(here, "https://x.dev/a")).isEqualTo("https://x.dev/a");
+        assertThat(Terminals.target(here, "Main.java:3:7")).isEqualTo("file:///w/p/Main.java#L3");
+        assertThat(Terminals.target(here, "../q/A.kt:12")).isEqualTo("file:///w/q/A.kt#L12");
+        assertThat(Terminals.target(here, "/abs/B.go")).isEqualTo("file:///abs/B.go");
+    }
+
+    @Example
+    void aCommandClickOnAFileReferenceOpensItAtItsLine() throws IOException {
+        Files.writeString(root.resolve("Main.java"), "class Main {\n  int a;\n  int b;\n}\n");
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        out(app, id, "error: Main.java:3:7 expected ;\r\n$ ");
+        app.send(new Terminals.Mouse(id, new lotus.api.Cells.Mouse.Press(0, 10, 1,
+                java.util.Set.of(Terminals.COMMAND)))).settle();
+        assertThat(app.state().docs()).anyMatch(t -> t.path().filter(p -> p.endsWith("Main.java")).isPresent());
+        assertThat(shown(app).selection()).isEmpty(); // a link click selects nothing
+    }
+
+    @Example
+    void aProgramWritesTheClipboardOnlyWhenSettingsAllowIt() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        out(app, id, "\u001b]52;c;aGVsbG8=\u0007");
+        assertThat(copied).isEmpty(); // off by default
+        app.send(new Settings.SetTerminal(app.state().prefs().terminal().clipboard(true))).settle();
+        out(app, id, "\u001b]52;c;d29ybGQ=\u0007");
+        assertThat(copied).containsExactly("world");
+    }
+
+    @Example
+    void optionAsMetaSendsEscapeFirstAndTheScrollbackSettingReachesNewTerminals() {
+        var app = pad();
+        app.send(new Settings.SetTerminal(new TermPrefs(1_000, true, false))).settle();
+        app.key("ctrl-backquote").settle();
+        var tab = shown(app);
+        assertThat(Terminals.key(tab, lotus.api.Keystroke.parse("alt-b"), Platform.MAC, true))
+                .contains(new Terminals.Input(tab.id(), "\u001bb"));
+        assertThat(Terminals.key(tab, lotus.api.Keystroke.parse("alt-b"), Platform.MAC, false))
+                .isNotEqualTo(Optional.of(new Terminals.Input(tab.id(), "\u001bb")));
+        var lines = new StringBuilder();
+        for (int i = 0; i < 1500; i++) {
+            lines.append(i).append("\r\n");
+        }
+        out(app, tab.id(), lines.toString());
+        assertThat(shown(app).term().screen().scrollbackSize()).isEqualTo(1_000);
     }
 }

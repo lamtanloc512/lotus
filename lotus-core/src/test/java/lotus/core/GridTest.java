@@ -38,7 +38,7 @@ class GridTest {
                     var grid = UI.grid(t.cells()).onResize((c, r) -> "size " + c + "x" + r)
                             .onMouse(m -> Optional.of("mouse " + m)).grow(1);
                     if (keys) {
-                        grid = grid.onKey(k -> k.key() == KeyCode.ENTER || k.has(lotus.api.Modifier.CONTROL)
+                        grid = grid.onFocus(on -> "focus " + on).onCompose(c -> "compose " + c).onKey(k -> k.key() == KeyCode.ENTER || k.has(lotus.api.Modifier.CONTROL)
                                         ? Optional.of("key " + k) : Optional.empty())
                                 .onText(s -> "text " + s).onPaste(s -> "paste " + s);
                     }
@@ -91,6 +91,20 @@ class GridTest {
         app.clipboard("echo hi");
         app.key("ctrl-shift-v").settle();
         assertThat(heard(app)).doesNotContain("text echo hi");
+    }
+
+    @Example
+    void itHearsItsFocusAndWhatAnInputMethodComposes() {
+        var app = start(700, 400, Platform.MAC, true);
+        app.click(10, 10).settle();
+        assertThat(heard(app)).contains("focus true");
+        app.compose("tie").compose("tiê").settle();
+        assertThat(heard(app)).contains("compose tie", "compose tiê");
+        app.type("tiếng").settle();
+        assertThat(heard(app).getLast()).isEqualTo("text tiếng");
+        var field = app.laidOut().root().children().get(1).bounds();
+        app.click(field.x() + 5, field.y() + 5).settle();
+        assertThat(heard(app).getLast()).isEqualTo("focus false");
     }
 
     @Example

@@ -143,9 +143,11 @@ public final class Lotuspad {
                 () -> lotus.agent.claude.ClaudeCode.find(path).map(c -> new lotus.agent.claude.ClaudeCode(c, path)));
         agents.languages(languages); // the agent hears the servers' problems after its edits
         agents.mcpEnvironment(java.util.Map.of("PATH", SearchPath.join(path))); // MCP servers find npx and uvx
+        var processes = lotus.process.Processes.local();
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, agents,
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
-                languages, SessionFiles.home(), git(path), lotus.process.Processes.local(), HotExit.FileBackups.home());
+                languages, SessionFiles.home(), git(path), processes, HotExit.FileBackups.home(),
+                new Consoles(processes, Consoles.FRAME));
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(launch.background(), launch.foreground(), launch.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN)

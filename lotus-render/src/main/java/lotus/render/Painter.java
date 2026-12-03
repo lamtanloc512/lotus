@@ -516,8 +516,10 @@ public final class Painter {
 
     /**
      * Draws a grid of cells: its background, each run's background, its characters at their columns (wide ones
-     * centred in their two cells), underlines and strikes, then the cursor. Characters are placed by column, never
-     * by the font's advances, so the rows line up whatever the font.
+     * centred in their two cells; box drawing, blocks and Powerline separators as shapes that fill their cell),
+     * underlines and strikes, then the cursor. Characters are placed by column, never by the font's advances, so the
+     * rows line up whatever the font. A run's glyphs are shaped once and kept ({@link SkiaText#drawCells}), so an
+     * unchanged row costs a draw call per run. Total: any {@code Cells} draw, clipped to the grid's box.
      */
     private static void grid(Node.Grid<?> g, Rect r, Canvas canvas, SkiaText text, RenderOptions options,
                              Paint fill) {
@@ -525,52 +527,70 @@ public final class Painter {
         var cells = g.cells();
         var m = lotus.core.Grids.metrics(g, text);
         var at = lotus.core.Grids.content(g, r);
-        var base = TextSpec.of(g.style()).singleLine();
+        var base = lotus.core.Grids.spec(g);
         int save = canvas.save();
         canvas.clipRect(rect(r));
         int ground = g.style().background().orElse(options.background()).argb();
+        float thick = Math.max(1, Math.round(m.height() / 16));
         for (int row = 0; row < cells.lines().size(); row++) {
             float y = at.y() + row * m.height();
+            if (y >= r.y() + r.height() || y + m.height() <= r.y()) {
+                continue;
+            }
             for (var run : cells.lines().get(row).runs()) {
                 float x = at.x() + run.column() * m.width();
                 var look = run.look();
-                look.background().ifPresent(c -> {
-                    fill.setColor(c.argb());
+                if (look.background().isPresent()) {
+                    fill.setColor(look.background().get().argb());
                     canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y, run.width() * m.width(),
                             m.height()), fill);
-                });
-                var spec = new TextSpec(base.fontSize(), look.bold() ? lotus.api.FontWeight.BOLD : base.weight(),
-                        base.lineHeight(), 0, 1, base.family(), look.italic());
-                cellText(canvas, text, run.text(), run.width(), spec, look.foreground().argb(), x, y, m);
-                fill.setColor(look.foreground().argb());
-                float thick = Math.max(1, m.height() / 16);
-                if (look.underline()) {
-                    canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height() - 2 * thick,
-                            run.width() * m.width(), thick), fill);
                 }
-                if (look.strike()) {
-                    canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height() / 2,
-                            run.width() * m.width(), thick), fill);
+                var spec = look.bold() || look.italic() ? new TextSpec(base.fontSize(),
+                        look.bold() ? lotus.api.FontWeight.BOLD : base.weight(), base.lineHeight(), 0, 1,
+                        base.family(), look.italic()) : base;
+                runText(canvas, text, run.text(), run.width(), spec, look.foreground().argb(), x, y, m);
+                if (look.underline() || look.strike()) {
+                    fill.setColor(look.foreground().argb());
+                    float w = run.width() * m.width();
+                    if (look.underline()) {
+                        canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height() - 2 * thick, w,
+                                thick), fill);
+                    }
+                    if (look.strike()) {
+                        canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height() / 2, w, thick),
+                                fill);
+                    }
                 }
             }
         }
-        cells.cursor().ifPresent(c -> {
-            float x = at.x() + c.column() * m.width();
-            float y = at.y() + c.row() * m.height();
-            fill.setColor(c.color().argb());
-            switch (c.shape()) {
-                case BLOCK -> {
-                    canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y, m.width(), m.height()), fill);
-                    under(cells, c.row(), c.column()).ifPresent(ch -> cellText(canvas, text, ch, 1, base,
-                            ground, x, y, m));
-                }
-                case BAR -> canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y,
-                        Math.max(1.5f, m.width() / 6), m.height()), fill);
-                case UNDERLINE -> canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height()
-                        - Math.max(2, m.height() / 8), m.width(), Math.max(2, m.height() / 8)), fill);
-            }
-        });
+        cells.cursor().ifPresent(c -> cursor(canvas, text, cells, c, base, ground, at.x() + c.column() * m.width(),
+                at.y() + c.row() * m.height(), m, fill));
         canvas.restoreToCount(save);
+    }
+
+    /** Draws the cursor in its cell: a block over a character drawn in the grid's ground, a bar, a line, or a box. */
+    private static void cursor(Canvas canvas, SkiaText text, lotus.api.Cells cells, lotus.api.Cells.Cursor c,
+                               TextSpec base, int ground, float x, float y, lotus.core.Grids.Metrics m, Paint fill) {
+        fill.setColor(c.color().argb());
+        float line = Math.max(1, Math.round(m.width() / 8));
+        switch (c.shape()) {
+            case BLOCK -> {
+                canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y, m.width(), m.height()), fill);
+                under(cells, c.row(), c.column()).ifPresent(ch -> runText(canvas, text, ch, 1, base, ground, x, y,
+                        m));
+            }
+            case BAR -> canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y, Math.max(1.5f, line * 1.5f),
+                    m.height()), fill);
+            case UNDERLINE -> canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height()
+                    - Math.max(2, line * 1.5f), m.width(), Math.max(2, line * 1.5f)), fill);
+            case HOLLOW -> {
+                try (var edge = new Paint().setAntiAlias(false).setMode(PaintMode.STROKE).setStrokeWidth(line)
+                        .setColor(c.color().argb())) {
+                    canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x + line / 2, y + line / 2,
+                            m.width() - line, m.height() - line), edge);
+                }
+            }
+        }
     }
 
     /** The character drawn at {@code row}, {@code column}, if a run covers it. */
@@ -581,6 +601,9 @@ public final class Painter {
         for (var run : cells.lines().get(row).runs()) {
             if (column >= run.column() && column < run.end()) {
                 int count = run.text().codePointCount(0, run.text().length());
+                if (count * Math.max(1, run.width() / Math.max(1, count)) != run.width()) {
+                    return Optional.of(run.text()); // a character with marks: one cluster
+                }
                 int per = Math.max(1, run.width() / Math.max(1, count));
                 int i = run.text().offsetByCodePoints(0, Math.min(count - 1, (column - run.column()) / per));
                 return Optional.of(new String(Character.toChars(run.text().codePointAt(i))));
@@ -589,22 +612,46 @@ public final class Painter {
         return Optional.empty();
     }
 
-    /** Draws {@code s} from {@code x}, one code point per cell ({@code width} cells in all), so it keeps the grid. */
-    private static void cellText(Canvas canvas, SkiaText text, String s, int width, TextSpec spec, int color,
-                                 float x, float y, lotus.core.Grids.Metrics m) {
+    /**
+     * Draws a run's text from {@code x}: one code point per cell (two for a wide run), box drawing and blocks as
+     * shapes. A run whose code points do not match its cells is a character with marks, shaped as one cluster and
+     * centred in its cells.
+     */
+    private static void runText(Canvas canvas, SkiaText text, String s, int width, TextSpec spec, int color,
+                                float x, float y, lotus.core.Grids.Metrics m) {
         int count = s.codePointCount(0, s.length());
         int per = Math.max(1, width / Math.max(1, count));
-        int column = 0;
-        for (int i = 0; i < s.length(); ) {
-            int cp = s.codePointAt(i);
-            i += Character.charCount(cp);
-            if (cp != ' ') {
-                var ch = new String(Character.toChars(cp));
-                float shift = per > 1 ? (per * m.width() - text.measure(ch, spec, UNBOUNDED).width()) / 2 : 0;
-                text.draw(canvas, ch, spec, color, x + column * m.width() + Math.max(0, shift), y, UNBOUNDED);
+        if (count * per != width) {
+            var composed = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC);
+            if (composed.codePointCount(0, composed.length()) == 1) { // Vietnamese typed decomposed, an accent
+                runText(canvas, text, composed, width, spec, color, x, y, m);
+                return;
             }
-            column += per;
+            float shift = (width * m.width() - text.measure(s, spec, UNBOUNDED).width()) / 2;
+            text.draw(canvas, s, spec, color, x + Math.max(0, shift), y, UNBOUNDED);
+            return;
         }
+        String glyphs = s;
+        for (int i = 0, column = 0; i < s.length(); column += per) {
+            int cp = s.codePointAt(i);
+            if (BoxGlyphs.draws(cp)) {
+                BoxGlyphs.draw(canvas, cp, x + column * m.width(), y, per * m.width(), m.height(), color);
+                if (glyphs == s) {
+                    glyphs = boxesBlank(s);
+                }
+            }
+            i += Character.charCount(cp);
+        }
+        if (!glyphs.isBlank()) {
+            text.drawCells(canvas, glyphs, width, spec, color, x, y, m.width(), m.height());
+        }
+    }
+
+    /** {@code s} with the characters {@link BoxGlyphs} draws turned into spaces, so the rest keep their columns. */
+    private static String boxesBlank(String s) {
+        var out = new StringBuilder(s.length());
+        s.codePoints().forEach(cp -> out.appendCodePoint(BoxGlyphs.draws(cp) ? ' ' : cp));
+        return out.toString();
     }
 
     private static io.github.humbleui.types.Rect rect(Rect r) {

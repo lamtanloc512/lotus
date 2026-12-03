@@ -31,12 +31,12 @@ class TermLawsTest {
             ansi.add(lotus.api.Color.rgb(i * 10, i * 5, 255 - i * 10));
         }
         PALETTE = new TermCells.Palette(lotus.api.Color.rgb(220, 220, 220), lotus.api.Color.rgb(20, 20, 20), ansi,
-                lotus.api.Color.rgb(255, 200, 0), lotus.api.Color.rgb(60, 90, 160));
+                lotus.api.Color.rgb(255, 200, 0), lotus.api.Color.rgb(60, 90, 160), 1);
     }
 
     @Provide
     Arbitrary<String> output() {
-        var words = Arbitraries.strings().withChars("abcxyz 0123日本é").ofMinLength(0).ofMaxLength(30);
+        var words = Arbitraries.strings().withChars("abcxyz 0123日本é\u0301\u0323\u200d").ofMinLength(0).ofMaxLength(30);
         var styles = Arbitraries.of("", "\\e[1m", "\\e[31m", "\\e[42m", "\\e[7m", "\\e[0m", "\\e[38;5;200m",
                 "\\e[48;2;1;2;3m", "\\e[4m", "\\e[9m", "\\e[2m");
         var piece = net.jqwik.api.Combinators.combine(styles, words).as((s, w) -> s + w);
@@ -51,6 +51,104 @@ class TermLawsTest {
         for (int r = 0; r < screen.rows(); r++) {
             assertThat(cells.text(r)).as("row %d of %s", r, text).isEqualTo(screen.line(r).text().replace("\u0000", ""));
         }
+    }
+
+    /** Law: any bytes, any scroll and any selection give cells (the cells' own checks hold) and never throw. */
+    @Property(tries = 300)
+    void anyBytesGiveCells(@ForAll byte[] data, @ForAll @IntRange(min = 1, max = 30) int cols,
+                           @ForAll @IntRange(min = 0, max = 20) int scroll, @ForAll @IntRange(max = 40) int from,
+                           @ForAll @IntRange(max = 40) int to, @ForAll boolean focused) {
+        var screen = Terminal.of(Screen.blank(cols, 4, 10)).feed(data).screen();
+        var selection = new TermCells.Selection(new TermCells.Spot(TermCells.absolute(screen, scroll, 0) + from % 7, from),
+                new TermCells.Spot(TermCells.absolute(screen, scroll, 0) + to % 7, to));
+        var cells = TermCells.of(screen, PALETTE, scroll, Optional.of(selection), focused);
+        assertThat(cells.columns()).isEqualTo(cols);
+        TermCells.text(screen, selection);
+    }
+
+    /** Law: the rows remembered from earlier views change nothing: a view is the view a cold start draws. */
+    @Property(tries = 200)
+    void rememberedRowsDrawAsNewOnes(@ForAll("output") String first, @ForAll("output") String more,
+                                     @ForAll @IntRange(max = 6) int scroll) {
+        var before = Vt.screen(12, 4, first);
+        var after = Terminal.of(before).feed(Vt.bytes(more.replace("\\e", "\u001b"))).screen();
+        TermCells.of(before, PALETTE, scroll, Optional.empty(), true);
+        var warm = TermCells.of(after, PALETTE, scroll, Optional.empty(), true);
+        var other = new TermCells.Palette(PALETTE.foreground(), PALETTE.background(), PALETTE.ansi(),
+                PALETTE.cursor(), lotus.api.Color.rgb(1, 2, 3));
+        TermCells.of(after, other, scroll, Optional.empty(), true); // another palette forgets every row
+        var cold = TermCells.of(after, PALETTE, scroll, Optional.empty(), true);
+        assertThat(warm).isEqualTo(cold);
+    }
+
+    /** Law: with a least contrast, every run's text keeps it with its cell (unless the program hides it). */
+    @Property(tries = 300)
+    void textKeepsTheLeastContrast(@ForAll("output") String text, @ForAll boolean dark) {
+        var light = new ArrayList<lotus.api.Color>();
+        for (int c : new int[] {0x000000, 0xCD3131, 0x00BC00, 0x949800, 0x0451A5, 0xBC05BC, 0x0598BC, 0x555555,
+                0x666666, 0xCD3131, 0x14CE14, 0xB5BA00, 0x0451A5, 0xBC05BC, 0x0598BC, 0xA5A5A5}) {
+            light.add(lotus.api.Color.hex(c));
+        }
+        var ground = dark ? lotus.api.Color.hex(0x1F1F1F) : lotus.api.Color.hex(0xFFFFFF);
+        var palette = new TermCells.Palette(dark ? lotus.api.Color.hex(0xCCCCCC) : lotus.api.Color.hex(0x3B3B3B), ground,
+                light, lotus.api.Color.hex(0x005FB8), lotus.api.Color.hex(0xADD6FF), 4.5);
+        var screen = Vt.screen(20, 6, text);
+        var cells = TermCells.of(screen, palette, 0, Optional.empty(), true);
+        for (var line : cells.lines()) {
+            for (var run : line.runs()) {
+                var bg = TermCells.over(run.look().background().orElse(ground), ground);
+                var fg = TermCells.over(run.look().foreground(), bg);
+                if (!run.look().foreground().equals(run.look().background().orElse(ground))
+                        && run.look().foreground().alpha() == 255) {
+                    assertThat(TermCells.contrast(fg, bg)).as("%s on %s", fg, bg).isGreaterThanOrEqualTo(4.49);
+                }
+            }
+        }
+    }
+
+    /** Law: what is composed shows at the cursor after the row's text, underlined, and the cursor follows it. */
+    @Property(tries = 200)
+    void composingShowsAtTheCursor(@ForAll @StringLength(max = 12) String before,
+                                   @ForAll("composed") String composed) {
+        var clean = before.replaceAll("[^a-z ]", "");
+        var screen = Vt.screen(30, 3, "$ " + clean);
+        var cells = TermCells.of(screen, PALETTE, 0, Optional.empty(), true);
+        var shown = TermCells.composing(cells, composed, PALETTE);
+        var row = shown.cursor().orElseThrow().row();
+        assertThat(shown.text(row)).isEqualTo(("$ " + clean + composed).stripTrailing());
+        int width = 0;
+        for (int i = 0; i < composed.length(); ) {
+            int cp = composed.codePointAt(i);
+            width += Widths.of(cp);
+            i += Character.charCount(cp);
+        }
+        assertThat(shown.cursor().orElseThrow().column()).isEqualTo(Math.min(29, cells.cursor().orElseThrow().column()
+                + width));
+        assertThat(TermCells.composing(cells, "", PALETTE)).isEqualTo(cells);
+    }
+
+    @Provide
+    Arbitrary<String> composed() {
+        return Arbitraries.of("t", "ti", "tiê", "tiế", "tiếng", "Việt", "e\u0301", "日本");
+    }
+
+    private static Optional<String> link(Screen s, int row, int col) {
+        return TermCells.linkAt(s, new TermCells.Spot(TermCells.absolute(s, 0, row), col));
+    }
+
+    @Example
+    void aCommandClickFindsAddressesAndFileReferences() {
+        var s = Vt.screen(40, 6, "see https://lotus.dev/docs. ok\r\nat src/main/Foo.java:12:5 boom\r\n"
+                + "(x https://w.io/a_(b)) and words\r\n\\e]8;;https://osc.dev\\e\\here\\e]8;;\\e\\ there");
+        assertThat(link(s, 0, 8)).contains("https://lotus.dev/docs");
+        assertThat(link(s, 0, 2)).isEmpty();
+        assertThat(link(s, 1, 5)).contains("src/main/Foo.java:12:5");
+        assertThat(link(s, 2, 5)).contains("https://w.io/a_(b)");
+        assertThat(link(s, 2, 25)).isEmpty();
+        assertThat(link(s, 3, 1)).contains("https://osc.dev");
+        assertThat(link(s, 3, 6)).isEmpty();
+        var wrapped = Vt.screen(12, 4, "go https://example.com/very/long");
+        assertThat(link(wrapped, 2, 1)).contains("https://example.com/very/long"); // rows that wrapped read as one
     }
 
     /** Law: scrolled back n rows, row r of the view is row r - n of the screen, or the scrollback's. */
@@ -95,14 +193,14 @@ class TermLawsTest {
     }
 
     @Example
-    void theCursorFollowsTheScreenAndIsALineWhenNotFocused() {
+    void theCursorFollowsTheScreenAndIsHollowWhenNotFocused() {
         var screen = Vt.screen(10, 3, "ab\r\ncd");
         var focused = TermCells.of(screen, PALETTE, 0, Optional.empty(), true).cursor().orElseThrow();
         assertThat(focused.row()).isEqualTo(1);
         assertThat(focused.column()).isEqualTo(2);
         assertThat(focused.shape()).isEqualTo(Cells.Cursor.Shape.BLOCK);
         assertThat(TermCells.of(screen, PALETTE, 0, Optional.empty(), false).cursor().orElseThrow().shape())
-                .isEqualTo(Cells.Cursor.Shape.UNDERLINE);
+                .isEqualTo(Cells.Cursor.Shape.HOLLOW);
         var hidden = Vt.screen(10, 3, "\\e[?25l");
         assertThat(TermCells.of(hidden, PALETTE, 0, Optional.empty(), true).cursor()).isEmpty();
     }
@@ -110,7 +208,7 @@ class TermLawsTest {
     @Example
     void aSelectionIsDrawnAndReadsBack() {
         var screen = Vt.screen(12, 3, "hello world\r\nsecond");
-        int top = TermCells.absolute(screen, 0, 0);
+        long top = TermCells.absolute(screen, 0, 0);
         var sel = new TermCells.Selection(new TermCells.Spot(top, 6), new TermCells.Spot(top + 1, 3));
         assertThat(TermCells.text(screen, sel)).isEqualTo("world\nsec");
         var runs = TermCells.of(screen, PALETTE, 0, Optional.of(sel), true).lines().getFirst().runs();

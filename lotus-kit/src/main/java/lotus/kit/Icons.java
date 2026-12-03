@@ -299,6 +299,9 @@ public final class Icons {
             "M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z",
             "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2");
 
+    /** Lucide {@code arrow-down}: back to the newest output. */
+    public static final Icon ARROW_DOWN = Icon.lucide("arrow-down", "M12 5v14", "m19 12-7 7-7-7");
+
     /** Lucide {@code arrow-up}: send. */
     public static final Icon ARROW_UP = Icon.lucide("arrow-up", "m5 12 7-7 7 7", "M12 19V5");
 

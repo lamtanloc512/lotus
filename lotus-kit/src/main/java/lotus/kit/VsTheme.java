@@ -247,8 +247,27 @@ public record VsTheme(String name, boolean dark, Map<String, Color> colors, Synt
                 Optional.of(pick(bg, "editorLineNumber.foreground")));
     }
 
-    /** This theme as a {@link Look}: its tokens and its syntax colours, under no id. */
+    /**
+     * The terminal's colours: the {@code terminal.*} keys, else the panel's or editor's colours, else VS Code's
+     * defaults for a light or dark theme.
+     */
+    public TermColors terminal() {
+        var bg = Colors.over(pick("terminal.background", "panel.background").orElse(page()), page());
+        var fg = pick(bg, "terminal.foreground", "editor.foreground", "foreground");
+        var defaults = TermColors.defaultAnsi(dark);
+        var ansi = new java.util.ArrayList<Color>(16);
+        for (int i = 0; i < 16; i++) {
+            ansi.add(Optional.ofNullable(colors.get(TermColors.ANSI_KEYS.get(i))).map(c -> Colors.over(c, bg))
+                    .orElse(defaults.get(i)));
+        }
+        var cursor = pick(bg, "terminalCursor.foreground", "editorCursor.foreground");
+        var selection = pick("terminal.selectionBackground", "editor.selectionBackground")
+                .orElse(fg.withAlpha(0.25));
+        return new TermColors(fg, bg, ansi, cursor, selection);
+    }
+
+    /** This theme as a {@link Look}: its tokens, its syntax colours and its terminal's, under no id. */
     public Look look() {
-        return new Look("", name, theme(), editor());
+        return new Look("", name, theme(), editor(), terminal());
     }
 }

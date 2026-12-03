@@ -33,7 +33,7 @@ import java.util.Set;
 public final class Screen {
 
     /** The scrollback a screen keeps unless told otherwise, in rows. */
-    public static final int DEFAULT_SCROLLBACK = 1000;
+    public static final int DEFAULT_SCROLLBACK = 10_000;
 
     /** DECSC state. */
     record Saved(int row, int col, boolean wrapPending, long pen, int charsets, boolean origin) {
@@ -59,9 +59,17 @@ public final class Screen {
     int ringHead;
     int ringSize;
     int limit;
+    long scrolledOff;
     Object ringOwner;
     Screen primary;
     boolean restoreCursor;
+    String cwd = "";
+    long bells;
+    long clipboards;
+    String clipboard = "";
+    String link;
+    /** What the next character joins: 0 nothing, 1 the cell before (a ZWJ came), 2 a flag's first half. */
+    int join;
 
     private Screen() {
     }
@@ -87,9 +95,16 @@ public final class Screen {
         ringHead = o.ringHead;
         ringSize = o.ringSize;
         limit = o.limit;
+        scrolledOff = o.scrolledOff;
         ringOwner = o.ringOwner;
         primary = o.primary;
         restoreCursor = o.restoreCursor;
+        cwd = o.cwd;
+        bells = o.bells;
+        clipboards = o.clipboards;
+        clipboard = o.clipboard;
+        link = o.link;
+        join = o.join;
     }
 
     /** An empty screen with the default scrollback. */
@@ -160,6 +175,32 @@ public final class Screen {
         return new Cursor(row, col, wrapPending, mode(Mode.CURSOR_VISIBLE), shape, blink);
     }
 
+    /**
+     * The program's working directory as it last said with OSC 7 ({@code file://host/path}, as the shell's
+     * integration sends it); empty if it never did.
+     */
+    public String cwd() {
+        return cwd;
+    }
+
+    /** How many times the program rang the bell (BEL); the host compares it with the count it last saw. */
+    public long bells() {
+        return bells;
+    }
+
+    /**
+     * How many times the program asked to write the clipboard (OSC 52); the host compares it with the count it last
+     * saw and, if the user allows it, copies {@link #clipboard()}.
+     */
+    public long clipboardWrites() {
+        return clipboards;
+    }
+
+    /** The text of the last clipboard write the program asked for (OSC 52), decoded. */
+    public String clipboard() {
+        return clipboard;
+    }
+
     /** The window title set by OSC 0 or 2; empty if none. */
     public String title() {
         return title;
@@ -194,6 +235,16 @@ public final class Screen {
     /** How many rows have scrolled off the top. The alternate screen has none. */
     public int scrollbackSize() {
         return ringSize;
+    }
+
+    /**
+     * How many rows have ever gone into the scrollback, those it has since dropped included. It only grows (ED 3
+     * keeps it; a reset, which empties the scrollback, starts it again at 0), so {@code scrolledOff() - scrollbackSize() + i} names scrollback row {@code i} for
+     * as long as it is kept, wherever later output pushes it: a selection or a view held by that number stays on
+     * its text.
+     */
+    public long scrolledOff() {
+        return scrolledOff;
     }
 
     /** Scrollback row {@code i}, 0 the oldest. */
@@ -255,6 +306,31 @@ public final class Screen {
         return Interpreter.resize(this, cols, rows);
     }
 
+    /**
+     * The screen cleared as ⌘K clears a terminal: the scrollback and the rows above the cursor's are gone, and the
+     * cursor's row (the prompt) and those below it move to the top. The program is not told; the rest stays.
+     */
+    public Screen cleared() {
+        var out = new Screen(this);
+        int from = primary == null ? row : 0;
+        var lines = new Line[rows];
+        var empty = new Line(cols, null, 0);
+        for (int r = 0; r < rows; r++) {
+            lines[r] = from + r < rows ? this.lines[from + r] : empty;
+        }
+        out.lines = lines;
+        out.row = row - from;
+        out.ring = null;
+        out.ringHead = 0;
+        out.ringSize = 0;
+        out.ringOwner = null;
+        if (out.saved != null) {
+            out.saved = new Saved(Math.max(0, out.saved.row() - from), out.saved.col(), out.saved.wrapPending(),
+                    out.saved.pen(), out.saved.charsets(), out.saved.origin());
+        }
+        return out;
+    }
+
     /** A screen and the bytes (as a string of ASCII) a program is waiting for, such as a cursor position report. */
     public record Applied(Screen screen, String reply) {
     }
@@ -264,8 +340,9 @@ public final class Screen {
         return o instanceof Screen s && cols == s.cols && rows == s.rows && row == s.row && col == s.col
                 && wrapPending == s.wrapPending && pen == s.pen && Objects.equals(saved, s.saved) && top == s.top
                 && bottom == s.bottom && modes == s.modes && cursorStyle == s.cursorStyle && charsets == s.charsets
-                && lastChar == s.lastChar && limit == s.limit && restoreCursor == s.restoreCursor
-                && title.equals(s.title) && Arrays.equals(tabs, s.tabs) && Arrays.equals(lines, s.lines)
+                && lastChar == s.lastChar && limit == s.limit && scrolledOff == s.scrolledOff && restoreCursor == s.restoreCursor
+                && title.equals(s.title) && cwd.equals(s.cwd) && bells == s.bells && clipboards == s.clipboards
+                && clipboard.equals(s.clipboard) && Objects.equals(link, s.link) && join == s.join && Arrays.equals(tabs, s.tabs) && Arrays.equals(lines, s.lines)
                 && ringSize == s.ringSize && sameScrollback(s) && Objects.equals(primary, s.primary);
     }
 

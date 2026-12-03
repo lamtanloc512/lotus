@@ -53,8 +53,21 @@ public final class PtyProcesses implements ProcessPort {
 
     private final Map<ProcessId, Pty> running = new LinkedHashMap<>(); // guarded by this, in start order
 
-    /** A port with nothing running yet. */
+    /**
+     * A port with nothing running yet. Its programs die with the app: when the JVM shuts down, each running
+     * program's group and descendants get the hang-up a closed terminal sends.
+     */
     public PtyProcesses() {
+        Runtime.getRuntime().addShutdownHook(Thread.ofPlatform().name("pty-hang-up").unstarted(this::hangUpAll));
+    }
+
+    /** Sends every running program's group and descendants the hang-up signal, now. */
+    void hangUpAll() {
+        List<Pty> all;
+        synchronized (this) {
+            all = List.copyOf(running.values());
+        }
+        all.forEach(Pty::stop);
     }
 
     /** Whether this system can run terminals here: macOS or Linux, with the C library's calls found. */

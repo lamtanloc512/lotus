@@ -20,9 +20,23 @@ public final class Grids {
     public record Metrics(float width, float height) {
     }
 
+    /**
+     * The text spec of {@code grid}'s cells: its style's, with {@code monospace} at the end of the family stack, so
+     * a family the system lacks falls back to a monospaced face rather than to the measurer's proportional default.
+     */
+    public static TextSpec spec(Node.Grid<?> grid) {
+        var spec = TextSpec.of(grid.style()).singleLine();
+        var family = spec.family().isBlank() ? MONOSPACE : spec.family() + ", " + MONOSPACE;
+        return new TextSpec(spec.fontSize(), spec.weight(), spec.lineHeight(), spec.letterSpacing(), spec.maxLines(),
+                family, spec.italic());
+    }
+
+    /** The generic family a grid falls back to. */
+    public static final String MONOSPACE = "monospace";
+
     /** One cell of {@code grid}'s font, measured by {@code text}. */
     public static Metrics metrics(Node.Grid<?> grid, TextMeasurer text) {
-        var spec = TextSpec.of(grid.style()).singleLine();
+        var spec = spec(grid);
         float w = text.measure("MMMMMMMMMM", spec, Float.POSITIVE_INFINITY).width() / 10f;
         float h = text.measure("M", spec, Float.POSITIVE_INFINITY).height();
         return new Metrics(Math.max(w, 1f), Math.max(h, 1f));

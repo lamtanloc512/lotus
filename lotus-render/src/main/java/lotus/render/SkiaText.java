@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.api.Highlighter;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -388,6 +389,14 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     private final java.util.Map<String, String> concrete = new java.util.HashMap<>();
 
     /**
+     * Monospaced faces tried, in order, for {@code monospace} and {@code ui-monospace} where the system has no such
+     * alias (Core Text has none, so on macOS the name fell through to a proportional face).
+     */
+    private static final List<String> MONOSPACED = List.of(".AppleSystemUIFontMonospaced", "SF Mono", "Menlo",
+            "Monaco", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono",
+            "Courier New");
+
+    /**
      * {@code families} with generic names replaced by the face the system picks for them, as {@code fc-match}
      * would. Skia's paragraph shaper does not follow those aliases reliably: on Linux it took
      * {@code monospace} to a Japanese face with half-width Latin letters.
@@ -398,8 +407,11 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             if (GENERIC.contains(f)) {
                 var face = concrete.computeIfAbsent(f, g -> {
                     try (var tf = FontMgr.getDefault().matchFamilyStyle(g, FontStyle.NORMAL)) {
-                        return tf == null ? g : tf.getFamilyName();
+                        if (tf != null) {
+                            return tf.getFamilyName();
+                        }
                     }
+                    return g.endsWith("monospace") ? installedMonospace().orElse(g) : g;
                 });
                 out.add(face);
             } else {
@@ -407,6 +419,18 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             }
         }
         return out;
+    }
+
+    /** The first of {@link #MONOSPACED} the system has. */
+    private static Optional<String> installedMonospace() {
+        for (var family : MONOSPACED) {
+            try (var tf = FontMgr.getDefault().matchFamilyStyle(family, FontStyle.NORMAL)) {
+                if (tf != null && tf.isFixedPitch()) {
+                    return Optional.of(tf.getFamilyName());
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -739,6 +763,128 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         }
     }
 
+    // ---- grid cells -----------------------------------------------------------------------------
+
+    /** A run of grid cells as drawn: its text, the cells it covers, its spec and the cell's size. */
+    private record CellsKey(String text, int cells, TextSpec spec, float cellWidth, float cellHeight) {
+    }
+
+    /** The most runs of cells kept shaped, and the characters they may hold between them. */
+    private static final int MAX_CELL_RUNS = 8192;
+    private static final long MAX_CELL_CHARS = 1_000_000;
+
+    private final LinkedHashMap<CellsKey, List<TextBlob>> cellInks = new LinkedHashMap<>(256, 0.75f, true);
+    private long cellChars;
+    private int cellsShaped;
+    private final java.util.HashMap<Long, Typeface> cellFallbacks = new java.util.HashMap<>();
+    private final Paint cellPaint = new Paint().setAntiAlias(true);
+
+    /** How many runs of cells were shaped since this object was made, for tests and benchmarks: a cache miss each. */
+    int cellsShaped() {
+        return cellsShaped;
+    }
+
+    /**
+     * Draws a run of grid cells from its top-left corner ({@code x}, {@code y}): one code point per cell, or per
+     * two cells when {@code cells} is twice the code points (wide characters, centred in their two cells). Each glyph
+     * sits at its column, never at the font's advance, so columns line up whatever the font; a character the font
+     * lacks is taken from the system's fallback for it. Spaces draw nothing. The glyph runs are kept by text, cells,
+     * spec and cell size (bounded), so a row drawn before costs one draw call per font.
+     */
+    void drawCells(Canvas canvas, String text, int cells, TextSpec spec, int argb, float x, float y, float cellWidth,
+                   float cellHeight) {
+        var key = new CellsKey(text, cells, spec, cellWidth, cellHeight);
+        var blobs = cellInks.get(key);
+        if (blobs == null) {
+            blobs = shapeCells(key);
+            cellsShaped++;
+            cellInks.put(key, blobs);
+            cellChars += text.length();
+            var it = cellInks.entrySet().iterator();
+            while ((cellInks.size() > MAX_CELL_RUNS || cellChars > MAX_CELL_CHARS) && it.hasNext()) {
+                var eldest = it.next();
+                if (eldest.getKey().equals(key)) {
+                    break;
+                }
+                eldest.getValue().forEach(TextBlob::close);
+                cellChars -= eldest.getKey().text().length();
+                it.remove();
+            }
+        }
+        cellPaint.setColor(argb);
+        for (var blob : blobs) {
+            canvas.drawTextBlob(blob, x, y, cellPaint);
+        }
+    }
+
+    private List<TextBlob> shapeCells(CellsKey key) {
+        var spec = key.spec();
+        int[] cps = key.text().codePoints().toArray();
+        int per = Math.max(1, key.cells() / Math.max(1, cps.length));
+        var out = new ArrayList<TextBlob>(1);
+        var primary = typeface(spec, spec.weight(), spec.italic());
+        try (var font = cellFont(primary, spec)) {
+            var metrics = font.getMetrics();
+            float ascent = -metrics.getAscent();
+            float baseline = (key.cellHeight() - (ascent + metrics.getDescent())) / 2 + ascent;
+            short[] glyphs = font.getUTF32Glyphs(cps);
+            int i = 0;
+            while (i < cps.length) {
+                if (cps[i] == ' ') {
+                    i++;
+                    continue;
+                }
+                var face = glyphs[i] != 0 ? primary : fallback(cps[i], spec);
+                int j = i + 1;
+                while (j < cps.length && cps[j] != ' '
+                        && (glyphs[j] != 0 ? primary : fallback(cps[j], spec)) == face) {
+                    j++;
+                }
+                try (var runFont = face == primary ? null : cellFont(face, spec)) {
+                    var f = runFont == null ? font : runFont;
+                    var ids = new short[j - i];
+                    for (int k = i; k < j; k++) {
+                        ids[k - i] = face == primary ? glyphs[k] : f.getUTF32Glyph(cps[k]);
+                    }
+                    float[] widths = f.getWidths(ids);
+                    var xs = new float[ids.length];
+                    for (int k = 0; k < ids.length; k++) {
+                        float room = per * key.cellWidth();
+                        xs[k] = (i + k) * per * key.cellWidth() + Math.max(0, (room - widths[k]) / 2);
+                    }
+                    out.add(TextBlob.makeFromPosH(ids, xs, baseline, f));
+                }
+                i = j;
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private Font cellFont(Typeface face, TextSpec spec) {
+        var font = new Font(face, spec.fontSize());
+        font.setHinting(hinting);
+        font.setSubpixel(true);
+        font.setEdging(FontEdging.ANTI_ALIAS);
+        return font;
+    }
+
+    /** The system's face for {@code cp} in the spec's weight and slant (kept); the primary face if none has it. */
+    private Typeface fallback(int cp, TextSpec spec) {
+        long key = (long) cp << 16 | spec.weight().value() << 1 | (spec.italic() ? 1 : 0);
+        var known = cellFallbacks.get(key);
+        if (known != null) {
+            return known;
+        }
+        var found = FontMgr.getDefault().matchFamilyStyleCharacter(null, fontStyle(spec.weight(), spec.italic()),
+                null, cp);
+        var face = found != null ? found : typeface(spec, spec.weight(), spec.italic());
+        if (cellFallbacks.size() > 4096) {
+            cellFallbacks.clear();
+        }
+        cellFallbacks.put(key, face);
+        return face;
+    }
+
     /** Closes every cached paragraph and the font collection. Safe to call more than once. */
     @Override
     public void close() {
@@ -751,6 +897,9 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         sizes.clear();
         inks.values().forEach(list -> list.forEach(i -> i.blob().close()));
         inks.clear();
+        cellInks.values().forEach(list -> list.forEach(TextBlob::close));
+        cellInks.clear();
+        cellPaint.close();
         typefaces.values().forEach(Typeface::close);
         typefaces.clear();
         shaper.close();

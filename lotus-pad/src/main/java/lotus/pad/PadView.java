@@ -47,12 +47,13 @@ final class PadView {
     static final float CONTENT_BASIS = 360;
 
     static Node<Msg> view(Model m, Ui<Msg> ui, Theme system, Chrome chrome) {
-        var t = m.look(system).theme(); // VS Code's Modern as the system is, unless the user chose a look
+        var look = m.look(system);
+        var t = look.theme(); // VS Code's Modern as the system is, unless the user chose a look
         var k = new Kit<>(ui, t);
         boolean agent = m.harness().view() == Harness.View.AGENT;
         // the inline assist's bar is always there, empty when unused, so the editor below keeps its place
         var assist = InlineEdit.view(m, k).orElse(ui.row());
-        var terminal = Terminals.view(m, k);
+        var terminal = Terminals.view(m, k, look.terminal());
         Node<Msg> main;
         if (agent) { // the panel's place is always there, so the composer keeps its place in the tree and its focus
             main = ui.column(HarnessView.main(m, k), terminal.orElse(ui.column())).grow(1);
