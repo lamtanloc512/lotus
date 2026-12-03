@@ -91,6 +91,8 @@ final class PadCommands {
                 Command.send("app.settings", "Settings…", "App", new Settings.Show(Settings.Section.MODEL)),
                 Command.send("app.language-servers", "Language Servers…", "App", new Settings.Show(Settings.Section.SERVERS)),
                 Command.send("app.keymap", "Open Key Map", "App", new UserKeys.Edit()),
+                Command.send("app.open-log", "Open Log", "App", new Diagnostics.OpenLog()),
+                Command.send("app.copy-diagnostics", "Copy Diagnostics", "App", new Diagnostics.CopyAll()),
                 Command.send("app.quit", "Quit", "App", new Pad.Quit()),
                 Command.press("edit.undo", "Undo", "Edit", "mod-z"),
                 Command.press("edit.redo", "Redo", "Edit", "mod-shift-z"),

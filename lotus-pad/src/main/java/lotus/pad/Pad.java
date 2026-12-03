@@ -600,7 +600,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
             Servers.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Diagnostics.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1052,6 +1052,7 @@ public final class Pad {
             case HotExit.Msg h -> HotExit.background(h);
             case UserKeys.Msg u -> UserKeys.background(u);
             case Encodings.Msg e -> Encodings.background(e);
+            case Diagnostics.Msg d -> Diagnostics.background(d);
             case Panes.Msg _ -> false;
             default -> false;
         };
@@ -1256,6 +1257,7 @@ public final class Pad {
             case Saves.Msg x -> Saves.update(m, x, env);
             case HotExit.Msg x -> HotExit.update(m, x, env);
             case UserKeys.Msg x -> UserKeys.update(m, x, env);
+            case Diagnostics.Msg x -> Diagnostics.update(m, x, env);
             case Encodings.Msg x -> Encodings.update(m, x, env);
             case Panes.Msg x -> Panes.update(m, x, env);
             case FileGit.Msg f -> FileGit.update(m, f, env);

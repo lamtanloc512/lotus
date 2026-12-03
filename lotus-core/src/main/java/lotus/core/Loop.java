@@ -6,8 +6,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import lotus.api.Cmd;
+import lotus.api.Fault;
+import lotus.api.Node;
 import lotus.api.Program;
 import lotus.api.Result;
+import lotus.api.Ui;
 
 /**
  * The Model-Update-View loop every host runs, with or without a window.
@@ -27,7 +30,14 @@ import lotus.api.Result;
  *   <li>{@link #background}: each on its own virtual thread; when one finishes its message is queued and
  *       {@code wake} is called (from that thread), so the host can schedule a frame.</li>
  * </ul>
- * A command that throws produces a {@link Result.Err} carrying the exception's message.
+ * A command that throws an exception produces a {@link Result.Err} carrying the exception's message.
+ *
+ * <p>Nothing that throws stops the loop. A message whose {@code update} throws changes nothing (the state before
+ * it stays) and its work is not started; a view or layout that throws leaves the last good tree in place (a plain
+ * error tree if there was none yet), and the next state is drawn as usual; a command or stream that throws past
+ * its {@code Result} (an {@link Error}, its outcome turned into a message, a null message) ends with nothing
+ * sent. Each of these becomes a {@link Fault} that the host takes with {@link #faults()}, logs, and may hand the
+ * program with {@link #tell}.
  *
  * <p>Engine (OOP): owns the state, the queue and, in background mode, an executor; close it when done.
  * {@link #send} may be called from any thread; everything else only from the host's UI thread.
@@ -48,6 +58,12 @@ public final class Loop<S, M> implements AutoCloseable {
     private S state;
     private Size viewport;
     private Measured<M> measured;
+    private final ConcurrentLinkedQueue<Fault> faults = new ConcurrentLinkedQueue<>();
+    private final java.util.Set<Object> telling = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final java.util.Set<Fault> quiet = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private volatile Probe probe = Probe.NONE;
+    private String last = "init";
+    private volatile Fault stale;
 
     private Loop(Program<S, M> program, Size viewport, TextMeasurer text, ExecutorService executor, Runnable wake) {
         this.program = Objects.requireNonNull(program, "program");
@@ -57,7 +73,7 @@ public final class Loop<S, M> implements AutoCloseable {
         this.wake = wake;
         this.state = program.init();
         start(program.initCmd());
-        this.measured = Layout.measure(program.render(state), viewport, text);
+        this.measured = draw().orElseGet(() -> surface(stale, viewport, text));
     }
 
     /** A loop whose commands run on the calling thread during {@link #frame()}. */
@@ -100,6 +116,44 @@ public final class Loop<S, M> implements AutoCloseable {
         return Optional.ofNullable(queue.peek());
     }
 
+    /**
+     * The faults since the last call, oldest first; each is taken once. The host logs them and hands the program
+     * the ones worth telling with {@link #tell}. Safe from any thread.
+     */
+    public java.util.List<Fault> faults() {
+        var out = new java.util.ArrayList<Fault>();
+        for (Fault f; (f = faults.poll()) != null; ) {
+            out.add(f);
+        }
+        return out;
+    }
+
+    /**
+     * Queues the message the program makes of {@code fault} ({@link Program#withFaults}), if it wants one and the
+     * fault was not thrown handling such a message. UI thread only.
+     */
+    public void tell(Fault fault) {
+        if (quiet.remove(fault)) {
+            return;
+        }
+        Optional<M> told;
+        try {
+            told = program.told(fault);
+        } catch (RuntimeException e) {
+            faults.add(Fault.of(Fault.Phase.UPDATE, "faults", e));
+            return;
+        }
+        told.ifPresent(m -> {
+            telling.add(m);
+            queue.add(m);
+        });
+    }
+
+    /** Reports each phase of every frame, and each command's time, to {@code probe}. UI thread only. */
+    public void probe(Probe probe) {
+        this.probe = Objects.requireNonNull(probe, "probe");
+    }
+
     /** Queues {@code message} for the next frame. Safe from any thread. */
     public void send(M message) {
         queue.add(Objects.requireNonNull(message, "message"));
@@ -109,7 +163,7 @@ public final class Loop<S, M> implements AutoCloseable {
     public void resize(Size size) {
         if (!Objects.requireNonNull(size, "size").equals(viewport)) {
             viewport = size;
-            measured = Layout.measure(program.render(state), viewport, text);
+            draw().ifPresent(m -> measured = m);
         }
     }
 
@@ -125,13 +179,75 @@ public final class Loop<S, M> implements AutoCloseable {
         }
         Cmd<M> work = Cmd.none();
         for (int i = 0; i < n; i++) {
-            var next = program.step(state, queue.poll());
-            state = next.state();
-            work = work.combine(next.cmd());
+            var message = queue.poll();
+            boolean fromFault = telling.remove(message);
+            last = Fault.nameOf(message);
+            probe.begin("update", last);
+            try {
+                var next = program.step(state, message);
+                state = next.state();
+                work = work.combine(next.cmd());
+            } catch (RuntimeException | Error e) { // the state before the message stays; its work never starts
+                var fault = Fault.of(Fault.Phase.UPDATE, last, e);
+                if (fromFault) {
+                    quiet.add(fault);
+                }
+                faults.add(fault);
+            } finally {
+                probe.end();
+            }
         }
         start(work);
-        measured = Layout.measure(program.render(state), viewport, text);
+        draw().ifPresent(m -> measured = m);
         return true;
+    }
+
+    /**
+     * The fault that keeps the current state from being shown (its view or layout threw, so the tree is an older
+     * state's), or nothing when the tree is the current state's.
+     */
+    public Optional<Fault> stale() {
+        return Optional.ofNullable(stale);
+    }
+
+    /** The current state laid out, or nothing (and a fault) if its view or layout throws. */
+    private Optional<Measured<M>> draw() {
+        Node<M> tree;
+        probe.begin("view", last);
+        try {
+            tree = program.render(state);
+        } catch (RuntimeException | Error e) {
+            return failed(Fault.of(Fault.Phase.VIEW, last, e));
+        } finally {
+            probe.end();
+        }
+        probe.begin("layout", last);
+        try {
+            var laid = Layout.measure(tree, viewport, text);
+            stale = null;
+            return Optional.of(laid);
+        } catch (RuntimeException | Error e) {
+            return failed(Fault.of(Fault.Phase.LAYOUT, last, e));
+        } finally {
+            probe.end();
+        }
+    }
+
+    private Optional<Measured<M>> failed(Fault fault) {
+        faults.add(fault);
+        stale = fault;
+        return Optional.empty();
+    }
+
+    /**
+     * What a host draws when it has nothing good to draw (the first view failed, or drawing itself fails): the
+     * fault in plain text, in {@code size}.
+     */
+    public static <M> Measured<M> surface(Fault fault, Size size, TextMeasurer text) {
+        Ui<M> ui = Ui.of();
+        return Layout.measure(ui.column(ui.text("This window could not be drawn."),
+                ui.text(fault == null ? "" : fault.summary()), ui.text("The details are in the log.")).gap(8).padding(24),
+                size, text);
     }
 
     /** Stops accepting command results and shuts the command threads down. */
@@ -180,9 +296,9 @@ public final class Loop<S, M> implements AutoCloseable {
                 continue;
             }
             if (executor == null) {
-                run(leaf, queue::add);
+                guarded(leaf, queue::add);
             } else {
-                executor.execute(() -> run(leaf, m -> {
+                executor.execute(() -> guarded(leaf, m -> {
                     queue.add(m);
                     wake.run();
                 }));
@@ -190,10 +306,26 @@ public final class Loop<S, M> implements AutoCloseable {
         }
     }
 
+    /** Runs one leaf; whatever escapes it becomes a fault, and the host is woken to take it. */
+    private void guarded(Cmd.Leaf<M> leaf, java.util.function.Consumer<M> out) {
+        try {
+            run(leaf, out, probe);
+        } catch (RuntimeException | Error e) {
+            faults.add(Fault.of(Fault.Phase.COMMAND, leaf instanceof Cmd.Perform<?, M> p ? Fault.nameOf(p.work())
+                    : leaf instanceof Cmd.Stream<M> st ? Fault.nameOf(st.work()) : Fault.nameOf(leaf), e));
+            wake.run();
+        }
+    }
+
     /** Runs one leaf, handing each message it produces to {@code out}, in order. */
-    private static <M> void run(Cmd.Leaf<M> leaf, java.util.function.Consumer<M> out) {
+    private static <M> void run(Cmd.Leaf<M> leaf, java.util.function.Consumer<M> out, Probe probe) {
         switch (leaf) {
-            case Cmd.Perform<?, M> p -> out.accept(perform(p));
+            case Cmd.Perform<?, M> p -> {
+                long began = System.nanoTime();
+                var message = perform(p);
+                probe.command(Fault.nameOf(message), System.nanoTime() - began);
+                out.accept(message);
+            }
             case Cmd.After<M> _ -> throw new IllegalStateException("delays are started by start()");
             case Cmd.Stream<M>(var work, var done) -> {
                 Result<Void> outcome;

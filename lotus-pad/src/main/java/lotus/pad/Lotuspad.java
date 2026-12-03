@@ -88,10 +88,13 @@ public final class Lotuspad {
             begin = begin.combine(HotExit.restore(env, dir));
         }
         return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
-                (m, msg) -> Panes.step(m, msg, env));
+                (m, msg) -> Panes.step(m, msg, env)).withFaults(Diagnostics.Faulted::new);
     }
 
     public static void main(String[] args) {
+        lotus.core.Report.catchUncaught();
+        lotus.core.Report.line("Lotuspad starts: Java " + Runtime.version() + ", " + System.getProperty("os.name") + " "
+                + System.getProperty("os.version") + ", " + (Runtime.getRuntime().maxMemory() >> 20) + " MB heap");
         var flags = List.of(args);
         int at = flags.indexOf("--syntax");
         java.util.Optional<lotus.kit.SyntaxTheme> syntax = java.util.Optional.empty();

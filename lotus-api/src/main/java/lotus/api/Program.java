@@ -1,7 +1,9 @@
 package lotus.api;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 
 /**
  * A whole lotus-ui program: its initial state and work, a pure view and a pure update.
@@ -18,16 +20,36 @@ import java.util.function.BiFunction;
  * @param initCmd the work to start with the initial state
  * @param view    builds the tree for a state
  * @param update  computes the next state and work for a message
+ * @param faults  the message, if any, that tells the program of a {@link Fault} the runtime survived (an error
+ *                toast); never called for a fault in handling its own message
  * @param <S>     the state type
  * @param <M>     the message type
  */
-public record Program<S, M>(S init, Cmd<M> initCmd, View<S, M> view, BiFunction<S, M, Next<S, M>> update) {
+public record Program<S, M>(S init, Cmd<M> initCmd, View<S, M> view, BiFunction<S, M, Next<S, M>> update,
+                            Function<Fault, Optional<M>> faults) {
 
     public Program {
         Objects.requireNonNull(init, "init");
         Objects.requireNonNull(initCmd, "initCmd");
         Objects.requireNonNull(view, "view");
         Objects.requireNonNull(update, "update");
+        Objects.requireNonNull(faults, "faults");
+    }
+
+    /** A program that is not told of faults (the host still logs them). */
+    public Program(S init, Cmd<M> initCmd, View<S, M> view, BiFunction<S, M, Next<S, M>> update) {
+        this(init, initCmd, view, update, fault -> Optional.empty());
+    }
+
+    /** This program, told of each fault the runtime survives by the message {@code told} makes of it. */
+    public Program<S, M> withFaults(Function<Fault, M> told) {
+        Objects.requireNonNull(told, "told");
+        return new Program<>(init, initCmd, view, update, fault -> Optional.of(told.apply(fault)));
+    }
+
+    /** The message that tells this program of {@code fault}, if it wants one. */
+    public Optional<M> told(Fault fault) {
+        return Objects.requireNonNull(faults.apply(fault), "faults returned null");
     }
 
     /** A program whose messages are handled by {@code update}. */

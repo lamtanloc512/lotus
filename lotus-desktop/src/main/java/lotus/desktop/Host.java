@@ -29,7 +29,11 @@ import io.github.humbleui.types.IRange;
 import io.github.humbleui.types.IRect;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Fault;
 import lotus.core.Interaction;
+import lotus.core.Probe;
+import lotus.core.Report;
+import lotus.core.Watchdog;
 import lotus.core.Loop;
 import lotus.core.Point;
 import lotus.core.Pointer;
@@ -46,6 +50,11 @@ import lotus.render.SkiaText;
  * every decision is the machine's. Every method runs on JWM's UI thread except the loop's wake callback,
  * which hops onto it. Coordinates from JWM are device pixels; the loop works in logical pixels,
  * device / scale.
+ *
+ * <p>Nothing that throws freezes the window: the loop keeps the last good tree, an input step that throws leaves
+ * the machine's state as it was, a frame that cannot be worked out or drawn shows the last good frame (or a plain
+ * error surface), and each {@link Fault} is logged through {@link Report} (once, not on every frame) and told to
+ * the program. A {@link Watchdog} times every event and frame and logs the UI thread's stack when one stalls.
  */
 final class Host<S, M> implements Consumer<Event>, TextInputClient {
 
@@ -60,6 +69,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     private float scale;
     private boolean shown;
     private volatile boolean closed;
+    private final Probe probe;
+    private Interaction.Overlay lastOverlay;
 
     /** The open windows, for {@link Desktop#quit()}. */
     private static final java.util.List<Host<?, ?>> OPEN = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -75,6 +86,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         this.window = App.makeWindow();
         this.scale = window.getScreen().getScale();
         this.loop = Loop.background(program, options.size(), text, this::wake);
+        this.probe = Watchdog.start();
+        loop.probe(probe);
         window.setEventListener(this);
         window.setTextInputClient(this);
         window.setTitle(options.title());
@@ -151,6 +164,35 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         if (closed) {
             return;
         }
+        probe.begin(event instanceof EventFrameSkija ? "frame" : "event", Fault.nameOf(event));
+        try {
+            handle(event);
+        } catch (RuntimeException | Error e) { // a host bug or a native call that failed: the next event comes as usual
+            survive(Fault.of(Fault.Phase.INPUT, Fault.nameOf(event), e));
+        } finally {
+            probe.end();
+        }
+        takeFaults();
+    }
+
+    /** Logs {@code fault} and, the first time (or after a quiet while), tells the program and draws again. */
+    private void survive(Fault fault) {
+        if (Report.fault(fault)) {
+            loop.tell(fault);
+            if (!closed) {
+                window.requestFrame();
+            }
+        }
+    }
+
+    /** Takes what the loop survived since last time. */
+    private void takeFaults() {
+        for (var fault : loop.faults()) {
+            survive(fault);
+        }
+    }
+
+    private void handle(Event event) {
         JwmInput.held(event).filter(modifiers -> !modifiers.equals(input.reach().held()))
                 .ifPresent(modifiers -> feed(new Interaction.Held(modifiers)));
         switch (event) {
@@ -204,15 +246,80 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         int save = canvas.save();
         canvas.scale(scale, scale);
         feed(new Interaction.Tick(now()));
-        Painter.paint(Interaction.overlay(input, loop.measured(), text, platform), canvas, text,
-                new RenderOptions(options.background(), options.text(), options.accent(), scale));
+        var render = new RenderOptions(options.background(), options.text(), options.accent(), scale);
+        Interaction.Overlay overlay = null;
+        probe.begin("overlay", "");
+        try {
+            overlay = Interaction.overlay(input, loop.measured(), text, platform);
+        } catch (RuntimeException | Error e) {
+            survive(Fault.of(Fault.Phase.DRAW, "overlay", e));
+        } finally {
+            probe.end();
+        }
+        probe.begin("paint", "");
+        try {
+            paint(canvas, overlay != null ? overlay : lastOverlay, render);
+            if (overlay != null) {
+                lastOverlay = overlay;
+            }
+        } catch (RuntimeException | Error e) { // what the frame drew is half a picture: the last good one instead
+            var fault = Fault.of(Fault.Phase.DRAW, "paint", e);
+            survive(fault);
+            canvas.restoreToCount(save);
+            canvas.clear(options.background().argb());
+            save = canvas.save();
+            canvas.scale(scale, scale);
+            try {
+                paint(canvas, overlay != null && overlay != lastOverlay ? lastOverlay : null, render);
+            } catch (RuntimeException | Error again) {
+                canvas.restoreToCount(save);
+                canvas.clear(options.background().argb());
+                save = canvas.save();
+                canvas.scale(scale, scale);
+                Painter.paint(Loop.surface(fault, loop.viewport(), text), canvas, text, render);
+            }
+        } finally {
+            probe.end();
+        }
+        loop.stale().ifPresent(fault -> stale(canvas, fault, render));
         canvas.restoreToCount(save);
-        scheduleNextFrame();
+        try {
+            scheduleNextFrame();
+        } catch (RuntimeException | Error e) {
+            survive(Fault.of(Fault.Phase.DRAW, "nextFrameAt", e));
+        }
         if (!shown) {
             // the first swap can land before the window system has mapped the window (seen with Mesa on X11,
             // where it shows shifted); one more frame puts the right pixels up
             shown = true;
             window.requestFrame();
+        }
+    }
+
+    /** Paints {@code overlay}, or the error surface when there is none. */
+    private void paint(io.github.humbleui.skija.Canvas canvas, Interaction.Overlay overlay, RenderOptions render) {
+        if (overlay != null) {
+            Painter.paint(overlay, canvas, text, render);
+        } else {
+            Painter.paint(Loop.surface(loop.stale().orElse(null), loop.viewport(), text), canvas, text, render);
+        }
+    }
+
+    /** A line along the bottom saying the window shows an older state, because the newest one could not be drawn. */
+    private void stale(io.github.humbleui.skija.Canvas canvas, Fault fault, RenderOptions render) {
+        lotus.api.Ui<M> ui = lotus.api.Ui.of();
+        var line = ui.row(ui.text("Lotus could not draw the latest change (" + fault.summary()
+                + "). The details are in the log.").color(options.background())).padding(6)
+                .background(options.text());
+        var size = loop.viewport();
+        var measured = lotus.core.Layout.measure(line, Size.of(size.width(), 200), text);
+        float height = measured.root().bounds().height();
+        int at = canvas.save();
+        try {
+            canvas.translate(0, size.height() - height);
+            Painter.paint(measured, canvas, text, render);
+        } finally {
+            canvas.restoreToCount(at);
         }
     }
 
@@ -279,7 +386,13 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
 
     /** Steps the interaction machine with {@code event} and does what it asks; whether it sent the program a message. */
     private boolean perform(Interaction.Event event) {
-        var step = Interaction.step(input, event, loop.measured(), text, platform);
+        Interaction.Step<M> step;
+        try {
+            step = Interaction.step(input, event, loop.measured(), text, platform);
+        } catch (RuntimeException | Error e) { // the machine's state before the event stays
+            survive(Fault.of(Fault.Phase.INPUT, Fault.nameOf(event), e));
+            return false;
+        }
         boolean sent = false;
         input = step.state();
         for (var effect : step.effects()) {
@@ -331,6 +444,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         }
         OPEN.remove(this);
         closed = true;
+        if (probe instanceof Watchdog dog) {
+            dog.close();
+        }
         loop.close();
         window.close();
         App.terminate();
