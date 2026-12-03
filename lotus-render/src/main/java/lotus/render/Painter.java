@@ -30,7 +30,9 @@ import lotus.core.TextSpec;
  * text colour at half strength). Spacers draw nothing.
  *
  * <p>With an {@link Interaction.Overlay}, the focused field draws from its editing state (text with any
- * composition underlined, selection, caret, scrolled to keep the caret in view), and a focus ring is drawn
+ * composition underlined, selection, caret, scrolled to keep the caret in view), a text in the selection of rendered
+ * text draws its selected spans behind its glyphs in the selection colour of fields and editors (the accent at 35%),
+ * and a focus ring is drawn
  * last: a 3 px halo in {@link RenderOptions#accent()} at half strength around a 1 px accent line, the
  * shadcn {@code focus-visible} look.
  *
@@ -140,8 +142,17 @@ public final class Painter {
         var r = box.bounds();
         switch (box.content()) {
             case Node.Box<?> b -> paintBox(overlay.styleOf(box, b.style()), r, canvas, fill);
-            case Node.Text<?> t -> text.draw(canvas, t.content(), TextSpec.of(t.style()),
-                    t.style().color().orElse(options.text()).argb(), r.x(), r.y(), r.width());
+            case Node.Text<?> t -> {
+                var lit = overlay.selectedIn(box);
+                if (!lit.isEmpty()) {
+                    fill.setColor(options.accent().withAlpha(0.35).argb());
+                    for (var span : lit) {
+                        canvas.drawRect(rect(span), fill);
+                    }
+                }
+                text.draw(canvas, t.content(), TextSpec.of(t.style()), t.style().color().orElse(options.text()).argb(),
+                        r.x(), r.y(), r.width());
+            }
             case Node.Input<?> in -> input(box, in, canvas, text, options, overlay, fill);
             case Node.Editor<?> ed -> editor(box, ed, canvas, text, options, overlay, fill);
             case Node.Graphic<?> g -> icon(g, r, canvas, options);
