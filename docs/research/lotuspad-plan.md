@@ -162,8 +162,8 @@ while the agent works reaches it at the next step instead of waiting for the tur
 
 | ID | Task | Size | Model | Needs | Status |
 |---|---|---|---|---|---|
-| 8.1 | Steering: a message sent while the agent works reaches the model at its next step, on all three backends (Codex `turn/steer`, Claude Code's stdin, an AgentScope hook before each reasoning step); the composer sends with Enter and queues with ⌘↩ | L | O | 3.7 | `task/steering` |
-| 8.2 | The transcript as prose: tool runs folded into one summary line that opens to one row per call, the live line ("Writing Showcase.java 3m 0s") on the running group, requests as bubbles | M | S | | `task/chat-steps` |
+| 8.1 | Steering: a message sent while the agent works reaches the model at its next step, on all three backends (Codex `turn/steer`, Claude Code's stdin, an AgentScope hook before each reasoning step); the composer sends with Enter and queues with ⌘↩ | L | O | 3.7 | done on `integrate/chat` |
+| 8.2 | The transcript as prose: tool runs folded into one summary line that opens to one row per call, the live line ("Writing Showcase.java 3m 0s") on the running group, requests as bubbles | M | S | | done on `integrate/chat` |
 | 8.3 | Questions the agent asks as a card with choices in the transcript (Claude Code's AskUserQuestion, Codex's request for user input) | M | S | 8.2 | todo |
 | 8.4 | Actions under a message on hover (copy, time) | S | S | 8.2 | todo. Needs a box's hover to show its children (`agent-chat.md`, "What is left") |
 
@@ -327,3 +327,17 @@ E8, started 2026-12-03:
   `PreReasoningEvent` hooks. Claude Code 2.1.307 runs with `--input-format stream-json`, so a second user
   message can be written while a turn runs; whether it reaches the model mid-turn or only after the result
   was not checked, and 8.1 must find out.
+
+**E8 finished 2026-12-03** on `integrate/chat` at `47efe36` (worktree `../lotus-ui-worktrees/integrate-chat`):
+`task/steering` with `task/chat-steps` merged in. Not in `main`, not pushed. It carries `task/stability` and
+`stab/agents`, so it merges after them, or in their place if they are done. In the merge, a steer is a wall
+between step groups like a request, and the running group's live line shows the backend's own status as the
+working line does. On it, `lotus-pad` runs 996 tests and `lotus-agent` 359, none failing; `lotus-render` fails
+the four font tests and `GridPaintTest`, which asks for DejaVu Sans Mono.
+
+- Claude Code takes a steer mid-turn: the real `claude` 2.1.307 binary was run against a local stand-in model
+  server, because the account had no credit for a real model. A cheap real Codex run took its steer mid-turn.
+- Known gaps: a steer is text only (no pictures); a waiting steer cannot be edited or withdrawn except by Stop;
+  the ACP server and the command line do not steer; a group whose only call still runs reads "Ran a command"
+  while a waiting steer sits below it; Stop racing a steer Claude Code has just read can hand the text back
+  although the model saw it.
