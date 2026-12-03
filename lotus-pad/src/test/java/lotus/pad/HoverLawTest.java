@@ -173,6 +173,53 @@ class HoverLawTest {
         everyStateWasClean();
     }
 
+    /**
+     * A change opened inline, in every bundled look: each of its buttons is drawn on a visibly different background
+     * under the pointer, and each gutter bar a press opens widens under it.
+     */
+    @Example
+    void anOpenChangesButtonsAndTheGuttersBarsInEveryBundledLook() {
+        var base = "public class A {\n    int g() { return 2; }\n    int h;\n}\n";
+        for (var look : lotus.kit.Look.bundled()) {
+            var app = editor(start(look));
+            var file = root.resolve("A.java");
+            var text = app.state().doc().orElseThrow().text();
+            var marks = Changes.marks(base, text);
+            app.send(new Changes.Fetched(file, text, lotus.api.Result.ok(new Changes.Found(lotus.api.Rope.of(base),
+                    marks)))).settle();
+            for (var mark : marks) {
+                app.send(new Hunks.Toggle(file, mark.baseFrom())).settle();
+            }
+            assertNoBare(look.name() + ": an open change", app);
+            var view = app.overlay().editors().values().stream()
+                    .filter(v -> v.box().content() instanceof Node.Editor<?> e && e.text().equals(text)).findFirst()
+                    .orElseThrow();
+            assertThat(view.toolbars()).as(look.name()).hasSize(marks.size());
+            for (var bar : view.toolbars()) {
+                var rest = over(bar.look().background().orElseThrow(), new int[] {255, 255, 255});
+                var hover = over(bar.look().hover().orElseThrow().background().orElseThrow(), rest);
+                int step = Math.max(Math.abs(rest[0] - hover[0]), Math.max(Math.abs(rest[1] - hover[1]),
+                        Math.abs(rest[2] - hover[2])));
+                assertThat(step).as(look.name() + ": a button's hover").isGreaterThanOrEqualTo(VISIBLE);
+                for (var button : bar.buttons()) {
+                    var r = button.rect();
+                    app.hover(r.x() + r.width() / 2, r.y() + r.height() / 2);
+                    var now = app.overlay().editors().get(view.box()).toolbars().stream()
+                            .flatMap(t -> t.buttons().stream()).filter(b -> b.rect().equals(r)).findFirst().orElseThrow();
+                    assertThat(now.hot()).as(look.name() + ": " + button.label()).isTrue();
+                }
+            }
+            for (int i = 0; i < view.bars().size(); i++) {
+                var r = view.bars().get(i).rect();
+                app.hover(r.x() + 1, r.y() + r.height() / 2);
+                var now = app.overlay().editors().get(view.box()).bars().get(i);
+                assertThat(now.hot()).as(look.name() + ": bar " + i).isTrue();
+                assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
+            }
+        }
+        everyStateWasClean();
+    }
+
     @Example
     void theEditorWithTabsAndTheFolderInEveryBundledLook() {
         for (var look : lotus.kit.Look.bundled()) {
