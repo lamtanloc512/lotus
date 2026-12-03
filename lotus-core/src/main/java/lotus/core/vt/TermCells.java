@@ -261,7 +261,7 @@ public final class TermCells {
             if (code == Line.TAIL) {
                 continue; // the second half of a wide character
             }
-            int w = Math.min(Line.widthOf(code, line), cols - col);
+            int w = Math.min(line.widthAt(col), cols - col);
             long a = line.attr(col);
             boolean selected = selection.isPresent() && selection.get().holds(row, col);
             boolean cluster = code <= -2;

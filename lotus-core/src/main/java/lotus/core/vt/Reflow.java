@@ -34,13 +34,15 @@ final class Reflow {
         int[] codes = new int[64];
         long[] attrs = new long[64];
         List<String> clusters = new ArrayList<>();
+        String[] links = new String[64];
         int size;
         int cursor = -1;
 
-        void add(int code, long attr, Line from) {
+        void add(int code, long attr, String link, Line from) {
             if (size == codes.length) {
                 codes = java.util.Arrays.copyOf(codes, size * 2);
                 attrs = java.util.Arrays.copyOf(attrs, size * 2);
+                links = java.util.Arrays.copyOf(links, size * 2);
             }
             if (code <= -2) {
                 clusters.add(from.clusters[-2 - code]);
@@ -48,6 +50,7 @@ final class Reflow {
             }
             codes[size] = code;
             attrs[size] = attr;
+            links[size] = link;
             size++;
         }
     }
@@ -70,7 +73,7 @@ final class Reflow {
                 take = Math.max(take, Math.min(row.cols, cursorCol));
             }
             for (int c = 0; c < take; c++) {
-                current.add(row.code(c), row.attr(c), row);
+                current.add(row.code(c), row.attr(c), row.link(c).orElse(null), row);
             }
             if (!row.wrapped || r == rows.size() - 1) {
                 lines.add(current);
@@ -137,6 +140,9 @@ final class Reflow {
             } else {
                 row.cps[col] = code;
                 row.attrs[col] = line.attrs[i];
+            }
+            if (line.links[i] != null) {
+                row.link(col, width, line.links[i]);
             }
             col += width;
         }

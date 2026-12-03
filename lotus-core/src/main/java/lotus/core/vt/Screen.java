@@ -63,6 +63,13 @@ public final class Screen {
     Object ringOwner;
     Screen primary;
     boolean restoreCursor;
+    String cwd = "";
+    long bells;
+    long clipboards;
+    String clipboard = "";
+    String link;
+    /** What the next character joins: 0 nothing, 1 the cell before (a ZWJ came), 2 a flag's first half. */
+    int join;
 
     private Screen() {
     }
@@ -92,6 +99,12 @@ public final class Screen {
         ringOwner = o.ringOwner;
         primary = o.primary;
         restoreCursor = o.restoreCursor;
+        cwd = o.cwd;
+        bells = o.bells;
+        clipboards = o.clipboards;
+        clipboard = o.clipboard;
+        link = o.link;
+        join = o.join;
     }
 
     /** An empty screen with the default scrollback. */
@@ -160,6 +173,32 @@ public final class Screen {
         };
         boolean blink = cursorStyle <= 1 || cursorStyle % 2 == 1;
         return new Cursor(row, col, wrapPending, mode(Mode.CURSOR_VISIBLE), shape, blink);
+    }
+
+    /**
+     * The program's working directory as it last said with OSC 7 ({@code file://host/path}, as the shell's
+     * integration sends it); empty if it never did.
+     */
+    public String cwd() {
+        return cwd;
+    }
+
+    /** How many times the program rang the bell (BEL); the host compares it with the count it last saw. */
+    public long bells() {
+        return bells;
+    }
+
+    /**
+     * How many times the program asked to write the clipboard (OSC 52); the host compares it with the count it last
+     * saw and, if the user allows it, copies {@link #clipboard()}.
+     */
+    public long clipboardWrites() {
+        return clipboards;
+    }
+
+    /** The text of the last clipboard write the program asked for (OSC 52), decoded. */
+    public String clipboard() {
+        return clipboard;
     }
 
     /** The window title set by OSC 0 or 2; empty if none. */
@@ -277,7 +316,8 @@ public final class Screen {
                 && wrapPending == s.wrapPending && pen == s.pen && Objects.equals(saved, s.saved) && top == s.top
                 && bottom == s.bottom && modes == s.modes && cursorStyle == s.cursorStyle && charsets == s.charsets
                 && lastChar == s.lastChar && limit == s.limit && scrolledOff == s.scrolledOff && restoreCursor == s.restoreCursor
-                && title.equals(s.title) && Arrays.equals(tabs, s.tabs) && Arrays.equals(lines, s.lines)
+                && title.equals(s.title) && cwd.equals(s.cwd) && bells == s.bells && clipboards == s.clipboards
+                && clipboard.equals(s.clipboard) && Objects.equals(link, s.link) && join == s.join && Arrays.equals(tabs, s.tabs) && Arrays.equals(lines, s.lines)
                 && ringSize == s.ringSize && sameScrollback(s) && Objects.equals(primary, s.primary);
     }
 

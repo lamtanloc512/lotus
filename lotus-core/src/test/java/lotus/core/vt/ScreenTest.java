@@ -427,4 +427,50 @@ class ScreenTest {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> Screen.blank(5, 5).resize(0, 1));
     }
+
+    @Test
+    void decrqmAnswersWhetherAModeIsSet() {
+        assertThat(feed(10, 2, "\\e[?2004h\\e[?2004$p").reply()).isEqualTo("\u001b[?2004;1$y");
+        assertThat(feed(10, 2, "\\e[?2026$p").reply()).isEqualTo("\u001b[?2026;2$y");
+        assertThat(feed(10, 2, "\\e[?1049h\\e[?1049$p").reply()).isEqualTo("\u001b[?1049;1$y");
+        assertThat(feed(10, 2, "\\e[?9999$p").reply()).isEqualTo("\u001b[?9999;0$y");
+        assertThat(feed(10, 2, "\\e[4h\\e[4$p").reply()).isEqualTo("\u001b[4;1$y");
+    }
+
+    @Test
+    void theHostLearnsTheFolderTheBellAndClipboardWrites() {
+        var s = screen(10, 2, "\\e]7;file://host/Users/me/src\u0007\u0007\u0007\\e]52;c;aGVsbG8=\u0007");
+        assertThat(s.cwd()).isEqualTo("file://host/Users/me/src");
+        assertThat(s.bells()).isEqualTo(2);
+        assertThat(s.clipboardWrites()).isEqualTo(1);
+        assertThat(s.clipboard()).isEqualTo("hello");
+        assertThat(screen(10, 2, "\\e]52;c;?\u0007").clipboardWrites()).isZero(); // a read is never answered
+    }
+
+    @Test
+    void hyperlinksBelongToTheirCellsAndSurviveTheScrollbackAndAResize() {
+        var s = screen(12, 2, "see \\e]8;;https://lotus.dev\\e\\docs\\e]8;;\\e\\ now\r\nx\r\ny");
+        var row = s.scrollbackLine(0);
+        assertThat(row.link(3)).isEmpty();
+        assertThat(row.link(4)).contains("https://lotus.dev");
+        assertThat(row.link(7)).contains("https://lotus.dev");
+        assertThat(row.link(8)).isEmpty();
+        var wider = s.resize(20, 3);
+        assertThat(wider.line(0).link(5)).contains("https://lotus.dev");
+    }
+
+    @Test
+    void emojiSequencesTakeOneWideCell() {
+        var family = screen(10, 1, "a👩\u200d👩\u200d👧b");
+        assertThat(family.cursor().col()).isEqualTo(4);
+        assertThat(family.line(0).cell(1).text()).isEqualTo("👩\u200d👩\u200d👧");
+        assertThat(family.line(0).cell(1).width()).isEqualTo(2);
+        var flag = screen(10, 1, "🇻🇳x");
+        assertThat(flag.cursor().col()).isEqualTo(3);
+        assertThat(flag.line(0).cell(0).text()).isEqualTo("🇻🇳");
+        var heart = screen(10, 1, "❤\uFE0Fx"); // narrow by default, wide with the emoji selector
+        assertThat(heart.cursor().col()).isEqualTo(3);
+        assertThat(heart.line(0).cell(0).width()).isEqualTo(2);
+        assertThat(screen(10, 1, "❤x").cursor().col()).isEqualTo(2);
+    }
 }

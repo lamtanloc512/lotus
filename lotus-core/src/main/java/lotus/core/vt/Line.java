@@ -32,6 +32,10 @@ public final class Line {
     int clusterCount;
     final int cols;
     boolean wrapped;
+    /** Each cell's hyperlink (OSC 8) as {@code 1 + } an index into {@link #uris}, 0 for none; {@code null} when none. */
+    int[] links;
+    String[] uris;
+    int uriCount;
     /** The last cell is a blank left because a wide character did not fit there and went to the next row. */
     boolean padded;
     Object owner;
@@ -54,6 +58,11 @@ public final class Line {
         this.clusterCount = from.clusterCount;
         this.wrapped = from.wrapped;
         this.padded = from.padded && cols == from.cols;
+        if (from.links != null) {
+            this.links = Arrays.copyOf(from.links, cols);
+            this.uris = from.uris.clone();
+            this.uriCount = from.uriCount;
+        }
         this.owner = owner;
         if (cols < from.cps.length && from.cps[cols] == TAIL) {
             cps[cols - 1] = BLANK;
@@ -115,6 +124,16 @@ public final class Line {
         }
         var frozen = new Line(cols, codes, looks, kept == null ? null : Arrays.copyOf(kept, count), count, wrapped);
         frozen.padded = padded;
+        if (links != null) {
+            for (int i = 0; i < Math.min(end, links.length); i++) {
+                if (links[i] != 0) {
+                    frozen.links = Arrays.copyOf(links, end);
+                    frozen.uris = Arrays.copyOf(uris, uriCount);
+                    frozen.uriCount = uriCount;
+                    break;
+                }
+            }
+        }
         return frozen;
     }
 
@@ -157,15 +176,16 @@ public final class Line {
         }
     }
 
-    /** The cells a code takes: 0 for a tail, 2 for a wide character, else 1. */
-    static int widthOf(int code, Line line) {
+    /**
+     * The cells the character at {@code col} takes: 0 for the second half of a wide one, 2 for a wide one (East Asian
+     * wide, emoji, or a character an emoji selector widened), whose second cell is always its tail, else 1.
+     */
+    int widthAt(int col) {
+        int code = code(col);
         if (code == TAIL) {
             return 0;
         }
-        if (code <= 0) {
-            return code == BLANK ? 1 : Widths.of(line.clusters[-2 - code].codePointAt(0)) == 2 ? 2 : 1;
-        }
-        return Widths.of(code) == 2 ? 2 : 1;
+        return code(col + 1) == TAIL && col + 1 < cols ? 2 : 1;
     }
 
     /** The cell at {@code col}; a blank with the default look past the end. */
@@ -178,7 +198,42 @@ public final class Line {
         if (code == BLANK && a == 0) {
             return Cell.BLANK;
         }
-        return new Cell(textOf(code), new Attrs(a), widthOf(code, this));
+        return new Cell(textOf(code), new Attrs(a), widthAt(col));
+    }
+
+    /** The hyperlink (OSC 8) of cell {@code col}, if the program gave it one. */
+    public java.util.Optional<String> link(int col) {
+        int i = links == null || col < 0 || col >= links.length ? 0 : links[col];
+        return i == 0 ? java.util.Optional.empty() : java.util.Optional.of(uris[i - 1]);
+    }
+
+    /** Gives cells {@code [col, col + width)} the hyperlink {@code uri}, or none. */
+    void link(int col, int width, String uri) {
+        if (uri == null && links == null) {
+            return;
+        }
+        if (links == null) {
+            links = new int[cps.length];
+            uris = new String[2];
+        }
+        int index = 0;
+        if (uri != null) {
+            for (int i = 0; i < uriCount && index == 0; i++) {
+                if (uris[i].equals(uri)) {
+                    index = i + 1;
+                }
+            }
+            if (index == 0) {
+                if (uriCount == uris.length) {
+                    uris = Arrays.copyOf(uris, uriCount * 2);
+                }
+                uris[uriCount++] = uri;
+                index = uriCount;
+            }
+        }
+        for (int i = col; i < Math.min(col + width, links.length); i++) {
+            links[i] = index;
+        }
     }
 
     /** {@code true} if the text went on to the next row because it did not fit. */
@@ -229,6 +284,9 @@ public final class Line {
     private void blank(int col, long a) {
         cps[col] = BLANK;
         attrs[col] = a;
+        if (links != null) {
+            links[col] = 0;
+        }
     }
 
     private boolean tail(int col) {
@@ -340,6 +398,9 @@ public final class Line {
         }
         System.arraycopy(cps, col, cps, col + n, cols - col - n);
         System.arraycopy(attrs, col, attrs, col + n, cols - col - n);
+        if (links != null) {
+            System.arraycopy(links, col, links, col + n, cols - col - n);
+        }
         for (int i = col; i < col + n; i++) {
             blank(i, a);
         }
@@ -357,6 +418,9 @@ public final class Line {
         }
         System.arraycopy(cps, col + n, cps, col, cols - col - n);
         System.arraycopy(attrs, col + n, attrs, col, cols - col - n);
+        if (links != null) {
+            System.arraycopy(links, col + n, links, col, cols - col - n);
+        }
         for (int i = cols - n; i < cols; i++) {
             blank(i, a);
         }
@@ -370,6 +434,9 @@ public final class Line {
         clusterCount = 0;
         wrapped = false;
         padded = false;
+        links = null;
+        uris = null;
+        uriCount = 0;
         return this;
     }
 
@@ -390,7 +457,7 @@ public final class Line {
             if (a != b && (a > -2 || b > -2 || !textOf(a).equals(l.textOf(b)))) {
                 return false;
             }
-            if (attr(i) != l.attr(i)) {
+            if (attr(i) != l.attr(i) || !link(i).equals(l.link(i))) {
                 return false;
             }
         }
