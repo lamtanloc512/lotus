@@ -9,7 +9,7 @@ stream-json and control protocol from a script chosen by the request's words, in
   broke    Claude Code's own error message and an error result (a spent credit balance)
   die      ends the process without a result
 
-`--log FILE` (before Claude Code's arguments) appends each command line to FILE; `--resume ID` is the session's id.
+`auth status [--text]` says Ann is signed in. `--log FILE` (before Claude Code's arguments) appends each command line to FILE; `--resume ID` is the session's id.
 """
 import json
 import os
@@ -21,6 +21,12 @@ if args[:1] == ["--log"]:
     log, args = args[1], args[2:]
     with open(log, "a") as f:
         f.write(json.dumps(args) + "\n")
+if args[:2] == ["auth", "status"]:
+    if "--text" in args:
+        print("Profile: credentials-file · user_oauth\nOrganization: Ann's Org · 1234\nEmail: ann@example.com")
+    else:
+        print(json.dumps({"loggedIn": True, "authMethod": "oauth_token", "apiProvider": "firstParty"}))
+    sys.exit(0)
 session = args[args.index("--resume") + 1] if "--resume" in args else "sess-1"
 model = args[args.index("--model") + 1] if "--model" in args else "claude-opus-5-5"
 started = False

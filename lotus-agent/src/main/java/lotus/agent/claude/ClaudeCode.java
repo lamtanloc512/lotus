@@ -56,6 +56,9 @@ public final class ClaudeCode implements AutoCloseable {
     /** How the command line is installed, for messages. */
     public static final String INSTALL = "curl -fsSL https://claude.ai/install.sh | bash";
 
+    /** The model name that stands for Claude Code's own default (its {@code --model default}). */
+    public static final String DEFAULT = "default";
+
     /** Claude Code's model aliases, offered when its list has not been asked for. */
     public static final List<String> ALIASES = List.of("opus", "sonnet", "haiku", "fable");
 

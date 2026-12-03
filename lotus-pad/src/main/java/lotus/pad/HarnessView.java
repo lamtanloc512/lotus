@@ -1109,6 +1109,9 @@ final class HarnessView {
         if (model.equals(lotus.agent.codex.Codex.DEFAULT)) {
             return "Codex";
         }
+        if (model.equals(lotus.agent.claude.ClaudeCode.DEFAULT)) {
+            return "Claude Code";
+        }
         var m = java.util.regex.Pattern.compile("claude-([a-z]+)-(\\d+)-(\\d+).*").matcher(model);
         if (m.matches()) {
             return Character.toUpperCase(m.group(1).charAt(0)) + m.group(1).substring(1) + " " + m.group(2) + "." + m.group(3);
@@ -1124,6 +1127,12 @@ final class HarnessView {
 
     /** How many tokens {@code model} reads at once. */
     static int contextWindow(String model) {
+        if (model.contains("[1m]")) {
+            return 1_000_000;
+        }
+        if (model.equals(lotus.agent.claude.ClaudeCode.DEFAULT) || lotus.agent.claude.ClaudeCode.ALIASES.contains(model)) {
+            return 200_000; // Claude Code's aliases, unless a [1m] model is named
+        }
         return model.startsWith("claude") ? 1_000_000 // the current Claude models read a million tokens
                 : model.equals(lotus.agent.codex.Codex.DEFAULT) ? 272_000 : 128_000;
     }

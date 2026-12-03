@@ -1331,10 +1331,13 @@ final class Harness {
         }, Configured::new));
     }
 
-    /** What runs the model of {@code s}, as the panel names it: the service's name, Codex, or the host. */
+    /** What runs the model of {@code s}, as the panel names it: the service's name, Codex, Claude Code, or the host. */
     static String backend(lotus.agent.scope.AgentSettings s) {
         if (s.provider() == lotus.agent.scope.AgentSettings.Provider.CODEX) {
             return "Codex";
+        }
+        if (s.provider() == lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE) {
+            return "Claude Code";
         }
         return lotus.agent.scope.Services.of(s).map(lotus.agent.scope.Services.Service::name).orElse(s.host());
     }
