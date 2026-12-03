@@ -227,7 +227,7 @@ the composer in the Agent view). Listing Undo, Copy and the rest needs a new `lo
 `Interaction.Effect` that presses a key for the focused node (open question 8). Only runs from the palette
 count as recent: a key sends a bare message, with no command id to record.
 
-**2.5, user key map.** Parse `~/.lotuspad/keymap` into a `Keymap` at the boundary (a `Result`, never an
+**2.5, user key map (built, see `UserKeys`; it is kept in the model rather than in `Prefs`, being a file of its own).** Parse `~/.lotuspad/keymap` into a `Keymap` at the boundary (a `Result`, never an
 exception, with a round-trip law), keep it in `Prefs`, and use `defaults.then(user)` everywhere the
 defaults are used today. Show `problems` for the merged key map in the settings. The native menu bar is
 installed once at start-up, so a changed key reaches the menu after a restart, unless `lotus.desktop`

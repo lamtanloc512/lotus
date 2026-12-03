@@ -620,9 +620,9 @@ final class Menus {
     }
 
     /** A command's menu row: its label and message, with the keys the key map binds it to, written for this platform. */
-    private static MenuEntry.Item<Pad.Msg> command(String id, String label, Pad.Msg message) {
+    private static MenuEntry.Item<Pad.Msg> command(Pad.Model m, String id, String label, Pad.Msg message) {
         var row = item(label, message);
-        return PadCommands.keyLabel(id, lotus.api.Platform.current()).map(row::shortcut).orElse(row);
+        return PadCommands.keyLabel(id, m.keymap(), lotus.api.Platform.current()).map(row::shortcut).orElse(row);
     }
 
     /**
@@ -633,46 +633,46 @@ final class Menus {
         var out = new ArrayList<MenuEntry<Pad.Msg>>();
         var c = m.code();
         boolean selected = m.doc().filter(d -> d.caret().selected() > 0).isPresent();
-        out.add(command("code.definition", "Go to Definition", new Code.Define()).enabled(served));
-        out.add(command("code.declaration", "Go to Declaration", new Code.Declare()).enabled(served));
-        out.add(command("code.type-definition", "Go to Type Definition", new Code.TypeDefine()).enabled(served));
-        out.add(command("code.implementation", "Go to Implementation", new Code.Implement()).enabled(served));
-        out.add(command("code.references", "Find References", new Code.FindReferences()).enabled(served));
-        out.add(command("code.incoming-calls", "Show Incoming Calls", new Code.ShowCalls(true)).enabled(served));
-        out.add(command("code.outgoing-calls", "Show Outgoing Calls", new Code.ShowCalls(false)).enabled(served));
-        out.add(command("go.symbol-in-file", "Go to Symbol in File…", new Symbols.ShowInFile()).enabled(served));
-        out.add(command("go.symbol-in-project", "Go to Symbol in Project…", new Symbols.ShowInProject()).enabled(served));
-        out.add(command("code.back", "Go Back", new Code.Back()).enabled(!c.back().isEmpty()));
-        out.add(command("code.forward", "Go Forward", new Code.Forward()).enabled(!c.forward().isEmpty()));
-        out.add(command("code.problems", "Show Problems", new Code.ShowProblems()));
+        out.add(command(m, "code.definition", "Go to Definition", new Code.Define()).enabled(served));
+        out.add(command(m, "code.declaration", "Go to Declaration", new Code.Declare()).enabled(served));
+        out.add(command(m, "code.type-definition", "Go to Type Definition", new Code.TypeDefine()).enabled(served));
+        out.add(command(m, "code.implementation", "Go to Implementation", new Code.Implement()).enabled(served));
+        out.add(command(m, "code.references", "Find References", new Code.FindReferences()).enabled(served));
+        out.add(command(m, "code.incoming-calls", "Show Incoming Calls", new Code.ShowCalls(true)).enabled(served));
+        out.add(command(m, "code.outgoing-calls", "Show Outgoing Calls", new Code.ShowCalls(false)).enabled(served));
+        out.add(command(m, "go.symbol-in-file", "Go to Symbol in File…", new Symbols.ShowInFile()).enabled(served));
+        out.add(command(m, "go.symbol-in-project", "Go to Symbol in Project…", new Symbols.ShowInProject()).enabled(served));
+        out.add(command(m, "code.back", "Go Back", new Code.Back()).enabled(!c.back().isEmpty()));
+        out.add(command(m, "code.forward", "Go Forward", new Code.Forward()).enabled(!c.forward().isEmpty()));
+        out.add(command(m, "code.problems", "Show Problems", new Code.ShowProblems()));
         out.add(MenuEntry.separator());
-        out.add(command("code.rename-symbol", "Rename Symbol…", new Code.RenameSymbol()).enabled(served));
-        out.add(command("code.format", "Format Document", new Code.Format()).enabled(served));
-        out.add(command("code.format-selection", "Format Selection", new Code.FormatSelection())
+        out.add(command(m, "code.rename-symbol", "Rename Symbol…", new Code.RenameSymbol()).enabled(served));
+        out.add(command(m, "code.format", "Format Document", new Code.Format()).enabled(served));
+        out.add(command(m, "code.format-selection", "Format Selection", new Code.FormatSelection())
                 .enabled(served && selected));
-        out.add(command("code.quick-fix", "Quick Fix…", new Code.QuickFix()).enabled(served));
-        out.add(command("agent.add-selection", "Add to Agent Thread", new Harness.MentionLines()).enabled(m.doc().flatMap(Pad.Doc::path).isPresent()));
+        out.add(command(m, "code.quick-fix", "Quick Fix…", new Code.QuickFix()).enabled(served));
+        out.add(command(m, "agent.add-selection", "Add to Agent Thread", new Harness.MentionLines()).enabled(m.doc().flatMap(Pad.Doc::path).isPresent()));
         out.add(MenuEntry.separator());
-        out.add(command("edit.cut", "Cut", new CloseMenu()).presses("mod-x")
+        out.add(command(m, "edit.cut", "Cut", new CloseMenu()).presses("mod-x")
                 .enabled(selected));
-        out.add(command("edit.copy", "Copy", new CloseMenu()).presses("mod-c")
+        out.add(command(m, "edit.copy", "Copy", new CloseMenu()).presses("mod-c")
                 .enabled(selected));
-        out.add(command("edit.copy-trimmed", "Copy and Trim", new CopyTrimmed()).enabled(selected));
-        out.add(command("edit.paste", "Paste", new CloseMenu()).presses("mod-v"));
-        out.add(command("edit.select-all", "Select All", new CloseMenu()).presses("mod-a"));
-        out.add(command("find.show", "Find and Replace…", new Pad.FindShow()));
+        out.add(command(m, "edit.copy-trimmed", "Copy and Trim", new CopyTrimmed()).enabled(selected));
+        out.add(command(m, "edit.paste", "Paste", new CloseMenu()).presses("mod-v"));
+        out.add(command(m, "edit.select-all", "Select All", new CloseMenu()).presses("mod-a"));
+        out.add(command(m, "find.show", "Find and Replace…", new Pad.FindShow()));
         out.add(MenuEntry.separator());
         var file = m.doc().flatMap(Pad.Doc::path);
-        out.add(command("file.reveal", finder(), new Reveal(file.orElse(m.root())))
+        out.add(command(m, "file.reveal", finder(), new Reveal(file.orElse(m.root())))
                 .enabled(file.isPresent()));
-        out.add(command("file.open-terminal", "Open in Terminal", new OpenTerminal(file.map(Path::getParent).orElse(m.root()))).enabled(file.isPresent()));
-        out.add(command("git.permalink", "Copy Permalink to Line", new FileGit.CopyPermalink())
+        out.add(command(m, "file.open-terminal", "Open in Terminal", new OpenTerminal(file.map(Path::getParent).orElse(m.root()))).enabled(file.isPresent()));
+        out.add(command(m, "git.permalink", "Copy Permalink to Line", new FileGit.CopyPermalink())
                 .enabled(FileGit.hasRemote(m)));
-        out.add(command("git.file-history", "View File History", new FileGit.ShowHistory())
+        out.add(command(m, "git.file-history", "View File History", new FileGit.ShowHistory())
                 .enabled(FileGit.inRepository(m)));
-        out.add(command("git.line-commit", "Show Commit for Line", new Blame.ShowLineCommit())
+        out.add(command(m, "git.line-commit", "Show Commit for Line", new Blame.ShowLineCommit())
                 .enabled(Blame.hasLineCommit(m)));
-        out.add(command("git.compare-head", "Compare with HEAD", new Blame.CompareWithHead())
+        out.add(command(m, "git.compare-head", "Compare with HEAD", new Blame.CompareWithHead())
                 .enabled(FileGit.inRepository(m)));
         return out;
     }

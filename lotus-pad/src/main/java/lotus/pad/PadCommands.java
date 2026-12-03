@@ -44,10 +44,15 @@ final class PadCommands {
      * {@code app}; nothing when it has none (a command reached by a chord, or by menu and palette only).
      */
     static Optional<String> keyLabel(String id, lotus.api.Platform platform) {
+        return keyLabel(id, KEYS, platform);
+    }
+
+    /** The keys that run command {@code id} in {@code keymap}, written for {@code platform}. */
+    static Optional<String> keyLabel(String id, Keymap keymap, lotus.api.Platform platform) {
         var command = Command.Id.of(id);
         return REGISTRY.find(command).flatMap(c -> switch (c.action()) {
             case Command.Press<Model, Msg>(var key) -> Optional.of(key);
-            case Command.Send<Model, Msg> _ -> KEYS.first(APP, command).map(Keymap.Keys::toString);
+            case Command.Send<Model, Msg> _ -> keymap.first(APP, command).map(Keymap.Keys::toString);
         }).map(keys -> Keymap.Keys.parse(keys).resolve(platform).getFirst().label(platform));
     }
 
@@ -78,6 +83,7 @@ final class PadCommands {
                         .filter(d -> d.path().isPresent()).map(_ -> new Harness.MentionLines())),
                 Command.send("agent.show-editor", "Show Editor", "Agent", new Harness.ShowView(Harness.View.EDITOR)),
                 Command.send("app.settings", "Settings…", "App", new Settings.Show(Settings.Section.MODEL)),
+                Command.send("app.keymap", "Open Key Map", "App", new UserKeys.Edit()),
                 Command.send("app.quit", "Quit", "App", new Pad.Quit()),
                 Command.press("edit.undo", "Undo", "Edit", "mod-z"),
                 Command.press("edit.redo", "Redo", "Edit", "mod-shift-z"),

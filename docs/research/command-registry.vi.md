@@ -221,7 +221,7 @@ kê Undo, Copy và các lệnh còn lại cần một `lotus.api.Cmd` hoặc `In
 đang focus (câu hỏi mở 8). Chỉ lần chạy từ palette được tính là gần đây: một phím gửi message trần, không có
 id lệnh để ghi lại.
 
-**2.5, key map của người dùng.** Parse `~/.lotuspad/keymap` thành một `Keymap` ở biên (một `Result`, không
+**2.5, key map của người dùng (đã làm, xem `UserKeys`; nó được giữ trong model thay vì trong `Prefs`, vì là một file riêng).** Parse `~/.lotuspad/keymap` thành một `Keymap` ở biên (một `Result`, không
 bao giờ là exception, có luật round-trip), giữ nó trong `Prefs`, và dùng `defaults.then(user)` ở mọi chỗ
 hiện đang dùng key map mặc định. Hiện `problems` của key map đã gộp trong phần cài đặt. Thanh menu native
 chỉ được cài một lần khi khởi động, nên phím đã đổi chỉ tới menu sau khi khởi động lại, trừ khi

@@ -224,7 +224,7 @@ final class Palette {
         var recent = bar.typed().isBlank() ? m.code().palette().recent() : List.<Command.Id>of();
         Node<Pad.Msg> body = rows.isEmpty() ? k.muted("No command matches")
                 : Picking.list(k, rows.size(), bar.selected(),
-                        (i, chosen) -> row(rows.get(i), chosen, recent.contains(rows.get(i).id()), platform, k));
+                        (i, chosen) -> row(rows.get(i), chosen, recent.contains(rows.get(i).id()), platform, m.keymap(), k));
         var card = ui.column(field, body).gap(t.space(2)).width(WIDTH).padding(Insets.all(t.space(2)))
                 .radius(t.radiusLg()).border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip()
                 .passThrough(false);
@@ -235,6 +235,7 @@ final class Palette {
     }
 
     private static Node<Pad.Msg> row(Command<Pad.Model, Pad.Msg> c, boolean chosen, boolean recent, Platform platform,
+                                     Keymap keymap,
                                      Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
@@ -245,7 +246,7 @@ final class Palette {
         if (recent) {
             parts.add(k.text("recently used", Type.XS).color(t.mutedForeground()).maxLines(1).key("recent"));
         }
-        keys(PadCommands.KEYS, c.id(), platform).ifPresent(label -> parts.add(k.kbd(label).key("keys")));
+        keys(keymap, c.id(), platform).ifPresent(label -> parts.add(k.kbd(label).key("keys")));
         var row = ui.row(parts).gap(t.space(2)).align(Align.CENTER).height(t.space(8))
                 .padding(Insets.symmetric(0, t.space(2))).radius(t.radiusMd())
                 .hover(Style.empty().background(t.accent())).active(Style.empty().background(k.pressed()))

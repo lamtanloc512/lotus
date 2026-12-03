@@ -84,7 +84,7 @@ final class PadView {
 
     /** The app's shortcuts, on the window's root so they work with nothing focused. */
     private static Node.Box<Msg> keys(Node.Box<Msg> box, Model m) {
-        for (var k : PadCommands.REGISTRY.keys(PadCommands.KEYS, Keymap.Context.APP, m)) {
+        for (var k : PadCommands.REGISTRY.keys(m.keymap(), Keymap.Context.APP, m)) {
             box = box.onKey(k.keystroke(), k.message());
         }
         return box;

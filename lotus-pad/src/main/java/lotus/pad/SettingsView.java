@@ -325,6 +325,16 @@ final class SettingsView {
         out.add(row(k, "Keep unsaved files on quit", "Quitting keeps them, untitled ones too, and opens them again "
                 + "next time instead of asking first.",
                 k.toggle(s.hotExit(), new Settings.SetSaving(s.hotExit(!s.hotExit())))));
+        var keys = m.keys();
+        int rules = keys.keys().rules().size();
+        var about = keys.file().isEmpty() ? "This Lotuspad was started without a key map file."
+                : (rules == 0 ? "Your keys over the defaults" : rules == 1 ? "1 rule over the defaults"
+                : rules + " rules over the defaults") + ", in " + UserKeys.shown(keys.file().get())
+                + ". Saving it applies them; the menu bar shows them after a restart.";
+        out.add(row(k, "Key map", about, k.button("Open", new UserKeys.Edit(), Kit.Variant.OUTLINE, Kit.Size.SM)));
+        for (var problem : keys.problems()) {
+            out.add(k.text(problem, Type.XS).color(k.theme().destructive()));
+        }
         return out;
     }
 }

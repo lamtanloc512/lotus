@@ -50,8 +50,14 @@ public final class Lotuspad {
     /** The editor starting with the user's {@code prefs}. */
     static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme, java.util.Optional<lotus.kit.SyntaxTheme> syntax,
                                                Pad.Env env, PadView.Chrome chrome, Prefs prefs) {
+        return program(root, theme, syntax, env, chrome, prefs, UserKeys.NONE);
+    }
+
+    /** The editor starting with the user's {@code prefs} and key map. */
+    static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme, java.util.Optional<lotus.kit.SyntaxTheme> syntax,
+                                               Pad.Env env, PadView.Chrome chrome, Prefs prefs, UserKeys keys) {
         var dir = root.toAbsolutePath().normalize();
-        var start = Pad.initial(dir, syntax).prefs(prefs)
+        var start = Pad.initial(dir, syntax).prefs(prefs).keys(keys)
                 .harness(Harness.State.initial(env.agent().ready(), env.agent().model(), prefs.defaultMode())
                         .model(env.agent().model(), env.agent().settings().effort()));
         var kept = new java.util.ArrayList<Path>();
@@ -114,6 +120,7 @@ public final class Lotuspad {
         }
         boolean mac = lotus.api.Platform.current() == lotus.api.Platform.MAC;
         var prefs = loadPrefs();
+        var keys = loadKeys();
         var path = SearchPath.ofLoginShell(); // where servers, git, ant and codex are, as a terminal finds them
         var languages = new LspClients(path);
         Runtime.getRuntime().addShutdownHook(new Thread(languages::close, "lotuspad-lsp-shutdown"));
@@ -133,9 +140,11 @@ public final class Lotuspad {
                 languages, SessionFiles.home(), git(path), lotus.process.Processes.local(), HotExit.FileBackups.home());
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(theme.background(), theme.foreground(), theme.ring())
-                .titlebar(WindowOptions.Titlebar.DRAWN).menus(MENUS);
+                .titlebar(WindowOptions.Titlebar.DRAWN)
+                .menus(PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, keys.merged()));
         try (var text = SkiaText.of(theme.fonts().sans())) {
-            Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN, prefs), options,
+            Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN, prefs, keys),
+                    options,
                     text, new Pad.Quit());
         }
     }
@@ -162,6 +171,20 @@ public final class Lotuspad {
 
     /** The menu bar: each item presses the shortcut the editor already binds. */
     static final List<lotus.api.Menu> MENUS = PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, PadCommands.KEYS);
+
+    /** The user's key map, read once at launch; a file that does not read leaves the defaults alone. */
+    private static UserKeys loadKeys() {
+        var file = UserKeys.home();
+        try {
+            var text = Files.isRegularFile(file) ? Files.readString(file) : "";
+            var keys = UserKeys.read(java.util.Optional.of(file), text, lotus.api.Platform.current());
+            keys.problems().forEach(p -> System.err.println("lotuspad: " + file + ": " + p));
+            return keys;
+        } catch (java.io.IOException e) {
+            System.err.println("lotuspad: cannot read " + file + ": " + e.getMessage());
+            return new UserKeys(java.util.Optional.of(file), Keymap.empty(), java.util.List.of(e.getMessage()));
+        }
+    }
 
     /** Where the settings are kept. */
     private static Path prefsFile() {
