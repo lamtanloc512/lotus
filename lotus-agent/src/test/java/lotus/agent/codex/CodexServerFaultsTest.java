@@ -179,4 +179,39 @@ class CodexServerFaultsTest {
             dead.close();
         }
     }
+
+    @Test
+    void stopReachesATurnWhileTheAppServerIsStillStarting() throws Exception {
+        var slow = dir.resolve("slow");
+        Files.writeString(slow, "#!/bin/sh\nexec sleep 30\n");
+        Files.setPosixFilePermissions(slow, PosixFilePermissions.fromString("rwx------"));
+        var starting = new CodexServer(new Codex(slow), Duration.ofSeconds(30), Patience.DEFAULT, Duration.ofSeconds(20),
+                Duration.ofMillis(400));
+        try {
+            var events = new ArrayList<AgentEvent>();
+            var turn = CompletableFuture.runAsync(() -> starting.run(root, "s1", "hi", Session.Mode.ASK, "", "low",
+                    c -> false, events::add));
+            Thread.sleep(400);
+            starting.stop("s1");
+            turn.get(2, TimeUnit.SECONDS);
+            assertThat(events).containsExactly(new AgentEvent.Finished("", true));
+        } finally {
+            starting.close();
+        }
+    }
+
+    @Test
+    void anAppServerThatCannotStartLeavesTheRequestToCodexExecWithoutAWord() throws IOException {
+        var broken = dir.resolve("broken");
+        Files.writeString(broken, "#!/bin/sh\nexit 2\n");
+        Files.setPosixFilePermissions(broken, PosixFilePermissions.fromString("rwx------"));
+        var dead = new CodexServer(new Codex(broken));
+        try {
+            var events = new ArrayList<AgentEvent>();
+            assertThat(dead.runIfAvailable(root, "s1", "hi", Session.Mode.ASK, "", "low", c -> false, events::add)).isFalse();
+            assertThat(events).isEmpty();
+        } finally {
+            dead.close();
+        }
+    }
 }

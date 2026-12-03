@@ -271,6 +271,11 @@ public final class CodexServer implements AutoCloseable {
      * only needs the running process (Stop, an answer) never waits for one.
      */
     private Proc proc() throws IOException {
+        return proc(() -> false);
+    }
+
+    /** {@link #proc()}, giving up on a process still starting once {@code cancelled} says so ({@link Stopped}). */
+    private Proc proc(BooleanSupplier cancelled) throws IOException {
         var running = proc;
         if (running != null && running.alive) {
             return running;
@@ -286,8 +291,11 @@ public final class CodexServer implements AutoCloseable {
             var init = JSON.createObjectNode();
             init.putObject("clientInfo").put("name", "lotuspad").put("title", "Lotuspad").put("version", "0.1");
             try {
-                p.call("initialize", init, answerLimit, () -> false);
+                p.call("initialize", init, answerLimit, cancelled);
                 p.send(JSON.createObjectNode().put("jsonrpc", "2.0").put("method", "initialized"));
+            } catch (Stopped e) {
+                p.process.destroyForcibly();
+                throw e;
             } catch (IOException e) {
                 var why = p.alive ? e.getMessage() : p.endedWhy();
                 p.process.destroyForcibly();
@@ -421,6 +429,21 @@ public final class CodexServer implements AutoCloseable {
      */
     public void run(Path root, String session, String request, Session.Mode mode, String model, String effort,
                     Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit) {
+        run(root, session, request, mode, model, effort, allowed, emit, true);
+    }
+
+    /**
+     * {@link #run} unless the app server cannot be started (an older Codex has none): then nothing is reported and
+     * the result is {@code false}, so the caller can run Codex another way. Stop reaches the turn even while the
+     * process is still starting.
+     */
+    public boolean runIfAvailable(Path root, String session, String request, Session.Mode mode, String model,
+                                  String effort, Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit) {
+        return run(root, session, request, mode, model, effort, allowed, emit, false);
+    }
+
+    private boolean run(Path root, String session, String request, Session.Mode mode, String model, String effort,
+                        Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit, boolean reportStart) {
         var dir = root.toAbsolutePath().normalize();
         var turn = new Turn(dir, allowed);
         turns.put(session, turn); // from here on Stop reaches it, even while its thread is being made
@@ -428,7 +451,15 @@ public final class CodexServer implements AutoCloseable {
             Proc p;
             String thread;
             for (int attempt = 0; ; attempt++) {
-                p = proc();
+                try {
+                    p = proc(() -> turn.stopped);
+                } catch (IOException e) {
+                    if (!reportStart && !(e instanceof Stopped)) {
+                        turns.remove(session, turn);
+                        return false;
+                    }
+                    throw e;
+                }
                 turn.proc = p;
                 thread = open(p, turn, session, dir, mode, model, emit);
                 if (attempt > 0 || !stillBusy(p, turn, thread)) {
@@ -457,15 +488,16 @@ public final class CodexServer implements AutoCloseable {
         } catch (Stopped e) {
             turns.remove(session, turn);
             emit.accept(new AgentEvent.Finished("", true));
-            return;
+            return true;
         } catch (IOException e) {
             turns.remove(session, turn);
             emit.accept(new AgentEvent.Finished(e.getMessage() != null && e.getMessage().contains("401")
                     ? "Codex is not signed in: use Sign in to Codex in Settings, or run codex login"
                     : "Codex: " + e.getMessage(), false));
-            return;
+            return true;
         }
         pump(session, turn, emit);
+        return true;
     }
 
     /** Whether {@code thread} still has a turn Codex was asked to interrupt: waited for a little, as long as the grace. */

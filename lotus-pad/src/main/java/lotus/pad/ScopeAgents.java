@@ -16,17 +16,22 @@ import java.util.function.Supplier;
 /**
  * The agent port on AgentScope: one {@link Agents} for the open folder, made again when the folder or the
  * key changes. Engine (OOP): thread-safe; closes the agent it replaces.
+ *
+ * <p>The window asks {@link #ready}, {@link #settings} and the like from its own thread, so no slow work runs under
+ * this object's lock: an agent is made (its MCP servers connected, up to a minute each) under a lock of its own
+ * folder, and the agents a change or an eviction drops are closed after the lock is let go.
  */
 final class ScopeAgents implements AgentPort {
 
-    private AgentSettings settings = AgentSettings.load();
-    private lotus.agent.scope.AgentOptions options;
+    private volatile AgentSettings settings = AgentSettings.load();
+    private volatile lotus.agent.scope.AgentOptions options;
     /** The agent of each folder sessions work in (worktrees run side by side), the least used dropped past a few. */
     private final java.util.LinkedHashMap<Path, Agents> agents = new java.util.LinkedHashMap<>(4, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(java.util.Map.Entry<Path, Agents> eldest) {
             if (size() > MAX_FOLDERS) {
-                eldest.getValue().close();
+                var gone = eldest.getValue();
+                Thread.ofVirtual().name("agents-close").start(gone::close);
                 return true;
             }
             return false;
@@ -107,7 +112,7 @@ final class ScopeAgents implements AgentPort {
     }
 
     /** Whether the user's rules let {@code call} run without asking. */
-    private synchronized boolean allowed(lotus.agent.Permissions.Call call) {
+    private boolean allowed(lotus.agent.Permissions.Call call) {
         return lotus.agent.Permissions.allowed(options.allowedCommands(), call);
     }
 
@@ -172,25 +177,50 @@ final class ScopeAgents implements AgentPort {
         };
     }
 
-    private synchronized Agents on(Path root) {
+    /** One lock per folder, so making an agent for one never holds up another folder's or the window's. */
+    private final java.util.concurrent.ConcurrentHashMap<Path, Object> making = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private Agents on(Path root) {
         var dir = root.toAbsolutePath().normalize();
-        var agents = this.agents.get(dir);
-        if (agents == null) {
-            Supplier<String> tokens = login.<Supplier<String>>map(l -> l).orElse(() -> {
-                throw new IllegalStateException("Install the Anthropic command line: " + ConsoleLogin.INSTALL);
-            });
-            agents = Agents.of(dir, settings, options, tokens);
-            agents.checks(checks(dir));
-            var hooks = hooks();
-            agents.hooks(hooks.afterEdit());
-            var mcp = mcpServers();
-            var problems = new java.util.ArrayList<>(hooks.problems().stream().map(p -> "hooks.json: " + p).toList());
-            problems.addAll(mcp.problems());
-            problems.addAll(agents.connect(mcp.servers(), mcpEnv));
-            mcpProblems = java.util.List.copyOf(problems);
-            this.agents.put(dir, agents);
+        synchronized (this) {
+            var made = agents.get(dir);
+            if (made != null) {
+                return made;
+            }
         }
-        return agents;
+        synchronized (making.computeIfAbsent(dir, d -> new Object())) {
+            while (true) {
+                AgentSettings now;
+                lotus.agent.scope.AgentOptions opts;
+                synchronized (this) {
+                    var made = agents.get(dir);
+                    if (made != null) {
+                        return made;
+                    }
+                    now = settings;
+                    opts = options;
+                }
+                Supplier<String> tokens = login.<Supplier<String>>map(l -> l).orElse(() -> {
+                    throw new IllegalStateException("Install the Anthropic command line: " + ConsoleLogin.INSTALL);
+                });
+                var made = Agents.of(dir, now, opts, tokens);
+                made.checks(checks(dir));
+                var hooks = hooks();
+                made.hooks(hooks.afterEdit());
+                var mcp = mcpServers();
+                var problems = new java.util.ArrayList<>(hooks.problems().stream().map(p -> "hooks.json: " + p).toList());
+                problems.addAll(mcp.problems());
+                problems.addAll(made.connect(mcp.servers(), mcpEnv)); // slow: no lock but this folder's
+                synchronized (this) {
+                    if (settings.equals(now)) {
+                        mcpProblems = java.util.List.copyOf(problems);
+                        agents.put(dir, made);
+                        return made;
+                    }
+                }
+                made.close(); // the settings changed while it was made: make it again with them
+            }
+        }
     }
 
     @Override
@@ -214,11 +244,13 @@ final class ScopeAgents implements AgentPort {
                 emit.accept(new AgentEvent.Finished("Install Codex first: " + Codex.INSTALL, false));
                 return;
             }
-            var app = codexServer().filter(lotus.agent.codex.CodexServer::start);
+            var app = codexServer();
             if (app.isPresent()) { // Codex stops to ask, as the agent does
                 onServer.add(session);
-                app.get().run(root, session, request, mode, now.model(), now.effort().claude, this::allowed, emit);
-                return;
+                if (app.get().runIfAvailable(root, session, request, mode, now.model(), now.effort().claude,
+                        this::allowed, emit)) {
+                    return;
+                }
             }
             onServer.remove(session);
             c.get().run(root, session, request, mode, now.model(), now.effort().claude, emit); // never asks
@@ -330,12 +362,12 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
-    public synchronized boolean ready() {
+    public boolean ready() {
         return settings.ready();
     }
 
     @Override
-    public synchronized String model() {
+    public String model() {
         if (settings.model().isBlank()) {
             return switch (settings.provider()) {
                 case CODEX -> Codex.DEFAULT;
@@ -347,7 +379,7 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
-    public synchronized AgentSettings settings() {
+    public AgentSettings settings() {
         return settings;
     }
 
@@ -444,9 +476,13 @@ final class ScopeAgents implements AgentPort {
         }
     }
 
+    /** Drops every agent, so the next run builds them with the settings now; they are closed off this thread. */
     private synchronized void reset() {
-        agents.values().forEach(Agents::close);
-        agents.clear(); // the next run builds the agents with these settings
+        var gone = java.util.List.copyOf(agents.values());
+        agents.clear();
+        if (!gone.isEmpty()) {
+            Thread.ofVirtual().name("agents-close").start(() -> gone.forEach(Agents::close));
+        }
     }
 
     @Override
