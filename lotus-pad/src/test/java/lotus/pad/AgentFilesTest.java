@@ -195,6 +195,7 @@ class AgentFilesTest {
     @Example
     void theToolCardOpensTheDiffOfAFileItMade() {
         var app = made();
+        app.press("Wrote Fresh.java, edited Greeting.java").settle(); // the group opens to a row, which opens to its detail
         app.press("Wrote src/app/Fresh.java").settle();
         app.press("Open diff").settle();
         assertThat(app.state().harness().dialog()).containsInstanceOf(Harness.DiffView.class);
@@ -237,6 +238,7 @@ class AgentFilesTest {
             assertThat(texts(app)).contains("\"Fresh.java\""); // the turn's chip
             var card = app.state().harness().session().items().stream().filter(i -> i instanceof Session.Tool)
                     .map(i -> HarnessView.summary((Session.Tool) i)).findFirst().orElseThrow();
+            app.press("Wrote Fresh.java, edited Greeting.java").settle();
             app.press(card).settle();
             app.press("Open diff").settle();
             assertThat(app.state().harness().dialog()).as(style).containsInstanceOf(Harness.DiffView.class);
@@ -260,7 +262,8 @@ class AgentFilesTest {
         var port = new Making();
         port.command = true;
         var app = made(port);
-        app.press("Ran a command").settle();
+        app.press("Wrote Fresh.java, edited Greeting.java, ran a command").settle();
+        app.press("Ran make logo").settle();
         app.press("Open logo.png").settle();
         assertThat(tabs(app)).contains("logo.png");
     }

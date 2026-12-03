@@ -97,6 +97,7 @@ class WorkingStatusTest {
     void aRunningToolSpinsThenItsCheckGrowsInAsTheSpinnerFades() {
         var app = working(false);
         emit(app, new AgentEvent.ToolCall("c1", "read_file", "{\"path\":\"Build.java\"}", "Build.java"));
+        app.send(new Harness.Flip(Chat.steps(id(app), "c1"))).settle(); // the group's rows show
         assertThat(lines(app, "layer").stream().filter(l -> l.contains("key:RUNNING"))).isNotEmpty();
         app.idle(); // the card has come in; its spinner goes on
         assertThat(lines(app, "layer").stream().filter(l -> l.contains("key:RUNNING")))

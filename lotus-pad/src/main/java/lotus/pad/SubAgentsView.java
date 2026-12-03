@@ -238,13 +238,15 @@ final class SubAgentsView {
                         .gap(t.space(1.5f)).padding(Insets.symmetric(t.space(3), t.space(3.5f))).radius(t.radiusLg())
                         .background(t.muted()).key("task"));
             }
-            parts.addAll(HarnessView.transcript(m, a.session(), k));
+            var elapsed = a.seconds() == 0 ? Optional.<Integer>empty() : Optional.of(a.seconds());
+            parts.addAll(HarnessView.transcript(m, a.session(), elapsed, k));
             if (a.session().items().isEmpty() && a.state() == Session.AgentState.RUNNING) {
                 parts.add(k.text("Starting…", Type.SM).color(t.mutedForeground()).key("starting"));
             }
             if (a.state() == Session.AgentState.RUNNING && a.session().phase() != Session.Phase.ASKING) {
-                parts.add(HarnessView.working(a.session(), a.seconds() == 0 ? Optional.empty()
-                        : Optional.of(a.seconds()), k).key("working"));
+                if (!HarnessView.lives(a.session())) {
+                    parts.add(HarnessView.working(a.session(), elapsed, k).key("working"));
+                }
             } else if (a.session().phase() == Session.Phase.ASKING) {
                 parts.add(k.text("It waits for your answer under the conversation.", Type.SM).color(t.warning())
                         .key("asking"));
