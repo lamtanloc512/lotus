@@ -161,6 +161,7 @@ public final class DisplayMap {
         int col = 0; // columns since the line's start, as Lines counts them (tabs to the next stop)
         int rowCol = 0; // the column the row began at
         int space = -1; // the index after the last space in this row
+        int spaceCol = 0; // the column at it
         int prev = 0;
         for (int b : Graphemes.boundaries(s)) {
             if (b == 0) {
@@ -168,15 +169,17 @@ public final class DisplayMap {
             }
             int width = b - prev == 1 && s.charAt(prev) == '\t' ? Lines.TAB - col % Lines.TAB : 1;
             while (col + width - rowCol > wrap && prev > rowStart) { // this character does not fit: a new row
-                int cut = space > rowStart && space <= prev ? space : prev; // after a space, else where full
+                boolean atSpace = space > rowStart && space <= prev; // after a space, else where full
+                int cut = atSpace ? space : prev;
                 out.add(cut);
                 rowStart = cut;
-                rowCol = Lines.column(s, cut);
+                rowCol = atSpace ? spaceCol : col;
                 space = -1;
             }
             col += width;
             if (Character.isWhitespace(s.charAt(prev))) {
                 space = b;
+                spaceCol = col;
             }
             prev = b;
         }

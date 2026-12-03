@@ -43,6 +43,22 @@ class GraphemesRopeLawsTest {
         }
     }
 
+    @Provide
+    Arbitrary<String> latin() {
+        return Arbitraries.strings().withCharRange('\u0000', '\u02ff').withChars('\r', '\n').ofMaxLength(60);
+    }
+
+    /** Text before the combining marks takes a shortcut to its boundaries: they are a break iterator's. */
+    @Property(tries = 500)
+    void boundariesOfLatinTextAreTheBreakIterators(@ForAll("latin") String s) {
+        var expected = new java.util.ArrayList<Integer>();
+        var it = it(s);
+        for (int b = it.first(); b != java.text.BreakIterator.DONE; b = it.next()) {
+            expected.add(b);
+        }
+        assertThat(Graphemes.boundaries(s)).containsExactly(expected.stream().mapToInt(Integer::intValue).toArray());
+    }
+
     /** A fresh break iterator over the whole string: the answer the windows must give. */
     private static java.text.BreakIterator it(String s) {
         var it = java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT);

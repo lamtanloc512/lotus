@@ -124,6 +124,42 @@ class DisplayMapLawsTest {
         }
     }
 
+    /** Cutting a line carries the column along: the cuts are those found by counting each row's column afresh. */
+    @Property
+    void cutsCountColumnsAsTheLineDoes(@ForAll("texts") String text, @ForAll @IntRange(min = 1, max = 12) int wrap) {
+        var line = text.replace("\n", "");
+        assertThat(DisplayMap.cuts(line, wrap)).containsExactly(cutsCountedAfresh(line, wrap));
+    }
+
+    /** The cuts with each row's first column counted from the line's start, as they were found before. */
+    private static int[] cutsCountedAfresh(String s, int wrap) {
+        var out = new ArrayList<Integer>(List.of(0));
+        int rowStart = 0;
+        int col = 0;
+        int rowCol = 0;
+        int space = -1;
+        int prev = 0;
+        for (int b : Graphemes.boundaries(s)) {
+            if (b == 0) {
+                continue;
+            }
+            int width = b - prev == 1 && s.charAt(prev) == '\t' ? Lines.TAB - col % Lines.TAB : 1;
+            while (col + width - rowCol > wrap && prev > rowStart) {
+                int cut = space > rowStart && space <= prev ? space : prev;
+                out.add(cut);
+                rowStart = cut;
+                rowCol = Lines.column(s, cut);
+                space = -1;
+            }
+            col += width;
+            if (Character.isWhitespace(s.charAt(prev))) {
+                space = b;
+            }
+            prev = b;
+        }
+        return out.stream().mapToInt(Integer::intValue).toArray();
+    }
+
     @Example
     void aLongLineWrapsAfterItsLastSpaceThatFits() {
         var map = map("one two three four\nx", List.of(), 9);

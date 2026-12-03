@@ -16,6 +16,9 @@ public final class Graphemes {
 
     /** Every caret position in {@code text}, ascending, from {@code 0} to {@code text.length()}. */
     public static int[] boundaries(String text) {
+        if (latin(text)) {
+            return latinBoundaries(text);
+        }
         var it = BreakIterator.getCharacterInstance(Locale.ROOT);
         it.setText(text);
         var out = new int[text.length() + 1];
@@ -24,6 +27,32 @@ public final class Graphemes {
             out[n++] = b;
         }
         return java.util.Arrays.copyOf(out, n);
+    }
+
+    /**
+     * Whether every character of {@code text} comes before U+0300, where the combining marks begin: no character
+     * there joins the one before it into a cluster, but for a line feed after a carriage return.
+     */
+    private static boolean latin(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) >= '\u0300') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The boundaries of a {@link #latin} text: between every two characters but CR LF. */
+    private static int[] latinBoundaries(String text) {
+        var out = new int[text.length() + 1];
+        int n = 0;
+        for (int i = 0; i <= text.length(); i++) {
+            if (i > 0 && i < text.length() && text.charAt(i - 1) == '\r' && text.charAt(i) == '\n') {
+                continue;
+            }
+            out[n++] = i;
+        }
+        return n == out.length ? out : java.util.Arrays.copyOf(out, n);
     }
 
     /** How far around an index the characters are read: a cluster never spans a line, nor this many units. */
