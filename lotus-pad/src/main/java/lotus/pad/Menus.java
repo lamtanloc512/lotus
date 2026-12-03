@@ -39,7 +39,16 @@ final class Menus {
 
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
-            Project, Branches {
+            Project, Branches, GitFile {
+    }
+
+    /**
+     * A file in the git panel, by its path in the repository: on the staged side or not, untracked, in conflict.
+     */
+    record GitFile(String path, boolean staged, boolean untracked, boolean conflict) implements Target {
+        GitFile {
+            Objects.requireNonNull(path, "path");
+        }
     }
 
     /** The git panel's branch menu: the branches to switch to, read when it opened. */
@@ -363,7 +372,7 @@ final class Menus {
     }
 
     /** Closes the tabs at the indices {@code which} accepts, keeping those with unsaved changes. */
-    private static Pad.Model closeWhere(Pad.Model m, java.util.function.IntPredicate which) {
+    static Pad.Model closeWhere(Pad.Model m, java.util.function.IntPredicate which) {
         var docs = new ArrayList<Pad.Tab>();
         int active = -1;
         for (int i = 0; i < m.docs().size(); i++) {
@@ -560,6 +569,32 @@ final class Menus {
                     out.add(MenuEntry.separator());
                     out.add(item("Remove from Projects", new Projects.Remove(folder)).icon(Icons.X)
                             .enabled(m.projects().owner(m.root()).map(o -> !o.equals(folder)).orElse(true)));
+                }
+            }
+            case GitFile(var path, var staged, var untracked, var conflict) -> {
+                var top = m.projects().changes().repo().map(Changes.Repo::top).orElse(m.root());
+                var file = top.resolve(path).normalize();
+                if (!untracked && !conflict) {
+                    out.add(item("Open Changes", new GitPanel.OpenDiff(path, staged)).icon(Icons.FILE_CODE));
+                }
+                out.add(item("Open File", new GitPanel.OpenFile(path)));
+                out.add(MenuEntry.separator());
+                if (staged) {
+                    out.add(item("Unstage Changes", new GitPanel.Unstage(List.of(path))).icon(Icons.MINUS));
+                } else {
+                    out.add(item(conflict ? "Mark as Resolved" : "Stage Changes", new GitPanel.Stage(List.of(path)))
+                            .icon(Icons.PLUS));
+                    if (!conflict) {
+                        out.add(item(untracked ? "Delete File…" : "Discard Changes…",
+                                new GitPanel.DiscardAsk(List.of(path))).icon(Icons.UNDO).destructive());
+                    }
+                }
+                out.add(MenuEntry.separator());
+                out.add(item(finder, new Reveal(file)).icon(Icons.FOLDER_OPEN));
+                out.add(item("Copy Path", new Copy(file.toString())));
+                out.add(item("Copy Relative Path", new Copy(path)));
+                if (untracked) {
+                    out.add(item("Add to .gitignore", new Ignore(file)));
                 }
             }
             case Branches(var branches) -> {

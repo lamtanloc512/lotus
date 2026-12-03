@@ -59,6 +59,57 @@ class GitPanelLawsTest {
         assertThat(lists.conflicts()).allMatch(e -> e instanceof Git.Unmerged);
     }
 
+    /**
+     * Law: a discard touches only what it was asked about and only changes that are not staged: each untracked file
+     * asked is deleted, each tracked file asked with an unstaged change goes back to the index, and nothing else (no
+     * conflict, no ignored file, no file with only a staged change, nothing twice).
+     */
+    @Property
+    void aDiscardTakesOnlyUnstagedChangesOfThePathsAsked(@ForAll("status") Git.Status status,
+                                                         @ForAll("paths") List<String> asked) {
+        var plan = GitPanel.discarding(status, asked);
+        var expectedTracked = new ArrayList<String>();
+        var expectedUntracked = new ArrayList<String>();
+        for (var e : status.entries()) {
+            var path = GitPanel.pathOf(e);
+            if (!asked.contains(path)) {
+                continue;
+            }
+            if (e instanceof Git.Untracked) {
+                expectedUntracked.add(path);
+            } else if (e instanceof Git.Changed || e instanceof Git.Renamed) {
+                if (e.unstaged()) {
+                    expectedTracked.add(path);
+                }
+            }
+        }
+        assertThat(plan.tracked()).isEqualTo(expectedTracked);
+        assertThat(plan.untracked()).isEqualTo(expectedUntracked);
+        assertThat(plan.size()).isEqualTo(expectedTracked.size() + expectedUntracked.size());
+        assertThat(plan.isEmpty()).isEqualTo(plan.size() == 0);
+    }
+
+    /** Law: what the confirmation asks names one file by its name, several by their count; a lone untracked file is deleted. */
+    @Property
+    void theConfirmationSaysWhatIsLost(@ForAll("status") Git.Status status) {
+        var plan = GitPanel.discarding(status, status.entries().stream().map(GitPanel::pathOf).toList());
+        if (plan.isEmpty()) {
+            return;
+        }
+        var title = GitPanel.askTitle(plan);
+        if (plan.size() > 1) {
+            assertThat(title).isEqualTo("Discard changes to " + plan.size() + " files?");
+        } else {
+            assertThat(title).startsWith(plan.tracked().isEmpty() ? "Delete " : "Discard changes to ");
+        }
+        assertThat(GitPanel.askDetail(plan)).contains("for good");
+    }
+
+    @Provide
+    Arbitrary<List<String>> paths() {
+        return Arbitraries.strings().withCharRange('a', 'e').ofMinLength(1).ofMaxLength(4).list().ofMaxSize(8);
+    }
+
     /** Law: a name the panel takes is one the command line arguments take too. */
     @Property
     void aValidBranchNameIsAnArgument(@ForAll String name) {

@@ -239,6 +239,84 @@ class GitEndToEndTest {
         assertThat(app.state().projects().changes().repo().orElseThrow().status().head().branch()).isEqualTo("main");
     }
 
+    /** A right click on the leftmost text {@code label}: the git panel's row, not a tab with the same name. */
+    private static void rightClickInPanel(Headless<Pad.Model, Pad.Msg> app, String label) {
+        var found = new java.util.ArrayList<lotus.core.Rect>();
+        var stack = new java.util.ArrayDeque<lotus.core.LayoutBox<Pad.Msg>>();
+        stack.push(app.measured().root());
+        while (!stack.isEmpty()) {
+            var b = stack.pop();
+            if (b.content() instanceof lotus.api.Node.Text<Pad.Msg> t && t.content().equals(label)) {
+                found.add(b.bounds());
+            }
+            b.children().forEach(stack::push);
+        }
+        var at = found.stream().min(java.util.Comparator.comparingDouble(lotus.core.Rect::x)).orElseThrow();
+        app.rightClick(at.x() + at.width() / 2, at.y() + at.height() / 2).settle();
+    }
+
+    @Example
+    void changesAreDiscardedFromARowsMenuAfterAConfirmation() throws IOException {
+        var app = pad();
+        app.send(new Pad.Open(root.resolve("a.txt"))).settle();
+        app.send(new Pad.Open(root.resolve("fresh.txt"))).settle();
+        app.press("Git\u00a02").settle();
+
+        // the row's menu offers it; choosing it only asks
+        rightClickInPanel(app, "a.txt"); // the tab has the name too: the panel's row is the one on the left
+        assertThat(app.state().menu().orElseThrow().target()).isEqualTo(new Menus.GitFile("a.txt", false, false, false));
+        assertThat(app.dump()).contains("text \"Discard Changes…\"").contains("text \"Stage Changes\"")
+                .contains("text \"Open Changes\"");
+        app.press("Discard Changes…").settle();
+        assertThat(app.state().menu()).isEmpty();
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Discard changes to a.txt?"));
+        assertThat(Files.readString(root.resolve("a.txt"))).as("nothing happens before the answer")
+                .isEqualTo("one\nTWO\nthree\nfour\n");
+
+        // the answer: the file is as committed, its tab shows it, and git lists it no more
+        app.press("Discard").settle();
+        assertThat(app.state().toasts().shown()).as("an answered question goes away")
+                .noneMatch(t -> t.title().equals("Discard changes to a.txt?"));
+        assertThat(Files.readString(root.resolve("a.txt"))).isEqualTo("one\ntwo\nthree\n");
+        assertThat(lists(app).unstaged()).extracting(GitPanel::pathOf).containsExactly("fresh.txt");
+        assertThat(app.state().docs().stream().filter(d -> d.path().equals(Optional.of(root.resolve("a.txt"))))
+                .map(d -> d.asText().orElseThrow().text().toString())).containsExactly("one\ntwo\nthree\n");
+
+        // an untracked file is deleted, and its tab closes
+        rightClickInPanel(app, "fresh.txt");
+        assertThat(app.dump()).contains("text \"Delete File…\"").contains("text \"Add to .gitignore\"");
+        app.press("Delete File…").settle();
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Delete fresh.txt?"));
+        app.press("Discard").settle();
+        assertThat(root.resolve("fresh.txt")).doesNotExist();
+        assertThat(app.state().docs()).noneMatch(d -> d.path().equals(Optional.of(root.resolve("fresh.txt"))));
+        assertThat(lists(app).size()).isZero();
+        assertThat(app.dump()).contains("Nothing to commit");
+    }
+
+    @Example
+    void aStagedChangeSurvivesDiscardingTheGroupAndTheDiffOffersDiscardToo() throws IOException {
+        write("a.txt", "one\nSTAGED\nthree\n");
+        git("add", "a.txt");
+        write("a.txt", "one\nSTAGED\nthree\nand more\n");
+        var app = pad().press("Git\u00a03").settle(); // a.txt staged and changed again, fresh.txt untracked
+
+        app.send(new GitPanel.OpenDiff("a.txt", false)).settle();
+        assertThat(app.dump()).contains("text \"Discard File…\"");
+        // the group's own button asks for every file in it
+        app.send(new GitPanel.DiscardAsk(lists(app).unstaged().stream().map(GitPanel::pathOf).toList())).settle();
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Discard changes to 2 files?")
+                && t.message().contains("1 untracked file is deleted"));
+        // the toast's answer (the dialog's hunks have Discard buttons of their own)
+        app.send(app.state().toasts().shown().getLast().action().orElseThrow().message()).settle();
+        assertThat(Files.readString(root.resolve("a.txt"))).isEqualTo("one\nSTAGED\nthree\n");
+        assertThat(root.resolve("fresh.txt")).doesNotExist();
+        assertThat(lists(app).staged()).extracting(GitPanel::pathOf).containsExactly("a.txt");
+        assertThat(lists(app).unstaged()).isEmpty();
+        assertThat(app.state().harness().dialog()).as("the diff had nothing left: it closes").isEmpty();
+        assertThat(gitOut("diff", "--cached")).contains("+STAGED");
+    }
+
     @Example
     void aFailedCommitSaysWhyAndKeepsTheMessage() throws IOException {
         Files.createDirectories(root.resolve(".git/hooks"));

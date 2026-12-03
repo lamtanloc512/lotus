@@ -148,6 +148,24 @@ final class ScriptedGit implements GitPort {
         throw nope();
     }
 
+    /** Puts each tracked file back as {@code head} has it and deletes each untracked one, on disk. */
+    @Override
+    public void discard(Path r, List<String> tracked, List<String> untracked) throws IOException {
+        if (failing) {
+            throw nope();
+        }
+        asked.add("discard " + tracked + " " + untracked);
+        for (var path : tracked) {
+            var text = head.get(path);
+            if (text != null) {
+                java.nio.file.Files.writeString(r.resolve(path), text);
+            }
+        }
+        for (var path : untracked) {
+            java.nio.file.Files.deleteIfExists(r.resolve(path));
+        }
+    }
+
     @Override
     public void apply(Path r, String path, Patch patch, Apply how) {
         throw nope();

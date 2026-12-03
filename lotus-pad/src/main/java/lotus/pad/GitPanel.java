@@ -25,9 +25,10 @@ import lotus.kit.Type;
 
 /**
  * The git panel (task 4.4): the sidebar's second page beside the folder tree. It lists the open repository's changes
- * in three groups (conflicts, staged, not staged), stages and unstages files, opens a file's diff in a dialog where
- * each hunk is staged, unstaged or discarded, commits what is staged with a message (or amends the last commit),
- * and switches or creates branches from a menu.
+ * in three groups (conflicts, staged, not staged), stages and unstages files, discards what is not staged (a file, a
+ * group, from its row, its right-click menu or its diff, after a confirmation, since it cannot be undone), opens a
+ * file's diff in a dialog where each hunk is staged, unstaged or discarded, commits what is staged with a message
+ * (or amends the last commit), and switches or creates branches from a menu.
  *
  * <p>The model and the update are pure; git runs in commands through {@link GitPort}. The repository's status is the
  * one {@link Changes} already keeps, and every change here asks it again ({@link Changes#refresh}), so the panel,
@@ -153,6 +154,48 @@ final class GitPanel {
         return s.amend() ? !status.head().oid().isEmpty() : anything && !s.message().isBlank();
     }
 
+    /**
+     * What discarding the changes of {@code paths} that are not staged does: the tracked files go back to the index,
+     * the untracked ones are deleted. Conflicts, ignored files, paths with nothing unstaged and paths the status does
+     * not list are left out, so a discard never touches a staged change or a conflict. Pure.
+     */
+    record Discarding(List<String> tracked, List<String> untracked) {
+        Discarding {
+            tracked = List.copyOf(tracked);
+            untracked = List.copyOf(untracked);
+        }
+
+        boolean isEmpty() {
+            return tracked.isEmpty() && untracked.isEmpty();
+        }
+
+        int size() {
+            return tracked.size() + untracked.size();
+        }
+    }
+
+    /** What discarding {@code paths} (as {@link #pathOf} writes them) would do in {@code status}. Pure. */
+    static Discarding discarding(Git.Status status, List<String> paths) {
+        var wanted = new java.util.HashSet<>(paths);
+        var tracked = new ArrayList<String>();
+        var untracked = new ArrayList<String>();
+        for (var e : status.entries()) {
+            var path = pathOf(e);
+            if (!wanted.contains(path)) {
+                continue;
+            }
+            switch (e) {
+                case Git.Untracked _ -> untracked.add(path);
+                case Git.Changed c when c.unstaged() -> tracked.add(path);
+                case Git.Renamed r when r.unstaged() -> tracked.add(path);
+                default -> {
+                    // a conflict, an ignored file, or nothing but a staged change
+                }
+            }
+        }
+        return new Discarding(tracked, untracked);
+    }
+
     /** Hunk {@code i} of {@code patch} alone, as {@code git apply} takes it. Pure. */
     static Patch hunk(Patch patch, int i) {
         return new Patch(List.of(patch.hunks().get(i)), patch.binary());
@@ -163,7 +206,7 @@ final class GitPanel {
     /** Messages of the git panel. */
     sealed interface Msg extends Pad.Msg permits Show, Message, Amend, Stage, Unstage, Commit, Committed, Wrote,
             ShowBranches, BranchesRead, SwitchTo, NewBranch, BranchName, CreateBranch, CancelBranch, OpenDiff,
-            DiffRead, Hunk, ArmDiscard, OpenFile {
+            DiffRead, Hunk, ArmDiscard, OpenFile, DiscardAsk, Discard, Discarded {
     }
 
     /** Show the git panel ({@code true}) or the folder tree in the sidebar. */
@@ -253,6 +296,27 @@ final class GitPanel {
 
     /** Ask for a second press before discarding hunk {@code index}. */
     record ArmDiscard(int index) implements Msg {
+    }
+
+    /** Ask before discarding the changes of {@code paths} that are not staged. */
+    record DiscardAsk(List<String> paths) implements Msg {
+        DiscardAsk {
+            paths = List.copyOf(paths);
+        }
+    }
+
+    /** Discard the changes of {@code paths} that are not staged, as {@link #discarding} says: confirmed. */
+    record Discard(List<String> paths) implements Msg {
+        Discard {
+            paths = List.copyOf(paths);
+        }
+    }
+
+    /** A discard ended; the open files in {@code folders} are read again. */
+    record Discarded(java.util.Set<Path> folders, Result<Boolean> result, Optional<Diff> reopen) implements Msg {
+        Discarded {
+            folders = java.util.Set.copyOf(folders);
+        }
     }
 
     // ---- update ---------------------------------------------------------------------------------
@@ -384,6 +448,45 @@ final class GitPanel {
                             new Diff(path, staged, patch, -1)))));
                 }, e -> Toasts.show(m, Kit.Tone.ERROR, "Could not read the diff", e));
             }
+            case DiscardAsk(var paths) -> {
+                var closed = m.menu(Optional.empty());
+                var plan = repo(m).map(r -> discarding(r.status(), paths));
+                if (plan.isEmpty() || plan.get().isEmpty()) {
+                    yield Next.of(closed);
+                }
+                yield Toasts.show(closed, Kit.Tone.WARNING, askTitle(plan.get()), askDetail(plan.get()),
+                        Optional.of(new Toasts.Action("Discard", new Discard(paths))));
+            }
+            case Discard(var paths) when top.isPresent() -> {
+                var plan = discarding(repo(m).orElseThrow().status(), paths);
+                if (plan.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var root = top.get();
+                var deleted = plan.untracked().stream().map(p -> root.resolve(p).normalize()).toList();
+                // tabs of the files deleted close, unless they hold unsaved text
+                var after = Menus.closeWhere(m, i -> m.docs().get(i).path()
+                        .filter(f -> deleted.stream().anyMatch(f::startsWith)).isPresent());
+                var folders = new java.util.HashSet<Path>();
+                for (var p : plan.tracked()) {
+                    folders.add(root.resolve(p).normalize().getParent());
+                }
+                for (var p : deleted) {
+                    folders.add(p.getParent());
+                }
+                var reopen = m.harness().dialog().filter(d -> d instanceof Diff x && !x.staged()
+                        && paths.contains(x.path())).map(d -> (Diff) d);
+                yield Next.of(after, Cmd.perform(() -> {
+                    git.discard(root, plan.tracked(), plan.untracked());
+                    return true;
+                }, r -> new Discarded(folders, r, reopen)));
+            }
+            case Discard _ -> Next.of(m);
+            case Discarded(var folders, var result, var reopen) -> {
+                var next = update(m, new Wrote("Could not discard the changes", result, reopen), env);
+                var reread = Pad.update(next.state(), new Pad.Changed(folders), env); // open files show the disk again
+                yield Next.of(reread.state(), next.cmd().combine(reread.cmd()));
+            }
             case ArmDiscard(var index) -> m.harness().dialog().filter(d -> d instanceof Diff)
                     .map(d -> Next.<Pad.Model, Pad.Msg>of(m.harness(m.harness().dialog(Optional.of(
                             new Diff(((Diff) d).path(), ((Diff) d).staged(), ((Diff) d).patch(), index))))))
@@ -413,6 +516,28 @@ final class GitPanel {
     private static Cmd<Pad.Msg> readDiff(GitPort git, Path root, String path, boolean staged) {
         return Cmd.perform(() -> git.diff(root, staged ? Git.Compare.STAGED : Git.Compare.UNSTAGED, path, 3),
                 r -> new DiffRead(path, staged, r));
+    }
+
+    /** The confirmation's title: what is about to be lost. */
+    static String askTitle(Discarding plan) {
+        if (plan.size() == 1) {
+            var path = plan.tracked().isEmpty() ? plan.untracked().getFirst() : plan.tracked().getFirst();
+            var name = path.substring(path.lastIndexOf('/') + 1);
+            return plan.tracked().isEmpty() ? "Delete " + name + "?" : "Discard changes to " + name + "?";
+        }
+        return "Discard changes to " + plan.size() + " files?";
+    }
+
+    /** The confirmation's text: what happens, and that it cannot be undone. */
+    static String askDetail(Discarding plan) {
+        if (plan.tracked().isEmpty()) {
+            return (plan.size() == 1 ? "It is untracked, so it is" : "They are untracked, so they are")
+                    + " deleted for good.";
+        }
+        var untracked = plan.untracked().size();
+        return "Changes that are not staged are lost for good"
+                + (untracked == 0 ? "" : untracked == 1 ? "; 1 untracked file is deleted" : "; " + untracked
+                + " untracked files are deleted") + ". Staged changes stay.";
     }
 
     /** The first line of a commit message. */
@@ -530,9 +655,11 @@ final class GitPanel {
         var t = k.theme();
         var paths = entries.stream().map(GitPanel::pathOf).toList();
         Pad.Msg all = staged ? new Unstage(paths) : new Stage(paths);
+        Node<Pad.Msg> discardAll = staged || conflicts ? ui.row()
+                : k.iconButton(Icons.UNDO, new DiscardAsk(paths), Kit.Size.XS);
         var head = ui.row(k.text(title.toUpperCase(java.util.Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
                         .color(t.mutedForeground()).grow(1),
-                k.badge(String.valueOf(entries.size()), Kit.Variant.SECONDARY),
+                k.badge(String.valueOf(entries.size()), Kit.Variant.SECONDARY), discardAll,
                 k.iconButton(staged ? Icons.MINUS : Icons.PLUS, all, Kit.Size.XS))
                 .gap(t.space(1)).align(Align.CENTER).height(t.space(7));
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -542,7 +669,10 @@ final class GitPanel {
         return ui.column(head, ui.column(rows));
     }
 
-    /** A file's row: its icon, name and folder, its status letter, and the button that moves it across. */
+    /**
+     * A file's row: its icon, name and folder, its status letter, Discard (for a change not staged) and the button
+     * that moves it across; a right click opens its menu.
+     */
     private static Node.Box<Pad.Msg> row(Kit<Pad.Msg> k, Git.Entry e, boolean staged, boolean conflict) {
         var ui = k.ui();
         var t = k.theme();
@@ -554,12 +684,16 @@ final class GitPanel {
         Pad.Msg open = e instanceof Git.Untracked || conflict ? new OpenFile(path) : new OpenDiff(path, staged);
         var button = k.iconButton(staged ? Icons.MINUS : Icons.PLUS,
                 staged ? new Unstage(List.of(path)) : new Stage(List.of(path)), Kit.Size.XS);
+        Node<Pad.Msg> discard = staged || conflict ? ui.row()
+                : k.iconButton(Icons.UNDO, new DiscardAsk(List.of(path)), Kit.Size.XS);
+        var target = new Menus.GitFile(path, staged, e instanceof Git.Untracked, conflict);
         return k.item(Kit.Size.SM, false, List.of(PadView.fileGlyph(k, name, PadView.GLYPH),
-                        k.text(name, Type.SM).color(t.foreground()).maxLines(1).noWrap(),
-                        k.text(folder, Type.XS).color(t.mutedForeground()).maxLines(1).keepEnd().grow(1),
+                        // the folder gives its room up first, then a long name ends in an ellipsis: the buttons stay
+                        k.text(name, Type.SM).color(t.foreground()).maxLines(1),
+                        k.text(folder, Type.XS).color(t.mutedForeground()).maxLines(1).keepEnd().grow(1).giveUp(1),
                         k.text(letter(e, staged), Type.XS).fontFamily(t.fonts().mono()).color(tint).width(10),
-                        button))
-                .onPress(open);
+                        discard, button))
+                .onPress(open).onContextMenu(a -> new Menus.ShowMenu(target, a));
     }
 
     /** The path an entry's actions name: a renamed file's new name, an untracked folder without its slash. */
@@ -619,8 +753,11 @@ final class GitPanel {
                 .padding(Insets.all(t.space(6)))
                 : ui.column(rows).grow(1).scrollY().key("git-diff-" + d.path() + "-" + d.staged());
         var name = d.path().contains("/") ? d.path().substring(d.path().lastIndexOf('/') + 1) : d.path();
-        var whole = d.staged() ? k.button("Unstage File", new Unstage(List.of(d.path())), Kit.Variant.SECONDARY, Kit.Size.SM)
-                : k.button("Stage File", new Stage(List.of(d.path())), Kit.Variant.SECONDARY, Kit.Size.SM);
+        Node<Pad.Msg> whole = d.staged()
+                ? k.button("Unstage File", new Unstage(List.of(d.path())), Kit.Variant.SECONDARY, Kit.Size.SM)
+                : ui.row(k.button("Discard File…", new DiscardAsk(List.of(d.path())), Kit.Variant.GHOST, Kit.Size.SM),
+                        k.button("Stage File", new Stage(List.of(d.path())), Kit.Variant.SECONDARY, Kit.Size.SM))
+                        .gap(t.space(1));
         var header = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
                         k.text(d.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1).grow(1),
                         k.badge(d.staged() ? "Staged" : "Not staged", Kit.Variant.SECONDARY),

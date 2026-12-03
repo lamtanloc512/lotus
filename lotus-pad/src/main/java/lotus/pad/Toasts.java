@@ -55,7 +55,14 @@ final class Toasts {
     }
 
     /** Messages of the notifications. */
-    sealed interface Msg extends Pad.Msg permits Close {
+    sealed interface Msg extends Pad.Msg permits Close, Act {
+    }
+
+    /**
+     * Notification {@code id}'s button was pressed: it closes, then {@code message} is sent. An answered question
+     * (Delete? Discard?) leaves no button behind to press twice.
+     */
+    record Act(int id, Pad.Msg message) implements Msg {
     }
 
     /** Close notification {@code id} (its button, or its time ran out). */
@@ -146,14 +153,18 @@ final class Toasts {
         return Next.of(shown.state(), next.cmd().combine(shown.cmd()));
     }
 
+    /** {@link Close} here; {@link Act} closes and hands its message back for the caller to send. */
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg) {
         return switch (msg) {
-            case Close(var id) -> {
-                var list = new ArrayList<>(m.toasts().shown());
-                list.removeIf(t -> t.id() == id);
-                yield Next.of(m.toasts(new State(list, m.toasts().next())));
-            }
+            case Close(var id) -> Next.of(closed(m, id));
+            case Act(var id, var message) -> Next.of(closed(m, id));
         };
+    }
+
+    private static Pad.Model closed(Pad.Model m, int id) {
+        var list = new ArrayList<>(m.toasts().shown());
+        list.removeIf(t -> t.id() == id);
+        return m.toasts(new State(list, m.toasts().next()));
     }
 
     /** The notifications, as a layer over everything, if any show. */
@@ -164,7 +175,8 @@ final class Toasts {
         var cards = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
         for (var t : m.toasts().shown()) {
             cards.add(k.toast(t.tone(), t.title(), t.message(),
-                    t.action().map(a -> Map.entry(a.label(), a.message())), new Close(t.id())).key(t.id()));
+                    t.action().map(a -> Map.entry(a.label(), (Pad.Msg) new Act(t.id(), a.message()))),
+                    new Close(t.id())).key(t.id()));
         }
         return Optional.of(k.toasts(cards));
     }
