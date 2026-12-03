@@ -71,7 +71,7 @@ class AgentChatTest {
                 emit.accept(new AgentEvent.ToolResult("c2", "Edited", AgentEvent.Outcome.DONE));
             }
             emit.accept(new AgentEvent.Text("b1", reply));
-            emit.accept(new AgentEvent.Usage(42_000, 300));
+            emit.accept(new AgentEvent.Usage(42_000, 0, 300, 128_000));
             emit.accept(new AgentEvent.Finished("", false));
         }
 
@@ -255,7 +255,7 @@ class AgentChatTest {
         app.clickOn("GPT B").settle();
         assertThat(port.configured).extracting(AgentSettings::model).containsExactly("gpt-b");
         assertThat(app.state().harness().model()).isEqualTo("gpt-b");
-        assertThat(HarnessView.contextWindow(app.state().harness())).isEqualTo(200_000);
+        assertThat(ContextUse.of(app.state().harness()).window()).isEqualTo(200_000);
         assertThat(app.state().menu()).isEmpty();
         assertThat(app.dump()).contains("text \"GPT B\""); // the chip names it as the service does
     }
@@ -274,7 +274,7 @@ class AgentChatTest {
         var app = asked(port);
         app.key("mod-alt-b").settle();
         var dump = app.dump();
-        assertThat(dump).contains("text \"1 request  ·  2 tool calls\"").contains("text \"42K of 128K  ·  33%\"")
+        assertThat(dump).contains("text \"1 request  ·  2 tool calls\"").contains("text \"42K of 128K tokens  ·  33%\"")
                 .contains("text \"1 changed  ·  +1 −1\"").contains("text \"Commands\"")
                 .contains("text \"Ask before edits\"");
         assertThat(dump).contains("text \"1 file changed\""); // the turn's own summary under the answer

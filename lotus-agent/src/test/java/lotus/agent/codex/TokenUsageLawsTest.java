@@ -71,4 +71,29 @@ class TokenUsageLawsTest {
                 + "\"cached_input_tokens\":200000,\"output_tokens\":3100}}");
         assertThat(done).isEqualTo(List.of(new CodexEvents.Done(3_100)));
     }
+
+    /** What {@code codex app-server}'s {@code model/list} says: efforts per model, hidden models left out, no window. */
+    @Example
+    void theModelListGivesEachModelsEfforts() throws Exception {
+        var answer = JSON.readTree("""
+                {"data":[
+                {"id":"gpt-6-luna","model":"gpt-6-luna","displayName":"GPT-6-Luna","hidden":false,"isDefault":false,
+                 "supportedReasoningEfforts":[{"reasoningEffort":"minimal","description":""},
+                 {"reasoningEffort":"low","description":""},{"reasoningEffort":"xhigh","description":""},
+                 {"reasoningEffort":"max","description":""}]},
+                {"id":"gpt-6.2-sol","model":"gpt-6.2-sol","displayName":"GPT-6.2-Sol","hidden":false,"isDefault":true,
+                 "supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"medium"},
+                 {"reasoningEffort":"high"},{"reasoningEffort":"xhigh"},{"reasoningEffort":"max"},
+                 {"reasoningEffort":"ultra"}]},
+                {"id":"old","model":"old","displayName":"Old","hidden":true,"supportedReasoningEfforts":[]}]}""");
+        var models = Codex.listed(answer);
+        assertThat(models).extracting(lotus.agent.scope.Catalog.Entry::id).containsExactly("gpt-6.2-sol", "gpt-6-luna");
+        assertThat(models.getFirst().efforts()).containsExactly(lotus.agent.scope.AgentSettings.Effort.LOW,
+                lotus.agent.scope.AgentSettings.Effort.MEDIUM, lotus.agent.scope.AgentSettings.Effort.HIGH,
+                lotus.agent.scope.AgentSettings.Effort.EXTRA, lotus.agent.scope.AgentSettings.Effort.MAX,
+                lotus.agent.scope.AgentSettings.Effort.ULTRA);
+        assertThat(models.get(1).efforts()).containsExactly(lotus.agent.scope.AgentSettings.Effort.LOW,
+                lotus.agent.scope.AgentSettings.Effort.EXTRA, lotus.agent.scope.AgentSettings.Effort.MAX);
+        assertThat(models).allMatch(e -> e.context() == 0);
+    }
 }

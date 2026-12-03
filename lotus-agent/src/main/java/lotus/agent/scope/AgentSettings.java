@@ -46,7 +46,11 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
      * reasoning effort.
      */
     public enum Effort {
-        LOW("low", "low"), MEDIUM("medium", "medium"), HIGH("high", "high"), EXTRA("xhigh", "high");
+        LOW("low", "low"), MEDIUM("medium", "medium"), HIGH("high", "high"), EXTRA("xhigh", "high"),
+        /** Past extra high: what Codex lists for its newest models. */
+        MAX("max", "high"),
+        /** The most a model of Codex takes. */
+        ULTRA("ultra", "high");
 
         /** Claude's {@code output_config.effort}. */
         public final String claude;
@@ -65,7 +69,14 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
                 case MEDIUM -> "Medium";
                 case HIGH -> "High";
                 case EXTRA -> "Extra high";
+                case MAX -> "Max";
+                case ULTRA -> "Ultra";
             };
+        }
+
+        /** The effort a command line calls {@code name} ({@code xhigh}, {@code max}…); empty for a name it does not take. */
+        public static java.util.Optional<Effort> named(String name) {
+            return java.util.Arrays.stream(values()).filter(e -> e.claude.equals(name)).findFirst();
         }
     }
 

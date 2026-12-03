@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.api.Align;
 import lotus.api.Anchor;
 import lotus.api.Cmd;
 import lotus.api.Next;
@@ -695,31 +696,123 @@ final class Menus {
         return k.popover(at, Kit.MENU_WIDTH, room, scrolling, new CloseMenu());
     }
 
-    /** How full the context window is: a bar, the numbers, and a way to start afresh. */
+    /** The colour of a context bar at {@code level}: calm, then the warning, then the danger of the theme. */
+    static lotus.api.Color levelColor(ContextUse.Level level, lotus.kit.Theme t) {
+        return switch (level) {
+            case NORMAL -> t.mutedForeground();
+            case WARNING -> t.warning();
+            case DANGER -> t.destructive();
+        };
+    }
+
+    /** What the window's size rests on, in a few words. */
+    static String sourceLabel(ContextUse use, String backend) {
+        return switch (use.source()) {
+            case REPORTED -> "Reported by " + (backend.isEmpty() ? "the model" : backend);
+            case LISTED -> "From the model list";
+            case TABLE -> "Estimate";
+            case UNKNOWN -> "Size unknown";
+        };
+    }
+
+    /** The share of the window in use as the popover and the panel say it: "31.7K of 258.4K tokens", or the count alone. */
+    static String usedLine(ContextUse use) {
+        return !use.counted() ? "No calls yet" : use.known()
+                ? HarnessView.tokens(use.used()) + " of " + HarnessView.tokens(use.window()) + " tokens"
+                : HarnessView.tokens(use.used()) + " tokens";
+    }
+
+    /** One sentence under the numbers: what to know about the window now. */
+    static String contextHint(ContextUse use, Harness.State h) {
+        if (!use.counted()) {
+            return "Counted after the model's first reply.";
+        }
+        if (!use.known()) {
+            return "The window's size is shown once the model's backend reports it.";
+        }
+        if (use.due() && h.session().busy()) {
+            return "The session is compacted by itself when this turn ends.";
+        }
+        if (use.due()) {
+            return "Nearly full: compact now, or the next turn's end does it.";
+        }
+        return "Everything the model reads each call: the conversation, files, system prompt and tools. Compacts by itself at "
+                + Math.round(100 * Harness.COMPACT_AT) + "%.";
+    }
+
+    /**
+     * How full the context window is: the share as a bar, the count against the window and where the window
+     * comes from, what was served from the cache and written, a line of advice, and the two ways out (sum the
+     * conversation up, or start afresh), as quiet buttons. The panel's height is the sum of its rows, so it opens
+     * where it fits.
+     */
     private static lotus.api.Node<Pad.Msg> usage(Pad.Model m, Anchor at, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var h = m.harness();
-        var used = h.session().usage();
-        int window = HarnessView.contextWindow(h);
-        double f = Math.clamp(used.context() / (double) window, 0, 1);
-        float width = 300;
-        float bar = width - 2 * t.space(4);
-        var track = ui.row(ui.row().width(Math.max(2, (float) (bar * f))).height(6).radius(3)
-                        .background(f > 0.8 ? t.warning() : t.foreground()))
-                .width(bar).height(6).radius(3).background(t.muted());
-        var panel = ui.column(
-                        k.text("Context window", Type.SM).fontWeight(lotus.api.FontWeight.SEMI_BOLD).color(t.foreground()),
-                        track,
-                        k.text(HarnessView.tokens(used.context()) + " of " + HarnessView.tokens(window) + " tokens ("
-                                + Math.round(f * 100) + "%)", Type.XS).color(t.mutedForeground()),
-                        k.separator(),
-                        k.text("The model reads the whole session each time: the conversation, files it read, the"
-                                + " system prompt and tools. It has written " + HarnessView.tokens(used.output())
-                                + " tokens so far.", Type.XS).color(t.mutedForeground()),
-                        k.button("New session", new Harness.NewSession(), Kit.Variant.SECONDARY, Kit.Size.SM))
-                .gap(t.space(2.5f)).width(width).padding(Insets.all(t.space(4))).radius(t.radiusLg())
+        var use = ContextUse.of(h);
+        var used = use.usage();
+        float width = 320;
+        float pad = t.space(4);
+        float gap = t.space(2);
+        float line = 16;
+        var color = levelColor(use.level(), t);
+        var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        float height = 0;
+
+        rows.add(ui.row(k.text("Context window", Type.SM).fontWeight(lotus.api.FontWeight.SEMI_BOLD).color(t.foreground())
+                        .grow(1).maxLines(1),
+                k.text(use.known() && use.counted() ? use.percent() + "%" : "", Type.SM)
+                        .fontWeight(lotus.api.FontWeight.SEMI_BOLD).color(use.level() == ContextUse.Level.NORMAL
+                                ? t.foreground() : color).noWrap()).align(Align.CENTER).height(20).key("title"));
+        height += 20;
+
+        // the fill is a share of the track by flex, so the bar needs no width of its own
+        float f = (float) use.fraction();
+        var fill = use.known() && use.counted() ? Math.max(f, 0.01f) : 0f;
+        rows.add(ui.row(ui.row().width(0).grow(fill).background(color), ui.row().width(0).grow(1 - fill))
+                .height(6).radius(3).background(t.muted()).clip().key("bar"));
+        height += 6;
+
+        rows.add(ui.row(k.text(usedLine(use), Type.XS).color(t.foreground()).noWrap(),
+                ui.spacer(), k.text(sourceLabel(use, h.layout().chat().backend()), Type.XS).color(t.mutedForeground())
+                        .maxLines(1)).gap(t.space(2)).align(Align.CENTER).height(line).key("used"));
+        height += line;
+
+        rows.add(k.separator().key("rule"));
+        height += 1;
+
+        var facts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        if (use.counted() && used.cached() > 0) {
+            facts.add(fact(k, "Read from the cache", HarnessView.tokens(used.cached()) + " ("
+                    + Math.round(100.0 * used.cached() / used.context()) + "%)").key("cached"));
+        }
+        facts.add(fact(k, "Written this session", HarnessView.tokens(used.output())).key("written"));
+        rows.add(ui.column(facts).gap(t.space(1)).key("facts"));
+        height += facts.size() * line + (facts.size() - 1) * t.space(1);
+
+        rows.add(ui.column(k.text(contextHint(use, h), Type.XS).color(t.mutedForeground()).maxLines(3)).height(3 * line).key("hint"));
+        height += 3 * line;
+
+        var actions = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        boolean canCompact = !h.session().busy() && h.session().items().stream().anyMatch(i -> i instanceof lotus.agent.Session.User);
+        if (canCompact) {
+            actions.add(HarnessView.quiet(k, Icons.SCISSORS, "Compact now", new Harness.Compact()).key("compact"));
+        }
+        actions.add(HarnessView.quiet(k, Icons.PLUS, "New session", new Harness.NewSession()).key("new"));
+        rows.add(ui.row(actions).gap(t.space(1)).align(Align.CENTER).key("actions"));
+        height += k.metrics(Kit.Size.XS).height();
+
+        height += (rows.size() - 1) * gap + 2 * pad;
+        var panel = ui.column(rows).gap(gap).width(width).height(height).padding(Insets.all(pad)).radius(t.radiusLg())
                 .border(1, t.border()).background(t.card()).shadow(k.shadowLg());
-        return k.popover(at, width, 330, panel, new CloseMenu());
+        return k.popover(at, width, height, panel, new CloseMenu());
+    }
+
+    /** A label on the left, its value on the right. */
+    private static lotus.api.Node.Box<Pad.Msg> fact(Kit<Pad.Msg> k, String label, String value) {
+        var t = k.theme();
+        return k.ui().row(k.text(label, Type.XS).color(t.mutedForeground()).grow(1).maxLines(1),
+                k.text(value, Type.XS).color(t.foreground()).noWrap()).align(Align.CENTER).height(16);
     }
 }

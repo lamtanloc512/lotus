@@ -63,7 +63,10 @@ changed, the composer chooses the model, and a side panel or footer counts conte
 
    Picking a model configures the agent (`Catalog.use` where the service decides the API per model, only the model
    for Codex), remembers it as recent and saves the prefs, so it applies to the next request. The context window
-   shown comes from the service's list when it says. The menu's own layer is a scrim and a panel that do not nest,
+   shown comes from what the backend reported while it worked (Codex's token usage, Claude Code's result),
+   else from the service's list when it says, else from a short table, else nothing: a model no one knows has no
+   percentage until a report comes (CLAUDE.md, "Context usage"). The effort row lists the efforts the model's own list
+   gives (Codex: up to six, in one row with its label above). The menu's own layer is a scrim and a panel that do not nest,
    so a press on the panel's blank parts does not close it. Laws and examples: `ModelMenuTest`.
    What a real window may still show differently: the focus the field takes when the menu opens (checked headless
    only), and the wheel's feel over the list.

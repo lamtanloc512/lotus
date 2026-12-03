@@ -78,11 +78,12 @@ class HarnessTest {
                 emit.accept(new AgentEvent.ToolResult("c1", "The user said no.", AgentEvent.Outcome.DENIED));
             }
             emit.accept(new AgentEvent.Text("b2", "Done."));
-            emit.accept(new AgentEvent.Usage(context, 10));
+            emit.accept(new AgentEvent.Usage(context, 0, 10, window));
             emit.accept(new AgentEvent.Finished("", false));
         }
 
         int context = 1000;
+        int window = 128_000;
         final List<String> summarized = new ArrayList<>();
 
         @Override
@@ -263,11 +264,38 @@ class HarnessTest {
         assertThat(agent.requests.getLast()).contains("Summary of the conversation before: We changed the greeting")
                 .doesNotContain("User: Say new").endsWith("Now in French");
 
-        agent.context = 120_000; // of the scripted model's 128,000
+        agent.context = 120_000; // of the 128,000 the model reports
         app.press("Allow").settle();
         assertThat(agent.summarized).hasSize(2);
         assertThat(app.state().harness().session().items().getLast()).isInstanceOf(lotus.agent.Session.Summary.class);
         assertThat(app.state().harness().session().usage().context()).isZero();
+    }
+
+    /**
+     * The window the backend reports decides when a session compacts by itself: 128,700 tokens of a 258,400 window
+     * is half full, and a window nobody reported is no reason to compact at all.
+     */
+    @Example
+    void aSessionCompactsAtTheReportedWindowNotAGuess() {
+        var agent = new Scripted();
+        agent.context = 128_700;
+        agent.window = 258_400;
+        var app = harness(agent);
+        app.type("Say new").key("enter").settle().press("Allow").settle();
+        assertThat(agent.summarized).isEmpty();
+        assertThat(app.state().harness().session().usage()).isEqualTo(new Session.Usage(128_700, 0, 10, 258_400));
+
+        var unknown = new Scripted();
+        unknown.context = 900_000;
+        unknown.window = 0;
+        var other = harness(unknown);
+        other.type("Say new").key("enter").settle().press("Allow").settle();
+        assertThat(unknown.summarized).isEmpty();
+        assertThat(ContextUse.of(other.state().harness()).known()).isFalse();
+
+        agent.context = 210_000; // 81% of 258,400
+        app.type("More").key("enter").settle().press("Allow").settle();
+        assertThat(agent.summarized).hasSize(1);
     }
 
     /** A request written while the agent works waits, shows above the composer, and goes out when the turn ends. */
@@ -492,7 +520,7 @@ class HarnessTest {
             }
         };
         var app = harness(agent);
-        app.clickOn("Medium").settle().clickOn("Max").settle();
+        app.clickOn("Medium").settle().clickOn("X-High").settle();
         assertThat(app.state().harness().effort()).isEqualTo(lotus.agent.scope.AgentSettings.Effort.EXTRA);
         assertThat(saved).extracting(lotus.agent.scope.AgentSettings::effort)
                 .containsExactly(lotus.agent.scope.AgentSettings.Effort.EXTRA);
@@ -514,11 +542,14 @@ class HarnessTest {
     void usageFillsTheContextRing() {
         var app = harness(new Scripted());
         var id = app.state().harness().session().id();
-        app.send(new Harness.Event(id, new AgentEvent.Usage(50_000, 300)))
-                .send(new Harness.Event(id, new AgentEvent.Usage(64_000, 200))).settle();
-        assertThat(app.state().harness().session().usage()).isEqualTo(new Session.Usage(64_000, 500));
+        app.send(new Harness.Event(id, new AgentEvent.Usage(50_000, 0, 300, 0)))
+                .send(new Harness.Event(id, new AgentEvent.Usage(64_000, 0, 200, 0))).settle();
+        assertThat(app.state().harness().session().usage()).isEqualTo(new Session.Usage(64_000, 0, 500, 0));
         app.send(new Menus.ShowMenu(new Menus.Usage(), new lotus.api.Anchor(1000, 700, 1300, 820, 32, 32))).settle();
-        assertThat(app.dump()).contains("64K of 128K tokens (50%)"); // "scripted" is not a Claude model
+        // "scripted" is no model the program knows and no backend has reported a window: the count, not a share
+        assertThat(app.dump()).contains("64K tokens").contains("Size unknown").doesNotContain("128K");
+        app.send(new Harness.Event(id, new AgentEvent.Usage(0, 0, 0, 258_400))).settle();
+        assertThat(app.dump()).contains("64K of 258.4K tokens").contains("25%").contains("Reported by");
     }
 
     /** Dragging the splitter moves the sidebar's edge with the pointer, and the width is saved at the end. */

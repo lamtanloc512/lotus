@@ -44,9 +44,17 @@ public final class Catalog {
      * @param context how many tokens it reads at once, or 0 when the list does not say
      * @param api     how it is reached
      * @param address where that API is for this model, or {@code ""} for the service's usual address
+     * @param efforts the efforts it takes, lowest first, or empty when the list does not say
      */
-    public record Entry(String id, String name, int context, Api api, String address) {
+    public record Entry(String id, String name, int context, Api api, String address,
+                        List<AgentSettings.Effort> efforts) {
+        /** A model whose list does not say which efforts it takes. */
+        public Entry(String id, String name, int context, Api api, String address) {
+            this(id, name, context, api, address, List.of());
+        }
+
         public Entry {
+            efforts = List.copyOf(efforts);
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(api, "api");

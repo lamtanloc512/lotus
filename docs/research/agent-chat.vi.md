@@ -61,7 +61,7 @@ Ghi chú này không tải trang nào: nó viết từ những gì các công c�
 
    Chọn một model là cấu hình agent (`Catalog.use` nơi dịch vụ quyết định API theo từng model, chỉ đổi model với
    Codex), nhớ nó là gần đây và lưu prefs, áp dụng từ yêu cầu kế tiếp. Cửa sổ ngữ cảnh hiển thị lấy từ danh sách
-   của dịch vụ khi nó có nói. Lớp của menu là scrim và panel không lồng nhau, nên bấm vào chỗ trống của panel không
+   của dịch vụ khi nó có nói. Cửa sổ hiện ra lấy từ thứ backend đã báo khi làm việc (token usage của Codex, result của Claude Code), rồi từ danh sách của dịch vụ khi nó có nói, rồi từ một bảng ngắn, rồi không có gì: model không ai biết thì chưa có phần trăm cho tới khi có báo cáo (CLAUDE.md, "Context usage"). Hàng nỗ lực liệt kê các mức trong danh sách riêng của model (Codex: tới sáu mức, nằm một hàng với nhãn ở trên). Lớp của menu là scrim và panel không lồng nhau, nên bấm vào chỗ trống của panel không
    đóng menu. Luật và ví dụ: `ModelMenuTest`. Cửa sổ thật có thể còn khác ở: focus ô tìm kiếm khi menu mở (mới kiểm
    tra headless) và cảm giác của con lăn trên danh sách.
 5. **Khung bên phải.** Các mục gập được: Session (ngữ cảnh đã dùng so với cửa sổ kèm thanh, model và mức nỗ lực,
