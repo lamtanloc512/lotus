@@ -17,7 +17,7 @@ import net.jqwik.api.constraints.Chars;
 import net.jqwik.api.constraints.StringLength;
 
 /**
- * Drawing a transcript again works out no diff and reads no tool input again: a session that wrote a file of
+ * Drawing a transcript again works out no diff, reads no tool input and searches no output again: a session that wrote a file of
  * 20,000 lines, edited others and ran commands with 20,000 lines of output costs its diffs once.
  */
 class TranscriptCostTest {
@@ -32,11 +32,13 @@ class TranscriptCostTest {
         program.render(state);
         int diffs = Diffs.computed;
         int parses = Diffs.parsed;
+        int searches = AgentFiles.searched;
         for (int frame = 0; frame < 3; frame++) {
             program.render(state);
         }
         assertThat(Diffs.computed - diffs).as("diffs worked out again").isZero();
         assertThat(Diffs.parsed - parses).as("inputs read again").isZero();
+        assertThat(AgentFiles.searched - searches).as("outputs searched again for the files they name").isZero();
     }
 
     /** The remembered diff is the diff, a text written whole too. */

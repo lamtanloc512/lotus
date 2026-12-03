@@ -72,7 +72,7 @@ final class AgentFiles {
         var out = new LinkedHashSet<String>();
         for (int i = Math.max(0, first); i <= last && i < session.items().size(); i++) {
             if (session.items().get(i) instanceof Session.Tool tool && tool.name().equals("execute")) {
-                for (var name : FolderSnapshot.Changes.named(tool.output())) {
+                for (var name : named(tool)) {
                     if (!session.changes().containsKey(name)) {
                         out.add(name);
                     }
@@ -84,8 +84,20 @@ final class AgentFiles {
 
     /** The files a command's output names. */
     static List<String> named(Session.Tool tool) {
-        return FolderSnapshot.Changes.named(tool.output());
+        return NAMED.get(tool.output(), output -> {
+            searched++;
+            return FolderSnapshot.Changes.named(output);
+        });
     }
+
+    /** How many outputs were searched for the note rather than remembered. For tests. */
+    static volatile int searched;
+
+    /**
+     * The names read lately, by output: the transcript asks each command's output on every frame, and reading one
+     * searches it from its end for the note.
+     */
+    private static final Memo<String, List<String>> NAMED = new Memo<>(1024, 16_000_000, String::length);
 
     /**
      * The folders of {@code root} that listing again shows what the files at {@code paths} (relative to it) changed:
