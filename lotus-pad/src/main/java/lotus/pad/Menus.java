@@ -706,6 +706,9 @@ final class Menus {
         return out;
     }
 
+    /** How wide History is: its titles and what is said under them need room. */
+    private static final float HISTORY_WIDTH = 340;
+
     /** How many earlier sessions History lists. */
     private static final int EARLIER_SHOWN = 40;
 
@@ -719,7 +722,7 @@ final class Menus {
             case Usage() -> usage(m, menu.at(), k);
             case ModelPick(var open) -> ModelMenu.layer(m, menu, open, k);
             case ModePick() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);
-            case History() -> fitted(menu.at(), entries(m, menu), k, 300);
+            case History() -> fitted(menu.at(), entries(m, menu), k, HISTORY_WIDTH);
             default -> fitted(menu.at(), entries(m, menu), k, Kit.MENU_WIDTH);
         });
     }

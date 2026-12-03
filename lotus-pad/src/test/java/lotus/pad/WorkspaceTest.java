@@ -93,6 +93,8 @@ class WorkspaceTest {
     private Memory store;
     private final AtomicInteger quits = new AtomicInteger();
     private long now = 1_700_000_000_000L;
+    private lotus.process.ProcessPort port = lotus.process.ProcessPort.NONE;
+    private Optional<Path> chosen = Optional.empty();
 
     @BeforeTry
     void folders() throws IOException {
@@ -120,9 +122,9 @@ class WorkspaceTest {
     private Headless<Pad.Model, Pad.Msg> launch(boolean fresh, Prefs prefs) {
         now += 100_000;
         long at = now;
-        var env = new Pad.Env(quits::incrementAndGet, Optional::empty, p -> { }, new Quick(), p -> { }, Pad.Watcher.NONE,
+        var env = new Pad.Env(quits::incrementAndGet, () -> chosen, p -> { }, new Quick(), p -> { }, Pad.Watcher.NONE,
                 Pad.Shell.NONE, List::of, LanguagePort.NONE, new SessionFiles(sessions, at, () -> at),
-                lotus.git.GitPort.NONE, lotus.process.ProcessPort.NONE, HotExit.Backups.NONE, store);
+                lotus.git.GitPort.NONE, port, HotExit.Backups.NONE, store);
         return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN, prefs,
                         UserKeys.NONE, fresh), Size.of(1400, 900), TextMeasurer.monospace(), Platform.MAC)
                 .settle();
@@ -298,5 +300,68 @@ class WorkspaceTest {
         var again = launch();
         assertThat(again.state().projects().panel().shown()).isTrue();
         assertThat(again.state().live().views().get(again.state().docs().getFirst().id()).folds()).isEqualTo(folds);
+    }
+
+    @Example
+    void terminalsComeBackAsNewShellsInTheSameFolders() throws IOException {
+        var sub = Files.createDirectories(root.resolve("sub"));
+        port = new TerminalsTest.Recorded();
+        var app = launch();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        app.send(new Terminals.NewShell(Optional.of(root))).settle();
+        app.send(new Terminals.NewShell(Optional.of(sub))).settle();
+        app.send(new Terminals.Pick(app.state().terminals().tabs().getFirst().id())).settle();
+        app.send(new Pad.Quit()).settle();
+
+        var again = new TerminalsTest.Recorded();
+        port = again;
+        var back = launch();
+        assertThat(again.launches).extracting(l -> l.directory()).containsExactly(root, sub);
+        var s = back.state().terminals();
+        assertThat(s.open()).isTrue();
+        assertThat(s.tabs()).extracting(Terminals.Tab::folder).containsExactly(root, sub);
+        assertThat(s.shown().orElseThrow().folder()).isEqualTo(root);
+    }
+
+    @Example
+    void aTerminalFolderThatIsGoneIsNotStarted() throws IOException {
+        var sub = Files.createDirectories(root.resolve("sub"));
+        port = new TerminalsTest.Recorded();
+        var app = launch();
+        app.send(new Terminals.NewShell(Optional.of(sub))).settle();
+        app.send(new Pad.Quit()).settle();
+        Files.delete(sub);
+        var again = new TerminalsTest.Recorded();
+        port = again;
+        launch();
+        assertThat(again.launches).isEmpty();
+    }
+
+    @Example
+    void openingAnotherFolderKeepsThisWindowAndBringsBackTheOthers() throws IOException {
+        var other = Files.createDirectories(Files.createTempDirectory("workspace-other").resolve("proj")).toAbsolutePath().normalize();
+        Files.writeString(other.resolve("o.txt"), "other\n");
+        try {
+            var app = worked();
+            chosen = Optional.of(other);
+            var oldRoot = root;
+            var before = names(app);
+            // the other folder had its own window the last time
+            var seeded = new Workspace(false, true, Workspace.Page.FILES, false, List.of(), -1,
+                    List.of(new Workspace.FileTab(other.resolve("o.txt"), false, false, 2, 2, lotus.api.Viewport.START)), 0,
+                    Optional.empty(), false, List.of(), -1);
+            store.kept.put(other, Workspace.encode(seeded));
+            app.key("mod-o").settle();
+            assertThat(app.state().root()).isEqualTo(other);
+            assertThat(store.kept).as("this window was kept at once").containsKey(oldRoot);
+            int kept = Workspace.decode(store.kept.get(oldRoot)).fold(w -> w.files().size(), e -> -1);
+            assertThat(kept).isEqualTo(3);
+            assertThat(names(app)).startsWith("o.txt").containsAll(before);
+            assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        } finally {
+            try (var walk = Files.walk(other.getParent())) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
     }
 }
