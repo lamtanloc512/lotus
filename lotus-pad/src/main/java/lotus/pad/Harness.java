@@ -1208,7 +1208,7 @@ final class Harness {
     static Next<Pad.Model, Pad.Msg> submit(Pad.Model m, String request, Pad.Env env) {
         var h = m.harness();
         var s = h.session();
-        if (s.busy()) { // the model reads it at its next step
+        if (s.busy()) {
             var steered = s.steer(request);
             var next = m.harness(h.put(steered).draft(""));
             return h.layout().sending(s.id()).isPresent() ? Next.of(next) // asked once the one before is answered

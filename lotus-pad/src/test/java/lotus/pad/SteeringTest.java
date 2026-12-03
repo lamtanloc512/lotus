@@ -99,12 +99,12 @@ class SteeringTest {
         assertThat(app.state().harness().draft()).isEmpty();
 
         emit(app, new AgentEvent.ToolResult("c1", "BUILD SUCCESS", AgentEvent.Outcome.DONE));
-        assertThat(session(app).items().getLast()).isInstanceOf(Session.Steer.class); // still last, still waiting
+        assertThat(session(app).items().getLast()).as("still last, still waiting").isInstanceOf(Session.Steer.class);
         emit(app, new AgentEvent.Steered(waiting.getFirst().id()));
         emit(app, new AgentEvent.Text("b1", "Adding the test."));
         assertThat(app.dump()).contains("text \"Also add a test\"").doesNotContain(SteerView.WAITING);
         emit(app, new AgentEvent.Finished("", false));
-        assertThat(agent.requests).isEmpty(); // it went in the turn, not as a request of its own
+        assertThat(agent.requests).as("it went into the turn, not as a request of its own").isEmpty();
         assertThat(session(app).items()).extracting(i -> i.getClass().getSimpleName())
                 .containsExactly("User", "Tool", "Steer", "Reply");
     }
@@ -173,7 +173,7 @@ class SteeringTest {
         app.type("And the docs").key("enter").settle();
         assertThat(agent.steers).hasSize(2);
         emit(app, new AgentEvent.Finished("", false));
-        assertThat(agent.requests).containsExactly("Also add a test"); // first in line, ahead of what was queued
+        assertThat(agent.requests).as("first in line, ahead of what was queued").containsExactly("Also add a test");
         assertThat(queue(app)).containsExactly("And the docs", "Later");
         assertThat(session(app).items()).filteredOn(i -> i instanceof Session.User)
                 .extracting(i -> ((Session.User) i).text()).containsExactly("Fix the build", "Also add a test");

@@ -299,7 +299,7 @@ final class ScopeAgents implements AgentPort {
             app = server;
             agent = agents.get(root.toAbsolutePath().normalize());
         }
-        if (onServer.contains(session)) { // Codex's app server takes turn/steer
+        if (onServer.contains(session)) {
             return app.map(s -> s.steer(session, id, text)).orElse(false);
         }
         if (provider == AgentSettings.Provider.CODEX) {
