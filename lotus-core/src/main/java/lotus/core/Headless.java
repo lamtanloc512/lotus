@@ -94,7 +94,8 @@ public final class Headless<S, M> {
      * as {@code focus /1/0 input "hel|lo"} where {@code |} is the caret and {@code [..]} the selection. A box drawn
      * other than as it is now (fading, entering, turning, pulsing, shimmering) adds a line such as
      * {@code layer /1/0 opacity=0.42 offset=0,3.5 turn=120}, and a box leaving one such as
-     * {@code ghost /1/2 opacity=0.3}, so tests read motion at a moment of the virtual clock.
+     * {@code ghost /1/2 opacity=0.3}, so tests read motion at a moment of the virtual clock. Each text in the selection
+     * of rendered text adds a line such as {@code selected /1/0/3 2..7 "llo w"}: the characters selected.
      */
     public String dump() {
         var out = new StringBuilder(TreeDump.of(measured()));
@@ -106,6 +107,13 @@ public final class Headless<S, M> {
             }
         });
         out.append(Stage.describe(overlay(), input.motion().stage()));
+        input.textSelection().ifPresent(selection -> {
+            for (var part : TextSelections.parts(TextSelections.pieces(measured()), selection)) {
+                out.append("selected ").append(part.piece().id()).append(' ').append(part.from()).append("..")
+                        .append(part.to()).append(" \"")
+                        .append(part.piece().content(), part.from(), part.to()).append("\"\n");
+            }
+        });
         input.focus().ifPresent(f -> {
             out.append("focus ").append(f.id());
             FocusTree.find(loop.measured(), f.id()).ifPresent(t -> out.append(' ').append(
@@ -138,6 +146,15 @@ public final class Headless<S, M> {
     /** The focused text input's editing state, if a text input has focus. */
     public Optional<TextEdit> editing() {
         return input.focus().flatMap(Interaction.Focus::edit);
+    }
+
+    /**
+     * The text the selection of rendered text holds, as Copy would put it on the clipboard; empty when nothing is
+     * selected.
+     */
+    public String selectedText() {
+        return input.textSelection().map(selection -> TextSelections.copied(
+                TextSelections.parts(TextSelections.pieces(measured()), selection))).orElse("");
     }
 
     /** What the program last copied. */

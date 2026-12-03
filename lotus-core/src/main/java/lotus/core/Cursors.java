@@ -15,6 +15,8 @@ import lotus.api.Style;
  * <ol>
  *   <li>a node whose style sets {@link Style#cursor};</li>
  *   <li>a text input: the I-beam; an editor: the I-beam over its text (not its line numbers or minimap);</li>
+ *   <li>a selectable text ({@link Style#selectable}): the I-beam, decided by the nearest node around it that makes it
+ *       selectable, unless a node with a cursor style or a pressable box lies nearer the pointer (a link, a button);</li>
  *   <li>a box with a drag handler, unless a pressable node lies nearer the pointer (it takes the press): resize
  *       arrows along the axis it is dragged on;</li>
  * </ol>
@@ -22,7 +24,7 @@ import lotus.api.Style;
  *
  * <p>Laws (see {@code CursorsLawsTest}): the shape depends on the frame and the point only; a style on a box
  * reaches everything inside it that sets none of its own; no style anywhere over a box that is neither text,
- * dragged nor inside such a box gives the arrow.
+ * dragged nor inside such a box gives the arrow; a selectable text with no cursor style around it is the I-beam.
  */
 final class Cursors {
 
@@ -39,12 +41,21 @@ final class Cursors {
     static <M> Cursor at(Measured<M> placed, Point at, Predicate<Point> onText) {
         List<LayoutBox<M>> path = HitTest.path(placed, at);
         boolean pressable = false;
+        boolean text = false; // over a text whose selectability is still to be decided by a node around it
         for (int i = path.size() - 1; i >= 0; i--) {
             var box = path.get(i);
             var content = box.content();
-            var own = styleOf(content).cursor();
+            var style = styleOf(content);
+            var own = style.cursor();
             if (own.isPresent()) {
                 return own.get();
+            }
+            text = text || content instanceof Node.Text<M>;
+            if (text && style.selectable().isPresent()) {
+                if (style.selectable().get()) {
+                    return Cursor.TEXT;
+                }
+                text = false;
             }
             if (content instanceof Node.Input<M>) {
                 return Cursor.TEXT;
@@ -54,6 +65,7 @@ final class Cursors {
             }
             if (content instanceof Node.Box<M> b) {
                 pressable |= HitTest.pressable(box);
+                text &= !pressable;
                 var drag = b.handlers().stream().filter(Handler.OnDrag.class::isInstance)
                         .map(h -> (Handler.OnDrag<?>) h).findFirst();
                 if (drag.isPresent() && !pressable) {

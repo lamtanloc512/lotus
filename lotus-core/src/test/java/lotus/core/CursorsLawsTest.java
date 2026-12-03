@@ -151,6 +151,60 @@ class CursorsLawsTest {
         }
     }
 
+    /** Law: as above, in a frame whose text is selectable, so drags over it select (and keep the I-beam). */
+    @Property
+    void theHostIsToldTheShapeOverSelectableTextToo(@ForAll("trees") Node<String> tree,
+                                                    @ForAll("viewports") Size viewport,
+                                                    @ForAll("events") List<Pointer.Event> events) {
+        theHostIsToldTheShapeOfTheStateAfterEveryEventAndOnlyWhenItChanged(selectable(tree), viewport, events);
+    }
+
+    private static Node<String> selectable(Node<String> tree) {
+        return new Node.Box<>(Axis.COLUMN, List.of(tree), Style.empty().selectable(true).grow(1), List.of());
+    }
+
+    private static boolean overText(Measured<String> measured, Point p) {
+        var path = HitTest.path(measured, p);
+        return path.stream().anyMatch(b -> b.content() instanceof Node.Text<String>);
+    }
+
+    /** Law: making text selectable changes the shape over text only. */
+    @Property
+    void selectableTextChangesNothingAwayFromText(@ForAll("trees") Node<String> tree, @ForAll("viewports") Size viewport,
+                                                  @ForAll("points") Point p) {
+        var plain = Layout.measure(new Node.Box<>(Axis.COLUMN, List.of(tree), Style.empty().grow(1), List.of()), viewport,
+                Trees.TEXT);
+        var measured = Layout.measure(selectable(tree), viewport, Trees.TEXT);
+        if (!overText(measured, p)) {
+            assertThat(Cursors.at(measured, p, _ -> false)).isEqualTo(Cursors.at(plain, p, _ -> false));
+        }
+    }
+
+    /** Law: over a selectable text the nearest of a cursor style, a pressable box and the box making it selectable decides. */
+    @Example
+    void selectableTextIsAnIBeamUnlessSomethingNearerSaysOtherwise() {
+        Node<String> tree = UI.column(
+                UI.text("plain"),
+                UI.row(UI.text("link")).cursor(Cursor.HAND),
+                UI.button("button", "m"),
+                UI.column(UI.text("off")).style(Style.empty().selectable(false)),
+                UI.text("own").cursor(Cursor.CROSSHAIR)).selectable();
+        var measured = Layout.measure(tree, Size.of(400, 300), Trees.TEXT);
+        var shapes = new ArrayList<Cursor>();
+        for (var label : List.of("plain", "link", "button", "off", "own")) {
+            shapes.add(Cursors.at(measured, textBounds(measured.root(), label).center(), _ -> false));
+        }
+        assertThat(shapes).containsExactly(Cursor.TEXT, Cursor.HAND, Cursor.ARROW, Cursor.ARROW, Cursor.CROSSHAIR);
+    }
+
+    private static Rect textBounds(LayoutBox<String> box, String label) {
+        if (box.content() instanceof Node.Text<String> t && t.content().equals(label)) {
+            return box.bounds();
+        }
+        return box.children().stream().map(c -> textBounds(c, label)).filter(java.util.Objects::nonNull).findFirst()
+                .orElse(null);
+    }
+
     @Example
     void aDragKeepsItsShapeWhereverThePointerGoes() {
         Node<String> tree = UI.row(UI.row().width(200).height(100), UI.row().width(6).height(100)
