@@ -56,10 +56,11 @@ class LotuspadTest {
         assertThat(app.dump()).contains("focus /").contains("editor 1:1");
         assertThat(app.dump()).contains("text \"CRLF\"");
         app.key("cmd-down").type("gamma").frame();
-        assertThat(app.dump()).contains("text \"Edited\"");
+        assertThat(app.state().doc().orElseThrow().dirty()).isTrue();
         app.key("mod-s").settle();
         assertThat(Files.readString(root.resolve("notes.txt"))).isEqualTo("alpha\r\nbeta\r\nalpha again\r\ngamma");
-        assertThat(app.dump()).doesNotContain("text \"Edited\"").contains("Saved notes.txt");
+        assertThat(app.state().doc().orElseThrow().dirty()).isFalse();
+        assertThat(app.dump()).contains("Saved notes.txt");
     }
 
     @Example

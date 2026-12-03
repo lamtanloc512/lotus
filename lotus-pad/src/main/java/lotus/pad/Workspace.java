@@ -195,7 +195,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                 shells.add(t.folder());
             }
         }
-        var page = m.projects().panel().shown() ? Page.GIT : ProjectSearch.state(m).shown() ? Page.SEARCH : Page.FILES;
+        var page = page(m);
         return new Workspace(h.view() == Harness.View.AGENT, m.sidebar(), page, h.layout().right(), sessions, shown,
                 files, active, m.panes().split() ? panes(m.panes().root(), places, m.panes().focused()) : Optional.empty(),
                 terminals.open(), shells, shellShown);
@@ -546,6 +546,11 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             next = shells(next, f, env);
         }
         return next;
+    }
+
+    /** The page of the sidebar the model shows. */
+    static Page page(Pad.Model m) {
+        return m.projects().panel().shown() ? Page.GIT : ProjectSearch.state(m).shown() ? Page.SEARCH : Page.FILES;
     }
 
     private static Pad.Model page(Pad.Model m, Page page) {

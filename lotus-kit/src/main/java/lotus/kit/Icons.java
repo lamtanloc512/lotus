@@ -122,6 +122,12 @@ public final class Icons {
     public static final Icon CIRCLE = Icon.lucide("circle",
             "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0");
 
+    /** Lucide {@code circle-x}: an error. */
+    public static final Icon CIRCLE_X = Icon.lucide("circle-x",
+            "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0",
+            "m15 9-6 6",
+            "m9 9 6 6");
+
     /** Lucide {@code loader-circle}: three quarters of a ring, which {@link Kit#spinner} turns. */
     public static final Icon LOADER_CIRCLE = Icon.lucide("loader-circle",
             "M21 12a9 9 0 1 1-6.219-8.56");

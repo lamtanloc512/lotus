@@ -95,7 +95,7 @@ class ViewerTest {
         assertThat(dump).contains("picture png 60x30 fit=scale-down").doesNotContain("editor ");
         assertThat(dump).contains("text \"60 \u00d7 30 pixels\"", "text \"PNG\"",
                 "text \"" + PadView.size(Files.size(root.resolve("bands.png"))) + "\"");
-        assertThat(dump).doesNotContain("text \"UTF-8\"", "text \"LF\"", "Ln 1, Col 1", "Spaces:");
+        assertThat(dump).doesNotContain("text \"UTF-8\"", "text \"LF\"", "text \"1:1\"", "Spaces:");
         assertThat(app.state().toasts().shown()).isEmpty();
         assertThat(app.state().doc()).as("no text to edit").isEmpty();
         assertThat(app.state().tab().orElseThrow().preview()).as("one click: the preview tab").isTrue();
@@ -126,7 +126,7 @@ class ViewerTest {
         assertThat(app.dump()).contains("picture png 9x6");
         app.send(new Pad.Open(root.resolve("icon.svg"), true)).settle();
         assertThat(app.state().doc()).as("an SVG is text").isPresent();
-        assertThat(app.dump()).contains("text \"UTF-8\"");
+        assertThat(app.dump()).contains("text \"1:1\"");
     }
 
     @Example

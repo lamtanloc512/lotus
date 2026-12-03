@@ -159,6 +159,26 @@ class HoverLawTest {
         everyStateWasClean();
     }
 
+    /** Every pressable item of the status bar, in both views, with everything it can show, in every bundled look. */
+    @Example
+    void theStatusBarInBothViewsAndEveryBundledLook() {
+        for (var look : lotus.kit.Look.bundled()) {
+            var app = editor(start(look));
+            var file = root.resolve("A.java");
+            app.send(new Code.Event(new Lsp.Diagnostics(file, List.of(new Lsp.Diagnostic(
+                    new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 4)), Lsp.Severity.ERROR, "broken", "x"))))).settle();
+            app.send(new Code.Event(new Lsp.Diagnostics(root.resolve("B.java"), List.of(new Lsp.Diagnostic(
+                    new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 4)), Lsp.Severity.WARNING, "meh", "x"))))).settle();
+            app.send(new Code.Event(Lsp.Status.failed("kotlin", "boom"))).settle();
+            app.send(new Code.Event(Lsp.Status.loading("java", "jdtls", "Building 98%"))).settle();
+            app.send(new Pad.Caret(new lotus.api.Position(1, 3, 6, 4, 2))).settle();
+            assertNoBare(look.name() + ": the status bar with everything", app);
+            app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+            assertNoBare(look.name() + ": the status bar in the agent view", app);
+        }
+        everyStateWasClean();
+    }
+
     @Example
     void theSidebarPagesAndTheProjectsPanel() {
         var app = start(Theme.light());

@@ -211,11 +211,11 @@ public record VsTheme(String name, boolean dark, Map<String, Color> colors, Synt
         return new Theme(dark, bg, fg, card, fg, muted, mutedForeground, accent, fg, primary, primaryForeground,
                 secondary, secondaryForeground, pick(muted, "panel.border", "editorGroup.border", "sideBar.border"),
                 fieldBorder, pick(bg, "focusBorder"),
-                tone(fg, bg, card, "gitDecoration.addedResourceForeground", "editorGutter.addedBackground",
+                tone(fg, bg, card, statusBar, "gitDecoration.addedResourceForeground", "editorGutter.addedBackground",
                         "terminal.ansiGreen"),
-                tone(fg, bg, card, "editorWarning.foreground", "list.warningForeground", "terminal.ansiYellow"),
-                tone(fg, bg, card, "editorError.foreground", "errorForeground", "terminal.ansiRed"),
-                tone(fg, bg, card, "editorInfo.foreground", "textLink.foreground", "terminal.ansiBlue"),
+                tone(fg, bg, card, statusBar, "editorWarning.foreground", "list.warningForeground", "terminal.ansiYellow"),
+                tone(fg, bg, card, statusBar, "editorError.foreground", "errorForeground", "terminal.ansiRed"),
+                tone(fg, bg, card, statusBar, "editorInfo.foreground", "textLink.foreground", "terminal.ansiBlue"),
                 selected, selectedForeground, pick(bg, "input.background", "dropdown.background"), fieldBorder, statusBar,
                 10f, Theme.DEFAULT_SPACING, Fonts.platform());
     }
@@ -232,9 +232,12 @@ public record VsTheme(String name, boolean dark, Map<String, Color> colors, Synt
         return fromDefaults.equals(fg) ? Colors.mix(fg, bg, 0.35) : fromDefaults;
     }
 
-    /** A meaning colour (success, warning...) from the first key set, made to read as text on the page and cards. */
-    private Color tone(Color fg, Color bg, Color card, String... keys) {
-        return Colors.readable(pick(bg, keys), fg, bg, card);
+    /**
+     * A meaning colour (success, warning...) from the first key set, made to read as text on the page, the cards and
+     * the status bar, whose icons (a problem count's) carry these colours.
+     */
+    private Color tone(Color fg, Color bg, Color card, Color statusBar, String... keys) {
+        return Colors.readable(pick(bg, keys), fg, bg, card, Colors.over(statusBar, bg));
     }
 
     /** The syntax colours with the editor's own colours filled in from this theme's workbench keys. */

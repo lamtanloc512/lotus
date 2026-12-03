@@ -2050,35 +2050,12 @@ final class Code {
         };
     }
 
-    /** The status bar's problem counts: errors and warnings in every file; a click lists them. */
-    static lotus.api.Node<Pad.Msg> problemCounts(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
-        var ui = k.ui();
-        var t = k.theme();
-        int errors = 0;
-        int warnings = 0;
-        for (var list : m.code().problems().values()) {
-            for (var p : list) {
-                if (p.severity() == Lsp.Severity.ERROR) {
-                    errors++;
-                } else if (p.severity() == Lsp.Severity.WARNING) {
-                    warnings++;
-                }
-            }
-        }
-        return k.quiet(ui.row(k.icon(lotus.kit.Icons.X, 12).color(errors > 0 ? t.destructive() : t.mutedForeground()),
-                        k.text(String.valueOf(errors), lotus.kit.Type.XS).color(t.mutedForeground()).noWrap(),
-                        k.icon(lotus.kit.Icons.WARNING, 12).color(warnings > 0 ? t.warning() : t.mutedForeground()),
-                        k.text(String.valueOf(warnings), lotus.kit.Type.XS).color(t.mutedForeground()).noWrap())
-                .gap(t.space(1)).align(lotus.api.Align.CENTER).height(t.space(5)).radius(t.radiusSm())
-                .padding(lotus.api.Insets.symmetric(0, t.space(1))).onPress(new ShowProblems()));
-    }
-
-    /** What the language server for this file says it is doing ({@code ""} when there is none). */
-    static String serverState(Pad.Model m, Pad.Doc d) {
+    /** The status of the language server for this file ({@code language id, text}), if one has said anything. */
+    static Optional<Map.Entry<String, String>> serverFor(Pad.Model m, Pad.Doc d) {
         var language = d.path().map(p -> Languages.of(p.getFileName().toString()).name().toLowerCase(java.util.Locale.ROOT))
                 .orElse("");
         return m.code().status().entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(language)
-                || language.startsWith(e.getKey())).map(Map.Entry::getValue).findFirst().orElse("");
+                || language.startsWith(e.getKey())).findFirst().map(e -> Map.entry(e.getKey(), e.getValue()));
     }
 
     /** The problems bar: every file's problems, each a click from its place. */

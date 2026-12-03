@@ -16,6 +16,7 @@ class ThemeTest {
     }
 
     static List<Pair> textPairs(Theme t) {
+        var status = Colors.over(t.statusBar(), t.background());
         return List.of(
                 new Pair("foreground on background", t.foreground(), t.background()),
                 new Pair("card text on card", t.cardForeground(), t.card()),
@@ -29,7 +30,15 @@ class ThemeTest {
                 new Pair("warning on background", t.warning(), t.background()),
                 new Pair("destructive on background", t.destructive(), t.background()),
                 new Pair("info on background", t.info(), t.background()),
-                new Pair("selected text on selected", t.selectedForeground(), Colors.over(t.selected(), t.muted())));
+                new Pair("selected text on selected", t.selectedForeground(), Colors.over(t.selected(), t.muted())),
+                new Pair("text on status bar", t.foreground(), status),
+                new Pair("muted text on status bar", t.mutedForeground(), status),
+                new Pair("selected text on a status bar toggle", t.selectedForeground(),
+                        Colors.over(t.selected(), status)),
+                new Pair("success on status bar", t.success(), status),
+                new Pair("warning on status bar", t.warning(), status),
+                new Pair("destructive on status bar", t.destructive(), status),
+                new Pair("info on status bar", t.info(), status));
     }
 
     @Example
