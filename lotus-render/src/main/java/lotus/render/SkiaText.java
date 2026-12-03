@@ -530,23 +530,68 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         return List.copyOf(out);
     }
 
-    /** The end of the longest grapheme-whole prefix of {@code [start, stop)} that fits in {@code room} with "…". */
+    /**
+     * The end of the longest grapheme-whole prefix of {@code [start, stop)} that fits in {@code room} with "…".
+     * Prefixes twice as long each time until one does not fit, then halving between the last two: the shaping
+     * grows with what fits, not with the line, so a line of 300,000 characters cut to a label costs what the label
+     * costs.
+     */
     private int ellipsize(String text, int start, int stop, Key key, List<Segment> segments, float room) {
         float ellipsis = advance("…", segmentAt(segments, start), key.spec());
         var graphemes = java.text.BreakIterator.getCharacterInstance();
-        graphemes.setText(text.substring(start, stop));
-        int best = start;
-        for (int b = graphemes.next(); b != java.text.BreakIterator.DONE; b = graphemes.next()) {
-            int end = start + b;
-            if (rangeAdvance(text, start, end, key, segments) + ellipsis > room) {
-                break;
+        graphemes.setText(new java.text.StringCharacterIterator(text, start, stop, start));
+        java.util.function.IntPredicate fits = end -> rangeAdvance(text, start, end, key, segments) + ellipsis <= room;
+        int fit = start;
+        int over = -1;
+        for (int step = ELLIPSIS_STEP; over < 0 && fit < stop; step *= 2) {
+            int probe = atOrAfter(graphemes, Math.min(stop, fit + step), stop);
+            if (fits.test(probe)) {
+                fit = probe;
+            } else {
+                over = probe;
             }
-            best = end;
         }
-        while (best > start && Character.isWhitespace(text.charAt(best - 1))) {
-            best--;
+        while (over > fit) {
+            int mid = atOrAfter(graphemes, fit + Math.max(1, (over - fit) / 2), stop);
+            if (mid >= over) {
+                mid = graphemes.preceding(over);
+            }
+            if (mid <= fit) {
+                break; // no boundary between them
+            }
+            if (fits.test(mid)) {
+                fit = mid;
+            } else {
+                over = mid;
+            }
         }
-        return best;
+        while (fit > start && Character.isWhitespace(text.charAt(fit - 1))) {
+            fit--;
+        }
+        return fit;
+    }
+
+    /** Where a line of {@code text} in {@code spec} is cut to fit {@code room} with "…". For tests. */
+    int cut(String text, TextSpec spec, float room) {
+        var key = new Key(text, spec, 0xFF000000, List.of());
+        return ellipsize(text, 0, text.length(), key, segments(key), room);
+    }
+
+    /** The width of {@code text} shaped in one line in {@code spec}, without "…". For tests. */
+    float advance(String text, TextSpec spec) {
+        var key = new Key(text, spec, 0xFF000000, List.of());
+        return rangeAdvance(text, 0, text.length(), key, segments(key));
+    }
+
+    /** The characters of the first prefix {@link #ellipsize} tries. */
+    private static final int ELLIPSIS_STEP = 32;
+
+    /** The first grapheme boundary at or after {@code i}, at most {@code stop}. */
+    private static int atOrAfter(java.text.BreakIterator graphemes, int i, int stop) {
+        if (i >= stop) {
+            return stop;
+        }
+        return graphemes.isBoundary(i) ? i : graphemes.following(i);
     }
 
     private float rangeAdvance(String text, int start, int end, Key key, List<Segment> segments) {
