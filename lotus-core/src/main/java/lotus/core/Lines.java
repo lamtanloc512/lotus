@@ -1,21 +1,27 @@
 package lotus.core;
 
 import java.util.Arrays;
+import lotus.api.Rope;
 
 /**
  * Line arithmetic over text with {@code \n} line breaks: where lines start, which line an index is on, and
- * display columns with tabs expanded. Value type: an index of line starts, built once per text.
+ * display columns with tabs expanded. Value type. Over a {@link Rope} it reads the rope's own line index and
+ * scans nothing; over a {@code String} it builds an index of line starts once, in O(length).
  */
 public final class Lines {
 
     /** Display columns one tab advances to the next multiple of. */
     public static final int TAB = lotus.api.Indent.TAB_COLUMNS;
 
-    private final String text;
+    private final CharSequence text;
+    /** The rope whose line index this reads, or {@code null} for a string. */
+    private final Rope rope;
+    /** Where each line of a string starts, or {@code null} for a rope. */
     private final int[] starts;
 
-    private Lines(String text, int[] starts) {
+    private Lines(CharSequence text, Rope rope, int[] starts) {
         this.text = text;
+        this.rope = rope;
         this.starts = starts;
     }
 
@@ -30,37 +36,49 @@ public final class Lines {
             }
             starts[n++] = i + 1;
         }
-        return new Lines(text, Arrays.copyOf(starts, n));
+        return new Lines(text, null, Arrays.copyOf(starts, n));
+    }
+
+    /** The line index of {@code text}, which the rope keeps: O(1) to make, O(log n) per question. */
+    public static Lines of(Rope text) {
+        return new Lines(text, text, null);
     }
 
     /** The text this index describes. */
-    public String text() {
+    public CharSequence text() {
         return text;
     }
 
     /** How many lines: one more than the number of line breaks. */
     public int count() {
-        return starts.length;
+        return rope != null ? rope.lineCount() : starts.length;
     }
 
     /** Where line {@code line} (0-based) starts. */
     public int start(int line) {
-        return starts[line];
+        return rope != null ? rope.lineStart(line) : starts[line];
     }
 
     /** Where line {@code line} ends, before its line break. */
     public int end(int line) {
+        if (rope != null) {
+            return rope.lineEnd(line);
+        }
         return line + 1 < starts.length ? starts[line + 1] - 1 : text.length();
     }
 
     /** Line {@code line}'s text, without its line break. */
     public String line(int line) {
-        return text.substring(start(line), end(line));
+        return text.subSequence(start(line), end(line)).toString();
     }
 
     /** The line {@code index} is on. O(log lines). */
     public int lineOf(int index) {
-        int i = Arrays.binarySearch(starts, Math.clamp(index, 0, text.length()));
+        int at = Math.clamp(index, 0, text.length());
+        if (rope != null) {
+            return rope.lineOf(at);
+        }
+        int i = Arrays.binarySearch(starts, at);
         return i >= 0 ? i : -i - 2;
     }
 

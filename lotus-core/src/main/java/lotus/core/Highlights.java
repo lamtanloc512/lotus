@@ -23,7 +23,7 @@ public final class Highlights {
     /** How many editors' line states are remembered. */
     static final int EDITORS = 32;
 
-    private record Memo(Highlighter highlighter, String text, int[] states, int known) {
+    private record Memo(Highlighter highlighter, CharSequence text, int[] states, int known) {
     }
 
     private static final Map<Object, Memo> MEMO = new LinkedHashMap<>(16, 0.75f, true) {
@@ -47,7 +47,7 @@ public final class Highlights {
             var memo = MEMO.get(editor);
             if (memo != null && memo.highlighter() == h) {
                 // lines before the first changed one keep their start states
-                int same = Arrays.mismatch(memo.text().toCharArray(), text.text().toCharArray());
+                int same = mismatch(memo.text(), text.text());
                 int valid = same < 0 ? memo.known() : Math.min(memo.known(), text.lineOf(same));
                 states = Arrays.copyOf(memo.states(), Math.max(memo.states().length, last + 1));
                 known = valid;
@@ -72,6 +72,23 @@ public final class Highlights {
             MEMO.put(editor, new Memo(h, text.text(), states, known));
         }
         return out;
+    }
+
+    /** Where {@code a} and {@code b} first differ, or -1 if they are the same text. */
+    static int mismatch(CharSequence a, CharSequence b) {
+        if (a instanceof String x && b instanceof String y) {
+            return Arrays.mismatch(x.toCharArray(), y.toCharArray());
+        }
+        if (a.equals(b)) { // two versions of a rope compare by what they share
+            return -1;
+        }
+        int n = Math.min(a.length(), b.length());
+        for (int i = 0; i < n; i++) {
+            if (a.charAt(i) != b.charAt(i)) {
+                return i;
+            }
+        }
+        return a.length() == b.length() ? -1 : n;
     }
 
     /** Every line's tokens, highlighting from the top: what {@link #rows} must agree with. */
