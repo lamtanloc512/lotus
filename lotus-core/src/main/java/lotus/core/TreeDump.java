@@ -184,6 +184,7 @@ public final class TreeDump {
         s.letterSpacing().ifPresent(l -> out.append(" letterSpacing=").append(num((float) l)));
         s.maxLines().ifPresent(n -> out.append(" maxLines=").append(n));
         s.giveUp().ifPresent(r -> out.append(" giveUp=").append(r));
+        s.shrinkTo().ifPresent(w -> out.append(" shrinkTo=").append(num((float) w)));
         s.keepEnd().filter(k -> k).ifPresent(k -> out.append(" keepEnd"));
         s.fontFamily().ifPresent(f -> out.append(" family=\"").append(f).append('"'));
         s.border().ifPresent(b -> out.append(" border=").append(num(b.width())).append(' ').append(hex(b.color())));

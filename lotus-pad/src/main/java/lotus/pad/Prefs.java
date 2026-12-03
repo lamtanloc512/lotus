@@ -171,8 +171,8 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
                 panel, list, predict, blame, saving, minimap, wrap);
     }
 
-    /** The narrowest and widest right-hand panel. */
-    static final int PANEL_MIN = 240, PANEL_MAX = 720;
+    /** The narrowest and widest right-hand panel; the window leaves less than the widest when it is small. */
+    static final int PANEL_MIN = 200, PANEL_MAX = 720;
 
     /** With the right-hand panel's default width. */
     Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
@@ -199,6 +199,15 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
 
     /** Dragged narrower than this share of its minimum, a panel closes. */
     static final float CLOSE_BELOW = 0.6f;
+
+    /**
+     * The widest a panel may be dragged in a row {@code row} wide when the others in it need {@code others}: its
+     * own {@code max} where the row is wide, less where the row is small, and never below {@code min}. A row of
+     * no known width ({@code row <= 0}, as in a test that sends a drag by hand) leaves {@code max}.
+     */
+    static int most(int max, int min, float row, float others) {
+        return row <= 0 ? max : Math.clamp((long) Math.floor(row - others), min, Math.max(min, max));
+    }
 
     /**
      * The width a panel takes when a drag asks for {@code wanted}: between {@code min} and {@code max}, or none

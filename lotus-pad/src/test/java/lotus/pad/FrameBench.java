@@ -56,7 +56,7 @@ final class FrameBench {
     }
 
     public static void main(String[] args) throws IOException {
-        var which = args.length == 0 ? List.of("agent", "editor", "folder", "idle") : List.of(args);
+        var which = args.length == 0 ? List.of("agent", "editor", "folder", "idle", "resize") : List.of(args);
         System.out.printf(Locale.ROOT, "machine: %s, %s %s, %d cores, Java %s%n", cpu(), System.getProperty("os.name"),
                 System.getProperty("os.version"), Runtime.getRuntime().availableProcessors(),
                 System.getProperty("java.version"));
@@ -77,6 +77,9 @@ final class FrameBench {
             }
             if (which.contains("idle")) {
                 idle(theme, skia);
+            }
+            if (which.contains("resize")) {
+                resize(theme, skia);
             }
         }
     }
@@ -189,6 +192,75 @@ final class FrameBench {
         scroll.print();
     }
 
+    /**
+     * Dragging a splitter: the pointer goes down on it and moves 2 px at a time, 120 moves. Each move is one frame of
+     * one message; the stats say what a move costs, and the counts say whether it costs one view and no command.
+     */
+    private static void resize(Theme theme, SkiaText skia) throws IOException {
+        var root = Files.createTempDirectory("bench-resize");
+        var big = new StringBuilder();
+        for (int i = 0; big.length() < 2_000_000; i++) {
+            big.append(CODE[i % CODE.length].replace("N", String.valueOf(i))).append('\n');
+        }
+        var file = root.resolve("Big.java");
+        Files.writeString(file, big);
+        for (int f = 0; f < 300; f++) {
+            Files.writeString(root.resolve("File" + f + ".java"), "");
+        }
+        var editor = Rig.start(root, theme, skia, h -> h.send(new Harness.ShowView(Harness.View.EDITOR))
+                .send(new Pad.Open(file, true)).send(new Harness.ToggleRight()));
+        editor.warm(20);
+        drag(editor, "editor, 2 MB file: sidebar", Pad.ResizeSidebar.class);
+        drag(editor, "editor, 2 MB file: right panel", Harness.ResizeRight.class);
+        var agent = Rig.start(root, theme, skia, h -> { });
+        agent.state = agent.state.harness(agent.state.harness().put(transcript(100, Session.Phase.IDLE)));
+        agent.queue.add(new Harness.ToggleRight());
+        agent.warm(20);
+        drag(agent, "agent, 100 items: sidebar", Pad.ResizeSidebar.class);
+        drag(agent, "agent, 100 items: right panel", Harness.ResizeRight.class);
+    }
+
+    private static void drag(Rig rig, String name, Class<?> splitter) {
+        var grip = splitter(rig.measured.root(), splitter).orElseThrow(() -> new IllegalStateException("no " + name));
+        var at = Point.of(grip.bounds().x() + grip.bounds().width() / 2, 300);
+        rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Move(at)));
+        rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Down(at)));
+        rig.frame();
+        var stats = new Stats(name);
+        int views = rig.views;
+        int commands = rig.commands;
+        int moves = 120;
+        for (int i = 1; i <= moves; i++) {
+            rig.now += VSYNC;
+            float dx = (i < 60 ? i : 120 - i) * (splitter == Pad.ResizeSidebar.class ? 2 : -2);
+            rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Move(Point.of(at.x() + dx, at.y()))));
+            stats.add(rig.frame());
+        }
+        stats.print();
+        System.out.printf(Locale.ROOT, "  per move: %.2f views, %.2f commands, %.0f text measures%n",
+                (rig.views - views) / (double) moves, (rig.commands - commands) / (double) moves,
+                stats.measuresPerLayout());
+        rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Up(at)));
+        rig.frame();
+    }
+
+    private static Optional<lotus.core.LayoutBox<Pad.Msg>> splitter(lotus.core.LayoutBox<Pad.Msg> box, Class<?> msg) {
+        for (var h : box.content() instanceof lotus.api.Node.Box<Pad.Msg> b ? b.handlers()
+                : List.<lotus.api.Handler<Pad.Msg>>of()) {
+            if (h instanceof lotus.api.Handler.OnDrag<Pad.Msg> d
+                    && msg.isInstance(d.toMessage().apply(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 0, 0, 0)))) {
+                return Optional.of(box);
+            }
+        }
+        for (var c : box.children()) {
+            var found = splitter(c, msg);
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        return Optional.empty();
+    }
+
     /** What the host would draw in ten idle seconds, with the composer focused and without focus. */
     private static void idle(Theme theme, SkiaText skia) throws IOException {
         var root = Files.createTempDirectory("bench-idle");
@@ -299,6 +371,7 @@ final class FrameBench {
         double now;
         long pendingInput;
         int commands;
+        int views;
         boolean changed;
 
         private Rig(Program<Pad.Model, Pad.Msg> program, SkiaText skia, Theme theme, Headless<Pad.Model, Pad.Msg> set) {
@@ -365,6 +438,7 @@ final class FrameBench {
             int before = text.calls;
             if (messages > 0) {
                 var node = program.render(state);
+                views++;
                 t2 = System.nanoTime();
                 measured = Layout.measure(node, VIEWPORT, text);
                 t3 = System.nanoTime();

@@ -30,6 +30,9 @@ import lotus.api.Style;
  *       unbreakable run, see {@link #minWidth}). Text then wraps to the width it is left. A child that
  *       reaches its min-content width stops there and the rest shrink further; if they all stop, the row
  *       overflows. In a column, only growers give space back, never below zero.</li>
+ *   <li>A child with a fixed width and a {@link Style#shrinkTo} gives width back like the others, down to that
+ *       width, which is also all it counts for when an enclosing row works out its own minimum; a fixed width
+ *       alone never shrinks.</li>
  *   <li>Children with a {@link Style#giveUp give-up rank} lose their width before the rest, highest rank
  *       first: each shrinks to its min-content width and, if the row still overflows, to nothing (so a
  *       ranked child adds nothing to its row's own min-content width). A text
@@ -308,7 +311,7 @@ public final class Layout {
             var style = style(node);
             float min;
             if (style.width().isPresent()) {
-                min = (float) style.width().getAsDouble();
+                min = (float) Math.min(style.width().getAsDouble(), style.shrinkTo().orElse(style.width().getAsDouble()));
             } else {
                 min = switch (node) {
                     case Node.Box<M> box -> {
@@ -375,7 +378,7 @@ public final class Layout {
             for (int i = 0; i < n; i++) {
                 var style = style(children.get(i));
                 min[i] = Math.min(minContent(children.get(i)), basis[i]);
-                settled[i] = style.width().isPresent() || basis[i] <= 0;
+                settled[i] = style.width().isPresent() && style.shrinkTo().isEmpty() || basis[i] <= 0;
                 rank[i] = settled[i] ? 0 : style.giveUp().orElse(0);
                 if (rank[i] > 0) {
                     ranks.add(rank[i]);

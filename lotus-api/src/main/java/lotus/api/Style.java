@@ -42,6 +42,7 @@ public final class Style {
     private final Float letterSpacing;
     private final Integer maxLines;
     private final Float maxWidth;
+    private final Float shrinkTo;
     private final Float maxHeight;
     private final String fontFamily;
     private final ScrollAnchor scrollY;
@@ -80,6 +81,7 @@ public final class Style {
         letterSpacing = b.letterSpacing;
         maxLines = b.maxLines;
         maxWidth = b.maxWidth;
+        shrinkTo = b.shrinkTo;
         maxHeight = b.maxHeight;
         fontFamily = b.fontFamily;
         scrollY = b.scrollY;
@@ -130,6 +132,7 @@ public final class Style {
             if (other.letterSpacing != null) b.letterSpacing = other.letterSpacing;
             if (other.maxLines != null) b.maxLines = other.maxLines;
             if (other.maxWidth != null) b.maxWidth = other.maxWidth;
+            if (other.shrinkTo != null) b.shrinkTo = other.shrinkTo;
             if (other.maxHeight != null) b.maxHeight = other.maxHeight;
             if (other.fontFamily != null) b.fontFamily = other.fontFamily;
             if (other.scrollY != null) b.scrollY = other.scrollY;
@@ -307,6 +310,20 @@ public final class Style {
     public Style maxWidth(float value) {
         var v = nonNegative("maxWidth", value);
         return with(b -> b.maxWidth = v);
+    }
+
+    /**
+     * Lets a node with a fixed {@link #width} give some of it back when its row overflows, down to {@code value}
+     * (padding included): {@code flex: 0 1 width} with a {@code min-width}. Nodes that shrink share the loss in
+     * proportion to their widths; a fixed width without this never shrinks, and a row that cannot lose enough
+     * overflows as ever. The node counts as {@code value} wide when an enclosing row works out its own minimum.
+     * Meant for panels the user sizes, which a small window must not squeeze out the content next to them.
+     *
+     * @throws IllegalArgumentException if negative, NaN or infinite
+     */
+    public Style shrinkTo(float value) {
+        var v = nonNegative("shrinkTo", value);
+        return with(b -> b.shrinkTo = v);
     }
 
     /**
@@ -652,6 +669,11 @@ public final class Style {
         return optional(maxWidth);
     }
 
+    /** How narrow a node of fixed width may be made by an overflowing row, if it may be made narrower at all. */
+    public OptionalDouble shrinkTo() {
+        return optional(shrinkTo);
+    }
+
     /** The tallest the node may be, if set. */
     public OptionalDouble maxHeight() {
         return optional(maxHeight);
@@ -709,6 +731,7 @@ public final class Style {
                 && Objects.equals(noWrap, s.noWrap)
                 && Objects.equals(wraps, s.wraps)
                 && Objects.equals(giveUp, s.giveUp)
+                && Objects.equals(shrinkTo, s.shrinkTo)
                 && Objects.equals(keepEnd, s.keepEnd)
                 && Objects.equals(sheen, s.sheen)
                 && Objects.equals(opacity, s.opacity)
@@ -722,7 +745,7 @@ public final class Style {
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, hover, active,
-                transition, clip, passThrough, noWrap, wraps, giveUp, keepEnd, sheen, opacity, enter, exit, cycle, cursor);
+                transition, clip, passThrough, noWrap, wraps, giveUp, shrinkTo, keepEnd, sheen, opacity, enter, exit, cycle, cursor);
     }
 
     @Override
@@ -757,6 +780,7 @@ public final class Style {
         append(b, "noWrap", noWrap);
         append(b, "wraps", wraps);
         append(b, "giveUp", giveUp);
+        append(b, "shrinkTo", shrinkTo);
         append(b, "keepEnd", keepEnd);
         append(b, "sheen", sheen);
         append(b, "opacity", opacity);
@@ -825,6 +849,7 @@ public final class Style {
         Boolean noWrap;
         Boolean wraps;
         Integer giveUp;
+        Float shrinkTo;
         Boolean keepEnd;
         Float sheen;
         Float opacity;
@@ -866,6 +891,7 @@ public final class Style {
             noWrap = s.noWrap;
             wraps = s.wraps;
             giveUp = s.giveUp;
+            shrinkTo = s.shrinkTo;
             keepEnd = s.keepEnd;
             sheen = s.sheen;
             opacity = s.opacity;

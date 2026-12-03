@@ -39,7 +39,11 @@ final class PadView {
         return view(m, ui, t, Chrome.PLAIN);
     }
 
-    /** The width the content panel starts from before it grows into the room the side panels leave. */
+    /**
+     * The width the content panel starts from before it grows into the room the side panels leave. It never gives
+     * any back: the sidebar and the right panel shrink (to {@link Prefs#SIDEBAR_MIN} and {@link Prefs#PANEL_MIN})
+     * when the window is too narrow, and a drag leaves it this much room, so the editor is never squeezed to a sliver.
+     */
     static final float CONTENT_BASIS = 360;
 
     static Node<Msg> view(Model m, Ui<Msg> ui, Theme system, Chrome chrome) {
@@ -62,14 +66,17 @@ final class PadView {
         var content = ui.column(main).grow(1).width(CONTENT_BASIS).radius(t.radiusXl()).border(1, t.border())
                 .background(t.background()).shadow(k.shadowXs()).clip();
         if (m.harness().layout().right()) { // the right-hand panel: the conversation beside code, or the session's facts
+            // its width is the one the user chose and no more: a panel that grew into free room would follow the
+            // splitter at half speed, since the content grows into the same room
             var panel = (agent ? HarnessView.right(m, k) : HarnessView.beside(m, k)).width(m.prefs().panel())
-                    .radius(t.radiusXl()).border(1, t.border()).background(t.background()).shadow(k.shadowXs()).clip();
+                    .grow(0).shrinkTo(Prefs.PANEL_MIN).radius(t.radiusXl()).border(1, t.border())
+                    .background(t.background()).shadow(k.shadowXs()).clip();
             var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Harness.ResizeRight::new);
             content = ui.row(content, splitter, panel).grow(1);
         }
         Node.Box<Msg> below;
         if (m.sidebar()) {
-            var side = agent ? HarnessView.sidebar(m, k) : sidebar(m, k);
+            var side = shrinking(agent ? HarnessView.sidebar(m, k) : sidebar(m, k), Prefs.SIDEBAR_MIN);
             var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Pad.ResizeSidebar::new);
             below = ui.row(side, splitter, content).padding(Insets.of(0, t.space(2), t.space(2), 0));
         } else {
@@ -89,6 +96,14 @@ final class PadView {
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
         return keys(stacked(layers), m);
+    }
+
+    /**
+     * {@code panel} (a box of the width the user chose) made to give width back down to {@code floor} when the
+     * window is too narrow for it and the content, which keeps its basis: the panels are the ones that give way.
+     */
+    private static Node<Msg> shrinking(Node<Msg> panel, float floor) {
+        return panel instanceof Node.Box<Msg> box ? box.shrinkTo(floor) : panel;
     }
 
     /** The app's shortcuts, on the window's root so they work with nothing focused. */
