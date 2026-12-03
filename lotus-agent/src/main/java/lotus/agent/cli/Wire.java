@@ -8,7 +8,7 @@ import lotus.agent.Todo;
 
 /**
  * The agent's events as the outside sees them: JSON lines for scripts ({@code --json}), and the session updates of
- * the Agent Client Protocol (ACP, version 1) for editors such as Zed. Pure.
+ * the Agent Client Protocol (ACP, version 1) for editors. Pure.
  */
 public final class Wire {
 

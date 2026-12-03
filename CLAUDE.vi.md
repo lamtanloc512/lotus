@@ -23,6 +23,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 4. **Mỗi luật có một property test** (jqwik). Code lõi không merge nếu thiếu test.
 5. Khi review, chạy checklist ở cuối mỗi skill liên quan.
 6. **Tài liệu song ngữ.** `SKILL.md`, `CLAUDE.md`, `README.md` và `docs/**/*.md` viết bằng tiếng Anh (agent đọc). Mỗi file có bản tiếng Việt để đọc nằm cạnh (`*.vi.md`). Sửa bản nào thì sửa cả bản kia trong cùng commit.
+7. **Ít comment, chỉ ở mức trừu tượng.** Viết Javadoc cho kiểu và cho phương thức public hoặc khó hiểu: nó là gì, luật của nó, hợp đồng của nó. Thân phương thức không có comment; để tên, kiểu hoặc test nói thay. Comment, tài liệu và research chỉ ghi điều đã quyết định, không ghi ý tưởng đến từ đâu hay sản phẩm nào làm giống vậy; chỉ ghi nhận các dự án khác ở mục Cảm hứng của README.
 
 ## Quyết định (2026-12-02, xem `docs/research/runtime-model.vi.md`)
 

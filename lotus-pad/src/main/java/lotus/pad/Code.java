@@ -601,7 +601,7 @@ final class Code {
     }
 
     /**
-     * What a command-click at {@code at} does given {@code placed}, as VS Code and Zed do: on a definition itself (a
+     * What a command-click at {@code at} does given {@code placed}, as VS Code does: on a definition itself (a
      * place in this file whose span holds the click) its references; one place elsewhere, a jump; several, a list.
      * The same place given twice counts once. Nothing for no place. Pure.
      */

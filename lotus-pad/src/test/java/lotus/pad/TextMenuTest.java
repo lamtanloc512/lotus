@@ -755,7 +755,7 @@ class TextMenuTest {
     }
 
     @Example
-    void theMenuHasZedsFourGroupsInZedsOrderWithLotuspadsOwnItemsInTheirGroups() {
+    void theMenuHasFourGroupsWithLotuspadsOwnItemsInTheirGroups() {
         var app = inRepository(new ScriptedGit(root), new Desk());
         var labels = groups(app.state(), true).stream().map(g -> g.stream().map(MenuEntry.Item::label).toList()).toList();
         assertThat(labels).isEqualTo(GROUPS);
@@ -858,7 +858,7 @@ class TextMenuTest {
                 .containsEntry("Show Commit for Line", "").containsEntry("Compare with HEAD", "");
     }
 
-    /** What Zed binds that Lotuspad could not: none of those keys are invented, and what Lotuspad had keeps its key. */
+    /** Keys Lotuspad cannot bind stay unbound: none is invented, and what Lotuspad had keeps its key. */
     @Example
     void noBindingThatExistedBeforeChangedAndTheChordsHaveNoKeyBecauseTheRuntimeDeliversOneStrokeOnly() {
         var keys = PadCommands.KEYS;

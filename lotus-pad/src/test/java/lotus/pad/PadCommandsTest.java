@@ -221,7 +221,6 @@ class PadCommandsTest {
         for (int i = 1; i <= 9; i++) {
             box.add(Map.entry("mod-" + i, new Pad.Show(i - 1)));
         }
-        // bound since, in Zed's keys, none of them taking one above
         box.add(Map.entry("alt-shift-f12", new Code.FindReferences()));
         box.add(Map.entry("alt-shift-h", new Code.ShowCalls(true)));
         // the terminal and the task runner (4.9, 4.12)
@@ -232,7 +231,7 @@ class PadCommandsTest {
         box.add(Map.entry("alt-t", new Tasks.RerunLast()));
         if (m.doc().flatMap(Pad.Doc::path).isPresent()) {
             box.add(Map.entry("mod-shift-period", new Harness.MentionLines())); // Add to Agent Thread, ⌘>
-            box.add(Map.entry("mod-k", new InlineEdit.Show())); // inline assist, as Zed and Cursor bind it
+            box.add(Map.entry("mod-k", new InlineEdit.Show()));
         }
         return box;
     }

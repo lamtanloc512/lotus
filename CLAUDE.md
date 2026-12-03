@@ -21,6 +21,7 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
 4. **Every law has a property test** (jqwik). Core code does not merge without tests.
 5. When reviewing, run the checklist at the end of each relevant skill.
 6. **Bilingual docs.** `SKILL.md`, `CLAUDE.md`, `README.md` and `docs/**/*.md` are English (read by agents). Each has a Vietnamese reader copy beside it (`*.vi.md`). Change one, change the other in the same commit.
+7. **Few comments, on the abstraction.** Write Javadoc on types and on public or non-obvious methods: what it is, its laws, its contract. Leave method bodies without comments; a name, a type or a test says it instead. Comments, docs and research state what was decided, never where an idea came from or which product does the same; credit other projects only in the README's Inspiration section.
 
 ## Decisions (2026-12-02, see `docs/research/runtime-model.md`)
 

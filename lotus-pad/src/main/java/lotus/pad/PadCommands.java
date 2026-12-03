@@ -196,7 +196,7 @@ final class PadCommands {
                 Keymap.bind(APP, "mod-shift-a", "agent.show"),
                 Keymap.bind(APP, "mod-shift-e", "agent.show-editor"),
                 Keymap.bind(APP, "mod-period", "agent.stop"),
-                Keymap.bind(APP, "mod-shift-period", "agent.add-selection"), // Zed's ⌘>
+                Keymap.bind(APP, "mod-shift-period", "agent.add-selection"),
                 Keymap.bind(APP, "mod-comma", "app.settings"),
                 Keymap.bind(APP, "mod-o", "file.open-folder"),
                 Keymap.bind(APP, "mod-p", "file.go-to-file"),
@@ -210,8 +210,8 @@ final class PadCommands {
                 Keymap.bind(APP, "mod-b", "view.folder-panel"),
                 Keymap.bind(APP, "ctrl-backquote", "view.terminal"),
                 Keymap.bind(APP, "ctrl-shift-backquote", "terminal.new"),
-                Keymap.bind(APP, "alt-shift-t", "task.run"), // Zed's task: spawn
-                Keymap.bind(APP, "mod-shift-f", "find.in-files"), // as VS Code and Zed
+                Keymap.bind(APP, "alt-shift-t", "task.run"),
+                Keymap.bind(APP, "mod-shift-f", "find.in-files"),
                 Keymap.bind(APP, "alt-t", "task.rerun"), // and task: rerun
                 Keymap.bind(APP, "ctrl-tab", "view.next-tab"),
                 Keymap.bind(APP, "ctrl-shift-tab", "view.previous-tab"),
@@ -222,7 +222,7 @@ final class PadCommands {
                 Keymap.bind(APP, "ctrl-space", "code.complete"),
                 Keymap.bind(APP, "f12", "code.definition"),
                 Keymap.bind(APP, "shift-f12", "code.references"),
-                Keymap.bind(APP, "alt-shift-f12", "code.references"), // Zed's, beside the one above
+                Keymap.bind(APP, "alt-shift-f12", "code.references"),
                 Keymap.bind(APP, "alt-shift-h", "code.incoming-calls"),
                 Keymap.bind(APP, "ctrl-minus", "code.back"),
                 Keymap.bind(APP, "ctrl-shift-minus", "code.forward"),
@@ -247,7 +247,7 @@ final class PadCommands {
                 Keymap.bind(APP, "alt-enter", "code.quick-fix"),
                 // not ctrl-g: where Control is the command key that is Find Next's mod-g
                 Keymap.bind(APP, "mod-l", "go.line"),
-                Keymap.bind(APP, "mod-k", "agent.inline-assist"), // Zed's and Cursor's inline assist
+                Keymap.bind(APP, "mod-k", "agent.inline-assist"),
                 Keymap.bind(APP, "mod-shift-o", "go.symbol-in-file"),
                 Keymap.bind(APP, "mod-t", "go.symbol-in-project")));
         for (int i = 1; i <= 9; i++) {
