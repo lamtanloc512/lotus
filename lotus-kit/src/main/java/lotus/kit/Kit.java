@@ -333,6 +333,15 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     public final Node.Box<M> segmented(Node<M>... segments) {
         var list = new ArrayList<Node<M>>(segments.length);
         for (var segment : segments) { // element by element: the varargs array never escapes (Item 32)
+            list.add(segment);
+        }
+        return segmented(list);
+    }
+
+    /** A segmented control of as many {@code segments} as there are, side by side in a muted track. */
+    public final Node.Box<M> segmented(List<? extends Node<M>> segments) {
+        var list = new ArrayList<Node<M>>(segments.size());
+        for (var segment : segments) {
             list.add(Objects.requireNonNull(segment, "segment"));
         }
         return box(Axis.ROW, list).radius(metrics(Size.DEFAULT).radius()) // every size has the one radius

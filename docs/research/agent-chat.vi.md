@@ -40,9 +40,30 @@ Ghi chú này không tải trang nào: nó viết từ những gì các công c�
    thẻ, ⌘C để chép (`lotus.core.TextSelections`). Khối code chọn như trình soạn. Mỗi yêu cầu và mỗi lượt đã xong có
    nút Copy.
 4. **Menu model.** Chip model trên ô soạn hỏi dịch vụ của agent danh sách model (`AgentPort.models`, mỗi dịch vụ
-   một lần, giữ trong `Chat.models`) và liệt kê kèm cỡ ngữ cảnh, rồi mức nỗ lực, rồi "Other services and keys…"
-   (Cài đặt). Chọn một model là cấu hình agent (`Catalog.use`), áp dụng từ yêu cầu kế tiếp. Cửa sổ ngữ cảnh hiển thị
-   lấy từ danh sách của dịch vụ khi nó có nói.
+   một lần, giữ trong `Chat.models`) và mở `ModelMenu`. OpenCode Zen liệt kê khoảng 28 model, nên bản đầu (mỗi model
+   một hàng hai dòng, rồi bốn hàng nỗ lực hai dòng) tràn khỏi cửa sổ. Menu nay là một picker theo kiểu của Zed và
+   Cursor:
+   - Ô tìm kiếm có focus khi menu mở. Mọi từ phải có trong id hoặc tên, không phân biệt hoa thường. ↑ ↓ di chuyển,
+     Enter chọn, Escape đóng. Đó là `Picking.field` dùng chung của các picker.
+   - Mỗi model một dòng: tên, nhãn Free khi id hoặc tên nói là miễn phí, cửa sổ ngữ cảnh mờ bên phải (`200K`, `1M`),
+     dấu check ở model đang chạy. Hàng là `Kit.item` cỡ SM nên hover và nhấn như mọi hàng khác.
+   - Nhóm Recent đứng đầu (ba model chọn gần nhất, giữ trong `Prefs.recentModels`), rồi mọi model theo họ mà id nêu
+     (Claude, GPT, Gemini, Grok, DeepSeek, Qwen, GLM, Kimi, Mistral, Other), trong nhóm giữ thứ tự của dịch vụ. Gõ
+     chữ thì ẩn Recent.
+   - Menu cao tối đa 60% cửa sổ và 420 px, đặt trên chip và kẹp trong cửa sổ; danh sách là cột cuộn được. Phím giữ
+     hàng được chọn trong tầm nhìn bằng cách vẽ danh sách từ dòng đưa nó vào những hàng đầu; con lăn cuộn phần đã vẽ.
+   - Mức nỗ lực là một hàng segmented dưới danh sách với các mức backend có: Low, Medium, High và Max (Max chỉ ở nơi
+     mức nỗ lực tới được model, không cho lập luận kiểu OpenAI). Đổi mức không đóng menu.
+   - Hàng backend ở trên cùng khi có hơn một cái được cấu hình: Anthropic, mỗi dịch vụ có tên có khóa, Codex khi đã
+     cài. Chọn một cái thì liệt kê model của nó (hỏi một lần như các cái khác) và chưa đổi gì cho agent cho tới khi
+     chọn một model, nên lựa chọn dở dang không bao giờ để phiên ở một model mà dịch vụ không có.
+   - "Other services and keys…" mở Cài đặt.
+
+   Chọn một model là cấu hình agent (`Catalog.use` nơi dịch vụ quyết định API theo từng model, chỉ đổi model với
+   Codex), nhớ nó là gần đây và lưu prefs, áp dụng từ yêu cầu kế tiếp. Cửa sổ ngữ cảnh hiển thị lấy từ danh sách
+   của dịch vụ khi nó có nói. Lớp của menu là scrim và panel không lồng nhau, nên bấm vào chỗ trống của panel không
+   đóng menu. Luật và ví dụ: `ModelMenuTest`. Cửa sổ thật có thể còn khác ở: focus ô tìm kiếm khi menu mở (mới kiểm
+   tra headless) và cảm giác của con lăn trên danh sách.
 5. **Khung bên phải.** Các mục gập được: Session (ngữ cảnh đã dùng so với cửa sổ kèm thanh, model và mức nỗ lực,
    chạy trên đâu, chế độ, số yêu cầu và lời gọi công cụ, thời gian đang làm hoặc thời gian của lượt trước, số token
    đã viết, số tệp đã đổi kèm `+a −r`), Plan (danh sách việc mới nhất), Commands (mỗi lệnh kèm kết quả), và Changes

@@ -569,10 +569,6 @@ final class Harness {
     record ModelsListed(String host, Result<List<lotus.agent.scope.Catalog.Entry>> models) implements Msg {
     }
 
-    /** Talk to the model {@code entry} of the service's list from the next request on. */
-    record UseEntry(lotus.agent.scope.Catalog.Entry entry) implements Msg {
-    }
-
     /**
      * Open what a link in the conversation points to: a web page in the browser, a file (a path in the session's
      * folder, with {@code :12} or {@code #L12} for a line) in the editor.
@@ -586,10 +582,6 @@ final class Harness {
 
     /** Talk to model {@code model} from the next request on. */
     record PickModel(String model) implements Msg {
-    }
-
-    /** Think at {@code effort} from the next request on. */
-    record PickEffort(lotus.agent.scope.AgentSettings.Effort effort) implements Msg {
     }
 
     /** The model or effort was saved, or not. */
@@ -964,7 +956,6 @@ final class Harness {
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not save the key", e));
             case Done() -> Next.of(m);
             case PickModel(var model) -> configure(m, port, port.settings().withModel(model).withEffort(h.effort()));
-            case PickEffort(var effort) -> configure(m, port, port.settings().withModel(h.model()).withEffort(effort));
             case Configured(var settings) -> settings.fold(
                     s -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.model(s.model(), s.effort()).layout(h.layout()
                             .chat(h.layout().chat().backend(backend(s)))))),
@@ -1024,20 +1015,7 @@ final class Harness {
             case Fold(var section) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().fold(section)))));
             case SplitPanel(var drag) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat()
                     .split(drag.fraction(lotus.api.Axis.COLUMN))))));
-            case ShowModels(var at) -> {
-                var shown = Menus.update(m, new Menus.ShowMenu(new Menus.ModelPick(), at), env);
-                var settings = port.settings();
-                var host = settings.host();
-                var known = h.layout().chat().models();
-                if (known.host().equals(host) && (known.loading() || known.error().isEmpty() && !known.entries().isEmpty())) {
-                    yield shown;
-                }
-                var loading = new Settings.Models(host, true, known.host().equals(host) ? known.entries() : List.of(), "");
-                var next = shown.state().harness(shown.state().harness().layout(
-                        shown.state().harness().layout().chat(h.layout().chat().models(loading))));
-                yield Next.of(next, shown.cmd().combine(Cmd.perform(() -> port.models(settings),
-                        r -> new ModelsListed(host, r))));
-            }
+            case ShowModels(var at) -> ModelMenu.open(m, at, env);
             case ModelsListed(var host, var models) -> {
                 var chat = h.layout().chat();
                 if (!chat.models().host().equals(host)) {
@@ -1047,9 +1025,6 @@ final class Harness {
                         e -> new Settings.Models(host, false, List.of(), e));
                 yield Next.of(m.harness(h.layout(h.layout().chat(chat.models(listed)))));
             }
-            case UseEntry(var entry) -> entry.usable()
-                    ? configure(m, port, lotus.agent.scope.Catalog.use(port.settings(), entry).withEffort(h.effort()))
-                    : Next.of(m);
             case OpenChatLink(var target) -> Code.update(m, new Code.OpenLink(chatLink(h.layout().root(h.session().id(),
                     m.root()), target)), env);
             case ResizeRight(var drag) -> {
@@ -1323,7 +1298,7 @@ final class Harness {
         return draft.isEmpty() || draft.endsWith(" ") || draft.endsWith("\n") ? draft + at : draft + " " + at;
     }
 
-    private static Next<Pad.Model, Pad.Msg> configure(Pad.Model m, AgentPort port, lotus.agent.scope.AgentSettings next) {
+    static Next<Pad.Model, Pad.Msg> configure(Pad.Model m, AgentPort port, lotus.agent.scope.AgentSettings next) {
         var options = m.prefs().agent();
         return Next.of(m.harness(m.harness().model(next.model(), next.effort())), Cmd.perform(() -> {
             port.configure(next, options);

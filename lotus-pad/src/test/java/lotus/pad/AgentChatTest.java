@@ -251,7 +251,7 @@ class AgentChatTest {
                 new Catalog.Entry("gpt-b", "GPT B", 200_000, Catalog.Api.CHAT, ""));
         var app = chat(port);
         app.clickOn("gpt-a").settle();
-        assertThat(app.dump()).contains("text \"GPT B\"").contains("text \"Extra high\"");
+        assertThat(app.dump()).contains("text \"GPT B\"").contains("text \"High\"");
         app.clickOn("GPT B").settle();
         assertThat(port.configured).extracting(AgentSettings::model).containsExactly("gpt-b");
         assertThat(app.state().harness().model()).isEqualTo("gpt-b");
@@ -264,7 +264,7 @@ class AgentChatTest {
     void theModelMenuSaysWhenTheServiceCannotList() {
         var app = chat(new Port());
         app.clickOn("gpt-a").settle();
-        assertThat(app.dump()).contains("Could not list the service's models").contains("text \"Extra high\"");
+        assertThat(app.dump()).contains("Could not list the service's models").contains("text \"High\"");
     }
 
     @Example

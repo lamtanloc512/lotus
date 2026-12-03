@@ -40,9 +40,33 @@ changed, the composer chooses the model, and a side panel or footer counts conte
    paragraphs, words and cards, and ⌘C copies it (`lotus.core.TextSelections`). Code blocks select as editors do.
    Each request and each finished turn has a Copy button.
 4. **The model menu.** The composer's model chip asks the agent's service for its models (`AgentPort.models`, once
-   per service, kept in `Chat.models`) and lists them with their context size, then the effort, then "Other
-   services and keys…" (Settings). Picking one configures the agent (`Catalog.use`), so it applies to the next
-   request. The context window shown comes from the service's list when it says.
+   per service, kept in `Chat.models`) and opens `ModelMenu`. OpenCode Zen lists about 28 models, so the first
+   version (a two-line row per model, then four two-line effort rows) ran off the window. The menu is now a picker
+   in the manner of Zed's and Cursor's:
+   - A search field, focused when the menu opens. All words must be in the id or the name, ignoring case. ↑ ↓ move,
+     Enter picks, Escape closes. It is the pickers' shared `Picking.field`.
+   - One line per model: the name, a Free tag when the id or the name says free, the context window muted at the
+     right (`200K`, `1M`), a check on the model that runs. Rows are `Kit.item` at size SM, so they hover and press as
+     every row does.
+   - A Recent group first (the last three models picked, kept in `Prefs.recentModels`), then all models grouped by
+     the family their id names (Claude, GPT, Gemini, Grok, DeepSeek, Qwen, GLM, Kimi, Mistral, Other), in the
+     service's order inside a group. Typing hides Recent.
+   - The menu is at most 60% of the window and 420 px tall, placed above the chip and clamped to the window; the
+     list is a scrolling column. The keys keep the chosen row in view by drawing the list from a line that puts it
+     among the first rows; the wheel scrolls what is drawn.
+   - The effort is one segmented row under the list with the levels the backend has: Low, Medium, High and Max
+     (Max only where the effort reaches the model, not for OpenAI-compatible reasoning). It keeps the menu open.
+   - A row of backends at the top when more than one is configured: Anthropic, each named service with a key, Codex
+     when it is installed. Choosing one lists its models (asked once, like the rest) and changes nothing for the
+     agent until a model is picked, so a half-made choice never leaves the session on a model its service lacks.
+   - "Other services and keys…" opens Settings.
+
+   Picking a model configures the agent (`Catalog.use` where the service decides the API per model, only the model
+   for Codex), remembers it as recent and saves the prefs, so it applies to the next request. The context window
+   shown comes from the service's list when it says. The menu's own layer is a scrim and a panel that do not nest,
+   so a press on the panel's blank parts does not close it. Laws and examples: `ModelMenuTest`.
+   What a real window may still show differently: the focus the field takes when the menu opens (checked headless
+   only), and the wheel's feel over the list.
 5. **The right panel.** Sections that fold: Session (context used against the window with a bar, model and effort,
    what it runs on, mode, requests and tool calls, working time or the last turn's time, tokens written, files
    changed with `+a −r`), Plan (the newest todo list), Commands (each with how it ended), and Changes below a

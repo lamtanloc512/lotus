@@ -54,12 +54,23 @@ class SettingsTest {
                 .flatMap(p -> Combinators.combine(Arbitraries.of(true, false), Arbitraries.of(true, false),
                         Arbitraries.of(true, false), Arbitraries.of(true, false), Arbitraries.of(true, false))
                         .as(Prefs.Saving::new).map(p::saving))
-                .flatMap(p -> Arbitraries.of(true, false).map(p::minimap));
+                .flatMap(p -> Arbitraries.of(true, false).map(p::minimap))
+                .flatMap(p -> Arbitraries.of("gpt-5", "claude-opus-4-5", "qwen3-coder", "x/y z-1.2", "kimi-k2").list()
+                        .ofMaxSize(5).map(p::recentModels));
     }
 
     @Property(tries = 300)
     void theSettingsFileReadsBackAsWritten(@ForAll("prefs") Prefs p) {
         assertThat(Prefs.parse(p.print())).isEqualTo(p);
+    }
+
+    @Example
+    void recentModelsAreBoundedWithoutRepeatsAndStartEmpty() {
+        assertThat(Prefs.DEFAULT.recentModels()).isEmpty();
+        var p = Prefs.DEFAULT.recentModels(List.of("a", "b", "a", " ", "c", "d"));
+        assertThat(p.recentModels()).containsExactly("a", "b", "c");
+        assertThat(Prefs.parse(p.print())).isEqualTo(p);
+        assertThat(p.sidebar(300).recentModels()).containsExactly("a", "b", "c"); // other changes keep them
     }
 
     @Example

@@ -57,8 +57,11 @@ final class Menus {
     record ModePick() implements Target {
     }
 
-    /** The composer's model and effort picker. */
-    record ModelPick() implements Target {
+    /** The composer's model and effort picker, with its own state. */
+    record ModelPick(ModelMenu.Open open) implements Target {
+        public ModelPick {
+            Objects.requireNonNull(open, "open");
+        }
     }
 
     /** How full the context window is. */
@@ -511,55 +514,7 @@ final class Menus {
                             .detail(HarnessView.modeDetail(mode)).checked(mode == now));
                 }
             }
-            case ModelPick() -> {
-                var h = m.harness();
-                var listed = h.layout().chat().models();
-                out.add(MenuEntry.header(h.layout().chat().backend().isEmpty() ? "Model"
-                        : "Model · " + h.layout().chat().backend()));
-                var usable = listed.entries().stream().filter(lotus.agent.scope.Catalog.Entry::usable)
-                        .limit(Settings.Models.SHOWN).toList();
-                if (!usable.isEmpty()) {
-                    boolean current = false;
-                    for (var entry : usable) {
-                        current |= entry.id().equals(h.model());
-                        out.add(item(entry.name().isBlank() ? HarnessView.modelName(entry.id()) : entry.name(),
-                                new Harness.UseEntry(entry)).detail(entry.context() > 0
-                                ? HarnessView.tokens(entry.context()) + " context" : entry.id())
-                                .checked(entry.id().equals(h.model())));
-                    }
-                    if (!current && !h.model().isEmpty()) {
-                        out.add(item(HarnessView.modelName(h.model()), new Harness.PickModel(h.model())).checked(true));
-                    }
-                } else {
-                    var models = h.model().startsWith("claude") ? lotus.agent.scope.AgentSettings.CLAUDE_MODELS
-                            : List.of(h.model());
-                    for (var model : models) {
-                        out.add(item(HarnessView.modelName(model), new Harness.PickModel(model)).detail(switch (model) {
-                            case "claude-opus-5-5" -> "The most capable, for hard work";
-                            case "claude-sonnet-5-5" -> "Fast and capable, for most work";
-                            case "claude-haiku-5-5" -> "The fastest, for small changes";
-                            default -> model;
-                        }).checked(model.equals(h.model())));
-                    }
-                    if (listed.loading()) {
-                        out.add(item("Asking the service for its models…", new CloseMenu()).enabled(false));
-                    } else if (!listed.error().isEmpty()) {
-                        out.add(item("Could not list the service's models", new CloseMenu()).detail(listed.error())
-                                .enabled(false));
-                    }
-                }
-                out.add(MenuEntry.separator());
-                out.add(MenuEntry.header("Effort"));
-                for (var effort : lotus.agent.scope.AgentSettings.Effort.values()) {
-                    out.add(item(effort.label(), new Harness.PickEffort(effort)).detail(switch (effort) {
-                        case LOW -> "Answers at once";
-                        case MEDIUM -> "Thinks a little first";
-                        case HIGH -> "Thinks it through";
-                        case EXTRA -> "Thinks the longest, for the hardest problems";
-                    }).checked(effort == h.effort()));
-                }
-                out.add(MenuEntry.separator());
-                out.add(item("Other services and keys…", new Settings.Show(Settings.Section.MODEL)).icon(Icons.SETTINGS));
+            case ModelPick _ -> {
             }
             case Usage() -> {
             }
@@ -724,7 +679,8 @@ final class Menus {
     static Optional<lotus.api.Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
         return m.menu().map(menu -> switch (menu.target()) {
             case Usage() -> usage(m, menu.at(), k);
-            case ModePick(), ModelPick(), History() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);
+            case ModelPick(var open) -> ModelMenu.layer(m, menu, open, k);
+            case ModePick(), History() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);
             default -> fitted(menu.at(), entries(m, menu), k);
         });
     }
