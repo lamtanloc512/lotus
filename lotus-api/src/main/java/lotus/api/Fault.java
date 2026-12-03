@@ -70,10 +70,15 @@ public record Fault(Phase phase, String subject, String kind, String message, St
         return name.substring(name.lastIndexOf('.') + 1).replace('$', '.');
     }
 
-    /** One line: {@code view failed (Pad.Opened): IllegalArgumentException: width must be finite}. */
+    /**
+     * One line: {@code update failed (Pad.Opened): IllegalStateException: ...}, or for a view or layout, which draws
+     * the state a message left, {@code view failed (after Pad.Opened): IllegalArgumentException: ...}.
+     */
     public String summary() {
         var simple = kind.substring(kind.lastIndexOf('.') + 1);
-        return phase.name().toLowerCase(java.util.Locale.ROOT) + " failed" + (subject.isEmpty() ? "" : " (" + subject + ")")
+        var after = phase == Phase.VIEW || phase == Phase.LAYOUT ? "after " : "";
+        return phase.name().toLowerCase(java.util.Locale.ROOT) + " failed"
+                + (subject.isEmpty() ? "" : " (" + after + subject + ")")
                 + ": " + simple + (message.isEmpty() ? "" : ": " + message);
     }
 
