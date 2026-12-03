@@ -199,20 +199,47 @@ public final class FolderSnapshot {
         var command = new ArrayList<String>();
         command.addAll(List.of("git", "--no-optional-locks"));
         command.addAll(List.of(args));
+        return run(command, root, GIT_LIMIT);
+    }
+
+    /** The longest a git command may take: a hung one (a lock, a dead network drive) must not hold a turn up. */
+    static final java.time.Duration GIT_LIMIT = java.time.Duration.ofSeconds(20);
+
+    /**
+     * What {@code command} prints in {@code dir}, or nothing when it fails or takes longer than {@code limit}, in
+     * which case it is killed. The output is read on its own thread, so a process that never ends cannot hold this
+     * one up.
+     */
+    public static Optional<String> run(List<String> command, Path dir, java.time.Duration limit) {
+        Process p = null;
         try {
-            var p = new ProcessBuilder(command).directory(root.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD)
+            p = new ProcessBuilder(command).directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD)
                     .start();
             p.getOutputStream().close();
-            var bytes = p.getInputStream().readAllBytes();
-            if (!p.waitFor(20, TimeUnit.SECONDS) || p.exitValue() != 0) {
-                p.destroy();
+            var process = p;
+            var out = new java.util.concurrent.CompletableFuture<byte[]>();
+            Thread.ofVirtual().start(() -> {
+                try {
+                    out.complete(process.getInputStream().readAllBytes());
+                } catch (IOException e) {
+                    out.complete(new byte[0]);
+                }
+            });
+            if (!p.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
+                p.destroyForcibly();
                 return Optional.empty();
             }
-            var text = new String(bytes, StandardCharsets.UTF_8);
-            return Optional.of(text);
-        } catch (IOException e) {
+            var bytes = out.get(limit.toMillis(), TimeUnit.MILLISECONDS);
+            return p.exitValue() == 0 ? Optional.of(new String(bytes, StandardCharsets.UTF_8)) : Optional.empty();
+        } catch (IOException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            if (p != null) {
+                p.destroyForcibly();
+            }
             return Optional.empty();
         } catch (InterruptedException e) {
+            if (p != null) {
+                p.destroyForcibly();
+            }
             Thread.currentThread().interrupt();
             return Optional.empty();
         }

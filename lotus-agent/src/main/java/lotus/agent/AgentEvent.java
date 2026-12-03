@@ -44,11 +44,14 @@ public sealed interface AgentEvent {
         }
     }
 
-    /** A tool finished: its output, and whether it failed or the user denied it. */
+    /**
+     * A tool finished: its output (kept to {@link OutputCap#LIMIT} characters, so a command that printed megabytes
+     * never travels as one message), and whether it failed or the user denied it.
+     */
     record ToolResult(String call, String output, Outcome outcome) implements AgentEvent {
         public ToolResult {
             Objects.requireNonNull(call, "call");
-            Objects.requireNonNull(output, "output");
+            output = OutputCap.of(Objects.requireNonNull(output, "output"));
             Objects.requireNonNull(outcome, "outcome");
         }
     }
