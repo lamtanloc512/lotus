@@ -106,6 +106,32 @@ class TermLawsTest {
         }
     }
 
+    /** Law: what is composed shows at the cursor after the row's text, underlined, and the cursor follows it. */
+    @Property(tries = 200)
+    void composingShowsAtTheCursor(@ForAll @StringLength(max = 12) String before,
+                                   @ForAll("composed") String composed) {
+        var clean = before.replaceAll("[^a-z ]", "");
+        var screen = Vt.screen(30, 3, "$ " + clean);
+        var cells = TermCells.of(screen, PALETTE, 0, Optional.empty(), true);
+        var shown = TermCells.composing(cells, composed, PALETTE);
+        var row = shown.cursor().orElseThrow().row();
+        assertThat(shown.text(row)).isEqualTo(("$ " + clean + composed).stripTrailing());
+        int width = 0;
+        for (int i = 0; i < composed.length(); ) {
+            int cp = composed.codePointAt(i);
+            width += Widths.of(cp);
+            i += Character.charCount(cp);
+        }
+        assertThat(shown.cursor().orElseThrow().column()).isEqualTo(Math.min(29, cells.cursor().orElseThrow().column()
+                + width));
+        assertThat(TermCells.composing(cells, "", PALETTE)).isEqualTo(cells);
+    }
+
+    @Provide
+    Arbitrary<String> composed() {
+        return Arbitraries.of("t", "ti", "tiê", "tiế", "tiếng", "Việt", "e\u0301", "日本");
+    }
+
     /** Law: scrolled back n rows, row r of the view is row r - n of the screen, or the scrollback's. */
     @Property(tries = 100)
     void scrollingShowsEarlierRows(@ForAll @IntRange(min = 1, max = 40) int lines,

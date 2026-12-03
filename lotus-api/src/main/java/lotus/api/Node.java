@@ -971,18 +971,33 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * @param resize    the size in whole cells the grid's box holds, (columns, rows)
          * @param mouse     the pointer on the grid, in cells; nothing lets the runtime go on (the wheel scrolls)
          * @param autofocus whether it takes focus when it appears
+         * @param focus     the grid took the focus ({@code true}) or lost it ({@code false})
+         * @param compose   what an input method is composing while the grid has the focus ({@code ""} when it
+         *                  stops); the text it commits comes as {@code text}
          * @param <M>       the message type
          */
         public record On<M>(java.util.Optional<Function<Keystroke, java.util.Optional<M>>> key,
                             java.util.Optional<Function<String, M>> text, java.util.Optional<Function<String, M>> paste,
                             java.util.Optional<java.util.function.BiFunction<Integer, Integer, M>> resize,
-                            java.util.Optional<Function<Cells.Mouse, java.util.Optional<M>>> mouse, boolean autofocus) {
+                            java.util.Optional<Function<Cells.Mouse, java.util.Optional<M>>> mouse, boolean autofocus,
+                            java.util.Optional<Function<Boolean, M>> focus,
+                            java.util.Optional<Function<String, M>> compose) {
             public On {
                 Objects.requireNonNull(key, "key");
                 Objects.requireNonNull(text, "text");
                 Objects.requireNonNull(paste, "paste");
                 Objects.requireNonNull(resize, "resize");
                 Objects.requireNonNull(mouse, "mouse");
+                Objects.requireNonNull(focus, "focus");
+                Objects.requireNonNull(compose, "compose");
+            }
+
+            /** Without focus or composition handlers. */
+            public On(java.util.Optional<Function<Keystroke, java.util.Optional<M>>> key,
+                      java.util.Optional<Function<String, M>> text, java.util.Optional<Function<String, M>> paste,
+                      java.util.Optional<java.util.function.BiFunction<Integer, Integer, M>> resize,
+                      java.util.Optional<Function<Cells.Mouse, java.util.Optional<M>>> mouse, boolean autofocus) {
+                this(key, text, paste, resize, mouse, autofocus, java.util.Optional.empty(), java.util.Optional.empty());
             }
 
             /** No handlers: the grid only shows. */
@@ -1013,36 +1028,52 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This grid hearing each key first, while focused. */
         public Grid<M> onKey(Function<Keystroke, java.util.Optional<M>> f) {
             return new Grid<>(cells, new On<>(java.util.Optional.of(f), on.text(), on.paste(), on.resize(), on.mouse(),
-                    on.autofocus()), style);
+                    on.autofocus(), on.focus(), on.compose()), style);
         }
 
         /** This grid hearing typed text, while focused. */
         public Grid<M> onText(Function<String, M> f) {
             return new Grid<>(cells, new On<>(on.key(), java.util.Optional.of(f), on.paste(), on.resize(), on.mouse(),
-                    on.autofocus()), style);
+                    on.autofocus(), on.focus(), on.compose()), style);
         }
 
         /** This grid taking the clipboard's text on the platform's paste key, while focused. */
         public Grid<M> onPaste(Function<String, M> f) {
             return new Grid<>(cells, new On<>(on.key(), on.text(), java.util.Optional.of(f), on.resize(), on.mouse(),
-                    on.autofocus()), style);
+                    on.autofocus(), on.focus(), on.compose()), style);
         }
 
         /** This grid told its size in whole cells, (columns, rows), when its box holds other than its cells. */
         public Grid<M> onResize(java.util.function.BiFunction<Integer, Integer, M> f) {
             return new Grid<>(cells, new On<>(on.key(), on.text(), on.paste(), java.util.Optional.of(f), on.mouse(),
-                    on.autofocus()), style);
+                    on.autofocus(), on.focus(), on.compose()), style);
         }
 
         /** This grid hearing the pointer, in cells. */
         public Grid<M> onMouse(Function<Cells.Mouse, java.util.Optional<M>> f) {
             return new Grid<>(cells, new On<>(on.key(), on.text(), on.paste(), on.resize(), java.util.Optional.of(f),
-                    on.autofocus()), style);
+                    on.autofocus(), on.focus(), on.compose()), style);
         }
 
         /** This grid taking focus when it appears. */
         public Grid<M> autofocus() {
-            return new Grid<>(cells, new On<>(on.key(), on.text(), on.paste(), on.resize(), on.mouse(), true), style);
+            return new Grid<>(cells, new On<>(on.key(), on.text(), on.paste(), on.resize(), on.mouse(), true,
+                    on.focus(), on.compose()), style);
+        }
+
+        /** This grid told when it takes the focus ({@code true}) and when it loses it ({@code false}). */
+        public Grid<M> onFocus(Function<Boolean, M> f) {
+            return new Grid<>(cells, new On<>(on.key(), on.text(), on.paste(), on.resize(), on.mouse(), on.autofocus(),
+                    java.util.Optional.of(f), on.compose()), style);
+        }
+
+        /**
+         * This grid told what an input method composes while it has the focus (Vietnamese Telex, Pinyin), so it can
+         * show it at its cursor; {@code ""} when composing stops. The committed text still comes to {@link #onText}.
+         */
+        public Grid<M> onCompose(Function<String, M> f) {
+            return new Grid<>(cells, new On<>(on.key(), on.text(), on.paste(), on.resize(), on.mouse(), on.autofocus(),
+                    on.focus(), java.util.Optional.of(f)), style);
         }
     }
 

@@ -373,4 +373,32 @@ class TerminalsTest {
         app.clickOn("11 lines back").settle();
         assertThat(shown(app).scroll()).isZero();
     }
+
+    @Example
+    void vietnameseFormsAtTheCursorAndOnlyTheCommitIsWritten() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        out(app, id, "$ ");
+        app.compose("tie").compose("tiê").compose("tiế").settle();
+        assertThat(shown(app).preedit()).isEqualTo("tiế");
+        assertThat(app.dump()).contains("$ tiế");
+        assertThat(port.written.toString()).isEmpty();
+        app.type("tiếng ").settle();
+        assertThat(shown(app).preedit()).isEmpty();
+        assertThat(port.written.toString()).isEqualTo("tiếng ");
+    }
+
+    @Example
+    void anUnfocusedTerminalHasAnOutlinedCursorAndAProgramThatAskedHearsTheFocus() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        out(app, id, "\u001b[?1004h$ ");
+        app.send(new Terminals.Focused(id, false)).settle();
+        assertThat(port.written.toString()).isEqualTo("\u001b[O");
+        assertThat(shown(app).focused()).isFalse();
+        app.send(new Terminals.Focused(id, true)).settle();
+        assertThat(port.written.toString()).isEqualTo("\u001b[O\u001b[I");
+    }
 }

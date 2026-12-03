@@ -93,10 +93,11 @@ final class Terminals {
      * @param asked     the size the grid last asked for, which the screen takes from its feed a moment later
      * @param preedit   what an input method is composing, shown at the cursor until it commits
      * @param unseen    whether the program printed or rang the bell since the tab was last shown
+     * @param focused   whether its grid has the keyboard (else its cursor is an outline)
      */
     record Tab(int id, String title, Path folder, boolean shell, Terminal term, int scroll, float wheel,
                Optional<TermCells.Selection> selection, Status status, String outbox, boolean writing,
-               WindowSize asked, String preedit, boolean unseen) {
+               WindowSize asked, String preedit, boolean unseen, boolean focused) {
         Tab {
             Objects.requireNonNull(asked, "asked");
             Objects.requireNonNull(preedit, "preedit");
@@ -118,48 +119,53 @@ final class Terminals {
 
         Tab term(Terminal t) {
             return new Tab(id, title, folder, shell, t, scroll, wheel, selection, status, outbox, writing, asked, preedit,
-                    unseen);
+                    unseen, focused);
         }
 
         Tab title(String t) {
             return new Tab(id, t, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked, preedit,
-                    unseen);
+                    unseen, focused);
         }
 
         Tab scrolled(int s, float w) {
             int at = Math.max(0, Math.min(s, TermCells.maxScroll(term.screen())));
             return new Tab(id, title, folder, shell, term, at, w, selection, status, outbox, writing, asked, preedit,
-                    unseen);
+                    unseen, focused);
         }
 
         Tab selection(Optional<TermCells.Selection> s) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, s, status, outbox, writing, asked, preedit,
-                    unseen);
+                    unseen, focused);
         }
 
         Tab status(Status s) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, s, outbox, writing, asked, preedit,
-                    unseen);
+                    unseen, focused);
         }
 
         Tab outbox(String o, boolean w) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, o, w, asked, preedit,
-                    unseen);
+                    unseen, focused);
         }
 
         Tab asked(WindowSize size) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, size,
-                    preedit, unseen);
+                    preedit, unseen, focused);
         }
 
         Tab preedit(String text) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
-                    text, unseen);
+                    text, unseen, focused);
         }
 
         Tab unseen(boolean u) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
-                    preedit, u);
+                    preedit, u, focused);
+        }
+
+        Tab focused(boolean f) {
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
+                    preedit, unseen, f);
         }
 
         boolean running() {
@@ -227,7 +233,15 @@ final class Terminals {
     // ---- messages ---------------------------------------------------------------------------------
 
     sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Shown, Gone, Input,
-            Typed, Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear {
+            Typed, Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear, Focused, Composed {
+    }
+
+    /** Tab {@code id}'s grid took the keyboard, or lost it. */
+    record Focused(int id, boolean focused) implements Msg {
+    }
+
+    /** An input method is composing {@code text} in tab {@code id} ({@code ""}: it stopped). */
+    record Composed(int id, String text) implements Msg {
     }
 
     /** Clear tab {@code id}'s screen and scrollback, keeping the prompt (⌘K); the program is not told. */
@@ -444,7 +458,20 @@ final class Terminals {
                 yield ended(m, tab.get(), new Exit.NotStarted(result.fold(v -> "", e -> e)), env);
             }
             case Input(var id, var text) -> send(m, env, id, text, true);
-            case Typed(var id, var text) -> send(m, env, id, text, true);
+            case Typed(var id, var text) -> send(s.tab(id).map(t -> m.terminals(s.with(t.preedit(""))))
+                    .orElse(m), env, id, text, true);
+            case Composed(var id, var text) -> s.tab(id)
+                    .map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(s.with(t.preedit(text)))))
+                    .orElseGet(() -> Next.of(m));
+            case Focused(var id, var focused) -> { // a program that asked (mode 1004) hears it too
+                var tab = s.tab(id);
+                if (tab.isEmpty() || tab.get().focused() == focused) {
+                    yield Next.of(m);
+                }
+                var model = m.terminals(s.with(tab.get().focused(focused)));
+                yield tab.get().term().screen().mode(Mode.FOCUS_EVENTS)
+                        ? send(model, env, id, focused ? "\u001b[I" : "\u001b[O", false) : Next.of(model);
+            }
             case Pasted(var id, var text) -> {
                 var tab = s.tab(id);
                 yield tab.isEmpty() ? Next.of(m)
@@ -523,7 +550,7 @@ final class Terminals {
         var s = m.terminals();
         int id = s.nextId();
         var tab = new Tab(id, title, folder, shell, Terminal.of(COLUMNS, ROWS), 0, 0, Optional.empty(), new Running(),
-                "", false, new WindowSize(COLUMNS, ROWS), "", false);
+                "", false, new WindowSize(COLUMNS, ROWS), "", false, true);
         var tabs = new ArrayList<>(s.tabs());
         tabs.add(tab);
         var consoles = env.consoles();
@@ -702,7 +729,9 @@ final class Terminals {
                         k.iconButton(Icons.PLUS, new NewShell(Optional.empty()), Kit.Size.XS), ui.spacer(), note,
                         k.iconButton(Icons.X, new Toggle(), Kit.Size.XS))
                 .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
-        var cells = TermCells.of(tab.term().screen(), palette(colours), tab.scroll(), tab.selection(), true);
+        var palette = palette(colours);
+        var cells = TermCells.composing(TermCells.of(tab.term().screen(), palette, tab.scroll(), tab.selection(),
+                tab.focused()), tab.preedit(), palette);
         int id = tab.id();
         var platform = Platform.current();
         var grid = ui.grid(cells)
@@ -713,6 +742,8 @@ final class Terminals {
                 .onPaste(text -> new Pasted(id, text))
                 .onResize((columns, rows) -> new Sized(id, columns, rows))
                 .onMouse(mouse -> Optional.of(new Mouse(id, mouse)))
+                .onFocus(on -> new Focused(id, on))
+                .onCompose(text -> new Composed(id, text))
                 .autofocus().grow(1);
         var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(lotus.api.Axis.COLUMN, Resize::new);
         var panel = ui.column(edge, k.separator(), bar, grid).height(s.height()).shrinkTo(MIN)

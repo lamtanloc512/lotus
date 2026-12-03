@@ -357,6 +357,76 @@ public final class TermCells {
         return new Cells.Look(fg, bg, a.bold(), a.italic(), a.underline(), a.strike());
     }
 
+    /**
+     * {@code cells} with what an input method is composing drawn at the cursor, underlined, over what is there (as
+     * far as the row reaches), and the cursor after it: Vietnamese typed with Telex shows {@code tiếng} as it forms,
+     * before the input method commits it. The program is not told until the commit. Pure; no cursor or no text gives
+     * the cells as they are.
+     */
+    public static Cells composing(Cells cells, String text, Palette palette) {
+        if (text.isEmpty() || cells.cursor().isEmpty()) {
+            return cells;
+        }
+        var c = cells.cursor().get();
+        var look = new Cells.Look(palette.foreground(), Optional.of(palette.background()), false, false, true, false);
+        var pieces = new ArrayList<Cells.Run>();
+        int col = c.column();
+        for (int i = 0; i < text.length() && col < cells.columns(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            int w = Widths.of(cp);
+            if (w == 0) {
+                if (!pieces.isEmpty()) { // a mark joins the character before it
+                    var last = pieces.removeLast();
+                    pieces.add(new Cells.Run(last.column(), last.text() + Character.toString(cp), last.width(), look));
+                }
+                continue;
+            }
+            if (col + w > cells.columns()) {
+                break;
+            }
+            pieces.add(new Cells.Run(col, Character.toString(cp), w, look));
+            col += w;
+        }
+        if (pieces.isEmpty()) {
+            return cells;
+        }
+        int from = c.column();
+        int to = col;
+        var lines = new ArrayList<>(cells.lines());
+        while (lines.size() <= c.row()) {
+            lines.add(Cells.Line.EMPTY);
+        }
+        var runs = new ArrayList<Cells.Run>();
+        for (var run : lines.get(c.row()).runs()) {
+            if (run.end() <= from || run.column() >= to) {
+                runs.add(run);
+            } else if (run.column() < from && runWithin(run, from) != null) {
+                runs.add(runWithin(run, from));
+            }
+        }
+        runs.addAll(pieces);
+        runs.sort(java.util.Comparator.comparingInt(Cells.Run::column));
+        lines.set(c.row(), new Cells.Line(runs));
+        var cursor = new Cells.Cursor(c.row(), Math.min(to, cells.columns() - 1), c.shape(), c.color());
+        return new Cells(cells.columns(), cells.rows(), lines, Optional.of(cursor));
+    }
+
+    /** The part of a one-character-per-cell {@code run} before column {@code end}, or null if none. */
+    private static Cells.Run runWithin(Cells.Run run, int end) {
+        int count = run.text().codePointCount(0, run.text().length());
+        int per = Math.max(1, run.width() / Math.max(1, count));
+        if (count * per != run.width()) {
+            return null; // a cluster: drop it rather than cut it
+        }
+        int keep = (end - run.column()) / per;
+        if (keep <= 0) {
+            return null;
+        }
+        var text = run.text().substring(0, run.text().offsetByCodePoints(0, keep));
+        return new Cells.Run(run.column(), text, keep * per, run.look());
+    }
+
     /** {@code c} drawn over the opaque {@code ground}, as one opaque colour. */
     static lotus.api.Color over(lotus.api.Color c, lotus.api.Color ground) {
         double a = c.alpha() / 255.0;
