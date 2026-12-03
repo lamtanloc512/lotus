@@ -70,13 +70,14 @@ public final class TermCells {
     }
 
     /**
-     * A place in the whole text: {@code row} counts from the oldest line of the scrollback, so it stays put while
-     * the view scrolls.
+     * A place in the whole text: {@code row} counts every row the terminal ever showed, from its first (see
+     * {@link Screen#scrolledOff()}), so it stays on its text while the view scrolls and while output pushes the
+     * scrollback on, until the scrollback drops that row.
      */
-    public record Spot(int row, int column) implements Comparable<Spot> {
+    public record Spot(long row, int column) implements Comparable<Spot> {
         @Override
         public int compareTo(Spot o) {
-            return row != o.row ? Integer.compare(row, o.row) : Integer.compare(column, o.column);
+            return row != o.row ? Long.compare(row, o.row) : Integer.compare(column, o.column);
         }
     }
 
@@ -105,7 +106,7 @@ public final class TermCells {
             return from.equals(to);
         }
 
-        boolean holds(int row, int column) {
+        boolean holds(long row, int column) {
             var at = new Spot(row, column);
             return at.compareTo(start()) >= 0 && at.compareTo(end()) < 0;
         }
@@ -117,18 +118,34 @@ public final class TermCells {
     }
 
     /** The row of the whole text shown at row {@code row} of the view, {@code scroll} rows back. */
-    public static int absolute(Screen screen, int scroll, int row) {
-        return screen.scrollbackSize() - clamp(screen, scroll) + row;
+    public static long absolute(Screen screen, int scroll, int row) {
+        return screen.scrolledOff() - clamp(screen, scroll) + row;
+    }
+
+    /** The row of the whole text that is the oldest the scrollback keeps. */
+    static long first(Screen screen) {
+        return screen.scrolledOff() - screen.scrollbackSize();
+    }
+
+    /** The row of the whole text that is the screen's last. */
+    static long last(Screen screen) {
+        return screen.scrolledOff() + screen.rows() - 1;
     }
 
     private static int clamp(Screen screen, int scroll) {
         return Math.max(0, Math.min(scroll, screen.scrollbackSize()));
     }
 
-    /** Line {@code row} of the whole text: the scrollback's, then the screen's. */
-    static Line lineAt(Screen screen, int row) {
+    private static final Line NOTHING = new Line(1, null, 0);
+
+    /** Line {@code row} of the whole text: the scrollback's, then the screen's; a blank row past either end. */
+    static Line lineAt(Screen screen, long row) {
+        long i = row - first(screen);
         int back = screen.scrollbackSize();
-        return row < back ? screen.scrollbackLine(row) : screen.line(row - back);
+        if (i < 0 || i >= back + screen.rows()) {
+            return NOTHING;
+        }
+        return i < back ? screen.scrollbackLine((int) i) : screen.line((int) i - back);
     }
 
     /**
@@ -142,7 +159,7 @@ public final class TermCells {
         boolean reverse = screen.mode(Mode.REVERSE_VIDEO);
         var lines = new ArrayList<Cells.Line>(screen.rows());
         for (int r = 0; r < screen.rows(); r++) {
-            int row = absolute(screen, back, r);
+            long row = absolute(screen, back, r);
             lines.add(line(lineAt(screen, row), screen.cols(), palette, reverse,
                     selection.filter(s -> !s.empty()), row));
         }
@@ -165,7 +182,7 @@ public final class TermCells {
 
     /** One row as runs: cells of one look and one width together, blank stretches on the grid's own ground left out. */
     private static Cells.Line line(Line line, int cols, Palette palette, boolean reverse, Optional<Selection> selection,
-                                   int row) {
+                                   long row) {
         var runs = new ArrayList<Cells.Run>();
         var text = new StringBuilder();
         Cells.Look look = null;
@@ -247,9 +264,9 @@ public final class TermCells {
     public static String text(Screen screen, Selection selection) {
         var start = selection.start();
         var end = selection.end();
-        int last = screen.scrollbackSize() + screen.rows() - 1;
+        long last = last(screen);
         var out = new StringBuilder();
-        for (int row = Math.max(0, start.row()); row <= Math.min(end.row(), last); row++) {
+        for (long row = Math.max(first(screen), start.row()); row <= Math.min(end.row(), last); row++) {
             var line = lineAt(screen, row);
             int from = row == start.row() ? start.column() : 0;
             int to = row == end.row() ? end.column() : line.cols();
@@ -274,8 +291,7 @@ public final class TermCells {
      * cell alone. Pure.
      */
     public static Selection word(Screen screen, Spot at) {
-        int last = screen.scrollbackSize() + screen.rows() - 1;
-        if (at.row() < 0 || at.row() > last) {
+        if (at.row() < first(screen) || at.row() > last(screen)) {
             return new Selection(at, at);
         }
         var line = lineAt(screen, at.row());

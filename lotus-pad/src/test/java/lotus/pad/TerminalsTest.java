@@ -35,11 +35,19 @@ class TerminalsTest {
         final StringBuffer written = new StringBuffer();
         final List<WindowSize> sizes = Collections.synchronizedList(new ArrayList<>());
         final List<ProcessId> stopped = Collections.synchronizedList(new ArrayList<>());
+        final java.util.Map<ProcessId, Consumer<? super ProcessEvent>> programs =
+                new java.util.concurrent.ConcurrentHashMap<>();
 
         @Override
         public void run(ProcessId id, Launch launch, Consumer<? super ProcessEvent> emit) {
             launches.add(launch);
+            programs.put(id, emit);
             emit.accept(new ProcessEvent.Started(id, 42));
+        }
+
+        /** The program {@code id} does {@code event}, as the port's reader would report it. */
+        void emit(ProcessId id, ProcessEvent event) {
+            programs.get(id).accept(event);
         }
 
         @Override
@@ -80,6 +88,10 @@ class TerminalsTest {
     }
 
     private Headless<Pad.Model, Pad.Msg> pad() {
+        return pad(Consoles.immediate(port));
+    }
+
+    private Headless<Pad.Model, Pad.Msg> pad(Consoles consoles) {
         var shell = new Pad.Shell() {
             @Override
             public void reveal(Path file) {
@@ -95,15 +107,24 @@ class TerminalsTest {
             }
         };
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, AgentPort.NONE, p -> { }, Pad.Watcher.NONE,
-                shell, List::of, LanguagePort.NONE, SessionStore.NONE, lotus.git.GitPort.NONE, port);
+                shell, List::of, LanguagePort.NONE, SessionStore.NONE, lotus.git.GitPort.NONE, port,
+                HotExit.Backups.NONE, consoles);
         return Headless.start(Lotuspad.program(root, Theme.dark(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1200, 800), TextMeasurer.monospace(), Platform.LINUX)
                 .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
     }
 
-    private static Pad.Msg out(int id, String text) {
-        return new Terminals.Event(id, new ProcessEvent.Output(Terminals.Tab.pid(id),
+    /** Tab {@code id}'s program writes {@code text}. */
+    private void out(Headless<Pad.Model, Pad.Msg> app, int id, String text) {
+        port.emit(Terminals.Tab.pid(id), new ProcessEvent.Output(Terminals.Tab.pid(id),
                 text.getBytes(StandardCharsets.UTF_8)));
+        app.settle();
+    }
+
+    /** Tab {@code id}'s program ends with {@code exit}. */
+    private void end(Headless<Pad.Model, Pad.Msg> app, int id, Exit exit) {
+        port.emit(Terminals.Tab.pid(id), new ProcessEvent.Ended(Terminals.Tab.pid(id), exit));
+        app.settle();
     }
 
     private static Terminals.Tab shown(Headless<Pad.Model, Pad.Msg> app) {
@@ -140,7 +161,7 @@ class TerminalsTest {
         var app = pad();
         app.key("ctrl-backquote").settle();
         int id = shown(app).id();
-        app.send(out(id, "\u001b[32muser@host\u001b[0m:~$ ")).settle();
+        out(app, id, "\u001b[32muser@host\u001b[0m:~$ ");
         assertThat(app.dump()).contains("user@host:~$");
         app.type("ls -la");
         app.key("enter");
@@ -149,8 +170,27 @@ class TerminalsTest {
         app.settle();
         assertThat(port.written.toString()).isEqualTo("ls -la\r\u0003\u001b[A");
         // the program asks where the cursor is: the terminal answers
-        app.send(out(id, "\u001b[6n")).settle();
+        out(app, id, "\u001b[6n");
         assertThat(port.written.toString()).endsWith("\u001b[1;14R");
+    }
+
+    @Example
+    void aFloodBetweenTwoFramesIsOneMessageAndOneView() {
+        var app = pad(new Consoles(port, java.time.Duration.ofHours(1)));
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        var pid = Terminals.Tab.pid(id);
+        for (int i = 0; i < 5000; i++) {
+            port.emit(pid, new ProcessEvent.Output(pid, ("line " + i + "\r\n").getBytes(StandardCharsets.UTF_8)));
+        }
+        assertThat(app.pending()).isZero(); // the resize's screen went out just now: these wait for the interval
+        port.emit(pid, new ProcessEvent.Output(pid, "done\r\n".getBytes(StandardCharsets.UTF_8)));
+        port.emit(pid, new ProcessEvent.Ended(pid, new Exit.Exited(1)));
+        assertThat(app.pending()).isEqualTo(2); // the last screen, handed over as the program ends, then Ended
+        app.frame();
+        assertThat(app.pending()).isZero();
+        assertThat(shown(app).term().screen().text()).contains("line 4999").contains("done");
+        assertThat(shown(app).term().screen().scrollbackSize()).isPositive();
     }
 
     @Example
@@ -158,7 +198,7 @@ class TerminalsTest {
         var app = pad();
         app.key("ctrl-backquote").settle();
         int id = shown(app).id();
-        app.send(out(id, "\u001b[?2004h")).settle();
+        out(app, id, "\u001b[?2004h");
         app.clipboard("echo a\necho b");
         app.key("ctrl-v").settle();
         assertThat(port.written.toString()).isEqualTo("\u001b[200~echo a\recho b\u001b[201~");
@@ -173,9 +213,9 @@ class TerminalsTest {
         for (int i = 0; i < 60; i++) {
             lines.append("line ").append(i).append("\r\n");
         }
-        app.send(out(id, lines.toString())).settle();
+        out(app, id, lines.toString());
         var tab = shown(app);
-        int top = lotus.core.vt.TermCells.absolute(tab.term().screen(), 0, 0);
+        long top = lotus.core.vt.TermCells.absolute(tab.term().screen(), 0, 0);
         var sel = new lotus.core.vt.TermCells.Selection(new lotus.core.vt.TermCells.Spot(top, 0),
                 new lotus.core.vt.TermCells.Spot(top, 4));
         app.send(new Terminals.Mouse(id, new lotus.api.Cells.Mouse.Press(0, 0, 2, java.util.Set.of()))).settle();
@@ -203,13 +243,11 @@ class TerminalsTest {
         assertThat(s.active()).isEqualTo(second);
         app.send(new Terminals.Run("test", root, List.of("make", "test"))).settle();
         int task = app.state().terminals().active();
-        app.send(new Terminals.Event(task, new ProcessEvent.Ended(Terminals.Tab.pid(task), new Exit.Exited(2))))
-                .settle();
+        end(app, task, new Exit.Exited(2));
         assertThat(shown(app).status()).isEqualTo(new Terminals.Ended(new Exit.Exited(2)));
         assertThat(app.dump()).contains("Exited with code 2");
         // a shell that ends well closes its tab
-        app.send(new Terminals.Event(second, new ProcessEvent.Ended(Terminals.Tab.pid(second), new Exit.Exited(0))))
-                .settle();
+        end(app, second, new Exit.Exited(0));
         assertThat(app.state().terminals().tabs()).extracting(Terminals.Tab::id).containsExactly(first, task);
         app.send(new Terminals.Close(first)).settle();
         assertThat(port.stopped).containsExactly(Terminals.Tab.pid(first));

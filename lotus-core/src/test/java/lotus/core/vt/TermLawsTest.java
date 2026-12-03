@@ -110,7 +110,7 @@ class TermLawsTest {
     @Example
     void aSelectionIsDrawnAndReadsBack() {
         var screen = Vt.screen(12, 3, "hello world\r\nsecond");
-        int top = TermCells.absolute(screen, 0, 0);
+        long top = TermCells.absolute(screen, 0, 0);
         var sel = new TermCells.Selection(new TermCells.Spot(top, 6), new TermCells.Spot(top + 1, 3));
         assertThat(TermCells.text(screen, sel)).isEqualTo("world\nsec");
         var runs = TermCells.of(screen, PALETTE, 0, Optional.of(sel), true).lines().getFirst().runs();

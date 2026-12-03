@@ -867,12 +867,25 @@ public final class Pad {
      *                     starts none
      * @param backups      where unsaved files are kept at quit (hot exit); {@link HotExit.Backups#NONE} keeps none,
      *                     so ⌘Q asks about them
+     * @param consoles     the terminal panel's programs on {@code terminals}, with their screens parsed off the UI
+     *                     thread
      */
     record Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
                java.util.function.Consumer<Path> remember, AgentPort agent,
                java.util.function.Consumer<Prefs> savePrefs, Watcher watcher, Shell shell,
                java.util.concurrent.Callable<List<Path>> chooseFiles, LanguagePort languages, SessionStore sessions,
-               lotus.git.GitPort git, lotus.process.ProcessPort terminals, HotExit.Backups backups) {
+               lotus.git.GitPort git, lotus.process.ProcessPort terminals, HotExit.Backups backups,
+               Consoles consoles) {
+
+        /** Screens handed over at every read of {@code terminals} (deterministic: tests and headless runs). */
+        Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
+            java.util.function.Consumer<Path> remember, AgentPort agent, java.util.function.Consumer<Prefs> savePrefs,
+            Watcher watcher, Shell shell, java.util.concurrent.Callable<List<Path>> chooseFiles,
+            LanguagePort languages, SessionStore sessions, lotus.git.GitPort git, lotus.process.ProcessPort terminals,
+            HotExit.Backups backups) {
+            this(quit, chooseFolder, remember, agent, savePrefs, watcher, shell, chooseFiles, languages, sessions, git,
+                    terminals, backups, Consoles.immediate(terminals));
+        }
 
         /** Keeping no unsaved files at quit. */
         Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,

@@ -52,6 +52,9 @@ final class Terminals {
     static final float MIN = 120;
     static final float MAX = 1200;
 
+    /** The rows a terminal keeps after they scroll off the top. */
+    static final int SCROLLBACK = lotus.core.vt.Screen.DEFAULT_SCROLLBACK;
+
     /** A tab's first size, until the panel's layout tells the real one. */
     static final int COLUMNS = 80;
     static final int ROWS = 24;
@@ -194,8 +197,8 @@ final class Terminals {
 
     // ---- messages ---------------------------------------------------------------------------------
 
-    sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Gone, Input, Typed,
-            Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize {
+    sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Shown, Gone, Input,
+            Typed, Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize {
     }
 
     /** Show or hide the panel; shown with no tab, it starts a shell. */
@@ -221,8 +224,12 @@ final class Terminals {
     record Close(int id) implements Msg {
     }
 
-    /** What tab {@code id}'s program did. */
+    /** What tab {@code id}'s program did: started or ended (its output comes as {@link Shown}). */
     record Event(int id, ProcessEvent event) implements Msg {
+    }
+
+    /** Tab {@code id}'s screen now, parsed off the UI thread ({@link Consoles}), and what it owes the program. */
+    record Shown(int id, lotus.core.vt.TermFeed.Frame frame) implements Msg {
     }
 
     /** The port let go of tab {@code id}'s program. */
@@ -271,7 +278,8 @@ final class Terminals {
 
     /** Whether {@code msg} comes from work in the background. */
     static boolean background(Pad.Msg msg) {
-        return msg instanceof Event || msg instanceof Gone || msg instanceof Wrote || msg instanceof Copied;
+        return msg instanceof Event || msg instanceof Shown || msg instanceof Gone || msg instanceof Wrote
+                || msg instanceof Copied;
     }
 
     // ---- the shell --------------------------------------------------------------------------------
@@ -336,17 +344,13 @@ final class Terminals {
                 yield switch (event) {
                     case ProcessEvent.Started _ -> { // the grid's size may have come before the program was there
                         var screen = tab.get().term().screen();
-                        var port = env.terminals();
-                        var size = new WindowSize(screen.cols(), screen.rows());
-                        yield Next.of(m, Cmd.<Boolean, Pad.Msg>perform(() -> {
-                            port.resize(Tab.pid(id), size);
-                            return true;
-                        }, r -> new Wrote(-1, r)));
+                        yield Next.of(m, resize(env, id, screen.cols(), screen.rows()));
                     }
-                    case ProcessEvent.Output(var pid, var bytes) -> output(m, env, tab.get(), bytes);
+                    case ProcessEvent.Output _ -> Next.of(m); // output reaches the model parsed, as Shown
                     case ProcessEvent.Ended(var pid, var exit) -> ended(m, tab.get(), exit, env);
                 };
             }
+            case Shown(var id, var frame) -> s.tab(id).map(t -> shown(m, env, t, frame)).orElseGet(() -> Next.of(m));
             case Gone(var id, var result) -> {
                 var tab = s.tab(id);
                 if (tab.isEmpty() || !tab.get().running() || result.isOk()) {
@@ -370,12 +374,9 @@ final class Terminals {
                 if (screen.cols() == columns && screen.rows() == rows) {
                     yield Next.of(m);
                 }
+                // shown at the new size at once; the program's screen follows from its feed
                 var resized = tab.get().term(tab.get().term().resize(columns, rows)).selection(Optional.empty());
-                var port = env.terminals();
-                var tell = resized.running() ? Cmd.<Boolean, Pad.Msg>perform(() -> {
-                    port.resize(Tab.pid(id), new WindowSize(columns, rows));
-                    return true;
-                }, r -> new Wrote(-1, r)) : Cmd.<Pad.Msg>none();
+                var tell = resized.running() ? resize(env, id, columns, rows) : Cmd.<Pad.Msg>none();
                 yield Next.of(m.terminals(s.with(resized.scrolled(resized.scroll(), 0))), tell);
             }
             case Mouse(var id, var mouse) -> s.tab(id).map(t -> mouse(m, env, t, mouse)).orElseGet(() -> Next.of(m));
@@ -436,26 +437,40 @@ final class Terminals {
                 "", false);
         var tabs = new ArrayList<>(s.tabs());
         tabs.add(tab);
-        var port = env.terminals();
+        var consoles = env.consoles();
         var launch = Launch.terminal(command, folder, new WindowSize(COLUMNS, ROWS)).withEnvironment(ENVIRONMENT);
-        Cmd<Pad.Msg> run = Cmd.stream(emit -> port.run(Tab.pid(id), launch, e -> emit.accept(new Event(id, e))),
-                r -> new Gone(id, r));
+        Cmd<Pad.Msg> run = Cmd.stream(emit -> consoles.run(Tab.pid(id), launch, SCROLLBACK,
+                e -> emit.accept(new Event(id, e)), f -> emit.accept(new Shown(id, f))), r -> new Gone(id, r));
         return Next.of(m.terminals(new State(true, tabs, id, id + 1, s.height(), s.grab(), s.tasks(), s.last())), run);
     }
 
-    /** {@code bytes} from the program: on the screen, the terminal's replies written back, the title followed. */
-    private static Next<Pad.Model, Pad.Msg> output(Pad.Model m, Pad.Env env, Tab tab, byte[] bytes) {
-        var before = tab.term().screen().scrollbackSize();
-        var term = tab.term().feed(bytes);
+    /** Resizes tab {@code id}'s screen in its feed and its pseudo-terminal. */
+    private static Cmd<Pad.Msg> resize(Pad.Env env, int id, int columns, int rows) {
+        var consoles = env.consoles();
+        return Cmd.perform(() -> {
+            consoles.resize(Tab.pid(id), columns, rows);
+            return true;
+        }, r -> new Wrote(-1, r));
+    }
+
+    /**
+     * The program's screen now: shown, the terminal's replies written back, the title followed. A view scrolled
+     * back stays on the rows it shows while output goes on below (until the scrollback drops them).
+     */
+    private static Next<Pad.Model, Pad.Msg> shown(Pad.Model m, Pad.Env env, Tab tab, lotus.core.vt.TermFeed.Frame frame) {
+        var term = frame.terminal();
+        long pushed = term.screen().scrolledOff() - tab.term().screen().scrolledOff();
         var next = tab.term(term);
         if (!term.screen().title().isBlank()) {
             next = next.title(term.screen().title());
         }
-        if (tab.scroll() > 0) { // keep the rows on view where they are while output goes on below
-            next = next.scrolled(tab.scroll() + term.screen().scrollbackSize() - before, tab.wheel());
+        if (tab.scroll() > 0) {
+            next = next.scrolled((int) Math.min(Integer.MAX_VALUE, Math.max(0, tab.scroll() + pushed)), tab.wheel());
+        } else {
+            next = next.scrolled(0, tab.wheel());
         }
         var model = m.terminals(m.terminals().with(next));
-        return term.reply().isEmpty() ? Next.of(model) : send(model, env, tab.id(), term.reply(), false);
+        return frame.replies().isEmpty() ? Next.of(model) : send(model, env, tab.id(), frame.replies(), false);
     }
 
     /**
