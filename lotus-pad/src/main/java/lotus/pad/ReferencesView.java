@@ -76,8 +76,8 @@ final class ReferencesView {
         if (gap) {
             var dots = " ".repeat(Math.max(0, digits - 1)) + "\u22ef";
             rows.add(new Cells.Line(List.of(new Cells.Run(0, dots, dots.length(), Cells.Look.of(ink.number())),
-                    new Cells.Run(digits, " ".repeat(BLEED - digits), BLEED - digits, new Cells.Look(ink.number(),
-                            Optional.empty(), false, false, true, false)))));
+                    new Cells.Run(digits, " ".repeat(BLEED - digits), BLEED - digits, new Cells.Look(
+                            ink.number().withAlpha(0.22), Optional.empty(), false, false, true, false)))));
         }
         int state = Highlighter.START;
         for (int r = 0; r < chunk.lines(); r++) {
@@ -292,7 +292,7 @@ final class ReferencesView {
         var field = Picking.field(k, v.filter(), "Filter by file or text", text -> new References.Filter(id, text),
                 keys(id, v.filter().isEmpty()), "references-filter-" + id + "-" + v.ask());
         var more = more(s);
-        var count = k.text(summary(v, s), Type.SM).fontWeight(FontWeight.MEDIUM).maxLines(1).noWrap();
+        var count = k.text(summary(v, s), Type.SM).fontWeight(FontWeight.MEDIUM).maxLines(1).giveUp(2);
         var tools = ui.row(
                 k.iconButton(Icons.CHEVRONS_DOWN_UP, new References.FoldAll(id, true), Kit.Size.SM),
                 k.iconButton(Icons.CHEVRONS_UP_DOWN, new References.FoldAll(id, false), Kit.Size.SM),
@@ -301,12 +301,15 @@ final class ReferencesView {
                 v.query().refreshable() ? k.iconButton(Icons.REFRESH, new References.Refresh(id), Kit.Size.SM)
                         : ui.row().width(0),
                 pin(k, tab)).gap(t.space(1)).align(Align.CENTER);
-        var head = ui.row(k.icon(Icons.SEARCH, 14).color(t.mutedForeground()), count,
-                        more.isEmpty() ? ui.row().width(0) : k.text(more, Type.XS).color(t.mutedForeground()).maxLines(1),
-                        v.loading() ? k.text("Asking the server\u2026", Type.XS).color(t.mutedForeground()).maxLines(1)
-                                : ui.row().width(0),
-                        ui.spacer(), field.width(0).grow(2).maxWidth(260), tools)
-                .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(3)));
+        var head = ui.column(
+                        ui.row(k.icon(Icons.SEARCH, 14).color(t.mutedForeground()), count,
+                                        more.isEmpty() ? ui.row().width(0) : k.text(more, Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(3),
+                                        v.loading() ? k.text("Asking the server\u2026", Type.XS).color(t.mutedForeground()).maxLines(1)
+                                                : ui.row().width(0),
+                                        ui.spacer(), tools)
+                                .gap(t.space(2)).align(Align.CENTER),
+                        ui.row(field.grow(1)).align(Align.CENTER))
+                .gap(t.space(1.5f)).padding(Insets.symmetric(t.space(2), t.space(3)));
         var root = ui.column(head, k.separator(), scroller).grow(1);
         for (var e : keys(id, true).entrySet()) {
             if (!e.getKey().equals("enter") && !e.getKey().equals("mod-enter")) {
@@ -427,7 +430,7 @@ final class ReferencesView {
                     return k.item(Kit.Size.DEFAULT, chosen, List.of(PadView.fileGlyph(k, name, PadView.GLYPH),
                                     k.text(name + ":" + (h.line() + 1), Type.SM).fontWeight(FontWeight.MEDIUM).maxLines(1).noWrap(),
                                     k.text(line, Type.SM).fontFamily(t.fonts().mono()).color(t.mutedForeground())
-                                            .maxLines(1).keepEnd().giveUp(1).grow(1)))
+                                            .maxLines(1).giveUp(1).grow(1)))
                             .onPress(new References.ChoicePick(h));
                 });
         float width = 560;
@@ -459,10 +462,5 @@ final class ReferencesView {
                 new Menus.Copy(References.shown(m.root(), hit.file()))));
         out.add(lotus.kit.MenuEntry.<Pad.Msg>item("Copy Line", new Menus.Copy(line.strip())).enabled(!line.isBlank()));
         return out;
-    }
-
-    /** The files of the tab, for tests. */
-    static List<Path> files(References.Shown s) {
-        return s.groups().stream().map(References.Group::file).toList();
     }
 }

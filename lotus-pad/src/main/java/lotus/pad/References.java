@@ -7,7 +7,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1013,14 +1012,5 @@ final class References {
             docs.add(t instanceof Pad.Results r && r.view().pending().isPresent() ? r.view(r.view().pending(Optional.empty())) : t);
         }
         return m.docs(docs, m.active());
-    }
-
-    // ---- asking -------------------------------------------------------------------------------------
-
-    /** The set of files with places in {@code groups}. */
-    static Set<Path> files(List<Group> groups) {
-        var out = new LinkedHashSet<Path>();
-        groups.forEach(g -> out.add(g.file()));
-        return out;
     }
 }

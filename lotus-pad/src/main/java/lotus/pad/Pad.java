@@ -385,8 +385,8 @@ public final class Pad {
     }
 
     /**
-     * What the bar above the editor shows. {@link #REFERENCES} is the list bar: the places Find References or a call
-     * list found, or the commits of a file.
+     * What the bar above the editor shows. {@link #REFERENCES} is the list bar: the commits of a file (the places
+     * Find References and the call lists found are a tab, {@link Results}).
      */
     public enum Panel {
         NONE, FIND, QUICK_OPEN, GO_TO_LINE, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES, SYMBOLS,
