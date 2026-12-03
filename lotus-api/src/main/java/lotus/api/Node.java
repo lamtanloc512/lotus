@@ -9,7 +9,8 @@ import java.util.function.Function;
 /**
  * An immutable element of a UI tree. Build nodes with a {@link Ui}.
  *
- * <p>Closed set: {@link Box}, {@link Text}, {@link Input}, {@link Editor}, {@link Graphic}, {@link Picture}, {@link Spacer}
+ * <p>Closed set: {@link Box}, {@link Text}, {@link Input}, {@link Editor}, {@link Graphic}, {@link Picture},
+ * {@link Grid}, {@link Spacer}
  * and {@link Keyed}. Switch over it without a
  * {@code default} branch, so adding a kind of node flags every place that must handle it.
  *
@@ -18,7 +19,7 @@ import java.util.function.Function;
  * @param <M> the message type its handlers produce
  */
 public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Editor, Node.Graphic, Node.Picture,
-        Node.Spacer, Node.Keyed {
+        Node.Grid, Node.Spacer, Node.Keyed {
 
     /** This node with an identity among its siblings. */
     default Keyed<M> key(Object key) {
@@ -843,6 +844,114 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This picture over {@code color} where it is transparent. */
         public Picture<M> background(Color color) {
             return style(Style.empty().background(color));
+        }
+    }
+
+    /**
+     * A grid of character cells that takes the keyboard: a terminal's screen. The program draws the cells
+     * ({@link Cells}, in the style's font, which should be monospaced) and hears raw input; the runtime places the
+     * runs on the cell grid, draws the cursor, focuses the grid on a click and on Tab, and maps the pointer to cells.
+     *
+     * <p>With the grid focused, each key goes first to {@code on.key()}; a key it returns nothing for goes on to the
+     * bindings around it, except the platform's paste key, which reads the clipboard into {@code on.paste()}. Typed
+     * text (an input method's too) comes as {@code on.text()}. The grid's size in whole cells follows its box: when
+     * it differs from the cells' size, each frame sends {@code on.resize()} until the program draws cells of that
+     * size, so a program must answer it. A grid without handlers ignores the keyboard and the pointer.
+     *
+     * @param cells what it shows
+     * @param on    what it does with input
+     * @param style its font, size, colours (the background is the cells' own) and box
+     * @param <M>   the message type
+     */
+    record Grid<M>(Cells cells, On<M> on, Style style) implements Node<M> {
+
+        public Grid {
+            Objects.requireNonNull(cells, "cells");
+            Objects.requireNonNull(on, "on");
+            Objects.requireNonNull(style, "style");
+        }
+
+        /**
+         * A grid's handlers. Value type.
+         *
+         * @param key       a key with the grid focused; nothing lets it go on to the bindings around
+         * @param text      typed text
+         * @param paste     the clipboard's text, on the platform's paste key
+         * @param resize    the size in whole cells the grid's box holds, (columns, rows)
+         * @param mouse     the pointer on the grid, in cells; nothing lets the runtime go on (the wheel scrolls)
+         * @param autofocus whether it takes focus when it appears
+         * @param <M>       the message type
+         */
+        public record On<M>(java.util.Optional<Function<Keystroke, java.util.Optional<M>>> key,
+                            java.util.Optional<Function<String, M>> text, java.util.Optional<Function<String, M>> paste,
+                            java.util.Optional<java.util.function.BiFunction<Integer, Integer, M>> resize,
+                            java.util.Optional<Function<Cells.Mouse, java.util.Optional<M>>> mouse, boolean autofocus) {
+            public On {
+                Objects.requireNonNull(key, "key");
+                Objects.requireNonNull(text, "text");
+                Objects.requireNonNull(paste, "paste");
+                Objects.requireNonNull(resize, "resize");
+                Objects.requireNonNull(mouse, "mouse");
+            }
+
+            /** No handlers: the grid only shows. */
+            public static <M> On<M> none() {
+                return new On<>(java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.empty(),
+                        java.util.Optional.empty(), java.util.Optional.empty(), false);
+            }
+
+            /**
+             * Whether the grid takes focus: it hears keys, text, pastes or the mouse (a press focuses it, so its
+             * drags and release reach it and the copy key acts on what it selected).
+             */
+            public boolean focusable() {
+                return key.isPresent() || text.isPresent() || paste.isPresent() || mouse.isPresent();
+            }
+        }
+
+        /** This grid with {@code extra} combined over its style. */
+        public Grid<M> style(Style extra) {
+            return new Grid<>(cells, on, style.combine(extra));
+        }
+
+        /** This grid taking {@code grow} shares of its parent's free main-axis space. */
+        public Grid<M> grow(float grow) {
+            return style(Style.empty().grow(grow));
+        }
+
+        /** This grid hearing each key first, while focused. */
+        public Grid<M> onKey(Function<Keystroke, java.util.Optional<M>> f) {
+            return new Grid<>(cells, new On<>(java.util.Optional.of(f), on.text(), on.paste(), on.resize(), on.mouse(),
+                    on.autofocus()), style);
+        }
+
+        /** This grid hearing typed text, while focused. */
+        public Grid<M> onText(Function<String, M> f) {
+            return new Grid<>(cells, new On<>(on.key(), java.util.Optional.of(f), on.paste(), on.resize(), on.mouse(),
+                    on.autofocus()), style);
+        }
+
+        /** This grid taking the clipboard's text on the platform's paste key, while focused. */
+        public Grid<M> onPaste(Function<String, M> f) {
+            return new Grid<>(cells, new On<>(on.key(), on.text(), java.util.Optional.of(f), on.resize(), on.mouse(),
+                    on.autofocus()), style);
+        }
+
+        /** This grid told its size in whole cells, (columns, rows), when its box holds other than its cells. */
+        public Grid<M> onResize(java.util.function.BiFunction<Integer, Integer, M> f) {
+            return new Grid<>(cells, new On<>(on.key(), on.text(), on.paste(), java.util.Optional.of(f), on.mouse(),
+                    on.autofocus()), style);
+        }
+
+        /** This grid hearing the pointer, in cells. */
+        public Grid<M> onMouse(Function<Cells.Mouse, java.util.Optional<M>> f) {
+            return new Grid<>(cells, new On<>(on.key(), on.text(), on.paste(), on.resize(), java.util.Optional.of(f),
+                    on.autofocus()), style);
+        }
+
+        /** This grid taking focus when it appears. */
+        public Grid<M> autofocus() {
+            return new Grid<>(cells, new On<>(on.key(), on.text(), on.paste(), on.resize(), on.mouse(), true), style);
         }
     }
 

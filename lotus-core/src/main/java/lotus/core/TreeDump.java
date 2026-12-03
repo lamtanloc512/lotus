@@ -116,6 +116,26 @@ public final class TreeDump {
                 bounds(out, box.bounds());
                 style(out, p.style());
             }
+            case Node.Grid<?> g -> {
+                var cells = g.cells();
+                out.append("grid ").append(cells.columns()).append('x').append(cells.rows());
+                bounds(out, box.bounds());
+                cells.cursor().ifPresent(c -> out.append(" cursor=").append(c.row()).append(',').append(c.column()));
+                if (g.on().focusable()) {
+                    out.append(" keys");
+                }
+                var text = new StringBuilder();
+                int last = -1;
+                for (int r = 0; r < cells.rows(); r++) {
+                    if (!cells.text(r).isEmpty()) {
+                        last = r;
+                    }
+                }
+                for (int r = 0; r <= last; r++) {
+                    text.append(r == 0 ? "" : "\\n").append(cells.text(r));
+                }
+                out.append(" text=").append(quote(text.toString()));
+            }
             case Node.Spacer<?>(var grow) -> {
                 out.append("spacer");
                 bounds(out, box.bounds());

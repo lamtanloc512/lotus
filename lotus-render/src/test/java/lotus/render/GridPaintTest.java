@@ -1,0 +1,68 @@
+package lotus.render;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Optional;
+import javax.imageio.ImageIO;
+import lotus.api.Color;
+import lotus.api.Insets;
+import lotus.api.Style;
+import lotus.api.Ui;
+import lotus.core.Grids;
+import lotus.core.Layout;
+import lotus.core.Size;
+import lotus.core.vt.TermCells;
+import lotus.core.vt.Terminal;
+import net.jqwik.api.Example;
+
+/** A grid of cells as drawn: the run backgrounds and the cursor in their cells, the text on its columns. */
+class GridPaintTest {
+
+    private static final Ui<String> UI = Ui.of();
+    private static final Color GROUND = Color.hex(0x1E1E24);
+    private static final Color CURSOR = Color.hex(0xFFC000);
+
+    @Example
+    void runsAndTheCursorAreDrawnInTheirCells() throws IOException {
+        var ansi = new ArrayList<Color>();
+        int[] xterm = {0x000000, 0xCD3131, 0x0DBC79, 0xE5E510, 0x2472C8, 0xBC3FBC, 0x11A8CD, 0xE5E5E5,
+                0x666666, 0xF14C4C, 0x23D18B, 0xF5F543, 0x3B8EEA, 0xD670D6, 0x29B8DB, 0xFFFFFF};
+        for (int c : xterm) {
+            ansi.add(Color.hex(c));
+        }
+        var palette = new TermCells.Palette(Color.hex(0xD4D4D4), GROUND, ansi, CURSOR, Color.hex(0x264F78));
+        var bytes = ("\u001b[1;32m~/lotus-ui\u001b[0m on \u001b[35mmain\u001b[0m $ ls\r\n"
+                + "\u001b[44m README.md \u001b[0m pom.xml  \u001b[4mlotus-core\u001b[0m 日本語\r\n"
+                + "\u001b[7m reversed \u001b[0m \u001b[9mstruck\u001b[0m \u001b[2mfaint\u001b[0m\r\n$ ")
+                .getBytes(StandardCharsets.UTF_8);
+        var screen = Terminal.of(40, 6).feed(bytes).screen();
+        var cells = TermCells.of(screen, palette, 0, Optional.empty(), true);
+        try (var text = SkiaText.of("DejaVu Sans Mono")) {
+            var grid = UI.grid(cells).style(Style.empty().background(GROUND).padding(Insets.all(8))
+                    .fontFamily("DejaVu Sans Mono").fontSize(14));
+            var measured = Layout.measure(UI.column(grid), Size.of(380, 140), text);
+            var png = Snapshot.png(measured, text, new RenderOptions(GROUND, Color.hex(0xD4D4D4), 2));
+            var out = Path.of("target/grid.png");
+            Files.write(out, png);
+            var image = ImageIO.read(new ByteArrayInputStream(png));
+            var m = Grids.metrics(grid, text);
+            // the blue background of " README.md " fills its cells (row 1, columns 0 to 10)
+            int bx = Math.round((8 + 5.5f * m.width()) * 2);
+            int by = Math.round((8 + 1.1f * m.height()) * 2);
+            assertThat(image.getRGB(bx, by) & 0xFFFFFF).isEqualTo(0x2472C8);
+            // the cursor is a block at row 3, column 2, in its colour
+            int cx = Math.round((8 + 2.5f * m.width()) * 2);
+            int cy = Math.round((8 + 3.5f * m.height()) * 2);
+            assertThat(image.getRGB(cx, cy) & 0xFFFFFF).isEqualTo(0xFFC000);
+            // a cell past the text keeps the ground
+            int gx = Math.round((8 + 38.5f * m.width()) * 2);
+            assertThat(image.getRGB(gx, cy) & 0xFFFFFF).isEqualTo(0x1E1E24);
+        }
+    }
+}

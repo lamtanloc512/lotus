@@ -103,6 +103,11 @@ public final class Ui<M> {
                 java.util.Optional.empty(), false, Node.Editor.Assist.none(), Syntax.NONE);
     }
 
+    /** A grid of character cells showing {@code cells}: a terminal's screen. See {@link Node.Grid}. */
+    public Node.Grid<M> grid(Cells cells) {
+        return new Node.Grid<>(cells, Node.Grid.On.none(), Style.empty());
+    }
+
     /** Flexible space with a share of 1. */
     public Node.Spacer<M> spacer() {
         return new Node.Spacer<>(1f);

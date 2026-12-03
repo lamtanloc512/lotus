@@ -172,6 +172,12 @@ public final class Layout {
                         UNBOUNDED).height()); // one line; it is meant to grow
                 case Node.Graphic<M> g -> new Size(g.size(), g.size());
                 case Node.Picture<M> p -> natural(p, available);
+                case Node.Grid<M> g -> {
+                    var m = Grids.metrics(g, text);
+                    var pad = g.style().padding().orElse(lotus.api.Insets.ZERO);
+                    yield new Size(g.cells().columns() * m.width() + pad.horizontal(),
+                            g.cells().rows() * m.height() + pad.vertical());
+                }
                 case Node.Spacer<M> _ -> Size.ZERO;
                 case Node.Keyed<M>(var _, var inner) -> measure(inner, available);
             };
@@ -319,6 +325,7 @@ public final class Layout {
                             : text.minWidth(t.content(), spec(t));
                     case Node.Graphic<M> g -> (float) g.style().width().orElse(g.size());
                     case Node.Picture<M> _ -> 0; // a picture scales down instead
+                    case Node.Grid<M> _ -> 0; // a grid holds fewer cells instead
                     case Node.Input<M> _, Node.Editor<M> _, Node.Spacer<M> _ -> 0; // fields scroll their text instead
                     case Node.Keyed<M>(var _, var inner) -> minContent(inner);
                 };
@@ -466,7 +473,7 @@ public final class Layout {
                 case Node.Box<M> box -> arrangeBox(box, rect);
                 case Node.Text<M> t -> new LayoutBox<>(t.style().keepEnd().orElse(false) ? keptEnd(t, rect.width()) : t,
                         rect, List.of());
-                case Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _, Node.Picture<M> _,
+                case Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _, Node.Picture<M> _, Node.Grid<M> _,
                      Node.Spacer<M> _ -> new LayoutBox<>(node, rect, List.of());
                 case Node.Keyed<M>(var _, var inner) -> new LayoutBox<>(node, rect, arrange(inner, rect).children());
             };
@@ -610,6 +617,7 @@ public final class Layout {
                 case Node.Editor<M> ed -> ed.style();
                 case Node.Graphic<M> g -> g.style();
                 case Node.Picture<M> p -> p.style();
+                case Node.Grid<M> g -> g.style();
                 case Node.Spacer<M> _ -> Style.empty();
                 case Node.Keyed<M>(var _, var inner) -> style(inner);
             };
@@ -621,7 +629,7 @@ public final class Layout {
                 case Node.Spacer<M>(var g) -> g;
                 case Node.Keyed<M>(var _, var inner) -> grow(inner);
                 case Node.Box<M> _, Node.Text<M> _, Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _,
-                     Node.Picture<M> _ -> (float) style(node).grow().orElse(0);
+                     Node.Picture<M> _, Node.Grid<M> _ -> (float) style(node).grow().orElse(0);
             };
         }
     }

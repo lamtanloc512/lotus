@@ -99,7 +99,7 @@ class NodeTest {
     @Example
     void switchOverNodesIsExhaustive() {
         Set<Node<String>> nodes = Set.of(ui.row(), ui.text("t"), ui.input("v", "p", v -> v), ui.editor("a\nb", v -> v),
-                ui.icon(Icon.lucide("dot", "M12 12h.01")), ui.spacer(2),
+                ui.icon(Icon.lucide("dot", "M12 12h.01")), ui.grid(Cells.blank(80, 24)), ui.spacer(2),
                 ui.spacer().key(1));
         for (var node : nodes) {
             String kind = switch (node) {
@@ -109,6 +109,7 @@ class NodeTest {
                 case Node.Editor<String> e -> "editor " + e.text().length();
                 case Node.Graphic<String> g -> "icon " + g.icon().name();
                 case Node.Picture<String> p -> "picture " + p.image();
+                case Node.Grid<String> g -> "grid " + g.cells().columns();
                 case Node.Spacer<String>(var grow) -> "spacer " + grow;
                 case Node.Keyed<String>(var key, var _) -> "keyed " + key.value();
             };

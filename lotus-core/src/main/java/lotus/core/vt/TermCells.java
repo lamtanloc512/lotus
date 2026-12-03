@@ -1,0 +1,309 @@
+package lotus.core.vt;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import lotus.api.Cells;
+
+/**
+ * A terminal's screen as a grid's {@link Cells}: the rows on view (the screen, or older ones from the scrollback),
+ * each cell's colours resolved through a {@link Palette}, a selection drawn over them and the cursor. Pure.
+ */
+public final class TermCells {
+
+    private TermCells() {
+    }
+
+    /**
+     * The colours a terminal is drawn in: its own foreground and background, the 16 ANSI colours (the 240 others
+     * of the 256 are the xterm cube and greys), the cursor and the selection. A value; it belongs to the theme.
+     *
+     * @param foreground the default text colour
+     * @param background the default cell colour
+     * @param ansi       black, red, green, yellow, blue, magenta, cyan, white, then their bright forms
+     * @param cursor     the cursor's colour
+     * @param selection  a selected cell's background
+     */
+    public record Palette(lotus.api.Color foreground, lotus.api.Color background, List<lotus.api.Color> ansi,
+                          lotus.api.Color cursor, lotus.api.Color selection) {
+
+        /**
+         * @throws IllegalArgumentException unless there are 16 ANSI colours
+         */
+        public Palette {
+            Objects.requireNonNull(foreground, "foreground");
+            Objects.requireNonNull(background, "background");
+            Objects.requireNonNull(cursor, "cursor");
+            Objects.requireNonNull(selection, "selection");
+            ansi = List.copyOf(ansi);
+            if (ansi.size() != 16) {
+                throw new IllegalArgumentException("A palette has 16 ANSI colours, not " + ansi.size());
+            }
+        }
+
+        /** The colour of palette entry {@code index}, 0 to 255. */
+        public lotus.api.Color indexed(int index) {
+            if (index < 16) {
+                return ansi.get(index);
+            }
+            if (index < 232) {
+                int i = index - 16;
+                return lotus.api.Color.rgb(level(i / 36), level(i / 6 % 6), level(i % 6));
+            }
+            int grey = 8 + (index - 232) * 10;
+            return lotus.api.Color.rgb(grey, grey, grey);
+        }
+
+        private static int level(int step) {
+            return step == 0 ? 0 : 55 + step * 40;
+        }
+
+        /** {@code c} in this palette, or {@code otherwise} for the default. */
+        lotus.api.Color resolve(Color c, lotus.api.Color otherwise) {
+            return switch (c) {
+                case Color.Default _ -> otherwise;
+                case Color.Indexed(var i) -> indexed(i);
+                case Color.Rgb(var rgb) -> lotus.api.Color.hex(rgb);
+            };
+        }
+    }
+
+    /**
+     * A place in the whole text: {@code row} counts from the oldest line of the scrollback, so it stays put while
+     * the view scrolls.
+     */
+    public record Spot(int row, int column) implements Comparable<Spot> {
+        @Override
+        public int compareTo(Spot o) {
+            return row != o.row ? Integer.compare(row, o.row) : Integer.compare(column, o.column);
+        }
+    }
+
+    /**
+     * Cells from {@code from} up to, not including, {@code to}, in reading order, whichever comes first.
+     *
+     * @param from where the selection began
+     * @param to   where it reaches
+     */
+    public record Selection(Spot from, Spot to) {
+        public Selection {
+            Objects.requireNonNull(from, "from");
+            Objects.requireNonNull(to, "to");
+        }
+
+        Spot start() {
+            return from.compareTo(to) <= 0 ? from : to;
+        }
+
+        Spot end() {
+            return from.compareTo(to) <= 0 ? to : from;
+        }
+
+        /** Whether nothing is selected. */
+        public boolean empty() {
+            return from.equals(to);
+        }
+
+        boolean holds(int row, int column) {
+            var at = new Spot(row, column);
+            return at.compareTo(start()) >= 0 && at.compareTo(end()) < 0;
+        }
+    }
+
+    /** The rows above the screen the view can go back: the scrollback's length. */
+    public static int maxScroll(Screen screen) {
+        return screen.scrollbackSize();
+    }
+
+    /** The row of the whole text shown at row {@code row} of the view, {@code scroll} rows back. */
+    public static int absolute(Screen screen, int scroll, int row) {
+        return screen.scrollbackSize() - clamp(screen, scroll) + row;
+    }
+
+    private static int clamp(Screen screen, int scroll) {
+        return Math.max(0, Math.min(scroll, screen.scrollbackSize()));
+    }
+
+    /** Line {@code row} of the whole text: the scrollback's, then the screen's. */
+    static Line lineAt(Screen screen, int row) {
+        int back = screen.scrollbackSize();
+        return row < back ? screen.scrollbackLine(row) : screen.line(row - back);
+    }
+
+    /**
+     * The view of {@code screen}, {@code scroll} rows back into the scrollback (clamped), with {@code selection}
+     * over it. The cursor shows at the bottom of the scrollback only, when the program shows it; while the grid is
+     * not {@code focused} it is a line under the cell, so the eye finds the focused terminal.
+     */
+    public static Cells of(Screen screen, Palette palette, int scroll, Optional<Selection> selection,
+                           boolean focused) {
+        int back = clamp(screen, scroll);
+        boolean reverse = screen.mode(Mode.REVERSE_VIDEO);
+        var lines = new ArrayList<Cells.Line>(screen.rows());
+        for (int r = 0; r < screen.rows(); r++) {
+            int row = absolute(screen, back, r);
+            lines.add(line(lineAt(screen, row), screen.cols(), palette, reverse,
+                    selection.filter(s -> !s.empty()), row));
+        }
+        while (!lines.isEmpty() && lines.getLast().runs().isEmpty()) {
+            lines.removeLast();
+        }
+        var c = screen.cursor();
+        Optional<Cells.Cursor> cursor = Optional.empty();
+        if (back == 0 && c.visible() && screen.mode(Mode.CURSOR_VISIBLE) && c.row() < screen.rows()) {
+            var shape = !focused ? Cells.Cursor.Shape.UNDERLINE : switch (c.shape()) {
+                case BLOCK -> Cells.Cursor.Shape.BLOCK;
+                case BAR -> Cells.Cursor.Shape.BAR;
+                case UNDERLINE -> Cells.Cursor.Shape.UNDERLINE;
+            };
+            cursor = Optional.of(new Cells.Cursor(c.row(), Math.min(c.col(), screen.cols() - 1), shape,
+                    palette.cursor()));
+        }
+        return new Cells(screen.cols(), screen.rows(), lines, cursor);
+    }
+
+    /** One row as runs: cells of one look and one width together, blank stretches on the grid's own ground left out. */
+    private static Cells.Line line(Line line, int cols, Palette palette, boolean reverse, Optional<Selection> selection,
+                                   int row) {
+        var runs = new ArrayList<Cells.Run>();
+        var text = new StringBuilder();
+        Cells.Look look = null;
+        int start = 0;
+        int per = 1;
+        int width = Math.min(cols, line.cols());
+        for (int col = 0; col < width; col++) {
+            var cell = line.cell(col);
+            if (cell.width() == 0) {
+                continue; // the second half of a wide character
+            }
+            int w = Math.min(cell.width(), cols - col);
+            boolean selected = selection.isPresent() && selection.get().holds(row, col);
+            var l = look(cell.attrs(), palette, reverse, selected);
+            if (look == null || !l.equals(look) || w != per) {
+                flush(runs, text, start, per, look);
+                text.setLength(0);
+                look = l;
+                start = col;
+                per = w;
+            }
+            text.append(cell.text());
+        }
+        flush(runs, text, start, per, look);
+        return runs.isEmpty() ? Cells.Line.EMPTY : new Cells.Line(runs);
+    }
+
+    private static void flush(List<Cells.Run> runs, StringBuilder text, int start, int per, Cells.Look look) {
+        if (look == null || text.isEmpty()) {
+            return;
+        }
+        String s = text.toString();
+        int column = start;
+        boolean bare = look.background().isEmpty() && !look.underline() && !look.strike();
+        if (bare) { // blanks on the grid's ground need no run
+            int lead = 0;
+            while (lead < s.length() && s.charAt(lead) == ' ') {
+                lead++;
+            }
+            s = s.substring(lead).stripTrailing();
+            column += lead;
+            if (s.isEmpty()) {
+                return;
+            }
+        }
+        int count = s.codePointCount(0, s.length());
+        runs.add(new Cells.Run(column, s, count * per, look));
+    }
+
+    /** How a cell with {@code a} is drawn: its colours resolved, inverse and hidden and faint text applied. */
+    static Cells.Look look(Attrs a, Palette palette, boolean reverse, boolean selected) {
+        var fg = palette.resolve(a.fg(), palette.foreground());
+        if (a.bold() && a.fg() instanceof Color.Indexed(var i) && i < 8) {
+            fg = palette.indexed(i + 8); // bold ANSI colours are bright, as xterm draws them
+        }
+        Optional<lotus.api.Color> bg = a.bg() instanceof Color.Default ? Optional.empty()
+                : Optional.of(palette.resolve(a.bg(), palette.background()));
+        if (a.inverse() != reverse) {
+            var was = fg;
+            fg = bg.orElse(palette.background());
+            bg = Optional.of(was);
+        }
+        if (a.faint()) {
+            fg = fg.withAlpha(0.6);
+        }
+        if (a.invisible()) {
+            fg = bg.orElse(palette.background());
+        }
+        if (selected) {
+            bg = Optional.of(palette.selection());
+        }
+        return new Cells.Look(fg, bg, a.bold(), a.italic(), a.underline(), a.strike());
+    }
+
+    /**
+     * The text of {@code selection}: rows joined by line breaks, except where a row went on because it did not
+     * fit, each row's trailing blanks dropped. Pure.
+     */
+    public static String text(Screen screen, Selection selection) {
+        var start = selection.start();
+        var end = selection.end();
+        int last = screen.scrollbackSize() + screen.rows() - 1;
+        var out = new StringBuilder();
+        for (int row = Math.max(0, start.row()); row <= Math.min(end.row(), last); row++) {
+            var line = lineAt(screen, row);
+            int from = row == start.row() ? start.column() : 0;
+            int to = row == end.row() ? end.column() : line.cols();
+            var part = new StringBuilder();
+            for (int col = Math.max(0, from); col < Math.min(to, line.cols()); col++) {
+                var cell = line.cell(col);
+                if (cell.width() != 0) {
+                    part.append(cell.text());
+                }
+            }
+            boolean goesOn = line.wrapped() && row < end.row();
+            out.append(goesOn ? part : part.toString().stripTrailing());
+            if (row < end.row() && !goesOn) {
+                out.append('\n');
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * The word at {@code at}, for a double click: the run of letters, digits and {@code -_./~:@} around it, or the
+     * cell alone. Pure.
+     */
+    public static Selection word(Screen screen, Spot at) {
+        int last = screen.scrollbackSize() + screen.rows() - 1;
+        if (at.row() < 0 || at.row() > last) {
+            return new Selection(at, at);
+        }
+        var line = lineAt(screen, at.row());
+        int col = Math.max(0, Math.min(at.column(), line.cols() - 1));
+        if (!wordy(line.cell(col).text())) {
+            return new Selection(new Spot(at.row(), col), new Spot(at.row(), col + 1));
+        }
+        int from = col;
+        while (from > 0 && (line.cell(from - 1).width() == 0 || wordy(line.cell(from - 1).text()))) {
+            from--;
+        }
+        int to = col + 1;
+        while (to < line.cols() && (line.cell(to).width() == 0 || wordy(line.cell(to).text()))) {
+            to++;
+        }
+        return new Selection(new Spot(at.row(), from), new Spot(at.row(), to));
+    }
+
+    /** The whole row at {@code at}, for a triple click. */
+    public static Selection row(Screen screen, Spot at) {
+        return new Selection(new Spot(at.row(), 0), new Spot(at.row(), screen.cols()));
+    }
+
+    private static boolean wordy(String s) {
+        if (s.isEmpty() || s.isBlank()) {
+            return false;
+        }
+        int cp = s.codePointAt(0);
+        return Character.isLetterOrDigit(cp) || "-_./~:@".indexOf(cp) >= 0;
+    }
+}

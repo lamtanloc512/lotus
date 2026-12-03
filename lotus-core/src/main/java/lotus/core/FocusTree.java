@@ -9,7 +9,7 @@ import lotus.api.Node;
 
 /**
  * The focusable nodes of a placed tree, in Tab order (tree order), each with its {@link NodeId} and the
- * path from the root down to it. Focusable: text inputs and pressable boxes. Pure.
+ * path from the root down to it. Focusable: text inputs, editors, grids that hear keys and pressable boxes. Pure.
  */
 public final class FocusTree {
 
@@ -42,16 +42,21 @@ public final class FocusTree {
             return box().content() instanceof Node.Input<M> in ? Optional.of(in) : Optional.empty();
         }
 
+        /** The grid of cells, if this is one. */
+        public Optional<Node.Grid<M>> grid() {
+            return box().content() instanceof Node.Grid<M> g ? Optional.of(g) : Optional.empty();
+        }
+
         /** The editor, if this is one. */
         public Optional<Node.Editor<M>> editor() {
             return box().content() instanceof Node.Editor<M> ed ? Optional.of(ed) : Optional.empty();
         }
     }
 
-    /** {@code true} for nodes that take focus: text inputs, editors and boxes with a press handler. */
+    /** {@code true} for nodes that take focus: text inputs, editors, grids that hear keys and pressable boxes. */
     public static boolean focusable(LayoutBox<?> box) {
         return box.content() instanceof Node.Input<?> || box.content() instanceof Node.Editor<?>
-                || HitTest.pressable(box);
+                || box.content() instanceof Node.Grid<?> g && g.on().focusable() || HitTest.pressable(box);
     }
 
     /** Every focusable node, in Tab order. */

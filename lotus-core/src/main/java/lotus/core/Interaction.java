@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.api.KeyCode;
+import lotus.api.Cells;
 import lotus.api.Keystroke;
 import lotus.api.Modifier;
 import lotus.api.Node;
@@ -461,10 +462,23 @@ public final class Interaction {
                 yield after;
             }
             case Wheel(var at, var dx, var dy) -> {
+                if (gridWheel(at, dy, measured, text, out)) {
+                    yield state; // a grid that hears the wheel scrolls itself
+                }
                 var scrolled = wheel(state, at, dx, dy, laidOut, measured, text);
                 yield dx == 0 && dy == 0 ? scrolled : endHoverOnScroll(scrolled, at, measured, out);
             }
             case KeyDown(var k) -> key(state, k, laidOut, measured, platform, text, out);
+            case TextInput(var t, var start, var end) when focusedGrid(state, measured).isPresent() -> {
+                boolean stray = state.shortcut().map(k -> k.token().equalsIgnoreCase(t)).orElse(false);
+                var grid = focusedGrid(state, measured).get();
+                if (!stray && !t.isEmpty()) {
+                    grid.on().text().ifPresent(f -> out.add(new Send<>(f.apply(t))));
+                }
+                yield new State<>(state.pointer(), state.focus(), state.selecting(), Optional.empty(), state.blurred(),
+                        state.scroll(), state.hover(), state.motion(), state.areas(), state.seen(), state.clicks(),
+                        state.rest(), state.reach());
+            }
             case TextInput(var t, var start, var end) -> {
                 var typed = new State<>(state.pointer(), state.focus(), state.selecting(), Optional.empty(),
                         state.blurred(), state.scroll(), state.hover(), state.motion(), state.areas(), state.seen(), state.clicks(),
@@ -473,6 +487,11 @@ public final class Interaction {
                 yield stray ? typed : edit(typed, measured, text, out, true, e -> e.commit(t, start, end),
                         (e, ed) -> start < 0 && e.composition().isEmpty() ? e.type(t, ed.indent(), ed.syntax())
                                 : e.commit(t, start, end));
+            }
+            case Compose _ when focusedGrid(state, measured).isPresent() -> state; // a grid hears the commit only
+            case Paste(var t) when focusedGrid(state, measured).isPresent() -> {
+                focusedGrid(state, measured).get().on().paste().ifPresent(f -> out.add(new Send<>(f.apply(t))));
+                yield state;
             }
             case Compose(var t, var cursor, var start, var end) -> edit(state, measured, text, out, false,
                     e -> e.compose(t, cursor, start, end));
@@ -485,10 +504,69 @@ public final class Interaction {
         next = sync(next, state, laidOut);
         caret(state, next, placed(next, laidOut), text, out);
         next = links(next, placed(next, laidOut), text, platform, out);
-        if (next.editing() != state.editing()) {
-            out.add(new TextInputEnabled<>(next.editing()));
+        if (event instanceof Refresh) {
+            resizeGrids(placed(next, laidOut), text, out);
+        }
+        boolean typing = next.editing() || focusedGrid(next, placed(next, laidOut)).isPresent();
+        boolean typed = state.editing() || focusedGrid(state, measured).isPresent();
+        if (typing != typed) {
+            out.add(new TextInputEnabled<>(typing));
         }
         return new Step<>(next, out);
+    }
+
+    // ---- grids --------------------------------------------------------------------------------
+
+    /** The focused grid, if the focus is on one that hears keys. */
+    private static <M> Optional<Node.Grid<M>> focusedGrid(State<M> s, Measured<M> measured) {
+        return s.focus().flatMap(f -> FocusTree.find(measured, f.id())).flatMap(FocusTree.Target::grid)
+                .filter(g -> g.on().focusable());
+    }
+
+    /** Tells {@code target}'s grid what the pointer did at {@code at}, in cells, if it listens. */
+    private static <M> void gridMouse(FocusTree.Target<M> target, Point at, TextMeasurer text,
+                                      java.util.function.BiFunction<Integer, Integer, Cells.Mouse> make,
+                                      List<Effect<M>> out) {
+        var g = target.grid().orElseThrow();
+        if (g.on().mouse().isEmpty()) {
+            return;
+        }
+        var cell = Grids.cellAt(g, target.box().bounds(), Grids.metrics(g, text), at);
+        g.on().mouse().get().apply(make.apply(cell[0], cell[1])).ifPresent(m -> out.add(new Send<>(m)));
+    }
+
+    /** The wheel over a grid that hears it: its message, in rows; whether the grid took it. */
+    private static <M> boolean gridWheel(Point at, float dy, Measured<M> measured, TextMeasurer text,
+                                         List<Effect<M>> out) {
+        if (dy == 0) {
+            return false;
+        }
+        var over = FocusTree.at(measured, at).filter(t -> t.grid().flatMap(g -> g.on().mouse()).isPresent());
+        if (over.isEmpty()) {
+            return false;
+        }
+        var g = over.get().grid().get();
+        var m = Grids.metrics(g, text);
+        var cell = Grids.cellAt(g, over.get().box().bounds(), m, at);
+        var message = g.on().mouse().get().apply(new Cells.Mouse.Wheel(cell[0], cell[1], dy / m.height()));
+        message.ifPresent(x -> out.add(new Send<>(x)));
+        return message.isPresent();
+    }
+
+    /** Each grid whose box holds other than its cells is told the size it holds. */
+    private static <M> void resizeGrids(Measured<M> placed, TextMeasurer text, List<Effect<M>> out) {
+        var stack = new java.util.ArrayDeque<LayoutBox<M>>();
+        stack.push(placed.root());
+        while (!stack.isEmpty()) {
+            var box = stack.pop();
+            if (box.content() instanceof Node.Grid<M> g && g.on().resize().isPresent()) {
+                var size = Grids.capacity(g, box.bounds(), Grids.metrics(g, text));
+                if (size[0] != g.cells().columns() || size[1] != g.cells().rows()) {
+                    out.add(new Send<>(g.on().resize().get().apply(size[0], size[1])));
+                }
+            }
+            box.children().forEach(stack::push);
+        }
     }
 
     // ---- mouse ------------------------------------------------------------------------------
@@ -676,6 +754,16 @@ public final class Interaction {
                     focus = Optional.of(new Focus(target.id(), true, Optional.of(edit)));
                     selecting = true;
                     blurred = false;
+                } else if (hit.isPresent() && hit.get().grid().isPresent()) {
+                    var target = hit.get();
+                    if (target.grid().get().on().focusable()) {
+                        focus = Optional.of(new Focus(target.id(), false, Optional.empty()));
+                        blurred = false;
+                        selecting = true;
+                    }
+                    var held = s.reach().held();
+                    int clicked = count;
+                    gridMouse(target, at, text, (row, column) -> new Cells.Mouse.Press(row, column, clicked, held), out);
                 } else if (HitTest.pressableAt(measured, at).isEmpty()) {
                     boolean drags = HitTest.path(measured, at).stream()
                             .anyMatch(b -> b.content() instanceof Node.Box<M> box
@@ -706,6 +794,9 @@ public final class Interaction {
                 if (selecting && focus.isPresent()) {
                     var f = focus.get();
                     var target = FocusTree.find(measured, f.id());
+                    if (target.isPresent() && target.get().grid().isPresent()) {
+                        gridMouse(target.get(), at, text, Cells.Mouse.Drag::new, out);
+                    }
                     var area = s.areas().get(f.id());
                     if (target.isPresent() && target.get().editor().isPresent() && area != null) {
                         var ed = target.get().editor().get();
@@ -746,7 +837,14 @@ public final class Interaction {
                 }
                 selecting = false;
             }
-            case Pointer.Up _, Pointer.Leave _ -> selecting = false;
+            case Pointer.Up(var at) -> {
+                if (selecting && focus.isPresent()) {
+                    FocusTree.find(measured, focus.get().id()).filter(t -> t.grid().isPresent())
+                            .ifPresent(t -> gridMouse(t, at, text, Cells.Mouse.Release::new, out));
+                }
+                selecting = false;
+            }
+            case Pointer.Leave _ -> selecting = false;
         }
         if (e instanceof Pointer.Up(var at)) {
             s = released(s);
@@ -956,6 +1054,22 @@ public final class Interaction {
                 return apply(state, command.get(), edit.get(), field.get(), out);
             }
             if (k.key().printable() && !k.isShortcut()) {
+                return state; // its text arrives as TextInput
+            }
+        }
+        var grid = target.flatMap(FocusTree.Target::grid);
+        if (grid.isPresent()) {
+            var on = grid.get().on();
+            if (on.paste().isPresent() && EditKeys.of(k, platform).filter(EditKeys.Paste.class::isInstance).isPresent()) {
+                out.add(new RequestPaste<>());
+                return state;
+            }
+            var heard = on.key().flatMap(f -> f.apply(k));
+            if (heard.isPresent()) {
+                out.add(new Send<>(heard.get()));
+                return state;
+            }
+            if (on.text().isPresent() && k.key().printable() && !k.isShortcut()) {
                 return state; // its text arrives as TextInput
             }
         }
@@ -1254,7 +1368,8 @@ public final class Interaction {
         // focused, the first one there does (the editor again, once the find bar closes)
         var autofocus = FocusTree.focusables(measured).stream()
                 .filter(t -> t.input().map(Node.Input::autofocus).orElse(false)
-                        || t.editor().map(Node.Editor::autofocus).orElse(false)).toList();
+                        || t.editor().map(Node.Editor::autofocus).orElse(false)
+                        || t.grid().map(g -> g.on().autofocus()).orElse(false)).toList();
         var seenBefore = s.seen();
         var appeared = autofocus.stream().filter(t -> !seenBefore.contains(t.id())).findFirst();
         var seen = autofocus.stream().map(FocusTree.Target::id).collect(java.util.stream.Collectors.toSet());

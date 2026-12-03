@@ -1,0 +1,231 @@
+package lotus.core.vt;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import lotus.api.Cells;
+import lotus.api.KeyCode;
+import lotus.api.Keystroke;
+import lotus.api.Modifier;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
+import net.jqwik.api.constraints.StringLength;
+
+/** A terminal's screen drawn as cells, and what keys, pastes and the mouse send: laws and examples. */
+class TermLawsTest {
+
+    static final TermCells.Palette PALETTE;
+
+    static {
+        var ansi = new ArrayList<lotus.api.Color>();
+        for (int i = 0; i < 16; i++) {
+            ansi.add(lotus.api.Color.rgb(i * 10, i * 5, 255 - i * 10));
+        }
+        PALETTE = new TermCells.Palette(lotus.api.Color.rgb(220, 220, 220), lotus.api.Color.rgb(20, 20, 20), ansi,
+                lotus.api.Color.rgb(255, 200, 0), lotus.api.Color.rgb(60, 90, 160));
+    }
+
+    @Provide
+    Arbitrary<String> output() {
+        var words = Arbitraries.strings().withChars("abcxyz 0123日本é").ofMinLength(0).ofMaxLength(30);
+        var styles = Arbitraries.of("", "\\e[1m", "\\e[31m", "\\e[42m", "\\e[7m", "\\e[0m", "\\e[38;5;200m",
+                "\\e[48;2;1;2;3m", "\\e[4m", "\\e[9m", "\\e[2m");
+        var piece = net.jqwik.api.Combinators.combine(styles, words).as((s, w) -> s + w);
+        return piece.list().ofMaxSize(8).map(l -> String.join("\r\n", l));
+    }
+
+    /** Law: each row of the cells reads as the screen's row, styles or not, wide characters or not. */
+    @Property(tries = 300)
+    void rowsReadBackAsTheScreensText(@ForAll("output") String text) {
+        var screen = Vt.screen(20, 6, text);
+        var cells = TermCells.of(screen, PALETTE, 0, Optional.empty(), true);
+        for (int r = 0; r < screen.rows(); r++) {
+            assertThat(cells.text(r)).as("row %d of %s", r, text).isEqualTo(screen.line(r).text().replace("\u0000", ""));
+        }
+    }
+
+    /** Law: scrolled back n rows, row r of the view is row r - n of the screen, or the scrollback's. */
+    @Property(tries = 100)
+    void scrollingShowsEarlierRows(@ForAll @IntRange(min = 1, max = 40) int lines,
+                                   @ForAll @IntRange(min = 0, max = 50) int back) {
+        var out = new StringBuilder();
+        for (int i = 0; i < lines; i++) {
+            out.append("line ").append(i).append("\r\n");
+        }
+        var screen = Vt.screen(12, 4, out.toString());
+        var cells = TermCells.of(screen, PALETTE, back, Optional.empty(), true);
+        int shown = Math.min(back, TermCells.maxScroll(screen));
+        for (int r = 0; r < screen.rows(); r++) {
+            assertThat(cells.text(r)).isEqualTo(TermCells.lineAt(screen, TermCells.absolute(screen, shown, r)).text());
+        }
+        assertThat(cells.cursor().isPresent()).isEqualTo(shown == 0);
+    }
+
+    @Example
+    void coloursComeFromThePaletteAndInverseSwapsThem() {
+        var screen = Vt.screen(10, 2, "\\e[31mr\\e[0m \\e[7mi\\e[0m \\e[1;32mb");
+        var row = TermCells.of(screen, PALETTE, 0, Optional.empty(), true).lines().getFirst().runs();
+        assertThat(row.get(0).look().foreground()).isEqualTo(PALETTE.ansi().get(1));
+        assertThat(row.get(1).look().foreground()).isEqualTo(PALETTE.background());
+        assertThat(row.get(1).look().background()).contains(PALETTE.foreground());
+        assertThat(row.get(2).look().foreground()).isEqualTo(PALETTE.ansi().get(10)); // bold green is bright
+        assertThat(row.get(2).look().bold()).isTrue();
+        assertThat(PALETTE.indexed(16)).isEqualTo(lotus.api.Color.rgb(0, 0, 0));
+        assertThat(PALETTE.indexed(231)).isEqualTo(lotus.api.Color.rgb(255, 255, 255));
+        assertThat(PALETTE.indexed(232)).isEqualTo(lotus.api.Color.rgb(8, 8, 8));
+    }
+
+    @Example
+    void wideCharactersCoverTwoCells() {
+        var screen = Vt.screen(10, 2, "a日本b");
+        var runs = TermCells.of(screen, PALETTE, 0, Optional.empty(), true).lines().getFirst().runs();
+        assertThat(runs).extracting(Cells.Run::column, Cells.Run::text, Cells.Run::width)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(0, "a", 1),
+                        org.assertj.core.groups.Tuple.tuple(1, "日本", 4),
+                        org.assertj.core.groups.Tuple.tuple(5, "b", 1));
+    }
+
+    @Example
+    void theCursorFollowsTheScreenAndIsALineWhenNotFocused() {
+        var screen = Vt.screen(10, 3, "ab\r\ncd");
+        var focused = TermCells.of(screen, PALETTE, 0, Optional.empty(), true).cursor().orElseThrow();
+        assertThat(focused.row()).isEqualTo(1);
+        assertThat(focused.column()).isEqualTo(2);
+        assertThat(focused.shape()).isEqualTo(Cells.Cursor.Shape.BLOCK);
+        assertThat(TermCells.of(screen, PALETTE, 0, Optional.empty(), false).cursor().orElseThrow().shape())
+                .isEqualTo(Cells.Cursor.Shape.UNDERLINE);
+        var hidden = Vt.screen(10, 3, "\\e[?25l");
+        assertThat(TermCells.of(hidden, PALETTE, 0, Optional.empty(), true).cursor()).isEmpty();
+    }
+
+    @Example
+    void aSelectionIsDrawnAndReadsBack() {
+        var screen = Vt.screen(12, 3, "hello world\r\nsecond");
+        int top = TermCells.absolute(screen, 0, 0);
+        var sel = new TermCells.Selection(new TermCells.Spot(top, 6), new TermCells.Spot(top + 1, 3));
+        assertThat(TermCells.text(screen, sel)).isEqualTo("world\nsec");
+        var runs = TermCells.of(screen, PALETTE, 0, Optional.of(sel), true).lines().getFirst().runs();
+        assertThat(runs.getLast().look().background()).contains(PALETTE.selection());
+        assertThat(TermCells.text(screen, TermCells.word(screen, new TermCells.Spot(top, 8)))).isEqualTo("world");
+        assertThat(TermCells.text(screen, TermCells.row(screen, new TermCells.Spot(top + 1, 2)))).isEqualTo("second");
+    }
+
+    /** Law: a selection reads back as the text between its ends, whichever way it was made. */
+    @Property(tries = 200)
+    void aSelectionReadsTheSameBothWays(@ForAll @StringLength(max = 30) String text,
+                                        @ForAll @IntRange(min = 0, max = 2) int r1, @ForAll @IntRange(max = 11) int c1,
+                                        @ForAll @IntRange(min = 0, max = 2) int r2, @ForAll @IntRange(max = 11) int c2) {
+        var screen = Vt.screen(12, 3, text.replaceAll("[\\p{Cntrl}]", "").replace("\\", ""));
+        var a = new TermCells.Spot(TermCells.absolute(screen, 0, r1), c1);
+        var b = new TermCells.Spot(TermCells.absolute(screen, 0, r2), c2);
+        assertThat(TermCells.text(screen, new TermCells.Selection(a, b)))
+                .isEqualTo(TermCells.text(screen, new TermCells.Selection(b, a)));
+    }
+
+    // ---- keys -------------------------------------------------------------------------------------
+
+    @Provide
+    Arbitrary<KeyCode> letters() {
+        return Arbitraries.of(KeyCode.values()).filter(k -> k.name().length() == 1);
+    }
+
+    /** Law: Control with a letter sends the one control character of that letter, 1 to 26. */
+    @Property
+    void controlLettersAreControlCharacters(@ForAll("letters") KeyCode letter, @ForAll boolean shift) {
+        var k = shift ? Keystroke.of(letter, Modifier.CONTROL, Modifier.SHIFT) : Keystroke.of(letter, Modifier.CONTROL);
+        var sent = TermKeys.key(k, Set.of(), true).orElseThrow();
+        assertThat(sent).hasSize(1);
+        assertThat((int) sent.charAt(0)).isEqualTo(letter.name().charAt(0) - 'A' + 1);
+    }
+
+    /** Law: Alt that sends Escape puts Escape before what the key sends alone (letters and Enter, Backspace). */
+    @Property
+    void altSendsEscapeFirst(@ForAll("letters") KeyCode letter, @ForAll boolean ctrl) {
+        var plain = ctrl ? Keystroke.of(letter, Modifier.CONTROL) : Keystroke.of(letter);
+        var alt = ctrl ? Keystroke.of(letter, Modifier.CONTROL, Modifier.ALT) : Keystroke.of(letter, Modifier.ALT);
+        var alone = TermKeys.key(plain, Set.of(), true).orElse(letter.name().toLowerCase());
+        assertThat(TermKeys.key(alt, Set.of(), true)).contains(TermKeys.ESC + alone);
+        assertThat(TermKeys.key(alt, Set.of(), false)).isEqualTo(ctrl ? Optional.of(alone) : Optional.empty());
+        for (var key : List.of(KeyCode.ENTER, KeyCode.BACKSPACE)) {
+            assertThat(TermKeys.key(Keystroke.of(key, Modifier.ALT), Set.of(), true))
+                    .contains(TermKeys.ESC + TermKeys.key(Keystroke.of(key), Set.of(), true).orElseThrow());
+        }
+    }
+
+    /** Law: application cursor mode changes only an unmodified arrow's '[' into 'O'. */
+    @Property
+    void applicationCursorKeys(@ForAll("arrows") KeyCode arrow, @ForAll boolean shift) {
+        var k = shift ? Keystroke.of(arrow, Modifier.SHIFT) : Keystroke.of(arrow);
+        var normal = TermKeys.key(k, Set.of(), true).orElseThrow();
+        var app = TermKeys.key(k, EnumSet.of(Mode.APP_CURSOR_KEYS), true).orElseThrow();
+        assertThat(app).isEqualTo(shift ? normal : normal.replace("[", "O"));
+        assertThat(normal).startsWith(TermKeys.ESC + "[");
+    }
+
+    @Provide
+    Arbitrary<KeyCode> arrows() {
+        return Arbitraries.of(KeyCode.UP, KeyCode.DOWN, KeyCode.LEFT, KeyCode.RIGHT, KeyCode.HOME, KeyCode.END);
+    }
+
+    @Example
+    void keysAsXtermSendsThem() {
+        assertThat(TermKeys.key(Keystroke.of(KeyCode.ENTER), Set.of(), true)).contains("\r");
+        assertThat(TermKeys.key(Keystroke.of(KeyCode.BACKSPACE), Set.of(), true)).contains("\u007f");
+        assertThat(TermKeys.key(Keystroke.of(KeyCode.TAB, Modifier.SHIFT), Set.of(), true)).contains("\u001b[Z");
+        assertThat(TermKeys.key(Keystroke.of(KeyCode.UP, Modifier.CONTROL), Set.of(), true)).contains("\u001b[1;5A");
+        assertThat(TermKeys.key(Keystroke.of(KeyCode.DELETE), Set.of(), true)).contains("\u001b[3~");
+        assertThat(TermKeys.key(Keystroke.of(KeyCode.F1), Set.of(), true)).contains("\u001bOP");
+        assertThat(TermKeys.key(Keystroke.of(KeyCode.F5, Modifier.SHIFT), Set.of(), true)).contains("\u001b[15;2~");
+        assertThat(TermKeys.key(Keystroke.of(KeyCode.C, Modifier.META), Set.of(), true)).isEmpty(); // ⌘C copies
+        assertThat(TermKeys.key(Keystroke.of(KeyCode.A), Set.of(), true)).isEmpty(); // typed text
+        assertThat(TermKeys.key(Keystroke.of(KeyCode.BRACKET_LEFT, Modifier.CONTROL), Set.of(), true))
+                .contains("\u001b");
+    }
+
+    /** Law: a bracketed paste holds the text, line breaks as Enter, and cannot be closed from inside. */
+    @Property(tries = 300)
+    void pastesAreBracketedAndSafe(@ForAll @StringLength(max = 40) String text) {
+        var raw = TermKeys.paste(text, Set.of());
+        assertThat(raw).doesNotContain("\n");
+        assertThat(raw).isEqualTo(text.replace("\r\n", "\r").replace('\n', '\r'));
+        var wrapped = TermKeys.paste(text + "\u001b[201~", EnumSet.of(Mode.BRACKETED_PASTE));
+        assertThat(wrapped).startsWith("\u001b[200~").endsWith("\u001b[201~");
+        var inside = wrapped.substring(6, wrapped.length() - 6);
+        assertThat(inside).doesNotContain("\u001b");
+    }
+
+    /** Law: an SGR mouse report carries the cell, from 1, and press or release. */
+    @Property(tries = 200)
+    void sgrMouseReportsCarryTheCell(@ForAll @IntRange(max = 400) int row, @ForAll @IntRange(max = 400) int col,
+                                     @ForAll boolean press) {
+        var modes = EnumSet.of(Mode.MOUSE_PRESS, Mode.MOUSE_SGR);
+        Cells.Mouse m = press ? new Cells.Mouse.Press(row, col, 1, Set.of()) : new Cells.Mouse.Release(row, col);
+        var sent = TermKeys.mouse(m, modes, 0).orElseThrow();
+        assertThat(sent).isEqualTo("\u001b[<0;" + (col + 1) + ";" + (row + 1) + (press ? "M" : "m"));
+    }
+
+    @Example
+    void theMouseIsSentOnlyWhenAskedFor() {
+        var press = new Cells.Mouse.Press(1, 2, 1, Set.of());
+        assertThat(TermKeys.mouse(press, Set.of(), 0)).isEmpty();
+        assertThat(TermKeys.mouse(press, EnumSet.of(Mode.MOUSE_PRESS), 0)).contains("\u001b[M" + (char) 32
+                + (char) 35 + (char) 34);
+        var drag = new Cells.Mouse.Drag(0, 0);
+        assertThat(TermKeys.mouse(drag, EnumSet.of(Mode.MOUSE_PRESS), 0)).isEmpty();
+        assertThat(TermKeys.mouse(drag, EnumSet.of(Mode.MOUSE_DRAG, Mode.MOUSE_SGR), 0)).contains("\u001b[<32;1;1M");
+        var wheel = new Cells.Mouse.Wheel(0, 0, -2f);
+        assertThat(TermKeys.mouse(wheel, EnumSet.of(Mode.MOUSE_PRESS, Mode.MOUSE_SGR), -2))
+                .contains("\u001b[<64;1;1M\u001b[<64;1;1M");
+        assertThat(TermKeys.wheelAsKeys(EnumSet.of(Mode.ALTERNATE_SCROLL), true, 2)).contains("\u001b[B\u001b[B");
+        assertThat(TermKeys.wheelAsKeys(EnumSet.of(Mode.ALTERNATE_SCROLL), false, 2)).isEmpty();
+    }
+}

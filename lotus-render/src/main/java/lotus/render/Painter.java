@@ -7,6 +7,7 @@ import io.github.humbleui.skija.Paint;
 import io.github.humbleui.skija.PaintMode;
 import io.github.humbleui.types.RRect;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.api.Node;
 import lotus.api.Style;
 import lotus.core.Interaction;
@@ -79,6 +80,7 @@ public final class Painter {
             case Node.Editor<?> ed -> editor(box, ed, canvas, text, options, overlay, fill);
             case Node.Graphic<?> g -> icon(g, r, canvas, options);
             case Node.Picture<?> p -> picture(p, r, canvas, options, fill);
+            case Node.Grid<?> g -> grid(g, r, canvas, text, options, fill);
             case Node.Spacer<?> _ -> {
             }
             case Node.Keyed<?> _ -> throw new IllegalStateException("content() never returns a keyed node");
@@ -324,6 +326,99 @@ public final class Painter {
                 .setColor(options.text().withAlpha(0.15).argb())) {
             canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(at.getLeft() + 0.5f, at.getTop() + 0.5f,
                     Math.max(0, at.getWidth() - 1), Math.max(0, at.getHeight() - 1)), edge);
+        }
+    }
+
+    /**
+     * Draws a grid of cells: its background, each run's background, its characters at their columns (wide ones
+     * centred in their two cells), underlines and strikes, then the cursor. Characters are placed by column, never
+     * by the font's advances, so the rows line up whatever the font.
+     */
+    private static void grid(Node.Grid<?> g, Rect r, Canvas canvas, SkiaText text, RenderOptions options,
+                             Paint fill) {
+        paintBox(g.style(), r, canvas, fill);
+        var cells = g.cells();
+        var m = lotus.core.Grids.metrics(g, text);
+        var at = lotus.core.Grids.content(g, r);
+        var base = TextSpec.of(g.style()).singleLine();
+        int save = canvas.save();
+        canvas.clipRect(rect(r));
+        int ground = g.style().background().orElse(options.background()).argb();
+        for (int row = 0; row < cells.lines().size(); row++) {
+            float y = at.y() + row * m.height();
+            for (var run : cells.lines().get(row).runs()) {
+                float x = at.x() + run.column() * m.width();
+                var look = run.look();
+                look.background().ifPresent(c -> {
+                    fill.setColor(c.argb());
+                    canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y, run.width() * m.width(),
+                            m.height()), fill);
+                });
+                var spec = new TextSpec(base.fontSize(), look.bold() ? lotus.api.FontWeight.BOLD : base.weight(),
+                        base.lineHeight(), 0, 1, base.family(), look.italic());
+                cellText(canvas, text, run.text(), run.width(), spec, look.foreground().argb(), x, y, m);
+                fill.setColor(look.foreground().argb());
+                float thick = Math.max(1, m.height() / 16);
+                if (look.underline()) {
+                    canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height() - 2 * thick,
+                            run.width() * m.width(), thick), fill);
+                }
+                if (look.strike()) {
+                    canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height() / 2,
+                            run.width() * m.width(), thick), fill);
+                }
+            }
+        }
+        cells.cursor().ifPresent(c -> {
+            float x = at.x() + c.column() * m.width();
+            float y = at.y() + c.row() * m.height();
+            fill.setColor(c.color().argb());
+            switch (c.shape()) {
+                case BLOCK -> {
+                    canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y, m.width(), m.height()), fill);
+                    under(cells, c.row(), c.column()).ifPresent(ch -> cellText(canvas, text, ch, 1, base,
+                            ground, x, y, m));
+                }
+                case BAR -> canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y,
+                        Math.max(1.5f, m.width() / 6), m.height()), fill);
+                case UNDERLINE -> canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height()
+                        - Math.max(2, m.height() / 8), m.width(), Math.max(2, m.height() / 8)), fill);
+            }
+        });
+        canvas.restoreToCount(save);
+    }
+
+    /** The character drawn at {@code row}, {@code column}, if a run covers it. */
+    private static Optional<String> under(lotus.api.Cells cells, int row, int column) {
+        if (row >= cells.lines().size()) {
+            return Optional.empty();
+        }
+        for (var run : cells.lines().get(row).runs()) {
+            if (column >= run.column() && column < run.end()) {
+                int count = run.text().codePointCount(0, run.text().length());
+                int per = Math.max(1, run.width() / Math.max(1, count));
+                int i = run.text().offsetByCodePoints(0, Math.min(count - 1, (column - run.column()) / per));
+                return Optional.of(new String(Character.toChars(run.text().codePointAt(i))));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Draws {@code s} from {@code x}, one code point per cell ({@code width} cells in all), so it keeps the grid. */
+    private static void cellText(Canvas canvas, SkiaText text, String s, int width, TextSpec spec, int color,
+                                 float x, float y, lotus.core.Grids.Metrics m) {
+        int count = s.codePointCount(0, s.length());
+        int per = Math.max(1, width / Math.max(1, count));
+        int column = 0;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            if (cp != ' ') {
+                var ch = new String(Character.toChars(cp));
+                float shift = per > 1 ? (per * m.width() - text.measure(ch, spec, UNBOUNDED).width()) / 2 : 0;
+                text.draw(canvas, ch, spec, color, x + column * m.width() + Math.max(0, shift), y, UNBOUNDED);
+            }
+            column += per;
         }
     }
 
