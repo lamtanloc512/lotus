@@ -173,4 +173,21 @@ class HoverLawTest {
         assertNoBare("settings", app);
         everyStateWasClean();
     }
+
+    /** The pictures of one kind of file are one size in the tabs and in the folder rows. */
+    @Example
+    void aFileIconIsTheSameSizeInTheTabsAndInTheFolderRows() {
+        var app = editor(Theme.light());
+        var sides = new java.util.TreeSet<Float>();
+        pictures(app.measured().root(), sides);
+        assertThat(sides).as("sizes of the pictures on screen").containsExactly(PadView.GLYPH);
+    }
+
+    private static void pictures(LayoutBox<Msg> box, java.util.Set<Float> sides) {
+        if (box.content() instanceof Node.Picture<Msg> && box.bounds().width() < 40) {
+            sides.add(box.bounds().width());
+            assertThat(box.bounds().height()).isEqualTo(box.bounds().width());
+        }
+        box.children().forEach(c -> pictures(c, sides));
+    }
 }

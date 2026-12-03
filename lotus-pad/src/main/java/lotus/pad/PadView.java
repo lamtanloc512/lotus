@@ -157,7 +157,7 @@ final class PadView {
             Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
                     : ui.row().width(14);
             var label = r.path().getFileName().toString();
-            var kind = r.folder() ? folderGlyph(k, label, open, 16) : fileGlyph(k, label, 16);
+            var kind = r.folder() ? folderGlyph(k, label, open, GLYPH) : fileGlyph(k, label, GLYPH);
             // one click shows a file in the preview tab; a double click keeps it open
             Msg press = r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false);
             Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
@@ -187,6 +187,13 @@ final class PadView {
         }
         return new Node.Box<>(item.axis(), children, item.style(), item.handlers());
     }
+
+    /**
+     * The side of a file or folder picture in a tab, a tree row and a changed file's row: one size, so the same
+     * icon is the same size and the same sharpness wherever it is. The pictures are 64 pixels square, so 16 is a
+     * whole fraction of them at the usual scales (4 to 1 at 1x, 2 to 1 at 2x).
+     */
+    static final float GLYPH = 16;
 
     /**
      * The picture of the file {@code name}, {@code side} wide: its icon in the Symbols theme ({@link FileSymbols}),
@@ -281,9 +288,9 @@ final class PadView {
                     : k.iconButton(Icons.X, via.apply(new Pad.Close(i)), Kit.Size.XS);
             // the preview tab, in italics: the next file opened with one click takes its place
             Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(in.get().id(), d.id());
-            Node<Msg> lead = d.readOnly() ? ui.row(fileGlyph(k, d.name(), 15),
+            Node<Msg> lead = d.readOnly() ? ui.row(fileGlyph(k, d.name(), GLYPH),
                     k.icon(Icons.LOCK, 11).color(t.mutedForeground())).gap(t.space(0.5f)).align(Align.CENTER)
-                    : fileGlyph(k, d.name(), 15);
+                    : fileGlyph(k, d.name(), GLYPH);
             return k.tab(lead, d.title(), shown, d.preview(), close, show)
                     .onDoublePress(via.apply(new Pad.Keep(i)))
                     .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(leaf, d.id(), drag))

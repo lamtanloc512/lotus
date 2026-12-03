@@ -554,7 +554,7 @@ final class GitPanel {
         Pad.Msg open = e instanceof Git.Untracked || conflict ? new OpenFile(path) : new OpenDiff(path, staged);
         var button = k.iconButton(staged ? Icons.MINUS : Icons.PLUS,
                 staged ? new Unstage(List.of(path)) : new Stage(List.of(path)), Kit.Size.XS);
-        return k.item(Kit.Size.SM, false, List.of(PadView.fileGlyph(k, name, 14),
+        return k.item(Kit.Size.SM, false, List.of(PadView.fileGlyph(k, name, PadView.GLYPH),
                         k.text(name, Type.SM).color(t.foreground()).maxLines(1).noWrap(),
                         k.text(folder, Type.XS).color(t.mutedForeground()).maxLines(1).keepEnd().grow(1),
                         k.text(letter(e, staged), Type.XS).fontFamily(t.fonts().mono()).color(tint).width(10),
@@ -621,7 +621,7 @@ final class GitPanel {
         var name = d.path().contains("/") ? d.path().substring(d.path().lastIndexOf('/') + 1) : d.path();
         var whole = d.staged() ? k.button("Unstage File", new Unstage(List.of(d.path())), Kit.Variant.OUTLINE, Kit.Size.SM)
                 : k.button("Stage File", new Stage(List.of(d.path())), Kit.Variant.OUTLINE, Kit.Size.SM);
-        var header = ui.row(PadView.fileGlyph(k, name, 16),
+        var header = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
                         k.text(d.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1).grow(1),
                         k.badge(d.staged() ? "Staged" : "Not staged", Kit.Variant.SECONDARY),
                         k.text("+" + added, Type.SM).color(t.success()), k.text("−" + removed, Type.SM).color(t.destructive()),
