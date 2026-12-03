@@ -241,8 +241,11 @@ class CodeTest {
         public void trash(Path file) {
         }
 
+        final List<String> copied = java.util.Collections.synchronizedList(new ArrayList<>());
+
         @Override
         public void copy(String text) {
+            copied.add(text);
         }
 
         @Override
@@ -1106,6 +1109,36 @@ class CodeTest {
         rest(app, 1, 2);
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
         return app;
+    }
+
+    /** The texts inside {@code box}, in order. */
+    private static List<lotus.api.Node.Text<Pad.Msg>> texts(lotus.core.LayoutBox<Pad.Msg> box) {
+        var out = new ArrayList<lotus.api.Node.Text<Pad.Msg>>();
+        if (box.content() instanceof lotus.api.Node.Text<Pad.Msg> t) {
+            out.add(t);
+        }
+        box.children().forEach(c -> out.addAll(texts(c)));
+        return out;
+    }
+
+    @Example
+    void theCardReadsInTheCodesFontSelectsAndCopies() throws IOException {
+        var port = new Scripted();
+        port.hoverText = "The **joined** path, as `os.path` gives it.\n\n```python\nvalue = join(a, b)\n```";
+        var shell = new Browser();
+        var app = open(hoverPad(port, shell, 3));
+        var card = card(app);
+        assertThat(((lotus.api.Node.Box<Pad.Msg>) card.content()).style().selectable()).contains(true); // drag over it, ⌘C
+        var shown = texts(card);
+        assertThat(shown).isNotEmpty().allSatisfy(t -> {
+            assertThat(t.style().fontFamily()).contains(Theme.light().fonts().mono());
+            assertThat(t.style().fontSize().orElse(0)).isEqualTo((double) app.state().prefs().codeSize());
+        });
+        var copy = find(card, b -> b.handlers().stream().anyMatch(h -> h instanceof lotus.api.Handler.OnPress<Pad.Msg> p
+                && p.message() instanceof Menus.Copy)).orElseThrow();
+        var at = centreOf(copy.bounds());
+        app.hover(at[0], at[1]).settle().click(at[0], at[1]).settle();
+        assertThat(shell.copied).containsExactly("The joined path, as os.path gives it.\nvalue = join(a, b)");
     }
 
     @Example

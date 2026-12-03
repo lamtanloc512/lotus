@@ -2110,37 +2110,59 @@ final class Code {
                 yield Optional.of(k.popover(list.at(), width, height, panel, new Dismiss()));
             }
             case Actions list -> Optional.of(actionList(list, k));
-            case Signature shown -> Optional.of(signatureCard(shown, k));
-            case Hover hover -> hover.visible() && hover.doc() == d.id() ? Optional.of(hoverCard(hover, k)) : Optional.empty();
+            case Signature shown -> Optional.of(signatureCard(shown, codeFont(m, k), k));
+            case Hover hover -> hover.visible() && hover.doc() == d.id() ? Optional.of(hoverCard(hover, codeFont(m, k), k))
+                    : Optional.empty();
         };
     }
 
     /**
-     * The hover card: problems, then the server's text read as Markdown, in a column that scrolls past
-     * {@link #CARD_HEIGHT}. Unlike the other popups it takes the pointer, so it can be read, scrolled and
-     * clicked; the layer around it still lets the pointer through to the text.
+     * The code's font: its family and size as the editor draws them, for the text of the cards over it, so a
+     * signature or a line of documentation reads as the code it is about does.
      */
-    private static lotus.api.Node<Pad.Msg> hoverCard(Hover hover, lotus.kit.Kit<Pad.Msg> k) {
+    static lotus.api.Style codeFont(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
+        return lotus.api.Style.empty().fontFamily(k.theme().fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.5f);
+    }
+
+    /**
+     * The hover card: problems, then the server's text read as Markdown, in the code's font ({@code font}), in a
+     * column that scrolls past {@link #CARD_HEIGHT}. Unlike the other popups it takes the pointer, so it can be
+     * read, scrolled, clicked and selected (drag over it, ⌘C), and a copy button takes the whole text; the layer
+     * around it still lets the pointer through to the code.
+     */
+    private static lotus.api.Node<Pad.Msg> hoverCard(Hover hover, lotus.api.Style font, lotus.kit.Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
         for (var p : hover.problems()) {
             parts.add(ui.row(k.icon(icon(p.severity()), 14).color(color(p.severity(), t)),
                             k.text(p.message() + (p.source().isEmpty() ? "" : "  (" + p.source() + ")"),
-                                    lotus.kit.Type.SM).color(t.foreground()).grow(1))
+                                    lotus.kit.Type.SM).style(font).color(t.foreground()).grow(1))
                     .gap(t.space(2)).key("p" + parts.size()));
         }
         if (!hover.text().isEmpty()) {
             if (!parts.isEmpty()) {
                 parts.add(k.separator().key("sep"));
             }
-            parts.add(markdown(hover.text(), k).key("doc"));
+            parts.add(markdown(hover.text(), font, k).key("doc"));
+        }
+        var copied = new ArrayList<String>();
+        hover.problems().forEach(p -> copied.add(p.message()));
+        if (!hover.text().isEmpty()) {
+            copied.add(Markdown.shownBlocks(Markdown.read(hover.text())));
+        }
+        if (!copied.isEmpty()) { // in the first line's corner, beside what it copies
+            var copy = k.iconButton(lotus.kit.Icons.COPY, new Menus.Copy(String.join("\n\n", copied)),
+                    lotus.kit.Kit.Size.XS).key("copy");
+            var first = parts.removeFirst();
+            parts.addFirst(ui.row(ui.column(first).grow(1), copy).gap(t.space(2))
+                    .align(lotus.api.Align.START).key("first"));
         }
         float margin = t.space(2);
         float width = Math.min(CARD_WIDTH, hover.at().width() - 2 * margin);
         var panel = ui.column(parts).gap(t.space(2)).width(width).maxHeight(CARD_HEIGHT).scrollY()
                 .padding(lotus.api.Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border())
-                .background(t.card()).shadow(k.shadowLg()).passThrough(false).onHoverChange(CardOver::new)
+                .background(t.card()).shadow(k.shadowLg()).passThrough(false).selectable().onHoverChange(CardOver::new)
                 .enter(lotus.kit.Motion.pop()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.pop()));
         var at = hover.at();
         var guess = Math.min(CARD_HEIGHT, 40 + 22 * hover.text().lines().count() + 24 * hover.problems().size());
@@ -2153,17 +2175,17 @@ final class Code {
     }
 
     /** The signature card: its label in the code font, then its documentation. */
-    private static lotus.api.Node<Pad.Msg> signatureCard(Signature shown, lotus.kit.Kit<Pad.Msg> k) {
+    private static lotus.api.Node<Pad.Msg> signatureCard(Signature shown, lotus.api.Style font, lotus.kit.Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var doc = shown.sig().doc();
         var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-        parts.add(k.text(shown.sig().label(), lotus.kit.Type.SM).fontFamily(t.fonts().mono()).color(t.foreground()).key("label"));
+        parts.add(k.text(shown.sig().label(), lotus.kit.Type.SM).style(font).color(t.foreground()).key("label"));
         if (!doc.isEmpty()) {
             var lines = doc.lines().toList();
             var cut = lines.size() > 12 ? String.join("\n", lines.subList(0, 12)) + "\n…" : doc;
             parts.add(k.separator().key("sep"));
-            parts.add(markdown(cut, k).key("doc"));
+            parts.add(markdown(cut, font, k).key("doc"));
         }
         float width = 480;
         var panel = ui.column(parts).gap(t.space(2)).width(width).padding(lotus.api.Insets.all(t.space(3)))
@@ -2228,13 +2250,14 @@ final class Code {
      * Hover text drawn from {@link Markdown#read} by {@link MarkdownView}: code in the code font on a tinted
      * ground, a link in the link colour that sends {@link OpenLink}.
      */
-    static lotus.api.Node<Pad.Msg> markdown(String text, lotus.kit.Kit<Pad.Msg> k) {
+    static lotus.api.Node<Pad.Msg> markdown(String text, lotus.api.Style font, lotus.kit.Kit<Pad.Msg> k) {
         var t = k.theme();
         var lines = text.lines().toList();
         var cut = lines.size() > DOC_LINES ? String.join("\n", lines.subList(0, DOC_LINES)) + "\n\u2026" : text;
         var look = new MarkdownView.Look(lotus.kit.Type.SM, (f, i) -> k.ui().column(k.text(f.text(), lotus.kit.Type.SM)
-                        .fontFamily(t.fonts().mono()).color(t.foreground()))
-                .padding(lotus.api.Insets.all(t.space(2))).radius(t.radiusSm()).background(t.muted()), OpenLink::new);
+                        .fontFamily(t.fonts().mono()).style(font).color(t.foreground()))
+                .padding(lotus.api.Insets.all(t.space(2))).radius(t.radiusSm()).background(t.muted()), OpenLink::new,
+                font);
         return MarkdownView.blocks(Markdown.read(cut), look, k).gap(t.space(2));
     }
 

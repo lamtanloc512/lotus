@@ -32,9 +32,25 @@ final class MarkdownView {
      * @param size  the size of running text
      * @param fence how a code block is drawn, given its place among the blocks
      * @param link  what pressing a link sends, given its address
+     * @param font  laid over every text after its size: a family and a size of its own (the code's, in a hover
+     *              card), or nothing for the type scale's
      */
     record Look(Type size, java.util.function.BiFunction<Markdown.Fence, Integer, Node<Pad.Msg>> fence,
-                Function<String, Pad.Msg> link) {
+                Function<String, Pad.Msg> link, Style font) {
+        Look {
+            java.util.Objects.requireNonNull(font, "font");
+        }
+
+        /** In the type scale's font at {@code size}. */
+        Look(Type size, java.util.function.BiFunction<Markdown.Fence, Integer, Node<Pad.Msg>> fence,
+             Function<String, Pad.Msg> link) {
+            this(size, fence, link, Style.empty());
+        }
+    }
+
+    /** {@code content} at {@code size}, then in the look's own font, if it has one. */
+    private static Node.Text<Pad.Msg> text(String content, Type size, Look look, Kit<Pad.Msg> k) {
+        return k.text(content, size).style(look.font());
     }
 
     /** {@code blocks} as a column, in {@code look}. */
@@ -66,7 +82,7 @@ final class MarkdownView {
         return switch (block) {
             case Markdown.Paragraph p -> flow(p.spans(), look.size(), null, look, k);
             case Markdown.Heading h -> flow(h.spans(), heading(h.level(), look.size()), FontWeight.SEMI_BOLD, look, k);
-            case Markdown.Item item -> ui.row(ui.row(k.text(item.marker(), look.size()).color(t.mutedForeground()).noWrap())
+            case Markdown.Item item -> ui.row(ui.row(text(item.marker(), look.size(), look, k).color(t.mutedForeground()).noWrap())
                                     .width(t.space(item.marker().length() > 2 ? 6 : 5)),
                             flow(item.spans(), look.size(), null, look, k).grow(1))
                     .padding(Insets.of(0, 0, 0, item.depth() * t.space(5)));
@@ -143,7 +159,7 @@ final class MarkdownView {
         boolean plain = spans.stream().allMatch(s -> s instanceof Markdown.Text r && !r.strong() && !r.emphasis()
                 && !r.code() && r.link().isEmpty());
         if (plain) {
-            var text = k.text(Markdown.shown(spans), size).color(t.foreground());
+            var text = text(Markdown.shown(spans), size, look, k).color(t.foreground());
             return weight == null ? text : text.fontWeight(weight);
         }
         var words = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -187,9 +203,9 @@ final class MarkdownView {
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var piece : word) {
             var style = piece.style();
-            var text = k.text(piece.text(), size).noWrap().color(style.link().isPresent() ? t.info() : t.foreground());
+            var text = text(piece.text(), size, look, k).noWrap().color(style.link().isPresent() ? t.info() : t.foreground());
             if (style.code()) {
-                text = text.fontFamily(t.fonts().mono()).fontSize(t.size(size) * 0.9f);
+                text = text.fontFamily(t.fonts().mono()).fontSize(t.size(size) * 0.9f).style(look.font());
             }
             if (style.strong()) {
                 text = text.fontWeight(FontWeight.BOLD);
@@ -203,12 +219,12 @@ final class MarkdownView {
             if (style.code()) {
                 // the space after a code span lies outside its tint
                 var body = piece.text().stripTrailing();
-                var tinted = ui.row(text.content().equals(body) ? text : k.text(body, size).noWrap()
-                                .fontFamily(t.fonts().mono()).fontSize(t.size(size) * 0.9f).color(text.style().color()
+                var tinted = ui.row(text.content().equals(body) ? text : text(body, size, look, k).noWrap()
+                                .fontFamily(t.fonts().mono()).fontSize(t.size(size) * 0.9f).style(look.font()).color(text.style().color()
                                         .orElse(t.foreground())))
                         .background(t.muted()).radius(t.radiusSm()).padding(Insets.symmetric(0, 3));
                 node = body.length() == piece.text().length() ? tinted
-                        : ui.row(tinted, k.text(piece.text().substring(body.length()), size).noWrap());
+                        : ui.row(tinted, text(piece.text().substring(body.length()), size, look, k).noWrap());
             }
             if (style.link().isPresent()) {
                 node = ui.row(node).radius(t.radiusSm()).onPress(look.link().apply(style.link().get()))
