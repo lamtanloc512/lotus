@@ -87,7 +87,7 @@ class KitTest {
 
     @Example
     void theCurrentSidebarItemIsOnTheAccentSurface() {
-        assertThat(light.sidebarItem("Inbox", true, "inbox").style().background()).contains(Theme.light().accent());
+        assertThat(light.sidebarItem("Inbox", true, "inbox").style().background()).contains(Theme.light().border());
         assertThat(light.sidebarItem("Inbox", false, "inbox").style().background()).isEmpty();
     }
 

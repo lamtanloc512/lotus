@@ -1,0 +1,176 @@
+package lotus.pad;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import lotus.api.Handler;
+import lotus.api.Node;
+import lotus.api.Platform;
+import lotus.core.Headless;
+import lotus.core.LayoutBox;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.kit.Theme;
+import lotus.pad.Pad.Model;
+import lotus.pad.Pad.Msg;
+import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterTry;
+import net.jqwik.api.lifecycle.BeforeTry;
+
+/**
+ * The law of hover: everything Lotuspad lets the user press shows it under the pointer, as CSS {@code :hover} does.
+ * Every box with a press handler has a hover style, in each of the states below; the only boxes that do not are the
+ * scrims that cover the window to catch a press outside a dialog, a menu or the palette (they are not controls).
+ */
+class HoverLawTest {
+
+    private Path root;
+
+    @BeforeTry
+    void folder() throws IOException {
+        root = Files.createTempDirectory("lotuspad-hover").toRealPath();
+        Files.createDirectories(root.resolve("src/inner"));
+        Files.writeString(root.resolve("src/inner/C.java"), "class C {}\n");
+        Files.writeString(root.resolve("A.java"), "public class A {\n    int f() { return 1; }\n}\n");
+        Files.writeString(root.resolve("B.md"), "# B\n");
+        Files.createDirectories(root.resolve(".lotuspad/sources/jdk"));
+        Files.writeString(root.resolve(".lotuspad/sources/jdk/String.java"), "class String {}\n");
+    }
+
+    @AfterTry
+    void clean() throws IOException {
+        try (var walk = Files.walk(root)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        }
+    }
+
+    private static final Size WINDOW = Size.of(1300, 800);
+
+    private Headless<Model, Msg> start(Theme theme) {
+        return Headless.start(Lotuspad.program(root, theme), WINDOW, TextMeasurer.monospace(), Platform.MAC).settle();
+    }
+
+    private Headless<Model, Msg> editor(Theme theme) {
+        var app = start(theme).send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        app.send(new Pad.Toggle(root.resolve("src"))).settle();
+        app.doubleClick("A.java").settle().clickOn("B.md").settle();
+        app.send(new Pad.Open(root.resolve(".lotuspad/sources/jdk/String.java"), true)).settle();
+        app.send(new Pad.Open(root.resolve("A.java"), true)).settle();
+        return app;
+    }
+
+    /** Boxes with a press handler and no hover style, as {@code kind: handler} lines. */
+    static List<String> bare(Headless<Model, Msg> app) {
+        var out = new ArrayList<String>();
+        walk(app.measured().root(), new int[] {255, 255, 255}, out);
+        return out;
+    }
+
+    /** The smallest step in any colour channel that the eye takes for a change: well under what the kit uses. */
+    private static final int VISIBLE = 8;
+
+    private static void walk(LayoutBox<Msg> box, int[] under, List<String> out) {
+        var surface = under;
+        if (box.content() instanceof Node.Box<Msg> b) {
+            if (pressable(b) && !scrim(box)) {
+                var what = box.bounds() + " " + b.handlers().stream().filter(HoverLawTest::press)
+                        .map(h -> h.getClass().getSimpleName() + "=" + describe(h)).toList();
+                if (b.style().hover().isEmpty()) {
+                    out.add("no hover: " + what);
+                } else if (b.style().hover().get().background().isPresent()) {
+                    var rest = over(b.style().background().orElse(lotus.api.Color.TRANSPARENT), under);
+                    var hovered = over(b.style().hover().get().background().get(), under);
+                    int step = Math.max(Math.abs(rest[0] - hovered[0]), Math.max(Math.abs(rest[1] - hovered[1]),
+                            Math.abs(rest[2] - hovered[2])));
+                    if (step < VISIBLE) {
+                        out.add("hover too faint (" + step + "/255) over the surface: " + what);
+                    }
+                }
+            }
+            surface = over(b.style().background().orElse(lotus.api.Color.TRANSPARENT), under);
+        }
+        for (var c : box.children()) {
+            walk(c, surface, out);
+        }
+    }
+
+    /** {@code top} over the opaque colour {@code under}. */
+    private static int[] over(lotus.api.Color top, int[] under) {
+        double a = top.alpha() / 255.0;
+        return new int[] {(int) Math.round(top.red() * a + under[0] * (1 - a)),
+                (int) Math.round(top.green() * a + under[1] * (1 - a)),
+                (int) Math.round(top.blue() * a + under[2] * (1 - a))};
+    }
+
+    private static boolean press(Handler<Msg> h) {
+        return h instanceof Handler.OnPress<Msg> || h instanceof Handler.OnPressAt<Msg>;
+    }
+
+    private static String describe(Handler<Msg> h) {
+        return h instanceof Handler.OnPress<Msg> p ? String.valueOf(p.message()) : "at";
+    }
+
+    private static boolean pressable(Node.Box<Msg> b) {
+        return b.handlers().stream().anyMatch(HoverLawTest::press);
+    }
+
+    /** A scrim: a press catcher over the whole window, which is not a control. */
+    private static boolean scrim(LayoutBox<Msg> box) {
+        var r = box.bounds();
+        return r.width() >= WINDOW.width() - 1 && r.height() >= WINDOW.height() - 1;
+    }
+
+    private final List<String> found = new ArrayList<>();
+
+    private void assertNoBare(String state, Headless<Model, Msg> app) {
+        bare(app).forEach(b -> found.add(state + ": " + b));
+    }
+
+    private void everyStateWasClean() {
+        assertThat(found.stream().distinct().toList()).isEmpty();
+    }
+
+    @Example
+    void theEditorWithTabsAndTheFolder() {
+        for (var theme : List.of(Theme.light(), Theme.dark())) {
+            var app = editor(theme);
+            assertNoBare("editor, tabs, folder", app);
+            app.send(new Harness.ToggleRight()).settle();
+            assertNoBare("editor, right panel", app);
+        }
+        everyStateWasClean();
+    }
+
+    @Example
+    void theSidebarPagesAndTheProjectsPanel() {
+        var app = start(Theme.light());
+        assertNoBare("agent view with the projects panel", app);
+        app = editor(Theme.light());
+        app.send(new GitPanel.Show(true)).settle();
+        assertNoBare("git page", app);
+        app.send(new ProjectSearch.Show()).settle();
+        assertNoBare("search page", app);
+        everyStateWasClean();
+    }
+
+    @Example
+    void barsMenusAndDialogs() {
+        var app = editor(Theme.light());
+        app.send(new Pad.FindShow()).settle();
+        assertNoBare("find bar", app);
+        app.send(new Pad.PanelClose()).send(new Pad.QuickShow()).settle();
+        assertNoBare("quick open", app);
+        app.send(new Pad.PanelClose()).send(new Menus.ShowMenu(new Menus.Text(), new lotus.api.Anchor(500, 300, 1300, 800)))
+                .settle();
+        assertNoBare("text menu", app);
+        app.send(new Menus.CloseMenu()).send(new Palette.Show()).settle();
+        assertNoBare("palette", app);
+        app.send(new Palette.Close()).send(new Settings.Show(Settings.Section.MODEL)).settle();
+        assertNoBare("settings", app);
+        everyStateWasClean();
+    }
+}

@@ -1789,11 +1789,12 @@ final class Code {
                 }
             }
         }
-        return ui.row(k.icon(lotus.kit.Icons.X, 12).color(errors > 0 ? t.destructive() : t.mutedForeground()),
+        return k.quiet(ui.row(k.icon(lotus.kit.Icons.X, 12).color(errors > 0 ? t.destructive() : t.mutedForeground()),
                         k.text(String.valueOf(errors), lotus.kit.Type.XS).color(t.mutedForeground()).noWrap(),
                         k.icon(lotus.kit.Icons.WARNING, 12).color(warnings > 0 ? t.warning() : t.mutedForeground()),
                         k.text(String.valueOf(warnings), lotus.kit.Type.XS).color(t.mutedForeground()).noWrap())
-                .gap(t.space(1)).align(lotus.api.Align.CENTER).onPress(new ShowProblems());
+                .gap(t.space(1)).align(lotus.api.Align.CENTER).height(t.space(5)).radius(t.radiusSm())
+                .padding(lotus.api.Insets.symmetric(0, t.space(1))).onPress(new ShowProblems()));
     }
 
     /** What the language server for this file says it is doing ({@code ""} when there is none). */
@@ -1888,13 +1889,13 @@ final class Code {
                 for (int i = first; i < first + n; i++) {
                     var c = shown.get(i);
                     boolean chosen = i == list.selected();
-                    var row = k.item(lotus.kit.Kit.Size.DEFAULT, false, java.util.List.of(k.icon(kindIcon(c.kind()), 14).color(kindColor(c.kind(), t)),
+                    var row = k.item(lotus.kit.Kit.Size.DEFAULT, chosen, java.util.List.of(k.icon(kindIcon(c.kind()), 14).color(kindColor(c.kind(), t)),
                                     k.text(c.label(), lotus.kit.Type.SM).fontFamily(t.fonts().mono()).color(t.foreground())
                                             .maxLines(1).grow(1),
                                     k.text(c.detail(), lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)
                                             .maxWidth(180)))
                             .onPress(new AcceptAt(i));
-                    rows.add((chosen ? row.background(t.accent()) : row).key(c.label() + "#" + i));
+                    rows.add(row.key(c.label() + "#" + i));
                 }
                 float width = 420;
                 float height = n * k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + 10;
@@ -1996,11 +1997,11 @@ final class Code {
         var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
         for (int i = first; i < first + n; i++) {
             var a = list.all().get(i);
-            var row = k.item(lotus.kit.Kit.Size.DEFAULT, false, java.util.List.of(k.icon(a.quickFix() ? lotus.kit.Icons.ZAP : lotus.kit.Icons.SPARKLES, 14)
+            var row = k.item(lotus.kit.Kit.Size.DEFAULT, i == list.selected(), java.util.List.of(k.icon(a.quickFix() ? lotus.kit.Icons.ZAP : lotus.kit.Icons.SPARKLES, 14)
                                     .color(a.quickFix() ? t.warning() : t.mutedForeground()),
                             k.text(a.title(), lotus.kit.Type.SM).color(t.foreground()).maxLines(1).grow(1)))
                     .onPress(new ActionPickAt(i));
-            rows.add((i == list.selected() ? row.background(t.accent()) : row).key(a.title() + "#" + i));
+            rows.add(row.key(a.title() + "#" + i));
         }
         float width = 420;
         float height = n * k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + 10;
@@ -2141,7 +2142,7 @@ final class Code {
             }
             if (style.link().isPresent()) {
                 node = ui.row(node).radius(t.radiusSm()).onPress(new OpenLink(style.link().get()))
-                        .cursor(lotus.api.Cursor.HAND).hover(lotus.api.Style.empty().background(t.accent()));
+                        .cursor(lotus.api.Cursor.HAND).hover(lotus.api.Style.empty().background(k.hover()));
             }
             parts.add(node.key(parts.size()));
         }

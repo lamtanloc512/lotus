@@ -237,7 +237,8 @@ final class PadView {
                         k.iconButton(Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
                         agent ? k.iconMenuButton(Icons.HISTORY, at -> new Menus.ShowMenu(new Menus.History(), at),
                                 Kit.Size.SM) : ui.row(),
-                        ui.spacer(), m.harness().layout().right() ? right.background(t.accent()) : right,
+                        ui.spacer(), m.harness().layout().right()
+                                ? right.background(t.border()).hover(Style.empty().background(k.hoverShown())) : right,
                         ui.row().width(t.space(1)))
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
                 .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)));
@@ -635,6 +636,11 @@ final class PadView {
         return rank > 0 ? box.giveUp(rank).clip() : box;
     }
 
+    /** A status item that reacts to the pointer and a click: a rounded veil of the status bar's height. */
+    private static Node.Box<Msg> pressable(Kit<Msg> k, Node.Box<Msg> item, Msg onPress) {
+        return k.quiet(item.height(k.theme().space(5)).radius(k.theme().radiusSm()).onPress(onPress));
+    }
+
     /** One fact on one line, which keeps its end if it is the file's name and is cut. */
     private static Node.Box<Msg> fact(Kit<Msg> k, String label, lotus.api.Color tone, int rank, boolean name) {
         var text = k.text(label, Type.XS).color(tone);
@@ -649,12 +655,12 @@ final class PadView {
         var server = Code.serverState(m, d);
         parts.add(fact(k, at, t.mutedForeground(), 0, false));
         parts.add(fact(k, language(d), t.mutedForeground(), LANGUAGE, false));
-        parts.add(item(k, k.text(Disk.shortLabel(d.encoding()), Type.XS).color(t.mutedForeground()).noWrap(), ENCODING)
-                .onPress(new Encodings.Show(d.dirty() || d.path().isEmpty() ? Pad.Panel.SAVE_ENCODING
+        parts.add(pressable(k, item(k, k.text(Disk.shortLabel(d.encoding()), Type.XS).color(t.mutedForeground()).noWrap(),
+                ENCODING), new Encodings.Show(d.dirty() || d.path().isEmpty() ? Pad.Panel.SAVE_ENCODING
                         : Pad.Panel.REOPEN_ENCODING)));
         parts.add(fact(k, d.eol().label(), t.mutedForeground(), ENDS, false));
-        parts.add(item(k, k.text(d.indent().label(), Type.XS).color(t.mutedForeground()).noWrap(), INDENT)
-                .onPress(new Pad.CycleIndent()));
+        parts.add(pressable(k, item(k, k.text(d.indent().label(), Type.XS).color(t.mutedForeground()).noWrap(), INDENT),
+                new Pad.CycleIndent()));
         if (d.dirty()) {
             parts.add(fact(k, "Edited", t.warning(), EDITED, false));
         } else if (d.readOnly()) {
