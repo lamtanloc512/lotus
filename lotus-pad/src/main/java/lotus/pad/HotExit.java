@@ -92,18 +92,31 @@ final class HotExit {
         };
     }
 
-    /** Backups as files in a folder, named by a hash of the project folder's path; written whole, then moved in. */
-    record FileBackups(Path folder) implements Backups {
+    /**
+     * Backups as files in a folder, named by a hash of the project folder's path and ending in {@code suffix}; written
+     * whole, then moved in. Kept per folder too: {@link Workspace}s.
+     */
+    record FileBackups(Path folder, String suffix) implements Backups {
+
+        /** Backups ending in {@code .txt}. */
+        FileBackups(Path folder) {
+            this(folder, ".txt");
+        }
 
         static FileBackups home() {
             return new FileBackups(Path.of(System.getProperty("user.home"), ".lotuspad", "unsaved"));
+        }
+
+        /** The windows kept in {@code ~/.lotuspad/workspaces}, one {@code .workspace} file per folder. */
+        static FileBackups workspaces() {
+            return new FileBackups(Path.of(System.getProperty("user.home"), ".lotuspad", "workspaces"), ".workspace");
         }
 
         private Path file(Path root) {
             try {
                 var hash = java.security.MessageDigest.getInstance("SHA-256")
                         .digest(root.toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8));
-                return folder.resolve(HexFormat.of().formatHex(hash, 0, 12) + ".txt");
+                return folder.resolve(HexFormat.of().formatHex(hash, 0, 12) + suffix);
             } catch (java.security.NoSuchAlgorithmException e) {
                 throw new IllegalStateException(e); // every Java has SHA-256
             }

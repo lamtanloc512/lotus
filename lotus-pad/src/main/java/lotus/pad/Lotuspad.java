@@ -15,10 +15,11 @@ import lotus.render.SkiaText;
 
 /**
  * Lotuspad, a Notepad++-style text editor:
- * {@code java --enable-native-access=ALL-UNNAMED -cp ... lotus.pad.Lotuspad [folder] [--dark] [--syntax theme]}.
+ * {@code java --enable-native-access=ALL-UNNAMED -cp ... lotus.pad.Lotuspad [folder] [--dark] [--syntax theme] [--fresh]}.
  * It opens {@code folder} (default: the current directory) in its folder panel; {@code --syntax} colours code
  * with a TextMate {@code .tmTheme} or a VS Code theme {@code .json} (⌘⇧T does the same for the theme file
- * open in the current tab).
+ * open in the current tab). It brings back the folder's last window (session tabs, open files with their carets and
+ * scroll, panes, panels) unless {@code --fresh} is given or Settings turn that off.
  */
 public final class Lotuspad {
 
@@ -60,9 +61,19 @@ public final class Lotuspad {
         return h.layout(h.layout().chat(h.layout().chat().backend(Harness.backend(agent.settings()))));
     }
 
-    /** The editor starting with the user's {@code prefs} and key map. */
+    /** The editor starting with the user's {@code prefs} and key map, bringing back the folder's last window. */
     static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme, java.util.Optional<lotus.kit.SyntaxTheme> syntax,
                                                Pad.Env env, PadView.Chrome chrome, Prefs prefs, UserKeys keys) {
+        return program(root, theme, syntax, env, chrome, prefs, keys, false);
+    }
+
+    /**
+     * The editor starting with the user's {@code prefs} and key map. The folder's last window ({@link Workspace}) is
+     * brought back unless {@code fresh} or the setting says not to; a fresh start is written over it as it changes.
+     */
+    static Program<Pad.Model, Pad.Msg> program(Path root, Theme theme, java.util.Optional<lotus.kit.SyntaxTheme> syntax,
+                                               Pad.Env env, PadView.Chrome chrome, Prefs prefs, UserKeys keys,
+                                               boolean fresh) {
         var dir = root.toAbsolutePath().normalize();
         var start = Pad.initial(dir, syntax).prefs(prefs).keys(keys)
                 .harness(start(env.agent(), prefs));
@@ -77,6 +88,8 @@ public final class Lotuspad {
             projects = projects.with(dir);
         }
         start = start.projects(projects);
+        boolean restoring = !fresh && Workspace.restores(env, prefs);
+        start = Workspace.starting(start, env, restoring);
         var status = Changes.started(start, env);
         start = status.state();
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
@@ -87,8 +100,11 @@ public final class Lotuspad {
         if (env.backups() != HotExit.Backups.NONE) {
             begin = begin.combine(HotExit.restore(env, dir));
         }
+        if (restoring) {
+            begin = begin.combine(Workspace.restore(env, dir));
+        }
         return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
-                (m, msg) -> Panes.step(m, msg, env));
+                (m, msg) -> Workspace.follow(Panes.step(m, msg, env), env));
     }
 
     public static void main(String[] args) {
@@ -120,6 +136,7 @@ public final class Lotuspad {
             System.exit(2);
         }
         remember(folder.toAbsolutePath().normalize());
+        boolean fresh = flags.contains("--fresh");
         var theme = flags.contains("--dark") ? Theme.dark() : Theme.light(); // the system's appearance: light unless told
         if (flags.contains("--auvyx-fonts")) {
             theme = theme.withFonts(Fonts.auvyx());
@@ -145,13 +162,14 @@ public final class Lotuspad {
         agents.mcpEnvironment(java.util.Map.of("PATH", SearchPath.join(path))); // MCP servers find npx and uvx
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, agents,
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
-                languages, SessionFiles.home(), git(path), lotus.process.Processes.local(), HotExit.FileBackups.home());
+                languages, SessionFiles.home(), git(path), lotus.process.Processes.local(), HotExit.FileBackups.home(),
+                HotExit.FileBackups.workspaces());
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(launch.background(), launch.foreground(), launch.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN)
                 .menus(PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, keys.merged()));
         try (var text = SkiaText.of(theme.fonts().sans())) {
-            Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN, prefs, keys),
+            Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN, prefs, keys, fresh),
                     options,
                     text, new Pad.Quit());
         }
