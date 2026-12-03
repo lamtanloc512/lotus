@@ -129,6 +129,19 @@ final class Objc {
         }
     }
 
+    /**
+     * Whether the calling thread is AppKit's main thread, the only one that may change the menu bar or move a
+     * window: from another thread AppKit throws, and an Objective-C exception that reaches the JVM aborts it.
+     */
+    static boolean onMainThread() {
+        return (sendForLong(cls("NSThread"), "isMainThread") & 0xFF) != 0; // a BOOL is a byte: the rest of the register is not defined
+    }
+
+    /** The Java text of the NSString {@code string}; empty for nil. */
+    static String text(MemorySegment string) {
+        return string.equals(MemorySegment.NULL) ? "" : send(string, "UTF8String").reinterpret(4096).getString(0);
+    }
+
     /** {@code [[NSString alloc] initWithUTF8String:s]}: retained, owned by the caller (menus keep theirs). */
     static MemorySegment string(String s) {
         try (var arena = Arena.ofConfined()) {
