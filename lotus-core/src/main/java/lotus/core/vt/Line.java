@@ -349,6 +349,16 @@ public final class Line {
         }
     }
 
+    /** This row, blank: every cell empty with look {@code fill}, not wrapped. Owned rows only, to reuse them. */
+    Line reset(long fill) {
+        Arrays.fill(cps, BLANK);
+        Arrays.fill(attrs, fill);
+        clusters = null;
+        clusterCount = 0;
+        wrapped = false;
+        return this;
+    }
+
     /** Fills every cell with {@code cp} (DECALN). */
     void fill(int cp) {
         Arrays.fill(cps, cp);

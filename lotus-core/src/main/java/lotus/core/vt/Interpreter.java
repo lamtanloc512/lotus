@@ -184,9 +184,11 @@ final class Interpreter {
                 pushScrollback(s.lines[from + i]);
             }
         }
+        var gone = n <= 8 ? java.util.Arrays.copyOfRange(s.lines, from, from + n) : null;
         System.arraycopy(s.lines, from + n, s.lines, from, to - from + 1 - n);
         for (int i = to - n + 1; i <= to; i++) {
-            s.lines[i] = fresh();
+            var old = gone == null ? null : gone[i - (to - n + 1)];
+            s.lines[i] = old != null && old.owner == token && old.cols == s.cols ? old.reset(erase()) : fresh();
         }
     }
 

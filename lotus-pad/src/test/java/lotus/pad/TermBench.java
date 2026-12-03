@@ -131,6 +131,68 @@ final class TermBench {
         }
     }
 
+    /** After: the reader parses ({@link lotus.core.vt.TermFeed}); the UI takes the newest frame, one per 8 ms at most. */
+    static final class OffTheUiThread implements Pipeline {
+        private record Taken(Terminal term, long upTo) {
+        }
+
+        private final ConcurrentLinkedQueue<Taken> queue = new ConcurrentLinkedQueue<>();
+        final lotus.core.vt.TermFeed feed;
+        private final byte mark;
+        private volatile long markAt = -1;
+        private final AtomicLong read = new AtomicLong();
+        private volatile long shownBytes;
+        private Terminal term;
+        long messages;
+
+        OffTheUiThread(int cols, int rows, byte mark) {
+            this.mark = mark;
+            term = Terminal.of(cols, rows);
+            feed = lotus.core.vt.TermFeed.of(term, Consoles.FRAME, f -> queue.add(new Taken(f.terminal(), read.get())));
+        }
+
+        @Override
+        public void output(byte[] bytes) {
+            long before = read.getAndAdd(bytes.length);
+            if (markAt < 0) {
+                for (int i = 0; i < bytes.length; i++) {
+                    if (bytes[i] == mark) {
+                        markAt = before + i;
+                        break;
+                    }
+                }
+            }
+            feed.accept(bytes, 0, bytes.length);
+        }
+
+        @Override
+        public boolean frame() {
+            int n = queue.size();
+            for (int i = 0; i < n; i++) {
+                var taken = queue.poll();
+                term = taken.term();
+                shownBytes = taken.upTo();
+                messages++;
+            }
+            return n > 0;
+        }
+
+        @Override
+        public long backlog() {
+            return read.get() - shownBytes;
+        }
+
+        @Override
+        public Terminal shown() {
+            return term;
+        }
+
+        @Override
+        public boolean seen(byte b) {
+            return markAt >= 0 && shownBytes > markAt;
+        }
+    }
+
     /**
      * Runs {@code script} on a pty and draws frames until it ended and everything is shown; after {@code interruptAt}
      * seconds (if positive) types {@code echo} then Ctrl-C and measures until each shows.
@@ -153,6 +215,9 @@ final class TermBench {
                         bytes.addAndGet(o.bytes().length);
                         pipe.output(o.bytes());
                     } else if (e instanceof ProcessEvent.Ended) {
+                        if (pipe instanceof OffTheUiThread n) {
+                            n.feed.close();
+                        }
                         ended.set(true);
                     }
                 });
@@ -190,14 +255,16 @@ final class TermBench {
                 typed = true;
                 typedAt = System.nanoTime();
                 port.write(id, new byte[] {mark});
-                stopAt = System.nanoTime();
-                port.write(id, new byte[] {3});
             }
             if (typed && echoMs < 0 && pipe.seen(mark)) {
                 echoMs = (System.nanoTime() - typedAt) / 1e6;
             }
-            if (ended.get() && pipe.backlog() == 0 && !changed) {
-                if (typed) {
+            if (typed && stopAt == 0 && (echoMs >= 0 || System.nanoTime() - typedAt > 3_000_000_000L)) {
+                stopAt = System.nanoTime();
+                port.write(id, new byte[] {3});
+            }
+            if (ended.get() && !changed && (pipe.backlog() == 0 || pipe instanceof OffTheUiThread)) {
+                if (stopAt > 0) {
                     stopMs = (System.nanoTime() - stopAt) / 1e6;
                 }
                 break;
@@ -208,7 +275,8 @@ final class TermBench {
         }
         runner.join();
         double secs = (System.nanoTime() - start) / 1e9;
-        long messages = pipe instanceof OnTheUiThread o ? o.messages : frames.size();
+        long messages = pipe instanceof OnTheUiThread o ? o.messages : pipe instanceof OffTheUiThread n ? n.messages
+                : frames.size();
         return new Numbers(name, bytes.get(), secs, messages, frames, maxBacklog, stopMs, echoMs);
     }
 
@@ -252,6 +320,7 @@ final class TermBench {
         for (var kind : which) {
             java.util.function.Function<Byte, Pipeline> make = switch (kind) {
                 case "old" -> mark -> new OnTheUiThread(80, 24, mark);
+                case "new" -> mark -> new OffTheUiThread(80, 24, mark);
                 default -> throw new IllegalArgumentException(kind);
             };
             System.out.println("== " + kind);
