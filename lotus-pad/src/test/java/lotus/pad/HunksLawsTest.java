@@ -68,6 +68,14 @@ class HunksLawsTest {
     }
 
     @Property(tries = 500)
+    void aChangesRemovedLinesAreItsBaseLines(@ForAll("texts") String base, @ForAll("texts") String text) {
+        var b = Hunks.Lines.of(base).lines();
+        for (var mark : Changes.marks(base, text)) {
+            assertThat(Hunks.removed(lotus.api.Rope.of(base), mark)).isEqualTo(b.subList(mark.baseFrom(), mark.baseTo()));
+        }
+    }
+
+    @Property(tries = 500)
     void anOpenChangeStaysWhileAMarkStandsForIt(@ForAll("texts") String base, @ForAll("texts") String text) {
         var marks = Changes.marks(base, text);
         var keys = new HashSet<Integer>();

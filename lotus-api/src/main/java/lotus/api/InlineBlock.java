@@ -64,11 +64,6 @@ public record InlineBlock<M>(int line, List<String> lines, Style style, List<Act
         return new InlineBlock<>(line, lines, style, actions, actionStyle, follows, always);
     }
 
-    /** How many rows it takes: one per line, and one for its buttons when it has buttons and no lines. */
-    public int rows() {
-        return Math.max(lines.size(), actions.isEmpty() ? 0 : 1);
-    }
-
     /**
      * A button of a block: its picture when it has one, else its label.
      *

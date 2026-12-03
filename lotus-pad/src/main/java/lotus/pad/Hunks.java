@@ -90,12 +90,11 @@ final class Hunks {
         return out.isEmpty() ? "" : String.join("\n", out) + (broken ? "\n" : "");
     }
 
-    /** The base lines {@code mark} stands for, without their breaks. */
-    static List<String> removed(CharSequence base, Gutter.Mark mark) {
-        var b = chunks(base);
+    /** The base lines {@code mark} stands for, without their breaks; read from the rope, so a frame reads only them. */
+    static List<String> removed(lotus.api.Rope base, Gutter.Mark mark) {
         var out = new ArrayList<String>();
-        for (var line : b.subList(Math.min(mark.baseFrom(), b.size()), Math.min(mark.baseTo(), b.size()))) {
-            out.add(line.endsWith("\n") ? line.substring(0, line.length() - 1) : line);
+        for (int i = mark.baseFrom(); i < Math.min(mark.baseTo(), base.lineCount()); i++) {
+            out.add(base.slice(base.lineStart(i), base.lineEnd(i)).toString());
         }
         return out;
     }
