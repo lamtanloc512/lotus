@@ -128,7 +128,7 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 5.8 | Document và workspace symbols (⌘T) | M | S | | merged (hai bộ chọn; chưa có outline panel) |
 | 5.9 | API trang trí inline trong editor, cho inlay hints | M | O | 1.7 | todo |
 | 5.10 | Inlay hints, semantic tokens | M | S | 5.9 | todo |
-| 5.11 | Format on save, cắt khoảng trắng, `.editorconfig` | S | S | | todo |
+| 5.11 | Format on save, cắt khoảng trắng, `.editorconfig` | S | S | | merged: Settings có "Format on save", "Trim trailing whitespace" và "End with a line break" (`Prefs.Saving`); khi lưu, Lotuspad đọc các file `.editorconfig` của file từ thư mục của nó lên tới file root (`EditorConfig`: glob với `*`, `**`, `?`, tập ký tự, lựa chọn và dải số; file gần hơn thắng, `unset` bỏ một thuộc tính), nhờ server định dạng trước khi có server phục vụ file, rồi sửa tài liệu (`SaveFixes`; `trim_trailing_whitespace` và `insert_final_newline` của chính file thắng Settings) và ghi với `end_of_line` đã nêu; mở file thì lấy `indent_style`, `indent_size` và `end_of_line` của nó (`Saves`). Luật: các sửa đổi lũy đẳng và giữ nguyên số dòng; glob trơn khớp tên của nó ở mọi thư mục; các section đọc lại được, section sau thắng. `charset` để cho 1.13 |
 | 5.12 | Tự cài server, cấu hình theo dự án | M | S | | todo |
 
 ## E6. Nền tảng agent

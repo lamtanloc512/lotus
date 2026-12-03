@@ -311,6 +311,15 @@ final class SettingsView {
                 + "takes it. Each suggestion is a request to the model.", k.toggle(p.predict(), new Settings.TogglePredict())));
         out.add(row(k, "Blame the caret's line", "Who last changed the line and when, faintly after it, in a git "
                 + "repository.", k.toggle(p.blame(), new Settings.ToggleBlame())));
+        var s = p.saving();
+        out.add(row(k, "Format on save", "The file's language server formats it as it is saved.",
+                k.toggle(s.format(), new Settings.SetSaving(new Prefs.Saving(s.trim(), s.finalNewline(), !s.format())))));
+        out.add(row(k, "Trim trailing whitespace", "A save takes the spaces and tabs off the ends of lines. A "
+                + "file's .editorconfig has the last word.",
+                k.toggle(s.trim(), new Settings.SetSaving(new Prefs.Saving(!s.trim(), s.finalNewline(), s.format())))));
+        out.add(row(k, "End with a line break", "A save ends the file with a line break. A file's .editorconfig "
+                + "has the last word.",
+                k.toggle(s.finalNewline(), new Settings.SetSaving(new Prefs.Saving(s.trim(), !s.finalNewline(), s.format())))));
         return out;
     }
 }

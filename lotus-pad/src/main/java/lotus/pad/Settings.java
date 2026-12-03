@@ -235,6 +235,10 @@ final class Settings {
     record TogglePredict() implements Msg {
     }
 
+    /** What a save does first. */
+    record SetSaving(Prefs.Saving saving) implements Msg {
+    }
+
     /** Show the caret line's blame, or not. */
     record ToggleBlame() implements Msg {
     }
@@ -392,6 +396,7 @@ final class Settings {
             case ToggleGuides() -> keep(m, p.guides(!p.guides()), env, false);
             case ToggleAutoClose() -> keep(m, p.autoClose(!p.autoClose()), env, false);
             case TogglePredict() -> keep(m, p.predict(!p.predict()), env, false);
+            case SetSaving(var s) -> keep(m, p.saving(s), env, false);
             case SetDefaultMode(var mode) -> keep(m, p.defaultMode(mode), env, false);
             case StepsDraft(var text) -> {
                 var next = with(m, o.steps(text));

@@ -36,7 +36,40 @@ import lotus.kit.Theme;
  */
 record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
              Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont, int panel,
-             List<java.nio.file.Path> projects, boolean predict, boolean blame) {
+             List<java.nio.file.Path> projects, boolean predict, boolean blame, Saving saving) {
+
+    /**
+     * What a save does first (task 5.11), unless the file's {@code .editorconfig} says otherwise.
+     *
+     * @param trim         take trailing spaces and tabs off every line
+     * @param finalNewline end the text with a line break
+     * @param format       have the file's language server format it
+     */
+    record Saving(boolean trim, boolean finalNewline, boolean format) {
+        static final Saving NONE = new Saving(false, false, false);
+    }
+
+    /** Saving nothing more than the text. */
+    Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
+          Session.Mode defaultMode, AgentOptions agent, int sidebar, int uiSize, UiFont uiFont, int panel,
+          List<java.nio.file.Path> projects, boolean predict, boolean blame) {
+        this(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel,
+                projects, predict, blame, Saving.NONE);
+    }
+
+    /** These prefs with {@code s} as what a save does first. */
+    Prefs saving(Saving s) {
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont,
+                panel, projects, predict, blame, s);
+    }
+
+    boolean trimWhitespace() {
+        return saving.trim();
+    }
+
+    boolean finalNewline() {
+        return saving.finalNewline();
+    }
 
     /** With the line's blame shown. */
     Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,
@@ -49,7 +82,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     /** These prefs with the caret line's blame shown or not. */
     Prefs blame(boolean on) {
         return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont,
-                panel, projects, predict, on);
+                panel, projects, predict, on, saving);
     }
 
     /** Without edit predictions. */
@@ -63,7 +96,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     /** These prefs with edit predictions on or off. */
     Prefs predict(boolean on) {
         return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont,
-                panel, projects, on, blame);
+                panel, projects, on, blame, saving);
     }
 
     /** With no projects yet. */
@@ -76,7 +109,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     /** These prefs with {@code list} as the projects. */
     Prefs projects(List<java.nio.file.Path> list) {
         return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont,
-                panel, list, predict, blame);
+                panel, list, predict, blame, saving);
     }
 
     /** The narrowest and widest right-hand panel. */
@@ -149,51 +182,51 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     }
 
     Prefs appearance(Appearance a) {
-        return new Prefs(a, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame);
+        return new Prefs(a, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving);
     }
 
     Prefs codeSize(int size) {
-        return new Prefs(appearance, size, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame);
+        return new Prefs(appearance, size, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving);
     }
 
     Prefs indent(Indent i) {
-        return new Prefs(appearance, codeSize, i, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame);
+        return new Prefs(appearance, codeSize, i, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving);
     }
 
     Prefs lineNumbers(boolean on) {
-        return new Prefs(appearance, codeSize, indent, on, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame);
+        return new Prefs(appearance, codeSize, indent, on, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving);
     }
 
     Prefs guides(boolean on) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, on, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, on, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving);
     }
 
     Prefs autoClose(boolean on) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, on, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, on, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving);
     }
 
     Prefs defaultMode(Session.Mode m) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, m, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, m, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving);
     }
 
     Prefs agent(AgentOptions a) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, a, sidebar, uiSize, uiFont, panel, projects, predict, blame);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, a, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving);
     }
 
     Prefs sidebar(int width) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, width, uiSize, uiFont, panel, projects, predict, blame);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, width, uiSize, uiFont, panel, projects, predict, blame, saving);
     }
 
     Prefs panel(int width) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, width, projects, predict, blame);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, width, projects, predict, blame, saving);
     }
 
     Prefs uiSize(int size) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, size, uiFont, panel, projects, predict, blame);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, size, uiFont, panel, projects, predict, blame, saving);
     }
 
     Prefs uiFont(UiFont font) {
-        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, font, panel, projects, predict, blame);
+        return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, font, panel, projects, predict, blame, saving);
     }
 
     /** The theme to draw with: {@code system} (the look the system has) unless the user chose one. */
@@ -228,6 +261,9 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         p.setProperty("panel", String.valueOf(panel));
         p.setProperty("predict", String.valueOf(predict));
         p.setProperty("blame", String.valueOf(blame));
+        p.setProperty("save.trim", String.valueOf(saving.trim()));
+        p.setProperty("save.finalNewline", String.valueOf(saving.finalNewline()));
+        p.setProperty("save.format", String.valueOf(saving.format()));
         p.setProperty("projects", String.join("\n", projects.stream().map(java.nio.file.Path::toString).toList()));
         var out = new StringWriter();
         try {
@@ -265,7 +301,8 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
                 integer(p.getProperty("panel"), d.panel()),
                 Arrays.stream(p.getProperty("projects", "").split("\n")).map(String::strip).filter(x -> !x.isEmpty())
                         .map(java.nio.file.Path::of).toList(), bool(p.getProperty("predict"), d.predict()),
-                bool(p.getProperty("blame"), d.blame()));
+                bool(p.getProperty("blame"), d.blame()), new Saving(bool(p.getProperty("save.trim"), false),
+                bool(p.getProperty("save.finalNewline"), false), bool(p.getProperty("save.format"), false)));
     }
 
     private static <E extends Enum<E>> E pick(Class<E> type, String value, E fallback) {

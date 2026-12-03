@@ -50,7 +50,9 @@ class SettingsTest {
                         .as((ui, font) -> p.uiSize(ui).uiFont(font)))
                 .flatMap(p -> Arbitraries.integers().between(Prefs.PANEL_MIN, Prefs.PANEL_MAX).map(p::panel))
                 .flatMap(p -> Arbitraries.of(true, false).map(p::predict))
-                .flatMap(p -> Arbitraries.of(true, false).map(p::blame));
+                .flatMap(p -> Arbitraries.of(true, false).map(p::blame))
+                .flatMap(p -> Combinators.combine(Arbitraries.of(true, false), Arbitraries.of(true, false),
+                        Arbitraries.of(true, false)).as(Prefs.Saving::new).map(p::saving));
     }
 
     @Property(tries = 300)

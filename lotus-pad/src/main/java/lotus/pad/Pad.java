@@ -253,6 +253,16 @@ public final class Pad {
             return new Doc(id, path, name, text, saved, eol, p, indent, preview, pinned);
         }
 
+        /** This document indented by {@code i} (an {@code .editorconfig} says how). */
+        Doc indent(lotus.api.Indent i) {
+            return new Doc(id, path, name, text, saved, eol, caret, i, preview, pinned);
+        }
+
+        /** This document written with line ends {@code e} from now on. */
+        Doc eol(Eol e) {
+            return new Doc(id, path, name, text, saved, e, caret, indent, preview, pinned);
+        }
+
         Doc savedAs(Path p, String written) {
             return new Doc(id, Optional.of(p), p.getFileName().toString(), text, written, eol, caret, indent, false, pinned);
         }
@@ -431,6 +441,14 @@ public final class Pad {
                     found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals);
         }
 
+        /** The model with the tab of {@code d}'s id holding {@code d}, active or not; nothing else changes. */
+        Model replaced(Doc d) {
+            var list = new ArrayList<>(docs);
+            list.replaceAll(t -> t.id() == d.id() ? d : t);
+            return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
+                    found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals);
+        }
+
         Model panel(Panel p) {
             return new Model(root, listings, expanded, index, docs, active, p, find, replace, query, saveAs, found,
                     token, notice, sidebar, nextId, false, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals);
@@ -490,7 +508,7 @@ public final class Pad {
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -919,6 +937,7 @@ public final class Pad {
                  Code.EditWritten _, Code.Commanded _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Tasks.Found _ -> true;
             case Terminals.Msg t -> Terminals.background(t);
             case ProjectSearch.Msg s -> ProjectSearch.background(s);
+            case Saves.Msg s -> Saves.background(s);
             default -> false;
         };
     }
@@ -1035,7 +1054,8 @@ public final class Pad {
             case Opened(var file, var loaded, var keep) when m.docs().stream()
                     .anyMatch(d -> d.path().equals(Optional.of(file))) -> step(m, new Open(file, keep), env); // a double click overtook the read
             case Opened(var file, var loaded, var keep) -> loaded.fold(
-                    contents -> Next.of(opened(m.notice(""), tab(m.nextId(), file, contents, !keep, m.prefs().indent()))),
+                    contents -> Next.of(opened(m.notice(""), tab(m.nextId(), file, contents, !keep, m.prefs().indent())),
+                            contents instanceof Disk.Text ? Saves.configure(m.nextId(), file) : Cmd.none()),
                     err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Could not open " + file.getFileName(), err));
             case ResizeSidebar(var drag) -> { // narrower than the least width it closes; the same drag can open it again
                 var fit = Prefs.fit(drag.x() - SPLITTER / 2f, Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX);
@@ -1100,6 +1120,7 @@ public final class Pad {
             case Terminals.Msg x -> Terminals.update(m, x, env);
             case Tasks.Msg x -> Tasks.update(m, x, env);
             case ProjectSearch.Msg x -> ProjectSearch.update(m, x, env);
+            case Saves.Msg x -> Saves.update(m, x, env);
             case FileGit.Msg f -> FileGit.update(m, f, env);
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Msg t -> Toasts.update(m, t);
@@ -1123,8 +1144,8 @@ public final class Pad {
                 yield Next.of(m.added(new Doc(m.nextId(), Optional.empty(), "Untitled " + n, "", "", Eol.LF,
                         new Position(1, 1, 0, 0), m.prefs().indent())));
             }
-            case Save() -> m.doc().map(d -> d.path().isPresent() ? Next.of(m.notice("Saving…"),
-                    write(d, d.path().get())) : saveAsShow(m, d)).orElse(Next.of(m));
+            case Save() -> m.doc().map(d -> d.path().isPresent() ? Saves.save(m, d, d.path().get())
+                    : saveAsShow(m, d)).orElse(Next.of(m));
             case Saved(var id, var file, var text, var result) -> result.fold(p -> {
                 var docs = new ArrayList<Tab>();
                 for (var d : m.docs()) {
@@ -1141,7 +1162,7 @@ public final class Pad {
                     yield Next.of(m);
                 }
                 var file = m.root().resolve(target).normalize();
-                yield Next.of(m.notice("Saving…"), write(m.doc().get(), file));
+                yield Saves.save(m, m.doc().get(), file);
             }
             case FindShow() -> Next.of(m.textless() ? m : m.panel(Panel.FIND).notice(""));
             case FindText(var t) -> Next.of(FindBar.text(m, t));
@@ -1208,7 +1229,7 @@ public final class Pad {
         return Next.of(m.panel(Panel.SAVE_AS).texts(m.find(), m.replace(), m.query(), suggestion));
     }
 
-    private static Cmd<Msg> write(Doc d, Path file) {
+    static Cmd<Msg> write(Doc d, Path file) {
         var text = d.text();
         return Cmd.perform(() -> Disk.write(file, text, d.eol()), r -> new Saved(d.id(), file, text, r));
     }

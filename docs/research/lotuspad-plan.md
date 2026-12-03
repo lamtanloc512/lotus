@@ -128,7 +128,7 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 5.8 | Document and workspace symbols (⌘T) | M | S | | merged (the two pickers; no outline panel) |
 | 5.9 | API for inline decorations in the editor, for inlay hints | M | O | 1.7 | todo |
 | 5.10 | Inlay hints, semantic tokens | M | S | 5.9 | todo |
-| 5.11 | Format on save, trim whitespace, `.editorconfig` | S | S | | todo |
+| 5.11 | Format on save, trim whitespace, `.editorconfig` | S | S | | merged: Settings' "Format on save", "Trim trailing whitespace" and "End with a line break" (`Prefs.Saving`); a save reads the file's `.editorconfig` files up to a root (`EditorConfig`: globs with `*`, `**`, `?`, sets, choices and number ranges; nearer files win, `unset` takes a property away), asks the server to format first when one serves the file, then makes the fixes to the document (`SaveFixes`, whose own `trim_trailing_whitespace` and `insert_final_newline` win over Settings) and writes it with the `end_of_line` named; opening a file takes its `indent_style`, `indent_size` and `end_of_line` (`Saves`). Laws: the fixes are idempotent and keep the lines; a plain glob matches its name in any folder; sections read back, the last winning. `charset` is left to 1.13 |
 | 5.12 | Install servers for the user, configuration per project | M | S | | todo |
 
 ## E6. Agent platform
