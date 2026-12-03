@@ -195,6 +195,33 @@ class HoverLawTest {
         everyStateWasClean();
     }
 
+    @Example
+    void theTerminalPanelItsTabsAndTheWayBackToTheNewestOutput() {
+        var port = new TerminalsTest.Recorded();
+        var env = new Pad.Env(() -> { }, java.util.Optional::empty, p -> { }, AgentPort.NONE, p -> { },
+                Pad.Watcher.NONE, Pad.Shell.NONE, List::of, LanguagePort.NONE, SessionStore.NONE,
+                lotus.git.GitPort.NONE, port);
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), java.util.Optional.empty(), env,
+                PadView.Chrome.PLAIN), WINDOW, TextMeasurer.monospace(), Platform.MAC).settle();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Terminals.Toggle()).settle();
+        int first = app.state().terminals().active();
+        app.send(new Terminals.NewShell(java.util.Optional.empty())).settle();
+        var lines = new StringBuilder();
+        for (int i = 0; i < 80; i++) {
+            lines.append("line ").append(i).append("\r\n");
+        }
+        for (int id : List.of(first, app.state().terminals().active())) {
+            var pid = Terminals.Tab.pid(id);
+            port.emit(pid, new lotus.process.ProcessEvent.Output(pid,
+                    lines.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        }
+        app.settle().send(new Terminals.Scroll(app.state().terminals().active(), 20)).settle();
+        assertNoBare("terminal tabs, a tab with news, scrolled back", app);
+        app.send(new Settings.Show(Settings.Section.EDITOR)).settle();
+        assertNoBare("the editor settings with the terminal's", app);
+        everyStateWasClean();
+    }
+
     /** The pictures of one kind of file are one size in the tabs and in the folder rows. */
     @Example
     void aFileIconIsTheSameSizeInTheTabsAndInTheFolderRows() {

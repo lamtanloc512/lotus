@@ -358,8 +358,10 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         float knob = h - 2 * inset;
         var dot = ui.row().width(knob).height(knob).radius(knob).background(theme.background()).shadow(shadowXs());
         var track = on ? ui.row(ui.spacer(), dot) : ui.row(dot, ui.spacer());
+        var rest = on ? theme.primary() : theme.input();
         return track.align(Align.CENTER).width(h * 9 / 5).height(h).padding(Insets.all(inset)).radius(h)
-                .background(on ? theme.primary() : theme.input()).transition(COLORS).onPress(onPress);
+                .background(rest).hover(Style.empty().background(Colors.over(pressed(), rest)))
+                .transition(COLORS).onPress(onPress);
     }
 
     /** A control's label: the text of {@code m}, in the foreground colour. */
