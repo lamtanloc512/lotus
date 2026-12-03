@@ -40,7 +40,7 @@ public final class Pad {
      * tab strip, closing, pinning, renaming, reloading) takes a {@code Tab}; code that only makes sense for text
      * takes a {@code Doc}, reached through {@link Model#doc()} or {@link #asText()}.
      */
-    public sealed interface Tab permits Doc, Picture, Other {
+    public sealed interface Tab permits Doc, Picture, Other, Results {
 
         /** Unique for the session: keys the tab's view, so each keeps its own state. */
         int id();
@@ -86,7 +86,7 @@ public final class Pad {
         default Optional<Doc> asText() {
             return switch (this) {
                 case Doc d -> Optional.of(d);
-                case Picture _, Other _ -> Optional.empty();
+                case Picture _, Other _, Results _ -> Optional.empty();
             };
         }
     }
@@ -169,6 +169,54 @@ public final class Pad {
         @Override
         public Other moved(Path p) {
             return new Other(id, p, p.getFileName().toString(), size, why, preview, pinned);
+        }
+    }
+
+    /**
+     * The places a language server named, shown in a tab: grouped by file, with the lines around each. It has no
+     * file and holds no text; Find References, the call lists and the several-places answers open it.
+     *
+     * @param id      see {@link Tab#id}
+     * @param view    what it shows and how
+     * @param preview see {@link Tab#preview}: the next search replaces it; keeping it (a double click on its tab, or
+     *                following a place with Enter) lets it stay
+     * @param pinned  see {@link Tab#pinned}
+     */
+    public record Results(int id, References.View view, boolean preview, boolean pinned) implements Tab {
+
+        @Override
+        public Optional<Path> path() {
+            return Optional.empty();
+        }
+
+        @Override
+        public String name() {
+            return view.query().tab();
+        }
+
+        @Override
+        public boolean dirty() {
+            return false;
+        }
+
+        /** This tab showing {@code v}. */
+        Results view(References.View v) {
+            return new Results(id, v, preview, pinned);
+        }
+
+        @Override
+        public Results pinned(boolean on) {
+            return new Results(id, view, false, on);
+        }
+
+        @Override
+        public Results kept() {
+            return new Results(id, view, false, pinned);
+        }
+
+        @Override
+        public Results moved(Path p) {
+            return this;
         }
     }
 
@@ -337,8 +385,8 @@ public final class Pad {
     }
 
     /**
-     * What the bar above the editor shows. {@link #REFERENCES} is the list bar: the places Find References or a call
-     * list found, or the commits of a file.
+     * What the bar above the editor shows. {@link #REFERENCES} is the list bar: the commits of a file (the places
+     * Find References and the call lists found are a tab, {@link Results}).
      */
     public enum Panel {
         NONE, FIND, QUICK_OPEN, GO_TO_LINE, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES, SYMBOLS,
@@ -548,6 +596,14 @@ public final class Pad {
             return keys.merged();
         }
 
+        /** The model with the tab of {@code t}'s id holding {@code t}, active or not; nothing else changes. */
+        Model with(Tab t) {
+            var list = new ArrayList<>(docs);
+            list.replaceAll(x -> x.id() == t.id() ? t : x);
+            return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
+                    found, token, notice, sidebar, nextId, closeArmed, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported);
+        }
+
         /** The model with the tab of {@code d}'s id holding {@code d}, active or not; nothing else changes. */
         Model replaced(Doc d) {
             var list = new ArrayList<>(docs);
@@ -616,7 +672,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
             Servers.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1092,8 +1148,8 @@ public final class Pad {
             case Listed _, Indexed _, Opened _, Reloaded _, Changed _, Watched _, WatchEnded _, Saved _, Caret _,
                  Remembered _, Quitting _, Harness.Event _, Harness.Ended _, Harness.FileLoaded _, Harness.KeySaved _, Harness.SignedIn _, Harness.SignedOut _, Harness.CodexReady _,
                  Harness.Done _, Harness.Configured _, Harness.Kept _, Harness.StoredListed _, Harness.ModelsListed _, Harness.Second _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
-                 Code.Completed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
-                 Code.Highlighted _, Code.Called _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
+                 Code.Completed _, Code.LinkOver _, Code.LinkDue _, Code.LinkProbed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
+                 Code.Highlighted _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
                  Code.EditWritten _, Code.Commanded _, Code.Recheck _, Code.Restarted _, Code.ServerSettingsReady _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Tasks.Found _ -> true;
             case ModelMenu.Msg x -> ModelMenu.background(x);
             case Terminals.Msg t -> Terminals.background(t);
@@ -1105,6 +1161,7 @@ public final class Pad {
             case Encodings.Msg e -> Encodings.background(e);
             case Panes.Msg _ -> false;
             case Workspace.Msg w -> Workspace.background(w);
+            case References.Msg r -> References.background(r);
             default -> false;
         };
     }
@@ -1314,6 +1371,7 @@ public final class Pad {
             case Encodings.Msg x -> Encodings.update(m, x, env);
             case Panes.Msg x -> Panes.update(m, x, env);
             case Workspace.Msg x -> Workspace.update(m, x, env);
+            case References.Msg x -> References.update(m, x, env);
             case FileGit.Msg f -> FileGit.update(m, f, env);
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Act(var id, var message) -> update(Toasts.update(m, new Toasts.Close(id)).state(), message, env);
@@ -1359,7 +1417,8 @@ public final class Pad {
                 var file = m.root().resolve(target).normalize();
                 yield Saves.save(m, m.doc().get(), file);
             }
-            case FindShow() -> Next.of(m.textless() ? m : m.panel(Panel.FIND).notice(""));
+            case FindShow() -> m.tab().orElse(null) instanceof Results r ? References.update(m, new References.FocusFilter(r.id()), env)
+                    : Next.of(m.textless() ? m : m.panel(Panel.FIND).notice(""));
             case FindText(var t) -> Next.of(FindBar.text(m, t));
             case ReplaceText(var t) -> Next.of(m.texts(m.find(), t, m.query(), m.saveAs()));
             case FindNext() -> Next.of(FindBar.next(m));
@@ -1410,7 +1469,7 @@ public final class Pad {
         if (d.preview()) {
             for (int i = 0; i < m.docs().size(); i++) {
                 var old = m.docs().get(i);
-                if (old.preview() && !old.dirty()) {
+                if (old.preview() && !old.dirty() && !(old instanceof Results)) {
                     return m.replaced(i, d);
                 }
             }

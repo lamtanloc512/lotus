@@ -93,7 +93,8 @@ class PadCommandsTest {
                 .containsEntry("Split Right", "mod-backslash").containsEntry("Run Task…", "mod-shift-r")
                 .containsEntry("Rerun Last Task", "mod-alt-r").containsEntry("Select Line", "mod-l")
                 .containsEntry("Move Line Up", "alt-up").containsEntry("Toggle Comment", "mod-slash")
-                .containsEntry("Toggle Agent and Editor", "mod-shift-slash");
+                .containsEntry("Toggle Agent and Editor", "mod-shift-slash")
+                .containsEntry("Go to Next Reference", "f4").containsEntry("Go to Previous Reference", "shift-f4");
         assertThat(bar).extracting(lotus.api.Menu::title)
                 .containsExactly("Agent", "File", "Edit", "Find", "View", "Terminal");
     }

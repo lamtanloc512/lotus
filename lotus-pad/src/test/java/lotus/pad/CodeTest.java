@@ -523,14 +523,17 @@ class CodeTest {
         assertThat(app.state().doc().orElseThrow().text()).startsWith("# formatted\nimport os");
     }
 
-    /** References list each place with its line; picking one goes there, and Go Back comes back. */
+    /** References open a results tab of excerpts; following one goes there, and Go Back comes back. */
     @Example
     void referencesListPlacesAndBackComesBack() {
         var app = pad(new Scripted()).doubleClick("main.py").settle();
         app.key(TestKeys.of("code.references")).settle();
-        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
-        assertThat(app.dump()).contains("text \"def greet():\"").contains("text \"os.\"");
-        app.press("def greet():").settle();
+        assertThat(app.state().panel()).isNotEqualTo(Pad.Panel.REFERENCES);
+        assertThat(app.state().tab().orElseThrow()).isInstanceOf(Pad.Results.class);
+        assertThat(app.dump()).contains("def greet():").contains("os.").contains("2 references in 2 files");
+        var results = References.newest(app.state()).orElseThrow();
+        assertThat(results.view().groups().getFirst().file().getFileName().toString()).as("this file first").isEqualTo("main.py");
+        app.send(new References.Select(results.id(), results.view().groups().get(1).hits().getFirst(), References.How.OPEN)).settle();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
         app.key("ctrl-minus").settle();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
@@ -1499,13 +1502,13 @@ class CodeTest {
         var at = spot(app, 1, 2);
         app.holdCommand().click(at[0], at[1]).settle();
         assertThat(port.definitions).containsExactly("hover.py 1:2");
-        assertThat(app.state().doc().orElseThrow().name()).as("no jump: it is here").isEqualTo("hover.py");
-        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
-        var refs = (Code.Places) app.state().code().refs();
-        assertThat(refs.title()).isEqualTo("References to value");
-        assertThat(refs.rows()).hasSize(2);
-        app.release().press("def greet():").settle(); // a row is a click from its place
-        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+        assertThat(app.state().docs().getFirst().name()).as("no jump: it is here").isEqualTo("hover.py");
+        var results = References.newest(app.state()).orElseThrow();
+        assertThat(results.name()).isEqualTo("References: value");
+        assertThat(References.navigable(results.view())).hasSize(2);
+        app.release();
+        ReferencesFixture.clickRow(app, "def greet():"); // a row is a click from its place, shown beside the results
+        assertThat(app.state().panes().split()).isTrue();
     }
 
     /** The server names the clicked file through another path to it (a link): still the definition itself. */
@@ -1520,7 +1523,7 @@ class CodeTest {
             var app = hoverPad(port, Pad.Shell.NONE, 3);
             var at = spot(app, 1, 2);
             app.holdCommand().click(at[0], at[1]).settle();
-            assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
+            assertThat(app.state().tab().orElseThrow()).isInstanceOf(Pad.Results.class);
         } finally {
             Files.delete(link);
         }
@@ -1538,16 +1541,18 @@ class CodeTest {
         var at = spot(app, 2, 7); // "value" in print(value)
         app.holdCommand().click(at[0], at[1]).settle();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
-        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
-        var refs = (Code.Places) app.state().code().refs();
-        assertThat(refs.title()).isEqualTo("Definitions of value");
-        assertThat(refs.rows()).extracting(Code.Ref::line).containsExactly("def greet():", "def value():");
-        app.release().press("def value():").settle();
+        assertThat(app.state().menu().orElseThrow().target()).isInstanceOf(Menus.Choose.class);
+        var choice = ((Menus.Choose) app.state().menu().orElseThrow().target()).choice();
+        assertThat(choice.query().title()).isEqualTo("Definitions");
+        assertThat(choice.query().symbol()).isEqualTo("value");
+        assertThat(choice.rows()).extracting(h -> h.file().getFileName().toString()).containsExactly("lib.py", "other.py");
+        assertThat(app.dump()).contains("lib.py:1").contains("other.py:1").contains("def value():");
+        app.key("down").key("enter").settle();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("other.py");
-        // F12 lists them the same way
+        // F12 shows them the same way
         app.key("ctrl-minus").settle();
         app.key("f12").settle();
-        assertThat(((Code.Places) app.state().code().refs()).title()).startsWith("Definitions");
+        assertThat(((Menus.Choose) app.state().menu().orElseThrow().target()).choice().query().title()).startsWith("Definitions");
     }
 
     @Example

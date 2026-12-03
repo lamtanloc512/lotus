@@ -143,6 +143,14 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return scrollY(ScrollAnchor.START);
         }
 
+        /**
+         * Scrolls the boxes around this one to show it when its node id first appears; see {@link Style#reveal}. A
+         * list's chosen row is keyed by its being chosen, so choosing another scrolls to it.
+         */
+        public Box<M> revealed() {
+            return style(Style.empty().reveal(true));
+        }
+
         /** Lets the pointer through this box (and its children, unless they say otherwise); see {@link Style#passThrough}. */
         public Box<M> passThrough(boolean on) {
             return style(Style.empty().passThrough(on));

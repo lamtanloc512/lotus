@@ -122,6 +122,24 @@ record Panes(Pane root, int focused) {
         return new Panes(replace(root, at.id(), l -> new Split(split, axis, 0.5f, l, fresh)), fresh.id());
     }
 
+    /** The panes after {@link #beside}, and the leaf it found. */
+    record Beside(Panes panes, int leaf) {
+    }
+
+    /**
+     * The leaf to show something in beside leaf {@code from}, with the focus kept on {@code from}: the first other
+     * leaf, or, with a single pane, a new one split off to its right (it shows what {@code from} shows until
+     * something replaces it).
+     */
+    Beside beside(int from) {
+        var other = leaves().stream().filter(l -> l.id() != from).findFirst();
+        if (other.isPresent()) {
+            return new Beside(focus(from), other.get().id());
+        }
+        var split = focus(from).splitFocused(Axis.ROW);
+        return new Beside(new Panes(split.root(), from), split.focused());
+    }
+
     /** The focus on leaf {@code id}, if there is one. */
     Panes focus(int id) {
         return leaf(id).isPresent() ? new Panes(root, id) : this;
@@ -525,13 +543,15 @@ record Panes(Pane root, int focused) {
             }
             default -> Optional.empty();
         };
-        var next = here.map(Next::<Pad.Model, Pad.Msg>of).orElseGet(() -> Pad.update(m, msg, env));
+        var asked = Pad.background(msg) || msg instanceof References.Msg ? m : References.dropPending(m);
+        var next = here.map(Next::<Pad.Model, Pad.Msg>of).orElseGet(() -> Pad.update(asked, msg, env));
         var settled = settle(next.state());
         return settled == next.state() ? next : new Next<>(settled, next.cmd());
     }
 
     /** {@code m} after a message: the panes in line with its tabs, and its active tab the focused pane's. */
-    static Pad.Model settle(Pad.Model m) {
+    static Pad.Model settle(Pad.Model routed) {
+        var m = References.route(routed);
         var open = m.docs().stream().map(Pad.Tab::id).toList();
         int active = m.tab().map(Pad.Tab::id).orElse(-1);
         var synced = m.panes().sync(open, active);

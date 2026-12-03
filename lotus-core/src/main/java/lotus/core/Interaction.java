@@ -2030,7 +2030,9 @@ public final class Interaction {
                         || t.grid().map(g -> g.on().autofocus()).orElse(false)).toList();
         var seenBefore = s.seen();
         var appeared = autofocus.stream().filter(t -> !seenBefore.contains(t.id())).findFirst();
-        var seen = autofocus.stream().map(FocusTree.Target::id).collect(java.util.stream.Collectors.toSet());
+        var seen = autofocus.stream().map(FocusTree.Target::id).collect(java.util.stream.Collectors.toCollection(java.util.HashSet::new));
+        var revealing = FocusTree.revealing(measured);
+        revealing.forEach(t -> seen.add(t.id()));
         if (appeared.isPresent() && !(s.seen().isEmpty() && focus.isPresent())) {
             var t = appeared.get(); // a grid shows its own cursor, no ring
             focus = Optional.of(new Focus(t.id(), t.grid().isEmpty(), t.input().map(in -> TextEdit.of(in.value()))));
@@ -2087,9 +2089,12 @@ public final class Interaction {
                     .limit(areas.size() - AREAS).map(java.util.Map.Entry::getKey).toList().forEach(areas::remove);
         }
         s = s.withAreas(areas);
-        return new State<>(s.pointer(), focus, s.selecting() && focus.isPresent(), s.shortcut(), s.blurred(),
+        var out = new State<>(s.pointer(), focus, s.selecting() && focus.isPresent(), s.shortcut(), s.blurred(),
                 s.scroll(), s.hover(), s.motion(), s.areas(), seen, s.clicks(), s.rest(), s.reach(),
                 TextSelections.kept(s.sweep(), measured));
+        // a box that asks to be revealed scrolls into view when it appears: a list's chosen row, moved by the keyboard
+        var shown = revealing.stream().filter(t -> !seenBefore.contains(t.id())).findFirst();
+        return shown.isPresent() && !seenBefore.isEmpty() ? reveal(out, shown.get(), laidOut) : out;
     }
 
     /**

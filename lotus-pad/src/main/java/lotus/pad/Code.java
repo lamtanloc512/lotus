@@ -36,7 +36,7 @@ final class Code {
      * @param typed    the last edit typed one character: the next caret move may ask for completions
      * @param reveal   a place to select once its file is open (go to definition, a problem)
      * @param seq      counts the documents' updates sent to the servers, so a late one is dropped
-     * @param refs     what the list bar shows: the places the last Find References or call list found, or a file's commits
+     * @param refs     what the list bar shows: a file's commits
      * @param back     places visited before, the last one last (Go Back)
      * @param forward  places gone back from, the next one last (Go Forward)
      * @param highlights the other uses of the symbol at the caret, when the servers said (document highlight)
@@ -89,7 +89,7 @@ final class Code {
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
-                Optional.empty(), 0, Places.NONE, List.of(), List.of(), Optional.empty(), Optional.empty(),
+                Optional.empty(), 0, Nothing.NONE, List.of(), List.of(), Optional.empty(), Optional.empty(),
                 Symbols.Picker.IDLE, Links.NONE, Palette.State.CLOSED, Optional.empty(), Optional.empty(), Servers.State.EMPTY);
 
         State refs(Listing r) {
@@ -270,29 +270,13 @@ final class Code {
     record LinkProbed(Link link, lotus.api.Rope text, Result<List<Lsp.Location>> places) implements Msg {
     }
 
-    /** A place found by Find References, and the text of its line (a call's: the name of the function). */
-    record Ref(Lsp.Location at, String line) {
+    /** What the list bar ({@link Pad.Panel#REFERENCES}) shows: a file's history. */
+    sealed interface Listing permits Nothing, Commits {
     }
 
-    /** What the list bar ({@link Pad.Panel#REFERENCES}) shows. */
-    sealed interface Listing permits Places, Commits {
-    }
-
-    /**
-     * Places, each a click from its place in a file: what Find References found, or the functions that call or are
-     * called by a symbol.
-     *
-     * @param title what the list is, and for what symbol: {@code Incoming calls to greet}
-     * @param rows  the places, in the order the server gave them
-     */
-    record Places(String title, List<Ref> rows) implements Listing {
-        Places {
-            Objects.requireNonNull(title, "title");
-            rows = List.copyOf(rows);
-        }
-
-        /** Nothing found yet. */
-        static final Places NONE = new Places("References", List.of());
+    /** The bar shows nothing. */
+    record Nothing() implements Listing {
+        static final Nothing NONE = new Nothing();
     }
 
     /**
@@ -426,10 +410,10 @@ final class Code {
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
             Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, HoverShown, Define, Defined, Declare, Declared, Implement, Implemented, TypeDefine,
-            TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, Referenced, ShowCalls, Called, Back,
+            TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, ShowCalls, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
             ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, LinkOver,
-            CommandClicked, ClickDefined, Listed, LinkDue, LinkProbed, InstallServer, Recheck, RestartServers, Restarted, EditServerSettings, ServerSettingsReady {
+            CommandClicked, ClickDefined, LinkDue, LinkProbed, InstallServer, Recheck, RestartServers, Restarted, EditServerSettings, ServerSettingsReady {
     }
 
     /** Install the missing server for {@code language} with {@code line}, in a terminal tab. */
@@ -577,10 +561,6 @@ final class Code {
     record ClickDefined(Lsp.Pos at, String symbol, Result<List<Placed>> places) implements Msg {
     }
 
-    /** Places to list in the references bar under {@code title}, with their lines read. */
-    record Listed(String title, Result<List<Ref>> refs) implements Msg {
-    }
-
     /** What a command-click does, once the server said where the name is defined. */
     sealed interface Click permits Jump, Choose, Uses {
     }
@@ -703,20 +683,8 @@ final class Code {
     record FindReferences() implements Msg {
     }
 
-    /** The places found for the symbol {@code symbol}, with their lines. */
-    record Referenced(String symbol, Result<List<Ref>> refs) implements Msg {
-    }
-
     /** List the functions that call the thing at the caret ({@code incoming}), or that it calls (Option-Shift-H). */
     record ShowCalls(boolean incoming) implements Msg {
-    }
-
-    /**
-     * The calls the server named for the thing at the caret of document {@code doc}, asked when its text was
-     * {@code text} and the caret at {@code caret}; the answer is dropped when either has changed since.
-     */
-    record Called(int doc, lotus.api.Rope text, int caret, boolean incoming, String symbol, Result<List<Lsp.Call>> calls)
-            implements Msg {
     }
 
     /** Go back to the place before the last jump (Control-minus). */
@@ -981,12 +949,9 @@ final class Code {
             case ClickDefined(var at, var symbol, var places) -> places.fold(list -> switch (click(at, list).orElse(null)) {
                 case null -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No definition found", "");
                 case Jump(var to) -> update(m.notice(""), new GoTo(to.file(), to.span()), env);
-                case Choose(var all) -> list(m.notice(""), titled("Definitions", "of", symbol), all);
+                case Choose(var all) -> list(m.notice(""), "definition", symbol, all);
                 case Uses() -> update(m.notice(""), new FindReferences(), env);
             }, e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to definition failed", e));
-            case Listed(var title, var refs) -> refs.fold(
-                    list -> Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(new Places(title, list))).panel(Pad.Panel.REFERENCES)),
-                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list the places", e));
             case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
             case Defined(var places) -> jumpTo(m, "definition", places, env);
             case Declare() -> lookFor(m, "declaration", port::declaration, Declared::new, env);
@@ -1058,46 +1023,26 @@ final class Code {
             case FindReferences() -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var file = d.path().get();
                 var pos = caret(d);
-                var symbol = symbolAt(d);
-                var open = new HashMap<Path, String>();
-                for (var x : m.texts()) {
-                    x.path().ifPresent(p -> open.put(p, x.text().toString()));
-                }
-                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> lines(port.references(file, pos), open),
-                        r -> new Referenced(symbol, r)));
+                var q = new References.Query(References.Kind.REFERENCES, "reference", "References", symbolAt(d), file, pos);
+                var open = References.openTexts(m);
+                var root = m.root();
+                int origin = d.id();
+                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> References.loadPlaces(port.references(file, pos), q, root, open),
+                        r -> new References.Found(q, origin, false, r)));
             }).orElse(noServer(m));
-            case Referenced(var symbol, var refs) -> refs.fold(
-                    list -> list.isEmpty() ? Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No references found", "")
-                            : Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(new Places(titled("References", "to", symbol), list)))
-                                    .panel(Pad.Panel.REFERENCES)),
-                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Find references failed", e));
             case ShowCalls(var incoming) -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var file = d.path().get();
                 var pos = caret(d);
-                var text = d.text();
-                int at = d.caret().index();
-                var symbol = symbolAt(d);
-                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> incoming ? port.incomingCalls(file, pos)
-                        : port.outgoingCalls(file, pos), r -> new Called(d.id(), text, at, incoming, symbol, r)));
+                var q = new References.Query(incoming ? References.Kind.INCOMING : References.Kind.OUTGOING,
+                        incoming ? "incoming call" : "outgoing call", incoming ? "Incoming calls" : "Outgoing calls",
+                        symbolAt(d), file, pos);
+                var open = References.openTexts(m);
+                var root = m.root();
+                int origin = d.id();
+                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> References.loadCalls(incoming
+                                ? port.incomingCalls(file, pos) : port.outgoingCalls(file, pos), q, root, open),
+                        r -> new References.Found(q, origin, false, r)));
             }).orElse(noServer(m));
-            case Called(var doc, var text, var at, var incoming, var symbol, var calls) -> {
-                var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == at);
-                if (d.isEmpty()) {
-                    yield Next.of(m); // the text or the caret moved on: this answer is for something else
-                }
-                var what = incoming ? "incoming" : "outgoing";
-                yield calls.fold(list -> {
-                    if (list.isEmpty()) {
-                        return Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No " + what + " calls found", "");
-                    }
-                    var rows = new ArrayList<Ref>();
-                    for (var call : list) {
-                        rows.add(new Ref(call.at(), call.name()));
-                    }
-                    var title = titled(incoming ? "Incoming calls" : "Outgoing calls", incoming ? "to" : "from", symbol);
-                    return Next.<Pad.Model, Pad.Msg>of(m.code(c.refs(new Places(title, rows))).panel(Pad.Panel.REFERENCES));
-                }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Show " + what + " calls failed", e));
-            }
             case Back() -> {
                 if (c.back().isEmpty() || here(m).isEmpty()) {
                     yield Next.of(m);
@@ -1389,13 +1334,22 @@ final class Code {
         }
     }
 
-    /** {@code places} in the references bar under {@code title}, their lines read in a command (open files as edited). */
-    private static Next<Pad.Model, Pad.Msg> list(Pad.Model m, String title, List<Lsp.Location> places) {
-        var open = new HashMap<Path, String>();
-        for (var x : m.texts()) {
-            x.path().ifPresent(p -> open.put(p, x.text().toString()));
-        }
-        return Next.of(m, Cmd.perform(() -> lines(places, open), r -> new Listed(title, r)));
+    /**
+     * {@code places} of {@code noun} for {@code symbol}, their lines read in a command (open files as edited): a few
+     * open as a popup at the caret to choose from, more as a results tab.
+     */
+    private static Next<Pad.Model, Pad.Msg> list(Pad.Model m, String noun, String symbol, List<Lsp.Location> places) {
+        var d = m.doc();
+        var file = d.flatMap(Pad.Doc::path).orElse(m.root());
+        var at = d.map(Code::caret).orElse(new Lsp.Pos(0, 0));
+        var plural = References.plural(noun);
+        var q = new References.Query(References.Kind.PLACES, noun, Character.toUpperCase(plural.charAt(0)) + plural.substring(1),
+                symbol, file, at);
+        var open = References.openTexts(m);
+        var root = m.root();
+        int origin = d.map(Pad.Doc::id).orElse(-1);
+        return Next.of(m, Cmd.perform(() -> References.loadPlaces(places, q, root, open),
+                r -> new References.Found(q, origin, true, r)));
     }
 
     /** Asks {@code query} where the caret's thing is, in a command; no server for the file: say so. */
@@ -1423,9 +1377,7 @@ final class Code {
             if (distinct.size() == 1) {
                 return update(m.notice(""), new GoTo(distinct.getFirst().file(), distinct.getFirst().span()), env);
             }
-            var plural = what.endsWith("y") ? what.substring(0, what.length() - 1) + "ies" : what + "s";
-            var title = Character.toUpperCase(plural.charAt(0)) + plural.substring(1);
-            return list(m.notice(""), m.doc().map(d -> titled(title, "of", symbolAt(d))).orElse(title), distinct);
+            return list(m.notice(""), what, m.doc().map(Code::symbolAt).orElse(""), distinct);
         }, e -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Go to " + what + " failed", e));
     }
 
@@ -1465,24 +1417,6 @@ final class Code {
             var pos = caret(d);
             return new Lsp.Location(p, new Lsp.Span(pos, pos));
         }));
-    }
-
-    /** {@code places} with the text of their lines: from open tabs, else from disk. */
-    private static List<Ref> lines(List<Lsp.Location> places, Map<Path, String> open) throws java.io.IOException {
-        var texts = new HashMap<Path, List<String>>();
-        var out = new ArrayList<Ref>();
-        for (var p : places) {
-            var lines = texts.get(p.file());
-            if (lines == null) {
-                var text = open.containsKey(p.file()) ? open.get(p.file())
-                        : java.nio.file.Files.exists(p.file()) ? java.nio.file.Files.readString(p.file()) : "";
-                lines = text.lines().toList();
-                texts.put(p.file(), lines);
-            }
-            int n = p.span().start().line();
-            out.add(new Ref(p, n < lines.size() ? lines.get(n).strip() : ""));
-        }
-        return out;
     }
 
     /** Shows {@code place}: its file opened (if need be), its span selected. */
@@ -2155,7 +2089,7 @@ final class Code {
                 .gap(t.space(1));
     }
 
-    /** The list bar: each place found a click away, with its line, or each commit of a file. */
+    /** The list bar: each commit of a file. */
     static lotus.api.Node.Box<Pad.Msg> references(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
@@ -2163,18 +2097,9 @@ final class Code {
         String title;
         int count;
         switch (m.code().refs()) {
-            case Places places -> {
-                title = places.title();
-                count = places.rows().size();
-                for (int i = 0; i < places.rows().size(); i++) {
-                    var r = places.rows().get(i);
-                    var file = m.root().relativize(r.at().file().toAbsolutePath()).toString();
-                    var at = (r.at().span().start().line() + 1) + ":" + (r.at().span().start().character() + 1);
-                    rows.add(k.item(lotus.kit.Kit.Size.SM, false, java.util.List.of(k.text(r.line(), lotus.kit.Type.SM)
-                                            .fontFamily(t.fonts().mono()).color(t.foreground()).maxLines(1).grow(1),
-                                    k.text(file + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)))
-                            .onPress(new GoTo(r.at().file(), r.at().span())).key(i));
-                }
+            case Nothing _ -> {
+                title = "";
+                count = 0;
             }
             case Commits history -> {
                 title = "History of " + history.path();

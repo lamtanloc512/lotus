@@ -125,6 +125,8 @@ final class ZedKeys {
         app(out, "code.type-definition", "editor::GoToTypeDefinition", "mod-f12", "mod-f12", "");
         app(out, "code.implementation", "editor::GoToImplementation", "shift-f12", "shift-f12", "mod-f12");
         app(out, "code.references", "editor::FindAllReferences", "alt-shift-f12");
+        app(out, "references.next", "", "f4");
+        app(out, "references.previous", "", "shift-f4");
         app(out, "code.incoming-calls", "call_hierarchy::ShowIncomingCalls", "mod-k mod-h");
         app(out, "code.back", "pane::GoBack", "ctrl-minus", "ctrl-alt-minus", "alt-minus|alt-left");
         app(out, "code.forward", "pane::GoForward", "ctrl-shift-minus", "ctrl-alt-shift-minus", "alt-equal|alt-right");
