@@ -41,11 +41,13 @@ final class ScopeAgents implements AgentPort {
     static final int MAX_FOLDERS = 6;
     private final java.util.Optional<ConsoleLogin> login;
     private final Supplier<java.util.Optional<Codex>> findCodex;
-    private java.util.Optional<Codex> codex = java.util.Optional.empty();
+    private volatile java.util.Optional<Codex> codex = java.util.Optional.empty();
     private java.util.Optional<lotus.agent.codex.CodexServer> server = java.util.Optional.empty();
     private final java.util.Set<String> onServer = java.util.concurrent.ConcurrentHashMap.newKeySet(); // sessions
     private final Supplier<java.util.Optional<ClaudeCode>> findClaude;
-    private java.util.Optional<ClaudeCode> claude = java.util.Optional.empty();
+    private volatile java.util.Optional<ClaudeCode> claude = java.util.Optional.empty();
+    /** Held while Codex or Claude Code is looked for; not the port's own lock, which a run holds for seconds. */
+    private final Object finding = new Object();
 
     /** Without Console sign-in or Codex. */
     ScopeAgents(lotus.agent.scope.AgentOptions options) {
@@ -83,11 +85,13 @@ final class ScopeAgents implements AgentPort {
     }
 
     /** Claude Code, if it is installed (looked for again while it is not). */
-    private synchronized java.util.Optional<ClaudeCode> claude() {
-        if (claude.isEmpty()) {
-            claude = findClaude.get();
+    private java.util.Optional<ClaudeCode> claude() {
+        synchronized (finding) {
+            if (claude.isEmpty()) {
+                claude = findClaude.get();
+            }
+            return claude;
         }
-        return claude;
     }
 
     /** Claude Code, or why the agent cannot run on it. */
@@ -96,11 +100,13 @@ final class ScopeAgents implements AgentPort {
     }
 
     /** Codex, if it is installed (looked for again while it is not). */
-    private synchronized java.util.Optional<Codex> codex() {
-        if (codex.isEmpty()) {
-            codex = findCodex.get();
+    private java.util.Optional<Codex> codex() {
+        synchronized (finding) {
+            if (codex.isEmpty()) {
+                codex = findCodex.get();
+            }
+            return codex;
         }
-        return codex;
     }
 
     /** Codex's app server, which stops to ask, when the settings choose Codex and it is installed. */
@@ -368,14 +374,15 @@ final class ScopeAgents implements AgentPort {
 
     @Override
     public String model() {
-        if (settings.model().isBlank()) {
-            return switch (settings.provider()) {
+        var now = settings;
+        if (now.model().isBlank()) {
+            return switch (now.provider()) {
                 case CODEX -> Codex.DEFAULT;
                 case CLAUDE_CODE -> ClaudeCode.DEFAULT;
                 case ANTHROPIC, OPENAI -> "";
             };
         }
-        return settings.model();
+        return now.model();
     }
 
     @Override
