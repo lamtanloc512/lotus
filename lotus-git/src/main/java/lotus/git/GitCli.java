@@ -346,6 +346,16 @@ public final class GitCli implements GitPort {
     }
 
     @Override
+    public void discard(Path root, List<String> tracked, List<String> untracked) throws IOException {
+        if (!tracked.isEmpty()) {
+            write(root, Git.Args.restore(tracked), null);
+        }
+        if (!untracked.isEmpty()) {
+            write(root, Git.Args.clean(untracked), null);
+        }
+    }
+
+    @Override
     public void apply(Path root, String path, Patch patch, Apply how) throws IOException {
         if (patch.hunks().isEmpty()) {
             return;

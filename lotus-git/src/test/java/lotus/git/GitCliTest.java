@@ -482,6 +482,30 @@ class GitCliTest {
     }
 
     @Test
+    void discardPutsTrackedFilesBackAsTheIndexHasThemAndDeletesUntrackedOnes(@TempDir Path tmp) throws IOException {
+        var repo = Repos.init(tmp.resolve("repo"));
+        commit(repo, "a b.txt", "one\n");
+        commit(repo, "gone.txt", "kept\n");
+        commit(repo, "staged.txt", "1\n");
+        write(repo.resolve("a b.txt"), "two\n");
+        Files.delete(repo.resolve("gone.txt"));
+        write(repo.resolve("staged.txt"), "2\n");
+        engine.stage(repo, List.of("staged.txt"));
+        write(repo.resolve("staged.txt"), "3\n"); // staged 2, then changed again on disk
+        write(repo.resolve("c*.txt"), "new\n");
+        write(repo.resolve("other.txt"), "stays\n");
+        write(repo.resolve("dir/x.txt"), "new folder\n");
+        engine.discard(repo, List.of("a b.txt", "gone.txt", "staged.txt"), List.of("c*.txt", "dir"));
+        assertThat(Files.readString(repo.resolve("a b.txt"))).isEqualTo("one\n");
+        assertThat(Files.readString(repo.resolve("gone.txt"))).isEqualTo("kept\n");
+        assertThat(Files.readString(repo.resolve("staged.txt"))).isEqualTo("2\n"); // the staged change stays
+        assertThat(repo.resolve("c*.txt")).doesNotExist();
+        assertThat(repo.resolve("dir")).doesNotExist();
+        assertThat(engine.status(repo).entries()).containsExactlyInAnyOrder(
+                new Changed("staged.txt", Change.MODIFIED, Change.UNMODIFIED), new Untracked("other.txt"));
+    }
+
+    @Test
     void stageUnstageAndCommit(@TempDir Path tmp) throws IOException {
         var repo = Repos.init(tmp.resolve("repo"));
         write(repo.resolve("a b.txt"), "one\n");

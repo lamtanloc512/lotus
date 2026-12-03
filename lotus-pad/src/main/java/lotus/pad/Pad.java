@@ -1260,6 +1260,7 @@ public final class Pad {
             case Panes.Msg x -> Panes.update(m, x, env);
             case FileGit.Msg f -> FileGit.update(m, f, env);
             case Code.Msg c -> Code.update(m, c, env);
+            case Toasts.Act(var id, var message) -> update(Toasts.update(m, new Toasts.Close(id)).state(), message, env);
             case Toasts.Msg t -> Toasts.update(m, t);
             case Edit(var change) -> {
                 var edited = m.doc().map(d -> m.doc(d.text(change.after())).armed(false)).orElse(m);

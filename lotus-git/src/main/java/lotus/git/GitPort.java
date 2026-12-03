@@ -76,6 +76,13 @@ public interface GitPort {
     /** Takes {@code paths} out of the index, back to HEAD ({@code git restore --staged}); the files stay. */
     void unstage(Path root, List<String> paths) throws IOException;
 
+    /**
+     * Throws away changes on disk that are not staged: each of {@code tracked} goes back to what the index holds
+     * ({@code git restore --worktree}), each of {@code untracked} is deleted ({@code git clean -f -d}). It cannot be
+     * undone.
+     */
+    void discard(Path root, List<String> tracked, List<String> untracked) throws IOException;
+
     /** What {@link #apply} does with a patch. */
     enum Apply {
         /** Adds it to the index: stage a hunk ({@code git apply --cached}). */
@@ -181,6 +188,11 @@ public interface GitPort {
 
         @Override
         public void unstage(Path root, List<String> paths) throws IOException {
+            throw missing();
+        }
+
+        @Override
+        public void discard(Path root, List<String> tracked, List<String> untracked) throws IOException {
             throw missing();
         }
 

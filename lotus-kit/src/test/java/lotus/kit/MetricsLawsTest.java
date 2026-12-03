@@ -154,13 +154,22 @@ class MetricsLawsTest {
         assertThat(height(k.slot(k.dot(6, theme.foreground())))).isEqualTo(height(close));
     }
 
+    /** Law: a menu's row is a control of the tab's size, and its label is the tab's text size. */
     @Property
-    void aMenuItemIsAsTallAsAControlOfTheDefaultSize(@ForAll("themes") Theme theme) {
+    void aMenuItemIsAControlOfTheTabsSizeWithTheTabsText(@ForAll("themes") Theme theme) {
         var k = Kit.<String>of(theme);
         var menu = k.menu(List.of(MenuEntry.item("Copy", "m")));
         var row = unkeyed(menu.children().getFirst());
-        assertThat(height(row)).isEqualTo(k.metrics(Kit.Size.DEFAULT).height());
-        assertThat(radius(row)).isEqualTo(k.metrics(Kit.Size.DEFAULT).radius());
+        assertThat(Kit.MENU_SIZE).isEqualTo(Kit.Size.SM);
+        assertThat(height(row)).isEqualTo(k.metrics(Kit.Size.SM).height());
+        assertThat(radius(row)).isEqualTo(k.metrics(Kit.Size.SM).radius());
+        var texts = new ArrayList<Node.Text<String>>();
+        for (var child : ((Node.Box<String>) row).children()) {
+            if (unkeyed(child) instanceof Node.Text<String> t) {
+                texts.add(t);
+            }
+        }
+        assertThat((float) texts.getFirst().style().fontSize().orElseThrow()).isEqualTo(k.metrics(Kit.Size.SM).text());
     }
 
     @Example

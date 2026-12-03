@@ -115,6 +115,16 @@ public final class Git {
             return withPaths(List.of("restore", "--staged"), paths);
         }
 
+        /** Puts {@code paths} on disk back as the index has them: what was changed since is lost. */
+        public static List<String> restore(List<String> paths) {
+            return withPaths(List.of("restore", "--worktree"), paths);
+        }
+
+        /** Deletes {@code paths}, files or folders git does not track (and does not ignore). */
+        public static List<String> clean(List<String> paths) {
+            return withPaths(List.of("clean", "-f", "-d", "-q"), paths);
+        }
+
         /** {@link #unstage} before the first commit, when there is no HEAD to go back to: the files leave the index. */
         public static List<String> unstageUnborn(List<String> paths) {
             return withPaths(List.of("rm", "--cached", "-r", "-q", "--ignore-unmatch"), paths);
