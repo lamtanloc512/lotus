@@ -115,4 +115,10 @@ class ReadOnlyEditorTest {
         var app = editor("one", true).key("tab").frame();
         assertThat(app.state()).isEqualTo("one");
     }
+
+    @Example
+    void theDumpShowsIt() {
+        assertThat(editor("x", true).dump()).contains("readOnly");
+        assertThat(editor("x", false).dump()).doesNotContain("readOnly");
+    }
 }

@@ -103,6 +103,9 @@ public final class TreeDump {
                 if (ed.assist().minimap()) {
                     out.append(" minimap");
                 }
+                if (ed.assist().readOnly()) {
+                    out.append(" readOnly");
+                }
                 if (ed.autofocus()) {
                     out.append(" autofocus");
                 }
