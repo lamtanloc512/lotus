@@ -15,7 +15,8 @@ import net.jqwik.api.Example;
 /** The port on pseudo-terminals keeps the port's laws with a real shell, where the system has terminals. */
 class PtyProcessesTest {
 
-    private final Processes port = new Processes(new PtyProcesses(), new PipeProcesses());
+    private final PtyProcesses terminals = new PtyProcesses();
+    private final Processes port = new Processes(terminals, new PipeProcesses());
     private static final Path TMP = Path.of(System.getProperty("java.io.tmpdir"));
 
     private static String output(List<ProcessEvent> events) {
@@ -99,6 +100,26 @@ class PtyProcessesTest {
         assertThat(((ProcessEvent.Ended) events.getLast()).exit()).isInstanceOf(Exit.Killed.class);
         port.stop(id); // ended: ignored
         assertThat(port.running()).isEmpty();
+    }
+
+    @Example
+    void programsDieWithTheApp() throws Exception {
+        assumeThat(PtyProcesses.supported() && Files.isExecutable(Path.of("/bin/sh"))).isTrue();
+        var events = new CopyOnWriteArrayList<ProcessEvent>();
+        var id = new ProcessId("left-running");
+        var t = start(id, Launch.terminal(List.of("/bin/sh", "-c", "echo up; sleep 300 & sleep 300"), TMP,
+                new WindowSize(80, 24)), events, new CopyOnWriteArrayList<>());
+        assertThat(await(events, "up")).isTrue();
+        var pid = port.running().getFirst().pid();
+        var family = ProcessHandle.of(pid).orElseThrow().descendants().toList();
+        terminals.hangUpAll(); // what the shutdown hook does as the JVM exits
+        t.join(TimeUnit.SECONDS.toMillis(10));
+        assertThat(events.getLast()).isInstanceOf(ProcessEvent.Ended.class);
+        long end = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (family.stream().anyMatch(ProcessHandle::isAlive) && System.nanoTime() < end) {
+            Thread.sleep(20);
+        }
+        assertThat(family).noneMatch(ProcessHandle::isAlive);
     }
 
     @Example
