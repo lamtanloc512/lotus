@@ -275,11 +275,14 @@ final class Harness {
      * @param roots  the folder each session works in
      * @param queued the requests typed while each session was busy, sent one by one as its turns end
      * @param elapsed the whole seconds since each busy session's request was sent, counted by {@link Second}
+     * @param status  what each busy session's backend says it is doing between events ("Waiting for Codex… 45 s",
+     *                "Rate limited, retrying in 8 s"), shown in place of the working line's usual words
      */
     record Layout(List<String> tabs, boolean right, Chat chat, int base, Map<String, java.nio.file.Path> roots,
-                  Map<String, List<String>> queued, Map<String, Integer> elapsed) {
+                  Map<String, List<String>> queued, Map<String, Integer> elapsed, Map<String, String> status) {
         Layout {
             elapsed = Map.copyOf(elapsed);
+            status = Map.copyOf(status);
             tabs = List.copyOf(tabs);
             Objects.requireNonNull(chat, "chat");
             roots = Map.copyOf(roots);
@@ -294,7 +297,7 @@ final class Harness {
 
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, Chat chat, int base) {
-            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of());
+            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of());
         }
 
         /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -308,7 +311,30 @@ final class Harness {
             seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
             var was = elapsed.get(id);
             var c = seconds.isEmpty() && was != null ? chat.took(id, was) : chat;
-            return new Layout(tabs, right, c, base, roots, queued, map);
+            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status);
+        }
+
+        private Map<String, String> withoutStatus(String id) {
+            var map = new HashMap<>(status);
+            map.remove(id);
+            return map;
+        }
+
+        /** What session {@code id}'s backend says it is doing now, if it says anything. */
+        Optional<String> status(String id) {
+            return Optional.ofNullable(status.get(id));
+        }
+
+        /** Session {@code id}'s backend saying {@code text}; {@code ""} says it is working as usual. */
+        Layout status(String id, String text) {
+            if (text.isEmpty() ? !status.containsKey(id) : text.equals(status.get(id))) {
+                return this;
+            }
+            var map = text.isEmpty() ? withoutStatus(id) : new HashMap<>(status);
+            if (!text.isEmpty()) {
+                map.put(id, text);
+            }
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -323,7 +349,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, chat, base, map, queued, elapsed);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status);
         }
 
         Layout opened(String id) {
@@ -332,25 +358,25 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, chat, base, roots, queued, elapsed);
+            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status);
         }
 
         Layout chat(Chat c) {
-            return new Layout(tabs, right, c, base, roots, queued, elapsed);
+            return new Layout(tabs, right, c, base, roots, queued, elapsed, status);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, chat, b, roots, queued, elapsed);
+            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -362,7 +388,7 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, map, elapsed);
+            return new Layout(tabs, right, chat, base, roots, map, elapsed, status);
         }
     }
 
@@ -770,8 +796,14 @@ final class Harness {
                 }, r -> new Done()), allowed.cmd()));
             }
             case ChooseMode(var mode) -> Next.of(m.harness(h.put(h.session().mode(mode))));
+            case Event(var id, AgentEvent.Status(var text)) ->
+                    Next.of(h.byId(id).filter(Session::busy).isPresent() ? m.harness(h.layout(h.layout().status(id, text))) : m);
             case Event(var id, var event) -> {
-                Next<Pad.Model, Pad.Msg> next = Next.of(h.byId(id).map(s -> m.harness(h.put(Session.apply(s, event)))).orElse(m));
+                Next<Pad.Model, Pad.Msg> next = Next.of(h.byId(id).map(s -> {
+                    var applied = h.put(Session.apply(s, event));
+                    return m.harness(event instanceof AgentEvent.Finished ? applied.layout(applied.layout().status(id, ""))
+                            : applied);
+                }).orElse(m));
                 if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped
                         && h.byId(id).map(s -> ContextUse.of(s.usage(), h.model(), h.layout().chat().models().entries()).due())
                         .orElse(false)) {

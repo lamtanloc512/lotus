@@ -147,7 +147,7 @@ final class HarnessView {
         if (s.phase() == Session.Phase.ASKING) {
             keyed.add(entering(approval(s, k), k).key("asking"));
         } else if (s.phase() == Session.Phase.RUNNING) {
-            keyed.add(entering(working(s, h.layout().elapsed(s.id()), k), k).key("working"));
+            keyed.add(entering(working(s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k), k).key("working"));
         }
         var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6)))
                         .selectable())
@@ -224,14 +224,20 @@ final class HarnessView {
         return box.enter(lotus.kit.Motion.rise());
     }
 
+    /** {@link #working(Session, Optional, Optional, Kit)} with nothing from the backend to say. */
+    static Node<Pad.Msg> working(Session s, Optional<Integer> elapsed, Kit<Pad.Msg> k) {
+        return working(s, elapsed, Optional.empty(), k);
+    }
+
     /**
      * The line that ends the transcript while the agent works: a spinner, what it is doing now in a shimmering
-     * label, and how long ago the request went out (counted in the model by {@link Harness.Second}).
+     * label, and how long ago the request went out (counted in the model by {@link Harness.Second}). A {@code status}
+     * the backend gave (a silent process, a request tried again) is the label's text as it is.
      */
-    static Node<Pad.Msg> working(Session s, Optional<Integer> elapsed, Kit<Pad.Msg> k) {
+    static Node<Pad.Msg> working(Session s, Optional<Integer> elapsed, Optional<String> status, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var label = k.shimmer(k.text(doing(s) + "…", Type.SM).color(t.mutedForeground()).maxLines(1)).giveUp(1).clip();
+        var label = k.shimmer(k.text(status.orElseGet(() -> doing(s) + "…"), Type.SM).color(t.mutedForeground()).maxLines(1)).giveUp(1).clip();
         Node<Pad.Msg> time = elapsed.<Node<Pad.Msg>>map(n -> k.text(clock(n), Type.XS).color(t.mutedForeground())
                 .fontFamily(t.fonts().mono()).noWrap()).orElseGet(ui::row);
         return ui.row(k.spinner(14, t.mutedForeground()), label, time).gap(t.space(2)).align(Align.CENTER);
