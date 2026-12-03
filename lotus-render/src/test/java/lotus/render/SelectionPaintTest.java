@@ -51,6 +51,16 @@ class SelectionPaintTest {
         assertThat(SKIA.lineStarts(text, spec, maxWidth)).hasSize(Math.max(1, Math.round(height / line)));
     }
 
+    @Example
+    void aWordKeepsItsTrailingSpaceOnItsLine() {
+        var spec = TextSpec.of(14);
+        float word = SKIA.measure("Hello", spec, Float.POSITIVE_INFINITY).width();
+        float spaced = SKIA.measure("Hello ", spec, Float.POSITIVE_INFINITY).width();
+        assertThat(spaced).isGreaterThan(word + 2);
+        assertThat(SKIA.measure("Hello ", spec, spaced).height()).isEqualTo(SKIA.measure("Hello", spec, word).height());
+        assertThat(SKIA.lineStarts("Hello ", spec, spaced)).containsExactly(0);
+    }
+
     private static Headless<String, String> app() {
         Program<String, String> program = Program.of("", lotus.api.Cmd.none(), (s, ui) -> UI.column(
                 UI.row(UI.text("Hello "), UI.text("world")).wraps(),
