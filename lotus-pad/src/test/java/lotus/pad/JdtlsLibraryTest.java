@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The real jdtls, when it is installed: Go to Definition on {@code String} and on a method of it opens the JDK's own
@@ -38,12 +37,14 @@ class JdtlsLibraryTest {
     }
 
     @Test
-    void definitionOfStringAndItsMethodsOpensTheJdksSource(@TempDir Path home, @TempDir Path folder) throws Exception {
+    void definitionOfStringAndItsMethodsOpensTheJdksSource() throws Exception {
         assumeTrue(!Boolean.getBoolean("lotus.skipRealServers"), "real servers are skipped");
         var spec = LspClients.spec(Path.of("Main.java")).orElseThrow();
+        assumeTrue(new LspClients(LspClients.searchPath()).command(spec).isPresent(), "jdtls is not installed");
+        var home = Files.createTempDirectory("jdtls-home").toRealPath();
+        var folder = Files.createTempDirectory("jdtls-project").toRealPath();
         var clients = new LspClients(LspClients.searchPath(), home);
-        assumeTrue(clients.command(spec).isPresent(), "jdtls is not installed");
-        var root = folder.toRealPath();
+        var root = folder;
         var main = root.resolve("Main.java");
         Files.writeString(main, MAIN);
         try {
@@ -70,18 +71,20 @@ class JdtlsLibraryTest {
             clients.close(copy, 3);
         } finally {
             clients.close();
+            scrub(home, folder);
         }
     }
 
     /** The whole path through Lotuspad, headless: Go to Definition on {@code String} shows a locked tab with the JDK's source. */
     @Test
-    void goToDefinitionInLotuspadShowsAReadOnlyTabAndGoBackReturns(@TempDir Path home, @TempDir Path folder)
-            throws Exception {
+    void goToDefinitionInLotuspadShowsAReadOnlyTabAndGoBackReturns() throws Exception {
         assumeTrue(!Boolean.getBoolean("lotus.skipRealServers"), "real servers are skipped");
         var spec = LspClients.spec(Path.of("Main.java")).orElseThrow();
+        assumeTrue(new LspClients(LspClients.searchPath()).command(spec).isPresent(), "jdtls is not installed");
+        var home = Files.createTempDirectory("jdtls-home").toRealPath();
+        var folder = Files.createTempDirectory("jdtls-project").toRealPath();
         var clients = new LspClients(LspClients.searchPath(), home);
-        assumeTrue(clients.command(spec).isPresent(), "jdtls is not installed");
-        var root = folder.toRealPath();
+        var root = folder;
         Files.writeString(root.resolve("Main.java"), MAIN);
         var quiet = (LanguagePort) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] {LanguagePort.class}, (proxy, method, args) -> {
@@ -120,6 +123,18 @@ class JdtlsLibraryTest {
             assertThat(app.state().doc().orElseThrow().name()).isEqualTo("Main.java");
         } finally {
             clients.close();
+            scrub(home, folder);
+        }
+    }
+
+    /** Deletes what the test made; jdtls may still be writing its index as it exits, so a file that resists is left. */
+    private static void scrub(Path... dirs) {
+        for (var dir : dirs) {
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            } catch (java.io.IOException | java.io.UncheckedIOException e) {
+                // a temporary folder: the system cleans it up
+            }
         }
     }
 
