@@ -254,6 +254,26 @@ class VtLawsTest {
         return out;
     }
 
+    /**
+     * Law: the scrollback never holds more than its limit, and the count of rows that scrolled off only grows (a
+     * reset aside) and is at least what the scrollback holds.
+     */
+    @Property(tries = 300)
+    void theScrollbackIsBoundedAndItsCountOnlyGrows(@ForAll("screens") Screen start, @ForAll("streams") byte[] first,
+                                                   @ForAll("streams") byte[] second) {
+        var a = Terminal.of(start).feed(first);
+        var b = a.feed(second);
+        for (var s : List.of(a.screen(), b.screen())) {
+            assertThat(s.scrollbackSize()).isLessThanOrEqualTo(s.scrollbackLimit());
+            assertThat(s.scrolledOff()).isGreaterThanOrEqualTo(s.scrollbackSize());
+        }
+        var tail = new String(first, StandardCharsets.ISO_8859_1).substring(Math.max(0, first.length - 1))
+                + new String(second, StandardCharsets.ISO_8859_1);
+        if (!tail.contains("\u001bc")) {
+            assertThat(b.screen().scrolledOff()).isGreaterThanOrEqualTo(a.screen().scrolledOff());
+        }
+    }
+
     /** Law: wrapping again at any width keeps every character of every logical line, in order. */
     @Property(tries = 300)
     void reflowKeepsEveryCharacterInOrder(@ForAll("reflowText") String text, @ForAll("sizes") int[] from,
