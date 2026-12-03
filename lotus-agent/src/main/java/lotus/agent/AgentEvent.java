@@ -112,6 +112,17 @@ public sealed interface AgentEvent {
         }
     }
 
+    /**
+     * What the backend is doing that the transcript does not show, for the status line while it lasts: a silent
+     * backend ("Waiting for Codex, 45 s"), a request being tried again ("Rate limited, retrying in 8 s"). {@code ""}
+     * says it is working as usual again. The session keeps none of it.
+     */
+    record Status(String text) implements AgentEvent {
+        public Status {
+            Objects.requireNonNull(text, "text");
+        }
+    }
+
     /** The agent set its plan for the request: the steps and how far along each is. */
     record Todos(List<Todo> todos) implements AgentEvent {
         public Todos {
