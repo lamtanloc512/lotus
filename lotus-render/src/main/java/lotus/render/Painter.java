@@ -423,6 +423,23 @@ public final class Painter {
             io.github.humbleui.skija.FilterMode.LINEAR, io.github.humbleui.skija.MipmapMode.LINEAR);
 
     /**
+     * {@code r} with its edges moved to the nearest whole device pixels, when the canvas only scales and moves. A
+     * picture sampled between pixels is drawn soft, and one sharper or softer than the next by where its row
+     * happens to fall (two file icons of one kind side by side); on whole pixels all of them look the same.
+     */
+    static io.github.humbleui.types.Rect onPixels(Canvas canvas, io.github.humbleui.types.Rect r) {
+        var m = canvas.getLocalToDeviceAsMatrix33().getMat();
+        if (m[1] != 0 || m[3] != 0 || m[6] != 0 || m[7] != 0 || m[0] <= 0 || m[4] <= 0) {
+            return r;
+        }
+        float left = (Math.round(m[0] * r.getLeft() + m[2]) - m[2]) / m[0];
+        float top = (Math.round(m[4] * r.getTop() + m[5]) - m[5]) / m[4];
+        float width = Math.max(1, Math.round(m[0] * r.getWidth())) / m[0];
+        float height = Math.max(1, Math.round(m[4] * r.getHeight())) / m[4];
+        return io.github.humbleui.types.Rect.makeXYWH(left, top, width, height);
+    }
+
+    /**
      * Draws {@code p} where {@link lotus.core.Layout#fit} puts it in {@code r}, over its background; a picture that
      * cannot be decoded is a faint tile with a hairline edge.
      */
@@ -436,7 +453,7 @@ public final class Painter {
         if (pixels.isPresent()) {
             fill.setColor(0xFF000000); // opaque, so the paint does not fade the picture
             canvas.drawImageRect(pixels.get(), io.github.humbleui.types.Rect.makeWH(p.image().width(),
-                    p.image().height()), at, SMOOTH, fill, true);
+                    p.image().height()), onPixels(canvas, at), SMOOTH, fill, true);
             return;
         }
         fill.setColor(options.text().withAlpha(0.06).argb());

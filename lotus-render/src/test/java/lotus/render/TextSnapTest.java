@@ -54,4 +54,20 @@ class TextSnapTest {
             assertThat(SkiaText.snapY(canvas, y)).isEqualTo(y);
         }
     }
+
+    @Property
+    void aPictureLandsOnWholeDevicePixelsAndKeepsItsSizeWithinAPixel(
+            @ForAll @FloatRange(min = 0.5f, max = 4) float scale, @ForAll @FloatRange(min = 0, max = 900) float x,
+            @ForAll @FloatRange(min = 0, max = 900) float y, @ForAll @FloatRange(min = 1, max = 64) float side) {
+        try (var surface = Surface.makeRaster(ImageInfo.makeN32Premul(8, 8))) {
+            var canvas = surface.getCanvas();
+            canvas.scale(scale, scale);
+            var r = Painter.onPixels(canvas, io.github.humbleui.types.Rect.makeXYWH(x, y, side, side));
+            for (double edge : new double[] {r.getLeft(), r.getTop(), r.getRight(), r.getBottom()}) {
+                assertThat(Math.abs(scale * edge - Math.rint(scale * edge))).isLessThan(2e-3);
+            }
+            assertThat((double) Math.abs(scale * (r.getWidth() - side))).isLessThanOrEqualTo(0.5 + 1e-3);
+            assertThat(r.getWidth()).isCloseTo(r.getHeight(), org.assertj.core.data.Offset.offset(1e-3f));
+        }
+    }
 }
