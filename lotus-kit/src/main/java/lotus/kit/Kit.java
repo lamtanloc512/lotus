@@ -764,6 +764,9 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     /** How wide notifications are. */
     public static final float TOAST_WIDTH = 360;
 
+    /** The most lines a notification's message shows; the rest is behind an ellipsis. */
+    public static final int TOAST_LINES = 4;
+
     /**
      * A notification card, as Sonner and shadcn/ui draw toasts: an icon in the tone's colour, a title, a
      * message, an optional action button, and a close button sending {@code close}. It slides in from the right
@@ -787,13 +790,15 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         };
         var text = new ArrayList<Node<M>>();
         text.add(text(title, Type.SM).fontWeight(FontWeight.MEDIUM).color(theme.foreground()));
-        if (!message.isEmpty()) {
-            text.add(text(message, Type.XS).color(theme.mutedForeground()));
+        if (!message.isEmpty()) { // a long path or error is cut after a few lines, never wider than the card
+            text.add(text(message, Type.XS).color(theme.mutedForeground()).maxLines(TOAST_LINES));
         }
         action.ifPresent(a -> text.add(ui.row(button(a.getKey(), a.getValue(), Variant.OUTLINE, Size.SM))
                 .padding(Insets.of(theme.space(1), 0, 0, 0))));
         return ui.row(ui.column(icon(glyph, 16).color(color)).padding(Insets.of(2, 0, 0, 0)),
-                        box(Axis.COLUMN, text).gap(theme.space(1)).grow(1),
+                        // from no width: a word longer than the card (a path) breaks inside it instead of pushing the
+                        // close button out of the card
+                        box(Axis.COLUMN, text).gap(theme.space(1)).width(0).grow(1),
                         iconButton(Icons.X, close, Size.XS))
                 .gap(theme.space(3)).width(TOAST_WIDTH).padding(Insets.of(theme.space(3), theme.space(2), theme.space(3),
                         theme.space(3.5f))).radius(theme.radiusLg()).border(1, theme.border()).background(theme.card())

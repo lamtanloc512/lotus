@@ -666,7 +666,7 @@ public final class Pad {
     }
 
     /** Messages. */
-    public sealed interface Msg permits Toggle, Listed, Indexed, Open, Opened, Edit, Caret, Show, Close, CloseActive,
+    public sealed interface Msg permits Toggle, Listed, Vanished, Indexed, Open, Opened, Edit, Caret, Show, Close, CloseActive,
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst,
             GoToLineShow, GoToLineText, GoToLineConfirm,
@@ -712,6 +712,13 @@ public final class Pad {
 
     /** A folder's entries arrived. */
     public record Listed(Path folder, Result<List<Entry>> entries) implements Msg {
+    }
+
+    /**
+     * A folder asked to be listed is no longer there (deleted, a worktree removed, a disk gone): it leaves the panel
+     * quietly, with what was under it; only the open folder itself going says so, once.
+     */
+    public record Vanished(Path folder) implements Msg {
     }
 
     /** The quick-open index arrived. */
@@ -902,7 +909,9 @@ public final class Pad {
     }
 
     static Cmd<Msg> list(Path folder) {
-        return Cmd.perform(() -> Disk.list(folder), r -> new Listed(folder, r));
+        return Cmd.perform(() -> java.nio.file.Files.isDirectory(folder) ? Optional.of(Disk.list(folder))
+                : Optional.<List<Entry>>empty(), r -> r.fold(found -> found.<Msg>map(list -> new Listed(folder,
+                Result.ok(list))).orElseGet(() -> new Vanished(folder)), e -> new Listed(folder, Result.err(e))));
     }
 
     // ---- update --------------------------------------------------------------------------------
@@ -1282,6 +1291,18 @@ public final class Pad {
                         return Next.of(m.tree(listings, m.expanded()));
                     },
                     err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Cannot list " + folder.getFileName(), err));
+            case Vanished(var folder) -> {
+                boolean known = m.listings().containsKey(folder);
+                var listings = new HashMap<>(m.listings());
+                listings.keySet().removeIf(p -> p.startsWith(folder));
+                var expanded = new HashSet<>(m.expanded());
+                expanded.removeIf(p -> p.startsWith(folder));
+                var next = m.tree(listings, expanded);
+                yield folder.equals(m.root()) && known
+                        ? Toasts.show(next, lotus.kit.Kit.Tone.WARNING, folder.getFileName() + " is gone",
+                                "The open folder was deleted or moved. Open another with \u2318O.")
+                        : Next.of(next);
+            }
             case Indexed(var files) -> Next.of(files.fold(m::index, err -> m.notice("Cannot index the folder: " + err)));
             case Open(var file, var keep) -> {
                 for (int i = 0; i < m.docs().size(); i++) {
