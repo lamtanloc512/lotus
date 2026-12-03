@@ -248,11 +248,13 @@ public final class Interaction {
      * @param extra    the selections beside {@code edit}'s own, the primary (task 1.6): carets added with ⌘D,
      *                 ⌥⌘↑ ⌥⌘↓, an Option-click or a column drag; empty for one selection
      * @param box      while a column selection is dragged (Shift and Option held at the press): where it began
+     * @param folds    the folds closed (task 1.9), by header line; they move with the text
      */
     public record Area(TextEdit edit, History history, int goal,
                        float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab,
-                       List<Selections.Range> extra, Optional<Integer> box) {
+                       List<Selections.Range> extra, Optional<Integer> box, List<DisplayMap.Fold> folds) {
         public Area {
+            folds = List.copyOf(folds);
             Objects.requireNonNull(edit, "edit");
             Objects.requireNonNull(history, "history");
             Objects.requireNonNull(applied, "applied");
@@ -261,10 +263,22 @@ public final class Interaction {
             Objects.requireNonNull(box, "box");
         }
 
+        /** An area with nothing folded. */
+        Area(TextEdit edit, History history, int goal,
+             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab,
+             List<Selections.Range> extra, Optional<Integer> box) {
+            this(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, List.of());
+        }
+
         /** An area with one selection. */
         Area(TextEdit edit, History history, int goal,
              float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab) {
             this(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, List.of(), Optional.empty());
+        }
+
+        /** With {@code folds} closed. */
+        Area folded(List<DisplayMap.Fold> folds) {
+            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
         }
 
         /** An area with one selection that holds nothing on the minimap. */
@@ -275,17 +289,17 @@ public final class Interaction {
 
         /** These selections: {@code edit}'s own, the primary, and {@code extra}. */
         Area selections(TextEdit edit, List<Selections.Range> extra) {
-            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box);
+            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
         }
 
         /** One selection again: the primary. */
         Area single() {
             return extra.isEmpty() && box.isEmpty() ? this
-                    : new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, List.of(), Optional.empty());
+                    : new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, List.of(), Optional.empty(), folds);
         }
 
         Area boxFrom(Optional<Integer> box) {
-            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box);
+            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
         }
 
         /** A fresh editor on {@code text}: caret at the start, nothing to undo. */
@@ -295,15 +309,15 @@ public final class Interaction {
         }
 
         Area with(TextEdit edit) {
-            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box);
+            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
         }
 
         Area scrolled(float x, float y) {
-            return new Area(edit, history, goal, x, y, applied, usedAt, grab, extra, box);
+            return new Area(edit, history, goal, x, y, applied, usedAt, grab, extra, box, folds);
         }
 
         Area grabbing(Optional<Float> grab) {
-            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box);
+            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
         }
     }
 
@@ -644,8 +658,8 @@ public final class Interaction {
         if (at.x() < box.x() + m.textLeft() || Editors.miniArea(ed, box).filter(a -> a.contains(at)).isPresent()) {
             return Optional.empty();
         }
-        var found = exact ? Editors.charAt(lines, area, m, box, at, text)
-                : java.util.OptionalInt.of(Editors.indexAt(lines, area, m, box, at, text));
+        var found = exact ? Editors.charAt(Editors.map(area, m, box), area, m, box, at, text)
+                : java.util.OptionalInt.of(Editors.indexAt(Editors.map(area, m, box), area, m, box, at, text));
         if (found.isEmpty()) {
             return Optional.empty();
         }
@@ -732,7 +746,7 @@ public final class Interaction {
                     var area = areaFor(s, target.id(), editor.get());
                     var lines = Lines.of(area.edit().shown());
                     var m = Editors.metrics(editor.get(), lines.count(), text);
-                    var scale = Editors.miniScale(lines, m, target.box().bounds());
+                    var scale = Editors.miniScale(Editors.map(area, m, target.box().bounds()), m, target.box().bounds());
                     float y = at.y() - strip.get().y();
                     float to = scale.press(area.scrollY(), y);
                     var areas = new HashMap<>(s.areas());
@@ -742,12 +756,21 @@ public final class Interaction {
                     focus = Optional.of(new Focus(target.id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
                     selecting = false;
                     blurred = false;
+                } else if (hit.isPresent() && editor.isPresent()
+                        && foldClick(s, hit.get(), editor.get(), at, text).isPresent()) { // a fold marker
+                    var target = hit.get();
+                    var areas = new HashMap<>(s.areas());
+                    areas.put(target.id(), foldClick(s, target, editor.get(), at, text).get());
+                    s = s.withAreas(areas);
+                    focus = Optional.of(new Focus(target.id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
+                    selecting = false;
+                    blurred = false;
                 } else if (hit.isPresent() && editor.isPresent()) {
                     var target = hit.get();
                     var area = areaFor(s, target.id(), editor.get());
                     var lines = Lines.of(area.edit().shown());
                     var m = Editors.metrics(editor.get(), lines.count(), text);
-                    int index = Editors.indexAt(lines, area, m, target.box().bounds(), at, text);
+                    int index = Editors.indexAt(Editors.map(area, m, target.box().bounds()), area, m, target.box().bounds(), at, text);
                     var held = s.reach().held();
                     var areas = new HashMap<>(s.areas());
                     if (count == 1 && held.equals(java.util.Set.of(Modifier.ALT))
@@ -821,7 +844,7 @@ public final class Interaction {
                     var lines = Lines.of(area.edit().shown());
                     var m = Editors.metrics(target.get().editor().get(), lines.count(), text);
                     var box = target.get().box().bounds();
-                    float to = Editors.miniScale(lines, m, box).scrollAt(at.y() - box.y(), area.grab().get());
+                    float to = Editors.miniScale(Editors.map(area, m, box), m, box).scrollAt(at.y() - box.y(), area.grab().get());
                     var areas = new HashMap<>(s.areas());
                     areas.put(grab.getKey(), area.scrolled(area.scrollX(), to));
                     s = s.withAreas(areas);
@@ -840,7 +863,7 @@ public final class Interaction {
                         var lines = Lines.of(area.edit().shown());
                         var m = Editors.metrics(ed, lines.count(), text);
                         var box = target.get().box().bounds();
-                        int index = Editors.indexAt(lines, area, m, box, at, text);
+                        int index = Editors.indexAt(Editors.map(area, m, box), area, m, box, at, text);
                         var areas = new HashMap<>(s.areas());
                         if (area.box().isPresent()) { // a column selection
                             var r = Multi.split(area.edit().text(),
@@ -867,7 +890,7 @@ public final class Interaction {
                         var area = areaFor(s, target.id(), target.editor().get());
                         var lines = Lines.of(area.edit().shown());
                         var m = Editors.metrics(target.editor().get(), lines.count(), text);
-                        int index = Editors.indexAt(lines, area, m, target.box().bounds(), at, text);
+                        int index = Editors.indexAt(Editors.map(area, m, target.box().bounds()), area, m, target.box().bounds(), at, text);
                         var areas = new HashMap<>(s.areas());
                         areas.put(target.id(), area.single().with(area.edit().placeCaret(index, false)));
                         s = s.withAreas(areas);
@@ -1156,6 +1179,7 @@ public final class Interaction {
         return switch (command) {
             case EditKeys.GoToBracket _ -> !ed.syntax().brackets().isEmpty();
             case EditKeys.ToggleComment _ -> !(ed.syntax().comment() instanceof lotus.api.Syntax.Comment.None);
+            case EditKeys.Fold _ -> ed.assist().folding() && ed.lineNumbers();
             default -> true;
         };
     }
@@ -1186,7 +1210,7 @@ public final class Interaction {
             case EditKeys.MoveLines _, EditKeys.Newline _, EditKeys.Indent _, EditKeys.Outdent _, EditKeys.Undo _,
                  EditKeys.Redo _, EditKeys.MoveLine _, EditKeys.DuplicateLines _, EditKeys.DeleteLines _,
                  EditKeys.JoinLines _, EditKeys.GoToBracket _, EditKeys.ToggleComment _, EditKeys.AddNextMatch _,
-                 EditKeys.SelectAllMatches _, EditKeys.AddCaret _ -> edit; // single-line fields never get these
+                 EditKeys.SelectAllMatches _, EditKeys.AddCaret _, EditKeys.Fold _ -> edit; // single-line fields never get these
         };
         return withEdit(s, next, edit, field, out);
     }
@@ -1326,6 +1350,24 @@ public final class Interaction {
                 return selected(s, area, Multi.split(area.edit().text(), Selections.of(matches, primary), true),
                         target, m, text);
             }
+            case EditKeys.Fold(var close, var all) -> {
+                var lines = Lines.of(area.edit().text());
+                int line = lines.lineOf(area.edit().caret());
+                List<DisplayMap.Fold> folds;
+                if (all) {
+                    folds = close ? Folds.all(lines) : List.of();
+                } else if (close) {
+                    var f = Folds.around(lines, line);
+                    if (f.isEmpty() || area.folds().contains(f.get())) {
+                        return s;
+                    }
+                    folds = new java.util.ArrayList<>(area.folds());
+                    folds.add(f.get());
+                } else {
+                    folds = Folds.open(area.folds(), line);
+                }
+                return put(s, target.id(), Editors.reveal(foldedTo(area.single(), folds), m, box, text));
+            }
             case EditKeys.AddCaret(var down) -> {
                 var caret = Multi.caretBeside(area.edit(), area.extra(), down);
                 if (caret.isEmpty()) {
@@ -1353,7 +1395,8 @@ public final class Interaction {
                     return s;
                 }
                 var next = new Area(undone.get().edit(), undone.get().history(), -1, area.scrollX(), area.scrollY(),
-                        area.applied(), area.usedAt());
+                        area.applied(), area.usedAt()).folded(revealed(Folds.map(area.folds(), edit.text(),
+                        undone.get().change().delta(), undone.get().edit().text()), undone.get().edit(), List.of()));
                 out.add(new Send<>(ed.change(undone.get().change())));
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
@@ -1363,16 +1406,21 @@ public final class Interaction {
                     return s;
                 }
                 var next = new Area(redone.get().edit(), redone.get().history(), -1, area.scrollX(), area.scrollY(),
-                        area.applied(), area.usedAt());
+                        area.applied(), area.usedAt()).folded(revealed(Folds.map(area.folds(), edit.text(),
+                        redone.get().change().delta(), redone.get().edit().text()), redone.get().edit(), List.of()));
                 out.add(new Send<>(ed.change(redone.get().change())));
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
             case EditKeys.MoveLines(var n, var pages, var extend) -> {
-                int goal = area.goal() >= 0 ? area.goal() : lines.column(edit.caret());
-                var moved = edit.moveVertically(pages ? n * Editors.page(m, box) : n, goal, extend);
+                var map = Editors.map(area, m, box);
+                int k = pages ? n * Editors.page(m, box) : n;
+                int goal = area.goal() >= 0 ? area.goal() : map.identity() ? lines.column(edit.caret())
+                        : map.column(edit.caret());
+                var moved = map.identity() ? edit.moveVertically(k, goal, extend) // rows: wrapped or folded
+                        : edit.placeCaret(Editors.moveRows(map, edit.caret(), k, goal), extend);
                 var next = area.with(moved);
                 next = new Area(next.edit(), next.history(), goal, next.scrollX(),
-                        next.scrollY(), next.applied(), next.usedAt());
+                        next.scrollY(), next.applied(), next.usedAt()).folded(next.folds());
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
             case EditKeys.Copy() -> {
@@ -1416,6 +1464,67 @@ public final class Interaction {
         return areaEdited(s, area, next, typing, target, ed, text, out);
     }
 
+    /**
+     * The editor after a press at {@code at} on a fold marker in its gutter (task 1.9): the fold that line heads
+     * closed, or opened if it was closed. Empty when the press is not on a marker that does something.
+     */
+    private static <M> Optional<Area> foldClick(State<M> s, FocusTree.Target<M> target, Node.Editor<M> ed, Point at,
+                                                TextMeasurer text) {
+        if (!ed.assist().folding() || !ed.lineNumbers()) {
+            return Optional.empty();
+        }
+        var area = areaFor(s, target.id(), ed);
+        var lines = Lines.of(area.edit().shown());
+        var m = Editors.metrics(ed, lines.count(), text);
+        var box = target.box().bounds();
+        var map = Editors.map(area, m, box);
+        int row = (int) Math.floor((at.y() - box.y() + area.scrollY()) / m.lineHeight());
+        if (row < 0 || row >= map.rows() || Editors.foldMarker(m, box, area, row).filter(r -> r.contains(at)).isEmpty()) {
+            return Optional.empty();
+        }
+        var r = map.row(row);
+        if (!r.first(lines)) {
+            return Optional.empty();
+        }
+        var closed = area.folds().stream().filter(f -> f.header() == r.line()).findFirst();
+        if (closed.isPresent()) {
+            var folds = new java.util.ArrayList<>(area.folds());
+            folds.remove(closed.get());
+            return Optional.of(area.folded(folds));
+        }
+        return Folds.at(lines, r.line()).map(f -> {
+            var folds = new java.util.ArrayList<>(area.folds());
+            folds.add(f);
+            return foldedTo(area.single(), folds);
+        });
+    }
+
+    /**
+     * {@code area} with {@code folds} closed; a caret a fold now hides goes to the end of the outermost such fold's
+     * header line, where the marker is.
+     */
+    static Area foldedTo(Area area, List<DisplayMap.Fold> folds) {
+        var rope = area.edit().text();
+        int line = rope.lineOf(area.edit().caret());
+        var outer = folds.stream().filter(f -> line > f.header() && line <= f.last())
+                .min(java.util.Comparator.comparingInt(DisplayMap.Fold::header));
+        var edit = outer.map(f -> area.edit().placeCaret(rope.lineEnd(f.header()), false)).orElse(area.edit());
+        return area.with(edit).folded(folds);
+    }
+
+    /** {@code folds} without those that hide a caret of {@code edit} or of {@code extra}: a caret opens its fold. */
+    static List<DisplayMap.Fold> revealed(List<DisplayMap.Fold> folds, TextEdit edit, List<Selections.Range> extra) {
+        if (folds.isEmpty()) {
+            return folds;
+        }
+        var rope = edit.text();
+        var out = Folds.reveal(folds, rope.lineOf(edit.caret()));
+        for (var r : extra) {
+            out = Folds.reveal(out, rope.lineOf(Math.min(r.head(), rope.length())));
+        }
+        return out;
+    }
+
     /** The focused editor's selections became {@code result}, its text unchanged. */
     private static <M> State<M> selected(State<M> s, Area area, Multi.Result result, FocusTree.Target<M> target,
                                          Editors.Metrics m, TextMeasurer text) {
@@ -1434,8 +1543,12 @@ public final class Interaction {
         var box = target.box().bounds();
         java.util.function.UnaryOperator<TextEdit> op = switch (command) {
             case EditKeys.Move(var direction, var unit, var extend) -> e -> e.move(direction, unit, extend);
-            case EditKeys.MoveLines(var n, var pages, var extend) -> e -> e.moveVertically(
-                    pages ? n * Editors.page(m, box) : n, Lines.of(e.text()).column(e.caret()), extend);
+            case EditKeys.MoveLines(var n, var pages, var extend) -> {
+                var map = Editors.map(area, m, box);
+                int k = pages ? n * Editors.page(m, box) : n;
+                yield map.identity() ? e -> e.moveVertically(k, Lines.of(e.text()).column(e.caret()), extend)
+                        : e -> e.placeCaret(Editors.moveRows(map, e.caret(), k, map.column(e.caret())), extend);
+            }
             case EditKeys.Delete(var direction, var unit) ->
                     direction == TextEdit.Direction.BACKWARD && unit == TextEdit.Unit.CHARACTER
                             ? e -> e.backspace(ed.indent(), ed.syntax()) : e -> e.delete(direction, unit);
@@ -1484,13 +1597,15 @@ public final class Interaction {
                                            boolean typing, FocusTree.Target<M> target, Node.Editor<M> ed,
                                            TextMeasurer text, List<Effect<M>> out) {
         var history = before.history();
+        var folds = before.folds();
         if (!next.text().equals(before.edit().text())) {
             var change = changed(before.edit().text(), next.text());
             out.add(new Send<>(ed.change(change)));
             history = history.record(before.edit(), change.delta(), next, typing, s.now());
+            folds = Folds.map(folds, before.edit().text(), change.delta(), next.text());
         }
         var area = new Area(next, history, -1, before.scrollX(), before.scrollY(), before.applied(),
-                before.usedAt(), Optional.empty(), extra, Optional.empty());
+                before.usedAt(), Optional.empty(), extra, Optional.empty(), revealed(folds, next, extra));
         var m = Editors.metrics(ed, Lines.of(next.shown()).count(), text);
         return put(s, target.id(), Editors.reveal(area, m, target.box().bounds(), text));
     }
@@ -1574,13 +1689,14 @@ public final class Interaction {
                 var history = area.history().record(area.edit(),
                         lotus.api.Delta.diff(area.edit().text(), adopted.text()), adopted, false, s.now());
                 area = new Area(adopted, history, -1, area.scrollX(),
-                        area.scrollY(), area.applied(), area.usedAt());
+                        area.scrollY(), area.applied(), area.usedAt()).folded(Folds.map(area.folds(),
+                        area.edit().text(), lotus.api.Delta.diff(area.edit().text(), adopted.text()), adopted.text()));
             } else {
                 area = area.with(adopted);
             }
             area = new Area(area.edit(), area.history(), s.areas().containsKey(t.id())
                     ? s.areas().get(t.id()).goal() : -1, area.scrollX(), area.scrollY(), area.applied(), s.now(),
-                    Optional.empty(), area.extra(), area.box());
+                    Optional.empty(), area.extra(), area.box(), area.folds());
             var lines = Lines.of(area.edit().shown());
             var m = Editors.metrics(ed, lines.count(), text);
             var box = t.box().bounds();
@@ -1589,9 +1705,10 @@ public final class Interaction {
                 var r = request.get().range();
                 var selected = area.edit().select(Math.min(r.start(), area.edit().text().length()),
                         Math.min(r.end(), area.edit().text().length()));
-                area = Editors.centre(area.with(selected), m, box, text);
+                var opened = area.single().with(selected); // a find opens the fold it lands in
+                area = Editors.centre(opened.folded(revealed(opened.folds(), selected, List.of())), m, box, text);
                 area = new Area(area.edit(), area.history(), -1, area.scrollX(),
-                        area.scrollY(), Optional.of(request.get().token()), area.usedAt());
+                        area.scrollY(), Optional.of(request.get().token()), area.usedAt()).folded(area.folds());
             }
             areas.put(t.id(), Editors.clamp(area.grabbing(grab), m, box));
         }
@@ -1857,14 +1974,17 @@ public final class Interaction {
      * @param bars        the gutter's diff bars ({@link lotus.api.GutterMark}), inside the gutter at its right edge,
      *                    for the visible lines; none without line numbers
      * @param carets      the carets of the selections beside the primary (task 1.6), blinking with {@code caret}
+     * @param ellipses    the markers after folded lines (task 1.9), where the hidden lines would be
      * @param ghost       the text shown but not held ({@link lotus.api.Ghost}), where it is drawn, when its line is visible
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
                              List<Row> rows, List<Rect> selection, List<Rect> marks, List<Rect> brackets,
                              Optional<Rect> caret, List<Rect> carets,
                              Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
-                             List<Rect> links, Optional<Minimap> minimap, List<Bar> bars, Optional<GhostText> ghost) {
+                             List<Rect> links, Optional<Minimap> minimap, List<Bar> bars, Optional<GhostText> ghost,
+                             List<Rect> ellipses) {
         public EditorView {
+            ellipses = List.copyOf(ellipses);
             Objects.requireNonNull(ghost, "ghost");
             carets = List.copyOf(carets);
             bars = List.copyOf(bars);
@@ -1935,17 +2055,31 @@ public final class Interaction {
     }
 
     /**
-     * One visible line of an editor.
+     * One visible row of an editor: a line, or part of one when lines wrap.
      *
-     * @param number its number, from 1
-     * @param text   its text, tabs expanded
-     * @param y      its top
-     * @param runs   its syntax colours, in indices of {@code text}
+     * @param number    its line's number, from 1
+     * @param text      its text, tabs expanded
+     * @param y         its top
+     * @param runs      its syntax colours, in indices of {@code text}
+     * @param continued a wrapped line's later row, which shows no number
+     * @param fold      the fold marker in its gutter
      */
-    public record Row(int number, String text, float y, List<lotus.api.Highlighter.Token> runs) {
+    public record Row(int number, String text, float y, List<lotus.api.Highlighter.Token> runs, boolean continued,
+                      FoldMark fold) {
         public Row {
             runs = List.copyOf(runs);
+            Objects.requireNonNull(fold, "fold");
         }
+
+        /** A line's only row, with no fold marker. */
+        public Row(int number, String text, float y, List<lotus.api.Highlighter.Token> runs) {
+            this(number, text, y, runs, false, FoldMark.NONE);
+        }
+    }
+
+    /** A row's fold marker (task 1.9): none, a fold that can close, or a closed one. */
+    public enum FoldMark {
+        NONE, OPEN, FOLDED
     }
 
     /**

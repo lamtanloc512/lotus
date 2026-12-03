@@ -236,6 +236,10 @@ final class Settings {
     record ToggleMinimap() implements Msg {
     }
 
+    /** Wrap the code editors' long lines at their width, or not (task 1.8). */
+    record ToggleWrap() implements Msg {
+    }
+
     record TogglePredict() implements Msg {
     }
 
@@ -352,6 +356,9 @@ final class Settings {
         if (msg instanceof ToggleMinimap()) { // the same
             return keep(m, m.prefs().minimap(!m.prefs().minimap()), env, false);
         }
+        if (msg instanceof ToggleWrap()) { // the same
+            return keep(m, m.prefs().wrap(!m.prefs().wrap()), env, false);
+        }
         if (msg instanceof Saved(var note)) {
             return Next.of(note.fold(n -> n.isEmpty() ? m : m.notice(n), e -> m.notice("Could not save settings: " + e)));
         }
@@ -402,6 +409,7 @@ final class Settings {
             case ToggleLineNumbers() -> keep(m, p.lineNumbers(!p.lineNumbers()), env, false);
             case ToggleGuides() -> keep(m, p.guides(!p.guides()), env, false);
             case ToggleMinimap() -> keep(m, p.minimap(!p.minimap()), env, false); // answered above
+            case ToggleWrap() -> keep(m, p.wrap(!p.wrap()), env, false); // answered above
             case ToggleAutoClose() -> keep(m, p.autoClose(!p.autoClose()), env, false);
             case TogglePredict() -> keep(m, p.predict(!p.predict()), env, false);
             case SetSaving(var s) -> keep(m, p.saving(s), env, false);

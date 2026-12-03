@@ -92,6 +92,17 @@ class SettingsTest {
     }
 
     @Example
+    void linesWrapOnlyWhenTurnedOnAndThePaletteTurnsIt() {
+        assertThat(Prefs.DEFAULT.wrap()).isFalse();
+        assertThat(Prefs.parse(Prefs.DEFAULT.wrap(true).print()).wrap()).isTrue();
+        assertThat(Prefs.parse(Prefs.DEFAULT.wrap(true).print())).isEqualTo(Prefs.DEFAULT.wrap(true));
+        var app = lotus.core.Headless.start(Lotuspad.program(java.nio.file.Path.of("."), lotus.kit.Theme.light()),
+                lotus.core.Size.of(1200, 800), lotus.core.TextMeasurer.monospace(), lotus.api.Platform.MAC).settle();
+        app.send(new Palette.Show()).settle().send(new Palette.Pick(Command.Id.of("view.wrap"))).settle();
+        assertThat(app.state().prefs().wrap()).isTrue();
+    }
+
+    @Example
     void blameIsOnUntilTurnedOff() {
         assertThat(Prefs.DEFAULT.blame()).isTrue();
         assertThat(Prefs.parse(Prefs.DEFAULT.print().lines().filter(l -> !l.startsWith("blame"))

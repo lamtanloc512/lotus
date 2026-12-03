@@ -38,7 +38,7 @@ public final class EditKeys {
     /** What a key does to a text field. */
     public sealed interface Command permits Move, Delete, SelectAll, Copy, Cut, Paste, MoveLines, Newline, Indent,
             Outdent, Undo, Redo, MoveLine, DuplicateLines, DeleteLines, JoinLines, GoToBracket, ToggleComment,
-            AddNextMatch, SelectAllMatches, AddCaret {
+            AddNextMatch, SelectAllMatches, AddCaret, Fold {
     }
 
     /** Moves the caret {@code lines} lines down (negative: up), or that many pages when {@code pages}. */
@@ -91,6 +91,13 @@ public final class EditKeys {
 
     /** Adds a caret on the line below the selections, or above them when not {@code down}: ⌥⌘↓ ⌥⌘↑ (Ctrl+Alt). */
     public record AddCaret(boolean down) implements Command {
+    }
+
+    /**
+     * Folds (task 1.9): closes the fold around the caret's line ({@code all}: every fold), or opens it when not
+     * {@code close}. ⌥⌘[ ⌥⌘] (Ctrl+Alt+[ ]), with Shift for all of them.
+     */
+    public record Fold(boolean close, boolean all) implements Command {
     }
 
     /** Moves the caret to the partner of the bracket it touches. */
@@ -180,6 +187,8 @@ public final class EditKeys {
             case J -> mac && !shift && m.equals(Set.of(Modifier.CONTROL)) ? new JoinLines() : null;
             case K -> shift && cmd ? new DeleteLines() : null;
             case D -> cmd && !shift ? new AddNextMatch() : null;
+            case BRACKET_LEFT -> cmdAlt ? new Fold(true, shift) : null;
+            case BRACKET_RIGHT -> cmdAlt ? new Fold(false, shift) : null;
             case L -> cmd && shift ? new SelectAllMatches() : null;
             case N -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(1, false, shift) : null;
             case P -> mac && m.equals(Set.of(Modifier.CONTROL)) ? new MoveLines(-1, false, shift) : null;

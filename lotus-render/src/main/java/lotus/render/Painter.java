@@ -163,7 +163,15 @@ public final class Painter {
                 canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(r.x(), r.y(), view.gutter(), r.height()), fill);
             });
             int numbers = ed.gutter().color().orElse(options.text().withAlpha(0.45)).argb();
+            float advance = text.measure("0", view.spec(), UNBOUNDED).width();
             for (var row : view.rows()) {
+                if (row.fold() != Interaction.FoldMark.NONE) {
+                    chevron(canvas, r.x() + advance, row.y(), advance, view.lineHeight(),
+                            row.fold() == Interaction.FoldMark.FOLDED, numbers);
+                }
+                if (row.continued()) { // a wrapped line's later rows carry no number
+                    continue;
+                }
                 var label = String.valueOf(row.number());
                 float w = text.measure(label, view.spec(), UNBOUNDED).width();
                 float right = r.x() + view.gutter() - view.lineHeight() * 0.5f;
@@ -197,6 +205,16 @@ public final class Painter {
         for (var row : view.rows()) {
             text.drawRuns(canvas, row.text(), view.spec(), ink, row.runs(), view.left(), row.y());
         }
+        for (var e : view.ellipses()) { // what a closed fold hides: a pill with three dots
+            fill.setColor(new lotus.api.Color(ink).withAlpha(0.1).argb());
+            canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(e.x(), e.y(), e.width(), e.height(),
+                    e.height() / 2), fill);
+            fill.setColor(new lotus.api.Color(ink).withAlpha(0.6).argb());
+            float dot = Math.max(1f, e.height() / 9);
+            for (int i = -1; i <= 1; i++) {
+                canvas.drawCircle(e.x() + e.width() / 2 + i * dot * 3.2f, e.y() + e.height() / 2, dot, fill);
+            }
+        }
         view.ghost().ifPresent(g -> text.draw(canvas, lotus.core.Lines.expand(g.text()), view.spec(), g.color().argb(),
                 g.x(), g.y(), UNBOUNDED));
         for (var w : view.squiggles()) {
@@ -228,6 +246,35 @@ public final class Painter {
             path.closePath();
             try (var built = path.build()) {
                 canvas.drawPath(built, fill);
+            }
+        }
+    }
+
+    /**
+     * A fold's marker in the gutter: a chevron pointing down for a line that heads an open fold (faint), right for a
+     * closed one.
+     */
+    private static void chevron(Canvas canvas, float x, float y, float advance, float lineHeight, boolean closed,
+                                int color) {
+        float size = Math.min(advance, lineHeight * 0.5f) * 0.9f;
+        float cx = x + advance * 0.5f;
+        float cy = y + lineHeight / 2;
+        float h = size / 2;
+        try (var path = new io.github.humbleui.skija.PathBuilder();
+             var line = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(1.25f)
+                     .setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
+                     .setColor(closed ? color : new lotus.api.Color(color).withAlpha(0.5).argb())) {
+            if (closed) {
+                path.moveTo(cx - h / 2, cy - h);
+                path.lineTo(cx + h / 2, cy);
+                path.lineTo(cx - h / 2, cy + h);
+            } else {
+                path.moveTo(cx - h, cy - h / 2);
+                path.lineTo(cx, cy + h / 2);
+                path.lineTo(cx + h, cy - h / 2);
+            }
+            try (var built = path.build()) {
+                canvas.drawPath(built, line);
             }
         }
     }

@@ -47,9 +47,9 @@ chưa vào `main`, hoặc `merged`. Task để trống cột "Cần" thì làm �
 | 1.4 | Chuyển `Editor`, `Interaction`, `Editors`, `Highlights`, `Pad.Doc` sang buffer mới | L | O | 1.2 | done |
 | 1.5 | Mô hình nhiều selection và luật gộp chồng lấn | M | O | 1.4 | done |
 | 1.6 | Lệnh multi-cursor: ⌘D, thêm caret trên hoặc dưới, chọn theo cột | M | S | 1.5 | done |
-| 1.7 | Thiết kế display map (dòng văn bản sang dòng màn hình) dùng chung cho wrap và fold | M | O | 1.4 | todo |
-| 1.8 | Soft wrap: hình học, di chuyển caret, gutter, minimap | L | O | 1.7 | todo |
-| 1.9 | Code folding theo thụt lề | M | S | 1.7 | todo |
+| 1.7 | Thiết kế display map (dòng văn bản sang dòng màn hình) dùng chung cho wrap và fold | M | O | 1.4 | done |
+| 1.8 | Soft wrap: hình học, di chuyển caret, gutter, minimap | L | O | 1.7 | done |
+| 1.9 | Code folding theo thụt lề | M | S | 1.7 | done |
 | 1.10 | Ngoặc: tự đóng, tô cặp khớp, nhảy tới | S | S | | merged |
 | 1.11 | Toggle comment theo ngôn ngữ | S | S | | merged |
 | 1.12 | Lệnh dòng: di chuyển, nhân đôi, xóa, nối | S | H | | merged |

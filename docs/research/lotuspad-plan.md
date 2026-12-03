@@ -47,9 +47,9 @@ branch that is not in `main` yet, or `merged`. A task with no entry under "Needs
 | 1.4 | Move `Editor`, `Interaction`, `Editors`, `Highlights`, `Pad.Doc` to the new buffer | L | O | 1.2 | done |
 | 1.5 | Model for several selections and the law for merging overlaps | M | O | 1.4 | done |
 | 1.6 | Multi-cursor commands: ⌘D, add a caret above or below, column selection | M | S | 1.5 | done |
-| 1.7 | Design the display map (text lines to screen lines) shared by wrap and fold | M | O | 1.4 | todo |
-| 1.8 | Soft wrap: geometry, caret movement, gutter, minimap | L | O | 1.7 | todo |
-| 1.9 | Code folding by indentation | M | S | 1.7 | todo |
+| 1.7 | Design the display map (text lines to screen lines) shared by wrap and fold | M | O | 1.4 | done |
+| 1.8 | Soft wrap: geometry, caret movement, gutter, minimap | L | O | 1.7 | done |
+| 1.9 | Code folding by indentation | M | S | 1.7 | done |
 | 1.10 | Brackets: auto-close, highlight the matching pair, jump to it | S | S | | merged |
 | 1.11 | Toggle comment per language | S | S | | merged |
 | 1.12 | Line commands: move, duplicate, delete, join | S | H | | merged |

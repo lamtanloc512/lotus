@@ -307,6 +307,8 @@ final class SettingsView {
                 new Settings.ToggleGuides())));
         out.add(row(k, "Minimap", "A miniature of the file at the editor's right, to see and drag through it.",
                 k.toggle(p.minimap(), new Settings.ToggleMinimap())));
+        out.add(row(k, "Wrap lines", "Long lines go on in rows below at the editor's width, instead of to the right.",
+                k.toggle(p.wrap(), new Settings.ToggleWrap())));
         out.add(row(k, "Close brackets and quotes", "Typing ( [ { or a quote adds the closing one.",
                 k.toggle(p.autoClose(), new Settings.ToggleAutoClose())));
         out.add(row(k, "Predict the rest of the line", "As you type, the model suggests how the line goes on; Tab "

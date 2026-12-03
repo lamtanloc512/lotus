@@ -103,6 +103,10 @@ final class PadCommands {
                 Command.press("edit.select-all-matches", "Select All Occurrences", "Edit", "mod-shift-l"),
                 Command.press("edit.add-caret-above", "Add Caret Above", "Edit", "mod-alt-up"),
                 Command.press("edit.add-caret-below", "Add Caret Below", "Edit", "mod-alt-down"),
+                Command.press("edit.fold", "Fold", "Edit", "mod-alt-bracketleft"),
+                Command.press("edit.unfold", "Unfold", "Edit", "mod-alt-bracketright"),
+                Command.press("edit.fold-all", "Fold All", "Edit", "mod-alt-shift-bracketleft"),
+                Command.press("edit.unfold-all", "Unfold All", "Edit", "mod-alt-shift-bracketright"),
                 Command.send("find.show", "Find and Replace…", "Find", new Pad.FindShow()),
                 Command.send("find.next", "Find Next", "Find", new Pad.FindNext()),
                 Command.send("find.previous", "Find Previous", "Find", new Pad.FindPrev()),
@@ -128,6 +132,7 @@ final class PadCommands {
                 Command.send("view.previous-tab", "Previous Tab", "View", new Pad.Cycle(-1)),
                 Command.send("view.close-panel", "Close Panel", "View", new Pad.PanelClose()),
                 Command.send("view.minimap", "Toggle Minimap", "View", new Settings.ToggleMinimap()),
+                Command.send("view.wrap", "Toggle Word Wrap", "View", new Settings.ToggleWrap()),
                 Command.send("view.syntax-from-theme", "Use Tab's Theme for Syntax Colours", "View", new Pad.UseSyntax()),
                 Command.when("tab.close-others", "Close Other Tabs", "Tab", m -> Optional.of(
                         m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())),

@@ -217,6 +217,36 @@ ngoài đó được giữ nguyên. Map này có lẽ là một cây thứ hai c
 đó cũng bỏ được vòng quét mọi dòng mỗi khung hình của `Editors.maxX`. Không gì trong `Rope` cản chuyện
 này. Nếu 1.7 cần sum tree tổng quát, có thể tách cây của 1.2 ra mà không đổi kiểu public nào.
 
+Đã làm (2026-12-03) theo cách đơn giản hơn, cùng wrap (1.8) và folding (1.9). `lotus.core.DisplayMap` là một giá
+trị làm từ chỉ mục dòng, các fold đang đóng và bề rộng wrap. Không có cả hai thì nó là ánh xạ đồng nhất: một hàng
+là một dòng và mọi câu hỏi được trả lời từ chỉ mục dòng, nên editor không wrap, không fold thì không tốn gì. Ngược
+lại nó giữ hai mảng, dòng và điểm đầu của mỗi hàng, dựng trong một lượt qua các dòng được hiện
+(`DisplayMap.cached` giữ tám cái gần nhất theo instance văn bản, fold và bề rộng, vì mỗi khung hình hỏi nhiều lần);
+một cây cập nhật theo delta để dành cho lúc file wrap quá dài cho lượt đó. Một dòng bị cắt sau khoảng trắng cuối
+cùng còn vừa trong `wrap` cột hiển thị, hoặc chỗ hàng đầy khi không có khoảng trắng nào; không bao giờ cắt đôi một
+ký tự, và con trỏ ở chỗ cắt thì nằm trên hàng bắt đầu ở đó. Một fold đóng (`DisplayMap.Fold(header, last)`) giữ
+dòng header làm một hàng và ẩn phần còn lại. Editor (`Editors`) làm việc theo hàng: layout, cuộn, gutter (số dòng
+chỉ ở hàng đầu của dòng), hình chữ nhật con trỏ và vùng chọn, ↑ ↓ và Page Up/Down theo hàng, điểm dưới con trỏ
+chuột, guide, thanh diff ở gutter và minimap. Wrap là `editor.wrap(true)`, lấy bề rộng vùng chữ (không dưới 8 cột)
+và tắt cuộn ngang. Luật trong `DisplayMapLawsTest`: không fold, không wrap thì hàng `r` là dòng `r`; các hàng của
+một dòng được hiện ghép lại là dòng đó, dòng bị ẩn không có hàng; không hàng nào rộng hơn wrap trừ khi chỉ chứa một
+ký tự; `rowOf` của điểm đầu một hàng là hàng đó và hàng tăng theo offset; một offset trở lại được từ hàng và cột
+của nó. Hàng wrap bắt đầu ở mép trái vùng chữ, không theo thụt lề của dòng.
+
+**Folding (1.9).** Đã làm (2026-12-03), theo thụt lề: `lotus.core.Folds` (thuần) nói một dòng là header của một
+fold khi dòng không trống kế tiếp thụt sâu hơn, và fold chạy tới dòng thụt sâu hơn cuối cùng trước dòng không
+trống đầu tiên không như vậy (dòng trống ở cuối nằm ngoài). Editor fold khi nó yêu cầu (`editor.folding(true)`) và
+hiện số dòng: một chevron bên trái gutter ở mỗi header (mờ khi mở, chỉ sang phải khi đóng) mà một cú click bật tắt,
+một viên ba chấm sau chữ của header đang đóng, và phím: ⌥⌘[ ⌥⌘] (Ctrl+Alt+[ và ]) đóng hoặc mở fold trong cùng ở
+con trỏ, thêm Shift là mọi fold. Các fold đóng là trạng thái runtime trong `Interaction.Area.folds`, view không
+thấy; mỗi lần sửa, undo, redo và văn bản do chương trình đặt ánh xạ chúng qua delta của nó (`Folds.map`): fold đi
+theo các dòng của nó, và fold có dòng ẩn bị chạm thì mở ra. Con trỏ rơi vào dòng ẩn (vùng chọn, Go to Line, tìm
+kiếm) mở các fold quanh nó, và đóng một fold trùm lên con trỏ thì đưa con trỏ về cuối header. Luật trong
+`FoldsLawsTest`: mỗi fold `all` cho là fold `at` cho ở header của nó và chỉ ẩn dòng sâu hơn hoặc trống; sửa phía
+trên một fold dời nó theo số dòng thêm vào; sửa bên trong phần fold ẩn thì mở nó. `WrapFoldTest` thử wrap và fold
+trong editor. Lotuspad fold trong mọi editor code; "Wrap lines" trong Settings (`Prefs.wrap`, mặc định tắt) và
+Toggle Word Wrap trong palette bật wrap, palette có Fold, Unfold, Fold All và Unfold All.
+
 **Đồng bộ LSP tăng dần (5.5).** Với `TextDocumentSyncKind.Incremental`, mỗi `Change` thành một
 `didChange` với một content change cho mỗi thay thế, theo thứ tự `from` giảm dần. Vị trí lấy từ
 `change.before()`, là `(lineOf(from), from - lineStart(...))` tới vị trí tương tự cho `to`, còn văn bản là

@@ -7,9 +7,10 @@ import lotus.api.Node;
 import lotus.api.Position;
 
 /**
- * An editor's geometry, pure: lines, gutter, where the caret and selection are drawn, which index a point
- * falls on, and how far to scroll to show the caret. One line of text is one line on screen, tabs every
- * {@link Lines#TAB} columns; columns are measured on the line with tabs expanded.
+ * An editor's geometry, pure: rows, gutter, where the caret and selection are drawn, which index a point falls
+ * on, and how far to scroll to show the caret. What each row on screen shows is the {@link DisplayMap}'s to say
+ * (task 1.7): a line, or part of one when lines wrap (1.8), with the lines a fold hides left out (1.9). Tabs stop
+ * every {@link Lines#TAB} columns; columns are measured on the line with tabs expanded.
  */
 final class Editors {
 
@@ -17,36 +18,61 @@ final class Editors {
     }
 
     /**
-     * Sizes that follow from the editor's font.
+     * Sizes that follow from the editor's font, and how it lays out its rows.
      *
      * @param spec       the text's font, one line
-     * @param lineHeight one line's height
+     * @param lineHeight one row's height
      * @param advance    the width of one character of a monospaced font (used for the gutter and scrolling)
      * @param textLeft   where text starts, from the editor's left edge: after the gutter and a margin
      * @param gutter     the gutter's width (0 without line numbers)
+     * @param wrap       whether long lines wrap
+     * @param folding    whether lines fold, and the gutter has room for the fold markers
+     * @param minimap    whether the editor asks for a minimap
      */
-    record Metrics(TextSpec spec, float lineHeight, float advance, float textLeft, float gutter) {
+    record Metrics(TextSpec spec, float lineHeight, float advance, float textLeft, float gutter, boolean wrap,
+                   boolean folding, boolean minimap) {
     }
 
     static Metrics metrics(Node.Editor<?> ed, int lineCount, TextMeasurer text) {
         var spec = TextSpec.of(ed.style()).singleLine();
         float lineHeight = Math.max(1, text.measure("X", spec, Float.POSITIVE_INFINITY).height());
         float advance = Math.max(1, text.measure("0000000000", spec, Float.POSITIVE_INFINITY).width() / 10);
+        boolean folding = ed.assist().folding() && ed.lineNumbers();
         float gutter = 0;
         if (ed.lineNumbers()) {
             int digits = Math.max(3, String.valueOf(lineCount).length());
-            gutter = (digits + 2) * advance;
+            gutter = (digits + 2 + (folding ? 1 : 0)) * advance;
         }
-        return new Metrics(spec, lineHeight, advance, gutter + advance, gutter);
+        return new Metrics(spec, lineHeight, advance, gutter + advance, gutter, ed.assist().wrap(), folding,
+                ed.assist().minimap());
     }
 
-    /** How far the text can scroll up: until its last line sits at the bottom. */
-    static float maxY(Lines lines, Metrics m, Rect box) {
-        return Math.max(0, lines.count() * m.lineHeight() - box.height());
+    /** The display columns a row holds when lines wrap in box {@code b}; 0 when they do not. */
+    static int wrapColumns(Metrics m, Rect b) {
+        if (!m.wrap()) {
+            return 0;
+        }
+        float right = m.minimap() && b.width() >= MINI_WIDTH * 4 ? MINI_WIDTH : 0;
+        return Math.max(8, (int) ((b.width() - m.textLeft() - right - m.advance()) / m.advance()));
     }
 
-    /** How far the text can scroll left: until its longest line's end shows, with a little room. */
-    static float maxX(Lines lines, Metrics m, Rect box) {
+    /** The rows of {@code area}'s text in box {@code b}: its folds closed, wrapped as the editor asks. */
+    static DisplayMap map(Interaction.Area area, Metrics m, Rect b) {
+        return DisplayMap.cached(Lines.of(area.edit().shown()), m.folding() ? area.folds() : List.of(),
+                wrapColumns(m, b));
+    }
+
+    /** How far the text can scroll up: until its last row sits at the bottom. */
+    static float maxY(DisplayMap map, Metrics m, Rect box) {
+        return Math.max(0, map.rows() * m.lineHeight() - box.height());
+    }
+
+    /** How far the text can scroll left: until its longest line's end shows, with a little room; not when wrapping. */
+    static float maxX(DisplayMap map, Metrics m, Rect box) {
+        if (map.wrap() > 0) {
+            return 0;
+        }
+        var lines = map.lines();
         int longest = 0;
         for (int i = 0; i < lines.count(); i++) {
             longest = Math.max(longest, Lines.expand(lines.line(i)).length());
@@ -54,68 +80,110 @@ final class Editors {
         return Math.max(0, (longest + 2) * m.advance() + m.textLeft() - box.width());
     }
 
-    /** The x of index {@code i} within its line's text area, unscrolled (0 at the line's start). */
-    static float x(Lines lines, int i, Metrics m, TextMeasurer text) {
-        int line = lines.lineOf(i);
-        var raw = lines.line(line);
-        var shown = Lines.expand(raw);
-        return text.caretX(shown, m.spec(), Lines.expandedIndex(raw, i - lines.start(line)));
+    /**
+     * Row {@code row}'s part of its line, tabs expanded as on the whole line.
+     *
+     * @param raw   the whole line, as in the text
+     * @param base  where the line starts in the text
+     * @param from  where the row begins in the expanded line
+     * @param shown the row's text, expanded
+     */
+    record Segment(String raw, int base, int from, String shown) {
+        /** The index in {@code shown} of text offset {@code i}. */
+        int at(int i) {
+            return Lines.expandedIndex(raw, Math.clamp(i - base, 0, raw.length())) - from;
+        }
+
+        /** The text offset of index {@code k} of {@code shown}. */
+        int offset(int k) {
+            return base + Lines.rawIndex(raw, from + k);
+        }
     }
 
-    /** The index under {@code p}: the nearest caret position on the line under it. */
-    static int indexAt(Lines lines, Interaction.Area area, Metrics m, Rect box, Point p, TextMeasurer text) {
-        int line = Math.clamp((int) Math.floor((p.y() - box.y() + area.scrollY()) / m.lineHeight()), 0,
-                lines.count() - 1);
-        var raw = lines.line(line);
-        var shown = Lines.expand(raw);
-        int expanded = text.indexAt(shown, m.spec(), p.x() - box.x() - m.textLeft() + area.scrollX());
-        return lines.start(line) + Lines.rawIndex(raw, expanded);
+    static Segment segment(DisplayMap map, DisplayMap.Row row) {
+        var lines = map.lines();
+        var raw = lines.line(row.line());
+        int base = lines.start(row.line());
+        var full = Lines.expand(raw);
+        int e0 = Lines.expandedIndex(raw, row.start() - base);
+        int e1 = Lines.expandedIndex(raw, row.end() - base);
+        return new Segment(raw, base, e0, full.substring(e0, e1));
+    }
+
+    /** The x of offset {@code i} on row {@code row}, unscrolled (0 at the row's start), clamped to the row. */
+    static float x(DisplayMap map, int row, int i, Metrics m, TextMeasurer text) {
+        var r = map.row(row);
+        var seg = segment(map, r);
+        return text.caretX(seg.shown(), m.spec(), seg.at(Math.clamp(i, r.start(), r.end())));
+    }
+
+    /** The x of offset {@code i} on the row it is drawn on. */
+    static float x(DisplayMap map, int i, Metrics m, TextMeasurer text) {
+        return x(map, map.rowOf(i), i, m, text);
+    }
+
+    /** The row under {@code p}, kept on the map. */
+    private static int rowAt(DisplayMap map, Interaction.Area area, Metrics m, Rect box, Point p) {
+        return Math.clamp((int) Math.floor((p.y() - box.y() + area.scrollY()) / m.lineHeight()), 0, map.rows() - 1);
+    }
+
+    /** The index under {@code p}: the nearest caret position on the row under it. */
+    static int indexAt(DisplayMap map, Interaction.Area area, Metrics m, Rect box, Point p, TextMeasurer text) {
+        int row = rowAt(map, area, m, box, p);
+        var r = map.row(row);
+        var seg = segment(map, r);
+        int at = seg.offset(text.indexAt(seg.shown(), m.spec(), p.x() - box.x() - m.textLeft() + area.scrollX()));
+        if (at >= r.end() && r.end() < map.lines().end(r.line())) {
+            return map.offset(row, Integer.MAX_VALUE / 2); // the row's end belongs to the next row
+        }
+        return Math.clamp(at, r.start(), r.end());
     }
 
     /**
-     * The index of the character under {@code p}, if there is one: not in the gutter, not above the first line or
-     * below the last, not past the end of a line's last character. Unlike {@link #indexAt}, which gives the nearest
+     * The index of the character under {@code p}, if there is one: not in the gutter, not above the first row or
+     * below the last, not past the end of a row's last character. Unlike {@link #indexAt}, which gives the nearest
      * caret position, the character is the one whose cell holds the point. It is always inside the text.
      */
-    static java.util.OptionalInt charAt(Lines lines, Interaction.Area area, Metrics m, Rect box, Point p,
+    static java.util.OptionalInt charAt(DisplayMap map, Interaction.Area area, Metrics m, Rect box, Point p,
                                         TextMeasurer text) {
         float y = p.y() - box.y() + area.scrollY();
         float x = p.x() - box.x() - m.textLeft() + area.scrollX();
-        int line = (int) Math.floor(y / m.lineHeight());
-        if (y < 0 || x < 0 || line >= lines.count()) {
+        int row = (int) Math.floor(y / m.lineHeight());
+        if (y < 0 || x < 0 || row >= map.rows()) {
             return java.util.OptionalInt.empty();
         }
-        var raw = lines.line(line);
-        var shown = Lines.expand(raw);
-        int nearest = Lines.rawIndex(raw, text.indexAt(shown, m.spec(), x));
-        float edge = text.caretX(shown, m.spec(), Lines.expandedIndex(raw, nearest));
+        var r = map.row(row);
+        var seg = segment(map, r);
+        int nearest = Math.clamp(seg.offset(text.indexAt(seg.shown(), m.spec(), x)), r.start(), r.end());
+        float edge = text.caretX(seg.shown(), m.spec(), seg.at(nearest));
         if (x >= edge) {
-            return nearest < raw.length() ? java.util.OptionalInt.of(lines.start(line) + nearest)
-                    : java.util.OptionalInt.empty();
+            return nearest < r.end() ? java.util.OptionalInt.of(nearest) : java.util.OptionalInt.empty();
         }
-        int before = 0;
-        for (int b : Graphemes.boundaries(raw)) {
-            if (b >= nearest) {
+        int before = r.start();
+        for (int b : Graphemes.boundaries(seg.raw())) {
+            if (seg.base() + b >= nearest) {
                 break;
             }
-            before = b;
+            if (seg.base() + b >= r.start()) {
+                before = seg.base() + b;
+            }
         }
-        return java.util.OptionalInt.of(lines.start(line) + before);
+        return java.util.OptionalInt.of(before);
     }
 
     /** {@code area} scrolled just enough to show its caret, and kept in range. */
     static Interaction.Area reveal(Interaction.Area area, Metrics m, Rect box, TextMeasurer text) {
-        var lines = Lines.of(area.edit().shown());
+        var map = map(area, m, box);
         int caret = area.edit().shownCaret();
-        int line = lines.lineOf(caret);
-        float top = line * m.lineHeight();
+        int row = map.rowOf(caret);
+        float top = row * m.lineHeight();
         float y = area.scrollY();
         if (top < y) {
             y = top;
         } else if (top + m.lineHeight() > y + box.height()) {
             y = top + m.lineHeight() - box.height();
         }
-        float cx = x(lines, caret, m, text);
+        float cx = x(map, row, caret, m, text);
         float width = box.width() - m.textLeft() - m.advance();
         float x = area.scrollX();
         if (cx < x) {
@@ -123,16 +191,16 @@ final class Editors {
         } else if (cx > x + width) {
             x = cx - width + 4 * m.advance();
         }
-        return area.scrolled(Math.clamp(x, 0, Math.max(x, maxX(lines, m, box))), Math.clamp(y, 0, maxY(lines, m, box)));
+        return area.scrolled(Math.clamp(x, 0, Math.max(0, maxX(map, m, box))), Math.clamp(y, 0, maxY(map, m, box)));
     }
 
     /**
-     * {@code area} scrolled to show its caret, centring its line when it was off screen: what a find or
+     * {@code area} scrolled to show its caret, centring its row when it was off screen: what a find or
      * "go to line" should do, so the match has context above and below.
      */
     static Interaction.Area centre(Interaction.Area area, Metrics m, Rect box, TextMeasurer text) {
-        var lines = Lines.of(area.edit().shown());
-        float top = lines.lineOf(area.edit().shownCaret()) * m.lineHeight();
+        var map = map(area, m, box);
+        float top = map.rowOf(area.edit().shownCaret()) * m.lineHeight();
         boolean visible = top >= area.scrollY() && top + m.lineHeight() <= area.scrollY() + box.height();
         var moved = visible ? area : area.scrolled(area.scrollX(), top - (box.height() - m.lineHeight()) / 2);
         return reveal(clamp(moved, m, box), m, box, text);
@@ -140,9 +208,9 @@ final class Editors {
 
     /** {@code area} with its scroll kept in range for its text and box. */
     static Interaction.Area clamp(Interaction.Area area, Metrics m, Rect box) {
-        var lines = Lines.of(area.edit().shown());
-        return area.scrolled(Math.clamp(area.scrollX(), 0, maxX(lines, m, box)),
-                Math.clamp(area.scrollY(), 0, maxY(lines, m, box)));
+        var map = map(area, m, box);
+        return area.scrolled(Math.clamp(area.scrollX(), 0, maxX(map, m, box)),
+                Math.clamp(area.scrollY(), 0, maxY(map, m, box)));
     }
 
     /** Where the caret is, as people count: line and column from 1. */
@@ -152,9 +220,25 @@ final class Editors {
                 edit.selectionEnd() - edit.selectionStart(), edit.anchor());
     }
 
-    /** How many lines one page moves: the lines that fit, less one kept for context. */
+    /** How many rows one page moves: the rows that fit, less one kept for context. */
     static int page(Metrics m, Rect box) {
         return Math.max(1, (int) (box.height() / m.lineHeight()) - 1);
+    }
+
+    /**
+     * Where a caret at {@code caret} goes {@code n} rows down (up when negative) aiming for display column
+     * {@code goal} of the row, or the start or end of the text past the first or last row.
+     */
+    static int moveRows(DisplayMap map, int caret, int n, int goal) {
+        int row = map.rowOf(caret);
+        long to = (long) row + n;
+        if (to < 0) {
+            return 0;
+        }
+        if (to >= map.rows()) {
+            return map.lines().text().length();
+        }
+        return map.offset((int) to, goal);
     }
 
     // ---- what to draw ---------------------------------------------------------------------------
@@ -166,29 +250,45 @@ final class Editors {
         var lines = Lines.of(edit.shown());
         var m = metrics(ed, lines.count(), text);
         var b = box.bounds();
+        var map = map(area, m, b);
         float left = b.x() + m.textLeft() - area.scrollX();
-        int first = Math.max(0, (int) Math.floor(area.scrollY() / m.lineHeight()));
-        int last = Math.min(lines.count() - 1, (int) Math.floor((area.scrollY() + b.height()) / m.lineHeight()));
+        int first = Math.max(0, Math.min(map.rows() - 1, (int) Math.floor(area.scrollY() / m.lineHeight())));
+        int last = Math.min(map.rows() - 1, (int) Math.floor((area.scrollY() + b.height()) / m.lineHeight()));
         var rows = new ArrayList<Interaction.Row>();
-        var colours = Highlights.rows(id, ed.highlighter(), lines, first, last);
+        int firstLine = map.row(first).line();
+        var colours = Highlights.rows(id, ed.highlighter(), lines, firstLine, map.row(last).line());
+        var closed = new java.util.HashSet<Integer>();
+        map.folds().forEach(f -> closed.add(f.header()));
+        var ellipses = new ArrayList<Rect>();
         for (int i = first; i <= last; i++) {
-            var raw = lines.line(i);
+            var r = map.row(i);
+            var seg = segment(map, r);
             var runs = new ArrayList<lotus.api.Highlighter.Token>();
             if (!colours.isEmpty()) {
-                for (var t : colours.get(i - first).tokens()) { // into indices of the tab-expanded line
-                    int s0 = Math.min(t.start(), raw.length());
-                    int e0 = Math.min(t.end(), raw.length());
-                    if (e0 > s0) {
-                        runs.add(new lotus.api.Highlighter.Token(Lines.expandedIndex(raw, s0),
-                                Lines.expandedIndex(raw, e0), t.style()));
+                for (var t : colours.get(r.line() - firstLine).tokens()) { // into indices of the row's text
+                    int s0 = Math.min(t.start(), seg.raw().length());
+                    int e0 = Math.min(t.end(), seg.raw().length());
+                    int a = Math.max(0, Lines.expandedIndex(seg.raw(), s0) - seg.from());
+                    int z = Math.min(seg.shown().length(), Lines.expandedIndex(seg.raw(), e0) - seg.from());
+                    if (z > a) {
+                        runs.add(new lotus.api.Highlighter.Token(a, z, t.style()));
                     }
                 }
             }
-            rows.add(new Interaction.Row(i + 1, Lines.expand(raw), b.y() + i * m.lineHeight() - area.scrollY(), runs));
+            boolean firstRow = r.first(lines);
+            var fold = !m.folding() || !firstRow ? Interaction.FoldMark.NONE
+                    : closed.contains(r.line()) ? Interaction.FoldMark.FOLDED
+                    : Folds.foldable(lines, r.line()) ? Interaction.FoldMark.OPEN : Interaction.FoldMark.NONE;
+            float y = b.y() + i * m.lineHeight() - area.scrollY();
+            rows.add(new Interaction.Row(r.line() + 1, seg.shown(), y, runs, !firstRow, fold));
+            if (closed.contains(r.line()) && r.end() == lines.end(r.line())) { // a folded line ends in a marker
+                float x0 = left + text.caretX(seg.shown(), m.spec(), seg.shown().length()) + m.advance() / 2;
+                ellipses.add(new Rect(x0, y + m.lineHeight() * 0.2f, 3 * m.advance(), m.lineHeight() * 0.6f));
+            }
         }
         var selection = new ArrayList<Rect>();
         if (edit.hasSelection() && !edit.composing()) {
-            spans(lines, edit.selectionStart(), edit.selectionEnd(), first, last, m, b, area, text, selection, true);
+            spans(map, edit.selectionStart(), edit.selectionEnd(), first, last, m, b, area, text, selection, true);
         }
         var carets = new ArrayList<Rect>();
         for (var r : area.extra()) { // the other selections (task 1.6)
@@ -196,49 +296,53 @@ final class Editors {
                 continue;
             }
             if (!r.empty()) {
-                spans(lines, r.start(), r.end(), first, last, m, b, area, text, selection, true);
+                spans(map, r.start(), r.end(), first, last, m, b, area, text, selection, true);
             } else if (focused && caretOn) {
-                int line = lines.lineOf(r.head());
-                if (line >= first && line <= last) {
-                    carets.add(new Rect(left + x(lines, r.head(), m, text),
-                            b.y() + line * m.lineHeight() - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight()));
+                int row = map.rowOf(r.head());
+                if (row >= first && row <= last) {
+                    carets.add(new Rect(left + x(map, row, r.head(), m, text),
+                            b.y() + row * m.lineHeight() - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight()));
                 }
             }
         }
         var marks = new ArrayList<Rect>();
         for (var r : ed.marks()) {
             if (r.end() <= edit.shown().length()) {
-                spans(lines, r.start(), r.end(), first, last, m, b, area, text, marks, false);
+                spans(map, r.start(), r.end(), first, last, m, b, area, text, marks, false);
             }
         }
         var brackets = new ArrayList<Rect>();
         if (focused && !edit.hasSelection() && !edit.composing() && !ed.syntax().brackets().isEmpty()) {
             Brackets.at(edit.text(), edit.caret(), ed.syntax()).ifPresent(match -> {
-                spans(lines, match.bracket(), match.bracket() + 1, first, last, m, b, area, text, brackets, false);
-                spans(lines, match.partner(), match.partner() + 1, first, last, m, b, area, text, brackets, false);
+                spans(map, match.bracket(), match.bracket() + 1, first, last, m, b, area, text, brackets, false);
+                spans(map, match.partner(), match.partner() + 1, first, last, m, b, area, text, brackets, false);
             });
         }
         Optional<Rect> caret = Optional.empty();
         if (focused && caretOn && !edit.hasSelection()) {
             int at = edit.shownCaret();
-            int line = lines.lineOf(at);
-            caret = Optional.of(new Rect(left + x(lines, at, m, text), b.y() + line * m.lineHeight() - area.scrollY(),
+            int row = map.rowOf(at);
+            caret = Optional.of(new Rect(left + x(map, row, at, m, text), b.y() + row * m.lineHeight() - area.scrollY(),
                     Interaction.CARET_WIDTH, m.lineHeight()));
         }
         Optional<Rect> composition = edit.composition().map(c -> {
             int start = c.start();
             int end = c.start() + c.text().length();
-            int line = lines.lineOf(start);
-            float x0 = x(lines, start, m, text);
-            float x1 = x(lines, end, m, text);
-            return new Rect(left + x0, b.y() + (line + 1) * m.lineHeight() - area.scrollY() - 1, Math.max(0, x1 - x0), 1);
+            int row = map.rowOf(start);
+            float x0 = x(map, row, start, m, text);
+            float x1 = x(map, row, end, m, text);
+            return new Rect(left + x0, b.y() + (row + 1) * m.lineHeight() - area.scrollY() - 1, Math.max(0, x1 - x0), 1);
         });
         var guides = new ArrayList<Rect>();
         if (ed.indent().guides().isPresent()) {
             int step = ed.indent().columns();
             for (int i = first; i <= last; i++) {
+                var r = map.row(i);
+                if (!r.first(lines)) {
+                    continue; // a wrapped line's later rows carry no guides
+                }
                 float y = b.y() + i * m.lineHeight() - area.scrollY();
-                for (int c = 0; c < guideDepth(lines, i); c += step) {
+                for (int c = 0; c < guideDepth(lines, r.line()); c += step) {
                     guides.add(new Rect(left + text.caretX(" ".repeat(c), m.spec(), c), y, 1, m.lineHeight()));
                 }
             }
@@ -251,24 +355,25 @@ final class Editors {
                 end++; // an empty range still underlines the character after it
             }
             var spans = new ArrayList<Rect>();
-            spans(lines, start, end, first, last, m, b, area, text, spans, false);
+            spans(map, start, end, first, last, m, b, area, text, spans, false);
             for (var r : spans) {
                 waves.add(new Interaction.Wave(r, q.color()));
             }
         }
         var links = new ArrayList<Rect>();
         ed.assist().links().shown().filter(r -> r.end() <= edit.shown().length() && r.end() > r.start())
-                .ifPresent(r -> spans(lines, r.start(), r.end(), first, last, m, b, area, text, links, false));
+                .ifPresent(r -> spans(map, r.start(), r.end(), first, last, m, b, area, text, links, false));
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
-                brackets, caret, carets, composition, guides, waves, links, minimap(id, ed, lines, area, m, b),
-                bars(ed, lines, first, last, m, b, area), ghost(ed, edit, lines, first, last, m, b, left, area, text));
+                brackets, caret, carets, composition, guides, waves, links, minimap(id, ed, map, area, m, b),
+                bars(ed, map, first, last, m, b, area), ghost(ed, edit, map, first, last, m, b, left, area, text),
+                ellipses);
     }
 
     /**
      * Where the editor's {@link lotus.api.Ghost} is drawn: at its index, or after its line's text when text that is
      * not blank follows the index there; nothing while an input method composes, past the text, or off screen.
      */
-    private static Optional<Interaction.GhostText> ghost(Node.Editor<?> ed, TextEdit edit, Lines lines, int first,
+    private static Optional<Interaction.GhostText> ghost(Node.Editor<?> ed, TextEdit edit, DisplayMap map, int first,
                                                          int last, Metrics m, Rect b, float left, Interaction.Area area,
                                                          TextMeasurer text) {
         var g = ed.assist().ghost();
@@ -276,14 +381,15 @@ final class Editors {
             return Optional.empty();
         }
         int at = g.get().at();
-        int line = lines.lineOf(at);
-        if (line < first || line > last) {
+        var lines = map.lines();
+        int end = lines.end(lines.lineOf(at));
+        int from = edit.shown().subSequence(at, end).toString().isBlank() ? at : end;
+        int row = map.rowOf(from);
+        if (row < first || row > last || map.hidden(lines.lineOf(at))) {
             return Optional.empty();
         }
-        int end = lines.end(line);
-        int from = edit.shown().subSequence(at, end).toString().isBlank() ? at : end;
-        return Optional.of(new Interaction.GhostText(left + x(lines, from, m, text),
-                b.y() + line * m.lineHeight() - area.scrollY(), g.get().text(), g.get().color()));
+        return Optional.of(new Interaction.GhostText(left + x(map, row, from, m, text),
+                b.y() + row * m.lineHeight() - area.scrollY(), g.get().text(), g.get().color()));
     }
 
     // ---- diff bars --------------------------------------------------------------------------------
@@ -301,28 +407,41 @@ final class Editors {
      * gutter's right edge, from its first line's top to its last line's bottom. It sits in the space between the
      * numbers and the text, so the text does not move when marks come and go. A mark past the text is dropped.
      */
-    private static List<Interaction.Bar> bars(Node.Editor<?> ed, Lines lines, int first, int last, Metrics m, Rect b,
-                                              Interaction.Area area) {
+    private static List<Interaction.Bar> bars(Node.Editor<?> ed, DisplayMap map, int first, int last, Metrics m,
+                                              Rect b, Interaction.Area area) {
         var out = new ArrayList<Interaction.Bar>();
         if (m.gutter() <= 0) {
             return out;
         }
+        var lines = map.lines();
         float x = b.x() + m.gutter() - BAR_WIDTH;
         for (var mark : ed.assist().gutterMarks()) {
-            if (past(mark, lines) || mark.to() < first || mark.from() > last + 1) {
+            if (past(mark, lines)) {
                 continue;
             }
-            float top = b.y() + mark.from() * m.lineHeight() - area.scrollY();
+            int from = rowAbove(map, mark.from());
+            int to = mark.point() ? from : Math.max(from + 1, rowAbove(map, Math.min(mark.to(), lines.count())));
+            if (to < first || from > last + 1) {
+                continue;
+            }
+            float top = b.y() + from * m.lineHeight() - area.scrollY();
             if (mark.point()) {
                 out.add(new Interaction.Bar(new Rect(x - 2, top - POINT_HEIGHT / 2, BAR_WIDTH + 2, POINT_HEIGHT),
                         mark.color(), true));
             } else {
-                int to = Math.min(mark.to(), lines.count());
-                out.add(new Interaction.Bar(new Rect(x, top, BAR_WIDTH, (to - mark.from()) * m.lineHeight()),
+                out.add(new Interaction.Bar(new Rect(x, top, BAR_WIDTH, (to - from) * m.lineHeight()),
                         mark.color(), false));
             }
         }
         return out;
+    }
+
+    /** The row whose top is line {@code line}'s top: its first row; past the last line, the row count. */
+    private static int rowAbove(DisplayMap map, int line) {
+        if (line >= map.lines().count()) {
+            return map.rows();
+        }
+        return map.hidden(line) ? map.firstRow(line) + 1 : map.firstRow(line);
     }
 
     // ---- the minimap ------------------------------------------------------------------------------
@@ -338,29 +457,34 @@ final class Editors {
         return Optional.of(new Rect(b.x() + b.width() - MINI_WIDTH, b.y(), MINI_WIDTH, b.height()));
     }
 
-    /** The minimap's scale for a file of {@code lines} in an editor of box {@code b}. */
-    static MiniScale miniScale(Lines lines, Metrics m, Rect b) {
-        return new MiniScale(lines.count(), b.height(), m.lineHeight());
+    /** The minimap's scale for a text of {@code map}'s rows in an editor of box {@code b}. */
+    static MiniScale miniScale(DisplayMap map, Metrics m, Rect b) {
+        return new MiniScale(map.rows(), b.height(), m.lineHeight());
     }
 
-    private static Optional<Interaction.Minimap> minimap(NodeId id, Node.Editor<?> ed, Lines lines, Interaction.Area area,
-                                                        Metrics m, Rect b) {
+    private static Optional<Interaction.Minimap> minimap(NodeId id, Node.Editor<?> ed, DisplayMap map,
+                                                        Interaction.Area area, Metrics m, Rect b) {
         var strip = miniArea(ed, b);
         if (strip.isEmpty()) {
             return Optional.empty();
         }
         var a = strip.get();
-        var scale = miniScale(lines, m, b);
+        var lines = map.lines();
+        var scale = miniScale(map, m, b);
         float scroll = scale.shift(area.scrollY());
-        int first = (int) Math.floor(scroll / MINI_LINE);
-        int last = Math.min(lines.count() - 1, first + (int) Math.ceil(a.height() / MINI_LINE));
-        var colours = Highlights.rows(id, ed.highlighter(), lines, first, last);
+        int first = Math.min(map.rows() - 1, (int) Math.floor(scroll / MINI_LINE));
+        int last = Math.min(map.rows() - 1, first + (int) Math.ceil(a.height() / MINI_LINE));
+        int firstLine = map.row(first).line();
+        var colours = Highlights.rows(id, ed.highlighter(), lines, firstLine, map.row(last).line());
         var blocks = new ArrayList<Interaction.Block>();
         int maxCols = (int) ((a.width() - 8) / MINI_CHAR);
         for (int i = first; i <= last; i++) {
-            var raw = Lines.expand(lines.line(i));
+            var row = map.row(i);
+            var seg = segment(map, row);
+            var raw = seg.shown();
             float y = a.y() + i * MINI_LINE - scroll;
-            var tokens = colours.isEmpty() ? List.<lotus.api.Highlighter.Token>of() : colours.get(i - first).tokens();
+            var tokens = colours.isEmpty() ? List.<lotus.api.Highlighter.Token>of()
+                    : colours.get(row.line() - firstLine).tokens();
             int col = 0;
             while (col < raw.length() && col < maxCols) { // one block per run of non-blank characters
                 while (col < raw.length() && Character.isWhitespace(raw.charAt(col))) {
@@ -371,8 +495,10 @@ final class Editors {
                     col++;
                 }
                 if (col > start) {
-                    int at = start;
-                    var colour = tokens.stream().filter(t -> t.start() <= at && at < t.end())
+                    int at = start + seg.from();
+                    var colour = tokens.stream().filter(t -> Lines.expandedIndex(seg.raw(),
+                                    Math.min(t.start(), seg.raw().length())) <= at
+                                    && at < Lines.expandedIndex(seg.raw(), Math.min(t.end(), seg.raw().length())))
                             .flatMap(t -> t.style().color().stream()).findFirst();
                     blocks.add(new Interaction.Block(new Rect(a.x() + 4 + start * MINI_CHAR, y,
                             (Math.min(col, maxCols) - start) * MINI_CHAR, MINI_LINE * 0.75f), colour));
@@ -384,9 +510,10 @@ final class Editors {
             if (past(mark, lines)) {
                 continue;
             }
-            float y = a.y() + mark.from() * MINI_LINE - scroll;
-            int to = Math.min(mark.to(), lines.count());
-            ticks.add(new Interaction.Bar(new Rect(a.x() + 1, y, 2, mark.point() ? 1.5f : (to - mark.from()) * MINI_LINE),
+            int from = rowAbove(map, mark.from());
+            int to = Math.max(from + 1, rowAbove(map, Math.min(mark.to(), lines.count())));
+            float y = a.y() + from * MINI_LINE - scroll;
+            ticks.add(new Interaction.Bar(new Rect(a.x() + 1, y, 2, mark.point() ? 1.5f : (to - from) * MINI_LINE),
                     mark.color(), mark.point()));
         }
         return Optional.of(new Interaction.Minimap(a, blocks,
@@ -396,13 +523,22 @@ final class Editors {
     /** Where the caret of {@code area} is drawn in {@code box}, whether or not it blinks on now. */
     static Rect caretRect(LayoutBox<?> box, Node.Editor<?> ed, Interaction.Area area, TextMeasurer text) {
         var edit = area.edit();
-        var lines = Lines.of(edit.shown());
-        var m = metrics(ed, lines.count(), text);
+        var m = metrics(ed, Lines.of(edit.shown()).count(), text);
         var b = box.bounds();
+        var map = map(area, m, b);
         int at = edit.shownCaret();
-        int line = lines.lineOf(at);
-        return new Rect(b.x() + m.textLeft() - area.scrollX() + x(lines, at, m, text),
-                b.y() + line * m.lineHeight() - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight());
+        int row = map.rowOf(at);
+        return new Rect(b.x() + m.textLeft() - area.scrollX() + x(map, row, at, m, text),
+                b.y() + row * m.lineHeight() - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight());
+    }
+
+    /** The fold marker's place in the gutter of row {@code row}, when the editor folds. */
+    static Optional<Rect> foldMarker(Metrics m, Rect b, Interaction.Area area, int row) {
+        if (!m.folding() || m.gutter() <= 0) {
+            return Optional.empty();
+        }
+        return Optional.of(new Rect(b.x() + m.advance() * 0.25f, b.y() + row * m.lineHeight() - area.scrollY(),
+                m.advance() * 1.5f, m.lineHeight()));
     }
 
     /** How far to look for a non-blank line around a blank one, for its guides. */
@@ -446,22 +582,27 @@ final class Editors {
         return n == expanded.length() ? -1 : n;
     }
 
-    /** Rectangles covering {@code [from, to)} on the visible lines; selections reach past line ends. */
-    private static void spans(Lines lines, int from, int to, int first, int last, Metrics m, Rect b,
+    /** Rectangles covering {@code [from, to)} on the visible rows; selections reach past line ends. */
+    private static void spans(DisplayMap map, int from, int to, int first, int last, Metrics m, Rect b,
                               Interaction.Area area, TextMeasurer text, List<Rect> out, boolean pastEnd) {
-        int a = Math.max(lines.lineOf(from), first);
-        int z = Math.min(lines.lineOf(to), last);
+        int a = Math.max(map.rowOf(from), first);
+        int z = Math.min(map.rowOf(to), last);
         float left = b.x() + m.textLeft() - area.scrollX();
-        for (int line = a; line <= z; line++) {
-            int s = Math.max(from, lines.start(line));
-            int e = Math.min(to, lines.end(line));
-            float x0 = x(lines, s, m, text);
-            float x1 = x(lines, e, m, text);
-            if (pastEnd && to > lines.end(line)) {
+        var lines = map.lines();
+        for (int row = a; row <= z; row++) {
+            var r = map.row(row);
+            int s = Math.max(from, r.start());
+            int e = Math.min(to, r.end());
+            if (e < s) {
+                continue;
+            }
+            float x0 = x(map, row, s, m, text);
+            float x1 = x(map, row, e, m, text);
+            if (pastEnd && to > r.end() && r.end() == lines.end(r.line())) {
                 x1 += m.advance() / 2; // a selected line break shows as a sliver past the line's end
             }
             if (x1 > x0) {
-                out.add(new Rect(left + x0, b.y() + line * m.lineHeight() - area.scrollY(), x1 - x0, m.lineHeight()));
+                out.add(new Rect(left + x0, b.y() + row * m.lineHeight() - area.scrollY(), x1 - x0, m.lineHeight()));
             }
         }
     }

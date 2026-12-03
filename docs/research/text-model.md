@@ -219,6 +219,38 @@ Rows outside them are kept. The map is likely a second tree whose summaries incl
 widest row, which also removes `Editors.maxX`'s scan of every line per frame. Nothing in `Rope` blocks
 this. If 1.7 wants a generic sum tree, 1.2's tree can be extracted without changing a public type.
 
+Built (2026-12-03) more simply, with wrap (1.8) and folding (1.9). `lotus.core.DisplayMap` is a value made from
+the line index, the closed folds and the wrap width. With neither it is the identity: a row is a line and every
+question is answered from the line index, so an editor that wraps and folds nothing pays nothing. Otherwise it
+holds two arrays, each row's line and start, built in one pass over the shown lines (`DisplayMap.cached` keeps
+the last eight by text instance, folds and width, since a frame asks many times); a tree that updates by delta
+is left for when a file that wraps is too long for that pass. A line is cut after the last space that fits in
+`wrap` display columns, or where the row is full when none does; a character is never split, and a caret where
+a line is cut is on the row that begins there. A closed fold (`DisplayMap.Fold(header, last)`) keeps its header
+as a row and hides the rest. The editor (`Editors`) works on rows: layout, scrolling, the gutter (a number on a
+line's first row only), caret and selection rectangles, ↑ ↓ and Page Up/Down by rows, the point under the
+pointer, guides, the gutter's diff bars and the minimap. Wrapping is `editor.wrap(true)` and takes the text
+area's width (never under 8 columns); it turns sideways scrolling off. Laws in `DisplayMapLawsTest`: with no
+folds and no wrap row `r` is line `r`; a shown line's rows put together are the line, a hidden line has none;
+no row is wider than the wrap unless it holds one character; `rowOf` of a row's start is that row and rows go
+down as offsets go up; an offset comes back from its row and column. A wrapped row starts at the text's left
+edge, not at its line's indent.
+
+**Folding (1.9).** Built (2026-12-03), by indentation: `lotus.core.Folds` (pure) says a line heads a fold when
+the next line that is not blank is indented more, and the fold runs to the last line indented more before the
+first that is not (trailing blank lines stay out). An editor folds when it asks (`editor.folding(true)`) and
+shows line numbers: a chevron left in the gutter on each header (faint while open, a right-pointing one when
+closed) that a click toggles, a pill with three dots after a closed header's text, and keys: ⌥⌘[ ⌥⌘] (Ctrl+Alt+[
+and ]) close or open the innermost fold at the caret, with Shift every fold. The closed folds are runtime state
+in `Interaction.Area.folds`, never seen by the view; each edit, undo, redo and a text the program sets maps them
+through its delta (`Folds.map`): a fold moves with its lines, and one whose hidden lines the edit touches opens.
+A caret that lands in a hidden line (a selection, Go to Line, a search) opens the folds around it, and closing a
+fold over the caret moves it to the header's end. Laws in `FoldsLawsTest`: every fold `all` gives is the one
+`at` gives for its header and hides only deeper or blank lines; an edit above a fold moves it by the lines the
+edit adds; an edit inside what a fold hides opens it. `WrapFoldTest` drives wrap and folds in the editor.
+Lotuspad folds in every code editor; Settings' "Wrap lines" (`Prefs.wrap`, off by default) and Toggle Word
+Wrap in the palette wrap them, and the palette lists Fold, Unfold, Fold All and Unfold All.
+
 **Incremental LSP sync (5.5).** With `TextDocumentSyncKind.Incremental`, each `Change` becomes one
 `didChange` with one content change per replacement, in descending order of `from`. Positions come from
 `change.before()`: `(lineOf(from), from - lineStart(...))` to the same for `to`, and the text is
