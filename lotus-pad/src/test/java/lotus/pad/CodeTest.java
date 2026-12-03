@@ -52,6 +52,8 @@ class CodeTest {
         boolean failing;
         /** Definition finds nothing: the name is a stranger to the server. */
         boolean undefined;
+        /** What definition answers instead of the one place in lib.py, given the file asked in. */
+        java.util.function.Function<Path, List<Lsp.Location>> defined;
 
         @Override
         public Optional<String> language(Path file) {
@@ -119,6 +121,9 @@ class CodeTest {
             }
             if (undefined) {
                 return List.of();
+            }
+            if (defined != null) {
+                return defined.apply(file);
             }
             return List.of(new Lsp.Location(root.resolve("lib.py"),
                     new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9))));
@@ -1429,6 +1434,66 @@ class CodeTest {
         app.release().key("ctrl-minus").settle();
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
         assertThat(app.state().doc().orElseThrow().caret().index()).as("back where the click put the caret").isEqualTo(12);
+    }
+
+    /** On a definition itself (line 1's "value" is where the server says it is defined), the click lists its uses. */
+    @Example
+    void aCommandClickOnTheDefinitionItselfListsItsReferences() throws IOException {
+        var port = new Scripted();
+        port.defined = file -> List.of(new Lsp.Location(file, new Lsp.Span(new Lsp.Pos(1, 0), new Lsp.Pos(1, 5))));
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        var at = spot(app, 1, 2);
+        app.holdCommand().click(at[0], at[1]).settle();
+        assertThat(port.definitions).containsExactly("hover.py 1:2");
+        assertThat(app.state().doc().orElseThrow().name()).as("no jump: it is here").isEqualTo("hover.py");
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
+        var refs = (Code.Places) app.state().code().refs();
+        assertThat(refs.title()).isEqualTo("References to value");
+        assertThat(refs.rows()).hasSize(2);
+        app.release().press("def greet():").settle(); // a row is a click from its place
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
+    }
+
+    /** The server names the clicked file through another path to it (a link): still the definition itself. */
+    @Example
+    void theDefinitionItselfIsKnownWhenTheServerNamesTheFileThroughALink() throws IOException {
+        var link = root.resolveSibling(root.getFileName() + "-link");
+        Files.createSymbolicLink(link, root);
+        try {
+            var port = new Scripted();
+            port.defined = file -> List.of(new Lsp.Location(link.resolve(file.getFileName().toString()),
+                    new Lsp.Span(new Lsp.Pos(1, 0), new Lsp.Pos(1, 5))));
+            var app = hoverPad(port, Pad.Shell.NONE, 3);
+            var at = spot(app, 1, 2);
+            app.holdCommand().click(at[0], at[1]).settle();
+            assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
+        } finally {
+            Files.delete(link);
+        }
+    }
+
+    /** Several definitions (overloads, a declaration and its implementation) are listed to choose from, not jumped to. */
+    @Example
+    void aCommandClickOnANameDefinedInSeveralPlacesListsThem() throws IOException {
+        Files.writeString(root.resolve("other.py"), "def value():\n    pass\n");
+        var port = new Scripted();
+        var lib = new Lsp.Location(root.resolve("lib.py"), new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9)));
+        var other = new Lsp.Location(root.resolve("other.py"), new Lsp.Span(new Lsp.Pos(0, 4), new Lsp.Pos(0, 9)));
+        port.defined = file -> List.of(lib, other, lib); // the same place twice counts once
+        var app = hoverPad(port, Pad.Shell.NONE, 3);
+        var at = spot(app, 2, 7); // "value" in print(value)
+        app.holdCommand().click(at[0], at[1]).settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
+        var refs = (Code.Places) app.state().code().refs();
+        assertThat(refs.title()).isEqualTo("Definitions of value");
+        assertThat(refs.rows()).extracting(Code.Ref::line).containsExactly("def greet():", "def value():");
+        app.release().press("def value():").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("other.py");
+        // F12 lists them the same way
+        app.key("ctrl-minus").settle();
+        app.key("f12").settle();
+        assertThat(((Code.Places) app.state().code().refs()).title()).startsWith("Definitions");
     }
 
     @Example
