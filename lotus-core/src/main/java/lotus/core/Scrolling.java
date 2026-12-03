@@ -45,14 +45,17 @@ public final class Scrolling {
     }
 
     /**
-     * The scrolling boxes of {@code measured} (laid out unscrolled), with their ids, in tree order.
+     * The scrolling boxes of {@code measured} (laid out unscrolled), with their ids, in tree order. Worked out once
+     * per tree; the map cannot be changed.
      *
      * @return id to box
      */
     public static <M> Map<NodeId, LayoutBox<M>> boxes(Measured<M> measured) {
-        var out = new java.util.LinkedHashMap<NodeId, LayoutBox<M>>();
-        collect(measured.root(), NodeId.ROOT, out);
-        return out;
+        return measured.scrolling(() -> {
+            var out = new java.util.LinkedHashMap<NodeId, LayoutBox<M>>();
+            collect(measured.root(), NodeId.ROOT, out);
+            return out;
+        });
     }
 
     /**
@@ -64,7 +67,8 @@ public final class Scrolling {
         if (offsets.values().stream().allMatch(o -> o == 0)) {
             return measured;
         }
-        return new Measured<>(measured.viewport(), shift(measured.root(), NodeId.ROOT, 0, offsets));
+        return measured.shifted(offsets,
+                () -> new Measured<>(measured.viewport(), shift(measured.root(), NodeId.ROOT, 0, offsets)));
     }
 
     private static <M> LayoutBox<M> shift(LayoutBox<M> box, NodeId id, float dy, Map<NodeId, Float> offsets) {

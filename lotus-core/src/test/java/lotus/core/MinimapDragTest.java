@@ -52,6 +52,20 @@ class MinimapDragTest {
         return app.state().stream().filter(m -> m instanceof String s && s.startsWith("hover:")).toList();
     }
 
+    /** A word after blanks that reach past the strip's width draws no block, rather than one of negative width. */
+    @Example
+    void aWordPastTheStripsEdgeDrawsNothing() {
+        Program<String, String> program = Program.of("", lotus.api.Cmd.none(), (s, ui) -> Ui.<String>of().column(
+                Ui.<String>of().editor("short\n" + " ".repeat(80) + "far // " + "x".repeat(10), t -> t).minimap(true)
+                        .grow(1)).grow(1), (s, m) -> Next.of(m));
+        var app = Headless.start(program, Size.of(600, 300), Trees.TEXT, Platform.MAC).settle();
+        var mini = app.overlay().editors().values().iterator().next().minimap().orElseThrow();
+        assertThat(mini.blocks()).isNotEmpty().allSatisfy(b -> {
+            assertThat(b.rect().width()).isPositive();
+            assertThat(b.rect().right()).isLessThanOrEqualTo(mini.area().right());
+        });
+    }
+
     /** Behaviour 1: the band keeps the offset under the pointer that it had at the press, and does not jump. */
     @Example
     void draggingTheBandMovesItWithThePointer() {

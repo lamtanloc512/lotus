@@ -59,6 +59,10 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             "Liberation Sans", "Arial");
     /** The most shaped paragraphs kept. */
     private static final int MAX_PARAGRAPHS = 512;
+    /** The most measured sizes kept: layout measures every text of the tree each frame, so it needs them all. */
+    private static final int MAX_SIZES = 65_536;
+    /** The most characters of text the kept sizes may hold between them. */
+    private static final long MAX_SIZE_CHARS = 8_000_000;
     /** Skia's paragraph engine wants a finite width; this is wider than any screen. */
     private static final float UNBOUNDED_LAYOUT = 1_000_000f;
 
@@ -68,6 +72,9 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     private final List<Typeface> owned = new ArrayList<>();
     private final LinkedHashMap<Key, Paragraph> cache = new LinkedHashMap<>(64, 0.75f, true);
     private final java.util.HashMap<TextSpec, Float> leading = new java.util.HashMap<>();
+    private final Sizes sizes = new Sizes();
+    private int shaped;
+    private int inked;
     private final LinkedHashMap<InkKey, List<Ink>> inks = new LinkedHashMap<>(64, 0.75f, true);
     private final java.util.HashMap<Face, Typeface> typefaces = new java.util.HashMap<>();
     private final Shaper shaper = Shaper.make(FontMgr.getDefault());
@@ -155,6 +162,17 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
 
     @Override
     public Size measure(String text, TextSpec spec, float maxWidth) {
+        var key = new SizeKey(text, spec, maxWidth);
+        var known = sizes.get(key);
+        if (known != null) {
+            return known;
+        }
+        var size = measureParagraph(text, spec, maxWidth);
+        sizes.put(key, size);
+        return size;
+    }
+
+    private Size measureParagraph(String text, TextSpec spec, float maxWidth) {
         var p = paragraph(text, spec, 0xFF000000);
         p.layout(Float.isFinite(maxWidth) ? maxWidth : UNBOUNDED_LAYOUT);
         // an empty paragraph reports -Float.MAX_VALUE as its longest line
@@ -171,9 +189,62 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         if (spec.maxLines() > 0 || text.isEmpty()) {
             return 0;
         }
+        var key = new SizeKey(text, spec, MIN_CONTENT);
+        var known = sizes.get(key);
+        if (known != null) {
+            return known.width();
+        }
         var p = paragraph(text, spec, 0xFF000000);
         p.layout(UNBOUNDED_LAYOUT);
-        return (float) Math.ceil(Math.max(0, p.getMinIntrinsicWidth()));
+        float min = (float) Math.ceil(Math.max(0, p.getMinIntrinsicWidth()));
+        sizes.put(key, new Size(min, 0));
+        return min;
+    }
+
+    /** Paragraphs shaped so far: a measure of the work the caches save. For tests. */
+    int shaped() {
+        return shaped;
+    }
+
+    /** Paragraphs shaped into glyph runs to draw so far. For tests. */
+    int inked() {
+        return inked;
+    }
+
+    /** The width a {@link SizeKey} names for a text's min-content width rather than its size within a width. */
+    private static final float MIN_CONTENT = -1;
+
+    /** A size measured, or with {@link #MIN_CONTENT} a min-content width. */
+    private record SizeKey(String text, TextSpec spec, float maxWidth) {
+    }
+
+    /**
+     * Measured sizes, least recently used first, bounded in entries and in the characters their keys hold. Unlike
+     * paragraphs they are small, so there is room for every text of a long transcript.
+     */
+    private static final class Sizes {
+        private final LinkedHashMap<SizeKey, Size> map = new LinkedHashMap<>(256, 0.75f, true);
+        private long chars;
+
+        Size get(SizeKey key) {
+            return map.get(key);
+        }
+
+        void put(SizeKey key, Size size) {
+            if (map.put(key, size) == null) {
+                chars += key.text().length();
+            }
+            var it = map.entrySet().iterator();
+            while (map.size() > MAX_SIZES || chars > MAX_SIZE_CHARS) {
+                chars -= it.next().getKey().text().length();
+                it.remove();
+            }
+        }
+
+        void clear() {
+            map.clear();
+            chars = 0;
+        }
     }
 
     /** The caret position from Skia's shaped glyphs: exact with kerning, ligatures and fallback fonts. */
@@ -194,12 +265,24 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
 
     /** Draws {@code text} wrapped to {@code width}, its top-left corner at ({@code x}, {@code y}). */
     void draw(Canvas canvas, String text, TextSpec spec, int argb, float x, float y, float width) {
-        if (text.isEmpty()) {
+        if (text.isEmpty() || outside(canvas, text, spec, x, y, width + WIDTH_SLACK)) {
             return;
         }
         // a box is exactly as wide as its text measured, in whole pixels; laid out a hair narrower (the float
         // error of its place in the row) the last word would wrap or end in "…", so allow half a pixel
         paint(canvas, new Key(text, spec, argb, List.of()), width + WIDTH_SLACK, x, y + halfLeading(spec));
+    }
+
+    /**
+     * Whether none of {@code text}, laid out in {@code width} from ({@code x}, {@code y}), can show through the
+     * canvas's clip: its lines, with a font size of room around them for the half-leading and for glyphs that reach
+     * past the line box, lie outside it. A long transcript draws only the texts on screen, and shapes only those.
+     */
+    private boolean outside(Canvas canvas, String text, TextSpec spec, float x, float y, float width) {
+        float reach = spec.fontSize();
+        float height = measure(text, spec, width).height();
+        return canvas.quickReject(io.github.humbleui.types.Rect.makeXYWH(x - reach, y - reach,
+                Math.min(width, UNBOUNDED_LAYOUT) + 2 * reach, height + 2 * reach));
     }
 
     /** How much wider than its box a text may be laid out when it is drawn. */
@@ -318,6 +401,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             var p = paragraph(key.text(), key.spec(), key.argb(), key.runs());
             p.layout(width);
             ink = shapeLines(p, key, width);
+            inked++;
             inks.put(new InkKey(key, width), ink);
             if (inks.size() > MAX_PARAGRAPHS) {
                 var eldest = inks.entrySet().iterator().next();
@@ -588,6 +672,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
                     builder.addText(text.substring(at));
                 }
                 var p = builder.build();
+                shaped++;
                 cache.put(key, p);
                 if (cache.size() > MAX_PARAGRAPHS) {
                     var eldest = cache.entrySet().iterator().next();
@@ -608,6 +693,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         closed = true;
         cache.values().forEach(Paragraph::close);
         cache.clear();
+        sizes.clear();
         inks.values().forEach(list -> list.forEach(i -> i.blob().close()));
         inks.clear();
         typefaces.values().forEach(Typeface::close);

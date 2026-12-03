@@ -72,13 +72,61 @@ final class Editors {
         if (map.wrap() > 0) {
             return 0;
         }
-        var lines = map.lines();
-        int longest = 0;
-        for (int i = 0; i < lines.count(); i++) {
-            longest = Math.max(longest, Lines.expand(lines.line(i)).length());
-        }
-        return Math.max(0, (longest + 2) * m.advance() + m.textLeft() - box.width());
+        return Math.max(0, (longest(map.lines()) + 2) * m.advance() + m.textLeft() - box.width());
     }
+
+    /** The longest lines found last, by text (the same instance): finding one reads every line of the text. */
+    private static final java.util.Map<Same, Integer> LONGEST = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<Same, Integer> eldest) {
+            return size() > 8;
+        }
+    };
+
+    /** A text, told apart from others by identity: texts are immutable, and comparing two would read them. */
+    private record Same(CharSequence text) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Same s && s.text == text;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(text);
+        }
+    }
+
+    /** The length of the longest line of {@code lines}, tabs expanded; remembered for the last few texts. */
+    static int longest(Lines lines) {
+        var key = new Same(lines.text());
+        synchronized (LONGEST) {
+            var known = LONGEST.get(key);
+            if (known != null) {
+                return known;
+            }
+        }
+        var text = lines.text().toString(); // one pass over the characters, not a look-up per line
+        int longest = 0;
+        int column = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\n') {
+                longest = Math.max(longest, column);
+                column = 0;
+            } else {
+                column += c == '\t' ? Lines.TAB - column % Lines.TAB : 1;
+            }
+        }
+        longest = Math.max(longest, column);
+        synchronized (LONGEST) {
+            LONGEST.put(key, longest);
+            longestScans++;
+        }
+        return longest;
+    }
+
+    /** How many times {@link #longest} read a text's lines. For tests. */
+    static int longestScans;
 
     /**
      * Row {@code row}'s part of its line, tabs expanded as on the whole line.
@@ -191,7 +239,7 @@ final class Editors {
         } else if (cx > x + width) {
             x = cx - width + 4 * m.advance();
         }
-        return area.scrolled(Math.clamp(x, 0, Math.max(0, maxX(map, m, box))), Math.clamp(y, 0, maxY(map, m, box)));
+        return area.scrolled(scrollX(x, map, m, box), Math.clamp(y, 0, maxY(map, m, box)));
     }
 
     /**
@@ -209,8 +257,15 @@ final class Editors {
     /** {@code area} with its scroll kept in range for its text and box. */
     static Interaction.Area clamp(Interaction.Area area, Metrics m, Rect box) {
         var map = map(area, m, box);
-        return area.scrolled(Math.clamp(area.scrollX(), 0, maxX(map, m, box)),
-                Math.clamp(area.scrollY(), 0, maxY(map, m, box)));
+        return area.scrolled(scrollX(area.scrollX(), map, m, box), Math.clamp(area.scrollY(), 0, maxY(map, m, box)));
+    }
+
+    /**
+     * {@code x} kept between 0 and {@link #maxX}. Finding the longest line reads every line, so it is not asked when
+     * {@code x} is 0 or less: the text is not scrolled sideways, and 0 is in range whatever it is.
+     */
+    private static float scrollX(float x, DisplayMap map, Metrics m, Rect box) {
+        return x <= 0 ? 0 : Math.clamp(x, 0, maxX(map, m, box));
     }
 
     /** Where the caret is, as people count: line and column from 1. */
@@ -494,7 +549,7 @@ final class Editors {
                 while (col < raw.length() && !Character.isWhitespace(raw.charAt(col))) {
                     col++;
                 }
-                if (col > start) {
+                if (col > start && start < maxCols) { // a word that starts past the strip's edge shows nothing
                     int at = start + seg.from();
                     var colour = tokens.stream().filter(t -> Lines.expandedIndex(seg.raw(),
                                     Math.min(t.start(), seg.raw().length())) <= at

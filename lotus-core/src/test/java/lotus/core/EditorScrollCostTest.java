@@ -1,0 +1,47 @@
+package lotus.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import lotus.api.Next;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.api.Ui;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.constraints.CharRange;
+
+/** An editor scrolled sideways reads its text's lines for the longest one once per text, not once per event. */
+class EditorScrollCostTest {
+
+    @Example
+    void wheelingASidewaysScrolledEditorFindsTheLongestLineOnce() {
+        var text = new StringBuilder();
+        for (int i = 0; i < 2000; i++) {
+            text.append("line ").append(i).append(' ').append("x".repeat(200)).append('\n');
+        }
+        Program<String, String> program = Program.of(text.toString(), lotus.api.Cmd.none(),
+                (s, ui) -> Ui.<String>of().column(Ui.<String>of().editor(s, t -> t).autofocus(true).grow(1)).grow(1),
+                (s, m) -> Next.of(m));
+        var app = Headless.start(program, Size.of(600, 300), Trees.TEXT, Platform.MAC).settle();
+        app.key("end").settle();
+        var area = app.interaction().areas().values().iterator().next();
+        assertThat(area.scrollX()).as("scrolled sideways to the caret").isPositive();
+        int before = Editors.longestScans;
+        for (int i = 0; i < 20; i++) {
+            app.scroll(300, 150, 40);
+        }
+        assertThat(Editors.longestScans - before).isZero();
+    }
+
+    @Property
+    void theLongestLineIsTheWidestLineExpanded(@ForAll @CharRange(from = 'a', to = 'c') @CharRange(from = '\t', to = '\n')
+                                               String text, @ForAll boolean rope) {
+        var lines = rope ? Lines.of(lotus.api.Rope.of(text)) : Lines.of(text);
+        int widest = 0;
+        for (int i = 0; i < lines.count(); i++) {
+            widest = Math.max(widest, Lines.expand(lines.line(i)).length());
+        }
+        assertThat(Editors.longest(lines)).isEqualTo(widest);
+    }
+}
