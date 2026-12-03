@@ -1,5 +1,6 @@
 package lotus.api;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -16,8 +17,10 @@ import java.util.Objects;
  * @param within the box of the dragged node's parent, from the window's top-left corner, as laid out when the
  *               drag started ({@link Room#NONE} when unknown): a splitter between two panes reads where the
  *               pointer is in it as a fraction
+ * @param over   the keys of the keyed nodes under the pointer now, innermost first: where a dragged tab would
+ *               land
  */
-public record Drag(Phase phase, float dx, float dy, float x, float y, Room within) {
+public record Drag(Phase phase, float dx, float dy, float x, float y, Room within, List<Object> over) {
 
     /** A box in logical pixels from the window's top-left corner. Value type. */
     public record Room(float x, float y, float width, float height) {
@@ -40,6 +43,11 @@ public record Drag(Phase phase, float dx, float dy, float x, float y, Room withi
         this(phase, dx, dy, x, y, Room.NONE);
     }
 
+    /** A drag over no keyed node. */
+    public Drag(Phase phase, float dx, float dy, float x, float y, Room within) {
+        this(phase, dx, dy, x, y, within, List.of());
+    }
+
     /** Where the drag is. */
     public enum Phase {
         /** The button went down on the node. */
@@ -53,6 +61,7 @@ public record Drag(Phase phase, float dx, float dy, float x, float y, Room withi
     public Drag {
         Objects.requireNonNull(phase, "phase");
         Objects.requireNonNull(within, "within");
+        over = List.copyOf(over);
     }
 
     /** Where the pointer is across the parent's box along {@code axis}, from 0 to 1 (see {@link Room#fraction}). */

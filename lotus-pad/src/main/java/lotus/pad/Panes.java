@@ -151,10 +151,16 @@ record Panes(Pane root, int focused) {
      * goes if it held nothing else.
      */
     Panes drop(int doc) {
-        var at = focusedLeaf();
-        if (!at.tabs().contains(doc)) {
+        return dropFrom(focusedLeaf().id(), doc);
+    }
+
+    /** Document {@code doc} taken out of leaf {@code leaf} alone, as {@link #drop} does for the focused one. */
+    Panes dropFrom(int leaf, int doc) {
+        var found = leaf(leaf);
+        if (found.isEmpty() || !found.get().tabs().contains(doc)) {
             return this;
         }
+        var at = found.get();
         var rest = at.tabs().stream().filter(t -> t != doc).toList();
         int shown = at.shown() != doc ? at.shown() : neighbour(at.tabs(), doc, rest);
         var next = new Panes(replace(root, at.id(), l -> new Leaf(l.id(), rest, shown)), focused);
@@ -308,7 +314,7 @@ record Panes(Pane root, int focused) {
 
     // ---- in Lotuspad ------------------------------------------------------------------------------------
 
-    sealed interface Msg extends Pad.Msg permits SplitPane, Focus, FocusNext, ShowIn, Resize, In, ClosePane {
+    sealed interface Msg extends Pad.Msg permits SplitPane, Focus, FocusNext, ShowIn, Resize, In, ClosePane, DragTab {
     }
 
     /** Split the focused pane: {@link Axis#ROW} puts the new pane to the right, {@link Axis#COLUMN} below. */
@@ -335,6 +341,81 @@ record Panes(Pane root, int focused) {
     record In(int leaf, Pad.Msg msg) implements Msg {
     }
 
+    /**
+     * Tab {@code doc} of pane {@code leaf} dragged (task 2.8): dropped on a tab it takes that tab's place, on a pane
+     * it moves there; the keys under the pointer ({@link Drag#over}) say where: {@code tab-<leaf>-<doc>} and
+     * {@code pane-<leaf>}.
+     */
+    record DragTab(int leaf, int doc, Drag drag) implements Msg {
+    }
+
+    /** The key of the pill of tab {@code doc} in pane {@code leaf}. */
+    static String tabKey(int leaf, int doc) {
+        return "tab-" + leaf + "-" + doc;
+    }
+
+    /** Where a tab dragged from pane {@code from} lands when the keys under the pointer are {@code over}. */
+    record Landing(int leaf, Optional<Integer> before) {
+    }
+
+    /**
+     * The pane and the tab a tab dropped over {@code over} lands on: the innermost tab pill or pane named; empty
+     * when it is dropped on neither. Pure.
+     */
+    Optional<Landing> landing(List<Object> over) {
+        for (var key : over) {
+            if (key instanceof String k && k.startsWith("tab-")) {
+                var parts = k.split("-");
+                if (parts.length == 3) {
+                    try {
+                        int leaf = Integer.parseInt(parts[1]);
+                        int doc = Integer.parseInt(parts[2]);
+                        if (leaf(leaf).isPresent()) {
+                            return Optional.of(new Landing(leaf, Optional.of(doc)));
+                        }
+                    } catch (NumberFormatException e) {
+                        // not a tab's key
+                    }
+                }
+            }
+            if (key instanceof String k && k.startsWith("pane-")) {
+                try {
+                    int leaf = Integer.parseInt(k.substring(5));
+                    if (leaf(leaf).isPresent()) {
+                        return Optional.of(new Landing(leaf, Optional.empty()));
+                    }
+                } catch (NumberFormatException e) {
+                    // not a pane's key
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * The tab list with {@code doc} moved onto {@code onto}'s place: after it when it came from before it, else
+     * before it. Pure; the same tabs, in another order.
+     */
+    static <T> List<T> moved(List<T> tabs, java.util.function.ToIntFunction<T> id, int doc, int onto) {
+        int from = -1;
+        int to = -1;
+        for (int i = 0; i < tabs.size(); i++) {
+            if (id.applyAsInt(tabs.get(i)) == doc) {
+                from = i;
+            }
+            if (id.applyAsInt(tabs.get(i)) == onto) {
+                to = i;
+            }
+        }
+        if (from < 0 || to < 0 || from == to) {
+            return tabs;
+        }
+        var out = new ArrayList<>(tabs);
+        var t = out.remove(from);
+        out.add(to, t); // after the removal, index {@code to} is just after onto when from < to, onto itself else
+        return out;
+    }
+
     /** Close the focused pane: its tabs that no other pane shows close as Close All would close them. */
     record ClosePane() implements Msg {
     }
@@ -347,6 +428,21 @@ record Panes(Pane root, int focused) {
             case FocusNext(var delta) -> Next.of(focused(m, p.focusNext(delta)));
             case ShowIn(var leaf, var doc) -> Next.of(focused(m, p.focus(leaf).show(leaf, doc)));
             case Resize(var split, var axis, var drag) -> Next.of(m.panes(p.resize(split, drag.fraction(axis))));
+            case DragTab(var from, var doc, var drag) -> {
+                if (drag.phase() != Drag.Phase.END) {
+                    yield Next.of(m);
+                }
+                var landing = p.landing(drag.over()).or(() -> p.split() ? Optional.empty()
+                        : Optional.of(new Landing(p.focusedLeaf().id(), Optional.empty())));
+                if (landing.isEmpty() || landing.get().leaf() == from && landing.get().before().isEmpty()) {
+                    yield Next.of(m);
+                }
+                var to = landing.get();
+                var docs = to.before().map(onto -> moved(m.docs(), Pad.Tab::id, doc, onto)).orElse(m.docs());
+                var panes = to.leaf() == from ? p : p.show(to.leaf(), doc).dropFrom(from, doc);
+                var placed = m.docs(docs, indexOf(docs, doc)).panes(panes);
+                yield Next.of(focused(placed, panes.focus(to.leaf()).show(to.leaf(), doc)));
+            }
             case In(var leaf, var inner) -> Pad.update(focused(m, p.focus(leaf)), inner, env);
             case ClosePane() -> {
                 if (!p.split()) {

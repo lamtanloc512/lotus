@@ -78,4 +78,68 @@ class DragTest {
         }
         assertThat(new Drag(Drag.Phase.START, 0, 0, x, 0).fraction(Axis.COLUMN)).isEqualTo(0.5f);
     }
+
+    /** A tab: pressed, or dragged once the pointer moves; two other tabs beside it, keyed. */
+    private sealed interface TabMsg permits Pressed, Dragged {
+    }
+
+    private record Pressed(String tab) implements TabMsg {
+    }
+
+    private record Dragged(Drag drag) implements TabMsg {
+    }
+
+    private static Measured<TabMsg> tabs() {
+        Ui<TabMsg> ui = Ui.of();
+        Node<TabMsg> tree = ui.row(ui.each(List.of("a", "b", "c"), t -> "tab-" + t, t -> ui.row().width(100).height(30)
+                .onPress(new Pressed(t)).onDrag(Axis.ROW, Dragged::new)));
+        return Layout.measure(tree, lotus.core.Size.of(600, 300), Trees.TEXT);
+    }
+
+    private static List<TabMsg> sentTabs(Interaction.Step<TabMsg> step) {
+        var out = new ArrayList<TabMsg>();
+        for (var e : step.effects()) {
+            if (e instanceof Interaction.Send<TabMsg>(var d)) {
+                out.add(d);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Law: on a node that is pressed and dragged, a release within the slop is a press and nothing else; past it
+     * the press becomes a drag that starts where the button went down, names the keys under the pointer, and
+     * presses nothing.
+     */
+    @Property(tries = 200)
+    void aPressThatMovesFarEnoughIsADrag(@ForAll @IntRange(min = 10, max = 90) int x0,
+                                         @ForAll @IntRange(min = -60, max = 260) int dx) {
+        var m = tabs();
+        var s = Interaction.<TabMsg>initial();
+        var down = Interaction.step(s, new Interaction.PointerInput(new Pointer.Down(Point.of(x0, 15))), m, Trees.TEXT,
+                Platform.MAC);
+        assertThat(sentTabs(down)).isEmpty();
+        var move = Interaction.step(down.state(), new Interaction.PointerInput(new Pointer.Move(Point.of(x0 + dx, 15))),
+                m, Trees.TEXT, Platform.MAC);
+        var up = Interaction.step(move.state(), new Interaction.PointerInput(new Pointer.Up(Point.of(x0 + dx, 15))), m,
+                Trees.TEXT, Platform.MAC);
+        if (Math.abs(dx) < Pointer.SLOP) {
+            assertThat(sentTabs(move)).isEmpty();
+            assertThat(sentTabs(up)).containsExactly(new Pressed("a"));
+            return;
+        }
+        var moved = sentTabs(move);
+        assertThat(moved).hasSize(2);
+        var start = ((Dragged) moved.get(0)).drag();
+        assertThat(start.phase()).isEqualTo(Drag.Phase.START);
+        assertThat(start.x()).isEqualTo(x0);
+        assertThat(start.over()).containsExactly("tab-a");
+        var end = ((Dragged) sentTabs(up).getFirst()).drag();
+        assertThat(sentTabs(up)).hasSize(1);
+        assertThat(end.phase()).isEqualTo(Drag.Phase.END);
+        assertThat(end.dx()).isEqualTo(dx);
+        int x = x0 + dx;
+        assertThat(end.over()).isEqualTo(x < 0 || x >= 300 ? List.of() : List.of("tab-" + "abc".charAt(x / 100)));
+        assertThat(end.within()).isEqualTo(new Drag.Room(0, 0, 600, 300));
+    }
 }

@@ -251,7 +251,8 @@ final class PadView {
                 .filter(i -> in.isEmpty() || in.get().tabs().contains(m.docs().get(i).id())).toList();
         boolean focused = in.isEmpty() || in.get().id() == m.panes().focusedLeaf().id();
         java.util.function.UnaryOperator<Msg> via = msg -> focused ? msg : new Panes.In(in.get().id(), msg);
-        return ui.row(ui.each(indices, i -> m.docs().get(i).id(), i -> {
+        int leaf = in.map(Panes.Leaf::id).orElse(m.panes().focusedLeaf().id());
+        return ui.row(ui.each(indices, i -> Panes.tabKey(leaf, m.docs().get(i).id()), i -> {
             var d = m.docs().get(i);
             boolean shown = focused ? i == m.active() : d.id() == in.get().shown();
             Node<Msg> close = d.pinned() ? k.slot(k.icon(Icons.PIN, k.metrics(Kit.Size.XS).icon()).color(t.mutedForeground()))
@@ -262,6 +263,7 @@ final class PadView {
             Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(in.get().id(), d.id());
             return k.tab(fileGlyph(k, d.name(), 15), d.name(), shown, d.preview(), close, show)
                     .onDoublePress(via.apply(new Pad.Keep(i)))
+                    .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(leaf, d.id(), drag))
                     .onContextMenu(a -> via.apply(new Menus.ShowMenu(new Menus.Tab(i), a)));
         })).gap(t.space(1)).align(Align.CENTER);
     }

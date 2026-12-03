@@ -149,7 +149,113 @@ class PanesTest {
         assertThat(((Panes.Split) p.resize(9, 0.99f).root()).ratio()).isEqualTo(0.9f);
     }
 
+    /**
+     * Law: moving a tab onto another keeps the same tabs, puts it beside the one it was dropped on (after it when
+     * it came from before), and leaves the others in their order.
+     */
+    @Property(tries = 1000)
+    void aMovedTabLandsBesideTheOneItWasDroppedOn(@ForAll("orders") List<Integer> tabs, @ForAll int i, @ForAll int j) {
+        if (tabs.isEmpty()) {
+            return;
+        }
+        int doc = tabs.get(Math.floorMod(i, tabs.size()));
+        int onto = tabs.get(Math.floorMod(j, tabs.size()));
+        var after = Panes.moved(tabs, Integer::intValue, doc, onto);
+        assertThat(after).containsExactlyInAnyOrderElementsOf(tabs);
+        var others = tabs.stream().filter(t -> t != doc).toList();
+        assertThat(after.stream().filter(t -> t != doc).toList()).isEqualTo(others);
+        if (doc != onto) {
+            int expected = after.indexOf(onto) + (tabs.indexOf(doc) < tabs.indexOf(onto) ? 1 : -1);
+            assertThat(after.indexOf(doc)).isEqualTo(expected);
+        } else {
+            assertThat(after).isEqualTo(tabs);
+        }
+    }
+
+    @Provide
+    Arbitrary<List<Integer>> orders() {
+        return Arbitraries.integers().between(0, 30).set().ofMaxSize(8).map(ArrayList::new).map(l -> {
+            java.util.Collections.shuffle(l, new java.util.Random(l.size()));
+            return (List<Integer>) l;
+        });
+    }
+
+    /** Law: the key of a tab's pill reads back as that pane and tab, the innermost key winning. */
+    @Property
+    void aTabsKeyReadsBack(@ForAll("steps") List<Step> steps, @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 1_000_000) int doc) {
+        var p = run(steps).panes();
+        for (var l : p.leaves()) {
+            var over = List.<Object>of(Panes.tabKey(l.id(), doc), "pane-" + p.leaves().getFirst().id(), 42);
+            assertThat(p.landing(over)).contains(new Panes.Landing(l.id(), java.util.Optional.of(doc)));
+            assertThat(p.landing(List.of("x", "pane-" + l.id()))).contains(new Panes.Landing(l.id(),
+                    java.util.Optional.empty()));
+        }
+        assertThat(p.landing(List.of("tab-x-1", "pane-999", "tab-999-1"))).isEmpty();
+    }
+
     // ---- in the app -------------------------------------------------------------------------------
+
+    /** The middle of the node keyed {@code key}, as laid out. */
+    private static lotus.core.Point at(Headless<Pad.Model, Pad.Msg> app, Object key) {
+        var box = find(app.measured().root(), key).orElseThrow(() -> new AssertionError("no node keyed " + key));
+        var b = box.bounds();
+        return lotus.core.Point.of(b.x() + b.width() / 2, b.y() + b.height() / 2);
+    }
+
+    private static java.util.Optional<lotus.core.LayoutBox<Pad.Msg>> find(lotus.core.LayoutBox<Pad.Msg> box, Object key) {
+        if (box.node() instanceof lotus.api.Node.Keyed<Pad.Msg> k && k.key().value().equals(key)) {
+            return java.util.Optional.of(box);
+        }
+        for (var c : box.children()) {
+            var f = find(c, key);
+            if (f.isPresent()) {
+                return f;
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
+    @Example
+    void draggingATabReordersItAndMovesItToAnotherPane() {
+        var app = pad().doubleClick("a.txt").settle().doubleClick("b.txt").settle();
+        int a = app.state().docs().get(0).id();
+        int b = app.state().docs().get(1).id();
+        int leaf = app.state().panes().focusedLeaf().id();
+        // b dragged onto a in the title bar: b comes first
+        var from = at(app, Panes.tabKey(leaf, b));
+        var to = at(app, Panes.tabKey(leaf, a));
+        app.feedDrag(from.x(), from.y(), to.x(), to.y()).settle();
+        assertThat(app.state().docs()).extracting(Pad.Tab::id).containsExactly(b, a);
+        assertThat(app.state().tab().orElseThrow().id()).isEqualTo(b);
+        // a short move is a press: a is shown
+        var pa = at(app, Panes.tabKey(leaf, a));
+        app.feedDrag(pa.x(), pa.y(), pa.x() + 2, pa.y()).settle();
+        assertThat(app.state().tab().orElseThrow().id()).isEqualTo(a);
+        assertThat(app.state().docs()).extracting(Pad.Tab::id).containsExactly(b, a);
+
+        // split, then drag b from the right pane onto the left pane's text: it moves there
+        app.send(new Pad.Show(0)).key("mod-backslash").settle();
+        var p = app.state().panes();
+        int left = p.leaves().get(0).id();
+        int right = p.leaves().get(1).id();
+        app.send(new Panes.In(right, new Pad.Show(1))).settle(); // the right pane shows a too
+        assertThat(app.state().panes().leaf(right).orElseThrow().tabs()).containsExactly(b, a);
+        var tab = at(app, Panes.tabKey(right, a));
+        var pane = at(app, "pane-" + left);
+        app.feedDrag(tab.x(), tab.y(), pane.x(), pane.y() + 200).settle();
+        p = app.state().panes();
+        assertThat(p.leaf(right).orElseThrow().tabs()).containsExactly(b);
+        assertThat(p.leaf(left).orElseThrow().tabs()).containsExactly(b, a);
+        assertThat(p.focused()).isEqualTo(left);
+        assertThat(app.state().tab().orElseThrow().id()).isEqualTo(a);
+        // the right pane's last tab dragged away: the pane goes
+        var last = at(app, Panes.tabKey(right, b));
+        var onto = at(app, Panes.tabKey(left, a));
+        app.feedDrag(last.x(), last.y(), onto.x(), onto.y()).settle();
+        assertThat(app.state().panes().split()).isFalse();
+        assertThat(app.state().docs()).extracting(Pad.Tab::id).containsExactly(a, b);
+    }
+
 
     private Path root;
 
