@@ -147,16 +147,17 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
         for (var g : before.ghosts()) {
             returning.put(g.id(), g);
         }
-        walk(laidOut.root(), placed.root(), new ArrayList<>(), (steps, laid, at) -> {
+        var laidStaged = laidOut.index().staged();
+        var placedStaged = placed.index().staged();
+        for (int i = 0; i < laidStaged.size(); i++) {
+            var laid = laidStaged.get(i).box();
+            var at = i < placedStaged.size() ? placedStaged.get(i).box() : laid;
             if (!(laid.content() instanceof Node.Box<?> b)) {
-                return;
+                continue;
             }
             var enter = b.style().enter();
             var exit = b.style().exit();
-            if (enter.isEmpty() && exit.isEmpty()) {
-                return;
-            }
-            var id = new NodeId(steps);
+            var id = laidStaged.get(i).id();
             var old = before.present().get(id);
             Track progress;
             if (reduce || !before.mounted()) {
@@ -172,7 +173,7 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
                 progress = Track.at(1);
             }
             present.put(id, new Presence(progress, laid, at.bounds().y() - laid.bounds().y()));
-        });
+        }
         var ghosts = new ArrayList<Ghost>();
         if (!reduce) {
             for (var g : before.ghosts()) {
@@ -289,16 +290,14 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
      */
     static <M> Map<LayoutBox<?>, Layer> layers(Stage stage, double now, boolean reduce, Measured<M> placed, Base base) {
         var out = new IdentityHashMap<LayoutBox<?>, Layer>();
-        walk(placed.root(), placed.root(), new ArrayList<>(), (steps, box, _) -> {
+        for (var spot : placed.index().layered()) {
+            var box = spot.box();
             if (!(box.content() instanceof Node.Box<?> b)) {
-                return;
+                continue;
             }
             var st = b.style();
             boolean stages = st.enter().isPresent() || st.exit().isPresent();
-            if (!stages && st.cycle().isEmpty() && !fades(st)) {
-                return;
-            }
-            var id = new NodeId(steps);
+            var id = spot.id();
             float opacity = base.opacity(id, box, b);
             var layer = new Layer(opacity, 0, 0, 1, 0, Optional.empty());
             var p = stages ? stage.present().get(id) : null;
@@ -319,7 +318,7 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
             if (!layer.plain()) {
                 out.put(box, layer);
             }
-        });
+        }
         return out;
     }
 
@@ -367,7 +366,7 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
             return false;
         }
         var root = placed.root();
-        return cycling(root, root, root.bounds());
+        return placed.index().cycling(() -> cycling(root, root, root.bounds()));
     }
 
     private static boolean cycling(LayoutBox<?> root, LayoutBox<?> box, Rect clip) {

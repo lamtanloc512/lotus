@@ -272,6 +272,14 @@ public final class Rope implements CharSequence {
         return o == this || o instanceof Rope r && RopeTree.same(root, r.root);
     }
 
+    /**
+     * Whether the text is {@code s}, without building a string: by length and hash first, so a text that differs
+     * answers at once. Law: {@code contentEquals(s) == toString().equals(s)}.
+     */
+    public boolean contentEquals(String s) {
+        return s.length() == length() && s.hashCode() == hashCode() && RopeTree.matches(root, s, 0) == s.length();
+    }
+
     /** The {@link String#hashCode} of the content, which a tree can combine from its chunks. */
     @Override
     public int hashCode() {

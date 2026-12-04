@@ -61,29 +61,12 @@ public final class FocusTree {
 
     /** Every focusable node, in Tab order. */
     public static <M> List<Target<M>> focusables(Measured<M> measured) {
-        var out = new ArrayList<Target<M>>();
-        var path = new ArrayList<LayoutBox<M>>();
-        walk(measured.root(), NodeId.ROOT, path, out);
-        return List.copyOf(out);
+        return measured.index().focusables();
     }
 
     /** The boxes whose style asks to be scrolled into view when they appear ({@link lotus.api.Style#reveal}). */
     public static <M> List<Target<M>> revealing(Measured<M> measured) {
-        var out = new ArrayList<Target<M>>();
-        var path = new ArrayList<LayoutBox<M>>();
-        revealing(measured.root(), NodeId.ROOT, path, out);
-        return List.copyOf(out);
-    }
-
-    private static <M> void revealing(LayoutBox<M> box, NodeId id, List<LayoutBox<M>> path, List<Target<M>> out) {
-        path.add(box);
-        if (box.content() instanceof Node.Box<M> b && b.style().reveal().orElse(false)) {
-            out.add(new Target<>(id, path));
-        }
-        for (var child : box.children()) {
-            revealing(child, id.child(step(box, child)), path, out);
-        }
-        path.removeLast();
+        return measured.index().revealing();
     }
 
     /** The node with {@code id}, if the tree still has it. */
@@ -166,33 +149,7 @@ public final class FocusTree {
 
     /** What the first box with an {@link Handler.OnChord} (in tree order) makes of the waiting strokes, if any box has one. */
     static <M> Optional<Handler.OnChord<M>> chordSink(Measured<M> measured) {
-        var stack = new java.util.ArrayDeque<LayoutBox<M>>();
-        stack.push(measured.root());
-        while (!stack.isEmpty()) {
-            var box = stack.pop();
-            if (box.content() instanceof Node.Box<M> b) {
-                for (var h : b.handlers()) {
-                    if (h instanceof Handler.OnChord<M> sink) {
-                        return Optional.of(sink);
-                    }
-                }
-            }
-            for (int i = box.children().size() - 1; i >= 0; i--) {
-                stack.push(box.children().get(i));
-            }
-        }
-        return Optional.empty();
-    }
-
-    private static <M> void walk(LayoutBox<M> box, NodeId id, List<LayoutBox<M>> path, List<Target<M>> out) {
-        path.add(box);
-        if (focusable(box)) {
-            out.add(new Target<>(id, path));
-        }
-        for (var child : box.children()) {
-            walk(child, id.child(step(box, child)), path, out);
-        }
-        path.removeLast();
+        return measured.index().chordSink();
     }
 
     private static Object step(LayoutBox<?> parent, LayoutBox<?> child) {

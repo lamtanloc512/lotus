@@ -33,6 +33,13 @@ class RopeLawsTest {
     }
 
     @Property
+    void contentEqualsAgreesWithTheString(@ForAll("ropes") Rope r, @ForAll("strings") String s) {
+        assertThat(r.contentEquals(s)).isEqualTo(r.toString().equals(s));
+        assertThat(r.contentEquals(r.toString())).isTrue();
+        assertThat(r.concat(Rope.of(s)).contentEquals(r.toString() + s)).isTrue();
+    }
+
+    @Property
     void concatIsAssociative(@ForAll("ropes") Rope a, @ForAll("ropes") Rope b, @ForAll("ropes") Rope c) {
         assertThat(a.concat(b).concat(c)).isEqualTo(a.concat(b.concat(c)));
     }

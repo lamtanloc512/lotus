@@ -1,0 +1,217 @@
+package lotus.pad;
+
+import java.lang.management.ManagementFactory;
+import java.nio.file.Files;
+import java.util.*;
+import lotus.agent.AgentEvent;
+import lotus.agent.SavedSession;
+import lotus.agent.Session;
+import lotus.agent.SessionCodec;
+import lotus.api.Platform;
+import lotus.core.Interaction;
+import lotus.core.Layout;
+import lotus.core.Point;
+import lotus.kit.Theme;
+import lotus.render.SkiaText;
+
+/**
+ * What a long agent session costs, against its length: the time and the bytes allocated per frame, per input event
+ * and per message, {@code Session.apply} per streamed delta, and what one save encodes. Not a test: {@code mvn verify}
+ * never runs it. Modes {@code frames} ({@code -Dbench.items=100,500,2000}), {@code apply}, {@code codec} and
+ * {@code grow} ({@code -Dbench.grow=3000}).
+ *
+ * <pre>
+ * java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/test-classes:lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.LongBench frames apply codec
+ * </pre>
+ */
+final class LongBench {
+    static final com.sun.management.ThreadMXBean TMX = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+    static long alloc() { return TMX.getThreadAllocatedBytes(Thread.currentThread().threadId()); }
+
+    static final class Acc {
+        final String name; final List<Long> ns = new ArrayList<>(); long bytes; int n;
+        Acc(String name) { this.name = name; }
+        void add(long t, long b) { ns.add(t); bytes += b; n++; }
+        String toString2() {
+            if (ns.isEmpty()) return name + " -";
+            var s = new ArrayList<>(ns); Collections.sort(s);
+            return String.format(Locale.ROOT, "%s %.2f/%.2f ms %,d KB", name, s.get(s.size() / 2) / 1e6,
+                    s.get(Math.min(s.size() - 1, (int) (s.size() * 0.95))) / 1e6, bytes / Math.max(1, n) / 1024);
+        }
+    }
+
+    interface Body { void run(); }
+    static void time(Acc a, Body b) { long b0 = alloc(), t0 = System.nanoTime(); b.run(); a.add(System.nanoTime() - t0, alloc() - b0); }
+
+    public static void main(String[] args) throws Exception {
+        var which = List.of(args);
+        var theme = Theme.light();
+        if (which.contains("frames")) {
+            try (var skia = SkiaText.of(theme.fonts().sans())) {
+                for (var n : System.getProperty("bench.items", "100,500,2000").split(",")) frames(theme, skia, Integer.parseInt(n));
+            }
+        }
+        if (which.contains("apply")) apply();
+        if (which.contains("codec")) codec();
+        if (which.contains("grow")) {
+            try (var skia = SkiaText.of(theme.fonts().sans())) { grow(theme, skia); }
+        }
+    }
+
+    static void frames(Theme theme, SkiaText skia, int items) throws Exception {
+        var root = Files.createTempDirectory("lb");
+        var rig = FrameBench.Rig.start(root, theme, skia, h -> { });
+        rig.paint = false;
+        rig.state = rig.state.harness(rig.state.harness().put(FrameBench.transcript(items, Session.Phase.RUNNING)));
+        rig.queue.add(new Harness.Event("s1", new AgentEvent.Text("stream", "")));
+        rig.warm(30);
+        int nodes = count(rig.measured.root());
+        Acc tick = new Acc("tick"), overlay = new Acc("overlay"), next = new Acc("nextFrameAt"), move = new Acc("mouseMove(tick+move)"),
+                wheel = new Acc("wheel(tick+wheel)"), update = new Acc("update"), view = new Acc("view"), layout = new Acc("layout"),
+                refresh = new Acc("refresh(tick+refresh)");
+        // rest frames: nothing happens (what a spinner or blink frame costs before paint)
+        for (int i = 0; i < 60; i++) {
+            rig.now += 1.0 / 60;
+            time(tick, () -> rig.input = Interaction.step(rig.input, new Interaction.Tick(rig.now), rig.measured, rig.text, Platform.MAC).state());
+            time(overlay, () -> Interaction.overlay(rig.input, rig.measured, rig.text, Platform.MAC));
+            time(next, () -> Interaction.nextFrameAt(rig.input, rig.measured, Platform.MAC));
+        }
+        for (int i = 0; i < 60; i++) {
+            rig.now += 1.0 / 60;
+            int x = 300 + i * 5;
+            time(move, () -> rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Move(Point.of(x, 400)))));
+        }
+        for (int i = 0; i < 60; i++) {
+            rig.now += 1.0 / 60;
+            float dy = (i / 15) % 2 == 0 ? -40 : 40;
+            time(wheel, () -> rig.feed(new Interaction.Wheel(Point.of(500, 400), 0, dy)));
+            Interaction.overlay(rig.input, rig.measured, rig.text, Platform.MAC);
+        }
+        rig.queue.clear();
+        for (int i = 0; i < 60; i++) {
+            rig.now += 1.0 / 60;
+            var msg = new Harness.Event("s1", new AgentEvent.Text("stream", "word "));
+            time(update, () -> rig.state = rig.program.step(rig.state, msg).state());
+            var node = new Object[1];
+            time(view, () -> node[0] = rig.program.render(rig.state));
+            @SuppressWarnings("unchecked") var tree = (lotus.api.Node<Pad.Msg>) node[0];
+            time(layout, () -> rig.measured = Layout.measure(tree, lotus.core.Size.of(1200, 800), rig.text));
+            time(refresh, () -> rig.feed(new Interaction.Refresh()));
+            Interaction.overlay(rig.input, rig.measured, rig.text, Platform.MAC);
+        }
+        System.out.printf(Locale.ROOT, "items %d, %,d layout boxes (median/p95, alloc per call)%n", items, nodes);
+        for (var a : List.of(tick, overlay, next, move, wheel, update, view, layout, refresh)) System.out.println("  " + a.toString2());
+    }
+
+    static int count(lotus.core.LayoutBox<?> b) { int n = 1; for (var c : b.children()) n += count(c); return n; }
+
+    /** Session.apply per streamed delta: against items and the streaming reply's length. */
+    static void apply() {
+        for (int items : new int[] {100, 1000, 5000}) {
+            for (int len : new int[] {1_000, 20_000, 100_000}) {
+                var s0 = FrameBench.transcript(items, Session.Phase.RUNNING);
+                s0 = Session.apply(s0, new AgentEvent.Text("stream", "x".repeat(len)));
+                var ev = new AgentEvent.Text("stream", "word ");
+                var s = s0;
+                for (int i = 0; i < 2000; i++) s = Session.apply(s, ev);
+                s = s0;
+                long b0 = alloc(), t0 = System.nanoTime();
+                int n = 2000;
+                for (int i = 0; i < n; i++) s = Session.apply(s, ev);
+                System.out.printf(Locale.ROOT, "apply: %d items, reply %,d chars: %.1f us, %,d bytes per delta%n", items, len,
+                        (System.nanoTime() - t0) / 1e3 / n, (alloc() - b0) / n);
+            }
+        }
+        // with files changed: the changes map is copied twice per event
+        for (int files : new int[] {0, 50, 300}) {
+            var s = FrameBench.transcript(1000, Session.Phase.RUNNING);
+            for (int f = 0; f < files; f++) s = Session.apply(s, new AgentEvent.FileChanged("src/F" + f + ".java", "a\n", "b\n"));
+            var ev = new AgentEvent.Text("stream", "word ");
+            for (int i = 0; i < 2000; i++) Session.apply(s, ev);
+            long b0 = alloc(), t0 = System.nanoTime();
+            for (int i = 0; i < 2000; i++) Session.apply(s, ev);
+            System.out.printf(Locale.ROOT, "apply: 1000 items, %d changed files: %.1f us, %,d bytes per delta%n", files,
+                    (System.nanoTime() - t0) / 1e3 / 2000, (alloc() - b0) / 2000);
+        }
+    }
+
+    /** What one save writes: the whole session, at each turn end and each approval. */
+    static void codec() {
+        for (int items : new int[] {100, 1000, 5000}) {
+            for (int files : new int[] {0, 100}) {
+                var s = FrameBench.transcript(items, Session.Phase.IDLE);
+                var file = FrameBench.java(400);
+                for (int f = 0; f < files; f++) {
+                    // edited in 5 turns each: a checkpoint per turn holds the file's whole text before it
+                    for (int turn = 0; turn < 5; turn++) {
+                        s = s.ask("again");
+                        s = Session.apply(s, new AgentEvent.FileChanged("src/F" + f + ".java", file + turn, file + (turn + 1)));
+                        s = Session.apply(s, new AgentEvent.Finished("", false));
+                    }
+                }
+                var saved = new SavedSession(s, "/tmp/x", 0);
+                String text = SessionCodec.encode(saved);
+                for (int i = 0; i < 5; i++) SessionCodec.encode(saved);
+                long b0 = alloc(), t0 = System.nanoTime();
+                for (int i = 0; i < 5; i++) text = SessionCodec.encode(saved);
+                double ms = (System.nanoTime() - t0) / 1e6 / 5;
+                long by = (alloc() - b0) / 5;
+                long t1 = System.nanoTime();
+                SessionCodec.decode(text);
+                System.out.printf(Locale.ROOT, "codec: %d items, %d files x5 turns: file %,d KB, encode %.1f ms (%,d KB allocated), decode %.1f ms%n",
+                        s.items().size(), files, text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length / 1024, ms, by / 1024,
+                        (System.nanoTime() - t1) / 1e6);
+            }
+        }
+    }
+
+    /** One session grown by events, as a long run does: the frame's cost and the heap as it grows. */
+    static void grow(Theme theme, SkiaText skia) throws Exception {
+        var root = Files.createTempDirectory("lb-grow");
+        var rig = FrameBench.Rig.start(root, theme, skia, h -> { });
+        rig.paint = false;
+        rig.state = rig.state.harness(rig.state.harness().put(FrameBench.transcript(1, Session.Phase.RUNNING)));
+        int target = Integer.getInteger("bench.grow", 4000);
+        int turn = 0;
+        int mark = 250;
+        String out = FrameBench.lines("[INFO] line ", 200);
+        while (true) {
+            int items = rig.state.harness().byId("s1").orElseThrow().items().size();
+            if (items >= mark) {
+                var frame = new Acc("stream frame (update+view+layout+interaction, no paint)");
+                var rest = new Acc("rest frame (interaction only)");
+                var w0 = skia.work();
+                for (int i = 0; i < 30; i++) {
+                    rig.now += 1.0 / 60;
+                    rig.queue.add(new Harness.Event("s1", new AgentEvent.Text("r" + turn, "word ")));
+                    time(frame, rig::frame);
+                }
+                for (int i = 0; i < 30; i++) { rig.now += 1.0 / 60; time(rest, rig::frame); }
+                System.gc();
+                long heap = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
+                var w = skia.work().since(w0);
+                System.out.printf(Locale.ROOT, "grow: %d items, %,d boxes | %s | %s | heap %,d MB | shaped in 30 stream frames: paragraphs %d shapes %d%n",
+                        items, count(rig.measured.root()), frame.toString2(), rest.toString2(), heap >> 20, w.paragraphs(), w.shapes());
+                mark += mark < 1000 ? 250 : 1000;
+                if (items >= target) break;
+            }
+            turn++;
+            var evs = new ArrayList<AgentEvent>();
+            evs.add(new AgentEvent.Thinking("t" + turn, "Thinking about step " + turn + " and what to read first."));
+            evs.add(new AgentEvent.Text("a" + turn, FrameBench.transcript(3, Session.Phase.IDLE).items().get(2) instanceof Session.Reply r ? r.text() + turn : ""));
+            evs.add(new AgentEvent.ToolCall("x" + turn, "execute", "{\"command\":\"mvn -q test -pl step" + turn + "\"}", ""));
+            evs.add(new AgentEvent.ToolResult("x" + turn, out + turn, AgentEvent.Outcome.DONE));
+            evs.add(new AgentEvent.Text("b" + turn, "Done with step " + turn + ". The tests pass.\n\n- one\n- two " + turn));
+            for (var e : evs) rig.queue.add(new Harness.Event("s1", e));
+            if (turn % 3 == 0) { // a request between
+                rig.now += 1.0 / 60; rig.frame();
+                var s = rig.state.harness().byId("s1").orElseThrow();
+                var items2 = new ArrayList<>(s.items());
+                items2.add(new Session.User("Now do step " + turn + " please."));
+                rig.state = rig.state.harness(rig.state.harness().put(new Session(s.id(), s.title(), items2, s.phase(), s.reply(), s.changes(), s.mode(), s.usage())));
+            }
+            rig.now += 1.0 / 60;
+            rig.frame();
+        }
+    }
+}

@@ -307,6 +307,20 @@ final class RopeTree {
         }
     }
 
+    /** Whether {@code s} holds the text of {@code n} from {@code at}: the offset after it, or -1. */
+    static int matches(Node n, String s, int at) {
+        if (n instanceof Leaf l) {
+            return s.regionMatches(at, l.chars, 0, l.chars.length()) ? at + l.chars.length() : -1;
+        }
+        for (var k : ((Branch) n).kids) {
+            at = matches(k, s, at);
+            if (at < 0) {
+                return -1;
+            }
+        }
+        return at;
+    }
+
     /** Feeds every chunk of {@code n}, in order, to {@code out}. */
     static void appendChunks(Node n, Builder out) {
         if (n instanceof Leaf l) {

@@ -10,7 +10,7 @@ import java.util.function.Supplier;
  * so phases that need positions ({@link HitTest}, {@link TreeDump}, painting) cannot run before layout.
  *
  * <p>Value type: immutable and thread-safe if its messages are. It remembers what the runtime works out from it
- * again and again (its scrolling boxes, the tree scrolled by the last offsets asked for); those are pure functions
+ * again and again (its scrolling boxes, the tree scrolled by the last offsets asked for, its {@link Index}); those are pure functions
  * of the tree, so remembering them changes no answer.
  *
  * @param <M> the message type
@@ -23,6 +23,8 @@ public final class Measured<M> {
     private volatile Map<NodeId, LayoutBox<M>> scrolling;
     /** The tree last scrolled by some offsets, with them: a step and its frame ask for it several times. */
     private volatile Shifted<M> shifted;
+    /** What every step looks for in the tree, found in one walk when first asked. */
+    private volatile Index<M> index;
 
     private record Shifted<M>(Map<NodeId, Float> offsets, Measured<M> tree) {
     }
@@ -48,6 +50,16 @@ public final class Measured<M> {
         if (known == null) {
             known = Collections.unmodifiableMap(collect.get());
             scrolling = known;
+        }
+        return known;
+    }
+
+    /** The tree's {@link Index}, built the first time. A pure function of the tree. */
+    Index<M> index() {
+        var known = index;
+        if (known == null) {
+            known = Index.of(root);
+            index = known;
         }
         return known;
     }

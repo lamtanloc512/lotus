@@ -129,6 +129,26 @@ Tool outputs are kept to 64 KB, head and tail. For a session of 300 outputs, 100
 | Encode | 605 to 789 ms | 12 to 27 ms |
 | Write | 178 to 233 ms | 7 to 13 ms |
 
+### Long sessions (new)
+
+`LongBench` (in `lotus-pad`'s tests, not run by `mvn verify`) times one frame's parts against the transcript's length. `SpinBench` counts the frames drawn while nothing is pressed. Medians on a CPU, before and after, at 2,000 items (42,976 laid-out boxes):
+
+| Per call | Before | After |
+|---|---|---|
+| Clock tick | 8.79 ms, 12,971 KB | 1.01 ms, 509 KB |
+| Pointer move | 22.89 ms, 25,983 KB | 1.64 ms, 1,060 KB |
+| Overlay | 6.24 ms | 1.27 ms |
+| Wheel | 29.97 ms | 12.47 ms |
+| Refresh after a message | 59.38 ms, 51 MB | 40.72 ms, 21 MB |
+
+What changed:
+
+- **One walk per laid-out tree.** `Index` lists, in one walk, what the runtime looked for on every step: the nodes that take focus, the boxes to reveal, the styled, entering, leaving and cycling boxes, and the chord sink. `Measured` keeps it. A step that changes nothing now visits those boxes only.
+- **Editors that did not change are passed over.** A refresh keeps an editor's state as it was when its text is the same rope, it asks for no new selection and it is not scrolled.
+- **`Rope.contentEquals`** compares a text with a string by length and hash first, without building a string.
+
+Still growing with the transcript: the view (52.8 ms), the layout (73.8 ms), and the first step on each new tree, which builds its `Index` and shifts it by the scroll offsets. A wheel step builds a shifted tree too.
+
 ### Memory
 
 `SoakTest` measures the heap after `System.gc()`:

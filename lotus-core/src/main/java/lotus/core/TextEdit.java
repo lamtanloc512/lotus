@@ -311,7 +311,7 @@ public record TextEdit(Rope text, int anchor, int caret, Optional<Composition> c
      * does when a page sets a field's value.
      */
     public TextEdit adopt(String value) {
-        if (value.length() == text.length() && text.toString().equals(value)) {
+        if (text.contentEquals(value)) {
             return this;
         }
         var r = Rope.of(normalize(value));

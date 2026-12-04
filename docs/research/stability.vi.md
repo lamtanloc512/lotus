@@ -129,6 +129,26 @@ Output của tool được giữ tối đa 64 KB, đầu và đuôi. Với một
 | Mã hóa | 605 tới 789 ms | 12 tới 27 ms |
 | Ghi | 178 tới 233 ms | 7 tới 13 ms |
 
+### Phiên dài (mới)
+
+`LongBench` (trong test của `lotus-pad`, `mvn verify` không chạy) đo từng phần của một frame theo độ dài transcript. `SpinBench` đếm số frame được vẽ khi không có gì được bấm. Trung vị trên CPU, trước và sau, ở 2.000 mục (42.976 box đã layout):
+
+| Mỗi lần gọi | Trước | Sau |
+|---|---|---|
+| Nhịp đồng hồ | 8,79 ms, 12.971 KB | 1,01 ms, 509 KB |
+| Di chuột | 22,89 ms, 25.983 KB | 1,64 ms, 1.060 KB |
+| Overlay | 6,24 ms | 1,27 ms |
+| Lăn chuột | 29,97 ms | 12,47 ms |
+| Refresh sau một message | 59,38 ms, 51 MB | 40,72 ms, 21 MB |
+
+Đã đổi gì:
+
+- **Một lượt đi cho mỗi cây đã layout.** `Index` liệt kê, trong một lượt đi, những gì runtime tìm ở mỗi bước: các node nhận focus, các box cần hiện ra, các box có style, đang vào, đang ra và chạy vòng, và chord sink. `Measured` giữ nó. Một bước không đổi gì giờ chỉ đi qua các box đó.
+- **Editor không đổi được bỏ qua.** Refresh giữ nguyên trạng thái của editor khi text vẫn là cùng rope, không xin vùng chọn mới và không cuộn.
+- **`Rope.contentEquals`** so text với một string bằng độ dài và hash trước, không dựng string.
+
+Vẫn tăng theo transcript: view (52,8 ms), layout (73,8 ms), và bước đầu trên mỗi cây mới, bước dựng `Index` và dịch cây theo offset cuộn. Một bước lăn chuột cũng dựng một cây đã dịch.
+
 ### Bộ nhớ
 
 `SoakTest` đo heap sau `System.gc()`:

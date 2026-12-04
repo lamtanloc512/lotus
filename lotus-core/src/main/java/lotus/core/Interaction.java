@@ -450,6 +450,11 @@ public final class Interaction {
             return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
         }
 
+        /** Used last at {@code now}. */
+        Area used(double now) {
+            return new Area(edit, history, goal, scrollX, scrollY, applied, now, grab, extra, box, folds, told);
+        }
+
         Area scrolled(float x, float y) {
             return new Area(edit, history, goal, x, y, applied, usedAt, grab, extra, box, folds, told);
         }
@@ -2212,6 +2217,16 @@ public final class Interaction {
 
     // ---- frames -----------------------------------------------------------------------------
 
+    /**
+     * Whether a refresh would leave {@code area} as it is but for its time of use: the editor shows the same text, asks
+     * for no selection not yet applied, and the area is not scrolled, so it stays in range whatever its size.
+     */
+    private static <M> boolean settled(Area area, Node.Editor<M> ed) {
+        return area.scrollX() == 0 && area.scrollY() == 0
+                && ed.select().map(r -> area.applied().equals(Optional.of(r.token()))).orElse(true)
+                && area.edit().text().equals(ed.text());
+    }
+
     private static <M> State<M> refresh(State<M> s, Measured<M> laidOut, Measured<M> measured, TextMeasurer text) {
         var focus = s.focus().flatMap(f -> FocusTree.find(measured, f.id()).filter(t -> FocusTree.focusable(t.box()))
                 .map(t -> new Focus(f.id(), f.visible(), t.input().map(in ->
@@ -2241,6 +2256,11 @@ public final class Interaction {
                 continue;
             }
             var ed = t.editor().get();
+            var known = s.areas().get(t.id());
+            if (known != null && settled(known, ed)) {
+                areas.put(t.id(), known.usedAt() == s.now() ? known : known.used(s.now()));
+                continue;
+            }
             var area = areaFor(s, t.id(), ed);
             var grab = area.grab();
             var adopted = area.edit().adopt(ed.text());
@@ -3257,9 +3277,11 @@ public final class Interaction {
         var hovered = hovered(next, placed);
         var colors = new HashMap<PaintKey, ColorTrack>();
         var opacities = new HashMap<NodeId, Track>();
-        walk(placed.root(), NodeId.ROOT, (id, box) -> {
+        for (var spot : placed.index().styled()) {
+            var id = spot.id();
+            var box = spot.box();
             if (!(box.content() instanceof Node.Box<M> b) || b.style().transition().isEmpty()) {
-                return;
+                continue;
             }
             var style = presented(b.style(), hovered.contains(id), pressed(next, box));
             var spring = b.style().transition().get();
@@ -3275,7 +3297,7 @@ public final class Interaction {
                 opacities.put(id, old == null || reduce ? Track.at(fade)
                         : old.to() == fade ? old : old.with(now, spring).retarget(now, fade));
             }
-        });
+        }
         var stage = Stage.sync(next.motion().stage(), now, reduce, laidOut, placed);
         boolean caretMoved = !next.focus().equals(before.focus()) || !next.area().equals(before.area());
         double caretSince = caretMoved ? now : next.motion().caretSince();
@@ -3316,9 +3338,11 @@ public final class Interaction {
         var hovered = hovered(state, placed);
         var out = new java.util.IdentityHashMap<LayoutBox<?>, Style>();
         double now = state.now();
-        walk(placed.root(), NodeId.ROOT, (id, box) -> {
+        for (var spot : placed.index().styled()) {
+            var id = spot.id();
+            var box = spot.box();
             if (!(box.content() instanceof Node.Box<M> b)) {
-                return;
+                continue;
             }
             var own = b.style();
             boolean hover = hovered.contains(id) && own.hover().isPresent();
@@ -3331,7 +3355,7 @@ public final class Interaction {
                 if (hover || down) {
                     out.put(box, over);
                 }
-                return;
+                continue;
             }
             var extra = over;
             var bg = state.motion().colors().get(new PaintKey(id, Part.BACKGROUND));
@@ -3346,16 +3370,8 @@ public final class Interaction {
             if (!extra.equals(Style.empty())) {
                 out.put(box, extra);
             }
-        });
-        return out;
-    }
-
-    private static <M> void walk(LayoutBox<M> box, NodeId id, java.util.function.BiConsumer<NodeId, LayoutBox<M>> f) {
-        f.accept(id, box);
-        for (int i = 0; i < box.children().size(); i++) {
-            var child = box.children().get(i);
-            walk(child, id.child(Scrolling.step(child, i)), f);
         }
+        return out;
     }
 
     /** Whether a later layer hides {@code box}: what is on top at its centre is not inside it. */
