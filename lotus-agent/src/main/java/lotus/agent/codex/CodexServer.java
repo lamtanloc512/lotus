@@ -301,8 +301,8 @@ public final class CodexServer implements AutoCloseable {
                 return running;
             }
             var p = new Proc(codex.appServer());
-            Thread.ofVirtual().name("codex-app-server").start(() -> read(p));
-            p.errReader = Thread.ofVirtual().name("codex-app-server-err").start(() -> errors(p));
+            Thread.ofPlatform().daemon().name("codex-app-server").start(() -> read(p)); // a blocked pipe read never holds a carrier of the virtual threads
+            p.errReader = Thread.ofPlatform().daemon().name("codex-app-server-err").start(() -> errors(p));
             var init = JSON.createObjectNode();
             init.putObject("clientInfo").put("name", "lotuspad").put("title", "Lotuspad").put("version", "0.1");
             try {

@@ -59,9 +59,24 @@ class ClaudeCodeSessionTest {
     void clean() throws IOException {
         agents.stop(app.state().harness().session().id());
         System.setProperty("user.home", home);
-        try (var files = Files.walk(dir)) {
-            for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(f);
+        // the stopped process may still write its last files for a moment: try again until it is gone
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (true) {
+            try (var files = Files.walk(dir)) {
+                for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(f);
+                }
+                return;
+            } catch (java.nio.file.DirectoryNotEmptyException | java.nio.file.NoSuchFileException e) {
+                if (System.nanoTime() > deadline) {
+                    throw e;
+                }
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
             }
         }
     }

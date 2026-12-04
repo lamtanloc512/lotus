@@ -373,8 +373,8 @@ public final class ClaudeCode implements AutoCloseable {
             var process = process(command(mode, model, effort, Optional.ofNullable(ids.get(session))))
                     .directory(dir.toFile()).start();
             var started = new Proc(process, dir, model, effort, mode);
-            Thread.ofVirtual().name("claude-code-out").start(() -> read(started));
-            started.errors = Thread.ofVirtual().name("claude-code-err").start(() -> errors(started));
+            Thread.ofPlatform().daemon().name("claude-code-out").start(() -> read(started)); // a blocked pipe read never holds a carrier of the virtual threads
+            started.errors = Thread.ofPlatform().daemon().name("claude-code-err").start(() -> errors(started));
             procs.put(session, started);
             return started;
         }
