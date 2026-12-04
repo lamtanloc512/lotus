@@ -2069,14 +2069,14 @@ final class HarnessView {
             case AFTER -> newNumber;
         };
         var signed = k.text(sign, Type.XS).fontFamily(mono).style(font).color(ink)
-                .width(Math.max(14, font.fontSize().orElse(0)));
+                .width(Math.max(14, (float) font.fontSize().orElse(0)));
         return ui.row(numbers, signed, content)
                 .gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(0.5f), t.space(3))).background(tint);
     }
 
     private static Node.Text<Pad.Msg> diffNumber(int line, Style font, Kit<Pad.Msg> k) {
         var t = k.theme();
-        double size = font.fontSize().orElse(0);
+        float size = (float) font.fontSize().orElse(0);
         return k.text(line > 0 ? String.valueOf(line) : "", Type.XS).fontFamily(t.fonts().mono()).style(font)
                 .color(t.mutedForeground().withAlpha(0.7)).width(size > 0 ? size * 3.4f : 40);
     }

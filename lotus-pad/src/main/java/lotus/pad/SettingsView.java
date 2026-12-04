@@ -169,7 +169,7 @@ final class SettingsView {
 
     /**
      * A font field: what is set or typed, and while it is typed in, the installed families holding the typed text,
-     * each in its own face; a press sets one.
+     * each in its own face. The field keeps its place when the suggestions appear or disappear.
      */
     private static Node<Pad.Msg> font(Setting s, String value, String typed, String hint, List<String> fonts,
                                       Kit<Pad.Msg> k) {
@@ -177,7 +177,7 @@ final class SettingsView {
         var t = k.theme();
         var field = field(s, value, typed, hint, Kit.Size.DEFAULT, k);
         if (typed == null || fonts.isEmpty()) {
-            return field;
+            return ui.column(field);
         }
         var shown = matching(fonts, typed);
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();

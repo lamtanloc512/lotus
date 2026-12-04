@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.core.FocusTree;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
 import lotus.core.Size;
@@ -62,11 +63,23 @@ class FontSettingTest {
         var app = Headless.start(Lotuspad.program(root, Theme.light()), Size.of(1200, 800), TextMeasurer.monospace(),
                 Platform.MAC).settle();
         app.send(new Settings.Show(Settings.Section.APPEARANCE)).settle()
+                .send(new Settings.Search("UI font"))
                 .send(new Settings.FontsListed(INSTALLED)).settle();
         assertThat(app.dump()).doesNotContain("\"Georgia\"");
-        app.send(new Settings.Typed("ui_font_family", "geo")).settle();
+        var field = FocusTree.focusables(app.measured()).stream()
+                .filter(target -> target.input().map(Node.Input::placeholder).filter("System"::equals).isPresent())
+                .findFirst().orElseThrow();
+        var at = field.box().bounds().center();
+        app.click(at.x(), at.y()).key("mod-a").settle();
+        assertThat(app.focused()).contains(field.id());
+        app.type("g").settle();
+        assertThat(app.focused()).contains(field.id());
+        app.send(new Settings.FontsListed(List.of())).settle().type("e").settle();
+        app.send(new Settings.FontsListed(INSTALLED)).settle().type("o").settle();
+        assertThat(app.focused()).contains(field.id());
+        assertThat(app.editing().orElseThrow().text().toString()).isEqualTo("geo");
         assertThat(app.dump()).contains("\"Georgia\"", "1 font on this machine.").doesNotContain("\"Menlo\"");
-        app.send(new Settings.Set("ui_font_family", "Georgia")).settle();
+        app.press("Georgia").settle();
         assertThat(app.state().prefs().options().text("ui_font_family")).isEqualTo("Georgia");
         assertThat(families(app.laidOut().root())).contains("Georgia");
     }
