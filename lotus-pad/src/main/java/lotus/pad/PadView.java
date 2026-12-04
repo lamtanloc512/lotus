@@ -341,7 +341,11 @@ final class PadView {
                     : d.readOnly() ? ui.row(fileGlyph(k, d.name(), GLYPH),
                     k.icon(Icons.LOCK, 11).color(t.mutedForeground())).gap(t.space(0.5f)).align(Align.CENTER)
                     : fileGlyph(k, d.name(), GLYPH);
-            return k.tab(lead, d.title(), shown, d.preview(), close, show)
+            var pill = k.tab(lead, d.title(), shown, d.preview(), close, show);
+            if (!d.pinned()) { // the middle button closes a tab as its close button does; a pinned one has none
+                pill = pill.onMiddlePress(via.apply(new Pad.Close(i)));
+            }
+            return pill
                     .onDoublePress(via.apply(new Pad.Keep(i)))
                     .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(leaf, d.id(), drag))
                     .onContextMenu(a -> via.apply(new Menus.ShowMenu(new Menus.Tab(i), a)));
@@ -374,6 +378,7 @@ final class PadView {
             var title = s.title().length() > 28 ? s.title().substring(0, 27) + "…" : s.title();
             var pill = k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS),
                             new Harness.PickSession(index))
+                    .onMiddlePress(new Harness.CloseTab(id))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(h.sessions().indexOf(s)), a));
             pills.add(pill.key(id));
         }

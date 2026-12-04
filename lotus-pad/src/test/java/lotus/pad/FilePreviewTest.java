@@ -189,7 +189,8 @@ class FilePreviewTest {
         var app = start();
         app.send(new Harness.OpenFile("Greeting.java")).settle();
         var close = find(app.measured().root(), b -> b.content() instanceof Node.Box<Pad.Msg> x
-                && x.handlers().stream().anyMatch(h -> h.toString().contains("PreviewClose"))).stream().findFirst().orElseThrow();
+                && x.handlers().stream().anyMatch(h -> h instanceof lotus.api.Handler.OnPress<?> p
+                && p.message() instanceof Harness.PreviewClose)).stream().findFirst().orElseThrow();
         app.click(close.bounds().x() + close.bounds().width() / 2, close.bounds().y() + close.bounds().height() / 2).settle();
         assertThat(preview(app).tabs()).isEmpty();
     }

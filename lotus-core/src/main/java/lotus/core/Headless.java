@@ -377,6 +377,14 @@ public final class Headless<S, M> {
         return click(x, y).click(x, y);
     }
 
+    /** Presses the middle button at ({@code x}, {@code y}): queues the message of the node there that takes it. */
+    public Headless<S, M> middleClick(float x, float y) {
+        var at = Point.of(x, y);
+        feed(new Interaction.PointerInput(new Pointer.Move(at)));
+        feed(new Interaction.PointerInput(new Pointer.MiddleDown(at)));
+        return this;
+    }
+
     /** Clicks the secondary button at ({@code x}, {@code y}): queues the menu message of the node there. */
     public Headless<S, M> rightClick(float x, float y) {
         var at = Point.of(x, y);
@@ -393,6 +401,16 @@ public final class Headless<S, M> {
     public Headless<S, M> rightClick(String label) {
         var at = boundsOf(label).center();
         return rightClick(at.x(), at.y());
+    }
+
+    /**
+     * Presses the middle button at the centre of the first node (in tree order) whose text is {@code label}.
+     *
+     * @throws NoSuchElementException if no node shows {@code label}
+     */
+    public Headless<S, M> middleClick(String label) {
+        var at = boundsOf(label).center();
+        return middleClick(at.x(), at.y());
     }
 
     /**

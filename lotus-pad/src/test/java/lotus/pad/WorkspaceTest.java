@@ -401,6 +401,41 @@ class WorkspaceTest {
     }
 
     @Example
+    void switchingBetweenProjectsAddsNoTabs() throws IOException {
+        var other = Files.createDirectories(Files.createTempDirectory("workspace-other").resolve("proj")).toAbsolutePath().normalize();
+        try {
+            var app = launch();
+            app.type("first request").key("enter").settle();
+            app.send(new Harness.NewSession()).settle(); // and one nothing was asked in
+            var home = root;
+            app.send(new Projects.Open(other)).settle();
+            int tabs = app.state().harness().layout().tabs().size();
+            int open = app.state().harness().sessions().size();
+            for (int i = 0; i < 4; i++) {
+                app.send(new Projects.Open(home)).settle();
+                app.send(new Projects.Open(other)).settle();
+            }
+            assertThat(app.state().harness().layout().tabs()).hasSize(tabs);
+            assertThat(app.state().harness().sessions()).hasSize(open);
+            assertThat(tabs).isEqualTo(2);
+        } finally {
+            try (var walk = Files.walk(other.getParent())) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
+    @Example
+    void aWorkspaceOfManyEmptyTabsBringsBackOne() {
+        var blanks = java.util.Collections.nCopies(20, new Workspace.SessionTab(Optional.empty()));
+        store.kept.put(root, Workspace.encode(new Workspace(true, true, Workspace.Page.FILES, false, blanks, 7, List.of(),
+                -1, Optional.empty(), false, List.of(), -1)));
+        var app = launch();
+        assertThat(app.state().harness().sessions()).hasSize(1);
+        assertThat(app.state().harness().layout().tabs()).hasSize(1);
+    }
+
+    @Example
     void aSessionThatWasWaitingComesBackIdleWithItsNotice() {
         pausing = true;
         var app = launch();

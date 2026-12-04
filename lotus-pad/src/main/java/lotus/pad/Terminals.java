@@ -765,7 +765,7 @@ final class Terminals {
                     : tab.unseen() && !shown ? k.tabDot(t.info()) : k.tabIcon(Icons.TERMINAL, shown);
             var title = tab.title().length() > 24 ? tab.title().substring(0, 23) + "…" : tab.title();
             pills.add(k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Close(tab.id()), Kit.Size.XS),
-                    new Pick(tab.id())).key("terminal-" + tab.id()));
+                    new Pick(tab.id())).onMiddlePress(new Close(tab.id())).key("terminal-" + tab.id()));
         }
         var tab = s.shown().get();
         var note = switch (tab.status()) {

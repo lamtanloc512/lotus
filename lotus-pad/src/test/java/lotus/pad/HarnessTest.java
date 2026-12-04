@@ -781,6 +781,19 @@ class HarnessTest {
         assertThat(app.state().harness().layout().tabs()).containsExactly("s1", "s2", "s3");
     }
 
+    /** The middle button on a session's tab closes that tab, as its close button does, and keeps the session. */
+    @Example
+    void theMiddleButtonClosesASessionTab() {
+        var app = harness(new Scripted());
+        app.type("Say one").key("enter").settle();
+        app.key("mod-n").settle();
+        app.type("Say two").key("enter").settle();
+        assertThat(app.state().harness().layout().tabs()).containsExactly("s1", "s2");
+        app.middleClick("Say one").settle();
+        assertThat(app.state().harness().layout().tabs()).containsExactly("s2");
+        assertThat(app.state().harness().sessions()).hasSize(2);
+    }
+
     /** The right-hand panel shows the session in numbers, or the conversation beside code, and resizes. */
     @Example
     void theRightPanelShowsContextAndTheConversation() {

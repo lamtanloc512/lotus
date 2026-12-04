@@ -151,6 +151,19 @@ public sealed interface Handler<M> {
     }
 
     /**
+     * Sends {@code message} when the middle button (the wheel) goes down on this node: a tab's close, as in browsers
+     * and editors. The deepest node with this handler under the pointer gets it; nothing else reacts to the button.
+     *
+     * @param message the message to send
+     * @param <M>     the message type
+     */
+    record OnMiddlePress<M>(M message) implements Handler<M> {
+        public OnMiddlePress {
+            Objects.requireNonNull(message, "message");
+        }
+    }
+
+    /**
      * Sends {@code toMessage} of where the pointer is when the user asks for a menu on this node: a click
      * with the secondary button, or a Control-click on macOS. The deepest node with this handler under the
      * pointer gets it. Text inputs under the pointer take focus first, so a menu's Cut, Copy and Paste

@@ -107,7 +107,7 @@ public final class Pointer {
     }
 
     /** Raw pointer input, in logical pixels. */
-    public sealed interface Event permits Move, Down, Up, SecondaryDown, Leave {
+    public sealed interface Event permits Move, Down, Up, SecondaryDown, MiddleDown, Leave {
     }
 
     /** The pointer moved to {@code at}. */
@@ -124,6 +124,10 @@ public final class Pointer {
 
     /** The secondary button went down at {@code at} (or Control and the primary button, on macOS): a menu. */
     public record SecondaryDown(Point at) implements Event {
+    }
+
+    /** The middle button (the wheel) went down at {@code at}. */
+    public record MiddleDown(Point at) implements Event {
     }
 
     /** The pointer left the window. */
@@ -166,6 +170,21 @@ public final class Pointer {
                     if (h instanceof lotus.api.Handler.OnContextMenu<M> menu) {
                         return Optional.of(menu.message(new lotus.api.Anchor(at.x(), at.y(), window.width(),
                                 window.height())));
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The message of the deepest node under {@code at} that takes the middle button. */
+    static <M> Optional<M> middleAt(Measured<M> measured, Point at) {
+        var path = HitTest.path(measured, at);
+        for (int i = path.size() - 1; i >= 0; i--) {
+            if (path.get(i).content() instanceof lotus.api.Node.Box<M> b) {
+                for (var h : b.handlers()) {
+                    if (h instanceof lotus.api.Handler.OnMiddlePress<M>(var message)) {
+                        return Optional.of(message);
                     }
                 }
             }
@@ -314,6 +333,8 @@ public final class Pointer {
             }
             case SecondaryDown(var at) -> new Step<>(state instanceof Dragging<M> ? state : new Idle<>(),
                     contextMenuAt(measured, at).<List<Effect<M>>>map(msg -> List.of(new Send<>(msg))).orElse(List.of()));
+            case MiddleDown(var at) -> new Step<>(state,
+                    middleAt(measured, at).<List<Effect<M>>>map(msg -> List.of(new Send<>(msg))).orElse(List.of()));
             case Leave _ when state instanceof Dragging<M> d -> new Step<>(d, List.of()); // the drag goes on outside
             case Leave _ -> new Step<>(new Idle<>(), List.of());
         };

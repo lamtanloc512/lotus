@@ -865,6 +865,7 @@ public final class Interaction {
             case Pointer.Down(var at) -> Optional.of(at);
             case Pointer.Up(var at) -> Optional.of(at);
             case Pointer.SecondaryDown(var at) -> Optional.of(at);
+            case Pointer.MiddleDown(var at) -> Optional.of(at);
             case Pointer.Leave _ -> Optional.<Point>empty();
         };
         var clicks = s.clicks();
@@ -1071,6 +1072,9 @@ public final class Interaction {
                 selecting = false;
             }
             case Pointer.Leave _ -> selecting = false;
+            case Pointer.MiddleDown _ -> {
+                // the middle button only sends its message: focus and selection stay
+            }
         }
         var swept = sweep(s, e, press.state(), count, measured, text);
         var sweep = swept.sweep();
@@ -1184,7 +1188,7 @@ public final class Interaction {
                 }
                 case Sweep.Still _ -> new Swept<>(sweep, pressed);
             };
-            case Pointer.SecondaryDown _, Pointer.Leave _ -> new Swept<>(sweep, pressed);
+            case Pointer.SecondaryDown _, Pointer.MiddleDown _, Pointer.Leave _ -> new Swept<>(sweep, pressed);
         };
     }
 

@@ -209,6 +209,11 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                     pointer(new Pointer.SecondaryDown(logical(b.getX(), b.getY())));
                 }
             }
+            case EventMouseButton b when b.getButton() == MouseButton.MIDDLE -> {
+                if (b.isPressed()) {
+                    pointer(new Pointer.MiddleDown(logical(b.getX(), b.getY())));
+                }
+            }
             case EventMouseButton b when b.getButton() == MouseButton.PRIMARY -> {
                 var at = logical(b.getX(), b.getY());
                 if (b.isPressed() && platform == Platform.MAC && b.isModifierDown(io.github.humbleui.jwm.KeyModifier.CONTROL)) {
