@@ -23,8 +23,8 @@ final class EditorSettings {
         var e = Settings.Section.EDITOR;
         var s = Settings.Section.SERVERS;
         var out = new ArrayList<Setting>();
-        out.add(text("buffer_font_family", a, "Buffer font", "Code font", "The font of code in editors and diffs;"
-                + " empty for the theme's monospaced font.", "", "The theme's"));
+        out.add(SettingsCatalog.font("buffer_font_family", a, "Buffer font", "Code font", "The font of code in editors"
+                + " and diffs: any font on this machine, or empty for the theme's monospaced font.", "The theme's"));
         out.add(number("buffer_font_weight", a, "Buffer font", "Code weight", "How heavy code is drawn, from 100 (thin)"
                 + " to 900 (black); 400 is regular.", 400, 100, 900, 100));
         out.add(choice("buffer_line_height", a, "Buffer font", "Line height", "The room each line of code takes.",

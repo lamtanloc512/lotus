@@ -44,7 +44,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0013 Minimap](docs/adr/0013-minimap.vi.md): nắm băng, hoặc nhấn để tới dòng dưới con trỏ, rồi kéo cả ra ngoài dải; `MiniScale`.
 - [0014 Ảnh](docs/adr/0014-pictures.vi.md): `Node.Picture` của một `Image` đọc từ header; renderer giải mã một lần.
 - [0015 Cửa sổ](docs/adr/0015-windows.vi.md): JWM và Skia trên GPU trong `lotus.desktop`; host headless và host cửa sổ dùng chung `Loop`.
-- [0016 Cuộn](docs/adr/0016-scrolling.vi.md): độ cuộn là state của runtime theo `NodeId`; `END` bám theo nội dung mới.
+- [0016 Cuộn](docs/adr/0016-scrolling.vi.md): độ cuộn là state của runtime theo `NodeId`; `END` bám theo nội dung mới; `scrollX` cuộn ngang (cây thư mục).
 - [0017 Bàn phím](docs/adr/0017-keyboard.vi.md): phím tắt là dữ liệu trên box, focus nằm trong runtime, ô nhập được điều khiển.
 - [0018 Git](docs/adr/0018-git.vi.md): git dòng lệnh với porcelain v2 sau `GitPort`; thanh ở lề, tô màu, trang Git (danh sách hoặc cây, nhóm, lịch sử, đồng bộ), blame, review.
 - [0019 Tiến trình](docs/adr/0019-processes.vi.md): pty qua FFM API (`PtyProcesses`), `TermFeed` ngoài UI thread, `Node.Grid`, `Terminals`, `Tasks`.

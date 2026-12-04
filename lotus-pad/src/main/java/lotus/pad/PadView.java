@@ -184,14 +184,16 @@ final class PadView {
             return ui.column(Outline.view(m, k)).width(m.prefs().sidebar());
         }
         var header = header(k, name);
+        float tall = treeRow(m.prefs());
+        var face = Style.empty().fontSize(m.prefs().codeSize());
         var tree = ui.column(ui.each(rows, r -> r.hidden() > 0 ? r.path() + "\u2026" : r.path().toString(), r -> {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
             var indent = guides(k, r.depth(), m.prefs().options().integer("project_panel.indent_size"),
-                    m.prefs().options().text("project_panel.indent_guides.show").equals("always"));
+                    m.prefs().options().text("project_panel.indent_guides.show").equals("always"), tall);
             if (r.hidden() > 0) {
                 return ui.row(indent, k.text(String.format(Locale.ROOT, "%,d more, find them with quick open", r.hidden()),
                         Type.XS).color(t.mutedForeground()).maxLines(1)).gap(t.space(1.5f)).align(Align.CENTER)
-                        .height(k.metrics(Kit.Size.DEFAULT).height()).padding(Insets.symmetric(0, t.space(2)));
+                        .height(tall).padding(Insets.symmetric(0, t.space(2)));
             }
             boolean open = m.expanded().contains(r.path());
             Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
@@ -206,7 +208,8 @@ final class PadView {
             Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
             boolean lit = picked.several() ? picked.holds(r.path()) : r.path().equals(current);
             var row = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER),
-                    label, "", lit, press);
+                    label, "", lit, press).height(tall);
+            row = named(row, face);
             if (r.folder() && Workbench.on(m, "project_panel.bold_folder_labels")) {
                 row = named(row, Style.empty().fontWeight(FontWeight.BOLD));
             }
@@ -217,9 +220,17 @@ final class PadView {
                     .onPressHeld("shift", new Menus.PickRange(r.path()))
                     .onContextMenu(a -> new Menus.ShowMenu(target, a));
             return r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
-        })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY(); // no gap: the guides run on
+        })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY().scrollX(); // no gap: the guides run on
         return ui.column(header, tree).width(m.prefs().sidebar())
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Folder(m.root()), a));
+    }
+
+    /**
+     * The height of a folder panel row: the code's size with a little air, so the tree is as dense as the code beside
+     * it and as large.
+     */
+    static float treeRow(Prefs p) {
+        return Math.round(p.codeSize() * 1.7f);
     }
 
     /** A sidebar page's title row: what the page is, in small capitals, as high as the tabs beside it. */
@@ -235,11 +246,16 @@ final class PadView {
      * chevron when {@code lines}: the folder panel's and the outline's.
      */
     static Node.Box<Msg> guides(Kit<Msg> k, int depth, float step, boolean lines) {
+        return guides(k, depth, step, lines, k.metrics(Kit.Size.DEFAULT).height());
+    }
+
+    /** {@link #guides} for rows {@code height} tall. */
+    static Node.Box<Msg> guides(Kit<Msg> k, int depth, float step, boolean lines, float height) {
         var ui = k.ui();
         var t = k.theme();
         var out = new ArrayList<Node.Keyed<Msg>>();
         for (int level = 0; level < depth; level++) {
-            var line = lines ? ui.row().width(1).height(k.metrics(Kit.Size.DEFAULT).height()).background(t.border())
+            var line = lines ? ui.row().width(1).height(height).background(t.border())
                     : ui.row();
             out.add(ui.row(line).width(step).padding(Insets.of(0, 0, 0, 7)).key(level));
         }

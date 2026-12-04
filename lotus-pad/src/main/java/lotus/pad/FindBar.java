@@ -66,11 +66,17 @@ final class FindBar {
 
     /**
      * The bar opened: from closed, with the options the settings start find with and the text at the caret as they
-     * say ({@link Workbench#seed}), its first match selected.
+     * say ({@link Workbench#seed}), its first match selected. Already open, a selection of one line that is not the
+     * match find selected becomes the find text, as from closed.
      */
     static Model opened(Model m) {
         if (m.panel() == Panel.FIND) {
-            return m.notice("");
+            var picked = selection(m).filter(r -> Workbench.seed(m).isPresent());
+            if (picked.isEmpty()) {
+                return m.notice("");
+            }
+            var again = m.notice("").texts(m.find().text(Workbench.seed(m).get()), m.replace(), m.query(), m.saveAs());
+            return search(again);
         }
         var find = m.find().options(Workbench.searchDefaults(m));
         var seed = Workbench.seed(m);

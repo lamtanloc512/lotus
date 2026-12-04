@@ -380,7 +380,7 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
                 && !covered(root, box, seen.center())) {
             return true;
         }
-        var inner = st != null && (st.scrollY().isPresent() || st.clip().orElse(false)) ? seen : clip;
+        var inner = st != null && (st.scrollY().isPresent() || st.scrollsX() || st.clip().orElse(false)) ? seen : clip;
         for (var child : box.children()) {
             if (cycling(root, child, inner)) {
                 return true;
@@ -410,7 +410,7 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
                 && st.background().map(c -> c.argb() >>> 24 == 0xFF).orElse(false)) {
             return true;
         }
-        var inner = st != null && (st.scrollY().isPresent() || st.clip().orElse(false)) ? intersect(box.bounds(), clip) : clip;
+        var inner = st != null && (st.scrollY().isPresent() || st.scrollsX() || st.clip().orElse(false)) ? intersect(box.bounds(), clip) : clip;
         for (var child : box.children()) {
             if (covered(child, target, p, after, inner)) {
                 return true;

@@ -71,3 +71,5 @@ back, reading never throws, Zed's comments and nesting, a key left out goes back
 `EditorSettingsTest`, `EditorOptionsTest`, `DecorLawsTest`, `TextEditOptionsTest`, `RainbowLawsTest`,
 `TerminalSettingsTest`, `TermLookLawsTest`, `WorkbenchSettingsTest`, `WorkbenchLawsTest`, `GlobsLawsTest`,
 `GitSettingsTest`, `AgentSettingsTest`, `GitAiSettingsLawsTest`.
+
+Fonts: `ui_font_family` and `buffer_font_family` are `Setting.Font` fields. Opening the dialog lists the font families installed on the machine off the UI thread (`SkiaText.families`, `Settings.FontsListed`); while a font field is typed in, up to eight families holding the typed text show under it, each in its own face, and a press sets one. `ui_font_family` names any family, `auvyx` for the bundled faces, or nothing for the system's (`Prefs.uiFonts`; an older file's `uiFont` still counts while it is empty); code keeps its own font. Tested in `FontSettingTest`.

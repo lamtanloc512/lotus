@@ -132,6 +132,17 @@ record Setting(String key, Settings.Section page, String group, String title, St
         }
     }
 
+    /**
+     * A font family's name, one line, picked from the fonts installed on the machine or typed; {@code hint} shows
+     * while empty.
+     */
+    record Font(String hint) implements Control {
+        @Override
+        public String normal(String value, String fallback) {
+            return value == null ? fallback : value.replaceAll("[\\r\\n]+", " ").strip();
+        }
+    }
+
     /** {@code value} as this setting allows it; its default when it allows nothing like it. */
     String normal(String value) {
         return control.normal(value, fallback);

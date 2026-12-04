@@ -17,6 +17,9 @@ import lotus.api.ScrollAnchor;
  * bottom edge if they need the room. {@link #apply} then moves each scrolling box's descendants up by its
  * offset. Boxes keep their own bounds, so a scrolling box is its viewport; anything moved outside it is
  * clipped by the painter and cannot be hit ({@link HitTest} only descends into a child inside its parent).
+ *
+ * <p>A box that scrolls sideways ({@link lotus.api.Style#scrollX}) keeps its offset under {@link #across} of its id,
+ * in the same map: {@link #apply} moves its descendants left by it.
  */
 public final class Scrolling {
 
@@ -26,6 +29,32 @@ public final class Scrolling {
     /** The scroll anchor of {@code box}, if it scrolls. */
     public static Optional<ScrollAnchor> anchor(LayoutBox<?> box) {
         return box.content() instanceof Node.Box<?> b ? b.style().scrollY() : Optional.empty();
+    }
+
+    /** Whether {@code box} scrolls sideways. */
+    public static boolean sideways(LayoutBox<?> box) {
+        return box.content() instanceof Node.Box<?> b && b.style().scrollsX();
+    }
+
+    /** The key of {@code id}'s sideways offset in a map of offsets: the index -1, which no child has. */
+    public static NodeId across(NodeId id) {
+        return id.child(-1);
+    }
+
+    /**
+     * How far {@code box} can scroll sideways: how much its content (children plus right padding) reaches past its
+     * right edge. 0 when everything fits or the box does not scroll sideways.
+     */
+    public static float maxOffsetX(LayoutBox<?> box) {
+        if (!sideways(box) || box.children().isEmpty()) {
+            return 0;
+        }
+        float right = Float.NEGATIVE_INFINITY;
+        for (var child : box.children()) {
+            right = Math.max(right, child.bounds().right());
+        }
+        var pad = ((Node.Box<?>) box.content()).style().padding().orElse(Insets.ZERO);
+        return Math.max(0, right + pad.right() - box.bounds().right());
     }
 
     /**
@@ -45,7 +74,7 @@ public final class Scrolling {
     }
 
     /**
-     * The scrolling boxes of {@code measured} (laid out unscrolled), with their ids, in tree order. Worked out once
+     * The scrolling boxes of {@code measured}, either way (laid out unscrolled), with their ids, in tree order. Worked out once
      * per tree; the map cannot be changed.
      *
      * @return id to box
@@ -59,8 +88,8 @@ public final class Scrolling {
     }
 
     /**
-     * {@code measured} with each scrolling box's content moved up by its offset in {@code offsets} (missing
-     * ids: 0). Offsets are used as given; clamp them first.
+     * {@code measured} with each scrolling box's content moved up by its offset in {@code offsets}, and left by its
+     * {@link #across} offset (missing ids: 0). Offsets are used as given; clamp them first.
      */
     public static <M> Measured<M> apply(Measured<M> measured, Map<NodeId, Float> offsets) {
         Objects.requireNonNull(offsets, "offsets");
@@ -68,23 +97,25 @@ public final class Scrolling {
             return measured;
         }
         return measured.shifted(offsets,
-                () -> new Measured<>(measured.viewport(), shift(measured.root(), NodeId.ROOT, 0, offsets)));
+                () -> new Measured<>(measured.viewport(), shift(measured.root(), NodeId.ROOT, 0, 0, offsets)));
     }
 
-    private static <M> LayoutBox<M> shift(LayoutBox<M> box, NodeId id, float dy, Map<NodeId, Float> offsets) {
-        float inner = dy + offsets.getOrDefault(id, 0f);
+    private static <M> LayoutBox<M> shift(LayoutBox<M> box, NodeId id, float dx, float dy,
+                                          Map<NodeId, Float> offsets) {
+        float innerY = dy + offsets.getOrDefault(id, 0f);
+        float innerX = sideways(box) ? dx + offsets.getOrDefault(across(id), 0f) : dx;
         var children = new ArrayList<LayoutBox<M>>(box.children().size());
         for (int i = 0; i < box.children().size(); i++) {
             var child = box.children().get(i);
-            children.add(shift(child, id.child(step(child, i)), inner, offsets));
+            children.add(shift(child, id.child(step(child, i)), innerX, innerY, offsets));
         }
         var b = box.bounds();
-        var bounds = dy == 0 ? b : new Rect(b.x(), b.y() - dy, b.width(), b.height());
+        var bounds = dx == 0 && dy == 0 ? b : new Rect(b.x() - dx, b.y() - dy, b.width(), b.height());
         return new LayoutBox<>(box.node(), bounds, List.copyOf(children));
     }
 
     private static <M> void collect(LayoutBox<M> box, NodeId id, Map<NodeId, LayoutBox<M>> out) {
-        if (anchor(box).isPresent()) {
+        if (anchor(box).isPresent() || sideways(box)) {
             out.put(id, box);
         }
         for (int i = 0; i < box.children().size(); i++) {

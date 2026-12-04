@@ -143,6 +143,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return scrollY(ScrollAnchor.START);
         }
 
+        /** Scrolls this column sideways when a child is wider than it; see {@link Style#scrollX}. */
+        public Box<M> scrollX() {
+            return style(Style.empty().scrollX());
+        }
+
         /**
          * Scrolls the boxes around this one to show it when its node id first appears; see {@link Style#reveal}. A
          * list's chosen row is keyed by its being chosen, so choosing another scrolls to it.

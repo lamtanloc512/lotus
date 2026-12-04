@@ -46,6 +46,7 @@ public final class Style {
     private final Float maxHeight;
     private final String fontFamily;
     private final ScrollAnchor scrollY;
+    private final Boolean scrollX;
     private final Style hover;
     private final Style active;
     private final Spring transition;
@@ -88,6 +89,7 @@ public final class Style {
         maxHeight = b.maxHeight;
         fontFamily = b.fontFamily;
         scrollY = b.scrollY;
+        scrollX = b.scrollX;
         hover = b.hover;
         active = b.active;
         transition = b.transition;
@@ -142,6 +144,7 @@ public final class Style {
             if (other.maxHeight != null) b.maxHeight = other.maxHeight;
             if (other.fontFamily != null) b.fontFamily = other.fontFamily;
             if (other.scrollY != null) b.scrollY = other.scrollY;
+            if (other.scrollX != null) b.scrollX = other.scrollX;
             if (other.hover != null) b.hover = b.hover == null ? other.hover : b.hover.combine(other.hover);
             if (other.active != null) b.active = b.active == null ? other.active : b.active.combine(other.active);
             if (other.transition != null) b.transition = other.transition;
@@ -369,6 +372,15 @@ public final class Style {
     public Style scrollY(ScrollAnchor anchor) {
         Objects.requireNonNull(anchor, "anchor");
         return with(b -> b.scrollY = anchor);
+    }
+
+    /**
+     * Scrolls a column's content sideways when a child is wider than the box. The children are laid out as wide as
+     * the widest of them wants, the box's width at least, so none is cut short and all stay one width; the offset
+     * belongs to the runtime, as {@link #scrollY}'s does.
+     */
+    public Style scrollX() {
+        return with(b -> b.scrollX = true);
     }
 
     /**
@@ -740,6 +752,11 @@ public final class Style {
         return Optional.ofNullable(scrollY);
     }
 
+    /** Whether the box scrolls sideways ({@link #scrollX()}). */
+    public boolean scrollsX() {
+        return Boolean.TRUE.equals(scrollX);
+    }
+
     /** The style combined over this one while the pointer is over the box, if set. */
     public Optional<Style> hover() {
         return Optional.ofNullable(hover);
@@ -774,6 +791,7 @@ public final class Style {
                 && Objects.equals(maxHeight, s.maxHeight)
                 && Objects.equals(fontFamily, s.fontFamily)
                 && Objects.equals(scrollY, s.scrollY)
+                && Objects.equals(scrollX, s.scrollX)
                 && Objects.equals(hover, s.hover)
                 && Objects.equals(active, s.active)
                 && Objects.equals(transition, s.transition)
@@ -798,7 +816,7 @@ public final class Style {
     @Override
     public int hashCode() {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
-                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, hover, active,
+                border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, scrollX, hover, active,
                 transition, clip, passThrough, reveal, noWrap, wraps, giveUp, shrinkTo, keepEnd, sheen, opacity, enter, exit, cycle, cursor,
                 tooltip, selectable);
     }
@@ -827,6 +845,7 @@ public final class Style {
         append(b, "maxHeight", maxHeight);
         append(b, "fontFamily", fontFamily);
         append(b, "scrollY", scrollY);
+        append(b, "scrollX", scrollX);
         append(b, "hover", hover);
         append(b, "active", active);
         append(b, "transition", transition);
@@ -899,6 +918,7 @@ public final class Style {
         Float maxHeight;
         String fontFamily;
         ScrollAnchor scrollY;
+        Boolean scrollX;
         Style hover;
         Style active;
         Spring transition;
@@ -944,6 +964,7 @@ public final class Style {
             maxHeight = s.maxHeight;
             fontFamily = s.fontFamily;
             scrollY = s.scrollY;
+            scrollX = s.scrollX;
             hover = s.hover;
             active = s.active;
             transition = s.transition;

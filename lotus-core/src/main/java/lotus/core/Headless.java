@@ -485,6 +485,12 @@ public final class Headless<S, M> {
         return this;
     }
 
+    /** Scrolls sideways by {@code dx} logical pixels over ({@code x}, {@code y}); positive scrolls toward the right. */
+    public Headless<S, M> scrollSideways(float x, float y, float dx) {
+        feed(new Interaction.Wheel(Point.of(x, y), dx, 0));
+        return this;
+    }
+
     /** Presses at ({@code x}, {@code y}), drags to ({@code toX}, {@code toY}) and releases: selects text. */
     public Headless<S, M> feedDrag(float x, float y, float toX, float toY) {
         feed(new Interaction.PointerInput(new Pointer.Move(Point.of(x, y))));

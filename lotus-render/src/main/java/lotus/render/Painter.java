@@ -205,7 +205,7 @@ public final class Painter {
         }
         int save = -1;
         var boxStyle = box.content() instanceof Node.Box<?> b ? overlay.styleOf(box, b.style()) : null;
-        if (boxStyle != null && (boxStyle.scrollY().isPresent() || boxStyle.clip().orElse(false))) {
+        if (boxStyle != null && (boxStyle.scrollY().isPresent() || boxStyle.scrollsX() || boxStyle.clip().orElse(false))) {
             save = canvas.save();
             canvas.clipRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), (float) boxStyle.radius().orElse(0)),
                     true);

@@ -173,6 +173,22 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         return new SkiaText(family, List.of());
     }
 
+    /**
+     * The font families installed on this machine, sorted without regard to case, without the system's hidden ones
+     * (names starting with a dot). Asks the system each time; call it off the UI thread.
+     */
+    public static List<String> families() {
+        var mgr = FontMgr.getDefault();
+        var out = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        for (int i = 0; i < mgr.getFamiliesCount(); i++) {
+            var name = mgr.getFamilyName(i);
+            if (name != null && !name.isBlank() && !name.startsWith(".")) {
+                out.add(name);
+            }
+        }
+        return List.copyOf(out);
+    }
+
     /** Text in Inter, with the usual fallbacks. */
     public static SkiaText inter() {
         return new SkiaText("Inter", List.of());

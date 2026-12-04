@@ -582,6 +582,9 @@ public final class Layout {
                 return arrangeWrapped(box, rect, content, gap, align);
             }
             int n = children.size();
+            if (!row && box.style().scrollsX()) {
+                content = sideways(children, content);
+            }
 
             float[] main;
             float[] cross = new float[n];
@@ -625,7 +628,16 @@ public final class Layout {
             return new LayoutBox<>(box, rect, placed);
         }
 
-        /** The lines of a wrapping row, one under the other, each child at its natural size placed by {@code align}. */
+        /** {@code content} widened to the widest child at its natural width, for a column that scrolls sideways. */
+        private Rect sideways(List<Node<M>> children, Rect content) {
+            float widest = content.width();
+            for (var child : children) {
+                widest = Math.max(widest, measure(child, UNBOUNDED).width());
+            }
+            return new Rect(content.x(), content.y(), widest, content.height());
+        }
+
+                /** The lines of a wrapping row, one under the other, each child at its natural size placed by {@code align}. */
         private LayoutBox<M> arrangeWrapped(Node.Box<M> box, Rect rect, Rect content, float gap, Align align) {
             var children = box.children();
             var placed = new ArrayList<LayoutBox<M>>(children.size());

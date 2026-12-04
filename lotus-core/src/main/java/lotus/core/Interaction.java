@@ -2358,8 +2358,19 @@ public final class Interaction {
             return laidOut;
         }
         var offsets = new HashMap<NodeId, Float>();
-        boxes.forEach((id, box) -> offsets.put(id, offset(state, id, box)));
+        boxes.forEach((id, box) -> {
+            offsets.put(id, offset(state, id, box));
+            if (Scrolling.sideways(box)) {
+                offsets.put(Scrolling.across(id), offsetX(state, id, box));
+            }
+        });
         return Scrolling.apply(laidOut, offsets);
+    }
+
+    /** How far sideways scrolling box {@code box} (laid out unscrolled) stands on screen for {@code state}. */
+    static float offsetX(State<?> state, NodeId id, LayoutBox<?> box) {
+        var at = state.scroll().get(Scrolling.across(id));
+        return at == null ? 0 : (float) Math.clamp(at.track().to(), 0, Scrolling.maxOffsetX(box));
     }
 
     /** How smooth scrolling moves: quick, no bounce. */
@@ -2455,25 +2466,45 @@ public final class Interaction {
                 return s.withAreas(areas);
             }
         }
-        if (dy == 0) {
-            return s;
-        }
         var boxes = Scrolling.boxes(laidOut);
         var hit = FocusTree.at(measured, at);
         if (hit.isEmpty()) {
             return s;
         }
         var steps = hit.get().id().steps();
+        var state = dx == 0 ? s : wheelX(s, steps, dx, boxes);
+        if (dy == 0) {
+            return state;
+        }
         for (int depth = steps.size(); depth >= 0; depth--) {
             var id = new NodeId(steps.subList(0, depth));
             var box = boxes.get(id);
             if (box == null) {
                 continue;
             }
-            float from = offset(s, id, box);
+            float from = offset(state, id, box);
             float to = Math.clamp(from + dy, 0, Scrolling.maxOffset(box));
             if (to != from) {
-                return scrollTo(s, id, box, to, false);
+                return scrollTo(state, id, box, to, false);
+            }
+        }
+        return state;
+    }
+
+    /** The innermost box around {@code steps} that scrolls sideways and can still move by {@code dx}, moved. */
+    private static <M> State<M> wheelX(State<M> s, List<Object> steps, float dx, Map<NodeId, LayoutBox<M>> boxes) {
+        for (int depth = steps.size(); depth >= 0; depth--) {
+            var id = new NodeId(steps.subList(0, depth));
+            var box = boxes.get(id);
+            if (box == null || !Scrolling.sideways(box)) {
+                continue;
+            }
+            float from = offsetX(s, id, box);
+            float to = Math.clamp(from + dx, 0, Scrolling.maxOffsetX(box));
+            if (to != from) {
+                var scroll = new HashMap<>(s.scroll());
+                scroll.put(Scrolling.across(id), new Scroll(Track.at(to), false, s.now()));
+                return s.withScroll(scroll);
             }
         }
         return s;
@@ -2969,6 +3000,21 @@ public final class Interaction {
                     bars.add(new Scrollbar(new Rect(b.right() - SCROLLBAR - 2, top, SCROLLBAR, length), alpha));
                 }
             }
+            float maxX = Scrolling.maxOffsetX(box);
+            if (maxX > 0 && b.width() > 2 * SCROLLBAR) {
+                float alpha = 1;
+                if (platform == Platform.MAC) {
+                    var at = state.scroll().get(Scrolling.across(id));
+                    double since = at == null ? Double.POSITIVE_INFINITY : now - at.shownAt();
+                    alpha = (float) Math.clamp(1 - (since - SCROLLBAR_STAYS) / SCROLLBAR_FADES, 0, 1);
+                }
+                if (alpha > 0) {
+                    float track = b.width() - 4;
+                    float length = Math.max(2 * SCROLLBAR, track * b.width() / (b.width() + maxX));
+                    float left = b.x() + 2 + (track - length) * offsetX(state, id, box) / maxX;
+                    bars.add(new Scrollbar(new Rect(left, b.bottom() - SCROLLBAR - 2, length, SCROLLBAR), alpha));
+                }
+            }
         });
         var styles = styles(state, measured);
         boolean blinkOn = Math.floorMod((long) Math.floor((now - state.motion().caretSince()) / BLINK), 2L) == 0;
@@ -3103,6 +3149,10 @@ public final class Interaction {
                 if (at != null && Scrolling.maxOffset(e.getValue()) > 0 && now < at.shownAt() + SCROLLBAR_STAYS) {
                     next = Math.min(next, at.shownAt() + SCROLLBAR_STAYS);
                 }
+                var across = state.scroll().get(Scrolling.across(e.getKey()));
+                if (across != null && Scrolling.maxOffsetX(e.getValue()) > 0 && now < across.shownAt() + SCROLLBAR_STAYS) {
+                    next = Math.min(next, across.shownAt() + SCROLLBAR_STAYS);
+                }
             }
         }
         if (!state.rest().sent() && state.rest().at().isPresent()) {
@@ -3131,6 +3181,11 @@ public final class Interaction {
     public static <M> boolean moving(State<M> state, Measured<M> laidOut, Platform platform) {
         double now = state.now();
         for (var e : Scrolling.boxes(laidOut).entrySet()) {
+            var across = state.scroll().get(Scrolling.across(e.getKey()));
+            if (platform == Platform.MAC && across != null && Scrolling.maxOffsetX(e.getValue()) > 0
+                    && now - across.shownAt() >= SCROLLBAR_STAYS && now - across.shownAt() < SCROLLBAR_STAYS + SCROLLBAR_FADES) {
+                return true;
+            }
             var at = state.scroll().get(e.getKey());
             if (at == null) {
                 continue;
@@ -3171,6 +3226,14 @@ public final class Interaction {
         var boxes = Scrolling.boxes(laidOut);
         var scroll = new HashMap<NodeId, Scroll>();
         boxes.forEach((id, box) -> {
+            var across = next.scroll().get(Scrolling.across(id));
+            if (across != null && Scrolling.sideways(box)) {
+                float to = Math.clamp((float) across.track().to(), 0, Scrolling.maxOffsetX(box));
+                scroll.put(Scrolling.across(id), new Scroll(Track.at(to), false, across.shownAt()));
+            }
+            if (Scrolling.anchor(box).isEmpty()) {
+                return;
+            }
             float max = Scrolling.maxOffset(box);
             boolean end = Scrolling.anchor(box).orElse(ScrollAnchor.START) == ScrollAnchor.END;
             var at = next.scroll().get(id);

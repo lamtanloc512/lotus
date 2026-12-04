@@ -109,16 +109,22 @@ final class SettingsView {
                         .padding(Insets.of(last == null ? t.space(1) : t.space(5), 0, t.space(1), 0)));
                 last = heading;
             }
-            out.add(setting(m, s, o.drafts().get(s.key()), k));
+            out.add(setting(m, s, o.drafts().get(s.key()), o.fonts(), k));
         }
         return out;
     }
 
-    /** One setting as a row: its name and line, a note when the project sets it, and its control ({@code typed}: a draft). */
-    static Node<Pad.Msg> setting(Pad.Model m, Setting s, String typed, Kit<Pad.Msg> k) {
+    /**
+     * One setting as a row: its name and line, a note when the project sets it, and its control ({@code typed}: a
+     * draft; {@code fonts}: the installed families a font field offers).
+     */
+    static Node<Pad.Msg> setting(Pad.Model m, Setting s, String typed, List<String> fonts, Kit<Pad.Msg> k) {
         var value = s.value(m.prefs());
         boolean project = !s.typed() && m.prefs().options().fromProject(s.key());
         var about = project ? s.about() + " This project's settings set it." : s.about();
+        if (s.control() instanceof Setting.Font f) {
+            return block(k, s.title(), about, font(s, value, typed, f.hint(), fonts, k));
+        }
         var control = control(s, value, typed, k);
         if (s.control() instanceof Setting.Text) {
             return block(k, s.title(), about, control);
@@ -154,7 +160,52 @@ final class SettingsView {
             case Setting.Decimal d -> stepper(s, value, typed, String.valueOf(Double.parseDouble(value) - d.step()),
                     String.valueOf(Double.parseDouble(value) + d.step()), k);
             case Setting.Text x -> field(s, value, typed, x.hint(), Kit.Size.DEFAULT, k);
+            case Setting.Font f -> field(s, value, typed, f.hint(), Kit.Size.DEFAULT, k);
         };
+    }
+
+    /** The most installed fonts a font field lists under it while it is being typed in. */
+    static final int FONTS_SHOWN = 8;
+
+    /**
+     * A font field: what is set or typed, and while it is typed in, the installed families holding the typed text,
+     * each in its own face; a press sets one.
+     */
+    private static Node<Pad.Msg> font(Setting s, String value, String typed, String hint, List<String> fonts,
+                                      Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var field = field(s, value, typed, hint, Kit.Size.DEFAULT, k);
+        if (typed == null || fonts.isEmpty()) {
+            return field;
+        }
+        var shown = matching(fonts, typed);
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (var family : shown.subList(0, Math.min(FONTS_SHOWN, shown.size()))) {
+            rows.add(k.item(Kit.Size.SM, family.equals(value), List.of(k.text(family, Type.SM).fontFamily(family)
+                    .color(t.foreground()).noWrap())).onPress(new Settings.Set(s.key(), family)).key(family));
+        }
+        var count = shown.size() + (shown.size() == 1 ? " font" : " fonts") + " on this machine"
+                + (shown.size() > FONTS_SHOWN ? ": type to narrow." : ".");
+        return ui.column(field, k.text(count, Type.XS).color(t.mutedForeground()), ui.column(rows).gap(t.space(0.5f)))
+                .gap(t.space(2));
+    }
+
+    /** The families of {@code fonts} holding {@code typed}, ignoring case; those starting with it first. */
+    static List<String> matching(List<String> fonts, String typed) {
+        var q = typed.strip().toLowerCase(java.util.Locale.ROOT);
+        var starts = new ArrayList<String>();
+        var holds = new ArrayList<String>();
+        for (var f : fonts) {
+            var name = f.toLowerCase(java.util.Locale.ROOT);
+            if (name.startsWith(q)) {
+                starts.add(f);
+            } else if (name.contains(q)) {
+                holds.add(f);
+            }
+        }
+        starts.addAll(holds);
+        return starts;
     }
 
     private static Node.Box<Pad.Msg> field(Setting s, String value, String typed, String hint, Kit.Size size,

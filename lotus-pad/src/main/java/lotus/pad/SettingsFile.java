@@ -115,6 +115,7 @@ final class SettingsFile {
             case Setting.Decimal d -> value;
             case Setting.Choice c -> quote(value);
             case Setting.Text t -> t.list() ? list(value) : quote(value);
+            case Setting.Font f -> quote(value);
         };
     }
 

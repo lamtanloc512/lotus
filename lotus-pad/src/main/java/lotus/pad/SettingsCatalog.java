@@ -105,6 +105,11 @@ final class SettingsCatalog {
         return kept(key, page, group, title, about, new Setting.Text(hint, false), fallback);
     }
 
+    /** A setting kept in {@link Options}, a font family picked from the installed ones or typed. */
+    static Setting font(String key, Settings.Section page, String group, String title, String about, String hint) {
+        return kept(key, page, group, title, about, new Setting.Font(hint), "");
+    }
+
     /** A setting kept in {@link Options}, a list of items (globs, names, columns), written with commas between. */
     static Setting list(String key, Settings.Section page, String group, String title, String about, String fallback,
                         String hint) {
@@ -160,10 +165,8 @@ final class SettingsCatalog {
                 choiceOf("last_session", "Last session", "none", "Nothing"), "last_session",
                 p -> p.saving().restore() ? "last_session" : "none",
                 (p, x) -> p.saving(p.saving().restore(x.equals("last_session")))));
-        out.add(field("ui_font_family", a, "UI font", "UI font", "The font of everything but code: the system's, or"
-                        + " the bundled Auvyx faces.", choiceOf("system", "System", "auvyx", "Auvyx"), "system",
-                p -> p.uiFont().name().toLowerCase(java.util.Locale.ROOT),
-                (p, x) -> p.uiFont(Prefs.UiFont.valueOf(x.toUpperCase(java.util.Locale.ROOT)))));
+        out.add(font("ui_font_family", a, "UI font", "UI font", "The font of everything but code: any font on this"
+                + " machine, auvyx for the bundled Auvyx faces, or empty for the system's.", "System"));
         out.add(field("ui_font_size", a, "UI font", "UI font size", "The size of lists, tabs, menus and the conversation.",
                 new Setting.Number(11, 18, 1), String.valueOf(d.uiSize()), p -> String.valueOf(p.uiSize()),
                 (p, x) -> p.uiSize(Integer.parseInt(x))));

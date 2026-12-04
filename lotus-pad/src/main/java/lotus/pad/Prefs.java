@@ -421,7 +421,23 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
             case ThemeChoice.Bundled(var id) -> Look.bundled(id).orElseGet(() -> Look.modern(dark));
             case ThemeChoice.Imported i -> imported.orElseGet(() -> Look.modern(dark));
         };
-        return base.with(uiFont == UiFont.AUVYX ? lotus.kit.Fonts.auvyx() : system.fonts(), uiSize / 14f);
+        return base.with(uiFonts(system.fonts()), uiSize / 14f);
+    }
+
+    /**
+     * The workbench's fonts: {@code ui_font_family} when it names a font ({@code auvyx} the bundled faces, {@code
+     * system} the system's), else the Auvyx faces or {@code system}'s as {@link #uiFont} says. Code keeps its own.
+     */
+    lotus.kit.Fonts uiFonts(lotus.kit.Fonts system) {
+        var family = options.text("ui_font_family").strip();
+        if (family.isEmpty()) {
+            return uiFont == UiFont.AUVYX ? lotus.kit.Fonts.auvyx() : system;
+        }
+        return switch (family.toLowerCase(java.util.Locale.ROOT)) {
+            case "auvyx" -> lotus.kit.Fonts.auvyx();
+            case "system" -> system;
+            default -> new lotus.kit.Fonts(family, system.mono(), family);
+        };
     }
 
     /** The settings file's text. */

@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import lotus.api.Platform;
+import lotus.api.Position;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -39,6 +40,19 @@ class FindBarTest {
 
     private static Headless<Pad.Model, Pad.Msg> find(Headless<Pad.Model, Pad.Msg> app, String what) {
         return app.key("mod-f").frame().type(what).frame().frame();
+    }
+
+    @Example
+    void findAndProjectSearchStartFromTheSelectionEvenWhenAlreadyOpen() {
+        var app = pad();
+        app.send(new Pad.Caret(new Position(2, 5, 10, 4))).settle();
+        app.key("mod-f").frame().frame();
+        assertThat(app.state().find().text()).isEqualTo("beta");
+        app.send(new Pad.Caret(new Position(3, 6, 16, 5))).settle();
+        app.key("mod-f").frame().frame();
+        assertThat(app.state().find().text()).isEqualTo("Alpha");
+        app.key("mod-shift-f").frame().frame();
+        assertThat(ProjectSearch.state(app.state()).query()).isEqualTo("Alpha");
     }
 
     @Example

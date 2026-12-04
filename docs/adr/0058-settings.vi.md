@@ -71,3 +71,5 @@ cài đặt không làm đổi cài đặt khác, project thắng người dùng
 và test của từng vùng: `EditorSettingsTest`, `EditorOptionsTest`, `DecorLawsTest`, `TextEditOptionsTest`,
 `RainbowLawsTest`, `TerminalSettingsTest`, `TermLookLawsTest`, `WorkbenchSettingsTest`, `WorkbenchLawsTest`,
 `GlobsLawsTest`, `GitSettingsTest`, `AgentSettingsTest`, `GitAiSettingsLawsTest`.
+
+Font: `ui_font_family` và `buffer_font_family` là ô `Setting.Font`. Mở hộp thoại thì danh sách font cài trên máy được lấy ngoài luồng UI (`SkiaText.families`, `Settings.FontsListed`); khi đang gõ vào ô font, tối đa tám font chứa chữ đã gõ hiện bên dưới, mỗi tên vẽ bằng chính font đó, bấm vào là chọn. `ui_font_family` là tên một font bất kỳ, `auvyx` cho bộ font đi kèm, hoặc để trống để dùng font hệ thống (`Prefs.uiFonts`; `uiFont` của file cũ vẫn có tác dụng khi ô này trống); code giữ font riêng của nó. Test trong `FontSettingTest`.

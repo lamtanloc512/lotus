@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.Session;
@@ -140,12 +141,15 @@ final class Settings {
      * @param account what the draft's command line (Codex, Claude Code) says of its sign-in; {@code ""} until asked
      * @param query   what the search field holds: while not blank, the dialog lists the settings it finds
      * @param drafts  what is typed in settings' fields and not set yet (Return sets it), by key
+     * @param fonts   the font families installed on the machine, for the font fields; empty until listed
      */
     record Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models,
-                String account, String query, java.util.Map<String, String> drafts) implements Harness.Dialog {
+                String account, String query, java.util.Map<String, String> drafts, List<String> fonts)
+            implements Harness.Dialog {
         Open {
             Objects.requireNonNull(query, "query");
             drafts = java.util.Map.copyOf(drafts);
+            fonts = List.copyOf(fonts);
             Objects.requireNonNull(section, "section");
             Objects.requireNonNull(draft, "draft");
             Objects.requireNonNull(pattern, "pattern");
@@ -156,12 +160,12 @@ final class Settings {
         }
 
         Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models) {
-            this(section, draft, pattern, steps, saved, models, "", "", java.util.Map.of());
+            this(section, draft, pattern, steps, saved, models, "", "", java.util.Map.of(), List.of());
         }
 
         Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models,
              String account) {
-            this(section, draft, pattern, steps, saved, models, account, "", java.util.Map.of());
+            this(section, draft, pattern, steps, saved, models, account, "", java.util.Map.of(), List.of());
         }
 
         /** With {@code text} typed in setting {@code key}'s field, not set yet; {@code null} forgets it. */
@@ -172,12 +176,17 @@ final class Settings {
             } else {
                 next.put(key, text);
             }
-            return new Open(section, draft, pattern, steps, saved, models, account, query, next);
+            return new Open(section, draft, pattern, steps, saved, models, account, query, next, fonts);
+        }
+
+        /** With {@code families} as the fonts installed on the machine. */
+        Open fonts(List<String> families) {
+            return new Open(section, draft, pattern, steps, saved, models, account, query, drafts, families);
         }
 
         /** With {@code q} as what the search field holds. */
         Open query(String q) {
-            return new Open(section, draft, pattern, steps, saved, models, account, q, drafts);
+            return new Open(section, draft, pattern, steps, saved, models, account, q, drafts, fonts);
         }
 
         /**
@@ -190,7 +199,7 @@ final class Settings {
 
         /** With the command line's sign-in said to be {@code status}. */
         Open account(String status) {
-            return new Open(section, draft, pattern, steps, saved, models, status, query, drafts);
+            return new Open(section, draft, pattern, steps, saved, models, status, query, drafts, fonts);
         }
 
         /** The saved key for the draft's service, masked ({@code sk-ant-…abcd}), or {@code ""} when there is none. */
@@ -199,28 +208,28 @@ final class Settings {
         }
 
         Open section(Section s) {
-            return new Open(s, draft, pattern, steps, saved, models, account, query, drafts);
+            return new Open(s, draft, pattern, steps, saved, models, account, query, drafts, fonts);
         }
 
         /** With {@code d}; the list of models goes when {@code d} is another service. */
         Open draft(ModelDraft d) {
-            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, account, query, drafts);
+            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, account, query, drafts, fonts);
         }
 
         Open pattern(String p) {
-            return new Open(section, draft, p, steps, saved, models, account, query, drafts);
+            return new Open(section, draft, p, steps, saved, models, account, query, drafts, fonts);
         }
 
         Open steps(String s) {
-            return new Open(section, draft, pattern, s, saved, models, account, query, drafts);
+            return new Open(section, draft, pattern, s, saved, models, account, query, drafts, fonts);
         }
 
         Open saved(AgentSettings s) {
-            return new Open(section, draft, pattern, steps, s, models, account, query, drafts);
+            return new Open(section, draft, pattern, steps, s, models, account, query, drafts, fonts);
         }
 
         Open models(Models m) {
-            return new Open(section, draft, pattern, steps, saved, m, account, query, drafts);
+            return new Open(section, draft, pattern, steps, saved, m, account, query, drafts, fonts);
         }
     }
 
@@ -250,6 +259,13 @@ final class Settings {
 
     /** Set setting {@code key} to what is typed in its field. */
     record Commit(String key) implements Msg {
+    }
+
+    /** The font families installed on the machine, listed for the font fields. */
+    record FontsListed(List<String> families) implements Msg {
+        public FontsListed {
+            families = List.copyOf(families);
+        }
     }
 
     /**
@@ -452,7 +468,9 @@ final class Settings {
             var saved = env.agent().settings();
             var o = new Open(section, ModelDraft.of(saved), "", String.valueOf(m.prefs().agent().maxSteps()), saved,
                     Models.NONE);
-            var shown = listing(Next.of(with(m, o), account(env, saved.provider())), env);
+            var shown = listing(Next.of(with(m, o), Cmd.batch(account(env, saved.provider()),
+                    Cmd.perform(lotus.render.SkiaText::families, r -> new FontsListed(r.fold(x -> x, e -> List.of()))))),
+                    env);
             return section == Section.SERVERS ? looked(shown, env) : shown;
         }
         if (msg instanceof Set(var key, var value)) { // also a command, with the dialog closed
@@ -496,6 +514,7 @@ final class Settings {
             case Show _, Saved _, ToggleBlame _, Set _, Zoom _ -> Next.of(m); // handled above
             case Search(var text) -> Next.of(with(m, o.query(text)));
             case Typed(var key, var text) -> Next.of(with(m, o.typed(key, text)));
+            case FontsListed(var families) -> Next.of(with(m, o.fonts(families)));
             case Commit(var key) -> {
                 var text = o.drafts().get(key);
                 var cleared = with(m, o.typed(key, null));
