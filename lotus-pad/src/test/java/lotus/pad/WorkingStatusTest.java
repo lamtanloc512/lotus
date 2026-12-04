@@ -94,7 +94,7 @@ class WorkingStatusTest {
     }
 
     @Example
-    void aRunningToolSpinsThenItsCheckGrowsInAsTheSpinnerFades() {
+    void aRunningToolSpinsThenItsSpinnerFadesAsItEndsWell() {
         var app = working(false);
         emit(app, new AgentEvent.ToolCall("c1", "read_file", "{\"path\":\"Build.java\"}", "Build.java"));
         app.send(new Harness.Flip(Chat.steps(id(app), "c1"))).settle(); // the group's rows show
@@ -103,7 +103,6 @@ class WorkingStatusTest {
         assertThat(lines(app, "layer").stream().filter(l -> l.contains("key:RUNNING")))
                 .singleElement().satisfies(l -> assertThat(l).contains("turn="));
         emit(app, new AgentEvent.ToolResult("c1", "class Build {}", AgentEvent.Outcome.DONE));
-        assertThat(app.dump()).contains("icon check");
         assertThat(lines(app, "ghost")).anyMatch(l -> l.contains("key:RUNNING"));
         assertThat(lines(app, "layer")).anyMatch(l -> l.contains("key:DONE") && l.contains("scale="));
         app.idle();

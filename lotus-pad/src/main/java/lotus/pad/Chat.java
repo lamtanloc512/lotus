@@ -21,7 +21,7 @@ import lotus.agent.Session;
  * @param unclipped the parts whose long text the user asked to see whole
  * @param folded    the panel's sections closed to their header
  * @param split     where the panel's divider is: the part of its height above the Changes section, in
- *                  [{@link #SPLIT_MIN}, {@link #SPLIT_MAX}]
+ *                  [{@link #SPLIT_MIN}, {@link #SPLIT_MAX}], or NaN until the user drags it ({@link #placed})
  * @param catalogs  the models each provider lists, by host, as far as they were asked for: loading, failed or listed
  * @param running   what runs the model now: its name as the panel shows it (a service's name, Codex, or a host), its
  *                  protocol and its address
@@ -43,7 +43,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         flipped = Set.copyOf(flipped);
         unclipped = Set.copyOf(unclipped);
         folded = Set.copyOf(folded);
-        split = Float.isNaN(split) ? 0.5f : Math.clamp(split, SPLIT_MIN, SPLIT_MAX);
+        split = Float.isNaN(split) ? Float.NaN : Math.clamp(split, SPLIT_MIN, SPLIT_MAX);
         catalogs = Map.copyOf(catalogs);
         Objects.requireNonNull(running, "running");
         took = Map.copyOf(took);
@@ -51,7 +51,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         reviews = Map.copyOf(reviews);
     }
 
-    static final Chat EMPTY = new Chat(Set.of(), Set.of(), Set.of(), 0.5f, Map.of(),
+    static final Chat EMPTY = new Chat(Set.of(), Set.of(), Set.of(), Float.NaN, Map.of(),
             new ModelMenu.Backend("", lotus.agent.scope.AgentSettings.Provider.OPENAI, ""), Map.of(), Map.of(), Map.of(),
             false);
 
@@ -168,6 +168,17 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
             set.add(s);
         }
         return new Chat(flipped, unclipped, set, split, catalogs, running, took, previews, reviews, overview);
+    }
+
+    /** The part of the panel's height above the Changes section: where the user put the divider, else half. */
+    @Override
+    public float split() {
+        return Float.isNaN(split) ? 0.5f : split;
+    }
+
+    /** Whether the user has dragged the panel's divider. */
+    boolean placed() {
+        return !Float.isNaN(split);
     }
 
     Chat split(float at) {

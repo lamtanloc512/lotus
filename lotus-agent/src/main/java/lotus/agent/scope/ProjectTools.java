@@ -51,7 +51,33 @@ public final class ProjectTools {
     static final int MAX_PROBLEMS = 20;
 
     ProjectTools(Path root) {
+        this(root, null);
+    }
+
+    /** Tools in {@code root} whose running commands the user may move to {@code background} ({@link #detach}). */
+    ProjectTools(Path root, BackgroundTools background) {
         this.root = root.toAbsolutePath().normalize();
+        this.background = background;
+    }
+
+    /** Where a command the user moves to the background goes on running; none when it cannot. */
+    private final BackgroundTools background;
+
+    /** The flag each session's running {@code execute} reads to leave its command running and answer at once. */
+    private final Map<String, java.util.concurrent.atomic.AtomicBoolean> detaching = new ConcurrentHashMap<>();
+
+    /**
+     * Moves the command session {@code sessionId}'s {@code execute} is running to the background: it goes on
+     * running under a name {@code read_background} and {@code stop_background} know, and the call answers now with
+     * its output so far. {@code false} when no command runs for the session, or there is no background to take it.
+     */
+    boolean detach(String sessionId) {
+        var flag = detaching.get(sessionId);
+        if (flag == null) {
+            return false;
+        }
+        flag.set(true);
+        return true;
     }
 
     /** The folder whose {@link Harness#EVICTED} folder holds the tool results taken out of the context; or none. */
@@ -465,7 +491,31 @@ public final class ProjectTools {
                 // the process ended
             }
         });
-        boolean finished = process.waitFor(timeout == null ? 120 : Math.max(1, timeout), TimeUnit.SECONDS);
+        var key = ctx == null ? null : ctx.getSessionId();
+        var detach = new java.util.concurrent.atomic.AtomicBoolean();
+        if (key != null && background != null) {
+            detaching.put(key, detach);
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout == null ? 120 : Math.max(1, timeout));
+        boolean finished;
+        try {
+            do {
+                finished = process.waitFor(100, TimeUnit.MILLISECONDS);
+            } while (!finished && !detach.get() && System.nanoTime() < deadline);
+        } finally {
+            if (key != null) {
+                detaching.remove(key, detach);
+            }
+        }
+        if (!finished && detach.get()) {
+            var name = background.adopt(process, output);
+            var sofar = output.toString(StandardCharsets.UTF_8);
+            if (sofar.length() > MAX_OUTPUT) {
+                sofar = "…" + sofar.substring(sofar.length() - MAX_OUTPUT);
+            }
+            return "The user moved it to the background as " + name + "; it goes on running. Read it with"
+                    + " read_background and stop it with stop_background.\nOutput so far:\n" + sofar;
+        }
         if (!finished) {
             process.descendants().forEach(ProcessHandle::destroyForcibly);
             process.destroyForcibly();

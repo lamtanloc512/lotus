@@ -30,6 +30,12 @@ public final class BackgroundTools implements AutoCloseable {
     private final Path root;
     private final ProcessPort port;
     private final Map<String, ProcessState> states = new ConcurrentHashMap<>();
+    /** The commands {@code execute} ran that the user moved here, by name, with the output they print. */
+    private final Map<String, Adopted> adopted = new ConcurrentHashMap<>();
+
+    /** A command started by {@code execute} and moved to the background, and the output it has printed so far. */
+    private record Adopted(Process process, java.io.ByteArrayOutputStream output) {
+    }
 
     BackgroundTools(Path root, ProcessPort port) {
         this.root = Objects.requireNonNull(root, "root");
@@ -74,14 +80,45 @@ public final class BackgroundTools implements AutoCloseable {
         return describe(key, states.get(key));
     }
 
+    /**
+     * Takes {@code process}, which {@code execute} started and whose output goes on into {@code output}, under a new
+     * name, so {@code read_background} and {@code stop_background} reach it; returns the name.
+     */
+    String adopt(Process process, java.io.ByteArrayOutputStream output) {
+        int n = 1;
+        while (states.containsKey("command-" + n) || adopted.containsKey("command-" + n)) {
+            n++;
+        }
+        var name = "command-" + n;
+        adopted.put(name, new Adopted(process, output));
+        return name;
+    }
+
+    /** How adopted command {@code a} is doing, and the end of its output. */
+    private static String describe(String name, Adopted a) {
+        var phase = a.process().isAlive() ? "running (pid " + a.process().pid() + ")"
+                : "ended with exit code " + a.process().exitValue();
+        var text = a.output().toString(StandardCharsets.UTF_8);
+        if (text.length() > 8000) {
+            text = "…" + text.substring(text.length() - 8000);
+        }
+        return name + " is " + phase + (text.isBlank() ? ", no output yet." : ". Latest output:\n" + text);
+    }
+
     @Tool(converter = PlainText.class, name = "read_background", readOnly = true, description = "How a command started with start_background is"
             + " doing, and the latest of its output.")
     public String read(@ToolParam(name = "name", description = "Its name") String name) {
         var key = name == null ? "" : name.strip();
+        var a = adopted.get(key);
+        if (a != null) {
+            return describe(key, a);
+        }
         var s = states.get(key);
         if (s == null) {
-            return states.isEmpty() ? "Nothing runs in the background." : "No background command " + key
-                    + "; there are: " + String.join(", ", states.keySet());
+            var names = new java.util.TreeSet<>(states.keySet());
+            names.addAll(adopted.keySet());
+            return names.isEmpty() ? "Nothing runs in the background." : "No background command " + key
+                    + "; there are: " + String.join(", ", names);
         }
         return describe(key, s);
     }
@@ -89,6 +126,16 @@ public final class BackgroundTools implements AutoCloseable {
     @Tool(converter = PlainText.class, name = "stop_background", readOnly = true, description = "Stop a command started with start_background.")
     public String stop(@ToolParam(name = "name", description = "Its name") String name) throws InterruptedException {
         var key = name == null ? "" : name.strip();
+        var a = adopted.get(key);
+        if (a != null) {
+            if (!a.process().isAlive()) {
+                return key + " has ended already";
+            }
+            a.process().descendants().forEach(ProcessHandle::destroyForcibly);
+            a.process().destroyForcibly();
+            a.process().waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
+            return describe(key, a);
+        }
         var s = states.get(key);
         if (s == null || s.ended()) {
             return s == null ? "No background command " + key : key + " has ended already";
@@ -127,6 +174,10 @@ public final class BackgroundTools implements AutoCloseable {
     public void close() {
         for (var r : port.running()) {
             port.stop(r.id());
+        }
+        for (var a : adopted.values()) {
+            a.process().descendants().forEach(ProcessHandle::destroyForcibly);
+            a.process().destroyForcibly();
         }
     }
 }

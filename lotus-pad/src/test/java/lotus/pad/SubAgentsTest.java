@@ -176,7 +176,7 @@ class SubAgentsTest {
                 .contains("text \"Running mvn test…\"").contains("text \"Thinking\"");
         var inner = app.state().harness().session().agent("a2").orElseThrow().session().id();
         app.send(new Harness.Flip(Chat.steps(inner, "c2"))).send(new Harness.Flip(Chat.card(inner, "c2"))).settle();
-        assertThat(app.dump()).contains("$ mvn test");
+        assertThat(app.dump()).contains("Copy[text=mvn test]");
         app.send(new Harness.Event("s1", in("a2", new AgentEvent.ToolResult("c2", "BUILD SUCCESS",
                 AgentEvent.Outcome.DONE)))).settle();
         app.send(new Harness.Event("s1", in("a2", new AgentEvent.Text("r2", "The tests pass.")))).settle();

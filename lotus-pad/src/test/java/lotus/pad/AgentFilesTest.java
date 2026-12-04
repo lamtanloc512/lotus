@@ -209,7 +209,7 @@ class AgentFilesTest {
     void theToolCardOpensTheDiffOfAFileItMadeInThePanel() {
         var app = made();
         app.press("Wrote Fresh.java, edited Greeting.java").settle(); // the group opens to a row, which opens to its detail
-        app.press("Wrote src/app/Fresh.java").settle();
+        app.press("src/app/Fresh.java").settle();
         app.press("Open diff").settle();
         assertThat(app.state().harness().dialog()).isEmpty();
         assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
@@ -254,6 +254,7 @@ class AgentFilesTest {
             assertThat(texts(app)).contains("\"Fresh.java\""); // the turn's chip
             var card = app.state().harness().session().items().stream().filter(i -> i instanceof Session.Tool)
                     .map(i -> HarnessView.summary((Session.Tool) i)).findFirst().orElseThrow();
+            card = card.substring(card.indexOf(' ') + 1); // the row's verb and what it wrote are apart
             app.press("Wrote Fresh.java, edited Greeting.java").settle();
             app.press(card).settle();
             app.press("Open diff").settle();
@@ -281,7 +282,7 @@ class AgentFilesTest {
         port.command = true;
         var app = made(port);
         app.press("Wrote Fresh.java, edited Greeting.java, ran a command").settle();
-        app.press("Ran make logo").settle();
+        app.press("make logo").settle();
         app.press("Open logo.png").settle();
         assertThat(preview(app).shown()).contains("logo.png");
     }

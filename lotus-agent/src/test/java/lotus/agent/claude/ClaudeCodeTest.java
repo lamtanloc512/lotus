@@ -325,7 +325,8 @@ class ClaudeCodeTest {
                 .containsExactly("default", "sonnet", "claude-fable-5-1[1m]");
         assertThat(models).extracting(lotus.agent.scope.Catalog.Entry::name)
                 .containsExactly("Default (recommended)", "Sonnet", "Fable");
-        assertThat(models.get(2).context()).isEqualTo(1_000_000);
+        assertThat(models).extracting(lotus.agent.scope.Catalog.Entry::context)
+                .as("the answer names no window: none is made up").containsExactly(0, 0, 1_000_000);
         assertThat(commandLines().getFirst()).contains("--no-session-persistence");
     }
 

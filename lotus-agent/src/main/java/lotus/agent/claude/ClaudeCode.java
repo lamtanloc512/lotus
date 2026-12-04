@@ -313,7 +313,11 @@ public final class ClaudeCode implements AutoCloseable {
         }
     }
 
-    /** The models an {@code initialize} answer ({@code body}) lists; none when it lists none. */
+    /**
+     * The models an {@code initialize} answer ({@code body}) lists; none when it lists none. The answer names no
+     * context window, so an entry has none (0) unless its id asks for a million tokens ({@code [1m]}); the window
+     * a turn reports is the one shown.
+     */
     static List<Catalog.Entry> models(String body) {
         var out = new ArrayList<Catalog.Entry>();
         Control.tree(body).ifPresent(t -> {
@@ -323,7 +327,7 @@ public final class ClaudeCode implements AutoCloseable {
                     continue;
                 }
                 out.add(new Catalog.Entry(id, m.path("displayName").asText(id),
-                        id.contains("[1m]") ? 1_000_000 : 200_000, Catalog.Api.MESSAGES, ""));
+                        id.contains("[1m]") ? 1_000_000 : 0, Catalog.Api.MESSAGES, ""));
             }
         });
         return out;

@@ -273,11 +273,11 @@ public final class Agents implements AutoCloseable {
         this.stopGrace = Objects.requireNonNull(grace, "grace");
         this.options = Objects.requireNonNull(options, "options");
         this.root = root.toAbsolutePath().normalize();
-        this.tools = new ProjectTools(this.root);
+        this.background = new BackgroundTools(this.root, new lotus.process.PipeProcesses());
+        this.tools = new ProjectTools(this.root, background);
         var toolkit = new Toolkit();
         this.toolkit = toolkit;
         toolkit.registerTool(tools);
-        this.background = new BackgroundTools(this.root, new lotus.process.PipeProcesses());
         toolkit.registerTool(background);
         toolkit.registerTool(new WebTools());
         var skills = new SkillFiles(settingsFolder, this.root);
@@ -792,6 +792,15 @@ public final class Agents implements AutoCloseable {
     public boolean steer(String sessionId, String id, String text) {
         var inbox = inboxes.get(memory(sessionId));
         return inbox != null && inbox.put(id, text);
+    }
+
+    /**
+     * Moves the command session {@code sessionId}'s agent is running to the background, where it goes on running
+     * and the agent reads or stops it with {@code read_background} and {@code stop_background}; the call answers at
+     * once with the output so far. {@code false} when no command runs.
+     */
+    public boolean background(String sessionId) {
+        return tools.detach(memory(sessionId));
     }
 
     /** Session {@code key}'s run is over: steers it was given and never read are dropped. */

@@ -44,13 +44,13 @@ class AgentSettingsTest {
     void finishedEditsAndCommandsShowOpenWhenAsked() {
         var app = app();
         StepsFixtures.readme(app);
-        assertThat(app.dump()).doesNotContain("# Lotus").doesNotContain("$ ls -la");
+        assertThat(app.dump()).doesNotContain("# Lotus").doesNotContain("Copy[text=ls -la]");
         set(app, GitAiSettings.EXPAND_EDITS, "true");
-        assertThat(app.dump()).contains("# Lotus").doesNotContain("$ ls -la");
+        assertThat(app.dump()).contains("# Lotus").doesNotContain("Copy[text=ls -la]");
         set(app, GitAiSettings.EXPAND_COMMANDS, "true");
-        assertThat(app.dump()).contains("$ ls -la\nREADME.md");
+        assertThat(app.dump()).contains("onPress=Copy[text=ls -la]", "text \"README.md");
         app.send(new Harness.Flip(Chat.card(StepsFixtures.id(app), "c1"))).settle(); // a press still closes one
-        assertThat(app.dump()).doesNotContain("$ ls -la");
+        assertThat(app.dump()).doesNotContain("Copy[text=ls -la]");
     }
 
     @Example
@@ -147,11 +147,11 @@ class AgentSettingsTest {
         assertThat(four).isEqualTo(4 * lines(set(app, GitAiSettings.MIN_LINES, "1")));
     }
 
-    /** The composer editor's height in the dump. */
+    /** The composer editor's height in the dump, as laid out. */
     private static float lines(Headless<Pad.Model, Pad.Msg> app) {
         var row = app.dump().lines().filter(l -> l.contains("editor") && l.contains("composer-text")).findFirst()
                 .orElseThrow();
-        var m = java.util.regex.Pattern.compile(" height=(\\d+(\\.\\d+)?)").matcher(row);
+        var m = java.util.regex.Pattern.compile("x(\\d+(\\.\\d+)?)\\]").matcher(row);
         assertThat(m.find()).as(row).isTrue();
         return Float.parseFloat(m.group(1)) - 4;
     }

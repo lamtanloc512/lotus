@@ -85,6 +85,7 @@ final class PadCommands {
                 Command.when("file.open-terminal", "Open in Terminal", "File", m -> m.doc().flatMap(Pad.Doc::path)
                         .map(p -> new Menus.OpenTerminal(p.getParent()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),
+                Command.send("agent.background", "Run Command in Background", "Agent", new Harness.Background()),
                 Command.when("agent.close-preview", "Close File Preview", "Agent", m -> previewing(m)
                         ? Optional.of(new Harness.ClosePreview()) : Optional.empty()),
                 Command.send("agent.effort-cycle", "Change Effort", "Agent", new ModelMenu.CycleEffort()),

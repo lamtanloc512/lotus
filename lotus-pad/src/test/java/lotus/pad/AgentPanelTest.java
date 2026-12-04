@@ -155,7 +155,7 @@ class AgentPanelTest {
         var app = session(dark ? Theme.dark() : Theme.light(), commands, files, Size.of(1400, height));
         app.send(new Harness.ToggleRight()).settle();
         var p = parts(app);
-        var between = files > HarnessView.FITTED_CHANGES ? "grip" : "rule"; // a short list takes no share at a grip
+        var between = "grip"; // a short list fits its rows, yet its divider still drags
         assertThat(p).containsKeys("top", between, "changes");
         assertThat(p.get("top").bottom()).isLessThanOrEqualTo(p.get(between).top() + 0.01f);
         assertThat(p.get(between).bottom()).isLessThanOrEqualTo(p.get("changes").top() + 0.01f);

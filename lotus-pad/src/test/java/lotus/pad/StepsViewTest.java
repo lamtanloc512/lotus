@@ -66,10 +66,10 @@ class StepsViewTest {
                 .contains("text \"Searched 2 patterns, read 2 files, edited README.md and overview.md, ran a command\"")
                 .contains("text \"1 failed\"");
         assertThat(dump).contains("I am surveying the repo").contains("One thing only you can decide");
-        assertThat(dump).doesNotContain("text \"Ran ls -la\"").doesNotContain("text \"Ran git status --short\"");
+        assertThat(dump).doesNotContain("text \"ls -la\"").doesNotContain("text \"git status --short\"");
         // the run with a failed call is open, and its failed call shows what went wrong
-        assertThat(dump).contains("text \"Ran mvn -q verify\"").contains("$ mvn -q verify\n[ERROR] Tests run: 3");
-        assertThat(dump).contains("text \"Edited README.md\"").doesNotContain("# Lotus"); // its other rows stay shut
+        assertThat(dump).contains("text \"mvn -q verify\"", "onPress=Copy[text=mvn -q verify]", "text \"[ERROR] Tests run: 3");
+        assertThat(dump).contains("text \"Edited\"").doesNotContain("# Lotus"); // its other rows stay shut
     }
 
     @Example
@@ -77,15 +77,16 @@ class StepsViewTest {
         var app = app("go", 0);
         StepsFixtures.readme(app);
         app.press("Ran 4 commands, read README.md").settle();
-        assertThat(app.dump()).contains("text \"Ran ls -la\"").contains("text \"Read README.md\"")
-                .doesNotContain("$ ls -la");
-        app.press("Ran ls -la").settle();
-        assertThat(app.dump()).contains("$ ls -la\nREADME.md\nLICENSE.txt")
-                .containsPattern("(?m)^( +)key=c1 column .* border=1 .*\\R\\1  key=head row ");
-        app.press("Ran ls -la").settle();
-        assertThat(app.dump()).doesNotContain("$ ls -la");
+        assertThat(app.dump()).contains("text \"ls -la\"").contains("text \"Read\"")
+                .containsPattern("(?m)^( +)key=rows column .* border=1 ")
+                .doesNotContain("Copy[text=ls -la]");
+        app.press("ls -la").settle();
+        assertThat(app.dump()).contains("onPress=Copy[text=ls -la]", "text \"README.md\nLICENSE.txt")
+                .containsPattern("(?m)^( +)key=c1 column .*\\R\\1  key=head row ");
+        app.press("ls -la").settle();
+        assertThat(app.dump()).doesNotContain("Copy[text=ls -la]");
         app.press("Ran 4 commands, read README.md").settle();
-        assertThat(app.dump()).doesNotContain("text \"Ran ls -la\"");
+        assertThat(app.dump()).doesNotContain("text \"ls -la\"");
     }
 
     @Example
@@ -105,7 +106,7 @@ class StepsViewTest {
     }
 
     @Example
-    void aLongCommandWrapsWithoutPushingItsStatusPastTheCard() {
+    void aLongCommandIsCutToOneLineWithoutPushingItsStatusPastTheFrame() {
         var theme = Theme.dark();
         try (var text = SkiaText.of(theme.fonts().sans())) {
             var app = StepsFixtures.start(theme, text, Size.of(900, 1000), root, "go", 0);
@@ -115,13 +116,14 @@ class StepsViewTest {
 
             var head = boxes(app.measured().root()).filter(box -> box.children().stream()
                     .anyMatch(child -> child.content() instanceof Node.Text<Pad.Msg> label
-                            && label.content().equals("Ran " + command))).findFirst().orElseThrow();
-            var label = head.children().get(2).bounds();
+                            && label.content().equals(command))).findFirst().orElseThrow();
+            var verb = head.children().get(0).bounds();
+            var label = head.children().get(1).bounds();
             var status = head.children().getLast().bounds();
             assertThat(status.right()).isLessThan(head.bounds().right());
             assertThat(label.right()).isLessThan(status.x());
-            assertThat(label.height()).isGreaterThan(status.height());
-            assertThat(app.dump()).contains("$ " + command, "Copy command");
+            assertThat(label.height()).isEqualTo(verb.height());
+            assertThat(app.dump()).contains("onPress=Copy[text=" + command + "]");
         }
     }
 
@@ -136,13 +138,13 @@ class StepsViewTest {
         var key = "key=" + id(app) + ":steps:c1 ";
         assertThat(app.dump().lines().filter(l -> l.strip().startsWith(key))).hasSize(1);
         flip(app, Chat.steps(id(app), "c1"));
-        assertThat(app.dump()).contains("text \"Ran ls\"");
+        assertThat(app.dump()).contains("text \"ls\"");
         emit(app, StepsFixtures.call("c2", "execute", "{\"command\":\"pwd\"}", "", "/", AgentEvent.Outcome.DONE));
         emit(app, new AgentEvent.ToolCall("c3", "read_file", "{\"path\":\"A.java\"}", "A.java"));
         assertThat(app.dump().lines().filter(l -> l.strip().startsWith(key))).hasSize(1);
-        assertThat(app.dump()).contains("text \"Ran ls\"").contains("text \"Ran pwd\"").contains("text \"Reading A.java\"");
+        assertThat(app.dump()).contains("text \"ls\"", "text \"pwd\"", "text \"Reading\"", "text \"A.java\"");
         emit(app, new AgentEvent.Text("b", "Done."));
-        assertThat(app.dump()).contains("text \"Ran ls\"").contains("text \"Ran 2 commands, reading A.java\"");
+        assertThat(app.dump()).contains("text \"ls\"").contains("text \"Ran 2 commands, reading A.java\"");
     }
 
     @Example
@@ -172,9 +174,19 @@ class StepsViewTest {
         var app = app("go", 0);
         emit(app, StepsFixtures.call("c1", "read_file", "{\"path\":\"A.java\"}", "A.java", "x", AgentEvent.Outcome.DONE));
         emit(app, new AgentEvent.ToolCall("c2", "execute", "{\"command\":\"make\"}", ""));
-        assertThat(app.dump()).doesNotContain("text \"Read A.java\"");
+        assertThat(app.dump()).doesNotContain("text \"A.java\"");
         app.press("Running make…").settle();
-        assertThat(app.dump()).contains("text \"Read A.java\"").contains("text \"Running make\"");
+        assertThat(app.dump()).contains("text \"A.java\"", "text \"Running\"", "text \"make\"");
+    }
+
+    @Example
+    void aPictureTheRequestMentionsShowsInItsBubbleAndItsPathDoesNot() throws IOException {
+        Files.write(root.resolve("shot.png"), AgentFilesTest.PNG);
+        var app = app("make it look like this @shot.png", 0);
+        var dump = app.dump();
+        assertThat(dump).contains("picture png").contains("text \"make it look like this\""); // the title keeps the path
+        assertThat(StepsFixtures.start(Theme.light(), TextMeasurer.monospace(), SIZE, root, "see @gone.png", 0).dump())
+                .contains("see @gone.png").doesNotContain("picture png");
     }
 
     @Example
@@ -183,7 +195,7 @@ class StepsViewTest {
         emit(app, new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"rm -rf build\"}", ""),
                 new AgentEvent.Approval("r1", List.of("c1")));
         var dump = app.dump();
-        assertThat(dump).contains("The agent wants to:").contains("text \"Needs your OK\"").contains("text \"Run rm -rf build\"");
+        assertThat(dump).contains("The agent wants to:").contains("text \"Needs your OK\"").contains("text \"Run\"", "text \"rm -rf build\"");
         assertThat(dump).doesNotContain("Waiting for the model").doesNotContain("key=working");
     }
 

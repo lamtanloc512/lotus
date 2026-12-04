@@ -21,8 +21,8 @@ import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
 /**
- * Steering in the composer, headless: while the agent works Enter sends the request into the running turn and ⌘↩
- * queues it; idle, both send. A backend that will not take a steer has it queued, a turn that ends before the model
+ * Steering in the composer, headless: while the agent works Enter puts the request above the composer until the agent
+ * runs a command, then into the running turn, and ⌘↩ queues it; idle, both send. A backend that will not take a steer has it queued, a turn that ends before the model
  * read a steer sends it next, and Stop gives it back to the composer.
  */
 class SteeringTest {
@@ -58,16 +58,30 @@ class SteeringTest {
             steers.add(id + " " + text);
             return takes;
         }
+
+        final List<String> backgrounded = new ArrayList<>();
+
+        @Override
+        public boolean background(Path folder, String session) {
+            backgrounded.add(session);
+            return true;
+        }
     }
 
     /** Lotuspad with its shown session working on "Fix the build", a command running. */
     private Headless<Pad.Model, Pad.Msg> working(Steerable agent) {
+        return working(agent, true);
+    }
+
+    /** Lotuspad with its shown session working on "Fix the build", a command running or ({@code command} false) not. */
+    private Headless<Pad.Model, Pad.Msg> working(Steerable agent, boolean command) {
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent);
         var base = Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN);
         var start = base.init();
         var h = start.harness();
-        var s = Session.apply(h.session().ask("Fix the build"),
-                new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"mvn -q verify\"}", ""));
+        var asked = h.session().ask("Fix the build");
+        var s = command ? Session.apply(asked,
+                new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"mvn -q verify\"}", "")) : asked;
         var running = start.harness(h.put(s).layout(h.layout().elapsed(s.id(), Optional.of(0))));
         var program = new Program<>(running, base.initCmd(), base.view(), base.update());
         return Headless.start(program, Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC, true).settle();
@@ -192,5 +206,67 @@ class SteeringTest {
         assertThat(queue(app)).isEmpty();
         assertThat(agent.requests).isEmpty();
         assertThat(session(app).waiting()).isEmpty();
+    }
+
+    @Example
+    void enterWhileTheAgentThinksWaitsAboveTheComposerUntilItRunsACommand() {
+        var agent = new Steerable();
+        var app = working(agent, false);
+        app.type("Also add a test").key("enter").settle();
+        assertThat(agent.steers).isEmpty();
+        assertThat(session(app).waiting()).isEmpty();
+        assertThat(app.state().harness().layout().steers(session(app).id())).containsExactly("Also add a test");
+        assertThat(app.dump()).contains("text \"" + HarnessView.STEER_LABEL + "\"");
+        assertThat(app.state().harness().draft()).isEmpty();
+
+        emit(app, new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"mvn -q verify\"}", ""));
+        assertThat(session(app).waiting()).extracting(Session.Steer::text).containsExactly("Also add a test");
+        assertThat(agent.steers).hasSize(1);
+        assertThat(app.state().harness().layout().steers(session(app).id())).isEmpty();
+        assertThat(app.dump()).doesNotContain(HarnessView.STEER_LABEL);
+    }
+
+    @Example
+    void aRequestWaitingToSteerWhenTheTurnEndsIsSentNext() {
+        var agent = new Steerable();
+        var app = working(agent, false);
+        app.type("Later").key("mod-enter").settle();
+        app.type("Also add a test").key("enter").settle();
+        emit(app, new AgentEvent.Finished("", false));
+        assertThat(agent.steers).isEmpty();
+        assertThat(agent.requests).containsExactly("Also add a test");
+        assertThat(queue(app)).containsExactly("Later");
+    }
+
+    @Example
+    void aRequestWaitingToSteerCanBeTakenBack() {
+        var agent = new Steerable();
+        var app = working(agent, false);
+        app.type("Also add a test").key("enter").settle();
+        app.send(new Harness.Unqueue(session(app).id(), 0)).settle();
+        assertThat(app.state().harness().layout().steers(session(app).id())).isEmpty();
+        assertThat(app.state().harness().draft()).isEqualTo("Also add a test");
+    }
+
+    @Example
+    void aWaitingRequestIsEditedInTheComposerBeforeWhatIsWritten() {
+        var agent = new Steerable();
+        var app = working(agent);
+        app.type("Then update the changelog").key("mod-enter").settle();
+        app.type("half written").settle();
+        app.send(new Harness.EditQueued(session(app).id(), 0)).settle();
+        assertThat(queue(app)).isEmpty();
+        assertThat(app.state().harness().draft()).isEqualTo("Then update the changelog\n\nhalf written");
+    }
+
+    @Example
+    void aRunningCommandOffersTheBackgroundAndAsksTheBackend() {
+        var agent = new Steerable();
+        var app = working(agent);
+        assertThat(app.dump()).contains(HarnessView.TO_BACKGROUND);
+        app.clickOn(HarnessView.TO_BACKGROUND).settle();
+        assertThat(agent.backgrounded).containsExactly(session(app).id());
+        emit(app, new AgentEvent.ToolResult("c1", "moved", AgentEvent.Outcome.DONE));
+        assertThat(app.dump()).doesNotContain(HarnessView.TO_BACKGROUND);
     }
 }

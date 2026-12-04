@@ -48,6 +48,15 @@ public interface AgentPort {
         return false;
     }
 
+    /**
+     * Moves the command session {@code session}'s agent is running to the background: it goes on running, the call
+     * answers at once with its output so far, and the agent can read or stop it later. {@code false} when no command
+     * runs or the backend cannot do it. Call it in a command.
+     */
+    default boolean background(Path root, String session) {
+        return false;
+    }
+
     /** Whether a model is set up (a key, or a local address). */
     boolean ready();
 

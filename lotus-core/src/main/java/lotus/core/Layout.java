@@ -184,8 +184,7 @@ public final class Layout {
                 case Node.Box<M> box -> measureBox(box, available);
                 case Node.Text<M> t -> text.measure(t.content(), spec(t), available);
                 case Node.Input<M> in -> measureInput(in, available);
-                case Node.Editor<M> ed -> new Size(0, text.measure("X", TextSpec.of(ed.style()).singleLine(),
-                        UNBOUNDED).height()); // one line; it is meant to grow
+                case Node.Editor<M> ed -> measureEditor(ed, available);
                 case Node.Graphic<M> g -> new Size(g.size(), g.size());
                 case Node.Picture<M> p -> natural(p.image().width(), p.image().height(), p.style(), available);
                 case Node.Drawing<M> d -> natural(d.drawing().width(), d.drawing().height(), d.style(), available);
@@ -203,6 +202,26 @@ public final class Layout {
                     Math.min(natural.height(), style.maxHeight().orElse(UNBOUNDED))));
             byWidth.put(maxWidth, size);
             return size;
+        }
+
+        /**
+         * An editor's height: one line, as it is meant to grow, or, when it wraps and has a {@code maxHeight} but no
+         * height, as a composer does, its wrapped rows within {@code available} (the caller caps them).
+         */
+        private Size measureEditor(Node.Editor<M> ed, float available) {
+            var lines = Lines.of(ed.text());
+            var m = Editors.metrics(ed, lines.count(), text);
+            if (!ed.assist().wrap() || ed.style().height().isPresent() || ed.style().maxHeight().isEmpty()
+                    || available >= UNBOUNDED) {
+                return new Size(0, m.lineHeight());
+            }
+            var pad = ed.style().padding().orElse(lotus.api.Insets.ZERO);
+            int wrap = Editors.wrapColumns(m, new Rect(0, 0, available - pad.horizontal(), 0));
+            int rows = 0;
+            for (int i = 0; i < lines.count(); i++) {
+                rows += DisplayMap.cuts(lines.line(i), wrap).length;
+            }
+            return new Size(0, rows * m.lineHeight() + pad.vertical());
         }
 
         /**

@@ -199,15 +199,15 @@ class AgentChatTest {
         var port = new Port();
         port.output = "total 3\nGreeting.java";
         var app = asked(port);
-        assertThat(app.dump()).contains("text \"Ran a command\"").doesNotContain("$ ls -la").doesNotContain("Ran ls -la");
+        assertThat(app.dump()).contains("text \"Ran a command\"").doesNotContain("Copy[text=ls -la]").doesNotContain("text \"ls -la\"");
         app.press("Ran a command").settle(); // the group opens to a row for the call
-        assertThat(app.dump()).contains("text \"Ran ls -la\"").doesNotContain("$ ls -la");
-        app.press("Ran ls -la").settle(); // and the row to the call's detail
-        assertThat(app.dump()).contains("$ ls -la\ntotal 3\nGreeting.java");
-        app.press("Ran ls -la").settle();
-        assertThat(app.dump()).doesNotContain("$ ls -la").contains("text \"Ran ls -la\"");
+        assertThat(app.dump()).contains("text \"Ran\"", "text \"ls -la\"").doesNotContain("Copy[text=ls -la]");
+        app.press("ls -la").settle(); // and the row to the call's detail
+        assertThat(app.dump()).contains("onPress=Copy[text=ls -la]", "text \"total 3\nGreeting.java\"");
+        app.press("ls -la").settle();
+        assertThat(app.dump()).doesNotContain("Copy[text=ls -la]").contains("text \"ls -la\"");
         app.press("Ran a command").settle();
-        assertThat(app.dump()).doesNotContain("Ran ls -la");
+        assertThat(app.dump()).doesNotContain("text \"ls -la\"");
     }
 
     @Example
@@ -287,15 +287,28 @@ class AgentChatTest {
     }
 
     @Example
+    void thePanelListsTheNewestCommandFirst() {
+        var app = asked(new Port());
+        app.send(new Harness.Event(app.state().harness().session().id(),
+                new AgentEvent.ToolCall("c9", "execute", "{\"command\":\"echo newest\"}", ""))).settle();
+        app.key("mod-alt-b").settle();
+        var dump = app.dump();
+        assertThat(dump.indexOf("text \"echo newest\"")).isGreaterThan(0)
+                .isLessThan(dump.indexOf("text \"ls -la\"", dump.indexOf("text \"Commands\"")));
+    }
+
+    @Example
     void theChangesSectionFoldsAndItsDividerDrags() {
         var port = new Port();
         port.edit = true;
         var app = asked(port);
         app.key("mod-alt-b").settle();
-        assertThat(app.dump()).contains("text \"Greeting.java\"");
+        assertThat(app.dump()).contains("text \"Greeting.java\"").contains("key=grip"); // a short list's divider drags too
+        assertThat(app.state().harness().layout().chat().placed()).isFalse();
         app.send(new Harness.SplitPanel(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 100, 0, 300,
                 new lotus.api.Drag.Room(0, 0, 300, 1000)))).settle();
         assertThat(app.state().harness().layout().chat().split()).isEqualTo(0.3f);
+        assertThat(app.dump()).containsPattern("key=changes column .*grow=0.7");
         app.send(new Harness.Fold(Chat.Section.CHANGES)).settle();
         assertThat(app.state().harness().layout().chat().folded()).containsExactly(Chat.Section.CHANGES);
     }

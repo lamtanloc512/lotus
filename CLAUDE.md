@@ -55,12 +55,12 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0026 Links with the command key](docs/adr/0026-links-with-the-command-key.md): the lexer picks names, the server confirms a definition (`Code.Answers`) before an underline shows.
 - [0027 Panel widths](docs/adr/0027-panel-widths.md): the content keeps `CONTENT_BASIS`; side panels are fixed widths with `shrinkTo`; splitters drag 1:1.
 - [0028 Language servers](docs/adr/0028-language-servers.md): found on `PATH` or managed in `~/.lotuspad/servers` (`ManagedServers`, `ServerSources`, `Archive`); `servers.json`.
-- [0029 Agent chat](docs/adr/0029-agent-chat.md): `Style.selectable`, Markdown replies, what folds (`Chat`), one searchable model menu (`ModelMenu`), the right panel's sections.
+- [0029 Agent chat](docs/adr/0029-agent-chat.md): `Style.selectable`, Markdown replies, what folds (`Chat`), one searchable model menu (`ModelMenu`), the right panel's sections, a composer that wraps, commands to the background.
 - [0030 Agent files](docs/adr/0030-agent-files.md): the right panel holds the session's changes; every way to a file the agent made opens it.
 - [0031 Context usage](docs/adr/0031-context-usage.md): `AgentEvent.Usage` as each backend reports it, never made up; `ContextUse`; the effort chip.
 - [0032 Gutter and hover](docs/adr/0032-gutter-and-hover.md): diff bars, numbers, a fold column; the hover tint after 300 ms; answers cached per text.
 - [0033 Sub-agents](docs/adr/0033-sub-agents.md): `AgentEvent.SubAgent` and `Within`, a nested `Session.SubAgent`; Codex threads, Claude Code's Task; `SubAgentsView`.
-- [0034 Steering](docs/adr/0034-steering.md): Enter steers a busy session, ⌘↩ queues; `Session.Steer`; how each backend takes it.
+- [0034 Steering](docs/adr/0034-steering.md): Enter on a busy session waits above the composer and steers when the agent runs a command, ⌘↩ queues, both editable; `Session.Steer`; how each backend takes it.
 - [0035 Keys](docs/adr/0035-keys.md): Zed's shortcuts per platform (`ZedKeys`), sequences (`Chords`), contexts as boxes.
 - [0036 Context menus](docs/adr/0036-context-menus.md): `Anchor.placement`: at the pointer as macOS does, flipped only when it must.
 - [0037 Agent file viewer](docs/adr/0037-agent-file-viewer.md): Agent files open in right-panel tabs, and diff hunks link into Review changes with a session feedback queue.
