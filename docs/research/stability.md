@@ -152,7 +152,9 @@ What changed:
 
 - **A command's output in bounded memory.** `execute` read all of a command's output into memory, and a command moved to the background went on adding to it. `Captured` keeps its first 30,000 bytes and its last megabyte, and counts the rest. `OutputTail` keeps shared chunks, so an append copies its own bytes, not the whole 64 KB tail. Codex's last text of each edited file is kept for the 256 files used last.
 
-Still growing with the transcript: the view (13.9 ms), the layout (73.8 ms), and the first step on each new tree, which builds its `Index` and shifts it by the scroll offsets. A wheel step builds a shifted tree too.
+- **Frames that reuse** ([ADR 0059](../adr/0059-incremental-frames.md)). Layout takes over the last layout's answers for the node instances both trees share, and the conversation's parts are memoized on what they read, so a streamed word lays out only what changed. At 2,000 items: view 13.9 → 6.2 ms, layout 57.9 → 2.3 ms, refresh 35 → 15.2 ms; heap after GC 39 MB.
+
+Still growing with the transcript: the view (6.2 ms of building and comparing parts), the layout (2.3 ms), and the first step on each new tree, which builds its `Index` and shifts it by the scroll offsets. A wheel step builds a shifted tree too.
 
 ### Memory
 

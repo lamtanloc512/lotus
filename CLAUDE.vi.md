@@ -87,6 +87,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0056 File đính kèm trong khung soạn tin](docs/adr/0056-composer-attachments.vi.md): các mention `@file` của draft thành chip trên chữ (`Mentions`, `HarnessView.attached`). Hình hiện thumbnail và giữ đường dẫn trong yêu cầu gửi cho agent. Nhấn chip để mở file hoặc nhấn X để bỏ.
 - [0057 Tab cho diff](docs/adr/0057-diff-tabs.vi.md): dialog diff to hơn với **Open in New Tab** (`GitPanel.OpenInTab` mở một `Pad.Diff` chỉ đọc), và không có **Open in Editor** trong editor view.
 - [0058 Cài đặt](docs/adr/0058-settings.vi.md): cài đặt là dữ liệu (`Setting`, `SettingsCatalog`, `Options`) trên các trang của Zed, có tìm kiếm; `settings.json` dùng key của Zed, của project đè của người dùng.
+- [0059 Frame tăng dần](docs/adr/0059-incremental-frames.vi.md): cùng instance node là cùng layout (`Layout.measure` với `Measured` trước, `LayoutReuseLawsTest`); view memo các phần không đổi theo những gì chúng đọc (`HarnessView.PARTS`); frame không có state mới thì không vẽ gì; `Index`, một lượt đi cho mỗi cây đã layout.
 
 ## Module
 

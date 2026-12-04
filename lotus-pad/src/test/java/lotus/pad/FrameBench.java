@@ -733,7 +733,7 @@ final class FrameBench {
                 var node = program.render(state);
                 views++;
                 t2 = System.nanoTime();
-                measured = Layout.measure(node, VIEWPORT, text);
+                measured = Layout.measure(node, VIEWPORT, text, measured);
                 t3 = System.nanoTime();
             }
             int measures = text.calls - before;

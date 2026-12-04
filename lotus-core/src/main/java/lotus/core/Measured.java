@@ -10,8 +10,9 @@ import java.util.function.Supplier;
  * so phases that need positions ({@link HitTest}, {@link TreeDump}, painting) cannot run before layout.
  *
  * <p>Value type: immutable and thread-safe if its messages are. It remembers what the runtime works out from it
- * again and again (its scrolling boxes, the tree scrolled by the last offsets asked for, its {@link Index}); those are pure functions
- * of the tree, so remembering them changes no answer.
+ * again and again (its scrolling boxes, the tree scrolled by the last offsets asked for, its {@link Index}), and what
+ * laying it out found, which the next layout takes over for the nodes it shares; those are pure functions of the
+ * tree, so remembering them changes no answer.
  *
  * @param <M> the message type
  */
@@ -29,9 +30,22 @@ public final class Measured<M> {
     private record Shifted<M>(Map<NodeId, Float> offsets, Measured<M> tree) {
     }
 
+    /** What the layout run that made this tree found, for the next run; {@code null} for a tree made otherwise. */
+    private final Layout.Answers<M> answers;
+
     Measured(Size viewport, LayoutBox<M> root) {
+        this(viewport, root, null);
+    }
+
+    Measured(Size viewport, LayoutBox<M> root, Layout.Answers<M> answers) {
         this.viewport = Objects.requireNonNull(viewport, "viewport");
         this.root = Objects.requireNonNull(root, "root");
+        this.answers = answers;
+    }
+
+    /** What laying this tree out found, or {@code null}. */
+    Layout.Answers<M> answers() {
+        return answers;
     }
 
     /** The viewport the tree was laid out in. */

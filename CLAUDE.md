@@ -85,6 +85,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0056 Attachments in the composer](docs/adr/0056-composer-attachments.md): a draft's `@file` mentions as chips above its text (`Mentions`, `HarnessView.attached`). A picture shows its thumbnail and keeps its path in the request sent to the agent. A press opens the file and the X removes it.
 - [0057 Diff tabs](docs/adr/0057-diff-tabs.md): a larger diff dialog with **Open in New Tab** (`GitPanel.OpenInTab` opens a read-only `Pad.Diff`), and no **Open in Editor** in the editor view.
 - [0058 Settings](docs/adr/0058-settings.md): settings as data (`Setting`, `SettingsCatalog`, `Options`) on Zed's pages with a search; `settings.json` with Zed's keys, a project's over the user's.
+- [0059 Incremental frames](docs/adr/0059-incremental-frames.md): the same node instance is the same layout (`Layout.measure` with the last `Measured`, `LayoutReuseLawsTest`); views memoize unchanged parts on what they read (`HarnessView.PARTS`); a frame with no new state draws nothing; `Index`, one walk per laid-out tree.
 
 ## Modules
 

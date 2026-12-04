@@ -95,7 +95,7 @@ final class LongBench {
             var node = new Object[1];
             time(view, () -> node[0] = rig.program.render(rig.state));
             @SuppressWarnings("unchecked") var tree = (lotus.api.Node<Pad.Msg>) node[0];
-            time(layout, () -> rig.measured = Layout.measure(tree, lotus.core.Size.of(1200, 800), rig.text));
+            time(layout, () -> rig.measured = Layout.measure(tree, lotus.core.Size.of(1200, 800), rig.text, rig.measured));
             time(refresh, () -> rig.feed(new Interaction.Refresh()));
             Interaction.overlay(rig.input, rig.measured, rig.text, Platform.MAC);
         }

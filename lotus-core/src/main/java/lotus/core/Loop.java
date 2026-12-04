@@ -19,9 +19,11 @@ import lotus.api.Ui;
  * <ol>
  *   <li>apply every message queued before the frame began, in order, through {@code update};</li>
  *   <li>start the commands those updates returned;</li>
- *   <li>render and lay out the new state.</li>
+ *   <li>render and lay out the new state, the layout taking over what the last one found for the nodes the new
+ *       tree shares with it ({@link Layout#measure(Node, Size, TextMeasurer, Measured)}).</li>
  * </ol>
- * A frame with no queued message does nothing: an idle host does no work.
+ * A frame with no queued message does nothing: an idle host does no work. Nor does a frame whose messages all give
+ * back the same state (the same instance): the view would be the same.
  *
  * <p>Commands run in one of two ways, chosen at creation:
  * <ul>
@@ -170,7 +172,8 @@ public final class Loop<S, M> implements AutoCloseable {
     /**
      * Runs one frame; see the class description.
      *
-     * @return {@code true} if any message was applied (and the tree laid out again)
+     * @return {@code true} if a message changed the state (or failed) and the tree was laid out again; a frame whose
+     *         messages all gave back the same state draws nothing new, since the view is a function of the state
      */
     public boolean frame() {
         int n = queue.size();
@@ -178,6 +181,8 @@ public final class Loop<S, M> implements AutoCloseable {
             return false;
         }
         Cmd<M> work = Cmd.none();
+        var before = state;
+        boolean failed = false;
         for (int i = 0; i < n; i++) {
             var message = queue.poll();
             boolean fromFault = telling.remove(message);
@@ -193,11 +198,15 @@ public final class Loop<S, M> implements AutoCloseable {
                     quiet.add(fault);
                 }
                 faults.add(fault);
+                failed = true;
             } finally {
                 probe.end();
             }
         }
         start(work);
+        if (state == before && !failed && stale == null) {
+            return false;
+        }
         draw().ifPresent(m -> measured = m);
         return true;
     }
@@ -223,7 +232,7 @@ public final class Loop<S, M> implements AutoCloseable {
         }
         probe.begin("layout", last);
         try {
-            var laid = Layout.measure(tree, viewport, text);
+            var laid = Layout.measure(tree, viewport, text, measured);
             stale = null;
             return Optional.of(laid);
         } catch (RuntimeException | Error e) {

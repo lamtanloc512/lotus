@@ -66,7 +66,33 @@ public final class Layout {
         Objects.requireNonNull(root, "root");
         Objects.requireNonNull(viewport, "viewport");
         Objects.requireNonNull(text, "text");
-        return new Measured<>(viewport, new Pass<M>(text).arrange(root, Rect.of(viewport)));
+        return new Measured<>(viewport, new Pass<M>(text, null).arrange(root, Rect.of(viewport)));
+    }
+
+    /**
+     * Places {@code root} in {@code viewport}, taking from {@code previous} what it found for the nodes both trees
+     * share: a node that is the same instance keeps its sizes, and its placed box when it is placed in the same
+     * rectangle. A view that hands back the same node for an unchanged part (a memo, {@code Ui.lazy}) has it laid out
+     * once. Law ({@code LayoutReuseLawsTest}): equal to {@link #measure(Node, Size, TextMeasurer)} whatever
+     * {@code previous} is.
+     */
+    public static <M> Measured<M> measure(Node<M> root, Size viewport, TextMeasurer text, Measured<M> previous) {
+        Objects.requireNonNull(root, "root");
+        Objects.requireNonNull(viewport, "viewport");
+        Objects.requireNonNull(text, "text");
+        var prior = previous == null ? null : previous.answers();
+        var pass = new Pass<M>(text, prior != null && prior.text() == text ? prior : null);
+        var placed = pass.arrange(root, Rect.of(viewport));
+        return new Measured<>(viewport, placed, pass.answers());
+    }
+
+    /**
+     * What one layout run found, kept with its tree for the next run: sizes by width, min-content widths and placed
+     * boxes, by node instance, for the nodes that run laid out or took over (not those inside a box it took over
+     * whole, which are reached through that box).
+     */
+    record Answers<M>(TextMeasurer text, IdentityHashMap<Node<M>, Map<Float, Size>> sizes,
+                      IdentityHashMap<Node<M>, Float> mins, IdentityHashMap<Node<M>, LayoutBox<M>> boxes) {
     }
 
     /** The size {@code node} would like with unlimited width: nothing wraps, nothing grows. */
@@ -85,7 +111,7 @@ public final class Layout {
         if (Float.isNaN(maxWidth) || maxWidth < 0) {
             throw new IllegalArgumentException("maxWidth must be >= 0, got " + maxWidth);
         }
-        return new Pass<M>(text).measure(node, maxWidth);
+        return new Pass<M>(text, null).measure(node, maxWidth);
     }
 
     /**
@@ -93,7 +119,7 @@ public final class Layout {
      * children side by side, a column's widest child, plus padding. A fixed width is its own minimum.
      */
     public static <M> float minWidth(Node<M> node, TextMeasurer text) {
-        return new Pass<M>(Objects.requireNonNull(text, "text")).minContent(Objects.requireNonNull(node, "node"));
+        return new Pass<M>(Objects.requireNonNull(text, "text"), null).minContent(Objects.requireNonNull(node, "node"));
     }
 
     /**
@@ -161,17 +187,58 @@ public final class Layout {
     private static final class Pass<M> {
 
         private final TextMeasurer text;
+        private final Answers<M> prior;
         private final IdentityHashMap<Node<M>, Map<Float, Size>> memo = new IdentityHashMap<>();
         private final IdentityHashMap<Node<M>, Float> minMemo = new IdentityHashMap<>();
+        private final IdentityHashMap<Node<M>, LayoutBox<M>> boxes = new IdentityHashMap<>();
 
-        Pass(TextMeasurer text) {
+        Pass(TextMeasurer text, Answers<M> prior) {
             this.text = text;
+            this.prior = prior;
+        }
+
+        /** What this run found, for the next. */
+        Answers<M> answers() {
+            return new Answers<>(text, memo, minMemo, boxes);
+        }
+
+        /** The box the last run placed {@code node} in, when that was {@code rect}, taken over as this run's. */
+        private LayoutBox<M> reused(Node<M> node, Rect rect) {
+            if (prior == null) {
+                return null;
+            }
+            var box = prior.boxes().get(node);
+            if (box == null || !box.bounds().equals(rect)) {
+                return null;
+            }
+            remember(node, box);
+            return box;
+        }
+
+        /** Takes over the last run's box and sizes for {@code node}; what is under it is reached through it. */
+        private void remember(Node<M> node, LayoutBox<M> box) {
+            boxes.put(node, box);
+            var sizes = prior.sizes().get(node);
+            if (sizes != null) {
+                memo.putIfAbsent(node, sizes);
+            }
+            var min = prior.mins().get(node);
+            if (min != null) {
+                minMemo.putIfAbsent(node, min);
+            }
         }
 
         // ---- measuring: the size a node wants within a width ---------------------------------
 
         Size measure(Node<M> node, float maxWidth) {
-            var byWidth = memo.computeIfAbsent(node, n -> new HashMap<>());
+            var byWidth = memo.get(node);
+            if (byWidth == null) {
+                byWidth = prior == null ? null : prior.sizes().get(node);
+                if (byWidth == null) {
+                    byWidth = new HashMap<>();
+                }
+                memo.put(node, byWidth);
+            }
             var cached = byWidth.get(maxWidth);
             if (cached != null) {
                 return cached;
@@ -359,6 +426,12 @@ public final class Layout {
         /** The min-content width of {@code node}; see {@link Layout#minWidth}. */
         float minContent(Node<M> node) {
             var cached = minMemo.get(node);
+            if (cached == null && prior != null) {
+                cached = prior.mins().get(node);
+                if (cached != null) {
+                    minMemo.put(node, cached);
+                }
+            }
             if (cached != null) {
                 return cached;
             }
@@ -553,6 +626,19 @@ public final class Layout {
         // ---- arranging: placing a node in a rectangle -----------------------------------------
 
         LayoutBox<M> arrange(Node<M> node, Rect rect) {
+            if (node instanceof Node.Box<M> || node instanceof Node.Keyed<M>) {
+                var known = reused(node, rect);
+                if (known != null) {
+                    return known;
+                }
+                var box = place(node, rect);
+                boxes.put(node, box);
+                return box;
+            }
+            return place(node, rect);
+        }
+
+        private LayoutBox<M> place(Node<M> node, Rect rect) {
             return switch (node) {
                 case Node.Box<M> box -> arrangeBox(box, rect);
                 case Node.Text<M> t -> new LayoutBox<>(t.style().keepEnd().orElse(false) ? keptEnd(t, rect.width()) : t,

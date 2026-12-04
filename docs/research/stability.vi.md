@@ -152,7 +152,9 @@ Output của tool được giữ tối đa 64 KB, đầu và đuôi. Với một
 
 - **Output của lệnh trong bộ nhớ có giới hạn.** `execute` đọc toàn bộ output của một lệnh vào bộ nhớ, và một lệnh chuyển xuống nền thì cứ thêm vào đó. `Captured` giữ 30.000 byte đầu và megabyte cuối, và đếm phần còn lại. `OutputTail` giữ các chunk dùng chung, nên một lần thêm chỉ chép byte của nó, không chép cả đuôi 64 KB. Text cuối của mỗi file Codex sửa được giữ cho 256 file dùng gần nhất.
 
-Vẫn tăng theo transcript: view (13,9 ms), layout (73,8 ms), và bước đầu trên mỗi cây mới, bước dựng `Index` và dịch cây theo offset cuộn. Một bước lăn chuột cũng dựng một cây đã dịch.
+- **Frame dùng lại** ([ADR 0059](../adr/0059-incremental-frames.vi.md)). Layout lấy lại câu trả lời của lần layout trước cho các instance node hai cây cùng có, và các phần của cuộc hội thoại được memo theo những gì chúng đọc, nên một từ được stream chỉ layout những gì đã đổi. Ở 2.000 mục: view 13,9 → 6,2 ms, layout 57,9 → 2,3 ms, refresh 35 → 15,2 ms; heap sau GC 39 MB.
+
+Vẫn tăng theo transcript: view (6,2 ms dựng và so các phần), layout (2,3 ms), và bước đầu trên mỗi cây mới, bước dựng `Index` và dịch cây theo offset cuộn. Một bước lăn chuột cũng dựng một cây đã dịch.
 
 ### Bộ nhớ
 

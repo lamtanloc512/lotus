@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.StringJoiner;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
@@ -258,14 +259,21 @@ final class HarnessView {
         var root = m.harness().layout().root(s.id(), m.root());
         for (int p = 0; p < parts.size(); p++) {
             var part = parts.get(p);
-            var shown = switch (part) {
-                case Steps.One(var at, var item) -> one(item, at, s, chat, shows, syntax, root, k);
-                case Steps.Group g -> Optional.of(group(g, s.phase() == Session.Phase.RUNNING && p == parts.size() - 1,
-                        elapsed, status, s, chat, shows, syntax, k));
-                case Steps.Agents a -> Optional.of(SubAgentsView.card(s, a.agents(), k));
+            boolean live = s.phase() == Session.Phase.RUNNING && p == parts.size() - 1;
+            Supplier<Optional<Node.Keyed<Pad.Msg>>> draw = () -> {
+                var shown = switch (part) {
+                    case Steps.One(var at, var item) -> one(item, at, s, chat, shows, syntax, root, k);
+                    case Steps.Group g -> Optional.of(group(g, live, elapsed, status, s, chat, shows, syntax, k));
+                    case Steps.Agents a -> Optional.of(SubAgentsView.card(s, a.agents(), k));
+                };
+                var key = part instanceof Steps.Group g ? Chat.steps(s.id(), g.key()) : s.id() + ":" + part.first();
+                return shown.map(node -> entering(node, k).key(key));
             };
-            var key = part instanceof Steps.Group g ? Chat.steps(s.id(), g.key()) : s.id() + ":" + part.first();
-            shown.ifPresent(node -> keyed.add(entering(node, k).key(key)));
+            var drawn = part instanceof Steps.Agents || (live && part instanceof Steps.Group) ? draw.get()
+                    : PARTS.get(new PartKey(part, s.id(), s.phase(), s.busy(), p == parts.size() - 1,
+                            new Same(chat.flipped()), new Same(chat.unclipped()), chat.running(),
+                            new Same(lastChanges(s.changes())), shows, syntax, root, k.theme()), x -> draw.get());
+            drawn.ifPresent(keyed::add);
             int last = part.last();
             boolean ends = last == items.size() - 1 ? !s.busy() : items.get(last + 1) instanceof Session.User;
             if (ends) {
@@ -277,6 +285,45 @@ final class HarnessView {
         }
         return keyed;
     }
+
+    /**
+     * What a part of the conversation is drawn from, besides its items: the same values draw the same node, so a long
+     * conversation builds, and lays out, only the parts that changed. The live group and the sub-agents' card read
+     * more of the session and are drawn every time.
+     */
+    private record PartKey(Steps.Part part, String session, Session.Phase phase, boolean busy, boolean last,
+                           Same flipped, Same unclipped, ModelMenu.Backend running, Same changes, Chat.Shows shows,
+                           lotus.kit.SyntaxTheme syntax, java.nio.file.Path root, lotus.kit.Theme theme) {
+    }
+
+    /** A value compared by identity: a set or map that is replaced, never changed, when it changes. */
+    private record Same(Object of) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Same other && other.of == of;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(of);
+        }
+    }
+
+    /** The changes last drawn: a session's map is copied with every event, so equal changes are told by this one. */
+    private static volatile java.util.Map<String, ?> changesDrawn = java.util.Map.of();
+
+    /** {@code changes}, or the equal map drawn before it, so equal changes are one instance from frame to frame. */
+    private static java.util.Map<String, ?> lastChanges(java.util.Map<String, ?> changes) {
+        var known = changesDrawn;
+        if (known.equals(changes)) {
+            return known;
+        }
+        changesDrawn = changes;
+        return changes;
+    }
+
+    /** The parts drawn lately: enough for the longest conversation, so drawing it in order never misses. */
+    private static final Memo<PartKey, Optional<Node.Keyed<Pad.Msg>>> PARTS = new Memo<>(8192, 8192, p -> 1);
 
     /** How long the newest turn of {@code s} took, a quiet line under it, when the settings ask for it ({@link GitAiSettings#TURN_STATS}). */
     static Optional<Node<Pad.Msg>> turnStats(Pad.Model m, Session s, Kit<Pad.Msg> k) {
