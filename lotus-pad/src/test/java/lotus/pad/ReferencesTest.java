@@ -139,6 +139,101 @@ class ReferencesTest {
         assertThat(app.state().docs().stream().filter(d -> d.name().equals("EzyPacket.java"))).hasSize(1);
     }
 
+    private Path core(String name) {
+        return root.resolve("core/src/main/java/com/tvd12/ezyfox/core/" + name);
+    }
+
+    /** The first place in {@code file} of the newest results. */
+    private static References.Hit firstIn(Headless<Pad.Model, Pad.Msg> app, Path file) {
+        return results(app).view().groups().stream().filter(g -> g.file().equals(file)).findFirst().orElseThrow()
+                .hits().stream().filter(h -> h.span().start().line() > 7).findFirst().orElseThrow();
+    }
+
+    /** The text {@code range} covers in the document {@code doc}. */
+    private static String covered(Headless<Pad.Model, Pad.Msg> app, int doc, lotus.api.TextRange range) {
+        var d = app.state().texts().stream().filter(t -> t.id() == doc).findFirst().orElseThrow();
+        return d.text().toString().substring(range.start(), range.end());
+    }
+
+    /**
+     * The left pane holds two files and EzyPacket.java, the right one EzyPacket.java and then the results: as when
+     * the search is asked in a pane beside the one the files are open in.
+     */
+    private Headless<Pad.Model, Pad.Msg> searchedBesideTheFiles() {
+        var app = fx.pad();
+        app.send(new Pad.Open(declaration(), true)).settle();
+        app.send(new Panes.SplitPane(lotus.api.Axis.ROW)).settle();
+        int right = app.state().panes().focusedLeaf().id();
+        app.send(new Panes.Focus(app.state().panes().leaves().getFirst().id())).settle();
+        app.send(new Pad.Open(core("EzyAbstractResponseApi1.java"), true)).settle();
+        app.send(new Pad.Open(core("EzyAbstractResponseApi2.java"), true)).settle();
+        app.send(new Panes.Focus(right)).settle();
+        return fx.searched(app);
+    }
+
+    @Example
+    void openingAPlaceInAFileAnotherPaneHoldsGoesToThatTabAtThePlace() {
+        var app = searchedBesideTheFiles();
+        var left = app.state().panes().leaves().getFirst();
+        var right = app.state().panes().focusedLeaf();
+        int n = app.state().docs().size();
+        var a1 = core("EzyAbstractResponseApi1.java");
+        var hit = firstIn(app, a1);
+        app.send(new References.Select(results(app).id(), hit, References.How.OPEN)).settle();
+        assertThat(app.state().docs()).as("no second tab of the file").hasSize(n);
+        assertThat(app.state().panes().focusedLeaf().id()).as("the pane that holds it takes the focus").isEqualTo(left.id());
+        assertThat(app.state().panes().leaf(right.id()).orElseThrow().tabs()).isEqualTo(right.tabs());
+        var d = app.state().doc().orElseThrow();
+        assertThat(d.path()).contains(a1);
+        assertThat(app.state().panes().focusedLeaf().shown()).isEqualTo(d.id());
+        assertThat(covered(app, d.id(), app.state().found().orElseThrow())).isEqualTo(ReferencesFixture.SYMBOL);
+        assertThat(Lsp.pos(d.text(), app.state().found().get().start())).isEqualTo(hit.span().start());
+        assertThat(app.state().code().back()).as("Go Back returns to where the search began").isNotEmpty();
+    }
+
+    @Example
+    void aClickShowsThePlaceInThePaneThatHoldsTheFileNotTheFirstBeside() {
+        var app = fx.pad();
+        app.send(new Pad.Open(declaration(), true)).settle();
+        int first = app.state().panes().focusedLeaf().id();
+        app.send(new Panes.SplitPane(lotus.api.Axis.ROW)).settle();
+        app.send(new Panes.SplitPane(lotus.api.Axis.ROW)).settle();
+        var a2 = core("EzyAbstractResponseApi2.java");
+        app.send(new Pad.Open(a2, true)).settle();
+        var third = app.state().panes().focusedLeaf();
+        var middle = app.state().panes().leaves().get(1);
+        app.send(new Panes.Focus(first)).settle();
+        fx.searched(app);
+        var hit = firstIn(app, a2);
+        app.send(new References.Select(results(app).id(), hit, References.How.PEEK)).settle();
+        assertThat(app.state().tab()).as("the results stay the shown tab").contains(results(app));
+        assertThat(app.state().panes().leaf(middle.id()).orElseThrow()).as("the first pane beside is left alone").isEqualTo(middle);
+        var shown = app.state().panes().leaf(third.id()).orElseThrow().shown();
+        var d = app.state().texts().stream().filter(t -> t.id() == shown).findFirst().orElseThrow();
+        assertThat(d.path()).contains(a2);
+        var peek = References.peeked(app.state(), d).orElseThrow();
+        assertThat(covered(app, d.id(), peek.range())).isEqualTo(ReferencesFixture.SYMBOL);
+        assertThat(Lsp.pos(d.text(), peek.range().start())).isEqualTo(hit.span().start());
+    }
+
+    @Example
+    void aClickShowsTheTabOfTheFileInThePaneBesideAtThePlace() {
+        var app = searchedBesideTheFiles();
+        var left = app.state().panes().leaves().getFirst();
+        int n = app.state().docs().size();
+        var a1 = core("EzyAbstractResponseApi1.java");
+        var hit = firstIn(app, a1);
+        app.send(new References.Select(results(app).id(), hit, References.How.PEEK)).settle();
+        assertThat(app.state().docs()).hasSize(n);
+        var now = app.state().panes().leaf(left.id()).orElseThrow();
+        assertThat(now.tabs()).isEqualTo(left.tabs());
+        var d = app.state().texts().stream().filter(t -> t.id() == now.shown()).findFirst().orElseThrow();
+        assertThat(d.path()).contains(a1);
+        var peek = References.peeked(app.state(), d).orElseThrow();
+        assertThat(covered(app, d.id(), peek.range())).isEqualTo(ReferencesFixture.SYMBOL);
+        assertThat(Lsp.pos(d.text(), peek.range().start())).isEqualTo(hit.span().start());
+    }
+
     @Example
     void aDoubleClickOpensThePlaceInThePaneOfTheResultsAndKeepsTheTab() {
         var app = searched();

@@ -888,15 +888,17 @@ final class References {
         switch (how) {
             case OPEN -> {
                 var kept = remembering(with(m, r.view(r.view().selected(Optional.of(hit)).pending(Optional.empty())).kept()), r);
-                return Code.update(kept, new Code.GoTo(hit.file(), hit.span()), env);
+                var go = new Code.GoTo(hit.file(), hit.span());
+                var home = home(kept, results, hit.file());
+                return home.isPresent() ? Panes.update(kept, new Panes.In(home.get(), go), env) : Code.update(kept, go, env);
             }
             case SIDE -> {
                 var kept = remembering(with(m, r.view(r.view().selected(Optional.of(hit)).pending(Optional.empty())).kept()), r);
-                var beside = kept.panes().beside(results);
+                var beside = beside(kept, results, hit.file());
                 return Panes.update(kept.panes(beside.panes()), new Panes.In(beside.leaf(), new Code.GoTo(hit.file(), hit.span())), env);
             }
             case PEEK -> {
-                var beside = m.panes().beside(results);
+                var beside = beside(m, results, hit.file());
                 var view = r.view().peeked(hit).pending(Optional.of(new Pending(hit.file(), beside.leaf())));
                 var next = with(m, r.view(view)).panes(beside.panes());
                 for (var t : next.docs()) { // the peek wins over a restore still waiting for that file's editor
@@ -912,6 +914,21 @@ final class References {
             }
         }
         return Next.of(m);
+    }
+
+    /**
+     * The pane other than the results' leaf {@code results} where {@code file} already has a tab ({@link Panes#holder}):
+     * a place in it goes there, not to a second tab of the same file.
+     */
+    static Optional<Integer> home(Pad.Model m, int results, Path file) {
+        var docs = m.docs().stream().filter(t -> t.path().filter(file::equals).isPresent()).map(Pad.Tab::id).toList();
+        return m.panes().holder(docs, results).map(Panes.Leaf::id);
+    }
+
+    /** The pane to show {@code file} in beside the results' leaf {@code results}: its {@link #home}, else {@link Panes#beside}. */
+    static Panes.Beside beside(Pad.Model m, int results, Path file) {
+        return home(m, results, file).map(l -> new Panes.Beside(m.panes().focus(results), l))
+                .orElseGet(() -> m.panes().beside(results));
     }
 
     /**

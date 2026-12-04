@@ -254,6 +254,25 @@ class PanesTest {
         assertThat(synced.panes().focusedLeaf().id()).isEqualTo(fresh.id());
     }
 
+    /**
+     * Law: the holder of some tabs is another pane than the one left out, holding one of them; it shows one of them
+     * when some other pane does, and comes first in the panes' order among those that qualify; there is none only
+     * when no other pane holds any of them.
+     */
+    @Property(tries = 1000)
+    void theHolderOfATabIsTheFirstOtherPaneThatShowsElseHoldsIt(@ForAll("steps") List<Step> steps,
+                                                                @ForAll("orders") List<Integer> docs,
+                                                                @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 9) int pick) {
+        var p = run(steps).panes();
+        int except = p.leaves().get(pick % p.leaves().size()).id();
+        var others = p.leaves().stream().filter(l -> l.id() != except).toList();
+        var holding = others.stream().filter(l -> l.tabs().stream().anyMatch(docs::contains)).toList();
+        var showing = holding.stream().filter(l -> docs.contains(l.shown())).toList();
+        var found = p.holder(docs, except);
+        assertThat(found.isPresent()).isEqualTo(!holding.isEmpty());
+        found.ifPresent(l -> assertThat(l).isEqualTo(showing.isEmpty() ? holding.getFirst() : showing.getFirst()));
+    }
+
     /** The split whose child is the leaf {@code id}. */
     private static java.util.Optional<Panes.Split> parentOf(Panes.Pane p, int id) {
         if (!(p instanceof Panes.Split s)) {

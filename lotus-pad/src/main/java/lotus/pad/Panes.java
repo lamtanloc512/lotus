@@ -113,6 +113,15 @@ record Panes(Pane root, int focused, Optional<Drop> drop) {
         return leaves().stream().filter(l -> l.tabs().contains(doc)).toList();
     }
 
+    /**
+     * The leaf other than {@code except} that holds one of {@code docs}: the first that shows one of them, else the
+     * first that holds one, in the leaves' order. Empty when no other leaf holds any.
+     */
+    Optional<Leaf> holder(java.util.Collection<Integer> docs, int except) {
+        var holding = leaves().stream().filter(l -> l.id() != except && l.tabs().stream().anyMatch(docs::contains)).toList();
+        return holding.stream().filter(l -> docs.contains(l.shown())).findFirst().or(() -> holding.stream().findFirst());
+    }
+
     private int nextId() {
         return maxId(root) + 1;
     }
