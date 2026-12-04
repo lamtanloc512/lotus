@@ -97,6 +97,14 @@ public interface AgentPort {
     }
 
     /**
+     * What a request in {@code root} carries before its conversation (prompt, instruction files, skills, tools, MCP
+     * servers), as far as this backend tells; nothing by default. May start the agent; call it in a command.
+     */
+    default lotus.agent.Context context(Path root) throws IOException {
+        return lotus.agent.Context.EMPTY;
+    }
+
+    /**
      * The model's answer to {@code prompt}, asked once in {@code root} without tools or memory: how a session is
      * summed up when it is compacted. Blocks; call it in a command.
      */

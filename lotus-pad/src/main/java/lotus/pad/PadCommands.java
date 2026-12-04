@@ -87,6 +87,7 @@ final class PadCommands {
                         ? Optional.of(new Harness.ClosePreview()) : Optional.empty()),
                 Command.send("agent.effort-cycle", "Change Effort", "Agent", new ModelMenu.CycleEffort()),
                 Command.send("agent.compact", "Compact Conversation", "Agent", new Harness.Compact()),
+                Command.send("agent.context", "Show What a Request Carries", "Agent", new Harness.ShowContext()),
                 Command.send("agent.new-worktree-session", "New Session in a Worktree", "Agent",
                         new Harness.NewWorktreeSession()),
                 Command.when("agent.inline-assist", "Inline Assist", "Agent", m -> m.doc()

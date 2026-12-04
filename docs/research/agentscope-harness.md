@@ -13,9 +13,19 @@ our tools. AgentScope stays; the work is to use more of it, measured by what eac
   reads, an edit, a command, an answer. It writes `target/token-bench.md`: each request's size, its system prompt,
   tools and tool results, what a prompt cache reads and writes, and the input billed (cache writes at 1.25, reads
   at 0.1, four characters a token). Every later change is measured the same way.
-- **Prompt caching is on for Claude.** `Models.claude` sets `GenerateOptions.cacheControl(true)`. AgentScope's
-  Anthropic formatter then marks the system prompt (the tools come before it, so they are cached with it) and the
-  newest message, so each step reads what the step before wrote.
+- **Prompt caching is on for every model** (2026-12-04, `Caching`). Every provider caches a prompt's start it saw
+  lately; what differs is what the request must say for it:
+  - `MARKS`: Anthropic, OpenRouter, and any OpenAI-compatible gateway serving a Claude model cache only up to
+    `cache_control` marks. `GenerateOptions.cacheControl(true)`: AgentScope's Anthropic formatter marks the system
+    prompt (the tools come before it, so they are cached with it) and the newest message; its OpenAI formatter puts
+    the same marks on content parts.
+  - `KEYED`: OpenAI's own API caches by itself and routes requests with the same `prompt_cache_key` to one cache;
+    each request carries the folder's key (`Caching.key`: `lotus-` and 16 hex digits of a SHA-256 of the path, so
+    the folder's name does not leave the machine).
+  - `AUTOMATIC`: DeepSeek, Groq, local servers, and the backends that run themselves (Codex, Claude Code) cache a
+    repeated start with nothing asked.
+  In every case the start of the prompt stays the same from step to step. `CachingLawsTest` checks the bodies a
+  stand-in server receives for each kind.
 - **Tool results are plain text.** AgentScope's default converter writes a tool's `String` as a JSON string. Every
   line break, tab and quote was escaped, which cost tokens and made an `old_string` copied from a read harder to
   match. Every tool of ours says `converter = PlainText.class`. `Agents.PLAIN` lists those tools, so only another
@@ -26,6 +36,49 @@ our tools. AgentScope stays; the work is to use more of it, measured by what eac
   pure value with laws in `CutLawsTest`). Before, the cut fell mid-sentence and said nothing. `read_file` gives at
   most `MAX_READ` (50,000 characters) and always says the lines shown and where to read on. `grep_files` stops at
   200 matches or 20,000 characters and says so, and cuts a matched line at 300 characters.
+
+## Compaction in the background (2026-12-04)
+
+- **When.** A turn that ends with the context at the model's share is summed up: 40% for a strong model, 80% for
+  the others (`lotus.agent.CompactAt`; a model is strong by its name: `opus`, `fable`, `o1`, `o3`, `pro`, `ultra`,
+  the `gpt-5` and `grok-4` families, unless a word makes it light: `mini`, `nano`, `lite`, `flash`, `haiku`,
+  `fast`, `small`, `instant`, `turbo`). A strong model reads a long context well but each step of it costs most, so
+  it is summed up early. Both shares are settings (Settings, the agent's page; `agent.compactStrong` and
+  `agent.compactOther` in the prefs), between 10 and 95. No window known, no compaction.
+- **In the background.** The summary is one call without tools (`AgentPort.summarize`) made while the session goes
+  on; nothing waits for it. It covers the items up to the moment it was asked for, never the steers not read yet.
+- **The user chooses.** When it is ready, a card in the chat says so, with the context's share, the summary's size,
+  Use the summary, Keep the full conversation and Read the summary. A summary the user asked for (Compact
+  Conversation, `/compact`) goes in at once. One taken in goes where the conversation stood when it was asked for
+  (`Session.summedUp`), so what was said since stays after it; the model forgets the session and the replay starts
+  at the summary. A summary goes in only while the session is idle and only while the items it covers are still the
+  session's first (a rewind drops it). Kept conversation: nothing is offered again until the context has grown by
+  10% of the window (`Compaction.STEP`). At 95% (`FORCE`) a waiting summary goes in without asking.
+- **Pure.** `lotus.pad.Compaction` is the state machine (`Idle`, `Running`, `Ready`, `Declined`) with its laws in
+  `CompactionLawsTest`; the thresholds' in `CompactAtLawsTest`.
+
+## What a request carries (2026-12-04)
+
+The context view (palette: Show What a Request Carries; the context ring's popover: What it carries) is a table of
+everything one message takes with it, grouped: system prompt, instructions, memory, skills, subagents, slash
+commands, tools, MCP servers, plugins and hooks, and the conversation. Each row says where it comes from, when it is
+sent (every request, the next request only, when the agent reads it, never) and about how many tokens it is (four
+characters a token). `lotus.agent.Context` is the value (laws in `ContextLawsTest`: groups lose nothing, sums count
+only what is measured and sent). Per backend:
+
+- AgentScope (`Agents.carried`): measured from what it really sends: the harness's prompt, the user's and the
+  project's instruction files as cut, the skills' and subagents' listing, each tool's schema, each MCP server's tools
+  (learned when it connects), hooks; a skill's body, a subfolder's rules and the custom commands as read on use.
+  Memory: none, said so.
+- Claude Code (`ClaudeCode.context`): its memory files (`~/.claude/CLAUDE.md`, the project's `CLAUDE.md`,
+  `.claude/CLAUDE.md`, `CLAUDE.local.md`) with their sizes, and the names its `system/init` line lists (tools, MCP
+  servers with their state, slash commands, agents, skills, plugins; `ClaudeEvents.Listed`). Its prompt and schemas
+  are its own, so not measured, and the total says it is a lower bound.
+- Codex (`Codex.context`): `$CODEX_HOME/AGENTS.md`, the project's `AGENTS.md`, and the MCP servers its
+  `config.toml` names.
+
+The session adds its last summary, the conversation since it (said to be sent again when the model forgot it), the
+steers not read yet and the pictures the newest request mentions.
 
 ## Measured
 
@@ -88,6 +141,7 @@ Open questions:
 
 ## Not done
 
-- The OpenAI-compatible backend has no cache marks to set. Those services cache by prefix on their own, which the
-  stable prefix now helps.
-- Codex and Claude Code run their own loops. None of this changes them.
+- Codex and Claude Code run their own loops and cache by themselves; Lotuspad's compaction and the context view
+  reach them, the token budgets do not.
+- The context view's sizes are an estimate (four characters a token), not a tokenizer's count; the model's own
+  count of the window stays in the ring.

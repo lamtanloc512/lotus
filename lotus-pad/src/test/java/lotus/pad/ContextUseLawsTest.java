@@ -29,7 +29,7 @@ class ContextUseLawsTest {
         assertThat(use.percent()).isBetween(0, 100);
         if (!use.known()) {
             assertThat(use.fraction()).isZero();
-            assertThat(use.due()).isFalse();
+            assertThat(use.due(lotus.agent.CompactAt.DEFAULT, "x")).isFalse();
         }
     }
 
@@ -39,11 +39,11 @@ class ContextUseLawsTest {
         var unknown = ContextUse.of(usage(128_700, 0), "gpt-6.2-sol", List.of());
         assertThat(unknown.known()).isFalse();
         assertThat(unknown.source()).isEqualTo(ContextUse.Source.UNKNOWN);
-        assertThat(unknown.due()).isFalse();
+        assertThat(unknown.due(lotus.agent.CompactAt.DEFAULT, "x")).isFalse();
         var reported = ContextUse.of(usage(128_700, 258_400), "gpt-6.2-sol", List.of());
         assertThat(reported.window()).isEqualTo(258_400);
         assertThat(reported.percent()).isEqualTo(50);
-        assertThat(reported.due()).isFalse();
+        assertThat(reported.due(lotus.agent.CompactAt.DEFAULT, "x")).isFalse();
     }
 
     /** What the backend reported beats the service's list, which beats the program's table. */
@@ -62,7 +62,7 @@ class ContextUseLawsTest {
         var low = ContextUse.of(usage(Math.min(a, b), 258_400), "x", List.of());
         var high = ContextUse.of(usage(Math.max(a, b), 258_400), "x", List.of());
         assertThat(high.level().compareTo(low.level())).isGreaterThanOrEqualTo(0);
-        assertThat(high.due() || !low.due()).isTrue();
+        assertThat(high.due(lotus.agent.CompactAt.DEFAULT, "x") || !low.due(lotus.agent.CompactAt.DEFAULT, "x")).isTrue();
     }
 
     /** The warning comes before the compaction, and the danger after it. */
@@ -71,8 +71,8 @@ class ContextUseLawsTest {
         int window = 100_000;
         assertThat(ContextUse.of(usage(69_000, window), "x", List.of()).level()).isEqualTo(ContextUse.Level.NORMAL);
         assertThat(ContextUse.of(usage(71_000, window), "x", List.of()).level()).isEqualTo(ContextUse.Level.WARNING);
-        assertThat(ContextUse.of(usage(71_000, window), "x", List.of()).due()).isFalse();
-        assertThat(ContextUse.of(usage(80_000, window), "x", List.of()).due()).isTrue();
+        assertThat(ContextUse.of(usage(71_000, window), "x", List.of()).due(lotus.agent.CompactAt.DEFAULT, "x")).isFalse();
+        assertThat(ContextUse.of(usage(80_000, window), "x", List.of()).due(lotus.agent.CompactAt.DEFAULT, "x")).isTrue();
         assertThat(ContextUse.of(usage(96_000, window), "x", List.of()).level()).isEqualTo(ContextUse.Level.DANGER);
     }
 

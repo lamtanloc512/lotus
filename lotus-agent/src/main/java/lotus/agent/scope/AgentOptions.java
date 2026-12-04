@@ -2,18 +2,25 @@ package lotus.agent.scope;
 
 import java.util.List;
 import java.util.Objects;
+import lotus.agent.CompactAt;
 
 /**
  * How the agent works, beside its model: how many steps a run may take, what it may do without asking (command
  * patterns such as {@code mvn test} or {@code git *}, and {@code edit:} and {@code fetch:} rules, see
  * {@link lotus.agent.Permissions}), and
  * whether it reads instructions: the user's own {@code ~/.lotuspad/AGENTS.md}, then the project's
- * {@code AGENTS.md} (or {@code CLAUDE.md} when there is none). Value type.
+ * {@code AGENTS.md} (or {@code CLAUDE.md} when there is none), and how full the context may get before the
+ * conversation is summed up ({@link CompactAt}). Value type.
  */
-public record AgentOptions(int maxSteps, List<String> allowedCommands, boolean readAgentsMd) {
+public record AgentOptions(int maxSteps, List<String> allowedCommands, boolean readAgentsMd, CompactAt compactAt) {
 
-    /** 60 steps, no command allowed without asking, instructions read. */
+    /** 60 steps, no command allowed without asking, instructions read, summed up at the default shares. */
     public static final AgentOptions DEFAULT = new AgentOptions(60, List.of(), true);
+
+    /** These options summing the conversation up at the default shares. */
+    public AgentOptions(int maxSteps, List<String> allowedCommands, boolean readAgentsMd) {
+        this(maxSteps, allowedCommands, readAgentsMd, CompactAt.DEFAULT);
+    }
 
     public AgentOptions {
         if (maxSteps < 1) {
@@ -21,12 +28,18 @@ public record AgentOptions(int maxSteps, List<String> allowedCommands, boolean r
         }
         allowedCommands = allowedCommands.stream().map(String::strip).filter(s -> !s.isEmpty()).distinct().toList();
         Objects.requireNonNull(allowedCommands, "allowedCommands");
+        Objects.requireNonNull(compactAt, "compactAt");
+    }
+
+    /** These options summing the conversation up at {@code at}. */
+    public AgentOptions compactAt(CompactAt at) {
+        return new AgentOptions(maxSteps, allowedCommands, readAgentsMd, at);
     }
 
     /** These options allowing {@code rules} too. */
     public AgentOptions allow(List<String> rules) {
         var list = new java.util.ArrayList<>(allowedCommands);
         list.addAll(rules);
-        return new AgentOptions(maxSteps, list, readAgentsMd);
+        return new AgentOptions(maxSteps, list, readAgentsMd, compactAt);
     }
 }

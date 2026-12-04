@@ -724,4 +724,30 @@ class AgentsTest {
     void withNoSectionsTheAssembledPromptIsTheBase(@ForAll String base) {
         assertThat(Agents.assemble(base, List.of())).isEqualTo(base);
     }
+
+    /** The context view: what the agent puts in front of every request, measured from what it really sends. */
+    @net.jqwik.api.Example
+    void itListsWhatEveryRequestCarries() throws Exception {
+        Files.writeString(root.resolve("AGENTS.md"), "Use tabs.\n");
+        Files.writeString(userFolder.resolve("AGENTS.md"), "Answer briefly.\n");
+        Files.createDirectories(userFolder.resolve("skills/pdf"));
+        Files.writeString(userFolder.resolve("skills/pdf/SKILL.md"), "---\nname: pdf\ndescription: Fill PDF forms\n---\nUse pdftk.\n");
+        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"), AgentOptions.DEFAULT, userFolder)) {
+            var c = agents.carried("cached");
+            assertThat(c.caching()).isEqualTo("cached");
+            var kinds = c.groups().stream().map(lotus.agent.Context.Group::kind).toList();
+            assertThat(kinds).contains(lotus.agent.Context.Kind.SYSTEM, lotus.agent.Context.Kind.INSTRUCTIONS,
+                    lotus.agent.Context.Kind.SKILL, lotus.agent.Context.Kind.TOOL);
+            assertThat(c.parts()).filteredOn(p -> p.kind() == lotus.agent.Context.Kind.INSTRUCTIONS
+                            && p.sent() == lotus.agent.Context.Sent.EVERY)
+                    .extracting(lotus.agent.Context.Part::name).containsExactly("AGENTS.md", "AGENTS.md");
+            assertThat(c.parts()).filteredOn(p -> p.kind() == lotus.agent.Context.Kind.TOOL)
+                    .extracting(lotus.agent.Context.Part::name).contains("read_file", "edit_file", "skill", "task");
+            assertThat(c.parts()).filteredOn(p -> p.name().equals("pdf"))
+                    .singleElement().satisfies(p -> assertThat(p.sent()).isEqualTo(lotus.agent.Context.Sent.ON_USE));
+            assertThat(c.parts()).filteredOn(p -> p.sent() == lotus.agent.Context.Sent.EVERY)
+                    .allMatch(p -> p.chars() > 0);
+            assertThat(c.partial()).isFalse();
+        }
+    }
 }

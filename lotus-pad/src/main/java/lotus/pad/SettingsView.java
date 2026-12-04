@@ -316,7 +316,30 @@ final class SettingsView {
                 k.toggle(a.readAgentsMd(), new Settings.ToggleAgentsMd())));
         out.add(row(k, "Steps per request", "The most tool calls and replies one request may take.",
                 k.input(o.steps(), "60", Settings.StepsDraft::new, Kit.Size.DEFAULT).width(90)));
+        var at = a.compactAt();
+        var model = m.harness().model();
+        out.add(row(k, "Sum up strong models at", "Opus, GPT-5, a Pro model and the like read a long context well, but"
+                        + " each step of it costs most. " + (lotus.agent.CompactAt.strong(model) ? model
+                        + " counts as strong." : "The model you use now does not count as strong."),
+                shares(k, STRONG_SHARES, at.strong(), s -> new lotus.agent.CompactAt(s, at.other()))));
+        out.add(row(k, "Sum up other models at", "When the conversation fills this much of the model's window, a summary"
+                        + " is made in the background and offered in the chat; you choose whether the model reads it.",
+                shares(k, OTHER_SHARES, at.other(), s -> new lotus.agent.CompactAt(at.strong(), s))));
         return out;
+    }
+
+    /** The shares offered for strong models. */
+    static final List<Integer> STRONG_SHARES = List.of(25, 30, 40, 50, 60);
+    /** The shares offered for the other models. */
+    static final List<Integer> OTHER_SHARES = List.of(50, 60, 70, 80, 90);
+
+    /** A choice among {@code offered} percentages, with {@code chosen} among them even when it is not offered. */
+    private static Node<Pad.Msg> shares(Kit<Pad.Msg> k, List<Integer> offered, int chosen,
+                                        java.util.function.IntFunction<lotus.agent.CompactAt> pick) {
+        var all = new java.util.TreeSet<>(offered);
+        all.add(chosen);
+        return k.segmented(all.stream().map(s -> k.segment(s + "%", s == chosen, new Settings.SetCompactAt(pick.apply(s))))
+                .toList());
     }
 
     private static List<Node<Pad.Msg>> appearance(Pad.Model m, Kit<Pad.Msg> k) {

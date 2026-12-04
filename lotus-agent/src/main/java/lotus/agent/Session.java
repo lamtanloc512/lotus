@@ -387,9 +387,24 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
      * stays for the user), and no context in use until the next call says how much.
      */
     public Session compacted(String summary) {
+        var done = summedUp(summary, items.size());
+        return new Session(id, title, done.items, Phase.IDLE, "", changes, mode, done.usage);
+    }
+
+    /**
+     * This session with {@code summary} standing for its first {@code upTo} items: the summary goes after them (they
+     * stay for the user), what came later follows it, and no context is counted until the next call says how much.
+     * The phase is kept, so a summary made in the background is taken in without stopping anything.
+     */
+    public Session summedUp(String summary, int upTo) {
         var list = new ArrayList<>(items);
-        list.add(new Summary(summary));
-        return new Session(id, title, list, Phase.IDLE, "", changes, mode, new Usage(0, 0, usage.output(), usage.window()));
+        list.add(Math.clamp(upTo, 0, items.size()), new Summary(summary));
+        return new Session(id, title, list, phase, reply, changes, mode, new Usage(0, 0, usage.output(), usage.window()));
+    }
+
+    /** This session as it was when it held only its first {@code n} items: what a summary made now is of. */
+    public Session first(int n) {
+        return new Session(id, title, items.subList(0, Math.clamp(n, 0, items.size())), phase, reply, changes, mode, usage);
     }
 
     /** The calls waiting for the user's answer, its own and its sub-agents'. */

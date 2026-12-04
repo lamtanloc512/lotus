@@ -42,7 +42,10 @@ class SettingsTest {
         var pattern = Arbitraries.strings().withCharRange('a', 'z').withChars(' ', '*', '-', '=', '#', '!', ':').ofMinLength(1)
                 .ofMaxLength(12).filter(p -> !p.isBlank());
         var agent = Combinators.combine(Arbitraries.integers().between(1, 500), pattern.list().ofMaxSize(4),
-                Arbitraries.of(true, false)).as(AgentOptions::new);
+                Arbitraries.of(true, false), Arbitraries.integers().between(lotus.agent.CompactAt.MIN, lotus.agent.CompactAt.MAX),
+                Arbitraries.integers().between(lotus.agent.CompactAt.MIN, lotus.agent.CompactAt.MAX))
+                .as((steps, rules, read, strong, other) -> new AgentOptions(steps, rules, read,
+                        new lotus.agent.CompactAt(strong, other)));
         return Combinators.combine(appearance, size, indent, Arbitraries.of(true, false), Arbitraries.of(true, false),
                 Arbitraries.of(true, false), mode, agent).as(Prefs::new)
                 .flatMap(p -> Arbitraries.integers().between(Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX).map(p::sidebar))

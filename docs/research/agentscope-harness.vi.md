@@ -16,10 +16,19 @@ của từng request.
     lượng cache đọc và ghi, và lượng input tính tiền. Ghi cache tính 1,25, đọc cache tính 0,1, và cứ 4 ký tự tính
     là một token.
   - Mọi thay đổi sau này đều đo theo cùng cách.
-- **Bật prompt cache cho Claude.** `Models.claude` đặt `GenerateOptions.cacheControl(true)`.
-  - Formatter Anthropic của AgentScope đánh dấu cache ở system prompt và ở message mới nhất.
-  - Tool đứng trước system prompt nên được cache cùng.
-  - Nhờ vậy mỗi bước đọc lại phần bước trước đã ghi vào cache.
+- **Bật prompt cache cho mọi model** (2026-12-04, `Caching`). Nhà cung cấp nào cũng cache phần đầu prompt mà nó
+  vừa thấy; khác nhau ở chỗ request phải ghi gì để được cache:
+  - `MARKS`: Anthropic, OpenRouter, và gateway tương thích OpenAI nào phục vụ model Claude chỉ cache tới các dấu
+    `cache_control`. Ta đặt `GenerateOptions.cacheControl(true)`: formatter Anthropic của AgentScope đánh dấu system
+    prompt (tool đứng trước system prompt nên được cache cùng) và message mới nhất; formatter OpenAI đặt cùng các dấu
+    đó lên từng phần nội dung.
+  - `KEYED`: API của chính OpenAI tự cache và đưa các request có cùng `prompt_cache_key` vào một cache; mỗi request
+    mang khóa của thư mục (`Caching.key`: `lotus-` và 16 chữ số hex của SHA-256 đường dẫn, nên tên thư mục không rời
+    khỏi máy).
+  - `AUTOMATIC`: DeepSeek, Groq, server chạy local, và các backend tự chạy vòng lặp (Codex, Claude Code) tự cache
+    phần đầu lặp lại mà không cần ghi gì.
+  Trong mọi trường hợp phần đầu prompt giữ nguyên từ bước này sang bước sau. `CachingLawsTest` kiểm tra body mà một
+  server giả nhận được cho từng loại.
 - **Kết quả tool là text thô.** Converter mặc định của AgentScope ghi `String` của tool thành chuỗi JSON.
   - Mọi xuống dòng, tab và dấu nháy đều bị escape. Việc này tốn token và làm `old_string` chép từ kết quả đọc khó
     khớp hơn.
@@ -34,6 +43,48 @@ của từng request.
     là một giá trị thuần, có các luật trong `CutLawsTest`. Trước đây file bị cắt giữa câu mà không báo gì.
   - `read_file` trả tối đa `MAX_READ`, tức 50.000 ký tự, và luôn ghi rõ các dòng đã hiện cùng chỗ đọc tiếp.
   - `grep_files` dừng ở 200 kết quả hoặc 20.000 ký tự và có báo. Dòng khớp dài hơn 300 ký tự thì bị cắt.
+
+## Nén hội thoại chạy nền (2026-12-04)
+
+- **Khi nào.** Một lượt kết thúc với context đã tới ngưỡng của model thì hội thoại được tóm tắt: 40% với model mạnh,
+  80% với model khác (`lotus.agent.CompactAt`). Model mạnh nhận theo tên: `opus`, `fable`, `o1`, `o3`, `pro`,
+  `ultra`, họ `gpt-5` và `grok-4`, trừ khi có một từ làm nó nhẹ: `mini`, `nano`, `lite`, `flash`, `haiku`, `fast`,
+  `small`, `instant`, `turbo`. Model mạnh đọc context dài tốt nhưng mỗi bước tốn nhất, nên được tóm tắt sớm. Cả hai
+  ngưỡng là cài đặt (Settings, trang agent; `agent.compactStrong` và `agent.compactOther` trong prefs), từ 10 đến
+  95. Không biết cửa sổ context thì không nén.
+- **Chạy nền.** Bản tóm tắt là một lần gọi không có tool (`AgentPort.summarize`), chạy trong khi phiên vẫn tiếp tục;
+  không gì phải chờ nó. Nó bao gồm các mục tới lúc được yêu cầu, không bao giờ gồm các steer chưa được đọc.
+- **Người dùng chọn.** Khi xong, một thẻ trong chat báo điều đó, kèm tỉ lệ context, kích thước bản tóm tắt, và các
+  nút Use the summary, Keep the full conversation, Read the summary. Bản tóm tắt người dùng tự yêu cầu (Compact
+  Conversation, `/compact`) được đưa vào ngay. Bản được đưa vào nằm đúng chỗ hội thoại đứng lúc nó được yêu cầu
+  (`Session.summedUp`), nên những gì nói sau đó vẫn đứng sau nó; model quên phiên và phần replay bắt đầu từ bản tóm
+  tắt. Bản tóm tắt chỉ được đưa vào khi phiên đang rảnh và khi các mục nó bao gồm vẫn là các mục đầu của phiên (rewind
+  thì bỏ nó). Nếu giữ hội thoại đầy đủ: không đề nghị lại cho tới khi context tăng thêm 10% cửa sổ
+  (`Compaction.STEP`). Tới 95% (`FORCE`) thì bản tóm tắt đang chờ được đưa vào mà không hỏi.
+- **Thuần.** `lotus.pad.Compaction` là máy trạng thái (`Idle`, `Running`, `Ready`, `Declined`), các luật nằm trong
+  `CompactionLawsTest`; luật của ngưỡng nằm trong `CompactAtLawsTest`.
+
+## Một request mang theo những gì (2026-12-04)
+
+View context (palette: Show What a Request Carries; popover của vòng context: What it carries) là một bảng liệt kê
+mọi thứ một tin nhắn mang theo, chia nhóm: system prompt, hướng dẫn, memory, skill, subagent, slash command, tool,
+MCP server, plugin và hook, và hội thoại. Mỗi dòng ghi nguồn, lúc được gửi (mọi request, chỉ request kế tiếp, khi
+agent đọc nó, không bao giờ) và khoảng bao nhiêu token (4 ký tự một token). `lotus.agent.Context` là giá trị (luật
+trong `ContextLawsTest`: các nhóm không mất phần nào, tổng chỉ tính phần đã đo và được gửi). Theo backend:
+
+- AgentScope (`Agents.carried`): đo từ đúng những gì nó gửi: prompt của harness, file hướng dẫn của người dùng và
+  của project như đã cắt, danh sách skill và subagent, schema từng tool, tool của từng MCP server (biết được khi
+  kết nối), hook; phần thân skill, hướng dẫn thư mục con và các command tự viết được ghi là đọc khi dùng. Memory:
+  không có, và bảng nói rõ như vậy.
+- Claude Code (`ClaudeCode.context`): các file memory của nó (`~/.claude/CLAUDE.md`, `CLAUDE.md` của project,
+  `.claude/CLAUDE.md`, `CLAUDE.local.md`) kèm kích thước, và các tên mà dòng `system/init` liệt kê (tool, MCP server
+  kèm trạng thái, slash command, agent, skill, plugin; `ClaudeEvents.Listed`). Prompt và schema là của riêng nó nên
+  không đo được, và tổng ghi rõ đó là cận dưới.
+- Codex (`Codex.context`): `$CODEX_HOME/AGENTS.md`, `AGENTS.md` của project, và các MCP server mà `config.toml` của
+  nó khai báo.
+
+Phiên thêm bản tóm tắt gần nhất, hội thoại từ đó tới giờ (ghi rõ là được gửi lại khi model đã quên), các steer chưa
+được đọc và các ảnh mà request mới nhất nhắc tới.
 
 ## Số đo
 
@@ -101,6 +152,7 @@ Câu hỏi còn mở:
 
 ## Chưa làm
 
-- Backend tương thích OpenAI không có chỗ đánh dấu cache. Các dịch vụ đó tự cache theo phần đầu request, và phần
-  đầu giờ ổn định hơn nên được lợi.
-- Codex và Claude Code chạy vòng lặp riêng của chúng, nên các thay đổi này không ảnh hưởng đến hai backend đó.
+- Codex và Claude Code chạy vòng lặp riêng và tự cache; cơ chế nén của Lotuspad và view context có tác dụng với
+  chúng, còn các giới hạn token thì không.
+- Kích thước trong view context là ước lượng (4 ký tự một token), không phải số đếm của tokenizer; số đếm thật của
+  model vẫn nằm ở vòng context.

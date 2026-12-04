@@ -293,6 +293,10 @@ final class Settings {
     record StepsDraft(String text) implements Msg {
     }
 
+    /** Sum conversations up at {@code at}: one share for strong models, one for the others. */
+    record SetCompactAt(lotus.agent.CompactAt at) implements Msg {
+    }
+
     record PatternDraft(String text) implements Msg {
     }
 
@@ -488,12 +492,13 @@ final class Settings {
             case TogglePredict() -> keep(m, p.predict(!p.predict()), env, false);
             case SetSaving(var s) -> keep(m, p.saving(s), env, false);
             case SetDefaultMode(var mode) -> keep(m, p.defaultMode(mode), env, false);
+            case SetCompactAt(var at) -> keep(m, p.agent(agent.compactAt(at)), env, false);
             case StepsDraft(var text) -> {
                 var next = with(m, o.steps(text));
                 try {
                     int steps = Integer.parseInt(text.strip());
                     if (steps >= 1 && steps <= 500) {
-                        yield keep(next, p.agent(new AgentOptions(steps, agent.allowedCommands(), agent.readAgentsMd())),
+                        yield keep(next, p.agent(new AgentOptions(steps, agent.allowedCommands(), agent.readAgentsMd(), agent.compactAt())),
                                 env, true);
                     }
                 } catch (NumberFormatException e) {
@@ -509,16 +514,16 @@ final class Settings {
                 }
                 var list = new ArrayList<>(agent.allowedCommands());
                 list.add(pattern);
-                yield keep(with(m, o.pattern("")), p.agent(new AgentOptions(agent.maxSteps(), list, agent.readAgentsMd())),
+                yield keep(with(m, o.pattern("")), p.agent(new AgentOptions(agent.maxSteps(), list, agent.readAgentsMd(), agent.compactAt())),
                         env, true);
             }
             case RemovePattern(var pattern) -> {
                 var list = new ArrayList<>(agent.allowedCommands());
                 list.remove(pattern);
-                yield keep(m, p.agent(new AgentOptions(agent.maxSteps(), list, agent.readAgentsMd())), env, true);
+                yield keep(m, p.agent(new AgentOptions(agent.maxSteps(), list, agent.readAgentsMd(), agent.compactAt())), env, true);
             }
             case ToggleAgentsMd() -> keep(m, p.agent(new AgentOptions(agent.maxSteps(), agent.allowedCommands(),
-                    !agent.readAgentsMd())), env, true);
+                    !agent.readAgentsMd(), agent.compactAt())), env, true);
             case SetProvider(var provider) -> {
                 var d = o.draft();
                 var names = suggestions(provider);

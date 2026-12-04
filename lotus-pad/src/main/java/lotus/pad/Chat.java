@@ -91,6 +91,11 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         return byDefault != flipped.contains(key);
     }
 
+    /** The key of the text of session {@code session}'s waiting summary, shown in its card when open. */
+    static String summaryKey(String session) {
+        return "summary:" + session;
+    }
+
     /** Part {@code key} turned the other way. */
     Chat flip(String key) {
         var set = new HashSet<>(flipped);

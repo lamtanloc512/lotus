@@ -406,6 +406,8 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         p.setProperty("agent.maxSteps", String.valueOf(agent.maxSteps()));
         p.setProperty("agent.allowedCommands", String.join("\n", agent.allowedCommands()));
         p.setProperty("agent.readAgentsMd", String.valueOf(agent.readAgentsMd()));
+        p.setProperty("agent.compactStrong", String.valueOf(agent.compactAt().strong()));
+        p.setProperty("agent.compactOther", String.valueOf(agent.compactAt().other()));
         p.setProperty("sidebar", String.valueOf(sidebar));
         p.setProperty("uiSize", String.valueOf(uiSize));
         p.setProperty("uiFont", uiFont.name().toLowerCase(java.util.Locale.ROOT));
@@ -456,7 +458,10 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         var commands = Arrays.stream(p.getProperty("agent.allowedCommands", "").split("\n")).map(String::strip)
                 .filter(s -> !s.isEmpty()).toList();
         int steps = Math.max(1, integer(p.getProperty("agent.maxSteps"), d.agent().maxSteps()));
-        var agent = new AgentOptions(steps, commands, bool(p.getProperty("agent.readAgentsMd"), d.agent().readAgentsMd()));
+        var compact = new lotus.agent.CompactAt(integer(p.getProperty("agent.compactStrong"), d.agent().compactAt().strong()),
+                integer(p.getProperty("agent.compactOther"), d.agent().compactAt().other()));
+        var agent = new AgentOptions(steps, commands, bool(p.getProperty("agent.readAgentsMd"), d.agent().readAgentsMd()),
+                compact);
         return new Prefs(appearance, size, indent, bool(p.getProperty("lineNumbers"), d.lineNumbers()),
                 bool(p.getProperty("guides"), d.guides()),
                 bool(p.getProperty("autoClose"), d.autoClose()), mode, agent, integer(p.getProperty("sidebar"), d.sidebar()),
