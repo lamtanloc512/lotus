@@ -49,13 +49,72 @@ final class ReferencesView {
      * @param chosenRange behind the place the keyboard is on
      * @param dim       how much of its strength the code around a place keeps
      */
-    record Ink(Color text, Color number, Optional<Color> line, Color range, Color chosen, Color chosenRange, double dim) {
+    record Ink(Color text, Color number, Optional<Color> line, Color range, Color chosen, Color chosenRange, double dim,
+               Color error, Color warning, Color info) {
+
+        /** The colour of a problem of severity {@code s}. */
+        Color of(Lsp.Severity s) {
+            return switch (s) {
+                case ERROR -> error;
+                case WARNING -> warning;
+                case INFO, HINT -> info;
+            };
+        }
     }
 
     /** The ink of {@code theme}, with code in {@code syntaxInk}. */
     static Ink ink(lotus.kit.Theme t, Color syntaxInk) {
         return new Ink(syntaxInk, t.mutedForeground().withAlpha(0.85), Optional.of(t.foreground().withAlpha(0.055)),
-                t.info().withAlpha(0.30), t.primary().withAlpha(0.18), t.primary().withAlpha(0.42), 0.72);
+                t.info().withAlpha(0.30), t.primary().withAlpha(0.18), t.primary().withAlpha(0.42), 0.72,
+                t.destructive(), t.warning(), t.info());
+    }
+
+    // ---- the rows of an excerpt ----------------------------------------------------------------------------
+
+    /** The most lines of one problem's message an excerpt shows. */
+    static final int NOTE_LINES = 4;
+
+    /** One row of an excerpt: the note that lines were left out above, a line of the file, or a line of a message. */
+    sealed interface Row permits Gap, Line, Note {
+    }
+
+    /** The first row, saying lines were left out above. */
+    record Gap() implements Row {
+    }
+
+    /** Line {@code n} of the file, from 0. */
+    record Line(int n) implements Row {
+    }
+
+    /** Line {@code index} of the message of {@code hit}'s problem, which reads {@code text}. */
+    record Note(References.Hit hit, int index, String text) implements Row {
+    }
+
+    /**
+     * The rows of {@code chunk}: the gap row first when {@code gap}, then each line, and under a line the message of
+     * every problem that starts on it, at most {@link #NOTE_LINES} lines of each. Pure.
+     */
+    static List<Row> rows(References.Chunk chunk, boolean gap) {
+        var out = new ArrayList<Row>(chunk.lines() + 1);
+        if (gap) {
+            out.add(new Gap());
+        }
+        for (int n = chunk.from(); n < chunk.to(); n++) {
+            out.add(new Line(n));
+            for (var h : chunk.hits()) {
+                if (h.line() != n || h.problem().isEmpty()) {
+                    continue;
+                }
+                var text = h.problem().get().message().strip().lines().map(String::stripTrailing)
+                        .filter(l -> !l.isBlank()).toList();
+                var shown = text.isEmpty() ? List.of("") : text;
+                for (int i = 0; i < Math.min(NOTE_LINES, shown.size()); i++) {
+                    var line = i == NOTE_LINES - 1 && shown.size() > NOTE_LINES ? shown.get(i) + " \u2026" : shown.get(i);
+                    out.add(new Note(h, i, line));
+                }
+            }
+        }
+        return out;
     }
 
     // ---- the cells of an excerpt ---------------------------------------------------------------------------
@@ -72,16 +131,22 @@ final class ReferencesView {
      */
     static Cells cells(References.Chunk chunk, List<String> lines, Highlighter h, int digits, Ink ink,
                        Optional<References.Hit> chosen, boolean compact, boolean gap) {
-        var rows = new ArrayList<Cells.Line>(chunk.lines() + 1);
-        if (gap) {
-            var dots = " ".repeat(Math.max(0, digits - 1)) + "\u22ef";
-            rows.add(new Cells.Line(List.of(new Cells.Run(0, dots, dots.length(), Cells.Look.of(ink.number())),
-                    new Cells.Run(digits, " ".repeat(BLEED - digits), BLEED - digits, new Cells.Look(
-                            ink.number().withAlpha(0.22), Optional.empty(), false, false, true, false)))));
-        }
+        var layout = rows(chunk, gap);
+        var rows = new ArrayList<Cells.Line>(layout.size());
         int state = Highlighter.START;
-        for (int r = 0; r < chunk.lines(); r++) {
-            int n = chunk.from() + r;
+        for (var row : layout) {
+            if (row instanceof Gap) {
+                var dots = " ".repeat(Math.max(0, digits - 1)) + "\u22ef";
+                rows.add(new Cells.Line(List.of(new Cells.Run(0, dots, dots.length(), Cells.Look.of(ink.number())),
+                        new Cells.Run(digits, " ".repeat(BLEED - digits), BLEED - digits, new Cells.Look(
+                                ink.number().withAlpha(0.22), Optional.empty(), false, false, true, false)))));
+                continue;
+            }
+            if (row instanceof Note note) {
+                rows.add(note(note, lines, digits, ink, chosen.filter(note.hit()::equals).isPresent()));
+                continue;
+            }
+            int n = ((Line) row).n();
             var full = lines != null && n < lines.size() ? lines.get(n) : "";
             boolean hit = false;
             boolean pick = false;
@@ -112,6 +177,43 @@ final class ReferencesView {
             rows.add(row(n, full, tokens.tokens(), marked, picked, hit, pick, Math.max(first, 0), digits, ink, compact));
         }
         return new Cells(BLEED, Math.max(1, rows.size()), rows, Optional.empty());
+    }
+
+    /**
+     * A line of a problem's message: under the code where the problem starts, a dot in its severity's colour on the
+     * first line, the text cut at {@link #MAX_COLUMNS}, on a band of that colour.
+     */
+    private static Cells.Line note(Note note, List<String> lines, int digits, Ink ink, boolean chosen) {
+        var p = note.hit().problem().orElseThrow();
+        var colour = ink.of(p.severity());
+        var band = Optional.of(colour.withAlpha(chosen ? 0.16 : 0.08));
+        int n = note.hit().line();
+        var code = lines != null && n < lines.size() ? lines.get(n) : "";
+        int indent = 0;
+        while (indent < code.length() && (code.charAt(indent) == ' ' || code.charAt(indent) == '\t')) {
+            indent += code.charAt(indent) == '\t' ? TAB : 1;
+        }
+        int column = digits + 2 + Math.min(indent, 40);
+        var runs = new ArrayList<Cells.Run>();
+        runs.add(new Cells.Run(0, " ".repeat(column), column, new Cells.Look(ink.number(), band, false, false, false, false)));
+        var mark = note.index() == 0 ? "\u25cf " : "  ";
+        runs.add(new Cells.Run(column, mark, 2, new Cells.Look(colour, band, false, false, false, false)));
+        int room = Math.max(1, MAX_COLUMNS - 2);
+        var text = note.text().replace('\t', ' ');
+        text = text.length() > room ? text.substring(0, room - 1) + "\u2026" : text;
+        if (!text.isEmpty()) {
+            runs.add(new Cells.Run(column + 2, text, text.length(), new Cells.Look(ink.text(), band, false, false, false, false)));
+        }
+        int used = column + 2 + text.length();
+        if (note.index() == 0 && !p.source().isBlank() && used + p.source().length() + 2 < BLEED) {
+            var source = "  " + p.source();
+            runs.add(new Cells.Run(used, source, source.length(), new Cells.Look(ink.number(), band, false, false, false, false)));
+            used += source.length();
+        }
+        if (used < BLEED) {
+            runs.add(new Cells.Run(used, " ".repeat(BLEED - used), BLEED - used, new Cells.Look(ink.text(), band, false, false, false, false)));
+        }
+        return new Cells.Line(runs);
     }
 
     private static Cells.Line row(int n, String full, List<Highlighter.Token> tokens, boolean[] marked, boolean[] picked,
@@ -203,9 +305,17 @@ final class ReferencesView {
         return new Cells.Look(fg, background, bold, italic, false, false);
     }
 
-    /** The place of {@code chunk} that a click on its row {@code row} means: the one on that line, else the nearest. */
+    /**
+     * The place of {@code chunk} that a click on its row {@code row} means: a message's row its problem; a line's the
+     * place on that line, else the nearest.
+     */
     static References.Hit hitAt(References.Chunk chunk, int row, boolean gap) {
-        int line = chunk.from() + row - (gap ? 1 : 0);
+        var layout = rows(chunk, gap);
+        var at = layout.get(Math.clamp(row, 0, layout.size() - 1));
+        if (at instanceof Note note) {
+            return note.hit();
+        }
+        int line = at instanceof Line l ? l.n() : chunk.from();
         References.Hit best = chunk.hits().getFirst();
         int away = Integer.MAX_VALUE;
         for (var h : chunk.hits()) {
@@ -220,9 +330,73 @@ final class ReferencesView {
 
     // ---- the tab -----------------------------------------------------------------------------------------
 
+    /**
+     * What the Problems tab's pill leads with, as Zed's does: the project's errors and warnings, each an icon in its
+     * colour and the number; a quiet check when there are none.
+     */
+    static Node<Pad.Msg> problemsLead(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var c = StatusBar.project(m);
+        if (!c.any()) {
+            return k.icon(Icons.CHECK, 14).color(t.mutedForeground());
+        }
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        if (c.errors() > 0) {
+            parts.add(ui.row(k.icon(Icons.CIRCLE_X, 14).color(t.destructive()),
+                    k.text(String.valueOf(c.errors()), Type.SM).noWrap()).gap(t.space(1)).align(Align.CENTER).key("errors"));
+        }
+        if (c.warnings() > 0) {
+            parts.add(ui.row(k.icon(Icons.WARNING, 14).color(t.warning()),
+                    k.text(String.valueOf(c.warnings()), Type.SM).noWrap()).gap(t.space(1)).align(Align.CENTER).key("warnings"));
+        }
+        return ui.row(parts).gap(t.space(2)).align(Align.CENTER);
+    }
+
+    /** The Problems tab's title beside its counts: nothing while they say it, else that there are none. */
+    static String problemsTitle(Pad.Model m) {
+        return StatusBar.project(m).any() ? "" : "No problems";
+    }
+
+    /** {@code n} {@code noun}s, the noun in the singular for one. */
+    private static String count(int n, String noun) {
+        return n + " " + (n == 1 ? noun : References.plural(noun));
+    }
+
     /** The header's text: {@code 151 references in 37 files}, narrowed by the filter, and what was left out. */
     static String summary(References.View v, References.Shown s) {
         var q = v.query();
+        if (q.kind() == References.Kind.PROBLEMS) { // 12 errors, 3 warnings in 4 files
+            int errors = 0;
+            int warnings = 0;
+            int others = 0;
+            for (var g : s.groups()) {
+                for (var h : g.hits()) {
+                    var level = h.problem().map(Lsp.Diagnostic::severity).orElse(Lsp.Severity.INFO);
+                    if (level == Lsp.Severity.ERROR) {
+                        errors++;
+                    } else if (level == Lsp.Severity.WARNING) {
+                        warnings++;
+                    } else {
+                        others++;
+                    }
+                }
+            }
+            var parts = new ArrayList<String>();
+            if (errors > 0) {
+                parts.add(count(errors, "error"));
+            }
+            if (warnings > 0) {
+                parts.add(count(warnings, "warning"));
+            }
+            if (others > 0) {
+                parts.add(count(others, "note"));
+            }
+            if (parts.isEmpty()) {
+                return v.filter().isBlank() ? "No problems" : "No problems match";
+            }
+            return String.join(", ", parts) + " in " + count(s.matchingFiles(), "file");
+        }
         var out = new StringBuilder(q.count(s.matching()));
         if (q.kind() == References.Kind.INCOMING || q.kind() == References.Kind.OUTGOING) {
             if (!q.symbol().isEmpty()) {
@@ -283,8 +457,10 @@ final class ReferencesView {
                     v.texts().get(g.file()), References.lineCount(v, g), ink, code, t, syntax, indent, v.root());
             rows.addAll(SECTIONS.get(key, x -> section(x, k)));
         }
+        boolean problems = v.query().kind() == References.Kind.PROBLEMS;
+        var none = problems ? "No problems found" : "Nothing to show";
         Node<Pad.Msg> body = rows.isEmpty()
-                ? ui.column(k.muted(v.filter().isBlank() ? "Nothing to show" : "Nothing matches \u201c" + v.filter() + "\u201d"))
+                ? ui.column(k.muted(v.filter().isBlank() ? none : "Nothing matches \u201c" + v.filter() + "\u201d"))
                         .padding(t.space(4))
                 : ui.column(rows).padding(Insets.symmetric(t.space(1), t.space(2))).gap(t.space(0.25f));
         var scroller = ui.column(body).scrollY().grow(1);
@@ -302,7 +478,7 @@ final class ReferencesView {
                         : ui.row().width(0),
                 pin(k, tab)).gap(t.space(1)).align(Align.CENTER);
         var head = ui.column(
-                        ui.row(k.icon(Icons.SEARCH, 14).color(t.mutedForeground()), count,
+                        ui.row(k.icon(problems ? Icons.WARNING : Icons.SEARCH, 14).color(t.mutedForeground()), count,
                                         more.isEmpty() ? ui.row().width(0) : k.text(more, Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(3),
                                         v.loading() ? k.text("Asking the server\u2026", Type.XS).color(t.mutedForeground()).maxLines(1)
                                                 : ui.row().width(0),

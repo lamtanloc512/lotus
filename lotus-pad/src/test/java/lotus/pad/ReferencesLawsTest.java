@@ -305,6 +305,70 @@ class ReferencesLawsTest {
         }
     }
 
+    // ---- problems ----------------------------------------------------------------------------------------------
+
+    @Provide
+    Arbitrary<Map<Path, List<Lsp.Diagnostic>>> diagnostics() {
+        var one = Combinators.combine(Arbitraries.integers().between(0, LINES - 1), Arbitraries.integers().between(0, 20),
+                Arbitraries.of(Lsp.Severity.values()), Arbitraries.integers().between(0, 6), Arbitraries.of("", "javac"))
+                .as((line, from, level, lines, source) -> new Lsp.Diagnostic(span(line, from, line, from + 3), level,
+                        String.join("\n", java.util.Collections.nCopies(lines, "cannot find symbol " + line)), source));
+        return Arbitraries.maps(Arbitraries.of(FILES), one.list().ofMinSize(1).ofMaxSize(12)).ofMaxSize(FILES.size());
+    }
+
+    /** Every problem the servers gave is one place, in the file it is in, with the problem it is. */
+    @Property
+    void everyProblemIsOnePlace(@ForAll("diagnostics") Map<Path, List<Lsp.Diagnostic>> problems) {
+        var hits = References.problems(problems);
+        int all = problems.values().stream().mapToInt(List::size).sum();
+        assertThat(hits).hasSize(all);
+        for (var h : hits) {
+            assertThat(problems.get(h.file())).contains(h.problem().orElseThrow());
+            assertThat(h.span()).isEqualTo(h.problem().get().span());
+        }
+    }
+
+    /**
+     * The rows of an excerpt are its lines in order, after the gap row when there is one, and under each line the
+     * message of every problem that starts on it, one row a message line up to {@link ReferencesView#NOTE_LINES} (at
+     * least one); a click on a message's row means its problem; the cells have a row each.
+     */
+    @Property
+    void anExcerptsRowsAreItsLinesWithEachProblemsMessageUnderItsLine(
+            @ForAll("diagnostics") Map<Path, List<Lsp.Diagnostic>> problems,
+            @ForAll @IntRange(min = 0, max = 3) int context, @ForAll boolean gap) {
+        var ink = ReferencesView.ink(lotus.kit.Theme.light(), lotus.api.Color.BLACK);
+        for (var g : References.group(References.problems(problems), ROOT, ROOT)) {
+            for (var chunk : References.chunks(g.hits(), LINES, context)) {
+                var rows = ReferencesView.rows(chunk, gap);
+                var lines = rows.stream().filter(r -> r instanceof ReferencesView.Line).map(r -> ((ReferencesView.Line) r).n()).toList();
+                assertThat(lines).isEqualTo(java.util.stream.IntStream.range(chunk.from(), chunk.to()).boxed().toList());
+                assertThat(rows.getFirst() instanceof ReferencesView.Gap).isEqualTo(gap);
+                int line = -1;
+                var notes = new HashMap<References.Hit, Integer>();
+                for (int r = 0; r < rows.size(); r++) {
+                    switch (rows.get(r)) {
+                        case ReferencesView.Line l -> line = l.n();
+                        case ReferencesView.Note n -> {
+                            assertThat(n.hit().line()).as("under the line it starts on").isEqualTo(line);
+                            assertThat(n.index()).isEqualTo(notes.getOrDefault(n.hit(), 0));
+                            notes.merge(n.hit(), 1, Integer::sum);
+                            assertThat(ReferencesView.hitAt(chunk, r, gap)).isEqualTo(n.hit());
+                        }
+                        case ReferencesView.Gap _ -> assertThat(r).isZero();
+                    }
+                }
+                for (var h : chunk.hits()) {
+                    long size = h.problem().get().message().strip().lines().filter(x -> !x.isBlank()).count();
+                    assertThat(notes.get(h)).isEqualTo(Math.clamp(size, 1, ReferencesView.NOTE_LINES));
+                }
+                var cells = ReferencesView.cells(chunk, texts().get(g.file()), Highlighter.NONE, 2, ink,
+                        Optional.of(chunk.hits().getFirst()), context == 0, gap);
+                assertThat(cells.rows()).isEqualTo(rows.size());
+            }
+        }
+    }
+
     private static int away(References.Hit h, int line) {
         return Math.max(0, Math.max(h.line() - line, line - h.endLine()));
     }

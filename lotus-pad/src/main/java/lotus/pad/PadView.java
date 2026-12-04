@@ -364,12 +364,14 @@ final class PadView {
                     : k.iconButton(Icons.X, via.apply(new Pad.Close(i)), Kit.Size.XS);
             // the preview tab, in italics: the next file opened with one click takes its place
             Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(in.get().id(), d.id());
-            Node<Msg> lead = d instanceof Pad.Results ? k.tabIcon(Icons.SEARCH, shown)
+            boolean problems = d instanceof Pad.Results r && r.view().query().kind() == References.Kind.PROBLEMS;
+            Node<Msg> lead = problems ? ReferencesView.problemsLead(m, k)
+                    : d instanceof Pad.Results ? k.tabIcon(Icons.SEARCH, shown)
                     : d instanceof Pad.Preview ? k.tabIcon(Icons.EYE, shown)
                     : d.readOnly() ? ui.row(fileGlyph(k, d.name(), GLYPH),
                     k.icon(Icons.LOCK, 11).color(t.mutedForeground())).gap(t.space(0.5f)).align(Align.CENTER)
                     : fileGlyph(k, d.name(), GLYPH);
-            var pill = k.tab(lead, d.title(), shown, d.preview(), close, show);
+            var pill = k.tab(lead, problems ? ReferencesView.problemsTitle(m) : d.title(), shown, d.preview(), close, show);
             if (!d.pinned()) { // the middle button closes a tab as its close button does; a pinned one has none
                 pill = pill.onMiddlePress(via.apply(new Pad.Close(i)));
             }
@@ -437,7 +439,6 @@ final class PadView {
                         .gap(t.space(2)).align(Align.CENTER).onKey("enter", new Pad.GoToLineConfirm());
             }
             case QUICK_OPEN -> QuickOpen.bar(m, k);
-            case PROBLEMS -> Code.problems(m, k);
             case REFERENCES -> Code.references(m, k);
             case RENAME_SYMBOL -> Code.renameBar(m, k);
             case SYMBOLS -> Symbols.bar(m, k);

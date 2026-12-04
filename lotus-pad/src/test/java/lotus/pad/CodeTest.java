@@ -314,7 +314,9 @@ class CodeTest {
         var view = app.overlay().editors().values().iterator().next();
         assertThat(view.squiggles()).hasSize(1);
         app.send(new Code.ShowProblems()).settle();
-        assertThat(app.dump()).contains("text \"Problems\"").contains("is incomplete");
+        assertThat(app.dump()).contains("1 error in 1 file").contains("is incomplete");
+        app.send(new Pad.Show(app.state().docs().indexOf(app.state().docs().stream()
+                .filter(t -> t.name().equals("main.py")).findFirst().orElseThrow()))).settle();
         app.send(new Code.Hovered(10, new lotus.api.Anchor(100, 100, 1200, 800, 0, 20))).settle();
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
         assertThat(app.dump()).contains("is incomplete").contains("(module) os");

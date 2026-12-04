@@ -826,7 +826,7 @@ final class Code {
         var c = m.code();
         var port = env.languages();
         return switch (msg) {
-            case Event(Lsp.Diagnostics(var file, var found)) -> Next.of(m.code(c.problems(file, found)));
+            case Event(Lsp.Diagnostics(var file, var found)) -> Problems.follow(m.code(c.problems(file, found)));
             case Event(Lsp.Status(var language, var text)) -> {
                 var next = m.code(c.status(language, text));
                 if (text.startsWith("No ")) { // a server is missing: say how to get one, once
@@ -1023,7 +1023,7 @@ final class Code {
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m.doc(d.get().text(Lsp.apply(before.toString(), Lsp.forDocument(list)))).notice("Formatted"));
             }, e -> failed(m, "Could not format", e));
-            case ShowProblems() -> Next.of(m.panel(Pad.Panel.PROBLEMS));
+            case ShowProblems() -> Problems.show(m);
             case FindReferences() -> m.doc().filter(d -> served(d, env)).map(d -> {
                 var asking = m.notice(LspPolicy.Kind.REFERENCES.progress());
                 var file = d.path().get();
@@ -2056,34 +2056,6 @@ final class Code {
                 .orElse("");
         return m.code().status().entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(language)
                 || language.startsWith(e.getKey())).findFirst().map(e -> Map.entry(e.getKey(), e.getValue()));
-    }
-
-    /** The problems bar: every file's problems, each a click from its place. */
-    static lotus.api.Node.Box<Pad.Msg> problems(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
-        var ui = k.ui();
-        var t = k.theme();
-        var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-        var files = new ArrayList<>(m.code().problems().keySet());
-        files.sort(null);
-        for (var file : files) {
-            var name = m.root().relativize(file.toAbsolutePath()).toString();
-            for (var p : m.code().problems().get(file)) {
-                var at = (p.span().start().line() + 1) + ":" + (p.span().start().character() + 1);
-                rows.add(k.item(lotus.kit.Kit.Size.SM, false, java.util.List.of(k.icon(icon(p.severity()), 14).color(color(p.severity(), t)),
-                                k.text(p.message().lines().findFirst().orElse(""), lotus.kit.Type.SM).color(t.foreground())
-                                        .maxLines(1).grow(1),
-                                k.text(name + " " + at, lotus.kit.Type.XS).color(t.mutedForeground()).maxLines(1)))
-                        .onPress(new GoTo(file, p.span()))
-                        .key(file + "#" + rows.size()));
-            }
-        }
-        var head = ui.row(k.text("Problems", lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM),
-                        k.text(rows.isEmpty() ? "None found" : String.valueOf(rows.size()), lotus.kit.Type.XS)
-                                .color(t.mutedForeground()), ui.spacer(),
-                        k.button("\u00d7", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
-                .gap(t.space(2)).align(lotus.api.Align.CENTER);
-        return ui.column(head, ui.column(rows).gap(t.space(0.25f)).scrollY().height(Math.min(220, listHeight(k, rows.size()))))
-                .gap(t.space(1));
     }
 
     /** The list bar: each commit of a file. */

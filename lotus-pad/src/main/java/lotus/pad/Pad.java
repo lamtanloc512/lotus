@@ -432,7 +432,7 @@ public final class Pad {
      * Find References and the call lists found are a tab, {@link Results}).
      */
     public enum Panel {
-        NONE, FIND, QUICK_OPEN, GO_TO_LINE, SAVE_AS, PROBLEMS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES, SYMBOLS,
+        NONE, FIND, QUICK_OPEN, GO_TO_LINE, SAVE_AS, NEW_FILE, NEW_FOLDER, RENAME, REFERENCES, SYMBOLS,
         /** The bar that renames the symbol at the caret in code (not the file: that is {@link #RENAME}). */
         RENAME_SYMBOL,
         /** The task runner's bar: the project's tasks, filtered by the query. */
@@ -723,7 +723,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
             Servers.Msg, StatusBar.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg, Outline.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1228,6 +1228,7 @@ public final class Pad {
             case Servers.Msg s -> Servers.background(s);
             case ProjectSearch.Msg s -> ProjectSearch.background(s);
             case Outline.Msg o -> Outline.background(o);
+            case Problems.Msg o -> Problems.background(o);
             case Saves.Msg s -> Saves.background(s);
             case HotExit.Msg h -> HotExit.background(h);
             case UserKeys.Msg u -> UserKeys.background(u);
@@ -1458,6 +1459,7 @@ public final class Pad {
             case Tasks.Msg x -> Tasks.update(m, x, env);
             case ProjectSearch.Msg x -> ProjectSearch.update(m, x, env);
             case Outline.Msg x -> Outline.update(m, x, env);
+            case Problems.Msg x -> Problems.update(m, x);
             case Saves.Msg x -> Saves.update(m, x, env);
             case HotExit.Msg x -> HotExit.update(m, x, env);
             case UserKeys.Msg x -> UserKeys.update(m, x, env);

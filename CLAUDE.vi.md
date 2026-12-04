@@ -81,6 +81,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0050 Thanh hoạt động](docs/adr/0050-activity-bar.vi.md): cột trang sidebar của màn hình Editor (`ActivityBar`); mọi trang mới có icon ở đó.
 - [0051 Chạy trên HarnessAgent](docs/adr/0051-harness-agent.vi.md): `HarnessAgent` bọc `ReActAgent`: hội thoại giữ trên đĩa (`Memories`), kết quả lớn ra file, chốt chặn khi gần đầy cửa sổ (`WindowGuard`).
 - [0052 Outline](docs/adr/0052-outline.vi.md): trang sidebar liệt kê symbol của file đang hiện theo dạng cây (`Outline`): tô sáng symbol của con trỏ, nhấn để nhảy tới, gập được; ⇧⌘B.
+- [0053 Tab Problems](docs/adr/0053-problems-tab.vi.md): các lỗi là một tab kết quả như project diagnostics của Zed (`Problems`): tiêu đề là số đếm, thông báo dưới dòng, theo các server.
 
 ## Module
 

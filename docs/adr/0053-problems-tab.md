@@ -1,0 +1,10 @@
+# 53. Problems tab
+
+> Vietnamese reader copy: [0053-problems-tab.vi.md](0053-problems-tab.vi.md). Keep both in sync in the same commit.
+
+- **Date:** 2026-12-04
+- **Status:** Accepted
+
+## Decision
+
+the problems are a tab in the editor area, as Zed's project diagnostics are, not the bar above the editor (`Pad.Panel.PROBLEMS` and its bar are gone). It is a results tab ([0038](0038-references.md)) of kind `References.Kind.PROBLEMS` (`Problems`; a `References.Hit` carries its `Lsp.Diagnostic` in `problem`, `References.problems` makes one place a problem): the problems by file, each with the lines around it, and under the line a problem starts on its message (`ReferencesView.rows`: a `Line` per line and a `Note` per message line, at most `NOTE_LINES` = 4, a dot in the severity's colour on the first, the server's name dimmed after it, on a band of that colour; a click on a message means its problem, `hitAt`). The pill is titled by the project's counts, an icon in its colour and the number for errors and for warnings (`ReferencesView.problemsLead`, the status bar's counts), or a check and "No problems"; the header says `2 errors, 1 warning in 2 files`. Show Problems (the status bar's counts, the caret's message, the palette, the menu) opens it, or shows it where it is with its pane focused; there is one, it is kept (a search never replaces it) and opens in the results' own pane when there is one. It follows the servers: each `Lsp.Diagnostics` with the tab open asks again once the problems rest `Problems.REST` (300 ms; `Problems.Due` carries the problems it saw and does nothing when newer ones came), reading the files' lines as open or on disk (`References.load`), keeping folds, filter and place. The filter matches the messages too. Everything else is the results tab's: peek, open, the keys, Compact and Excerpts, the pin. Laws in `ReferencesLawsTest` (every problem is one place; an excerpt's rows are its lines with each problem's message under its line, and a click on a message means its problem), headless in `ProblemsTest`, pictures from `ProblemsShots`.

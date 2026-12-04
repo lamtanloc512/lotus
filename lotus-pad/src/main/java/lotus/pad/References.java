@@ -52,7 +52,8 @@ final class References {
 
     /** What was asked. */
     enum Kind {
-        REFERENCES("References"), INCOMING("Incoming calls"), OUTGOING("Outgoing calls"), PLACES("Places");
+        REFERENCES("References"), INCOMING("Incoming calls"), OUTGOING("Outgoing calls"), PLACES("Places"),
+        PROBLEMS("Problems");
 
         private final String label;
 
@@ -92,7 +93,7 @@ final class References {
 
         /** Whether the server can be asked again. */
         boolean refreshable() {
-            return kind != Kind.PLACES;
+            return kind != Kind.PLACES && kind != Kind.PROBLEMS;
         }
 
         /** {@code n} of them as a count: {@code 1 reference}, {@code 12 incoming calls}. */
@@ -111,13 +112,25 @@ final class References {
      *
      * @param file the file
      * @param span the range
-     * @param name the function's name for a call, else ""
+     * @param name    the function's name for a call, else ""
+     * @param problem the problem a server found there, in a list of problems
      */
-    record Hit(Path file, Lsp.Span span, String name) {
+    record Hit(Path file, Lsp.Span span, String name, Optional<Lsp.Diagnostic> problem) {
         Hit {
             Objects.requireNonNull(file, "file");
             Objects.requireNonNull(span, "span");
             Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(problem, "problem");
+        }
+
+        /** A place that is not a problem. */
+        Hit(Path file, Lsp.Span span, String name) {
+            this(file, span, name, Optional.empty());
+        }
+
+        /** The place of {@code problem} in {@code file}. */
+        static Hit of(Path file, Lsp.Diagnostic problem) {
+            return new Hit(file, problem.span(), "", Optional.of(problem));
         }
 
         /** The first line, from 0. */
@@ -328,6 +341,20 @@ final class References {
         return out;
     }
 
+    /**
+     * Every problem of {@code problems} as a place, the files in path order and each file's in the order the server
+     * gave them; {@link #group} orders them by position.
+     */
+    static List<Hit> problems(Map<Path, List<Lsp.Diagnostic>> problems) {
+        var out = new ArrayList<Hit>();
+        for (var file : problems.keySet().stream().sorted().toList()) {
+            for (var p : problems.get(file)) {
+                out.add(Hit.of(file, p));
+            }
+        }
+        return out;
+    }
+
     // ---- excerpts -----------------------------------------------------------------------------------
 
     /**
@@ -452,7 +479,8 @@ final class References {
             var path = shown(v.root(), g.file());
             var lines = v.texts().get(g.file());
             var keep = words.isEmpty() ? g.hits() : g.hits().stream()
-                    .filter(h -> matches(words, path, lines != null && h.line() < lines.size() ? lines.get(h.line()) : "")).toList();
+                    .filter(h -> matches(words, path, (lines != null && h.line() < lines.size() ? lines.get(h.line()) : "")
+                            + h.problem().map(p -> "\n" + p.message()).orElse(""))).toList();
             if (keep.isEmpty()) {
                 continue;
             }
@@ -828,7 +856,7 @@ final class References {
             case REFERENCES -> loadPlaces(port.references(q.file(), q.at()), q, root, open);
             case INCOMING -> loadCalls(port.incomingCalls(q.file(), q.at()), q, root, open);
             case OUTGOING -> loadCalls(port.outgoingCalls(q.file(), q.at()), q, root, open);
-            case PLACES -> new Loaded(List.of(), Map.of(), 0);
+            case PLACES, PROBLEMS -> new Loaded(List.of(), Map.of(), 0);
         };
     }
 

@@ -1,0 +1,10 @@
+# 53. Tab Problems
+
+> Bản tiếng Anh cho agent: [0053-problems-tab.md](0053-problems-tab.md).
+
+- **Ngày:** 2026-12-04
+- **Trạng thái:** Đã chấp nhận
+
+## Quyết định
+
+các lỗi (problems) là một tab trong vùng soạn thảo, như project diagnostics của Zed, không còn là thanh phía trên editor (`Pad.Panel.PROBLEMS` và thanh của nó đã bỏ). Đó là một tab kết quả ([0038](0038-references.vi.md)) loại `References.Kind.PROBLEMS` (`Problems`; một `References.Hit` mang `Lsp.Diagnostic` của nó trong `problem`, `References.problems` biến mỗi lỗi thành một vị trí): các lỗi theo file, mỗi lỗi kèm các dòng xung quanh, và dưới dòng mà lỗi bắt đầu là thông báo của nó (`ReferencesView.rows`: một `Line` cho mỗi dòng và một `Note` cho mỗi dòng thông báo, tối đa `NOTE_LINES` = 4, một chấm màu theo mức độ ở dòng đầu, tên server mờ phía sau, trên một dải cùng màu; nhấp vào thông báo là chọn lỗi đó, `hitAt`). Tiêu đề tab là số lỗi của dự án, mỗi loại một icon theo màu và con số cho error và warning (`ReferencesView.problemsLead`, cùng số đếm với thanh trạng thái), hoặc dấu check và "No problems"; phần đầu tab ghi `2 errors, 1 warning in 2 files`. Show Problems (số đếm trên thanh trạng thái, thông báo ở dòng con trỏ, bảng lệnh, menu) mở tab, hoặc hiện nó ở chỗ đang nằm và focus pane đó; chỉ có một tab, nó được giữ (lần tìm reference không thay nó) và mở trong pane riêng của kết quả nếu có. Nó theo các server: mỗi `Lsp.Diagnostics` khi tab đang mở sẽ đọc lại sau khi các lỗi đứng yên `Problems.REST` (300 ms; `Problems.Due` mang các lỗi nó thấy và không làm gì nếu đã có lỗi mới hơn), đọc các dòng của file như đang mở hoặc trên đĩa (`References.load`), giữ trạng thái gập, bộ lọc và vị trí. Bộ lọc cũng khớp với thông báo. Phần còn lại giống tab kết quả: xem nhanh, mở, các phím, Compact và Excerpts, ghim. Luật trong `ReferencesLawsTest` (mỗi lỗi là một vị trí; các hàng của một đoạn trích là các dòng của nó với thông báo của từng lỗi dưới dòng của lỗi, và nhấp vào thông báo là chọn lỗi đó), chạy headless trong `ProblemsTest`, hình từ `ProblemsShots`.

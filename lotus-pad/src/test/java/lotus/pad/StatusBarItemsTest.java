@@ -184,15 +184,16 @@ class StatusBarItemsTest {
     // ---- problems ------------------------------------------------------------------------------------------
 
     @Example
-    void theProblemsShowAsColouredCountsAndAPressOpensThePanel() {
+    void theProblemsShowAsColouredCountsAndAPressOpensTheirTab() {
         var app = editor();
         app.send(new Code.Event(new Lsp.Diagnostics(file, List.of(problem(3, Lsp.Severity.ERROR),
                 problem(4, Lsp.Severity.ERROR), problem(5, Lsp.Severity.WARNING), problem(6, Lsp.Severity.HINT))))).settle();
         assertThat(text(item(app, "problems"))).isEqualTo("21");
         assertThat(StatusBarTest.items(StatusBarTest.bar(app))).doesNotContainKey("in-file"); // the file holds them all
         click(app, item(app, "problems"));
-        assertThat(app.state().panel()).isEqualTo(Pad.Panel.PROBLEMS);
-        assertThat(app.dump()).contains("Problems");
+        app.settle();
+        assertThat(Problems.tab(app.state())).isPresent();
+        assertThat(app.state().tab()).isEqualTo(Problems.tab(app.state()).map(t -> (Pad.Tab) t));
     }
 
     @Example
@@ -215,7 +216,8 @@ class StatusBarItemsTest {
         assertThat(text(check)).isEmpty();
         assertThat(check.children()).hasSize(1);
         click(app, check);
-        assertThat(app.state().panel()).isEqualTo(Pad.Panel.PROBLEMS);
+        app.settle();
+        assertThat(Problems.tab(app.state())).isPresent();
         app.send(new Code.Event(new Lsp.Diagnostics(file, List.of(problem(3, Lsp.Severity.WARNING))))).settle();
         assertThat(text(item(app, "problems"))).isEqualTo("1");
     }
@@ -232,7 +234,8 @@ class StatusBarItemsTest {
         assertThat(StatusBarTest.items(StatusBarTest.bar(app))).as("no problem on line 2").doesNotContainKey("message");
         app.send(new Pad.Caret(new lotus.api.Position(1, 1, 0, 0))).settle();
         click(app, item(app, "message"));
-        assertThat(app.state().panel()).isEqualTo(Pad.Panel.PROBLEMS);
+        app.settle();
+        assertThat(Problems.tab(app.state())).isPresent();
     }
 
     // ---- the caret, the selection, the file's facts ------------------------------------------------------------
