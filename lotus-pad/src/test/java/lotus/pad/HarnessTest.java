@@ -274,7 +274,7 @@ class HarnessTest {
         assertThat(app.dump()).contains("What a request carries").contains("text \"System prompt\"")
                 .contains("text \"Instructions\"").contains("text \"Skills\"").contains("text \"MCP servers\"")
                 .contains("text \"Conversation\"").contains("text \"Messages\"").contains("/work/AGENTS.md")
-                .contains("When the agent reads it").contains("Every request").contains("Marked for the prompt cache.")
+                .contains("When read").contains("Every request").contains("Marked for the prompt cache.")
                 .contains("3 tools: log, show, blame");
         var shown = ((Harness.ContextView) app.state().harness().dialog().orElseThrow()).context().orElseThrow();
         var all = ContextTable.of(app.state(), (Harness.ContextView) app.state().harness().dialog().orElseThrow(), shown);

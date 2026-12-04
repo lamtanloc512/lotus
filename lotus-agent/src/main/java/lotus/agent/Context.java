@@ -59,7 +59,7 @@ public record Context(List<Part> parts, String caching) {
         /** With the next request only (a summary's place, steers, attached pictures). */
         NEXT("Next request"),
         /** Only when the agent asks for it with a tool (a skill's body, a subfolder's rules). */
-        ON_USE("When the agent reads it"),
+        ON_USE("When read"),
         /** Never: it acts beside the model (a hook) or holds nothing. */
         NEVER("Not sent");
 

@@ -44,7 +44,7 @@ final class ContextTable {
                         .color(t.foreground()),
                 k.text("Everything that goes to " + HarnessView.modelName(m.harness().model())
                         + " with your next message, and what it can read when it needs to", Type.XS)
-                        .color(t.mutedForeground()).maxLines(1)).gap(t.space(0.5f)).grow(1).width(0);
+                        .color(t.mutedForeground()).maxLines(1)).gap(t.space(0.5f)).grow(1);
         var header = ui.row(title, close).gap(t.space(3)).align(Align.CENTER).height(t.space(14))
                 .padding(Insets.symmetric(0, t.space(4)));
         Node.Box<Pad.Msg> body;
@@ -100,7 +100,7 @@ final class ContextTable {
         }
         if (!c.caching().isEmpty()) {
             lines.add(ui.row(k.icon(Icons.ZAP, 14).color(t.info()),
-                            k.text(c.caching(), Type.XS).color(t.foreground()).grow(1).width(0))
+                            k.text(c.caching(), Type.XS).color(t.foreground()).grow(1))
                     .gap(t.space(1.5f)).align(Align.CENTER).key("cache"));
         }
         lines.add(k.text("Sizes are characters divided by four, about what a model's tokenizer makes of English and"
