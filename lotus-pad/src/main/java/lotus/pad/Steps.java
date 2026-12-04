@@ -180,6 +180,36 @@ final class Steps {
     record Summary(String text, int failed, int denied) {
     }
 
+    /** When a call's words stand: it ended, it is at work, or it waits for the user's yes. */
+    enum Tense {
+        PAST, NOW, ASKED;
+
+        /** The tense of one call. */
+        static Tense of(Session.ToolState state) {
+            return switch (state) {
+                case RUNNING -> NOW;
+                case ASKING -> ASKED;
+                case DONE, FAILED, DENIED -> PAST;
+            };
+        }
+
+        /** The tense of calls told as one: asked if one waits for the user, at work if one runs, else past. */
+        static Tense of(List<Session.Tool> calls) {
+            var states = calls.stream().map(Session.Tool::state).toList();
+            return states.contains(Session.ToolState.ASKING) ? ASKED
+                    : states.contains(Session.ToolState.RUNNING) ? NOW : PAST;
+        }
+
+        /** The verb in this tense: {@code ran}, {@code running} or {@code run}. */
+        String verb(String past, String now, String asked) {
+            return switch (this) {
+                case PAST -> past;
+                case NOW -> now;
+                case ASKED -> asked;
+            };
+        }
+    }
+
     /** The kind of a call, as the summary groups it: a name for what it did. */
     static String kind(Session.Tool tool) {
         return switch (tool.name()) {
@@ -194,7 +224,7 @@ final class Steps {
         };
     }
 
-    /** {@code tools} in one line. Pure. */
+    /** {@code tools} in one line, each kind in the tense of its calls ({@link Tense#of(List)}). Pure. */
     static Summary summary(List<Session.Tool> tools) {
         var byKind = new LinkedHashMap<String, List<Session.Tool>>();
         int failed = 0;
@@ -219,29 +249,34 @@ final class Steps {
 
     private static String phrase(String kind, List<Session.Tool> calls) {
         int n = calls.size();
+        var t = Tense.of(calls);
         return switch (kind) {
-            case "command" -> n == 1 ? "ran a command" : "ran " + n + " commands";
+            case "command" -> t.verb("ran", "running", "run") + (n == 1 ? " a command" : " " + n + " commands");
             case "read" -> {
-                var files = distinct(calls, t -> name(t.path()));
-                yield files.size() == 1 ? "read " + files.getFirst() : "read " + files.size() + " files";
+                var files = distinct(calls, c -> name(c.path()));
+                yield t.verb("read", "reading", "read") + " "
+                        + (files.size() == 1 ? files.getFirst() : files.size() + " files");
             }
             case "list" -> {
-                var folders = distinct(calls, t -> t.path().isEmpty() ? "the folder" : name(t.path()));
-                yield folders.size() == 1 ? "listed " + folders.getFirst() : "listed " + folders.size() + " folders";
+                var folders = distinct(calls, c -> c.path().isEmpty() ? "the folder" : name(c.path()));
+                yield t.verb("listed", "listing", "list") + " "
+                        + (folders.size() == 1 ? folders.getFirst() : folders.size() + " folders");
             }
             case "search" -> {
-                var patterns = distinct(calls, t -> HarnessView.arg(t.input(), "pattern"));
+                var patterns = distinct(calls, c -> HarnessView.arg(c.input(), "pattern"));
                 yield patterns.size() == 1 && !patterns.getFirst().isBlank()
-                        ? "searched for " + cut(patterns.getFirst())
-                        : "searched " + patterns.size() + (patterns.size() == 1 ? " pattern" : " patterns");
+                        ? t.verb("searched", "searching", "search") + " for " + cut(patterns.getFirst())
+                        : t.verb("searched", "searching", "search") + " " + patterns.size()
+                                + (patterns.size() == 1 ? " pattern" : " patterns");
             }
-            case "edit" -> "edited " + names(distinct(calls, t -> name(t.path())));
-            case "write" -> "wrote " + names(distinct(calls, t -> name(t.path())));
-            case "fetch" -> "fetched " + names(distinct(calls, t -> {
-                var url = HarnessView.arg(t.input(), "url");
+            case "edit" -> t.verb("edited", "editing", "edit") + " " + names(distinct(calls, c -> name(c.path())));
+            case "write" -> t.verb("wrote", "writing", "write") + " " + names(distinct(calls, c -> name(c.path())));
+            case "fetch" -> t.verb("fetched", "fetching", "fetch") + " " + names(distinct(calls, c -> {
+                var url = HarnessView.arg(c.input(), "url");
                 return url.isBlank() ? "a page" : HarnessView.host(url);
             }));
-            default -> "used " + calls.getFirst().name() + (n == 1 ? "" : " " + n + " times");
+            default -> t.verb("used", "using", "use") + " " + calls.getFirst().name()
+                    + (n == 1 ? "" : " " + n + " times");
         };
     }
 

@@ -46,7 +46,10 @@ final class SubAgentShots {
                         PadView.Chrome.PLAIN), WINDOW, skia, Platform.MAC).settle();
                 app.send(new Harness.ToggleRight()).settle();
                 app.type("Move checkout to the new payments API: plan it, split the work across helpers, and review it")
-                        .key("enter").settle().advance(Duration.ofSeconds(47)).frame().settle();
+                        .key("enter").settle();
+                for (int second = 0; second < 47; second++) { // each second's tick asks for the next
+                    app.advance(Duration.ofSeconds(1)).frame().settle();
+                }
                 var options = new RenderOptions(theme.background(), theme.foreground(), 2);
                 String suffix = dark ? "-dark" : "-light";
                 Files.write(out.resolve("orchestrator" + suffix + ".png"), Snapshot.png(app.overlay(), skia, options));

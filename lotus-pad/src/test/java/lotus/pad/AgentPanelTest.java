@@ -77,7 +77,7 @@ class AgentPanelTest {
     }
 
     private static final Pattern PART = Pattern.compile(
-            "key=(top|grip|changes) \\w+ \\[(-?[\\d.]+),(-?[\\d.]+) ([\\d.]+)x([\\d.]+)\\]([^\\n]*)");
+            "key=(top|grip|rule|changes) \\w+ \\[(-?[\\d.]+),(-?[\\d.]+) ([\\d.]+)x([\\d.]+)\\]([^\\n]*)");
 
     /** Where the panel's parts are: top, bottom and the rest of the line. */
     private record Part(float top, float bottom, String style) {
@@ -155,9 +155,10 @@ class AgentPanelTest {
         var app = session(dark ? Theme.dark() : Theme.light(), commands, files, Size.of(1400, height));
         app.send(new Harness.ToggleRight()).settle();
         var p = parts(app);
-        assertThat(p).containsKeys("top", "grip", "changes");
-        assertThat(p.get("top").bottom()).isLessThanOrEqualTo(p.get("grip").top() + 0.01f);
-        assertThat(p.get("grip").bottom()).isLessThanOrEqualTo(p.get("changes").top() + 0.01f);
+        var between = files > HarnessView.FITTED_CHANGES ? "grip" : "rule"; // a short list takes no share at a grip
+        assertThat(p).containsKeys("top", between, "changes");
+        assertThat(p.get("top").bottom()).isLessThanOrEqualTo(p.get(between).top() + 0.01f);
+        assertThat(p.get(between).bottom()).isLessThanOrEqualTo(p.get("changes").top() + 0.01f);
         assertThat(p.get("changes").bottom()).isLessThanOrEqualTo(height);
         assertThat(p.get("top").style()).contains("scrollY").contains("background=#FF");
         assertThat(p.get("changes").style()).contains("background=#FF");

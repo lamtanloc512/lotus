@@ -105,11 +105,18 @@ final class SubAgentsView {
      * cross, as a tool card's does.
      */
     static Node<Pad.Msg> mark(Session.SubAgent a, Kit<Pad.Msg> k) {
+        return mark(a, k, false);
+    }
+
+    /** The mark, with an icon in place of the words while it asks when {@code compact}: a column of marks stays even. */
+    static Node<Pad.Msg> mark(Session.SubAgent a, Kit<Pad.Msg> k, boolean compact) {
         var ui = k.ui();
         var t = k.theme();
         boolean asking = a.session().phase() == Session.Phase.ASKING;
         Node<Pad.Msg> mark = switch (a.state()) {
-            case RUNNING -> asking ? k.text("Needs your OK", Type.XS).color(t.warning()).noWrap() : k.spinner(14, t.info());
+            case RUNNING -> !asking ? k.spinner(14, t.info())
+                    : compact ? k.icon(Icons.HAND, 14).color(t.warning())
+                    : k.text("Needs your OK", Type.XS).color(t.warning()).noWrap();
             case DONE -> k.icon(Icons.CHECK, 14).color(t.success());
             case FAILED -> k.icon(Icons.X, 14).color(t.destructive());
             case STOPPED -> k.icon(Icons.SQUARE, 12).color(t.mutedForeground());
@@ -228,9 +235,12 @@ final class SubAgentsView {
                 facts.add(k.text(HarnessView.modelName(a.model()), Type.XS).color(t.mutedForeground()).maxLines(1)
                         .key("model"));
             }
+            // a sub-agent that asks says so in its mark alone; the status would say it again
+            boolean asking = a.state() == Session.AgentState.RUNNING && a.session().phase() == Session.Phase.ASKING;
+            var state = asking ? ui.row(mark(a, k))
+                    : ui.row(mark(a, k), k.text(status(a), Type.XS).color(t.mutedForeground()).noWrap());
             header = ui.row(avatar(a, k), ui.row(facts).gap(t.space(2)).align(Align.CENTER).grow(1).width(0),
-                    ui.row(mark(a, k), k.text(status(a), Type.XS).color(t.mutedForeground()).noWrap())
-                            .gap(t.space(1.5f)).align(Align.CENTER), close);
+                    state.gap(t.space(1.5f)).align(Align.CENTER), close);
             var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
             if (!a.task().isBlank()) {
                 parts.add(ui.column(k.text("Task", Type.XS).fontWeight(FontWeight.MEDIUM).color(t.mutedForeground()),
@@ -277,7 +287,7 @@ final class SubAgentsView {
             var key = keys.add(e.path()) ? e.path() : e.path() + "#" + rows.size();
             keys.add(key);
             var a = e.agent();
-            rows.add(ui.row(mark(a, k), ui.column(k.text(a.label(), Type.XS).color(t.foreground()).maxLines(1),
+            rows.add(ui.row(mark(a, k, true), ui.column(k.text(a.label(), Type.XS).color(t.foreground()).maxLines(1),
                                     k.text(latest(a), Type.XS).color(t.mutedForeground()).maxLines(1))
                                     .gap(t.space(0.25f)).grow(1).width(0),
                             a.seconds() == 0 ? ui.row() : k.text(HarnessView.clock(a.seconds()), Type.XS)

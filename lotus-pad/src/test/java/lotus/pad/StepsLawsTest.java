@@ -251,7 +251,11 @@ class StepsLawsTest {
         assertThat(Character.isUpperCase(summary.text().charAt(0))).isTrue();
         assertThat(summary.failed()).isEqualTo((int) tools.stream().filter(t -> t.state() == Session.ToolState.FAILED).count());
         assertThat(summary.denied()).isEqualTo((int) tools.stream().filter(t -> t.state() == Session.ToolState.DENIED).count());
-        var verbs = kinds.stream().map(k -> k.startsWith("use ") ? "used" : VERBS.get(k)).toList();
+        var verbs = kinds.stream().map(k -> {
+            var forms = k.startsWith("use ") ? List.of("used", "using", "use") : VERBS.get(k);
+            var tense = Steps.Tense.of(tools.stream().filter(c -> Steps.kind(c).equals(k)).toList());
+            return tense.verb(forms.get(0), forms.get(1), forms.get(2));
+        }).toList();
         var said = new ArrayList<String>();
         for (var phrase : phrases) {
             said.add(phrase.split(" ")[0].toLowerCase());
@@ -259,8 +263,11 @@ class StepsLawsTest {
         assertThat(said).isEqualTo(verbs);
     }
 
-    private static final java.util.Map<String, String> VERBS = java.util.Map.of("command", "ran", "read", "read",
-            "list", "listed", "search", "searched", "edit", "edited", "write", "wrote", "fetch", "fetched");
+    private static final java.util.Map<String, List<String>> VERBS = java.util.Map.of(
+            "command", List.of("ran", "running", "run"), "read", List.of("read", "reading", "read"),
+            "list", List.of("listed", "listing", "list"), "search", List.of("searched", "searching", "search"),
+            "edit", List.of("edited", "editing", "edit"), "write", List.of("wrote", "writing", "write"),
+            "fetch", List.of("fetched", "fetching", "fetch"));
 
     @Property
     void theSummaryOfMoreCallsOfTheSameKindsHasTheSameKindsInTheSameOrder(@ForAll("someTools") List<Session.Tool> tools,
