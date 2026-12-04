@@ -40,7 +40,7 @@ final class Menus {
 
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
-            Project, Branches, GitFile, Choose, Reference, ServerStatus, EffortPick, Layout {
+            Project, Branches, GitFile, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout {
     }
 
     /** The editor's panes: split the focused one, or lay them out as one, two or three of equal size. */
@@ -72,6 +72,10 @@ final class Menus {
         GitFile {
             Objects.requireNonNull(path, "path");
         }
+    }
+
+    /** The git panel's options: list or tree, how the changes are grouped, and talking to the remote. */
+    record GitOptions() implements Target {
     }
 
     /** The git panel's branch menu: the branches to switch to, read when it opened. */
@@ -718,6 +722,32 @@ final class Menus {
                 if (untracked) {
                     out.add(item("Add to .gitignore", new Ignore(file)));
                 }
+            }
+            case GitOptions() -> {
+                var panel = m.projects().panel();
+                out.add(MenuEntry.header("View"));
+                out.add(item("List", new GitPanel.SetListing(GitPanel.Listing.LIST)).icon(Icons.LIST)
+                        .checked(panel.listing() == GitPanel.Listing.LIST));
+                out.add(item("Tree", new GitPanel.SetListing(GitPanel.Listing.TREE)).icon(Icons.FOLDER)
+                        .checked(panel.listing() == GitPanel.Listing.TREE));
+                out.add(MenuEntry.separator());
+                out.add(MenuEntry.header("Group By"));
+                for (var g : GitPanel.Grouping.values()) {
+                    out.add(item(g.label, new GitPanel.SetGrouping(g)).checked(panel.grouping() == g));
+                }
+                var repo = m.projects().changes().repo();
+                var head = repo.map(r -> r.status().head());
+                boolean idle = panel.syncing().isEmpty();
+                boolean tracking = head.filter(h -> !h.upstream().isEmpty()).isPresent();
+                boolean remote = repo.flatMap(r -> GitPanel.remoteOf(r.status().head(), r.origin())).isPresent()
+                        && head.filter(h -> !h.branch().isEmpty() && !h.oid().isEmpty()).isPresent();
+                out.add(MenuEntry.separator());
+                out.add(item("Fetch", new GitPanel.SyncNow(GitPanel.Sync.FETCH)).icon(Icons.REFRESH)
+                        .enabled(idle && repo.isPresent()));
+                out.add(item("Pull", new GitPanel.SyncNow(GitPanel.Sync.PULL)).icon(Icons.ARROW_DOWN)
+                        .enabled(idle && tracking));
+                out.add(item(tracking ? "Push" : "Publish Branch", new GitPanel.SyncNow(tracking ? GitPanel.Sync.PUSH
+                        : GitPanel.Sync.PUBLISH)).icon(Icons.ARROW_UP).enabled(idle && remote));
             }
             case Branches(var branches) -> {
                 var local = branches.stream().filter(b -> !b.remote()).toList();

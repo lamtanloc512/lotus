@@ -96,35 +96,57 @@ class StatusBarItemsTest {
         return box.content() instanceof Node.Box<Pad.Msg> b && b.style().background().filter(selected::equals).isPresent();
     }
 
-    // ---- the sidebar's toggles -------------------------------------------------------------------------
+    // ---- the activity bar ---------------------------------------------------------------------------
+
+    /** The box keyed {@code key} under {@code box}, the first found going down. */
+    private static LayoutBox<Pad.Msg> keyed(LayoutBox<Pad.Msg> box, String key) {
+        if (StatusBarTest.key(box).equals(key)) {
+            return box;
+        }
+        for (var c : box.children()) {
+            var found = keyed(c, key);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** The activity bar's page icons: Files, Git, Search. */
+    private static List<LayoutBox<Pad.Msg>> pages(Headless<Pad.Model, Pad.Msg> app) {
+        return keyed(app.laidOut().root(), "activity").children().subList(0, ActivityBar.ITEMS.size());
+    }
 
     @Example
-    void theSidebarTogglesShowThePageThatShowsAndAPressSwitchesOrCloses() {
+    void theActivityBarShowsThePageThatShowsAndAPressSwitchesOrCloses() {
         var app = editor();
+        assertThat(item(app, "pages")).as("the Editor view's pages are on the activity bar, not here").isNull();
         assertThat(app.state().sidebar()).isTrue();
         assertThat(StatusBar.page(app.state())).isEqualTo(Workspace.Page.FILES);
-        var pages = item(app, "pages").children();
-        assertThat(pages).hasSize(3);
-        assertThat(pages.stream().map(p -> tinted(app, p)).toList()).containsExactly(true, false, false);
+        assertThat(pages(app)).extracting(StatusBarTest::key).containsExactly("Files", "Git", "Search");
+        assertThat(pages(app).stream().map(p -> tinted(app, p)).toList()).containsExactly(true, false, false);
 
-        click(app, item(app, "pages").children().get(1)); // git
+        click(app, pages(app).get(1)); // git
         assertThat(app.state().sidebar()).isTrue();
         assertThat(StatusBar.page(app.state())).isEqualTo(Workspace.Page.GIT);
-        assertThat(item(app, "pages").children().stream().map(p -> tinted(app, p)).toList())
-                .containsExactly(false, true, false);
+        assertThat(pages(app).stream().map(p -> tinted(app, p)).toList()).containsExactly(false, true, false);
 
-        click(app, item(app, "pages").children().get(2)); // search
+        click(app, pages(app).get(2)); // search
         assertThat(StatusBar.page(app.state())).isEqualTo(Workspace.Page.SEARCH);
         assertThat(app.state().sidebar()).isTrue();
 
-        click(app, item(app, "pages").children().get(2)); // the shown page again: the sidebar closes
+        click(app, pages(app).get(2)); // the shown page again: the sidebar closes, the bar stays
         assertThat(app.state().sidebar()).isFalse();
-        assertThat(item(app, "pages").children().stream().map(p -> tinted(app, p)).toList())
-                .containsExactly(false, false, false);
+        assertThat(pages(app).stream().map(p -> tinted(app, p)).toList()).containsExactly(false, false, false);
+        assertThat(pages(app).getFirst().bounds().x()).as("at the window's left edge").isLessThan(12);
 
-        click(app, item(app, "pages").children().get(0)); // files, from closed: opens on files
+        click(app, pages(app).get(0)); // files, from closed: opens on files
         assertThat(app.state().sidebar()).isTrue();
         assertThat(StatusBar.page(app.state())).isEqualTo(Workspace.Page.FILES);
+
+        app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+        assertThat(keyed(app.laidOut().root(), "activity")).as("the Agent view has its own sidebar").isNull();
+        assertThat(item(app, "pages")).as("and its toggle on the status bar").isNotNull();
     }
 
     @Example

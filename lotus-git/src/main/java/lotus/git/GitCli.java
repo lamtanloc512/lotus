@@ -322,6 +322,20 @@ public final class GitCli implements GitPort {
         return parse(args, run, Git::history);
     }
 
+    @Override
+    public List<Git.Commit> log(Path root) throws IOException {
+        var run = run(root, Git.Args.LOG, null);
+        if (run.exit() != 0 && unborn(root)) {
+            return List.of();
+        }
+        return parse(Git.Args.LOG, run, Git::history);
+    }
+
+    @Override
+    public List<Git.Touched> touched(Path root, String oid) throws IOException {
+        return read(root, Git.Args.touched(oid), Git::touched);
+    }
+
     private static List<Git.Commit> notCommitted(int lines) {
         var commit = new Git.Commit("0".repeat(40), "Not Committed Yet", "not.committed.yet", Instant.now(), "");
         return java.util.Collections.nCopies(lines, commit);
@@ -380,13 +394,25 @@ public final class GitCli implements GitPort {
         write(root, Git.Args.switchTo(branch, create), null);
     }
 
-    /** How long a push may take: it talks to another machine, so longer than the other commands. */
+    /** How long a push, a fetch or a pull may take: they talk to another machine, so longer than the other commands. */
     public static final Duration PUSH_TIMEOUT = Duration.ofMinutes(2);
 
     @Override
     public void push(Path root, String remote, String branch) throws IOException {
         var engine = timeout.compareTo(PUSH_TIMEOUT) < 0 ? withTimeout(PUSH_TIMEOUT) : this;
         engine.write(root, Git.Args.push(remote, branch), null);
+    }
+
+    @Override
+    public void fetch(Path root) throws IOException {
+        var engine = timeout.compareTo(PUSH_TIMEOUT) < 0 ? withTimeout(PUSH_TIMEOUT) : this;
+        engine.write(root, Git.Args.FETCH, null);
+    }
+
+    @Override
+    public void pull(Path root) throws IOException {
+        var engine = timeout.compareTo(PUSH_TIMEOUT) < 0 ? withTimeout(PUSH_TIMEOUT) : this;
+        engine.write(root, Git.Args.PULL, null);
     }
 
     @Override

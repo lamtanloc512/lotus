@@ -37,7 +37,7 @@ class StatusBarTest {
 
     /** The items that can be shown at once on a text file with everything to say, first to leave first. */
     static final List<String> ORDER = List.of("activity", "message", "in-file", "selection", "encoding", "ends", "indent",
-            "language", "trouble", "right", "pages");
+            "language", "trouble", "right");
 
     private Path root;
 
@@ -228,14 +228,14 @@ class StatusBarTest {
         var app = pad(1300);
         for (float width = 700; width >= 100 && !seen; width -= 5) {
             var items = items(barAt(app, width));
-            if (state(items.get("pages")) == State.GONE) {
+            if (state(items.get(ORDER.getLast())) == State.GONE) {
                 seen = true;
                 for (var key : ORDER.subList(0, ORDER.size() - 1)) {
-                    assertThat(state(items.get(key))).as("'%s' went before the pages' toggles at %s", key, width)
+                    assertThat(state(items.get(key))).as("'%s' went before the right-hand toggles at %s", key, width)
                             .isEqualTo(State.GONE);
                 }
             }
         }
-        assertThat(seen).as("a width where the sidebar's toggles are gone").isTrue();
+        assertThat(seen).as("a width where the right-hand toggles are gone").isTrue();
     }
 }

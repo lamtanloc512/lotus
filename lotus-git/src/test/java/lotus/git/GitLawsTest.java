@@ -218,6 +218,32 @@ class GitLawsTest {
         assertThat(Git.history("")).isEmpty();
     }
 
+    @Provide
+    Arbitrary<List<Git.Touched>> touchedFiles() {
+        var plain = Combinators.combine(Arbitraries.of("A", "M", "D", "T"), paths()).as((st, p) -> new Git.Touched(st, p, p));
+        var moved = Combinators.combine(Arbitraries.of("R", "C"), Arbitraries.integers().between(0, 100), paths(), paths())
+                .as((c, score, from, to) -> new Git.Touched(c + score, to, from));
+        return Arbitraries.oneOf(List.of(plain, moved)).list().ofMaxSize(8);
+    }
+
+    @Property(tries = 500)
+    void touchedReadsWhatRenderTouchedPrints(@ForAll("touchedFiles") List<Git.Touched> files) {
+        assertThat(Git.touched(Git.renderTouched(files))).isEqualTo(files);
+    }
+
+    @Example
+    void touchedRefusesOutputThatIsCutShortOrNotAStatus() {
+        assertThat(Git.touched("")).isEmpty();
+        assertThat(Git.touched("R100\0a\0z\0M\0b\0")).containsExactly(new Git.Touched("R100", "z", "a"),
+                new Git.Touched("M", "b", "b"));
+        assertThatThrownBy(() -> Git.touched("M\0")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Git.touched("R90\0a\0")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Git.touched("X\0a\0")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Git.touched("M\0a")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Git.Args.touched("HEAD; rm")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(Git.Args.touched("abc1234")).endsWith("abc1234").contains("--diff-merges=first-parent", "-z");
+    }
+
     @Example
     void theHistoryReadIsBoundedAndNamesItsPath() {
         assertThat(Git.Args.history("a b.txt")).contains("--max-count=" + Git.HISTORY_LIMIT, "-z", "--", "a b.txt");

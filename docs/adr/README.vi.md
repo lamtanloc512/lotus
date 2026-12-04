@@ -57,5 +57,6 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0045](0045-markdown-preview-and-mermaid.vi.md) | Xem trước Markdown và Mermaid | 2026-12-04 | tab `Pad.Preview` vẽ bằng `MarkdownView`; flowchart, sequence, class, state diagram, Gantt và pie chart Mermaid thành `Node.Drawing`, nhóm xếp như đồ thị lồng |
 | [0046](0046-workspace-restore.vi.md) | Khôi phục không gian làm việc | 2026-12-04 | giá trị `Workspace` theo thư mục: tab, pane, caret, cuộn, fold, phiên, terminal; `--fresh` |
 | [0047](0047-history-menu.vi.md) | Menu History | 2026-12-04 | phiên theo ngày (`SessionList`); file không đọc được là một hàng lặng |
-| [0048](0048-status-bar.vi.md) | Thanh trạng thái | 2026-12-04 | dòng lặng của Zed (`StatusBar`): nút trang, lỗi, hoạt động của server, caret; hạng nhường |
+| [0048](0048-status-bar.vi.md) | Thanh trạng thái | 2026-12-04 | dòng lặng của Zed (`StatusBar`): nút Projects, lỗi, hoạt động của server, caret; hạng nhường |
 | [0049](0049-inline-diff-hunks.vi.md) | Hunk diff tại chỗ | 2026-12-04 | hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore |
+| [0050](0050-activity-bar.vi.md) | Thanh hoạt động | 2026-12-04 | cột trang sidebar của màn hình Editor (`ActivityBar`); mọi trang mới có icon ở đó |

@@ -130,7 +130,7 @@ class GitPanelLawsTest {
     void commitNeedsSomethingAndAMessage(@ForAll("status") Git.Status status, @ForAll String message,
                                          @ForAll boolean amend, @ForAll boolean busy) {
         var repo = Optional.of(Changes.Repo.of(java.nio.file.Path.of("/r"), status, List.of(), Optional.empty()));
-        var s = new GitPanel.State(true, message, amend, busy, Optional.empty());
+        var s = GitPanel.State.EMPTY.shown(true).message(message).amend(amend).busy(busy);
         boolean ok = GitPanel.canCommit(s, repo);
         if (ok) {
             assertThat(busy).isFalse();
@@ -163,5 +163,101 @@ class GitPanelLawsTest {
     @Provide
     Arbitrary<List<String>> lines() {
         return Arbitraries.of("a", "b", "c", "d").list().ofMaxSize(8);
+    }
+
+    /**
+     * Law: however the changes are grouped, conflicts are a group of their own and come first, no group is empty,
+     * and every entry but an ignored one is in a group: with staged and unstaged as {@link GitPanel#lists} says,
+     * otherwise in exactly one, untracked files apart from tracked ones when grouped so.
+     */
+    @Property
+    void everyGroupingCoversTheStatus(@ForAll("status") Git.Status status, @ForAll GitPanel.Grouping grouping) {
+        var sections = GitPanel.sections(status, grouping);
+        assertThat(sections).allMatch(x -> !x.entries().isEmpty());
+        var conflicts = sections.stream().filter(x -> x.side() == GitPanel.Side.CONFLICT).toList();
+        assertThat(conflicts).hasSizeLessThanOrEqualTo(1);
+        conflicts.forEach(c -> {
+            assertThat(sections.getFirst()).isEqualTo(c);
+            assertThat(c.entries()).allMatch(e -> e instanceof Git.Unmerged);
+        });
+        if (grouping == GitPanel.Grouping.STAGED) {
+            var lists = GitPanel.lists(status);
+            assertThat(sections.stream().filter(x -> x.side() == GitPanel.Side.STAGED).flatMap(x -> x.entries().stream()))
+                    .containsExactlyElementsOf(lists.staged());
+            assertThat(sections.stream().filter(x -> x.side() == GitPanel.Side.UNSTAGED).flatMap(x -> x.entries().stream()))
+                    .containsExactlyElementsOf(lists.unstaged());
+            return;
+        }
+        var listed = sections.stream().flatMap(x -> x.entries().stream()).toList();
+        assertThat(listed).containsExactlyInAnyOrderElementsOf(status.entries().stream()
+                .filter(e -> !(e instanceof Git.Ignored)).toList());
+        assertThat(sections).filteredOn(x -> x.side() != GitPanel.Side.CONFLICT)
+                .allMatch(x -> x.side() == GitPanel.Side.BOTH);
+        if (grouping == GitPanel.Grouping.TRACKED) {
+            sections.stream().filter(x -> x.key().equals("untracked"))
+                    .forEach(x -> assertThat(x.entries()).allMatch(e -> e instanceof Git.Untracked));
+            sections.stream().filter(x -> x.key().equals("tracked"))
+                    .forEach(x -> assertThat(x.entries()).noneMatch(e -> e instanceof Git.Untracked));
+        }
+    }
+
+    /**
+     * Law: a box is ticked only when every file of it is wholly staged, empty only when none is staged at all, and
+     * pressing it unstages exactly when it is ticked, naming each of its files.
+     */
+    @Property
+    void theBoxSaysHowMuchIsStagedAndTogglesIt(@ForAll("status") Git.Status status) {
+        var entries = status.entries().stream().filter(e -> !(e instanceof Git.Ignored) && !(e instanceof Git.Unmerged))
+                .toList();
+        var check = GitPanel.check(entries);
+        var paths = entries.stream().map(GitPanel::pathOf).toList();
+        switch (check) {
+            case ALL -> {
+                assertThat(entries).isNotEmpty().allMatch(e -> e.staged() && !e.unstaged());
+                assertThat(GitPanel.toggle(entries)).isEqualTo(new GitPanel.Unstage(paths));
+            }
+            case NONE -> {
+                assertThat(entries).noneMatch(Git.Entry::staged);
+                assertThat(GitPanel.toggle(entries)).isEqualTo(new GitPanel.Stage(paths));
+            }
+            case SOME -> {
+                assertThat(entries).anyMatch(Git.Entry::staged);
+                assertThat(entries).anyMatch(e -> !e.staged() || e.unstaged());
+                assertThat(GitPanel.toggle(entries)).isEqualTo(new GitPanel.Stage(paths));
+            }
+        }
+    }
+
+    @Provide
+    Arbitrary<Git.Head> head() {
+        var oid = Arbitraries.of("", "1".repeat(40));
+        var branch = Arbitraries.of("", "main", "feature/x");
+        var upstream = Arbitraries.of("", "origin/main", "fork/topic");
+        var count = Arbitraries.integers().between(0, 3);
+        return Combinators.combine(oid, branch, upstream, count, count).as((o, b, u, a, z) -> u.isEmpty()
+                ? new Git.Head(o, b, "", 0, 0) : new Git.Head(o, b, u, a, z));
+    }
+
+    /**
+     * Law: the sync button pulls when the upstream is ahead, pushes when only the branch is, fetches when they agree,
+     * publishes a branch without an upstream when there is a remote, and is not there on a detached or empty HEAD; a
+     * push goes to the upstream's remote, else to the one given.
+     */
+    @Property
+    void theSyncButtonFollowsTheBranch(@ForAll("head") Git.Head head, @ForAll boolean remote) {
+        var origin = remote ? Optional.of(new Git.Remote("origin", "git@example.com:o/r.git")) : Optional.<Git.Remote>empty();
+        var sync = GitPanel.sync(head, origin);
+        if (head.branch().isEmpty() || head.oid().isEmpty()) {
+            assertThat(sync).isEmpty();
+            return;
+        }
+        if (head.upstream().isEmpty()) {
+            assertThat(sync).isEqualTo(remote ? Optional.of(GitPanel.Sync.PUBLISH) : Optional.empty());
+            assertThat(GitPanel.remoteOf(head, origin)).isEqualTo(origin.map(Git.Remote::name));
+            return;
+        }
+        var expected = head.behind() > 0 ? GitPanel.Sync.PULL : head.ahead() > 0 ? GitPanel.Sync.PUSH : GitPanel.Sync.FETCH;
+        assertThat(sync).contains(expected);
+        assertThat(GitPanel.remoteOf(head, origin)).contains(head.upstream().substring(0, head.upstream().indexOf('/')));
     }
 }

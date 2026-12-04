@@ -156,6 +156,25 @@ public final class Git {
             return create ? List.of("switch", "-c", name) : List.of("switch", name);
         }
 
+        /** What {@link Git#history} reads for the whole repository: the last {@link Git#HISTORY_LIMIT} commits of HEAD. */
+        public static final List<String> LOG = List.of("--no-optional-locks", "log", "-z", "--no-color", "--no-ext-diff",
+                "--max-count=" + HISTORY_LIMIT, "--format=" + LOG_FORMAT);
+
+        /**
+         * What {@link Git#touched} reads: the files commit {@code oid} changed against its first parent (all of its
+         * files for a commit without one), renames and copies found.
+         */
+        public static List<String> touched(String oid) {
+            return List.of("--no-optional-locks", "show", "--no-color", "--no-ext-diff", "--format=", "-z", "-M",
+                    "--name-status", "--diff-merges=first-parent", requireOid(oid));
+        }
+
+        /** Asks every remote for what it has, forgetting branches it no longer has. */
+        public static final List<String> FETCH = List.of("fetch", "--all", "--prune");
+
+        /** Brings the upstream's commits into the branch, only when that needs no merge commit. */
+        public static final List<String> PULL = List.of("pull", "--ff-only");
+
         /** Sends {@code branch} to {@code remote}, setting it as the branch's upstream. */
         public static List<String> push(String remote, String branch) {
             return List.of("push", "--set-upstream", requireBranch(remote), requireBranch(branch));
@@ -937,7 +956,86 @@ public final class Git {
         return out.toString();
     }
 
+    /**
+     * A file one commit changed.
+     *
+     * @param status git's status: {@code A}, {@code M}, {@code D} or {@code T}, or {@code R} or {@code C} with a
+     *               similarity score ({@code R100})
+     * @param path   the file after the commit
+     * @param from   the file before it: another path for a rename or a copy, else {@code path}
+     */
+    public record Touched(String status, String path, String from) {
+        public Touched {
+            Objects.requireNonNull(status, "status");
+            requirePath(path, "path");
+            requirePath(from, "from");
+            if (!status.matches("[AMDT]|[RC]\\d{1,3}")) {
+                throw new IllegalArgumentException("not a status: " + status);
+            }
+            if (!moved(status) && !from.equals(path)) {
+                throw new IllegalArgumentException(status + " has one path: " + from + " " + path);
+            }
+        }
+
+        /** The status's letter. */
+        public char code() {
+            return status.charAt(0);
+        }
+
+        private static boolean moved(String status) {
+            return status.startsWith("R") || status.startsWith("C");
+        }
+    }
+
+    /** What {@link Args#touched} prints, as {@link Touched} files in git's order. */
+    public static List<Touched> touched(String output) {
+        var f = output.split("\0", -1);
+        if (!f[f.length - 1].isEmpty()) {
+            throw new IllegalArgumentException("not --name-status with -z: it does not end in NUL");
+        }
+        var out = new ArrayList<Touched>();
+        int i = 0;
+        while (i < f.length - 1) {
+            var status = f[i];
+            if (status.startsWith("R") || status.startsWith("C")) {
+                if (i + 2 > f.length - 2) {
+                    throw new IllegalArgumentException("a rename without two paths");
+                }
+                out.add(new Touched(status, f[i + 2], f[i + 1]));
+                i += 3;
+            } else {
+                if (i + 1 > f.length - 2) {
+                    throw new IllegalArgumentException("a status without a path");
+                }
+                out.add(new Touched(status, f[i + 1], f[i + 1]));
+                i += 2;
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** {@code files} as {@link Args#touched} prints them. */
+    public static String renderTouched(List<Touched> files) {
+        var out = new StringBuilder();
+        for (var t : files) {
+            out.append(t.status()).append('\0');
+            if (Touched.moved(t.status())) {
+                out.append(t.from()).append('\0');
+            }
+            out.append(t.path()).append('\0');
+        }
+        return out.toString();
+    }
+
     // ---------------------------------------------------------------- shared
+
+    static String requireOid(String oid) {
+        Objects.requireNonNull(oid, "oid");
+        if (!oid.matches("[0-9a-f]{4,64}")) {
+            throw new IllegalArgumentException("not an object id: \"" + oid + "\"");
+        }
+        return oid;
+    }
 
     static String requirePath(String path, String name) {
         Objects.requireNonNull(path, name);

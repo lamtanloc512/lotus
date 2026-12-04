@@ -77,14 +77,19 @@ final class PadView {
             var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Harness.ResizeRight::new);
             content = ui.row(content, splitter, panel).grow(1);
         }
-        Node.Box<Msg> below;
+        // the Editor view keeps its activity bar at the left edge, the sidebar open or not, as VS Code does
+        var parts = new ArrayList<Node.Keyed<Msg>>();
+        if (!agent) {
+            parts.add(ActivityBar.view(m, k).key("activity"));
+        }
         if (m.sidebar()) {
             var side = shrinking(agent ? HarnessView.sidebar(m, k) : sidebar(m, k), Prefs.SIDEBAR_MIN);
-            var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Pad.ResizeSidebar::new);
-            below = ui.row(side, splitter, content).padding(Insets.of(0, t.space(2), t.space(2), 0));
-        } else {
-            below = ui.row(content).padding(Insets.of(0, t.space(2), t.space(2), t.space(2)));
+            parts.add(side.key("sidebar"));
+            parts.add(ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Pad.ResizeSidebar::new).key("splitter"));
         }
+        parts.add(content.key("content"));
+        boolean edge = agent && !m.sidebar();
+        Node.Box<Msg> below = ui.row(parts).padding(Insets.of(0, t.space(2), t.space(2), edge ? t.space(2) : 0));
         var root = ui.column(toolbar(m, k, chrome), below.grow(1));
         root = root.background(shell(t));
         // each layer keyed by what it is: one that opens or closes never takes another's identity, so what comes
@@ -158,15 +163,13 @@ final class PadView {
         var current = m.tab().flatMap(Pad.Tab::path).orElse(null);
         var picked = m.projects().picked();
         var name = m.root().getFileName() == null ? m.root().toString() : m.root().getFileName().toString();
-        var header = ui.row(k.text(name.toUpperCase(Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
-                        .color(t.mutedForeground()).maxLines(1).grow(1), GitPanel.switcher(m, k))
-                .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
         if (m.projects().panel().shown()) {
-            return contextKeys(ui.column(header, GitPanel.view(m, k)), m, ZedKeys.GIT).width(m.prefs().sidebar());
+            return contextKeys(ui.column(GitPanel.view(m, k)), m, ZedKeys.GIT).width(m.prefs().sidebar());
         }
         if (m.projects().search().shown()) {
-            return ui.column(header, ProjectSearch.view(m, k)).width(m.prefs().sidebar());
+            return ui.column(header(k, "Search"), ProjectSearch.view(m, k)).width(m.prefs().sidebar());
         }
+        var header = header(k, name);
         var tree = ui.column(ui.each(rows, r -> r.hidden() > 0 ? r.path() + "\u2026" : r.path().toString(), r -> {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
             var guides = new ArrayList<Node.Keyed<Msg>>();
@@ -199,6 +202,14 @@ final class PadView {
         })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY(); // no gap: the guides run on
         return ui.column(header, tree).width(m.prefs().sidebar())
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Folder(m.root()), a));
+    }
+
+    /** A sidebar page's title row: what the page is, in small capitals, as high as the tabs beside it. */
+    static Node.Box<Msg> header(Kit<Msg> k, String title) {
+        var t = k.theme();
+        return k.ui().row(k.text(title.toUpperCase(Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
+                        .color(t.mutedForeground()).maxLines(1).grow(1))
+                .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
     }
 
     /** {@code item} with its name in the colour git's {@code tint} has in the theme; unchanged when there is none. */

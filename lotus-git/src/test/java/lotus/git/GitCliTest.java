@@ -637,6 +637,54 @@ class GitCliTest {
     }
 
     @Test
+    void fetchAndPullBringAnotherClonesCommits(@TempDir Path tmp) throws IOException {
+        git(tmp, "init", "-q", "--bare", "remote.git");
+        var remote = tmp.resolve("remote.git");
+        var repo = Repos.init(tmp.resolve("repo"));
+        commit(repo, "a.txt", "1\n");
+        git(repo, "remote", "add", "origin", remote.toString());
+        engine.push(repo, "origin", "main");
+        var other = Repos.init(tmp.resolve("other"));
+        git(other, "remote", "add", "origin", remote.toString());
+        git(other, "fetch", "-q", "origin");
+        git(other, "reset", "-q", "--hard", "origin/main");
+        commit(other, "b.txt", "2\n");
+        git(other, "push", "-q", "origin", "HEAD:main");
+
+        engine.fetch(repo);
+        assertThat(engine.status(repo).head().behind()).isEqualTo(1);
+        engine.pull(repo);
+        assertThat(engine.status(repo).head().behind()).isZero();
+        assertThat(repo.resolve("b.txt")).hasContent("2");
+
+        commit(other, "c.txt", "3\n");
+        git(other, "push", "-q", "origin", "HEAD:main");
+        commit(repo, "d.txt", "4\n");
+        engine.fetch(repo);
+        assertThatThrownBy(() -> engine.pull(repo)).as("the branches went apart: no merge is made")
+                .isInstanceOf(GitException.class);
+    }
+
+    @Test
+    void theLogListsHeadsCommitsAndTouchedTheFilesOfEach(@TempDir Path tmp) throws IOException {
+        var repo = Repos.init(tmp.resolve("repo"));
+        assertThat(engine.log(repo)).as("before the first commit").isEmpty();
+        commit(repo, "a.txt", "one\n");
+        commit(repo, "b c.txt", "two\n");
+        git(repo, "mv", "a.txt", "z.txt");
+        write(repo.resolve("b c.txt"), "three\n");
+        Repos.commitAll(repo, "Move and edit");
+
+        var log = engine.log(repo);
+        assertThat(log).extracting(Git.Commit::summary).containsExactly("Move and edit", "edit b c.txt", "edit a.txt");
+        assertThat(engine.touched(repo, log.getFirst().oid())).containsExactlyInAnyOrder(
+                new Git.Touched("R100", "z.txt", "a.txt"), new Git.Touched("M", "b c.txt", "b c.txt"));
+        assertThat(engine.touched(repo, log.getLast().oid())).as("the first commit: all of its files")
+                .containsExactly(new Git.Touched("A", "a.txt", "a.txt"));
+        assertThatThrownBy(() -> engine.touched(repo, "0123456789")).isInstanceOf(GitException.class);
+    }
+
+    @Test
     void writesFromManyThreadsNeverRaceForTheIndexLock(@TempDir Path tmp) throws Exception {
         var repo = Repos.init(tmp.resolve("repo"));
         commit(repo, "a.txt", "1\n");

@@ -46,12 +46,25 @@ import lotus.api.Viewport;
  * @param terminal the terminal panel is open
  * @param shells   the folders of the terminals' shells, in order
  * @param shell    the shown shell's place in {@code shells}, or -1
+ * @param git      how the git page lists and groups the changes
  */
 record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<SessionTab> sessions, int session,
-                 List<FileTab> files, int active, Optional<Pane> panes, boolean terminal, List<Path> shells, int shell) {
+                 List<FileTab> files, int active, Optional<Pane> panes, boolean terminal, List<Path> shells, int shell,
+                 GitLook git) {
 
     /** What the sidebar shows. */
     enum Page { FILES, GIT, SEARCH }
+
+    /** How the git page lists its changes and groups them. */
+    record GitLook(GitPanel.Listing listing, GitPanel.Grouping grouping) {
+        GitLook {
+            Objects.requireNonNull(listing, "listing");
+            Objects.requireNonNull(grouping, "grouping");
+        }
+
+        /** As a window starts. */
+        static final GitLook DEFAULT = new GitLook(GitPanel.State.EMPTY.listing(), GitPanel.State.EMPTY.grouping());
+    }
 
     /** A session tab: the file its conversation is kept in, empty while nothing was asked in it. */
     record SessionTab(Optional<String> file) {
@@ -110,6 +123,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
     Workspace {
         Objects.requireNonNull(page, "page");
         Objects.requireNonNull(panes, "panes");
+        Objects.requireNonNull(git, "git");
         sessions = List.copyOf(sessions);
         files = List.copyOf(files);
         shells = List.copyOf(shells);
@@ -123,7 +137,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
 
     /** Nothing open: the editor and the sidebar's files, as a window starts. */
     static final Workspace EMPTY = new Workspace(true, true, Page.FILES, false, List.of(), -1, List.of(), -1,
-            Optional.empty(), false, List.of(), -1);
+            Optional.empty(), false, List.of(), -1, GitLook.DEFAULT);
 
     private static void line(String text, String what) {
         if (text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
@@ -198,7 +212,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var page = page(m);
         return new Workspace(h.view() == Harness.View.AGENT, m.sidebar(), page, h.layout().right(), sessions, shown,
                 files, active, m.panes().split() ? panes(m.panes().root(), places, m.panes().focused()) : Optional.empty(),
-                terminals.open(), shells, shellShown);
+                terminals.open(), shells, shellShown, new GitLook(m.projects().panel().listing(),
+                m.projects().panel().grouping()));
     }
 
     /** {@code p} for the tabs {@code places} names; leaves with none of them go, a split with one side left is that side. */
@@ -236,6 +251,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         out.append("sidebar ").append(w.sidebar() ? 1 : 0).append(' ').append(w.page().name().toLowerCase(java.util.Locale.ROOT))
                 .append('\n');
         out.append("right ").append(w.right() ? 1 : 0).append('\n');
+        out.append("git-view ").append(w.git().listing().name().toLowerCase(java.util.Locale.ROOT)).append(' ')
+                .append(w.git().grouping().name().toLowerCase(java.util.Locale.ROOT)).append('\n');
         out.append("session-shown ").append(w.session()).append('\n');
         for (var s : w.sessions()) {
             out.append("session ").append(s.file().orElse("-")).append('\n');
@@ -288,6 +305,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         boolean sidebar = true;
         var page = Page.FILES;
         boolean right = false;
+        var git = GitLook.DEFAULT;
         int session = -1;
         int active = -1;
         int shell = -1;
@@ -311,6 +329,11 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                         page = words.length > 1 ? pick(words[1]) : Page.FILES;
                     }
                     case "right" -> right = rest.strip().equals("1");
+                    case "git-view" -> {
+                        var words = rest.strip().split(" +");
+                        git = new GitLook(pick(GitPanel.Listing.values(), words[0], git.listing()),
+                                pick(GitPanel.Grouping.values(), words.length > 1 ? words[1] : "", git.grouping()));
+                    }
                     case "session-shown" -> session = Integer.parseInt(rest.strip());
                     case "session" -> sessions.add(new SessionTab(rest.equals("-") || rest.isEmpty() ? Optional.empty()
                             : Optional.of(rest)));
@@ -327,11 +350,20 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             number = -1;
             var tree = panes.isEmpty() ? Optional.<Pane>empty() : Optional.of(tree(panes, new int[] {0}));
             return Result.ok(new Workspace(agent, sidebar, page, right, sessions, session, files, active, tree, terminal,
-                    shells, shell));
+                    shells, shell, git));
         } catch (RuntimeException e) { // a number, a path or a pane that does not read
             return Result.err(number < 0 ? "the panes do not read: " + e.getMessage()
                     : "line " + number + " does not read: " + e.getMessage());
         }
+    }
+
+    private static <E extends Enum<E>> E pick(E[] values, String word, E otherwise) {
+        for (var v : values) {
+            if (v.name().equalsIgnoreCase(word)) {
+                return v;
+            }
+        }
+        return otherwise;
     }
 
     private static Page pick(String word) {
@@ -536,7 +568,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var h = model.harness().view(w.agent() ? Harness.View.AGENT : Harness.View.EDITOR);
         h = h.layout(h.layout().right(w.right()));
         model = model.harness(h).sidebar(w.sidebar());
-        model = page(model, w.page());
+        model = page(model, w.page(), w.git());
         Cmd<Pad.Msg> all = Cmd.none();
         for (var c : cmds) {
             all = all.combine(c);
@@ -553,8 +585,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         return m.projects().panel().shown() ? Page.GIT : ProjectSearch.state(m).shown() ? Page.SEARCH : Page.FILES;
     }
 
-    private static Pad.Model page(Pad.Model m, Page page) {
-        var git = m.projects().panel().shown(page == Page.GIT);
+    private static Pad.Model page(Pad.Model m, Page page, GitLook look) {
+        var git = m.projects().panel().shown(page == Page.GIT).listing(look.listing()).grouping(look.grouping());
         var search = ProjectSearch.state(m).shown(page == Page.SEARCH);
         return ProjectSearch.with(m.projects(m.projects().panel(git)), search);
     }

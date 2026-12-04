@@ -1376,10 +1376,11 @@ public final class Pad {
                             contents instanceof Disk.Text ? Saves.configure(m.nextId(), file) : Cmd.none()),
                     err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Could not open " + file.getFileName(), err));
             case ResizeSidebar(var drag) -> { // narrower than the least width it closes; the same drag can open it again
-                float others = PadView.CONTENT_BASIS + SPLITTER
+                float lead = m.harness().view() == Harness.View.EDITOR ? ActivityBar.WIDTH : 0;
+                float others = lead + PadView.CONTENT_BASIS + SPLITTER
                         + (m.harness().layout().right() ? Prefs.PANEL_MIN + SPLITTER : 0); // the text and the right panel's least
                 int most = Prefs.most(Prefs.SIDEBAR_MAX, Prefs.SIDEBAR_MIN, drag.within().width(), others);
-                var fit = Prefs.fit(drag.x() - SPLITTER / 2f, Prefs.SIDEBAR_MIN, most);
+                var fit = Prefs.fit(drag.x() - lead - SPLITTER / 2f, Prefs.SIDEBAR_MIN, most);
                 var next = fit.isPresent() ? m.prefs(m.prefs().sidebar(fit.getAsInt())).sidebar(true) : m.sidebar(false);
                 var prefs = next.prefs();
                 yield drag.phase() != lotus.api.Drag.Phase.END ? Next.of(next)

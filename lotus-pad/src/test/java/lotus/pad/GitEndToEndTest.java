@@ -183,8 +183,10 @@ class GitEndToEndTest {
 
     @Example
     void theGitPanelStagesCommitsAndSwitchesBranches() throws IOException {
-        var app = pad().press("Git\u00a02").settle(); // the sidebar's switch counts the changes: a.txt and fresh.txt
+        var app = pad().send(new StatusBar.Page(Workspace.Page.GIT)).settle(); // the activity bar's Git
         assertThat(app.state().projects().panel().shown()).isTrue();
+        assertThat(app.dump()).as("the page counts the changed files: a.txt and fresh.txt")
+                .contains("text \"Changes\u00a02\"");
         assertThat(app.dump()).contains("text \"CHANGES\"").contains("text \"main\"").doesNotContain("text \"STAGED CHANGES\"");
         assertThat(lists(app).unstaged()).extracting(GitPanel::pathOf).containsExactlyInAnyOrder("a.txt", "fresh.txt");
 
@@ -239,6 +241,51 @@ class GitEndToEndTest {
         assertThat(app.state().projects().changes().repo().orElseThrow().status().head().branch()).isEqualTo("main");
     }
 
+    @Example
+    void theGitPageShowsATreeGroupsItAndReadsTheHistory() throws IOException {
+        write("src/Main.java", "class Main { }\n");
+        var app = pad().send(new StatusBar.Page(Workspace.Page.GIT)).settle();
+        app.send(new GitPanel.ShowOptions(new lotus.api.Anchor(10, 10, 1200, 800))).settle();
+        assertThat(app.dump()).contains("text \"Tree\"").contains("text \"Staged & Unstaged\"")
+                .contains("text \"Publish Branch\"");
+        app.press("Tree").settle();
+        app.send(new GitPanel.ShowOptions(new lotus.api.Anchor(10, 10, 1200, 800))).settle();
+        app.press("None").settle();
+        var panel = app.state().projects().panel();
+        assertThat(panel.listing()).isEqualTo(GitPanel.Listing.TREE);
+        assertThat(panel.grouping()).isEqualTo(GitPanel.Grouping.NONE);
+        assertThat(app.dump()).contains("text \"src\"").contains("text \"Main.java\"").contains("text \"Stage All\"")
+                .doesNotContain("text \"STAGED CHANGES\"");
+        app.press("src").settle(); // a folder's row folds it
+        assertThat(app.dump()).contains("text \"src\"").doesNotContain("text \"Main.java\"");
+        app.press("Stage All").settle();
+        assertThat(lists(app).unstaged()).isEmpty();
+        assertThat(app.dump()).contains("text \"Unstage All\"");
+
+        // the History page: the commit, its files, what it did to one
+        app.press("History").settle();
+        assertThat(app.dump()).contains("text \"first\"");
+        app.press("first").settle();
+        assertThat(app.dump()).contains("text \"readme.md\"").contains("text \"Main.java\"");
+        app.press("readme.md").settle();
+        var dialog = (Harness.CommitView) app.state().harness().dialog().orElseThrow();
+        assertThat(dialog.change().before()).isEmpty();
+        assertThat(dialog.change().after()).isEqualTo("# hi\n");
+        app.send(new Harness.CloseDialog()).settle();
+
+        // a branch with no upstream is published to the remote, and then it only fetches
+        git("init", "-q", "--bare", home.resolve("remote.git").toString());
+        git("remote", "add", "origin", home.resolve("remote.git").toString());
+        app.send(new Pad.Changed(Set.of(root))).settle();
+        app.press("Changes\u00a03").settle();
+        app.press("Publish").settle();
+        assertThat(gitOut("rev-parse", "--abbrev-ref", "main@{upstream}").strip()).isEqualTo("origin/main");
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Published"));
+        assertThat(app.dump()).contains("text \"Fetch\"");
+        app.press("Fetch").settle();
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Fetched"));
+    }
+
     /** A right click on the leftmost text {@code label}: the git panel's row, not a tab with the same name. */
     private static void rightClickInPanel(Headless<Pad.Model, Pad.Msg> app, String label) {
         var found = new java.util.ArrayList<lotus.core.Rect>();
@@ -260,7 +307,7 @@ class GitEndToEndTest {
         var app = pad();
         app.send(new Pad.Open(root.resolve("a.txt"))).settle();
         app.send(new Pad.Open(root.resolve("fresh.txt"))).settle();
-        app.press("Git\u00a02").settle();
+        app.send(new StatusBar.Page(Workspace.Page.GIT)).settle();
 
         // the row's menu offers it; choosing it only asks
         rightClickInPanel(app, "a.txt"); // the tab has the name too: the panel's row is the one on the left
@@ -299,7 +346,7 @@ class GitEndToEndTest {
         write("a.txt", "one\nSTAGED\nthree\n");
         git("add", "a.txt");
         write("a.txt", "one\nSTAGED\nthree\nand more\n");
-        var app = pad().press("Git\u00a03").settle(); // a.txt staged and changed again, fresh.txt untracked
+        var app = pad().send(new StatusBar.Page(Workspace.Page.GIT)).settle(); // a.txt staged and changed again
 
         app.send(new GitPanel.OpenDiff("a.txt", false)).settle();
         assertThat(app.dump()).contains("text \"Discard File…\"");

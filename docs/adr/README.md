@@ -57,5 +57,6 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0045](0045-markdown-preview-and-mermaid.md) | Markdown preview and Mermaid | 2026-12-04 | `Pad.Preview` tab drawn by `MarkdownView`; Mermaid flowcharts, sequence, class and state diagrams, Gantt and pie charts as `Node.Drawing`, groups laid out as compound graphs |
 | [0046](0046-workspace-restore.md) | Workspace restore | 2026-12-04 | a `Workspace` value per folder: tabs, panes, carets, scroll, folds, sessions, terminals; `--fresh` |
 | [0047](0047-history-menu.md) | History menu | 2026-12-04 | sessions by day (`SessionList`); a file that cannot be read is a quiet row |
-| [0048](0048-status-bar.md) | Status bar | 2026-12-04 | Zed's quiet line (`StatusBar`): page toggles, problems, server activity, caret; give-up ranks |
+| [0048](0048-status-bar.md) | Status bar | 2026-12-04 | Zed's quiet line (`StatusBar`): the Projects toggle, problems, server activity, caret; give-up ranks |
 | [0049](0049-inline-diff-hunks.md) | Inline diff hunks | 2026-12-04 | `InlineBlock` rows in the editor; a gutter bar opens its change (`Hunks`): stage, restore |
+| [0050](0050-activity-bar.md) | Activity bar | 2026-12-04 | the Editor view's column of sidebar pages (`ActivityBar`); every new page gets its icon there |

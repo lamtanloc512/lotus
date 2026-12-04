@@ -50,15 +50,17 @@ class WorkspaceLawsTest {
         var session = Arbitraries.of("20261203-103111-d3ba-s1", "x-s2", "a b").optional(0.6)
                 .map(Workspace.SessionTab::new);
         var folder = Arbitraries.of("/p", "/p/with space", "/q/ünï").map(Path::of);
+        var git = Combinators.combine(Arbitraries.of(GitPanel.Listing.values()), Arbitraries.of(GitPanel.Grouping.values()))
+                .as(Workspace.GitLook::new);
         var shells = Combinators.combine(Arbitraries.of(true, false), folder.list().ofMaxSize(3),
-                Arbitraries.integers().between(-1, 3)).as(net.jqwik.api.Tuple::of);
+                Arbitraries.integers().between(-1, 3), git).as(net.jqwik.api.Tuple::of);
         var flags = Combinators.combine(Arbitraries.of(true, false), Arbitraries.of(true, false),
                 Arbitraries.of(Workspace.Page.values()), Arbitraries.of(true, false)).as(net.jqwik.api.Tuple::of);
         return fileTab().list().ofMaxSize(5).flatMap(files -> Combinators.combine(flags, shells,
                 session.list().ofMaxSize(4), Arbitraries.integers().between(-1, 4), Arbitraries.integers().between(-1, 5),
                 files.isEmpty() ? Arbitraries.just(Optional.<Workspace.Pane>empty()) : pane(files.size(), 2).optional(0.5))
                 .as((f, sh, sessions, shown, active, panes) -> new Workspace(f.get1(), f.get2(), f.get3(), f.get4(),
-                        sessions, shown, files, active, panes, sh.get1(), sh.get2(), sh.get3())));
+                        sessions, shown, files, active, panes, sh.get1(), sh.get2(), sh.get3(), sh.get4())));
     }
 
     /** Law: decoding a workspace gives back what was encoded. */
