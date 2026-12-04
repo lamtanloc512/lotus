@@ -1,0 +1,87 @@
+package lotus.agent.scope;
+
+import io.agentscope.core.middleware.MiddlewareBase;
+import io.agentscope.core.model.ExecutionConfig;
+import io.agentscope.core.model.Model;
+import io.agentscope.core.permission.PermissionContextState;
+import io.agentscope.core.state.AgentStateStore;
+import io.agentscope.core.tool.Toolkit;
+import io.agentscope.harness.agent.HarnessAgent;
+import io.agentscope.harness.agent.IsolationScope;
+import io.agentscope.harness.agent.filesystem.spec.LocalFilesystemSpec;
+import java.nio.file.Path;
+import java.util.Objects;
+
+/**
+ * How Lotuspad's main agent is built on AgentScope's {@link HarnessAgent}: Lotuspad's prompt, tools, permission
+ * rules and steering, and of the harness only what is asked for here. Every other part of the harness is off: its
+ * file, shell and web tools (ours carry checkpoints, hooks and the permission rules), memory, the workspace's
+ * context files, {@code @path} expansion, skills, subagents, {@code tools.json}, the transcript and tracing.
+ *
+ * <p>The harness keeps its own files under {@code workspace}, which is never inside the project: the project is
+ * the read-only lower layer of its file system, and nothing of the harness writes there.
+ *
+ * <p>Pure apart from {@link #build}, which makes a new agent each time it is called.
+ */
+final class Harness {
+
+    private Harness() {
+    }
+
+    /** The agent's name: also the user id's partner in its state store and the folder of its evicted results. */
+    static final String NAME = "lotus";
+
+    /** A tool the harness always registers for background work Lotuspad never starts. Removed after building. */
+    static final String WAIT_ASYNC = "wait_async_results";
+
+    /**
+     * What the main agent is made of.
+     *
+     * @param system      the system prompt
+     * @param model       the model, which retries by itself ({@link Resilient}), so the agent makes one attempt
+     * @param toolkit     the tools; the agent works on a copy taken now, so register tools before building
+     * @param permissions the permission rules
+     * @param maxSteps    the most reasoning steps of one run
+     * @param steering    the middleware that brings a running session's steers in
+     * @param workspace   where the harness keeps its files, outside the project
+     * @param project     the project folder
+     * @param store       where each session's conversation is kept
+     */
+    record Parts(String system, Model model, Toolkit toolkit, PermissionContextState permissions, int maxSteps,
+                 MiddlewareBase steering, Path workspace, Path project, AgentStateStore store) {
+        Parts {
+            Objects.requireNonNull(system, "system");
+            Objects.requireNonNull(model, "model");
+            Objects.requireNonNull(toolkit, "toolkit");
+            Objects.requireNonNull(permissions, "permissions");
+            Objects.requireNonNull(steering, "steering");
+            Objects.requireNonNull(workspace, "workspace");
+            Objects.requireNonNull(project, "project");
+            Objects.requireNonNull(store, "store");
+        }
+    }
+
+    /** A new agent of {@code p}. */
+    static HarnessAgent build(Parts p) {
+        var agent = HarnessAgent.builder().name(NAME).sysPrompt(p.system()).model(p.model()).toolkit(p.toolkit())
+                .modelExecutionConfig(ExecutionConfig.builder().maxAttempts(1).build())
+                .permissionContext(p.permissions()).maxIters(p.maxSteps()).middleware(p.steering())
+                .stateStore(p.store())
+                .workspace(p.workspace())
+                .filesystem(new LocalFilesystemSpec().project(p.project()).projectWritable(false)
+                        .isolationScope(IsolationScope.AGENT))
+                .enableAgentTracingLog(false)
+                .disableCompaction()
+                .disableToolResultEviction()
+                .disableFilesystemTools().disableShellTool().disableWebTools()
+                .disableMemoryTools().disableMemoryHooks()
+                .disableTranscript()
+                .disableWorkspaceContext().disableAtPathExpansion()
+                .disableSubagents().disableDynamicSubagents()
+                .disableDynamicSkills().disableDefaultWorkspaceSkills()
+                .disableToolsConfig()
+                .build();
+        agent.getToolkit().removeTool(WAIT_ASYNC);
+        return agent;
+    }
+}

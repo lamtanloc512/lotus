@@ -40,7 +40,8 @@ import lotus.agent.Json;
 import lotus.agent.Session;
 
 /**
- * A coding agent on one project folder, built on AgentScope Java's {@link ReActAgent}: it reasons, calls
+ * A coding agent on one project folder, built on AgentScope Java's {@code HarnessAgent} ({@link Harness}), which
+ * wraps its {@link ReActAgent}: it reasons, calls
  * the {@link ProjectTools} (read, search, write, edit, run commands) and {@link WebTools} (fetch a page), and
  * pauses for the user's approval as the session's {@link Session.Mode} says. Every run reports
  * {@link AgentEvent}s, the app's own values, so the rest of the app never sees AgentScope's types.
@@ -75,7 +76,7 @@ public final class Agents implements AutoCloseable {
     private final ProjectTools tools;
     private final Toolkit toolkit;
     private final BackgroundTools background;
-    private volatile ReActAgent agent;
+    private volatile io.agentscope.harness.agent.HarnessAgent agent;
     /** Each running session's mode, by the model's name for it: what its subagents may do. */
     private final Map<String, Session.Mode> modes = new ConcurrentHashMap<>();
     /** The subagents the agent may hand work to. */
@@ -87,7 +88,9 @@ public final class Agents implements AutoCloseable {
     private volatile List<lotus.agent.Hooks.Hook> hooks = List.of();
     private final java.util.concurrent.atomic.AtomicInteger tasks = new java.util.concurrent.atomic.AtomicInteger();
     /** Makes the agent again over the toolkit as it is now: the agent reads the tools when it is made. */
-    private final java.util.function.Supplier<ReActAgent> build;
+    private final java.util.function.Supplier<io.agentscope.harness.agent.HarnessAgent> build;
+    /** Where the agent keeps each session's conversation; one for every agent this object makes. */
+    private final io.agentscope.core.state.AgentStateStore store;
     private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
     private final Set<String> stopping = ConcurrentHashMap.newKeySet();
     /** What each running session's turn is read through; Stop cuts it when the agent does not end by itself. */
@@ -217,10 +220,10 @@ public final class Agents implements AutoCloseable {
                 + "\nHand a focused piece of work (a search across many files, a review) to a subagent with the task"
                 + " tool; it starts with no memory of this conversation, so say everything it needs. Subagents:\n"
                 + lotus.agent.Skills.agentListing(subagents);
-        var resilient = this.model;
-        this.build = () -> ReActAgent.builder().name("lotus").sysPrompt(system).model(resilient).toolkit(toolkit)
-                .modelExecutionConfig(io.agentscope.core.model.ExecutionConfig.builder().maxAttempts(1).build()) // Resilient retries
-                .permissionContext(permissions.build()).maxIters(options.maxSteps()).middleware(new Steering()).build();
+        this.store = new io.agentscope.core.state.InMemoryAgentStateStore();
+        var parts = new Harness.Parts(system, this.model, toolkit, permissions.build(), options.maxSteps(),
+                new Steering(), workspace(settingsFolder, this.root), this.root, store);
+        this.build = () -> Harness.build(parts);
         this.agent = build.get();
     }
 
@@ -298,7 +301,9 @@ public final class Agents implements AutoCloseable {
             }
         }
         if (!servers.isEmpty()) {
+            var old = agent;
             agent = build.get(); // with the servers' tools; call this before the first run, as conversations go
+            old.getDelegate().close(); // not the harness's close, which would close the servers it shares
         }
         return problems;
     }
@@ -442,6 +447,14 @@ public final class Agents implements AutoCloseable {
     /** The folder the agent works in. */
     public Path root() {
         return root;
+    }
+
+    /**
+     * Where the agent of the project at {@code root} keeps its own files: under {@code settingsFolder}, one folder per
+     * project named by its {@link Caching#key}, never inside the project.
+     */
+    static Path workspace(Path settingsFolder, Path root) {
+        return settingsFolder.resolve("agent").resolve(Caching.key(root));
     }
 
     /** The folder the app keeps its settings in, {@code ~/.lotuspad}, where the user's own AGENTS.md lives. */
@@ -663,7 +676,7 @@ public final class Agents implements AutoCloseable {
         var next = msg;
         try {
             while (next != null) {
-                var asked = turn(agent, next, ctx, emit, cut.asMono());
+                var asked = turn(agent::streamEvents, next, ctx, emit, cut.asMono());
                 next = null;
                 if (asked != null && !stopping.contains(sessionId)) {
                     boolean all = asked.getToolCalls().stream().allMatch(t ->
@@ -720,14 +733,20 @@ public final class Agents implements AutoCloseable {
         }
     }
 
+    /** How an agent runs: its events for some messages in a session. */
+    @FunctionalInterface
+    private interface Runs {
+        reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent> stream(List<Msg> msgs, RuntimeContext ctx);
+    }
+
     /** One stream of {@code agent}: its events as ours; the approval request it paused on, if any. */
-    private static RequireUserConfirmEvent turn(ReActAgent agent, Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit,
+    private static RequireUserConfirmEvent turn(Runs agent, Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit,
                                                 reactor.core.publisher.Mono<Boolean> cut) {
         var inputs = new HashMap<String, StringBuilder>();
         var outputs = new HashMap<String, StringBuilder>();
         var names = new HashMap<String, String>();
         RequireUserConfirmEvent[] asked = {null};
-        agent.streamEvents(List.of(msg), ctx).takeUntilOther(cut).doOnNext(e -> {
+        agent.stream(List.of(msg), ctx).takeUntilOther(cut).doOnNext(e -> {
             switch (e) {
                 case TextBlockDeltaEvent t -> emit.accept(new AgentEvent.Text(t.getReplyId() + "/" + t.getBlockId(),
                         t.getDelta()));
@@ -810,7 +829,7 @@ public final class Agents implements AutoCloseable {
                 var subCtx = RuntimeContext.builder().userId(USER).sessionId(key).build();
                 Msg next = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(prompt).build()).build();
                 for (int round = 0; next != null && round < 20; round++) {
-                    var asked = turn(sub, next, subCtx, shown, reactor.core.publisher.Mono.never());
+                    var asked = turn(sub::streamEvents, next, subCtx, shown, reactor.core.publisher.Mono.never());
                     // what it may not do unasked is refused: a subagent cannot stop to ask
                     next = asked == null ? null : confirmations(asked.getToolCalls(), Map.of());
                 }
@@ -960,6 +979,11 @@ public final class Agents implements AutoCloseable {
     @Override
     public void close() {
         background.close(); // the commands it left running stop with it
+        try {
+            agent.close();
+        } catch (RuntimeException e) {
+            // a server that is gone already
+        }
         try {
             toolkit.closeMcpClients();
         } catch (RuntimeException e) {
