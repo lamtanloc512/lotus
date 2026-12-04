@@ -290,7 +290,7 @@ public final class Painter {
         view.minimap().ifPresent(mm -> minimap(canvas, mm, ink, fill));
         canvas.clipRect(io.github.humbleui.types.Rect.makeXYWH(r.x() + view.gutter(), r.y(),
                 Math.max(0, r.width() - view.gutter() - mini), r.height()));
-        for (var band : view.bands()) { // the blocks' rows and tinted lines, under everything else
+        for (var band : view.bands()) {
             fill.setColor(band.color().argb());
             canvas.drawRect(rect(band.rect()), fill);
         }

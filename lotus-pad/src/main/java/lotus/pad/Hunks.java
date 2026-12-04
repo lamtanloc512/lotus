@@ -114,7 +114,7 @@ final class Hunks {
         boolean textEnds = !text.isEmpty() && text.charAt(text.length() - 1) == '\n';
         boolean endsAtHead = mark.to() == mark.from() && baseTo == b.size() && from == t.size() && from > 0;
         if (endsAtHead && !head.isEmpty() && head.getLast().newline() != textEnds) {
-            var last = head.removeLast(); // the text ends on it: it ends as the text does
+            var last = head.removeLast();
             script.addAll(head);
             script.add(new Patch.Line(Patch.Kind.REMOVED, last.text(), last.newline()));
             for (var l : b.subList(baseFrom, baseTo)) {
@@ -124,7 +124,7 @@ final class Hunks {
             return Patch.of(script, 3);
         }
         if (!head.isEmpty() && !head.getLast().newline() && from > 0 && mark.to() > mark.from()) {
-            var last = head.removeLast(); // its line gains a break on the new side: a change of its own
+            var last = head.removeLast();
             script.addAll(head);
             script.add(new Patch.Line(Patch.Kind.REMOVED, last.text(), false));
             script.add(new Patch.Line(Patch.Kind.ADDED, t.get(from - 1).text(), true));
@@ -138,7 +138,7 @@ final class Hunks {
         for (int i = 0; i < added.size(); i++) {
             var l = added.get(i);
             boolean last = i == added.size() - 1;
-            boolean newline = l.newline() || last && baseTo < b.size(); // more base lines follow: it ends in a break
+            boolean newline = l.newline() || last && baseTo < b.size();
             script.add(new Patch.Line(Patch.Kind.ADDED, l.text(), newline));
         }
         script.addAll(b.subList(baseTo, b.size()));

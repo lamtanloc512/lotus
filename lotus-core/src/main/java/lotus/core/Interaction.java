@@ -910,7 +910,7 @@ public final class Interaction {
                     selecting = false;
                     blurred = false;
                 } else if (hit.isPresent() && editor.isPresent() && inlinePress(s, hit.get(), editor.get(), at, text)
-                        .isPresent()) { // a gutter bar, a block's button or row: the caret stays
+                        .isPresent()) {
                     inlinePress(s, hit.get(), editor.get(), at, text).get().ifPresent(msg -> out.add(new Send<>(msg)));
                     focus = Optional.of(new Focus(hit.get().id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
                     selecting = false;
