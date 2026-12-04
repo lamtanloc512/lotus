@@ -84,12 +84,6 @@ EOF
 chmod +x "$APP/MacOS/lotuspad-launch" "$APP/MacOS/Lotuspad" "$APP/MacOS/lotus-agent"
 
 PLIST_ARCH=$([ "$ARCH" = arm64 ] && echo arm64 || echo x86_64)
-if [ "${NO_AOT-}" != 1 ] && [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = "$PLIST_ARCH" ]; then
-  CP=""
-  for j in $JARS; do CP="$CP${CP:+:}$APP/Resources/lib/$j"; done
-  "$HERE/../train-aot.sh" "$APP/Resources/Lotuspad.aot" "$REPO" "$APP/MacOS/Lotuspad" -XstartOnFirstThread \
-    --enable-native-access=ALL-UNNAMED -cp "$CP" lotus.pad.Lotuspad || true
-fi
 cat > "$APP/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -112,6 +106,14 @@ cat > "$APP/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
+
+# the app is whole (its Info.plist written) before it is launched to train: AppKit hangs a bundle without one
+if [ "${NO_AOT-}" != 1 ] && [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = "$PLIST_ARCH" ]; then
+  CP=""
+  for j in $JARS; do CP="$CP${CP:+:}$APP/Resources/lib/$j"; done
+  "$HERE/../train-aot.sh" "$APP/Resources/Lotuspad.aot" "$REPO" "$APP/MacOS/Lotuspad" -XstartOnFirstThread \
+    --enable-native-access=ALL-UNNAMED -cp "$CP" lotus.pad.Lotuspad || true
+fi
 
 cp "$HERE/README-mac.txt" "$WORK/ĐỌC-TRƯỚC.txt"
 mkdir -p "$OUT"

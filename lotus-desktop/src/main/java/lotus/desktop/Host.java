@@ -300,7 +300,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         if (!shown) {
             lotus.core.Startup.mark("first frame");
             if (lotus.core.Startup.exitAfterFirstFrame()) {
-                Thread.ofVirtual().start(Desktop::quit);
+                // the JVM's own exit, not AppKit's: an AOT training run writes what it recorded only then
+                Thread.ofVirtual().start(() -> System.exit(0));
             }
             // the first swap can land before the window system has mapped the window (seen with Mesa on X11,
             // where it shows shifted); one more frame puts the right pixels up
