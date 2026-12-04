@@ -185,7 +185,7 @@ final class PadView {
         }
         var header = header(k, name);
         float tall = treeRow(m.prefs());
-        var face = Style.empty().fontSize(m.prefs().codeSize());
+        var face = Style.empty().fontSize(treeSize(m.prefs()));
         var tree = ui.column(ui.each(rows, r -> r.hidden() > 0 ? r.path() + "\u2026" : r.path().toString(), r -> {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
             var indent = guides(k, r.depth(), m.prefs().options().integer("project_panel.indent_size"),
@@ -226,11 +226,16 @@ final class PadView {
     }
 
     /**
-     * The height of a folder panel row: the code's size with a little air, so the tree is as dense as the code beside
-     * it and as large.
+     * The height of a folder panel row: its text's size with a little air, so the tree is nearly as dense as the code
+     * beside it.
      */
     static float treeRow(Prefs p) {
-        return Math.round(p.codeSize() * 1.7f);
+        return Math.round(treeSize(p) * 1.7f);
+    }
+
+    /** The size of the folder panel's text: one step above the code's, so names read at a glance. */
+    static int treeSize(Prefs p) {
+        return p.codeSize() + 1;
     }
 
     /** A sidebar page's title row: what the page is, in small capitals, as high as the tabs beside it. */
