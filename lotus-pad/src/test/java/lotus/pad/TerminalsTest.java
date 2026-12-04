@@ -168,6 +168,62 @@ class TerminalsTest {
         assertThat(port.stopped).containsExactly(Terminals.Tab.pid(id));
     }
 
+    /** The id of the open tab named {@code name}. */
+    private static int idOf(Headless<Pad.Model, Pad.Msg> app, String name) {
+        return app.state().docs().stream().filter(d -> d.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    /**
+     * A file moves to the bottom panel beside the terminals: it leaves the panes, shows in the panel and is the active
+     * tab, edited and saved as any; another file opens in the editor area, not in the panel; Move to Editor Area puts
+     * it back in the focused pane.
+     */
+    @Example
+    void aFileMovesToTheBottomPanelAndBack() throws IOException {
+        Files.writeString(root.resolve("a.txt"), "alpha\n");
+        Files.writeString(root.resolve("b.txt"), "beta\n");
+        var app = pad().send(new Pad.Open(root.resolve("a.txt"), true)).settle();
+        int a = idOf(app, "a.txt");
+        app.send(new Panes.ToDock(a)).settle();
+        var p = app.state().panes();
+        assertThat(p.dock().tabs()).containsExactly(a);
+        assertThat(p.holding(a)).isEmpty();
+        assertThat(app.state().terminals().open()).isTrue();
+        assertThat(app.state().tab().map(Pad.Tab::id)).contains(a);
+        assertThat(app.dump()).contains("alpha");
+        assertThat(app.state().doc().map(Pad.Doc::id)).as("text commands act on it").contains(a);
+        app.send(new Pad.Open(root.resolve("b.txt"), true)).settle();
+        int b = idOf(app, "b.txt");
+        assertThat(app.state().panes().focusedLeaf().tabs()).contains(b).doesNotContain(a);
+        assertThat(app.state().panes().dock().tabs()).containsExactly(a);
+        app.send(new Panes.FromDock(a)).settle();
+        assertThat(app.state().panes().dock().tabs()).isEmpty();
+        assertThat(app.state().panes().focusedLeaf().tabs()).contains(a, b);
+        assertThat(app.state().tab().map(Pad.Tab::id)).contains(a);
+    }
+
+    /** The panel shows a terminal or a file at a time; closing the file's tab there closes it; a dragged tab lands there. */
+    @Example
+    void thePanelHoldsTerminalsAndFilesAndATabDraggedOntoItMovesThere() throws IOException {
+        Files.writeString(root.resolve("a.txt"), "alpha\n");
+        var app = pad().send(new Terminals.Toggle()).settle();
+        app.send(new Pad.Open(root.resolve("a.txt"), true)).settle();
+        int a = idOf(app, "a.txt");
+        int leaf = app.state().panes().focusedLeaf().id();
+        app.send(new Panes.DragTab(leaf, a, new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, 400, 300, 700,
+                new lotus.api.Drag.Room(0, 0, 1200, 800), List.of(Panes.DOCK_KEY)))).settle();
+        assertThat(app.state().panes().dock().tabs()).containsExactly(a);
+        assertThat(app.dump()).contains("alpha");
+        app.send(new Terminals.Pick(shown(app).id())).settle();
+        assertThat(app.state().panes().dock().shown()).isEqualTo(-1);
+        assertThat(app.state().panes().dock().tabs()).containsExactly(a);
+        app.send(new Panes.DockShow(a)).settle();
+        assertThat(app.state().tab().map(Pad.Tab::id)).contains(a);
+        app.send(new Pad.CloseActive()).settle();
+        assertThat(app.state().docs()).noneMatch(d -> d.id() == a);
+        assertThat(app.state().panes().dock().tabs()).isEmpty();
+    }
+
     /** A new terminal can start in the editor area; the panel's own terminals stay in it. */
     @Example
     void aNewTerminalCanStartInTheEditorArea() {
