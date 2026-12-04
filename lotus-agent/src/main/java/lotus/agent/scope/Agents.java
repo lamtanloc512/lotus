@@ -60,8 +60,11 @@ public final class Agents implements AutoCloseable {
     private static final String CLAUDE_MD = "CLAUDE.md";
     private static final String USER_HEADING =
             "The user's own instructions, for every project, from the Lotuspad settings folder's AGENTS.md:";
-    /** The most characters of one instructions file the prompt takes. */
-    static final int MAX_RULES = 40_000;
+    /**
+     * The most characters of one instructions file the prompt takes, about 8,000 tokens: it goes with every request.
+     * A longer file is cut after a whole line, and the prompt says where the rest is.
+     */
+    static final int MAX_RULES = 32_000;
     /** Tools that only read: never asked about. */
     private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files",
             "todo_write", "diagnostics", "read_background", "stop_background", "skill", "task");
@@ -79,6 +82,9 @@ public final class Agents implements AutoCloseable {
     private final List<lotus.agent.Skills.AgentDef> subagents;
     private final Model model;
     private final SkillFiles skills;
+    private final Path settingsFolder;
+    private final Map<String, List<String>> mcpTools = new java.util.concurrent.ConcurrentSkipListMap<>();
+    private volatile List<lotus.agent.Hooks.Hook> hooks = List.of();
     private final java.util.concurrent.atomic.AtomicInteger tasks = new java.util.concurrent.atomic.AtomicInteger();
     /** Makes the agent again over the toolkit as it is now: the agent reads the tools when it is made. */
     private final java.util.function.Supplier<ReActAgent> build;
@@ -195,6 +201,7 @@ public final class Agents implements AutoCloseable {
         toolkit.registerTool(new WebTools());
         var skills = new SkillFiles(settingsFolder, this.root);
         this.skills = skills;
+        this.settingsFolder = settingsFolder;
         toolkit.registerTool(skills);
         this.model = new Resilient(Objects.requireNonNull(model, "model"), e -> live.values().forEach(c -> c.accept(e)),
                 backoff, silence);
@@ -224,7 +231,7 @@ public final class Agents implements AutoCloseable {
 
     /** An agent on {@code root} with the model {@code settings} name, working as {@code options} say. */
     public static Agents of(Path root, AgentSettings settings, AgentOptions options) {
-        return new Agents(root, Models.of(settings), options);
+        return new Agents(root, Models.of(settings, Models.NO_TOKENS, Caching.key(root)), options);
     }
 
     /**
@@ -233,7 +240,7 @@ public final class Agents implements AutoCloseable {
      */
     public static Agents of(Path root, AgentSettings settings, AgentOptions options,
                             java.util.function.Supplier<String> tokens) {
-        return new Agents(root, Models.of(settings, tokens), options);
+        return new Agents(root, Models.of(settings, tokens, Caching.key(root)), options);
     }
 
     /**
@@ -283,7 +290,9 @@ public final class Agents implements AutoCloseable {
                     case HTTP -> b.streamableHttpTransport(s.url()).headers(s.headers());
                     case SSE -> b.sseTransport(s.url()).headers(s.headers());
                 }
+                var before = new java.util.HashSet<>(toolkit.getToolNames());
                 toolkit.registerMcpClient(b.buildSync()).block(java.time.Duration.ofSeconds(40));
+                mcpTools.put(s.name(), toolkit.getToolNames().stream().filter(n -> !before.contains(n)).sorted().toList());
             } catch (RuntimeException e) {
                 problems.add(s.name() + ": " + message(e));
             }
@@ -296,12 +305,119 @@ public final class Agents implements AutoCloseable {
 
     /** Runs the user's {@code hooks} after each edit of a file they match (a formatter, say). */
     public void hooks(List<lotus.agent.Hooks.Hook> hooks) {
+        this.hooks = List.copyOf(hooks);
         tools.hooks(hooks);
     }
 
     /** Asks {@code checks} what the language servers say of the files the agent edits. */
     public void checks(Checks checks) {
         tools.checks(checks);
+    }
+
+    /**
+     * What every request of this agent carries before the conversation: the harness's prompt, the instruction files
+     * it read, the names of skills and subagents, each tool's schema and each MCP server's tools; and what it reads
+     * only when asked (a skill's body, a subfolder's rules) or runs beside the model (hooks).
+     *
+     * @param caching how the requests are cached, in a sentence ({@link Caching#why})
+     */
+    public lotus.agent.Context carried(String caching) {
+        var parts = new ArrayList<lotus.agent.Context.Part>();
+        var every = lotus.agent.Context.Sent.EVERY;
+        parts.add(part(lotus.agent.Context.Kind.SYSTEM, "Lotuspad's prompt", "Built in", basePrompt(root).length(),
+                every, "How to work, the folder, the tools' rules"));
+        if (options.readAgentsMd()) {
+            rules(settingsFolder.resolve(AGENTS_MD), USER_HEADING, "Yours, for every project").ifPresent(parts::add);
+            projectRules(root).flatMap(f -> rules(f, "The project's own instructions, from " + f.getFileName() + ":",
+                    "The project's")).ifPresent(parts::add);
+        } else {
+            parts.add(part(lotus.agent.Context.Kind.INSTRUCTIONS, "AGENTS.md and CLAUDE.md", "Settings", 0,
+                    lotus.agent.Context.Sent.NEVER, "Reading instruction files is off"));
+        }
+        parts.add(part(lotus.agent.Context.Kind.INSTRUCTIONS, "Subfolders' AGENTS.md", "The project",
+                lotus.agent.Context.UNMEASURED, lotus.agent.Context.Sent.ON_USE,
+                "With the agent's first read or edit in that folder, at most " + ProjectTools.MAX_RULES + " characters"));
+        parts.add(part(lotus.agent.Context.Kind.MEMORY, "None", "Lotuspad's agent", 0, lotus.agent.Context.Sent.NEVER,
+                "Nothing is remembered between sessions but the instruction files"));
+        var known = skills.skills();
+        if (!known.isEmpty()) {
+            parts.add(part(lotus.agent.Context.Kind.SKILL, "Their names and descriptions", "Skill folders",
+                    lotus.agent.Skills.listing(known).length(), every, known.size() + " skills"));
+            for (var skill : known) {
+                parts.add(part(lotus.agent.Context.Kind.SKILL, skill.name(), skill.file(), size(Path.of(skill.file())),
+                        lotus.agent.Context.Sent.ON_USE, skill.description()));
+            }
+        }
+        parts.add(part(lotus.agent.Context.Kind.AGENT, "Their names and descriptions", "Agent files and general",
+                lotus.agent.Skills.agentListing(subagents).length(), every, subagents.size() + " subagents"));
+        var commands = skills.commands();
+        for (var command : commands) {
+            parts.add(part(lotus.agent.Context.Kind.COMMAND, "/" + command.name(), "Command folders",
+                    command.template().length(), lotus.agent.Context.Sent.ON_USE,
+                    command.description().isBlank() ? "Sent as the request when typed" : command.description()));
+        }
+        var theirs = new java.util.HashSet<String>();
+        mcpTools.values().forEach(theirs::addAll);
+        var schemas = toolkit.getToolSchemas();
+        for (var schema : schemas) {
+            if (!theirs.contains(schema.getName())) {
+                parts.add(part(lotus.agent.Context.Kind.TOOL, schema.getName(), "Lotuspad", schemaSize(schema), every,
+                        firstLine(schema.getDescription())));
+            }
+        }
+        mcpTools.forEach((server, names) -> parts.add(part(lotus.agent.Context.Kind.MCP, server, "mcp.json",
+                schemas.stream().filter(sc -> names.contains(sc.getName())).mapToInt(Agents::schemaSize).sum(), every,
+                names.size() + (names.size() == 1 ? " tool: " : " tools: ") + String.join(", ", names))));
+        for (var hook : hooks) {
+            parts.add(part(lotus.agent.Context.Kind.PLUGIN, "After edit: " + hook.match(), "hooks.json", 0,
+                    lotus.agent.Context.Sent.NEVER, hook.command()));
+        }
+        return new lotus.agent.Context(parts, caching);
+    }
+
+    private static lotus.agent.Context.Part part(lotus.agent.Context.Kind kind, String name, String source, int chars,
+                                                 lotus.agent.Context.Sent sent, String note) {
+        return new lotus.agent.Context.Part(kind, name, source, chars, sent, note);
+    }
+
+    private static Optional<lotus.agent.Context.Part> rules(Path file, String heading, String whose) {
+        return readSection(file, heading, Optional.empty()).map(section -> {
+            int whole = size(file);
+            boolean cut = section.text().length() < whole;
+            return part(lotus.agent.Context.Kind.INSTRUCTIONS, file.getFileName().toString(), file.toString(),
+                    heading.length() + 3 + section.text().length(), lotus.agent.Context.Sent.EVERY,
+                    whose + (cut ? "; cut at " + MAX_RULES + " characters of " + whole : ""));
+        });
+    }
+
+    private static int size(Path file) {
+        try {
+            return (int) Math.min(Integer.MAX_VALUE, Files.size(file));
+        } catch (IOException e) {
+            return lotus.agent.Context.UNMEASURED;
+        }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** A tool's schema as the model reads it: its name, description and parameters' JSON. */
+    static int schemaSize(io.agentscope.core.model.ToolSchema schema) {
+        int params;
+        try {
+            params = JSON.writeValueAsString(schema.getParameters()).length();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            params = 0;
+        }
+        return schema.getName().length() + (schema.getDescription() == null ? 0 : schema.getDescription().length())
+                + params;
+    }
+
+    private static String firstLine(String text) {
+        if (text == null) {
+            return "";
+        }
+        var line = text.strip().lines().findFirst().orElse("");
+        return line.length() > 120 ? line.substring(0, 119) + "…" : line;
     }
 
     /** The options it works with. */
@@ -343,9 +459,9 @@ public final class Agents implements AutoCloseable {
             return base;
         }
         var sections = new ArrayList<Section>();
-        readSection(settingsFolder.resolve(AGENTS_MD), USER_HEADING).ifPresent(sections::add);
-        projectRules(root).flatMap(file -> readSection(file,
-                "The project's own instructions, from " + file.getFileName() + ":")).ifPresent(sections::add);
+        readSection(settingsFolder.resolve(AGENTS_MD), USER_HEADING, Optional.empty()).ifPresent(sections::add);
+        projectRules(root).flatMap(file -> readSection(file, "The project's own instructions, from "
+                + file.getFileName() + ":", Optional.of(file.getFileName().toString()))).ifPresent(sections::add);
         return assemble(base, sections);
     }
 
@@ -364,8 +480,11 @@ public final class Agents implements AutoCloseable {
     record Section(String heading, String text) {
     }
 
-    /** The file's text as a section, or nothing when it is missing, unreadable or blank. */
-    static Optional<Section> readSection(Path file, String heading) {
+    /**
+     * The file's text as a section, or nothing when it is missing, unreadable or blank; cut to {@link #MAX_RULES}
+     * with a notice that names {@code readable}, the path the tools read it by, when there is one.
+     */
+    static Optional<Section> readSection(Path file, String heading, Optional<String> readable) {
         if (!Files.isRegularFile(file)) {
             return Optional.empty();
         }
@@ -374,7 +493,9 @@ public final class Agents implements AutoCloseable {
             if (text.isBlank()) {
                 return Optional.empty();
             }
-            return Optional.of(new Section(heading, text.length() > MAX_RULES ? text.substring(0, MAX_RULES) : text));
+            var cut = Cut.of(text, MAX_RULES);
+            return Optional.of(new Section(heading, cut.whole() ? text
+                    : cut.kept() + readable.map(cut::notice).orElseGet(cut::notice)));
         } catch (IOException e) {
             return Optional.empty();
         }
@@ -623,9 +744,12 @@ public final class Agents implements AutoCloseable {
                 }
                 case ToolResultTextDeltaEvent t -> outputs.computeIfAbsent(t.getToolCallId(), k -> new StringBuilder())
                         .append(t.getDelta() == null ? "" : t.getDelta());
-                case ToolResultEndEvent t -> emit.accept(new AgentEvent.ToolResult(t.getToolCallId(),
-                        unquote(outputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString()),
-                        outcome(t.getState())));
+                case ToolResultEndEvent t -> {
+                    var output = outputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString();
+                    emit.accept(new AgentEvent.ToolResult(t.getToolCallId(),
+                            PLAIN.contains(names.getOrDefault(t.getToolCallId(), "")) ? output : unquote(output),
+                            outcome(t.getState())));
+                }
                 case io.agentscope.core.event.ModelCallEndEvent m when m.getUsage() != null -> emit.accept(usage(m.getUsage()));
                 case RequireUserConfirmEvent r -> asked[0] = r;
                 default -> {
@@ -646,7 +770,7 @@ public final class Agents implements AutoCloseable {
         Tasks() {
         }
 
-        @Tool(name = "task", readOnly = true, description = "Hand a focused piece of work to a subagent (one of those"
+        @Tool(converter = PlainText.class, name = "task", readOnly = true, description = "Hand a focused piece of work to a subagent (one of those"
                 + " listed in your instructions): it works on its own, then answers with its result. It does not"
                 + " know this conversation: give it everything it needs in the prompt.")
         public String task(RuntimeContext ctx,
@@ -788,7 +912,14 @@ public final class Agents implements AutoCloseable {
         return Json.object(json).flatMap(o -> o.text("path")).orElse("");
     }
 
-    /** Tool output arrives as a JSON string literal: its text. */
+    /** The tools whose text reaches the model as it is ({@link PlainText}); any other tool's is a JSON string. */
+    static final Set<String> PLAIN = java.util.stream.Stream.of(ProjectTools.class, BackgroundTools.class,
+                    WebTools.class, SkillFiles.class, Tasks.class)
+            .flatMap(c -> java.util.Arrays.stream(c.getMethods()))
+            .map(m -> m.getAnnotation(io.agentscope.core.tool.Tool.class)).filter(Objects::nonNull)
+            .map(io.agentscope.core.tool.Tool::name).collect(java.util.stream.Collectors.toUnmodifiableSet());
+
+    /** The output of a tool not of ours, such as an MCP server's, arrives as a JSON string literal: its text. */
     static String unquote(String s) {
         var t = s.strip();
         if (t.length() >= 2 && t.startsWith("\"") && t.endsWith("\"")) {

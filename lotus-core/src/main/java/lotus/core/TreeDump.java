@@ -61,6 +61,7 @@ public final class TreeDump {
                         case Handler.OnDoublePress<?>(var message) -> out.append(" onDoublePress=").append(message);
                         case Handler.OnChord<?> _ -> out.append(" onChord");
                         case Handler.OnContextMenu<?> _ -> out.append(" onContextMenu");
+                        case Handler.OnMiddlePress<?> _ -> out.append(" onMiddlePress");
                         case Handler.OnPressAt<?> _ -> out.append(" onPressAt");
                         case Handler.OnHoverChange<?> _ -> out.append(" onHoverChange");
                         case Handler.PressKeys<?>(var keystroke) -> out.append(" pressKeys=").append(keystroke);

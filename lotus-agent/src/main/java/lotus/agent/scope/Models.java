@@ -24,6 +24,19 @@ final class Models {
 
     /** The model {@code s} names; with the Console account, tokens come from {@code tokens}. */
     static Model of(AgentSettings s, Supplier<String> tokens) {
+        return of(s, tokens, "");
+    }
+
+    /**
+     * The model {@code s} names, its requests cached as {@link Caching#of} says: an OpenAI-compatible model's carry
+     * marks or {@code cacheKey} ({@code ""}: none) as its provider reads them.
+     */
+    static Model of(AgentSettings s, Supplier<String> tokens, String cacheKey) {
+        return of(s, tokens, cacheKey, Caching.of(s));
+    }
+
+    /** As above, cached as {@code caching} says whatever the host. */
+    static Model of(AgentSettings s, Supplier<String> tokens, String cacheKey, Caching caching) {
         return switch (s.provider()) {
             case ANTHROPIC -> s.console() ? new Signed(s, tokens) : claude(s, b -> b.apiKey(s.apiKey()));
             case CODEX, CLAUDE_CODE -> throw new IllegalArgumentException(s.provider()
@@ -31,9 +44,20 @@ final class Models {
             case OPENAI -> {
                 var b = OpenAIChatModel.builder().apiKey(s.apiKey().isBlank() ? "none" : s.apiKey()).modelName(s.model())
                         .stream(true);
+                var options = GenerateOptions.builder();
                 if (s.effort() != AgentSettings.Effort.LOW) {
-                    b.generateOptions(GenerateOptions.builder().reasoningEffort(s.effort().reasoning).build());
+                    options.reasoningEffort(s.effort().reasoning);
                 }
+                switch (caching.kind()) {
+                    case MARKS -> options.cacheControl(true);
+                    case KEYED -> {
+                        if (!cacheKey.isBlank()) {
+                            options.additionalBodyParam("prompt_cache_key", cacheKey);
+                        }
+                    }
+                    case AUTOMATIC -> { }
+                }
+                b.generateOptions(options.build());
                 if (!s.baseUrl().isBlank()) {
                     b.baseUrl(s.baseUrl());
                 }
@@ -42,22 +66,27 @@ final class Models {
         };
     }
 
+    /** The tokens of settings that use a key, not the Console account: there are none. */
+    static final Supplier<String> NO_TOKENS = () -> {
+        throw new IllegalStateException("Not signed in to an Anthropic Console account");
+    };
+
     /** {@link #of(AgentSettings, Supplier)} for settings with a key. */
     static Model of(AgentSettings s) {
-        return of(s, () -> {
-            throw new IllegalStateException("Not signed in to an Anthropic Console account");
-        });
+        return of(s, NO_TOKENS);
     }
 
     /**
      * Claude with adaptive thinking (the current models reject a fixed thinking budget) at the chosen effort,
-     * authenticated as {@code auth} says.
+     * authenticated as {@code auth} says, with prompt caching: the tools and the system prompt, and the
+     * conversation up to its newest message, are marked to be cached, so each step reads what the step before
+     * wrote at a tenth of the price.
      */
     static AnthropicChatModel claude(AgentSettings s,
                                      java.util.function.UnaryOperator<AnthropicChatModel.Builder> auth) {
         var b = auth.apply(AnthropicChatModel.builder()).modelName(s.model()).stream(true)
                 .contextWindowSize(s.contextWindow())
-                .defaultOptions(GenerateOptions.builder().maxTokens(MAX_TOKENS)
+                .defaultOptions(GenerateOptions.builder().maxTokens(MAX_TOKENS).cacheControl(true)
                         .additionalBodyParam("thinking", Map.of("type", "adaptive"))
                         .additionalBodyParam("output_config", Map.of("effort", s.effort().claude)).build());
         if (!s.baseUrl().isBlank()) {

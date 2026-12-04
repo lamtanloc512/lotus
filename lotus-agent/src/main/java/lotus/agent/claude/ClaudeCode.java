@@ -76,6 +76,7 @@ public final class ClaudeCode implements AutoCloseable {
     private final Patience patience;
     private final Map<String, Proc> procs = new ConcurrentHashMap<>(); // Lotuspad session → its process
     private final Map<String, String> ids = new ConcurrentHashMap<>(); // Lotuspad session → Claude Code's session
+    private final Map<Path, ClaudeEvents.Listed> listed = new ConcurrentHashMap<>(); // folder → what it loaded last
     private final AtomicLong requests = new AtomicLong();
     private final Set<String> starting = ConcurrentHashMap.newKeySet(); // sessions whose request is being written
 
@@ -618,6 +619,65 @@ public final class ClaudeCode implements AutoCloseable {
         }
     }
 
+    /**
+     * What Claude Code puts in front of a request in {@code root}: the memory files it reads (the user's
+     * {@code ~/.claude/CLAUDE.md}, the project's {@code CLAUDE.md}, {@code .claude/CLAUDE.md} and
+     * {@code CLAUDE.local.md}) and what its last start in that folder listed; its own prompt and the tools' schemas
+     * are its own and not measured.
+     */
+    public lotus.agent.Context context(Path root) {
+        var parts = new java.util.ArrayList<lotus.agent.Context.Part>();
+        var every = lotus.agent.Context.Sent.EVERY;
+        var unmeasured = lotus.agent.Context.UNMEASURED;
+        parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.SYSTEM, "Claude Code's prompt", "Claude Code",
+                unmeasured, every, "Claude Code writes it and does not show it"));
+        var home = Path.of(System.getProperty("user.home"), ".claude", "CLAUDE.md");
+        var dir = root.toAbsolutePath().normalize();
+        for (var file : java.util.List.of(home, dir.resolve("CLAUDE.md"), dir.resolve(".claude").resolve("CLAUDE.md"),
+                dir.resolve("CLAUDE.local.md"))) {
+            if (java.nio.file.Files.isRegularFile(file)) {
+                long size;
+                try {
+                    size = java.nio.file.Files.size(file);
+                } catch (java.io.IOException e) {
+                    size = unmeasured;
+                }
+                parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.MEMORY, file.getFileName().toString(),
+                        file.toString(), (int) Math.min(size, Integer.MAX_VALUE), every,
+                        file.equals(home) ? "Yours, for every project" : "The project's"));
+            }
+        }
+        var l = listed.get(dir);
+        if (l == null) {
+            parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.TOOL, "Claude Code's tools", "Claude Code",
+                    unmeasured, every, "Listed once Claude Code has started in this folder"));
+            return new lotus.agent.Context(parts, "Claude Code marks its own requests for the prompt cache.");
+        }
+        add(parts, lotus.agent.Context.Kind.SKILL, l.skills(), lotus.agent.Context.Sent.EVERY, "Its description; the body when used");
+        add(parts, lotus.agent.Context.Kind.AGENT, l.agents(), lotus.agent.Context.Sent.EVERY, "Its description");
+        add(parts, lotus.agent.Context.Kind.COMMAND, l.commands().stream().map(c -> "/" + c).toList(),
+                lotus.agent.Context.Sent.ON_USE, "Sent as the request when typed");
+        add(parts, lotus.agent.Context.Kind.TOOL, l.tools().stream().filter(t -> !t.startsWith("mcp__")).toList(),
+                every, "");
+        for (var server : l.mcpServers()) {
+            var name = server.contains(": ") ? server.substring(0, server.indexOf(": ")) : server;
+            var tools = l.tools().stream().filter(t -> t.startsWith("mcp__" + name + "__")).toList();
+            parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.MCP, name, "Claude Code's settings",
+                    unmeasured, every, (server.contains(": ") ? server.substring(server.indexOf(": ") + 2) + "; " : "")
+                    + tools.size() + (tools.size() == 1 ? " tool" : " tools")));
+        }
+        add(parts, lotus.agent.Context.Kind.PLUGIN, l.plugins(), lotus.agent.Context.Sent.EVERY,
+                "Its skills, agents, commands and hooks are among the rows above");
+        return new lotus.agent.Context(parts, "Claude Code marks its own requests for the prompt cache.");
+    }
+
+    private static void add(java.util.List<lotus.agent.Context.Part> parts, lotus.agent.Context.Kind kind,
+                            java.util.List<String> names, lotus.agent.Context.Sent sent, String note) {
+        for (var name : names) {
+            parts.add(new lotus.agent.Context.Part(kind, name, "Claude Code", lotus.agent.Context.UNMEASURED, sent, note));
+        }
+    }
+
     /** The tools whose result may have changed files. */
     private static final Set<String> CHANGING = Set.of("edit_file", "write_file", "multi_edit", "execute");
 
@@ -643,6 +703,7 @@ public final class ClaudeCode implements AutoCloseable {
                         ids.put(session, id);
                     }
                 }
+                case ClaudeEvents.Listed l -> listed.put(p.root.toAbsolutePath().normalize(), l);
                 case ClaudeEvents.Agent(var event) -> {
                     var agent = event instanceof AgentEvent.Within w ? w.agent() : "";
                     Consumer<AgentEvent> out = agent.isEmpty() ? emit : x -> emit.accept(new AgentEvent.Within(agent, x));
@@ -827,11 +888,24 @@ public final class ClaudeCode implements AutoCloseable {
         }
     }
 
-    /** Ends every session's process. */
+    /** Ends every session's process and waits for them to be gone, 4 s at most. */
     @Override
     public void close() {
+        var running = List.copyOf(procs.values());
         for (var session : List.copyOf(procs.keySet())) {
             stop(session);
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+        for (var p : running) { // each stop gives its process 3 s, then ends it: wait for that
+            try {
+                long left = deadline - System.nanoTime();
+                if (left <= 0 || !p.process.waitFor(left, TimeUnit.NANOSECONDS)) {
+                    p.process.destroyForcibly();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                p.process.destroyForcibly();
+            }
         }
     }
 }

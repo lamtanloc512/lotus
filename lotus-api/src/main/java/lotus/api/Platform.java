@@ -15,7 +15,7 @@ public enum Platform {
     /** Linux and other Unix desktops: Control is the command key. */
     LINUX;
 
-    private static final Platform CURRENT = of(System.getProperty("os.name", ""));
+    private static final Platform CURRENT = of(System.getProperty("lotus.platform", System.getProperty("os.name", "")));
 
     /** The platform for an {@code os.name} value. Pure. */
     public static Platform of(String osName) {
@@ -26,7 +26,11 @@ public enum Platform {
         return os.startsWith("windows") ? WINDOWS : LINUX;
     }
 
-    /** The platform this JVM runs on (fixed for the life of the process). */
+    /**
+     * The platform this JVM runs on (fixed for the life of the process): the system property {@code lotus.platform}
+     * ({@code mac}, {@code windows} or {@code linux}) when set, so tests can hold one platform's conventions on any
+     * machine, else {@code os.name}.
+     */
     public static Platform current() {
         return CURRENT;
     }

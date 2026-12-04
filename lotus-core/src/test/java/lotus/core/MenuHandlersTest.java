@@ -14,7 +14,7 @@ import net.jqwik.api.Property;
 import net.jqwik.api.constraints.FloatRange;
 import net.jqwik.api.constraints.IntRange;
 
-/** Double clicks, menus on a secondary click, menu items that press keys, and where a menu opens. */
+/** Double clicks, menus on a secondary click, the middle button, menu items that press keys, and where a menu opens. */
 class MenuHandlersTest {
 
     private static final Ui<Object> UI = Ui.of();
@@ -62,6 +62,24 @@ class MenuHandlersTest {
         assertThat(sent(inner)).containsExactly("inner");
         var outer = feed(Interaction.initial(), new Pointer.SecondaryDown(Point.of(x, y)), m);
         assertThat(sent(outer)).containsExactly(new Anchor(x, y, 200, 100));
+    }
+
+    /**
+     * The middle button sends the message of the deepest node that takes it, and nothing else: no press, no menu, no
+     * focus; over a node that takes none, nothing.
+     */
+    @Property(tries = 100)
+    void theMiddleButtonSendsOnlyTheDeepestMiddlePress(@ForAll @IntRange(min = 1, max = 199) int x,
+                                                       @ForAll @IntRange(min = 31, max = 99) int y) {
+        Node<Object> tab = UI.row(UI.input("hello", "", v -> "edit:" + v).width(60)).height(30).onPress("press")
+                .onContextMenu(a -> "menu").onMiddlePress("close");
+        Node<Object> tree = UI.column(tab, UI.row().grow(1).onPress("rest")).grow(1);
+        var m = Layout.measure(UI.column(tree).grow(1), lotus.core.Size.of(200, 100), Trees.TEXT);
+        var on = feed(Interaction.initial(), new Pointer.MiddleDown(Point.of(x, 10)), m);
+        assertThat(sent(on)).containsExactly("close");
+        assertThat(on.state().focus()).isEmpty();
+        var off = feed(Interaction.initial(), new Pointer.MiddleDown(Point.of(x, y)), m);
+        assertThat(sent(off)).isEmpty();
     }
 
     /** A menu item that presses mod-a for the field that has focus selects its text, and the menu closes. */

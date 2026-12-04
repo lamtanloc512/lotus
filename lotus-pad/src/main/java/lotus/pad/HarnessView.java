@@ -144,6 +144,7 @@ final class HarnessView {
             keyed.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()).key("reopened"));
         }
         keyed.addAll(transcript(m, s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k));
+        summary(m, s, k).ifPresent(card -> keyed.add(entering(card, k).key("summary")));
         if (s.phase() == Session.Phase.ASKING) {
             keyed.add(entering(approval(s, k), k).key("asking"));
         } else if (s.phase() == Session.Phase.RUNNING && !lives(s)) {
@@ -155,6 +156,80 @@ final class HarnessView {
         // what went wrong or finished shows as a notification in the corner, not as a line here
         return ui.column(header(m, k).key("header"), transcript.key("transcript-" + s.id()), composer(m, k).key("composer"))
                 .grow(1);
+    }
+
+    /**
+     * Where session {@code s}'s summary stands, under its conversation: a quiet line with a spinner while it is made
+     * in the background; once made because the context filled, a card that says how full the window is and how much
+     * the summary stands for, with Use the summary, Keep the full conversation and the summary's text to read; a line
+     * while a chosen summary waits for the turn to end; once the conversation was kept, a quiet card that keeps the
+     * summary at hand (use it, read it, or let it go). Nothing otherwise.
+     */
+    static Optional<Node<Pad.Msg>> summary(Pad.Model m, Session s, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var h = m.harness();
+        var state = h.layout().summary(s.id());
+        var line = (java.util.function.Function<String, Node<Pad.Msg>>) text -> ui.row(
+                k.spinner(12, t.mutedForeground()), k.text(text, Type.SM).color(t.mutedForeground()))
+                .gap(t.space(2)).align(Align.CENTER);
+        return switch (state) {
+            case Compaction.Running r -> Optional.of(line.apply(
+                    "Summing up the conversation in the background · the agent goes on meanwhile"));
+            case Compaction.Ready r when !Compaction.fits(r.upTo(), r.last(), s) -> Optional.empty();
+            case Compaction.Ready r when r.take() -> Optional.of(line.apply(
+                    "The summary goes in when this turn ends."));
+            case Compaction.Ready r -> {
+                var use = ContextUse.of(s.usage(), h.model(), h.layout().chat().models().entries());
+                var at = m.prefs().agent().compactAt();
+                boolean open = h.layout().chat().open(Chat.summaryKey(s.id()), false);
+                var said = use.known() ? "The conversation fills " + use.percent() + "% of the window ("
+                        + tokens(use.used()) + " of " + tokens(use.window()) + " tokens); summaries are made at "
+                        + at.percent(h.model()) + "% for " + h.model() + "."
+                        : "The conversation holds " + tokens(use.used()) + " tokens.";
+                var stands = " The summary is about " + tokens(r.summary().length() / 4) + " tokens and stands for the "
+                        + r.upTo() + " items before it. With it, the model reads the summary and what came after,"
+                        + " from the next request on; the transcript stays as it is.";
+                var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+                parts.add(ui.row(k.icon(Icons.HISTORY, 14).color(t.foreground()),
+                        k.text("A summary of the conversation is ready", Type.SM).fontWeight(FontWeight.MEDIUM)
+                                .color(t.foreground())).gap(t.space(1.5f)).align(Align.CENTER).key("title"));
+                parts.add(k.text(said + stands, Type.SM).color(t.mutedForeground()).key("said"));
+                if (open) {
+                    parts.add(ui.column(k.text(r.summary().strip(), Type.SM).color(t.mutedForeground()))
+                            .padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border())
+                            .maxHeight(320).scrollY(lotus.api.ScrollAnchor.START).key("text"));
+                }
+                parts.add(ui.row(k.button("Use the summary", new Harness.UseSummary(s.id()), Kit.Variant.PRIMARY, Kit.Size.SM),
+                        k.button("Keep the full conversation", new Harness.KeepConversation(s.id()), Kit.Variant.GHOST,
+                                Kit.Size.SM),
+                        quiet(k, open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, open ? "Hide the summary"
+                                : "Read the summary", new Harness.ShowSummary(s.id()))).gap(t.space(2)).align(Align.CENTER).key("actions"));
+                yield Optional.of(ui.column(parts).gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd())
+                        .border(1, t.border()).background(t.card()));
+            }
+            case Compaction.Idle i -> Optional.empty();
+            case Compaction.Declined d -> Compaction.waiting(d, s).map(r -> {
+                boolean open = h.layout().chat().open(Chat.summaryKey(s.id()), false);
+                var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+                parts.add(ui.row(k.icon(Icons.HISTORY, 14).color(t.mutedForeground()),
+                        k.text("The full conversation is kept. Its summary stays here if you change your mind.",
+                                Type.SM).color(t.mutedForeground()).grow(1),
+                        k.iconButton(Icons.X, new Harness.DropSummary(s.id()), Kit.Size.XS))
+                        .gap(t.space(1.5f)).align(Align.CENTER).key("title"));
+                if (open) {
+                    parts.add(ui.column(k.text(r.summary().strip(), Type.SM).color(t.mutedForeground()))
+                            .padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border())
+                            .maxHeight(320).scrollY(lotus.api.ScrollAnchor.START).key("text"));
+                }
+                parts.add(ui.row(quiet(k, Icons.HISTORY, "Use the summary", new Harness.UseSummary(s.id())),
+                        quiet(k, open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, open ? "Hide the summary"
+                                : "Read the summary", new Harness.ShowSummary(s.id()))).gap(t.space(1)).align(Align.CENTER)
+                        .key("actions"));
+                return (Node<Pad.Msg>) ui.column(parts).gap(t.space(1)).padding(Insets.symmetric(t.space(2), t.space(3)))
+                        .radius(t.radiusMd()).border(1, t.border());
+            });
+        };
     }
 
     /**
@@ -218,13 +293,20 @@ final class HarnessView {
                     .color(error ? t.destructive() : t.mutedForeground());
             case Session.Checkpoint _ -> null;
             case Session.Plan(var todos) -> plan(todos, k);
-            case Session.Summary(var text) -> ui.column(
-                            ui.row(k.icon(Icons.HISTORY, 14).color(t.mutedForeground()),
-                                    k.text("Conversation compacted. The agent goes on from this summary:", Type.XS)
-                                            .fontWeight(FontWeight.MEDIUM).color(t.mutedForeground())).gap(t.space(1.5f))
-                                    .align(Align.CENTER),
-                            k.text(text.strip(), Type.SM).color(t.mutedForeground()))
-                    .gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border());
+            case Session.Summary(var text) -> {
+                var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+                parts.add(ui.row(k.icon(Icons.HISTORY, 14).color(t.mutedForeground()),
+                                k.text("Conversation compacted. The agent goes on from this summary:", Type.XS)
+                                        .fontWeight(FontWeight.MEDIUM).color(t.mutedForeground())).gap(t.space(1.5f))
+                        .align(Align.CENTER).key("title"));
+                parts.add(k.text(text.strip(), Type.SM).color(t.mutedForeground()).key("text"));
+                if (!s.busy() && Compaction.undo(s, at).isPresent()) {
+                    parts.add(ui.row(quiet(k, Icons.UNDO, "Go back to the full conversation",
+                            new Harness.RestoreConversation(s.id(), at))).key("restore"));
+                }
+                yield ui.column(parts).gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd())
+                        .border(1, t.border());
+            }
             case Session.SubAgent _ -> null;
         });
     }
@@ -1382,6 +1464,9 @@ final class HarnessView {
         if (d instanceof Harness.AgentView v) {
             return SubAgentsView.dialog(m, v, k, theme);
         }
+        if (d instanceof Harness.ContextView v) {
+            return ContextTable.dialog(m, v, k, theme);
+        }
         if (d instanceof GitPanel.Diff g) {
             return GitPanel.dialog(m, g, k, theme);
         }
@@ -1397,6 +1482,7 @@ final class HarnessView {
             case Settings.Open _ -> throw new IllegalStateException("drawn by SettingsView");
             case Harness.RewindView _ -> throw new IllegalStateException("drawn by rewindDialog");
             case Harness.AgentView _ -> throw new IllegalStateException("drawn by SubAgentsView");
+            case Harness.ContextView _ -> throw new IllegalStateException("drawn by ContextTable");
             case GitPanel.Diff _ -> throw new IllegalStateException("drawn by GitPanel");
             case Review.Open _ -> throw new IllegalStateException("drawn by Review");
             case Harness.HeadView(var change, var head) -> {

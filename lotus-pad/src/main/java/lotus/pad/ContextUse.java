@@ -31,8 +31,8 @@ record ContextUse(Session.Usage usage, int window, Source source) {
         NORMAL, WARNING, DANGER
     }
 
-    /** From here the bar warns: a step before the session is compacted by itself. */
-    static final double WARN_AT = Harness.COMPACT_AT - 0.1;
+    /** From here the bar warns: the window is filling, whatever share the conversation is summed up at. */
+    static final double WARN_AT = 0.7;
 
     /** From here the bar says danger: the window is nearly full. */
     static final double DANGER_AT = 0.95;
@@ -89,9 +89,9 @@ record ContextUse(Session.Usage usage, int window, Source source) {
         return (int) Math.round(100 * fraction());
     }
 
-    /** Whether the session is compacted by itself when its turn ends. */
-    boolean due() {
-        return known() && used() >= Harness.COMPACT_AT * window;
+    /** Whether a summary of the conversation with {@code model} is made when its turn ends, at the shares {@code at}. */
+    boolean due(lotus.agent.CompactAt at, String model) {
+        return at.due(used(), window, model);
     }
 
     /** How worried to look. */

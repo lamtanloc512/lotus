@@ -667,7 +667,12 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         return new Position(end.line(), end.column(), end.index(), Math.abs(end.index() - from), from);
     }
 
-    /** The sessions: those of the workspace that are not open already, in their order, the shown one shown. */
+    /**
+     * The sessions: those of the workspace that are not open already, in their order, the shown one shown. A tab
+     * nothing was asked in takes an open session nothing was asked in before a new one is made, so bringing a workspace
+     * back over a window that shows it adds no tab; of its tabs nothing was asked in, one comes back, since more hold
+     * nothing.
+     */
     private static Pad.Model sessions(Pad.Model m, Found f) {
         var w = f.workspace();
         if (f.sessions().isEmpty()) {
@@ -678,6 +683,13 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         boolean untouched = h.sessions().size() == 1 && first.items().isEmpty() && h.draft().isEmpty()
                 && !first.busy() && h.library().files().isEmpty();
         var open = new java.util.HashSet<>(h.library().files().values());
+        var blank = new java.util.ArrayDeque<String>(); // open sessions nothing was asked in, each taken once
+        for (var s : h.sessions()) {
+            if (s.items().isEmpty() && !s.busy()) {
+                blank.add(s.id());
+            }
+        }
+        var taken = new java.util.HashSet<String>();
         var target = "";
         int place = 0;
         for (var l : f.sessions()) {
@@ -688,9 +700,15 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             } else if (l.saved().isPresent()) {
                 id = h.library().files().entrySet().stream().filter(e -> e.getValue().equals(l.tab().file().get()))
                         .map(Map.Entry::getKey).findFirst().orElse("");
+            } else if (l.tab().file().isEmpty() && !taken.isEmpty()) {
+                id = taken.iterator().next(); // one blank tab is enough: more hold nothing
+            } else if (l.tab().file().isEmpty() && !blank.isEmpty()) {
+                id = blank.poll();
+                taken.add(id);
             } else if (l.tab().file().isEmpty()) {
                 h = h.fresh(m.prefs().defaultMode());
                 id = h.session().id();
+                taken.add(id);
             } else {
                 id = ""; // its file cannot be read: left out
             }
@@ -699,7 +717,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             }
             place++;
         }
-        if (untouched) {
+        if (untouched && !taken.contains(first.id())) {
             h = h.without(0, m.prefs().defaultMode());
         }
         if (target.isEmpty() && w.session() >= 0) { // the shown one is gone: the last that came back

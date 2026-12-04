@@ -81,7 +81,21 @@ class ClaudeEventsLawsTest {
 
     @Example
     void theSessionStartsWithItsIdAndModel() {
-        assertThat(parse(INIT)).containsExactly(new ClaudeEvents.Started("abc-123", "claude-opus-5-5"));
+        assertThat(parse(INIT)).containsExactly(new ClaudeEvents.Started("abc-123", "claude-opus-5-5"),
+                new ClaudeEvents.Listed(List.of("Bash"), List.of(), List.of(), List.of(), List.of(), List.of()));
+    }
+
+    /** The context view lists what Claude Code loaded, by the names its start line gives. */
+    @Example
+    void theStartListsWhatClaudeCodeLoaded() {
+        var line = """
+                {"type":"system","subtype":"init","session_id":"s","model":"m","tools":["Bash","Read","mcp__git__log"],
+                 "mcp_servers":[{"name":"git","status":"connected"},{"name":"web","status":"failed"}],
+                 "slash_commands":["compact","review"],"agents":["general-purpose","Explore"],
+                 "skills":["pdf"],"plugins":[{"name":"design","path":"/p"}]}""".replace("\n", "");
+        assertThat(parse(line)).contains(new ClaudeEvents.Listed(List.of("Bash", "Read", "mcp__git__log"),
+                List.of("git: connected", "web: failed"), List.of("compact", "review"),
+                List.of("general-purpose", "Explore"), List.of("pdf"), List.of("design")));
     }
 
     @Example

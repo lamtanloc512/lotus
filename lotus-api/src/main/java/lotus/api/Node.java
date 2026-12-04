@@ -242,6 +242,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return handler(new Handler.OnDoublePress<>(message));
         }
 
+        /** Sends {@code message} when the middle button goes down on this box; see {@link Handler.OnMiddlePress}. */
+        public Box<M> onMiddlePress(M message) {
+            return handler(new Handler.OnMiddlePress<>(message));
+        }
+
         /** Sends {@code toMessage} of the point when the user asks for a menu here; see {@link Handler.OnContextMenu}. */
         public Box<M> onContextMenu(java.util.function.Function<Anchor, ? extends M> toMessage) {
             return handler(new Handler.OnContextMenu<>(toMessage));

@@ -522,9 +522,8 @@ public final class PtySpike {
             pty.stop(500);
             stopped = pty.exit(5);
             double took = (System.nanoTime() - s0) / 1e6;
-            Thread.sleep(100);
-            jobSurvived = ProcessHandle.of(job).map(ProcessHandle::isAlive).orElse(false);
-            log.printf("stop: shell %s in %.1f ms; descendants were %s; background job %d alive 100 ms later: %s%n",
+            jobSurvived = outlives(job, 2_000);
+            log.printf("stop: shell %s in %.1f ms; descendants were %s; background job %d still running 2 s later: %s%n",
                     stopped, took, family, job, jobSurvived);
         }
 
@@ -572,6 +571,33 @@ public final class PtySpike {
         return new Report(transcript, tty, sizeBefore, sizeAfter, winch, interrupted, exit, stopped, jobSurvived,
                 holderShell, holderKeptSlaveOpen, closeMillis, shortSessions, fdsBefore, fdsAfter, threadsBefore,
                 threadsAfter, children);
+    }
+
+    /**
+     * Whether process {@code pid} still runs after {@code millis}: a killed process whose parent is gone waits as a
+     * zombie until the system's init reaps it, which some containers do late, so a zombie counts as ended.
+     */
+    static boolean outlives(long pid, long millis) throws InterruptedException {
+        long end = System.nanoTime() + millis * 1_000_000;
+        while (running(pid)) {
+            if (System.nanoTime() > end) {
+                return true;
+            }
+            Thread.sleep(20);
+        }
+        return false;
+    }
+
+    private static boolean running(long pid) {
+        if (ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)) {
+            try {
+                var stat = Files.readString(Path.of("/proc", Long.toString(pid), "stat"));
+                return stat.charAt(stat.lastIndexOf(')') + 2) != 'Z';
+            } catch (java.io.IOException | RuntimeException e) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Prints the report: {@code java --enable-native-access=ALL-UNNAMED ... lotus.process.spike.PtySpike}. */

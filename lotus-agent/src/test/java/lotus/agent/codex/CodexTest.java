@@ -150,4 +150,21 @@ class CodexTest {
     void findsCodexOnThePath() {
         assertThat(Codex.find(List.of(dir.resolve("none"), dir))).contains(codex);
     }
+
+    /** The context view names the MCP servers of Codex's settings: each table once, quoted names unquoted. */
+    @Example
+    void theMcpServersOfItsSettingsAreNamedOnce() {
+        var config = """
+                model = "gpt-5"
+                [mcp_servers.git]
+                command = "git-mcp"
+                [mcp_servers.git.env]
+                X = "1"
+                  [mcp_servers."web search"]
+                url = "https://example.com"
+                [profiles.fast]
+                """;
+        assertThat(Codex.mcpServers(config)).containsExactly("git", "web search");
+        assertThat(Codex.mcpServers("")).isEmpty();
+    }
 }

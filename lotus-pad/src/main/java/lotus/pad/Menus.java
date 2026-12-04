@@ -796,21 +796,28 @@ final class Menus {
     }
 
     /** One sentence under the numbers: what to know about the window now. */
-    static String contextHint(ContextUse use, Harness.State h) {
+    static String contextHint(ContextUse use, Pad.Model m) {
+        var h = m.harness();
         if (!use.counted()) {
             return "Counted after the model's first reply.";
         }
         if (!use.known()) {
             return "The window's size is shown once the model's backend reports it.";
         }
-        if (use.due() && h.session().busy()) {
-            return "The session is compacted by itself when this turn ends.";
+        var at = m.prefs().agent().compactAt();
+        var state = h.layout().summary(h.session().id());
+        if (state instanceof Compaction.Running) {
+            return "A summary of the conversation is being made in the background; you choose whether to use it.";
         }
-        if (use.due()) {
-            return "Nearly full: compact now, or the next turn's end does it.";
+        if (state instanceof Compaction.Ready) {
+            return "A summary of the conversation is ready in the chat: use it to free the window, or keep everything.";
         }
-        return "Everything the model reads each call: the conversation, files, system prompt and tools. Compacts by itself at "
-                + Math.round(100 * Harness.COMPACT_AT) + "%.";
+        if (use.due(at, h.model())) {
+            return "Past " + at.percent(h.model()) + "%: a summary is made when this turn ends, or compact now.";
+        }
+        return "Everything the model reads each call: the conversation, files, system prompt and tools. Summed up at "
+                + at.percent(h.model()) + "%" + (lotus.agent.CompactAt.strong(h.model()) ? " for a strong model" : "")
+                + ", in the background.";
     }
 
     /**
@@ -864,7 +871,7 @@ final class Menus {
         rows.add(ui.column(facts).gap(t.space(1)).key("facts"));
         height += facts.size() * line + (facts.size() - 1) * t.space(1);
 
-        rows.add(ui.column(k.text(contextHint(use, h), Type.XS).color(t.mutedForeground()).maxLines(3)).height(3 * line).key("hint"));
+        rows.add(ui.column(k.text(contextHint(use, m), Type.XS).color(t.mutedForeground()).maxLines(3)).height(3 * line).key("hint"));
         height += 3 * line;
 
         var actions = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
@@ -872,6 +879,7 @@ final class Menus {
         if (canCompact) {
             actions.add(HarnessView.quiet(k, Icons.SCISSORS, "Compact now", new Harness.Compact()).key("compact"));
         }
+        actions.add(HarnessView.quiet(k, Icons.LIST, "What it carries", new Harness.ShowContext()).key("carries"));
         actions.add(HarnessView.quiet(k, Icons.PLUS, "New session", new Harness.NewSession()).key("new"));
         rows.add(ui.row(actions).gap(t.space(1)).align(Align.CENTER).key("actions"));
         height += k.metrics(Kit.Size.XS).height();

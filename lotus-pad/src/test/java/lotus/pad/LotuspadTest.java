@@ -403,4 +403,22 @@ class LotuspadTest {
         assertThat(app.state().menu()).map(Menus.Menu::target).contains(new Menus.Tab(0));
         assertThat(app.dump()).contains("text \"Close Left\"").contains("text \"Pin Tab\"");
     }
+
+    /** The middle button closes a file's tab, as its close button does; a pinned tab stays. */
+    @Example
+    void theMiddleButtonClosesATab() {
+        var app = pad().doubleClick("notes.txt").settle();
+        app.press("src").settle().doubleClick("Main.java").settle();
+        app.middleClick(tabAt(app, 0)[0], tabAt(app, 0)[1]).settle();
+        assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("Main.java");
+        app.send(new Menus.Pin(0, true)).settle();
+        app.middleClick(tabAt(app, 0)[0], tabAt(app, 0)[1]).settle();
+        assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("Main.java");
+    }
+
+    private static float[] tabAt(Headless<Pad.Model, Pad.Msg> app, int index) {
+        var tab = app.dump().lines().filter(l -> l.contains("onPress=Show[index=" + index + "]")).findFirst().orElseThrow();
+        var nums = tab.substring(tab.indexOf('[') + 1, tab.indexOf(']')).split("[ ,x]+");
+        return new float[] {Float.parseFloat(nums[0]) + 20, Float.parseFloat(nums[1]) + 10};
+    }
 }

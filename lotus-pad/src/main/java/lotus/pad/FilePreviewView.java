@@ -57,6 +57,7 @@ final class FilePreviewView {
             pills.add(k.tab(PadView.fileGlyph(k, tab.name(), PadView.GLYPH), name, shown, false,
                             k.iconButton(Icons.X, new Harness.PreviewClose(tab.path()), Kit.Size.XS),
                             new Harness.PreviewShow(tab.path()))
+                    .onMiddlePress(new Harness.PreviewClose(tab.path()))
                     .onDoublePress(new Harness.PreviewEditor(tab.path(), 0)).key("tab-" + tab.path()));
         }
         // tabs keep their names and wrap onto another line when there are many: the strip never clips the shown one
