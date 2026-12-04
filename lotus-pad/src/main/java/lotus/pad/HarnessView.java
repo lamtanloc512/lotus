@@ -880,7 +880,8 @@ final class HarnessView {
      */
     private static Node<Pad.Msg> reply(String text, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
         return REPLIES.get(new Drawn(text, k.theme(), syntax), d -> {
-            var look = new MarkdownView.Look(Type.SM, (f, i) -> codeBlock(f, d.syntax(), k), Harness.OpenChatLink::new);
+            var look = new MarkdownView.Look(Type.SM, (f, i) -> codeBlock(f, d.syntax(), k), Harness.OpenChatLink::new)
+                    .held((address, word) -> new Harness.OpenChatLink(address, word, true));
             return MarkdownView.blocks(Markdown.cached(d.text()), look, k);
         });
     }

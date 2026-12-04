@@ -34,11 +34,26 @@ final class MarkdownView {
      * @param link  what pressing a link sends, given its address
      * @param font  laid over every text after its size: a family and a size of its own (the code's, in a hover
      *              card), or nothing for the type scale's
+     * @param held  what pressing a link with the command key held sends, given its address and the word pressed;
+     *              none for the plain press's message
      */
     record Look(Type size, java.util.function.BiFunction<Markdown.Fence, Integer, Node<Pad.Msg>> fence,
-                Function<String, Pad.Msg> link, Style font) {
+                Function<String, Pad.Msg> link, Style font,
+                java.util.Optional<java.util.function.BiFunction<String, String, Pad.Msg>> held) {
         Look {
             java.util.Objects.requireNonNull(font, "font");
+            java.util.Objects.requireNonNull(held, "held");
+        }
+
+        /** In {@code font}, a command-press the same as a press. */
+        Look(Type size, java.util.function.BiFunction<Markdown.Fence, Integer, Node<Pad.Msg>> fence,
+             Function<String, Pad.Msg> link, Style font) {
+            this(size, fence, link, font, java.util.Optional.empty());
+        }
+
+        /** This look, a command-press on a link sending {@code onHeld} of its address and the word pressed. */
+        Look held(java.util.function.BiFunction<String, String, Pad.Msg> onHeld) {
+            return new Look(size, fence, link, font, java.util.Optional.of(onHeld));
         }
 
         /** In the type scale's font at {@code size}. */
@@ -227,9 +242,14 @@ final class MarkdownView {
                         : ui.row(tinted, text(piece.text().substring(body.length()), size, look, k).noWrap());
             }
             if (style.link().isPresent()) {
-                node = ui.row(node).radius(t.radiusSm()).onPress(look.link().apply(style.link().get()))
+                var address = style.link().get();
+                var box = ui.row(node).radius(t.radiusSm()).onPress(look.link().apply(address))
                         .cursor(lotus.api.Cursor.HAND).hover(Style.empty().background(k.hover()))
                         .transition(Kit.COLORS);
+                // the whole word pressed, as the element it names: "Pad.update" though its pieces differ in style
+                var pressed = word.stream().filter(p -> p.style().link().equals(style.link())).map(Piece::text)
+                        .collect(java.util.stream.Collectors.joining()).strip();
+                node = look.held().map(f -> box.onPressHeld("mod", f.apply(address, pressed))).orElse(box);
             }
             parts.add(node.key(parts.size()));
         }

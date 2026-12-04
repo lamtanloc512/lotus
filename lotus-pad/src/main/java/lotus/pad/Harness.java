@@ -692,7 +692,16 @@ final class Harness {
      * Open what a link in the conversation points to: a web page in the browser, a file (a path in the session's
      * folder, with {@code :12} or {@code #L12} for a line) in the editor.
      */
-    record OpenChatLink(String target) implements Msg {
+    record OpenChatLink(String target, String label, boolean editor) implements Msg {
+
+        /** A plain press on a link. */
+        OpenChatLink(String target) {
+            this(target, "", false);
+        }
+    }
+
+    /** The text of {@code file} was read for a link that leads to {@code line} (from 0; -1 for none) and names {@code label}. */
+    record ChatPlaceRead(java.nio.file.Path file, int line, String label, Result<Disk.Contents> contents) implements Msg {
     }
 
     /**
@@ -1266,13 +1275,30 @@ final class Harness {
                         e -> new Settings.Models(host, false, List.of(), e));
                 yield Next.of(m.harness(h.layout(h.layout().chat(chat.models(listed)))));
             }
-            case OpenChatLink(var target) when h.view() == View.AGENT
+            case OpenChatLink(var target, var label, var editor) when !editor && h.view() == View.AGENT
                     && Previews.place(h.layout().root(h.session().id(), m.root()), target).isPresent() -> {
                 var place = Previews.place(h.layout().root(h.session().id(), m.root()), target).orElseThrow();
                 yield Previews.open(m, place.path(), FilePreview.Mode.FILE, place.line());
             }
-            case OpenChatLink(var target) -> Code.update(m, new Code.OpenLink(chatLink(h.layout().root(h.session().id(),
-                    m.root()), target)), env);
+            case OpenChatLink(var target, var label, var editor) -> {
+                var address = chatLink(h.layout().root(h.session().id(), m.root()), target);
+                var place = filePlace(address);
+                if (place.isEmpty()) { // a web page, or what is no file
+                    yield Code.update(m, new Code.OpenLink(address), env);
+                }
+                // the editor, in the Editor view: from the Agent view a command-click goes there
+                var shown = h.view() == View.AGENT ? m.harness(h.view(View.EDITOR)) : m;
+                var file = place.get().getKey();
+                int line = place.get().getValue();
+                var open = shown.texts().stream().filter(d -> d.path().filter(file::equals).isPresent()).findFirst();
+                if (open.isPresent()) {
+                    yield goToElement(shown, file, line, label, open.get().text(), env);
+                }
+                yield Next.of(shown, Cmd.perform(() -> Disk.read(file), c -> new ChatPlaceRead(file, line, label, c)));
+            }
+            case ChatPlaceRead(var file, var line, var label, var contents) -> contents.fold(
+                    c -> goToElement(m, file, line, label, c instanceof Disk.Text t ? t.text() : lotus.api.Rope.empty(), env),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open " + file.getFileName(), e));
             case ResizeRight(var drag) -> {
                 if (drag.phase() == lotus.api.Drag.Phase.START) {
                     yield Next.of(m.harness(h.layout(h.layout().base(m.prefs().panel()))));
@@ -1746,6 +1772,31 @@ final class Harness {
         } catch (RuntimeException e) {
             return text;
         }
+    }
+
+    /** The file and the line (from 0; -1 for none) of a {@code file:} address with {@code #L12}, as {@link #chatLink} writes it. */
+    static Optional<java.util.Map.Entry<Path, Integer>> filePlace(String address) {
+        try {
+            var uri = new java.net.URI(address);
+            if (!"file".equalsIgnoreCase(uri.getScheme())) {
+                return Optional.empty();
+            }
+            var file = Path.of(new java.net.URI("file", uri.getAuthority(), uri.getPath(), null));
+            var fragment = uri.getFragment() == null ? "" : uri.getFragment();
+            var m = java.util.regex.Pattern.compile("^L?(\\d{1,9})").matcher(fragment);
+            return Optional.of(java.util.Map.entry(file, m.find() ? Math.max(0, Integer.parseInt(m.group(1)) - 1) : -1));
+        } catch (java.net.URISyntaxException | RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** {@code file} in the editor with the element {@code label} names near {@code line} selected ({@link ChatPlace}). */
+    private static Next<Pad.Model, Pad.Msg> goToElement(Pad.Model m, Path file, int line, String label,
+                                                        lotus.api.Rope text, Pad.Env env) {
+        var name = file.getFileName() == null ? "" : file.getFileName().toString();
+        var at = ChatPlace.element(text, line, label, name)
+                .orElse(new Lsp.Span(new Lsp.Pos(Math.max(0, line), 0), new Lsp.Pos(Math.max(0, line), 0)));
+        return Code.update(m, new Code.GoTo(file, at), env);
     }
 
     /** The changed files of the shown session, as the sidebar lists them. */

@@ -138,6 +138,37 @@ class FilePreviewTest {
         assertThat(app.state().docs()).isEmpty();
     }
 
+    /** A command-click on a link opens its file in the editor with the element the link names selected. */
+    @Example
+    void aCommandClickOnALinkOpensTheEditorWithTheElementSelected() {
+        var app = asked("The field is [Greeting.text](Greeting.java:2).");
+        app.holdCommand().press("Greeting.text").release().settle();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        var d = app.state().doc().orElseThrow();
+        assertThat(d.name()).isEqualTo("Greeting.java");
+        var found = app.state().found().orElseThrow();
+        assertThat(d.text().toString().substring(found.start(), found.end())).isEqualTo("text");
+        assertThat(Lsp.pos(d.text(), found.start()).line()).isEqualTo(1);
+        // a plain click still shows it beside the conversation
+        app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+        app.press("Greeting.text").settle();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+        assertThat(preview(app).tabs()).extracting(FilePreview.Tab::path).contains("Greeting.java");
+    }
+
+    /** With the file open, the element is selected at once; a link with no line finds the name's first use. */
+    @Example
+    void aLinkWithNoLineSelectsTheNamesFirstUse() {
+        var app = start();
+        app.send(new Harness.OpenChatLink("Greeting.java", "Greeting", true)).settle();
+        var d = app.state().doc().orElseThrow();
+        var found = app.state().found().orElseThrow();
+        assertThat(d.text().toString().substring(found.start(), found.end())).isEqualTo("Greeting");
+        app.send(new Harness.OpenChatLink("Greeting.java:3", "", true)).settle();
+        found = app.state().found().orElseThrow();
+        assertThat(app.state().doc().orElseThrow().text().toString().substring(found.start(), found.end())).isEqualTo("}");
+    }
+
     @Example
     void aLinkWithALineRevealsAndMarksItThenLetsGo() {
         var app = start();
