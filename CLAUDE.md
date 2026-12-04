@@ -132,7 +132,7 @@ mvn -q -pl lotus-pad dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 
 Look at the PNGs before calling a UI change done.
 
-Each Maven module is a JPMS module (`src/main/java/module-info.java`). Tests use JUnit 5, jqwik and AssertJ and run on the class path.
+Each Maven module is a JPMS module (`src/main/java/module-info.java`). Tests use JUnit 5, jqwik and AssertJ and run on the class path. Lotuspad's tests hold macOS's conventions on every machine (`-Dlotus.platform=mac` in `lotus-pad/pom.xml`; `Platform.current()` reads `lotus.platform` before `os.name`): they drive a headless window as a Mac, so the key map must be the Mac's too. A test about another platform's keys passes that platform explicitly.
 
 ## Working with the repo
 

@@ -134,7 +134,7 @@ mvn -q -pl lotus-pad dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 
 Xem các file PNG trước khi coi một thay đổi UI là xong.
 
-Mỗi module Maven là một module JPMS (`src/main/java/module-info.java`). Test dùng JUnit 5, jqwik và AssertJ, chạy trên class path.
+Mỗi module Maven là một module JPMS (`src/main/java/module-info.java`). Test dùng JUnit 5, jqwik và AssertJ, chạy trên class path. Test của Lotuspad giữ quy ước của macOS trên mọi máy (`-Dlotus.platform=mac` trong `lotus-pad/pom.xml`; `Platform.current()` đọc `lotus.platform` trước `os.name`): chúng điều khiển cửa sổ headless như một máy Mac, nên bảng phím cũng phải là của Mac. Test về phím của nền tảng khác thì truyền nền tảng đó một cách tường minh.
 
 ## Làm việc với repo
 
