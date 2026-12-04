@@ -202,7 +202,7 @@ final class StatusBar {
     record Page(Workspace.Page page) implements Msg {
     }
 
-    /** The menu of a server in trouble. */
+    /** The menu of the language servers: each with how it is, and the ways to restart them. */
     record ServerMenu(lotus.api.Anchor at) implements Msg {
     }
 
@@ -219,10 +219,27 @@ final class StatusBar {
         };
     }
 
-    /** The rows of the menu of a server in trouble: what it said, and the ways out. */
+    /**
+     * The rows of the servers' menu: the folder, each server with what it says of itself (the one in trouble first, in
+     * the error colour's words), then restarting them all, the log and the Settings page.
+     */
     static List<MenuEntry<Pad.Msg>> serverEntries(Pad.Model m) {
         var out = new ArrayList<MenuEntry<Pad.Msg>>();
-        trouble(m).ifPresent(t -> out.add(MenuEntry.header(t.label())));
+        var folder = m.root().getFileName() == null ? m.root().toString() : m.root().getFileName().toString();
+        out.add(MenuEntry.header(folder));
+        for (var e : servers(m)) {
+            var state = Lsp.Status.stateOf(e.getValue());
+            out.add(MenuEntry.<Pad.Msg>item(Servers.title(e.getKey()) + " server", new Code.RestartServers())
+                    .icon(switch (state) {
+                        case READY -> Icons.CHECK;
+                        case STARTING, LOADING -> Icons.LOADER_CIRCLE;
+                        case MISSING -> Icons.WARNING;
+                        case FAILED -> Icons.CIRCLE_X;
+                    }).detail(e.getValue()).enabled(false));
+        }
+        if (!servers(m).isEmpty()) {
+            out.add(MenuEntry.separator());
+        }
         out.add(MenuEntry.<Pad.Msg>item("Restart Language Servers", new Code.RestartServers()).icon(Icons.REFRESH));
         out.add(MenuEntry.<Pad.Msg>item("Open Log", new Diagnostics.OpenLog()).icon(Icons.FILE_TEXT));
         out.add(MenuEntry.<Pad.Msg>item("Language Servers\u2026", new Settings.Show(Settings.Section.SERVERS)).icon(Icons.SETTINGS));
@@ -253,7 +270,11 @@ final class StatusBar {
         } else if (!m.notice().isEmpty()) {
             left.add(text(k, m.notice(), t.foreground(), NOTICE).key("notice"));
         }
-        trouble(m).ifPresent(tr -> left.add(trouble(k, tr).key("trouble")));
+        trouble(m).ifPresentOrElse(tr -> left.add(trouble(k, tr).key("trouble")), () -> {
+            if (!agent && !servers(m).isEmpty()) {
+                left.add(serversButton(m, k).key("servers"));
+            }
+        });
         m.keys().waitingLabel(lotus.api.Platform.current())
                 .ifPresent(label -> right.add(text(k, label, t.foreground(), 0).key("chord")));
         m.tab().filter(_ -> !agent).ifPresent(tab -> facts(m, k, tab, right));
@@ -367,6 +388,18 @@ final class StatusBar {
             case WARNING -> Icons.WARNING;
             case INFO, HINT -> Icons.INFO;
         };
+    }
+
+    /**
+     * The language servers' button: a bolt, spinning while one starts; a press opens their menu, with Restart.
+     */
+    private static Node.Box<Pad.Msg> serversButton(Pad.Model m, Kit<Pad.Msg> k) {
+        var t = k.theme();
+        boolean starting = servers(m).stream().map(e -> Lsp.Status.stateOf(e.getValue()))
+                .anyMatch(x -> x == Lsp.ServerState.STARTING || x == Lsp.ServerState.LOADING);
+        Node<Pad.Msg> glyph = starting ? k.spinner(k.metrics(Kit.Size.XS).icon(), t.mutedForeground())
+                : k.icon(Icons.ZAP, k.metrics(Kit.Size.SM).icon()).color(t.mutedForeground());
+        return rank(k.item(Kit.Size.XS, false, List.of(glyph)).onPressAt(ServerMenu::new), TROUBLE);
     }
 
     /** A server in trouble: a dot, its name; a press opens the ways out. */

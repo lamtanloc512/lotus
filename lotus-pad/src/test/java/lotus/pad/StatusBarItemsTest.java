@@ -369,6 +369,22 @@ class StatusBarItemsTest {
         assertThat(app.dump()).contains("Language servers");
     }
 
+    /** A server that is well has a bolt in the bar; it opens the servers' menu, whose Restart restarts them. */
+    @Example
+    void aWellServerHasABoltThatOpensTheMenuWithRestart() {
+        var app = editor();
+        assertThat(StatusBarTest.items(StatusBarTest.bar(app))).doesNotContainKey("servers");
+        app.send(new Code.Event(Lsp.Status.ready("java", "jdtls"))).settle();
+        var bolt = item(app, "servers");
+        click(app, bolt);
+        assertThat(app.state().menu()).isPresent();
+        assertThat(app.dump()).contains("Java server", "Restart Language Servers", "Open Log");
+        app.press("Restart Language Servers").settle();
+        assertThat(app.state().menu()).isEmpty();
+        app.send(new Code.Event(Lsp.Status.failed("java", "exit code 1"))).settle();
+        assertThat(StatusBarTest.items(StatusBarTest.bar(app))).containsKey("trouble").doesNotContainKey("servers");
+    }
+
     @Example
     void aMissingServerIsTroubleOnlyForTheLanguageOfTheShownFile() {
         var app = editor();
