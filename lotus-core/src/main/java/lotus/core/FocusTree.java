@@ -26,7 +26,7 @@ public final class FocusTree {
     public record Target<M>(NodeId id, List<LayoutBox<M>> path) {
         public Target {
             Objects.requireNonNull(id, "id");
-            path = List.copyOf(path);
+            path = path instanceof Trail<M> t ? t : List.copyOf(path);
             if (path.isEmpty()) {
                 throw new IllegalArgumentException("a target's path holds at least the root");
             }
@@ -50,6 +50,65 @@ public final class FocusTree {
         /** The editor, if this is one. */
         public Optional<Node.Editor<M>> editor() {
             return box().content() instanceof Node.Editor<M> ed ? Optional.of(ed) : Optional.empty();
+        }
+    }
+
+    /**
+     * A path from the root shared with its parent's: one node more than its parent, so a walk that names every node's
+     * path builds each in constant time. Value type: immutable; its array is made the first time an inner node is read.
+     *
+     * @param <M> the message type
+     */
+    static final class Trail<M> extends java.util.AbstractList<LayoutBox<M>> implements java.util.RandomAccess {
+
+        private final Trail<M> parent;
+        private final LayoutBox<M> last;
+        private final int size;
+        private volatile LayoutBox<M>[] all;
+
+        private Trail(Trail<M> parent, LayoutBox<M> last) {
+            this.parent = parent;
+            this.last = Objects.requireNonNull(last, "last");
+            this.size = parent == null ? 1 : parent.size + 1;
+        }
+
+        /** The path of the root alone. */
+        static <M> Trail<M> of(LayoutBox<M> root) {
+            return new Trail<>(null, root);
+        }
+
+        /** This path and then {@code child}. */
+        Trail<M> then(LayoutBox<M> child) {
+            return new Trail<>(this, child);
+        }
+
+        @Override
+        public LayoutBox<M> get(int i) {
+            Objects.checkIndex(i, size);
+            if (i == size - 1) {
+                return last;
+            }
+            return array()[i];
+        }
+
+        @Override
+        public int size() {
+            return size;
+        }
+
+        @SuppressWarnings("unchecked")
+        private LayoutBox<M>[] array() {
+            var known = all;
+            if (known == null) {
+                known = (LayoutBox<M>[]) new LayoutBox<?>[size];
+                var at = this;
+                for (int i = size - 1; i >= 0; i--) {
+                    known[i] = at.last;
+                    at = at.parent;
+                }
+                all = known;
+            }
+            return known;
         }
     }
 

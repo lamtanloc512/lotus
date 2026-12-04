@@ -53,6 +53,32 @@ class ScrollingTest {
     }
 
     @Property
+    void boxesAScrollDoesNotMoveAreShared(@ForAll("trees") Node<String> tree, @ForAll("viewports") Size viewport) {
+        var m = Layout.measure(tree, viewport, Trees.TEXT);
+        var scrolled = Scrolling.boxes(m).keySet().stream().findFirst();
+        if (scrolled.isEmpty()) {
+            return;
+        }
+        var shifted = Scrolling.apply(m, Map.of(scrolled.get(), 7f));
+        assertSharedOutside(m.root(), shifted.root(), NodeId.ROOT, scrolled.get().steps());
+    }
+
+    private static void assertSharedOutside(LayoutBox<String> before, LayoutBox<String> after, NodeId id,
+                                            List<Object> scrolled) {
+        var steps = id.steps();
+        boolean above = steps.size() <= scrolled.size() && scrolled.subList(0, steps.size()).equals(steps);
+        boolean inside = steps.size() > scrolled.size() && steps.subList(0, scrolled.size()).equals(scrolled);
+        if (!above && !inside) {
+            assertThat(after).isSameAs(before);
+            return;
+        }
+        for (int i = 0; i < before.children().size(); i++) {
+            var child = before.children().get(i);
+            assertSharedOutside(child, after.children().get(i), id.child(Scrolling.step(child, i)), scrolled);
+        }
+    }
+
+    @Property
     void offsetsStayBetweenTheStartAndTheEnd(@ForAll("trees") Node<String> tree, @ForAll("viewports") Size viewport,
                                             @ForAll("gestures") List<Interaction.Event> events) {
         var m = Layout.measure(tree, viewport, Trees.TEXT);

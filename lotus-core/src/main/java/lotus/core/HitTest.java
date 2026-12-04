@@ -75,8 +75,14 @@ public final class HitTest {
 
     /** {@code true} if {@code box} handles presses ({@link Handler.OnPress} or {@link Handler.OnPressAt}). */
     public static boolean pressable(LayoutBox<?> box) {
-        return box.content() instanceof Node.Box<?> b && b.handlers().stream()
-                .anyMatch(h -> h instanceof Handler.OnPress<?> || h instanceof Handler.OnPressAt<?>);
+        if (box.content() instanceof Node.Box<?> b) {
+            for (var h : b.handlers()) {
+                if (h instanceof Handler.OnPress<?> || h instanceof Handler.OnPressAt<?>) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** The message {@code box} sends when pressed, if it handles presses with {@link Handler.OnPress}. */

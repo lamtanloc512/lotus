@@ -154,7 +154,9 @@ Output của tool được giữ tối đa 64 KB, đầu và đuôi. Với một
 
 - **Frame dùng lại** ([ADR 0059](../adr/0059-incremental-frames.vi.md)). Layout lấy lại câu trả lời của lần layout trước cho các instance node hai cây cùng có, và các phần của cuộc hội thoại được memo theo những gì chúng đọc, nên một từ được stream chỉ layout những gì đã đổi. Ở 2.000 mục: view 13,9 → 6,2 ms, layout 57,9 → 2,3 ms, refresh 35 → 15,2 ms; heap sau GC 39 MB.
 
-Vẫn tăng theo transcript: view (6,2 ms dựng và so các phần), layout (2,3 ms), và bước đầu trên mỗi cây mới, bước dựng `Index` và dịch cây theo offset cuộn. Một bước lăn chuột cũng dựng một cây đã dịch.
+- **Bước vào một cây mới rẻ hơn.** Khi dịch cây theo offset cuộn, mọi box không di chuyển (nằm ngoài mọi box đang cuộn) được giữ nguyên, và không còn box hoá một offset cho mỗi box. Đường dẫn của mỗi node trong `Index` dùng chung đường dẫn của node cha, thay vì một bản sao cho mỗi node nhận focus. `Index` cũng liệt kê các lưới terminal cần được báo kích thước, thứ mà bước refresh trước đây phải duyệt cả cây để tìm. Ở 2.000 mục, refresh cấp phát 18 MB thay vì 23 MB.
+
+Vẫn tăng theo transcript: view (6,2 ms dựng và so các phần), layout (2,3 ms), và bước đầu trên mỗi cây mới, bước dựng `Index` và dịch cuộc hội thoại đang cuộn theo offset của nó, từng box một. Một bước lăn chuột cũng dựng một cây đã dịch.
 
 ### Bộ nhớ
 

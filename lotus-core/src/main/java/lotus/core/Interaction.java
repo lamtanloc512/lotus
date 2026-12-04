@@ -812,17 +812,12 @@ public final class Interaction {
 
     /** Each grid whose box holds other than its cells is told the size it holds. */
     private static <M> void resizeGrids(Measured<M> placed, TextMeasurer text, List<Effect<M>> out) {
-        var stack = new java.util.ArrayDeque<LayoutBox<M>>();
-        stack.push(placed.root());
-        while (!stack.isEmpty()) {
-            var box = stack.pop();
-            if (box.content() instanceof Node.Grid<M> g && g.on().resize().isPresent()) {
-                var size = Grids.capacity(g, box.bounds(), Grids.metrics(g, text));
-                if (size[0] != g.cells().columns() || size[1] != g.cells().rows()) {
-                    out.add(new Send<>(g.on().resize().get().apply(size[0], size[1])));
-                }
+        for (var box : placed.index().grids().reversed()) {
+            var g = (Node.Grid<M>) box.content();
+            var size = Grids.capacity(g, box.bounds(), Grids.metrics(g, text));
+            if (size[0] != g.cells().columns() || size[1] != g.cells().rows()) {
+                out.add(new Send<>(g.on().resize().get().apply(size[0], size[1])));
             }
-            box.children().forEach(stack::push);
         }
     }
 

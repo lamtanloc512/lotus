@@ -154,7 +154,9 @@ What changed:
 
 - **Frames that reuse** ([ADR 0059](../adr/0059-incremental-frames.md)). Layout takes over the last layout's answers for the node instances both trees share, and the conversation's parts are memoized on what they read, so a streamed word lays out only what changed. At 2,000 items: view 13.9 → 6.2 ms, layout 57.9 → 2.3 ms, refresh 35 → 15.2 ms; heap after GC 39 MB.
 
-Still growing with the transcript: the view (6.2 ms of building and comparing parts), the layout (2.3 ms), and the first step on each new tree, which builds its `Index` and shifts it by the scroll offsets. A wheel step builds a shifted tree too.
+- **A new tree costs less to step into.** Shifting a tree by its scroll offsets keeps every box that does not move (outside all scrolled boxes) as it is, without boxing an offset per box. Each node's path in the `Index` shares its parent's, instead of a copy per focusable node. The `Index` also lists the terminal grids told their size, which the refresh walked the whole tree to find. The refresh allocates 18 MB instead of 23 MB at 2,000 items.
+
+Still growing with the transcript: the view (6.2 ms of building and comparing parts), the layout (2.3 ms), and the first step on each new tree, which builds its `Index` and shifts the scrolled conversation by its offset, every box in it. A wheel step builds a shifted tree too.
 
 ### Memory
 

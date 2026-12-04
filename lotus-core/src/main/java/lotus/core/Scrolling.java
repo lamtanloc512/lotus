@@ -1,6 +1,5 @@
 package lotus.core;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -100,18 +99,34 @@ public final class Scrolling {
                 () -> new Measured<>(measured.viewport(), shift(measured.root(), NodeId.ROOT, 0, 0, offsets)));
     }
 
+    @SuppressWarnings("unchecked")
     private static <M> LayoutBox<M> shift(LayoutBox<M> box, NodeId id, float dx, float dy,
                                           Map<NodeId, Float> offsets) {
-        float innerY = dy + offsets.getOrDefault(id, 0f);
-        float innerX = sideways(box) ? dx + offsets.getOrDefault(across(id), 0f) : dx;
-        var children = new ArrayList<LayoutBox<M>>(box.children().size());
-        for (int i = 0; i < box.children().size(); i++) {
-            var child = box.children().get(i);
-            children.add(shift(child, id.child(step(child, i)), innerX, innerY, offsets));
+        float innerY = dy + offset(offsets, id);
+        float innerX = sideways(box) ? dx + offset(offsets, across(id)) : dx;
+        var old = box.children();
+        LayoutBox<M>[] moved = null;
+        for (int i = 0; i < old.size(); i++) {
+            var child = old.get(i);
+            var next = shift(child, id.child(step(child, i)), innerX, innerY, offsets);
+            if (next != child && moved == null) {
+                moved = old.toArray(LayoutBox[]::new);
+            }
+            if (moved != null) {
+                moved[i] = next;
+            }
+        }
+        if (dx == 0 && dy == 0 && moved == null) {
+            return box;
         }
         var b = box.bounds();
         var bounds = dx == 0 && dy == 0 ? b : new Rect(b.x() - dx, b.y() - dy, b.width(), b.height());
-        return new LayoutBox<>(box.node(), bounds, List.copyOf(children));
+        return new LayoutBox<>(box.node(), bounds, moved == null ? old : List.of(moved));
+    }
+
+    private static float offset(Map<NodeId, Float> offsets, NodeId id) {
+        var known = offsets.get(id);
+        return known == null ? 0 : known;
     }
 
     private static <M> void collect(LayoutBox<M> box, NodeId id, Map<NodeId, LayoutBox<M>> out) {

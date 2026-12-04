@@ -11,8 +11,8 @@ import lotus.api.Style;
 /**
  * What the runtime looks for in a placed tree on every step and every frame, found in one walk: the nodes that take
  * focus, the boxes that ask to be revealed, the boxes whose look the runtime changes (hover, press, transitions,
- * entering, leaving, cycling, fading) and the first chord sink. Every later step then visits only those boxes, so a
- * step that changes nothing costs the same whatever the tree's size.
+ * entering, leaving, cycling, fading), the grids that are told their size and the first chord sink. Every later step
+ * then visits only those boxes, so a step that changes nothing costs the same whatever the tree's size.
  *
  * <p>Value type: a pure function of its tree, built once per {@link Measured} when first asked
  * ({@link Measured#index}); each list is in tree order.
@@ -36,6 +36,7 @@ final class Index<M> {
     private final List<Spot<M>> styled;
     private final List<Spot<M>> staged;
     private final List<Spot<M>> layered;
+    private final List<LayoutBox<M>> grids;
     private final Optional<Handler.OnChord<M>> chordSink;
     private final boolean cycles;
     private volatile Boolean cycling;
@@ -46,6 +47,7 @@ final class Index<M> {
         styled = List.copyOf(b.styled);
         staged = List.copyOf(b.staged);
         layered = List.copyOf(b.layered);
+        grids = List.copyOf(b.grids);
         chordSink = Optional.ofNullable(b.chordSink);
         cycles = b.cycles;
     }
@@ -53,7 +55,7 @@ final class Index<M> {
     /** The index of the tree under {@code root}, by one walk. */
     static <M> Index<M> of(LayoutBox<M> root) {
         var b = new Builder<M>();
-        b.walk(root, NodeId.ROOT, new ArrayList<>());
+        b.walk(root, NodeId.ROOT, FocusTree.Trail.of(root));
         return new Index<>(b);
     }
 
@@ -82,6 +84,11 @@ final class Index<M> {
         return layered;
     }
 
+    /** The terminal grids that ask to be told their size ({@code Grid.on().resize()}). */
+    List<LayoutBox<M>> grids() {
+        return grids;
+    }
+
     /** The first box's chord handler, in tree order. */
     Optional<Handler.OnChord<M>> chordSink() {
         return chordSink;
@@ -106,26 +113,27 @@ final class Index<M> {
         final List<Spot<M>> styled = new ArrayList<>();
         final List<Spot<M>> staged = new ArrayList<>();
         final List<Spot<M>> layered = new ArrayList<>();
+        final List<LayoutBox<M>> grids = new ArrayList<>();
         Handler.OnChord<M> chordSink;
         boolean cycles;
 
-        void walk(LayoutBox<M> box, NodeId id, List<LayoutBox<M>> path) {
-            path.add(box);
+        void walk(LayoutBox<M> box, NodeId id, FocusTree.Trail<M> path) {
             if (FocusTree.focusable(box)) {
                 focusables.add(new FocusTree.Target<>(id, path));
             }
             if (box.content() instanceof Node.Box<M> b) {
                 look(id, box, b, path);
+            } else if (box.content() instanceof Node.Grid<M> g && g.on().resize().isPresent()) {
+                grids.add(box);
             }
             var children = box.children();
             for (int i = 0; i < children.size(); i++) {
                 var child = children.get(i);
-                walk(child, id.child(Scrolling.step(child, i)), path);
+                walk(child, id.child(Scrolling.step(child, i)), path.then(child));
             }
-            path.removeLast();
         }
 
-        private void look(NodeId id, LayoutBox<M> box, Node.Box<M> b, List<LayoutBox<M>> path) {
+        private void look(NodeId id, LayoutBox<M> box, Node.Box<M> b, FocusTree.Trail<M> path) {
             var st = b.style();
             if (st.reveal().orElse(false)) {
                 revealing.add(new FocusTree.Target<>(id, path));
