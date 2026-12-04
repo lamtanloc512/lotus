@@ -999,6 +999,13 @@ class HarnessTest {
                 .isEqualTo("repo"); // a started session keeps its folder
         app.key("mod-n").settle();
         assertThat(app.dump()).contains("What should the agent do in repo-x?");
+        var checkout = app.state().root();
+        app.type("in feature").key("enter").settle();
+        app.send(new Harness.PickSession(0)).settle();
+        assertThat(app.state().root().getFileName().toString()).isEqualTo("repo");
+        app.send(new Harness.PickSession(1)).settle();
+        assertThat(app.state().root()).isEqualTo(checkout);
+        assertThat(app.state().projects().owner(checkout)).contains(repo);
     }
 
     /**
@@ -1028,6 +1035,24 @@ class HarnessTest {
     }
 
     /** History lists every session; a closed tab comes back from it. */
+    @Example
+    void stopClearsAnApprovalEvenAfterTheBackendStreamReturned() {
+        var stopped = new ArrayList<String>();
+        var app = harness(new Scripted() {
+            @Override
+            public void stop(String session) {
+                stopped.add(session);
+            }
+        });
+        app.type("Edit the greeting").key("enter").settle();
+        var session = app.state().harness().session();
+        assertThat(session.phase()).isEqualTo(Session.Phase.ASKING);
+        app.send(new Harness.Stop()).settle();
+        assertThat(stopped).containsExactly(session.id());
+        assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.IDLE);
+        assertThat(app.state().harness().session().items()).contains(new Session.Notice("Stopped", false));
+    }
+
     @Example
     void historyReopensAClosedSession() {
         var app = harness(new Scripted());

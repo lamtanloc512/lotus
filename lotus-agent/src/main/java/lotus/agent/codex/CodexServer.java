@@ -271,6 +271,7 @@ public final class CodexServer implements AutoCloseable {
         final Map<String, Map<String, String>> before = new HashMap<>(); // patch → each file's text before
         final Map<String, lotus.agent.scope.FolderSnapshot> commands = new HashMap<>(); // the folder before each
         final java.util.Set<String> shown = new java.util.HashSet<>(); // calls already on a card
+        final java.util.Set<String> pending = new java.util.LinkedHashSet<>(); // reported calls awaiting results
         final java.util.Set<String> running = ConcurrentHashMap.newKeySet(); // sub-agents' threads at work
         final Map<String, String> childTurns = new ConcurrentHashMap<>(); // a sub-agent's thread → its turn
         final java.util.Set<String> described = new java.util.HashSet<>(); // sub-agents whose thread was read
@@ -509,7 +510,7 @@ public final class CodexServer implements AutoCloseable {
                 if (attempt > 0 || !stillBusy(p, turn, thread)) {
                     break;
                 }
-                abandon(session, turn, p, thread); // an interrupted turn Codex never ended: a new process or thread
+                abandon(session, p, thread); // an interrupted turn Codex never ended: a new process or thread
             }
             turn.thread = thread;
             p.inbox(thread).clear(); // what an earlier, stopped turn left
@@ -675,8 +676,7 @@ public final class CodexServer implements AutoCloseable {
      * Gives up on the turn Codex does not end on {@code thread}: the process is ended when nothing else works on it,
      * else the session's thread is forgotten.
      */
-    private void abandon(String session, Turn turn, Proc p, String thread) {
-        turns.remove(session, turn);
+    private void abandon(String session, Proc p, String thread) {
         boolean alone = p.busy.stream().allMatch(t -> p.root(t).equals(thread));
         if (alone) {
             Report.line("Codex did not end an interrupted turn in " + Math.max(1, grace.toSeconds()) + " s: ending its app server");
@@ -704,7 +704,8 @@ public final class CodexServer implements AutoCloseable {
             }
             var now = turns.get(session);
             if (p.alive && p.busy.contains(thread) && (now == null || now == turn)) {
-                abandon(session, turn, p, thread);
+                turns.remove(session, turn);
+                abandon(session, p, thread);
             }
         });
     }
@@ -753,9 +754,17 @@ public final class CodexServer implements AutoCloseable {
     }
 
     /** Reads {@code turn}'s messages until it ends or waits for an answer. */
-    private void pump(String session, Turn turn, Consumer<AgentEvent> emit) {
+    private void pump(String session, Turn turn, Consumer<AgentEvent> out) {
         var p = turn.proc;
         var inbox = p.inbox(turn.thread);
+        Consumer<AgentEvent> emit = event -> {
+            switch (event) {
+                case AgentEvent.ToolCall call -> turn.pending.add(call.call());
+                case AgentEvent.ToolResult result -> turn.pending.remove(result.call());
+                default -> { }
+            }
+            out.accept(event);
+        };
         long heard = System.nanoTime(); // the last message
         long asked = heard; // the last look at the sub-agents
         boolean shown = false;
@@ -765,8 +774,11 @@ public final class CodexServer implements AutoCloseable {
                         : patience.tick();
                 var msg = inbox.poll(wait.toMillis(), TimeUnit.MILLISECONDS);
                 long now = System.nanoTime();
-                if (msg == null && turn.stopped) {
+                if (turn.stopped) {
                     turns.remove(session, turn);
+                    for (var call : List.copyOf(turn.pending)) {
+                        emit.accept(new AgentEvent.ToolResult(call, "Stopped", AgentEvent.Outcome.DENIED));
+                    }
                     emit.accept(new AgentEvent.Finished("", true));
                     return;
                 }
@@ -812,9 +824,7 @@ public final class CodexServer implements AutoCloseable {
                     return;
                 }
                 if (method.equals("lotus/stopped")) {
-                    turns.remove(session, turn);
-                    emit.accept(new AgentEvent.Finished("", true));
-                    return;
+                    continue; // a wake-up left by an earlier turn
                 }
                 var from = AppServerEvents.thread(msg);
                 var agent = from.isEmpty() || from.equals(turn.thread) ? "" : from; // a sub-agent's thread, or the turn's
@@ -863,7 +873,7 @@ public final class CodexServer implements AutoCloseable {
             }
             var now = turns.get(session);
             if (p.alive && p.busy.contains(thread) && now == null) {
-                abandon(session, turn, p, thread);
+                abandon(session, p, thread);
             }
         });
     }

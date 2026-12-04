@@ -469,7 +469,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
     }
 
     /** What the folder's workspace held, with what its files and sessions hold now: empty when none was kept. */
-    record Restored(Result<Optional<Found>> found) implements Msg {
+    record Restored(Path root, Result<Optional<Found>> found) implements Msg {
     }
 
     /** A write ended. */
@@ -513,7 +513,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
     static Cmd<Pad.Msg> restore(Pad.Env env, Path root) {
         var workspaces = env.workspaces();
         var sessions = env.sessions();
-        return Cmd.<Optional<Found>, Pad.Msg>perform(() -> read(workspaces, sessions, root), Restored::new);
+        return Cmd.<Optional<Found>, Pad.Msg>perform(() -> read(workspaces, sessions, root), r -> new Restored(root, r));
     }
 
     private static Optional<Found> read(HotExit.Backups store, SessionStore sessions, Path root) throws IOException {
@@ -833,7 +833,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                         }, Written::new));
             }
             case Written _ -> Next.of(m);
-            case Restored(var found) -> found.fold(f -> {
+            case Restored(var root, var _) when !root.equals(m.root()) || !live.restoring() -> Next.of(m);
+            case Restored(var _, var found) -> found.fold(f -> {
                 var done = m.live(live.restoring(false));
                 if (f.isEmpty()) {
                     return Next.<Pad.Model, Pad.Msg>of(done, Terminals.startOpen(done, env));

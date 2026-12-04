@@ -160,6 +160,29 @@ class TasksTest {
     }
 
     @Example
+    void aBackgroundTaskKeepsThePanelAndItsSelectionAndCollectsOutput() throws IOException {
+        Files.writeString(root.resolve("Makefile"), "build:\n\tcc\ntest: build\n\t./t\n");
+        var app = pad();
+        app.send(new Tasks.Show()).settle().type("build").settle().press("Run Task in Background").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
+        assertThat(app.state().terminals().open()).isFalse();
+        assertThat(port.launches.getFirst().command()).endsWith("-lc", "make build");
+        assertThat(app.state().terminals().last().map(Tasks.Task::name)).contains("make: build");
+        int build = app.state().terminals().tabs().getFirst().id();
+        var process = Terminals.Tab.pid(build);
+        port.emit(process, new lotus.process.ProcessEvent.Output(process,
+                "build output\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        app.send(new Terminals.Toggle()).settle();
+        assertThat(app.dump()).contains("build output");
+
+        app.send(new Tasks.Show()).settle().type("test").settle().press("Run Task in Background").settle();
+        assertThat(port.launches.getLast().command()).endsWith("-lc", "make test");
+        assertThat(app.state().terminals().open()).isTrue();
+        assertThat(app.state().terminals().active()).isEqualTo(build);
+        assertThat(app.state().terminals().tabs()).hasSize(2);
+    }
+
+    @Example
     void runTestsFindsTheTestTaskOrSaysThereIsNone() throws IOException {
         var app = pad();
         app.send(new Tasks.RunTests()).settle();

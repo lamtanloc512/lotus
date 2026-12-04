@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import javax.imageio.ImageIO;
+import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -104,6 +105,31 @@ class SelectionPaintTest {
         assertThat(lit(image, 150, top + lineHeight + 1)).as("the second line, past the pointer").isFalse();
         assertThat(lit(image, 150, top + 2 * lineHeight + 1)).as("the third line").isFalse();
         assertThat(lit(image, 250, 12)).as("past the words").isFalse();
+    }
+
+    @Example
+    void selectingCommandOutputUsesTheRowsAtItsPlacedWidth() {
+        var output = "First line of output\nSecond line of output\nThird line of output";
+        var row = UI.row(UI.text(output).width(0).grow(1), UI.button("Copy", "copy")).align(Align.START);
+        var transcript = UI.column(row, UI.text("Next command")).selectable();
+        var program = Program.<String, String>of("", lotus.api.Cmd.none(), (s, ui) -> transcript, (s, msg) -> lotus.api.Next.of(s));
+        var app = Headless.start(program, Size.of(300, 160), SKIA, Platform.MAC).settle();
+        var label = app.measured().root().children().getFirst().children().getFirst();
+        var bounds = label.bounds();
+        var spec = TextSpec.of(Style.empty());
+        float lineHeight = SKIA.measure("Hx", spec, Float.POSITIVE_INFINITY).height();
+        float y = bounds.y() + 1.5f * lineHeight;
+        float end = bounds.x() + SKIA.caretX("Second line of output", spec, "Second line".length());
+
+        app.down(bounds.x() + 0.1f, y).hover(end, y).up(end, y).key("mod-c");
+
+        assertThat(app.clipboard()).isEqualTo("Second line");
+        var overlay = app.overlay();
+        var placed = overlay.placed().root().children().getFirst().children().getFirst();
+        var spans = overlay.selectedIn(placed);
+        assertThat(spans).hasSize(1);
+        assertThat(spans.getFirst().y()).isEqualTo(bounds.y() + lineHeight);
+        assertThat(spans.getFirst().height()).isEqualTo(lineHeight);
     }
 
     @Example

@@ -587,8 +587,11 @@ public final class Pad {
 
         /** The same tabs over the folder {@code folder}: its panel starts closed but for the top, listed afresh. */
         Model rooted(Path folder) {
-            return new Model(folder, Map.of(), Set.of(folder), List.of(), docs, active, panel, find, replace, query,
-                    saveAs, found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+            var search = projects.search();
+            var there = projects.picked(Picked.NONE).search(search.asked(search.query(), search.options()));
+            var shown = panel == Panel.TASKS ? Panel.NONE : panel;
+            return new Model(folder, Map.of(), Set.of(folder), List.of(), docs, active, shown, find, replace, query,
+                    saveAs, found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, there, terminals.tasks(List.of()), keys, panes, imported, live, quick);
         }
 
         /** The model with row {@code row} chosen in Go to File. */
@@ -858,7 +861,7 @@ public final class Pad {
     }
 
     /** The quick-open index arrived. */
-    public record Indexed(Result<List<Path>> files) implements Msg {
+    public record Indexed(Path root, Result<List<Path>> files) implements Msg {
     }
 
     /**
@@ -1053,8 +1056,20 @@ public final class Pad {
 
     /** List the root and index it. */
     static Cmd<Msg> start(Path root) {
-        return Cmd.batch(list(root), Cmd.perform(() -> Disk.index(root, INDEX_LIMIT), Indexed::new),
-                SettingsFile.readProject(root));
+        return Cmd.batch(list(root), index(root), SettingsFile.readProject(root));
+    }
+
+    private static Cmd<Msg> index(Path root) {
+        return Cmd.perform(() -> Disk.index(root, INDEX_LIMIT), r -> new Indexed(root, r));
+    }
+
+    /** Refresh the new folder and remember it as the window's project. */
+    static Next<Model, Msg> folderOpened(Next<Model, Msg> next, Env env) {
+        var root = next.state().root();
+        return Projects.joined(Next.of(next.state().notice(""), Cmd.batch(next.cmd(), start(root), Cmd.perform(() -> {
+            env.remember().accept(root);
+            return root;
+        }, r -> new Remembered()))), root, env);
     }
 
     static Cmd<Msg> list(Path folder) {
@@ -1309,7 +1324,7 @@ public final class Pad {
         return switch (msg) {
             case Listed _, Indexed _, Opened _, Reloaded _, Changed _, Watched _, WatchEnded _, Saved _, Caret _,
                  Remembered _, Quitting _, Harness.Event _, Harness.Ended _, Harness.FileLoaded _, Harness.KeySaved _, Harness.SignedIn _, Harness.SignedOut _, Harness.CodexReady _,
-                 Harness.Done _, Harness.Configured _, Harness.Kept _, Harness.StoredListed _, Harness.ModelsListed _, Harness.Second _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
+                 Harness.Done _, Harness.StopReturned _, Harness.Configured _, Harness.Kept _, Harness.StoredListed _, Harness.ModelsListed _, Harness.Second _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.LinkOver _, Code.LinkDue _, Code.LinkProbed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
                  Code.Highlighted _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
                  Code.EditWritten _, Code.Commanded _, Code.Recheck _, Code.Restarted _, Code.ServerSettingsReady _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Blame.Rested _, Tasks.Found _, Hunks.Staged _ -> true;
@@ -1421,14 +1436,8 @@ public final class Pad {
                 yield Next.of(m, Cmd.perform(() -> choose.call().filter(java.nio.file.Files::isDirectory), FolderChosen::new)); // the stat here: on a slow mount it must not stall the window
             }
             case FolderChosen(var chosen) -> chosen.fold(
-                    folder -> folder.map(f -> {
-                        var root = f.toAbsolutePath().normalize();
-                        var there = Workspace.switched(m, root, env); // this window kept, the folder's own brought back
-                        return Projects.joined(Next.of(there.state().notice(""), Cmd.batch(there.cmd(), start(root), Cmd.perform(() -> {
-                            env.remember().accept(root);
-                            return root;
-                        }, r -> new Remembered()))), root, env); // a folder opened is a project from now on
-                    }).orElse(Next.of(m)),
+                    folder -> folder.map(f -> folderOpened(Workspace.switched(m, f.toAbsolutePath().normalize(), env),
+                            env)).orElse(Next.of(m)),
                     err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open the folder", err));
             case Remembered() -> Next.of(m);
             case UseSyntax() -> Next.of(m.doc().map(d -> lotus.kit.SyntaxTheme.parse(d.text().toString(), baseName(d.name())).fold(
@@ -1463,7 +1472,8 @@ public final class Pad {
                                 "The open folder was deleted or moved. Open another with \u2318O.")
                         : Next.of(next);
             }
-            case Indexed(var files) -> Next.of(files.fold(m::index, err -> m.notice("Cannot index the folder: " + err)));
+            case Indexed(var root, var files) -> Next.of(root.equals(m.root())
+                    ? files.fold(m::index, err -> m.notice("Cannot index the folder: " + err)) : m);
             case Open(var file, var asked) -> {
                 boolean keep = Workbench.keeps(m, asked);
                 for (int i = 0; i < m.docs().size(); i++) {
@@ -1522,7 +1532,7 @@ public final class Pad {
                     }
                 }
                 if (!cmds.isEmpty()) {
-                    cmds.add(Cmd.perform(() -> Disk.index(m.root(), INDEX_LIMIT), Indexed::new));
+                    cmds.add(index(m.root()));
                 }
                 cmds.add(Workbench.askGone(m, folders));
                 Cmd<Msg> all = Cmd.none();

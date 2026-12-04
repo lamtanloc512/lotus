@@ -426,6 +426,56 @@ class WorkspaceTest {
     }
 
     @Example
+    void choosingSessionTabsFollowsTheirProjectsInTheCurrentWindow() throws IOException {
+        var home = root;
+        var other = Files.createDirectory(root.resolve("other-project"));
+        var otherFile = Files.writeString(other.resolve("other.txt"), "other");
+        var app = launch();
+        app.type("Home request").key("enter").settle();
+        app.send(new Pad.Open(home.resolve("a.txt"))).settle();
+        app.send(new Projects.Open(other)).settle();
+        app.send(new Harness.NewSession()).settle();
+        app.type("Other request").key("enter").settle();
+        var tabs = app.state().harness().layout().tabs();
+        var savedWindow = new Workspace(false, false, Workspace.Page.FILES, false, List.of(), -1,
+                List.of(new Workspace.FileTab(otherFile, false, false, 0, 0, lotus.api.Viewport.START)), 0,
+                Optional.empty(), false, List.of(), -1, Workspace.GitLook.DEFAULT);
+        store.kept.put(other, Workspace.encode(savedWindow));
+
+        app.press("Home request").settle();
+        assertThat(app.state().root()).isEqualTo(home);
+        assertThat(app.state().harness().session().id()).isEqualTo(tabs.getFirst());
+
+        app.press("Other request").settle();
+        assertThat(app.state().root()).isEqualTo(other);
+        assertThat(app.state().harness().session().id()).isEqualTo(tabs.getLast());
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+        assertThat(app.state().harness().layout().tabs()).containsExactlyElementsOf(tabs);
+        assertThat(names(app)).containsExactly("a.txt");
+        assertThat(app.state().index()).containsExactly(otherFile);
+
+        app.send(new Harness.CloseTab(tabs.getLast())).settle();
+        assertThat(app.state().root()).isEqualTo(home);
+        assertThat(app.state().harness().session().id()).isEqualTo(tabs.getFirst());
+    }
+
+    @Example
+    void reopeningHistoryFollowsTheSavedWorkingFolder() throws IOException {
+        var other = Files.createDirectory(root.resolve("history-project"));
+        var files = new SessionFiles(sessions, 0, () -> now);
+        files.save("older", Session.start("older", Session.Mode.ASK).titled("Saved session"), other);
+        var app = launch();
+        app.send(new Harness.Reopen("older")).settle();
+        assertThat(app.state().root()).isEqualTo(other);
+        assertThat(app.state().harness().session().title()).isEqualTo("Saved session");
+
+        app.send(new Projects.Open(root)).settle();
+        app.send(new Harness.Reopen("older")).settle();
+        assertThat(app.state().root()).isEqualTo(other);
+        assertThat(app.state().harness().sessions()).hasSize(2);
+    }
+
+    @Example
     void aWorkspaceOfManyEmptyTabsBringsBackOne() {
         var blanks = java.util.Collections.nCopies(20, new Workspace.SessionTab(Optional.empty()));
         store.kept.put(root, Workspace.encode(new Workspace(true, true, Workspace.Page.FILES, false, blanks, 7, List.of(),

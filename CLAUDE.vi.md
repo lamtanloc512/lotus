@@ -37,7 +37,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0006 Chữ](docs/adr/0006-text.vi.md): glyph không hinting ở vị trí lẻ pixel; đoạn văn Skia ngắt dòng, `SkiaText` vẽ.
 - [0007 Khung cửa sổ](docs/adr/0007-window-chrome.vi.md): icon vector (`Icons`, Lucide), thanh tiêu đề tự vẽ, menu bar macOS là dữ liệu (`MacApp`).
 - [0008 Harness cho agent](docs/adr/0008-agent-harness.vi.md): `ReActAgent` của AgentScope với tool của ta trong `lotus-agent`; model phiên thuần sau `AgentPort`.
-- [0009 Phiên trên đĩa](docs/adr/0009-sessions-on-disk.vi.md): `SessionCodec`, replay, checkpoint và rewind, review, nén, hàng đợi, plan, quyền, MCP, hook, skill, subagent, inline assist, đoán dòng, CLI và ACP, worktree; backend Codex và Claude Code.
+- [0009 Phiên trên đĩa](docs/adr/0009-sessions-on-disk.vi.md): `SessionCodec`, replay, checkpoint và rewind, review, nén, hàng đợi, plan, quyền, MCP, hook, skill, subagent, inline assist, đoán dòng, CLI và ACP, worktree; backend Codex và Claude Code. Stop được ưu tiên hơn các sự kiện Codex đang chờ và kết thúc trạng thái chờ duyệt.
 - [0010 Editor](docs/adr/0010-editors.vi.md): dữ liệu `Indent` và `Syntax` (cặp, ngoặc, chú thích), scope TextMate, nhiều vùng chọn (`Multi`), wrap và fold (`DisplayMap`, `Folds`).
 - [0011 Menu của editor](docs/adr/0011-editor-menu.vi.md): bốn nhóm của Zed; mục không dùng được thì vẫn hiện, bị tắt; phím lấy từ `PadCommands.keyLabel`.
 - [0012 Command-click](docs/adr/0012-command-click.vi.md): `Assist.Links` và `Interaction.Held`; `Code.click` quyết định nhảy, liệt kê tham chiếu hay hiện popup.
@@ -47,7 +47,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0016 Cuộn](docs/adr/0016-scrolling.vi.md): độ cuộn là state của runtime theo `NodeId`; `END` bám theo nội dung mới; `scrollX` cuộn ngang (cây thư mục).
 - [0017 Bàn phím](docs/adr/0017-keyboard.vi.md): phím tắt là dữ liệu trên box, focus nằm trong runtime, ô nhập được điều khiển.
 - [0018 Git](docs/adr/0018-git.vi.md): git dòng lệnh với porcelain v2 sau `GitPort`; thanh ở lề, tô màu, trang Git (danh sách hoặc cây, nhóm, lịch sử, đồng bộ), blame, review.
-- [0019 Tiến trình](docs/adr/0019-processes.vi.md): pty qua FFM API (`PtyProcesses`), `TermFeed` ngoài UI thread, `Node.Grid`, `Terminals`, `Tasks`.
+- [0019 Tiến trình](docs/adr/0019-processes.vi.md): pty qua FFM API (`PtyProcesses`), `TermFeed` ngoài UI thread, `Node.Grid`, `Terminals`, `Tasks`. Bộ chọn task có thể chạy task trong tab terminal nền.
 - [0020 Lệnh](docs/adr/0020-commands.vi.md): dữ liệu `Command`, `Keymap` được `~/.lotuspad/keymap` của người dùng phủ lên, một `CommandRegistry`, palette.
 - [0021 Looks](docs/adr/0021-looks.vi.md): mặc định Light và Dark Modern của VS Code; `VsTheme` ánh xạ theme VS Code bất kỳ vào token; view không gọi tên màu.
 - [0022 Hình dạng con trỏ chuột](docs/adr/0022-pointer-shapes.vi.md): `lotus.api.Cursor` qua `Style.cursor`; `Cursors.at`; `SetCursor` chỉ khi đổi.
@@ -74,7 +74,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0043 Panel thư mục và các pane của trình soạn thảo](docs/adr/0043-folder-panel-and-editor-panes.vi.md): chọn hàng như Zed (`Picked`, `onPressHeld`), hỏi agent về các hàng, các pane của chế độ Editor, kéo để chia (`Panes.Zone`).
 - [0044 Đóng tab và vùng chọn](docs/adr/0044-closing-and-selections.vi.md): đóng tab đã sửa thì hỏi (`Unsaved.Ask`); vùng chọn đánh dấu các chỗ trùng (`Occurrences`).
 - [0045 Xem trước Markdown và Mermaid](docs/adr/0045-markdown-preview-and-mermaid.vi.md): tab `Pad.Preview` vẽ bằng `MarkdownView`; flowchart, sequence, class, state diagram, Gantt và pie chart Mermaid thành `Node.Drawing`, nhóm xếp như đồ thị lồng.
-- [0046 Khôi phục không gian làm việc](docs/adr/0046-workspace-restore.vi.md): giá trị `Workspace` theo thư mục: tab, pane, caret, cuộn, fold, phiên, terminal; `--fresh`.
+- [0046 Khôi phục không gian làm việc](docs/adr/0046-workspace-restore.vi.md): giá trị `Workspace` theo thư mục: tab, pane, caret, cuộn, fold, phiên, terminal và dự án đi theo phiên đang chọn. Hỗ trợ `--fresh`.
 - [0047 Menu History](docs/adr/0047-history-menu.vi.md): phiên theo ngày (`SessionList`); file không đọc được là một hàng lặng.
 - [0048 Thanh trạng thái](docs/adr/0048-status-bar.vi.md): dòng lặng của Zed (`StatusBar`): nút Projects, lỗi, hoạt động của server, caret; hạng nhường.
 - [0049 Hunk diff tại chỗ](docs/adr/0049-inline-diff-hunks.vi.md): hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore.

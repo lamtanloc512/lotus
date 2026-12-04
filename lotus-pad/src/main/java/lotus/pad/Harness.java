@@ -579,6 +579,10 @@ final class Harness {
     record Stop() implements Msg {
     }
 
+    /** The stop call returned. A turn paused for approval has no stream left to report its end. */
+    record StopReturned(String session, List<Session.Tool> asking, Result<Boolean> result) implements Msg {
+    }
+
     /** Move the command the shown session's agent is running to the background ({@link AgentPort#background}). */
     record Background() implements Msg {
     }
@@ -1023,13 +1027,19 @@ final class Harness {
             case Backgrounded(var id, var moved) -> moved ? Next.of(m) : Toasts.show(m, lotus.kit.Kit.Tone.WARNING,
                     "Could not move it to the background", "The command ended already, or this agent runs its"
                             + " commands itself (Codex, Claude Code); only Lotuspad's own agent can.");
-            case Stop() -> {
-                var id = h.session().id();
+            case Stop() when h.session().busy() -> {
+                var session = h.session();
                 yield Next.of(m, Cmd.perform(() -> {
-                    port.stop(id);
+                    port.stop(session.id());
                     return true;
-                }, r -> new Done()));
+                }, r -> new StopReturned(session.id(), session.asking(), r)));
             }
+            case Stop() -> Next.of(m);
+            case StopReturned(var id, var asking, var result) -> result.fold(
+                    ok -> h.byId(id).filter(s -> s.phase() == Session.Phase.ASKING && s.asking().equals(asking))
+                            .map(s -> update(m, new Event(id, new AgentEvent.Finished("", true)), env))
+                            .orElseGet(() -> Next.of(m)),
+                    error -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not stop the agent", error));
             case NewSession() -> Next.of(m.harness(h.fresh(m.prefs().defaultMode())));
             case NewWorktreeSession() -> {
                 var repo = h.layout().root(h.session().id(), m.root());
@@ -1047,13 +1057,13 @@ final class Harness {
             case WorktreeMade(var repo, var folder) -> folder.fold(path -> {
                 var fresh = h.fresh(m.prefs().defaultMode());
                 var id = fresh.session().id();
-                var next = m.harness(fresh.layout(fresh.layout().rooted(id, path)));
+                var next = showSession(m, fresh.layout(fresh.layout().rooted(id, path)), env);
                 var owner = m.projects().owner(repo).orElse(repo);
-                var shown = Toasts.show(next, lotus.kit.Kit.Tone.SUCCESS, "New worktree",
+                var shown = Toasts.show(next.state(), lotus.kit.Kit.Tone.SUCCESS, "New worktree",
                         "This session works in " + path + " on its own branch. Merge it when you are done.");
-                return Next.of(shown.state(), Cmd.batch(shown.cmd(), Projects.read(owner, env)));
+                return Next.of(shown.state(), Cmd.batch(next.cmd(), shown.cmd(), Projects.read(owner, env)));
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not start a worktree session", e));
-            case PickSession(var i) -> Next.of(m.harness(h.current(i).view(View.AGENT)));
+            case PickSession(var i) -> showSession(m, h.current(i).view(View.AGENT), env);
             case RenameSession(var id) -> Next.of(h.byId(id)
                     .map(s -> m.harness(h.dialog(Optional.of(new RenameView(id, s.title()))))).orElse(m));
             case RenameTitle(var title) -> h.dialog().orElse(null) instanceof RenameView(var id, var _)
@@ -1143,12 +1153,12 @@ final class Harness {
                 var open = h.library().files().entrySet().stream().filter(e -> e.getValue().equals(file)).findFirst()
                         .flatMap(e -> h.byId(e.getKey()));
                 if (open.isPresent()) { // already open in this run: show it, do not read it twice
-                    yield Next.of(m.harness(h.current(h.sessions().indexOf(open.get())).view(View.AGENT)));
+                    yield showSession(m, h.current(h.sessions().indexOf(open.get())).view(View.AGENT), env);
                 }
                 yield Next.of(m, Cmd.perform(() -> env.sessions().load(file), r -> new Reopened(file, r.flatMap(x -> x))));
             }
             case Reopened(var file, var session) -> session.fold(
-                    saved -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.reopen(saved, file))),
+                    saved -> showSession(m, h.reopen(saved, file), env),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open the session", e));
             case Kept(var outcome) -> outcome.fold(ok -> Next.<Pad.Model, Pad.Msg>of(m),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not update the saved sessions", e));
@@ -1373,7 +1383,7 @@ final class Harness {
                         index = i;
                     }
                 }
-                yield Next.of(m.harness(h.layout(tabs).current(index)));
+                yield showSession(m, h.layout(tabs).current(index), env);
             }
             case ToggleRight() -> Next.of(m.harness(h.layout(h.layout().right(!h.layout().right()))));
             case ShowRight() -> Next.of(m.harness(h.layout(h.view() == View.AGENT ? h.layout().right(true)
@@ -1564,6 +1574,17 @@ final class Harness {
                 yield submit(m, lotus.agent.Skills.expand(custom.get().template(), arguments), env);
             }
         };
+    }
+
+    /** Show a session with its working folder, keeping the current window's tabs and panels. */
+    private static Next<Pad.Model, Pad.Msg> showSession(Pad.Model m, State shown, Pad.Env env) {
+        var root = shown.layout().root(shown.session().id(), m.root()).toAbsolutePath().normalize();
+        var selected = m.harness(shown);
+        if (root.equals(m.root())) {
+            return Next.of(selected);
+        }
+        var inProject = selected.rooted(root).live(m.live().restoring(false));
+        return Pad.folderOpened(Next.of(inProject, Workspace.keeping(m, env)), env);
     }
 
     /**

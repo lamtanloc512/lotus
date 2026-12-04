@@ -12,6 +12,7 @@ import java.util.Optional;
 import lotus.agent.Session;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Style;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
 import lotus.core.Size;
@@ -188,17 +189,26 @@ class FilePreviewTest {
     @Example
     void aChangedFileOpensOnItsDiffAndSwitchesToTheFileWithItsChangedLinesMarked() {
         var app = asked("Done.");
+        app.send(new Settings.Set("buffer_font_family", "Menlo"))
+                .send(new Settings.Set("buffer_font_size", "18"))
+                .send(new Settings.Set("buffer_font_weight", "500"))
+                .send(new Settings.Set("buffer_line_height", "standard")).settle();
         app.press("Greeting.java").settle(); // the turn's chip
         assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
         var syntax = app.state().colours(Theme.light());
         var expected = Languages.highlighter(Languages.of("Greeting.java"), syntax).line("\"new\"", 0)
                 .tokens().getFirst().style().color();
-        assertThat(find(app.measured().root(), b -> b.content() instanceof Node.Text<Pad.Msg> text
-                && text.content().equals("\"new\"") && text.style().color().equals(expected))).isNotEmpty();
+        var token = find(app.measured().root(), b -> b.content() instanceof Node.Text<Pad.Msg> text
+                && text.content().equals("\"new\"") && text.style().color().equals(expected)).getFirst();
+        var diffFont = ((Node.Text<?>) token.content()).style();
         assertThat(viewerBox(app)).isEmpty();
         app.press("File").settle();
         assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.FILE);
         assertThat(editor(app).text().toString()).contains("\"new\"");
+        var fileFont = editor(app).style();
+        assertThat(fileFont.fontSize()).hasValue(18);
+        assertThat(diffFont).extracting(Style::fontFamily, Style::fontSize, Style::fontWeight, Style::lineHeight)
+                .containsExactly(fileFont.fontFamily(), fileFont.fontSize(), fileFont.fontWeight(), fileFont.lineHeight());
         assertThat(app.dump()).contains("gutterMarks=1..2=");
         app.press("Diff").settle();
         assertThat(viewerBox(app)).isEmpty();

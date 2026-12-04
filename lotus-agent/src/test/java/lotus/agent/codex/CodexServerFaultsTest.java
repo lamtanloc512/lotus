@@ -123,9 +123,37 @@ class CodexServerFaultsTest {
         assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(1000);
         assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", true));
 
-        var next = run("say hello"); // waits out the grace, then the app server that kept running is ended
+        var restarted = new ArrayList<AgentEvent>();
+        server.run(root, "s1", "stall again", Session.Mode.ASK, "", "low", call -> false, event -> {
+            restarted.add(event);
+            if (event instanceof AgentEvent.Text) {
+                server.stop("s1");
+            }
+        });
+        assertThat(restarted.getLast()).isEqualTo(new AgentEvent.Finished("", true));
+
+        var next = run("say hello");
         assertThat(next.getLast()).isEqualTo(new AgentEvent.Finished("", false));
         assertThat(next).anyMatch(e -> e instanceof AgentEvent.Text t && t.delta().equals("hello"));
+    }
+
+    @Test
+    void stopDropsQueuedStreamEventsAndEndsTheTurnAsStopped() throws IOException {
+        var events = new ArrayList<AgentEvent>();
+        server.run(root, "s1", """
+                script [{"text":"first"},{"tool":"c0","ok":true},{"text":"queued"},{"hang":true}]""", Session.Mode.AUTO, "", "low",
+                call -> false, event -> {
+                    events.add(event);
+                    if (event instanceof AgentEvent.ToolCall) {
+                        server.stop("s1");
+                    }
+                });
+        assertThat(events).hasSize(4);
+        assertThat(events.getFirst()).isEqualTo(new AgentEvent.Text("m0", "first"));
+        assertThat(events.get(1)).isInstanceOf(AgentEvent.ToolCall.class);
+        assertThat(events.get(2)).isEqualTo(new AgentEvent.ToolResult("c0", "Stopped", AgentEvent.Outcome.DENIED));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", true));
+        assertThat(run("say hello").getLast()).isEqualTo(new AgentEvent.Finished("", false));
     }
 
     @Test

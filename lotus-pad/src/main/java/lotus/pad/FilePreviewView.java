@@ -91,24 +91,25 @@ final class FilePreviewView {
                         .gap(t.space(1)).align(Align.CENTER),
                 ui.row(actions).gap(t.space(1)).align(Align.CENTER))
                 .gap(t.space(1)).padding(Insets.symmetric(t.space(2), t.space(3)));
-        Node<Pad.Msg> body = diff ? diffBody(s, change.get(), m.colours(t), k) : fileBody(m, file, tab, blurs, k);
+        Node<Pad.Msg> body = diff ? diffBody(m, change.get(), k) : fileBody(m, file, tab, blurs, k);
         return ui.column(head.key("head"), k.separator().key("rule"), body.key("content"))
                 .onKey("escape", new Harness.PreviewBlur());
     }
 
-    static Node<Pad.Msg> diffBody(Session s, FileChange change, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+    static Node<Pad.Msg> diffBody(Pad.Model m, FileChange change, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         if (change.reviewed()) {
             return ui.column(k.muted("Everything the agent changed here is reviewed.")).padding(Insets.all(t.space(4))).grow(1);
         }
+        var s = m.harness().session();
         var n = Diffs.counts(change);
         var comment = new Review.OpenAt(s.id(), Review.Note.file(change.path()));
         var totals = ui.row(k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS).color(t.destructive()),
                         ui.spacer(), k.text("Click a line to comment", Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(1),
                         HarnessView.quiet(k, Icons.MESSAGE_SQUARE, "Comment on file", comment))
                 .gap(t.space(1.5f)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(3)));
-        var hunks = HarnessView.diffView(change, Optional.of(s.id()), syntax, k);
+        var hunks = HarnessView.diffView(change, Optional.of(s.id()), m.colours(t), EditorLook.font(m.prefs(), t), k);
         return ui.column(totals.key("totals"), hunks.grow(1).scrollY().key("diff-" + change.path())).grow(1);
     }
 

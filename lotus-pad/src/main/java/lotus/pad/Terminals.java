@@ -312,10 +312,14 @@ final class Terminals {
     record NewShell(Optional<Path> folder) implements Msg {
     }
 
-    /** Run {@code command} in {@code folder} in a new tab called {@code title} (the task runner's). */
-    record Run(String title, Path folder, List<String> command) implements Msg {
+    /** Run a command in a new tab, leaving the panel and active tab alone when {@code background}. */
+    record Run(String title, Path folder, List<String> command, boolean background) implements Msg {
         Run {
             command = List.copyOf(command);
+        }
+
+        Run(String title, Path folder, List<String> command) {
+            this(title, folder, command, false);
         }
     }
 
@@ -595,16 +599,17 @@ final class Terminals {
                 }
                 if (inPanel(m).isEmpty() && m.panes().dock().tabs().isEmpty()) {
                     var command = shell(m);
-                    yield start(m, env, name(command), startIn(m), command, true);
+                    yield start(m, env, name(command), startIn(m), command, true, false);
                 }
                 yield Next.of(m.terminals(s.open(true)));
             }
             case NewShell(var folder) -> { // in the shown terminal's folder when its shell says where it is
                 var command = shell(m);
                 var here = folder.or(() -> s.shown().flatMap(t -> folder(t.term().screen().cwd())));
-                yield start(m, env, name(command), here.orElseGet(() -> startIn(m)), command, true);
+                yield start(m, env, name(command), here.orElseGet(() -> startIn(m)), command, true, false);
             }
-            case Run(var title, var folder, var command) -> start(m, env, title, folder, command, false);
+            case Run(var title, var folder, var command, var background) ->
+                    start(m, env, title, folder, command, false, background);
             case ToEditor(var id) -> {
                 var tab = s.tab(id);
                 if (tab.isEmpty() || inEditor(m).contains(id)) {
@@ -627,7 +632,7 @@ final class Terminals {
             }
             case NewInEditor() -> {
                 var command = shell(m);
-                var started = start(m, env, name(command), startIn(m), command, true);
+                var started = start(m, env, name(command), startIn(m), command, true, false);
                 var made = started.state().terminals().tabs();
                 if (made.isEmpty()) {
                     yield started;
@@ -772,9 +777,9 @@ final class Terminals {
                 s.last());
     }
 
-    /** A new tab running {@code command} in {@code folder}, shown, its program started. */
+    /** Start a program in a terminal tab and show it when it is a foreground launch. */
     private static Next<Pad.Model, Pad.Msg> start(Pad.Model m, Pad.Env env, String title, Path folder,
-                                                  List<String> command, boolean shell) {
+                                                  List<String> command, boolean shell, boolean background) {
         var s = m.terminals();
         int id = s.nextId();
         var tab = new Tab(id, title, folder, shell, Terminal.of(COLUMNS, ROWS), 0, 0, Optional.empty(), new Running(),
@@ -794,7 +799,9 @@ final class Terminals {
                     r -> new Input(id, r.fold(line -> line, e -> ""))));
         }
         float height = s.tabs().isEmpty() ? options.integer(TerminalSettings.DEFAULT_HEIGHT) : s.height();
-        return Next.of(m.terminals(new State(true, tabs, id, id + 1, height, s.grab(), s.tasks(), s.last())), run);
+        boolean open = s.open() || !background;
+        int active = background && s.active() >= 0 ? s.active() : id;
+        return Next.of(m.terminals(new State(open, tabs, active, id + 1, height, s.grab(), s.tasks(), s.last())), run);
     }
 
     /** Resizes tab {@code id}'s screen in its feed and its pseudo-terminal. */

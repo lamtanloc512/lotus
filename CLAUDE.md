@@ -35,7 +35,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0006 Text](docs/adr/0006-text.md): unhinted glyphs at sub-pixel positions; Skia paragraphs break lines, `SkiaText` draws them.
 - [0007 Window chrome](docs/adr/0007-window-chrome.md): vector icons (`Icons`, Lucide), a drawn title bar, the macOS menu bar as data (`MacApp`).
 - [0008 Agent harness](docs/adr/0008-agent-harness.md): AgentScope's `ReActAgent` with our tools in `lotus-agent`; a pure session model behind `AgentPort`.
-- [0009 Sessions on disk](docs/adr/0009-sessions-on-disk.md): `SessionCodec`, replay, checkpoints and rewind, review, compaction, queue, plan, permissions, MCP, hooks, skills, subagents, inline assist, prediction, CLI and ACP, worktrees; the Codex and Claude Code backends.
+- [0009 Sessions on disk](docs/adr/0009-sessions-on-disk.md): `SessionCodec`, replay, checkpoints and rewind, review, compaction, queue, plan, permissions, MCP, hooks, skills, subagents, inline assist, prediction, CLI and ACP, worktrees; the Codex and Claude Code backends. Stop takes priority over queued Codex events and ends approval pauses.
 - [0010 Editors](docs/adr/0010-editors.md): `Indent` and `Syntax` data (pairs, brackets, comments), TextMate scopes, several selections (`Multi`), wrap and folds (`DisplayMap`, `Folds`).
 - [0011 Editor menu](docs/adr/0011-editor-menu.md): Zed's four groups; items that cannot work stay disabled; keys from `PadCommands.keyLabel`.
 - [0012 Command-click](docs/adr/0012-command-click.md): `Assist.Links` and `Interaction.Held`; `Code.click` decides a jump, the references or a popup.
@@ -45,7 +45,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0016 Scrolling](docs/adr/0016-scrolling.md): offsets are runtime state by `NodeId`; `END` follows new content; `scrollX` sideways (the folder panel).
 - [0017 Keyboard](docs/adr/0017-keyboard.md): bindings as data on boxes, focus in the runtime, controlled text inputs.
 - [0018 Git](docs/adr/0018-git.md): the git command line with porcelain v2 behind `GitPort`; gutter bars, tints, the Git page (list or tree, groups, history, sync), blame, review.
-- [0019 Processes](docs/adr/0019-processes.md): ptys through the FFM API (`PtyProcesses`), `TermFeed` off the UI thread, `Node.Grid`, `Terminals`, `Tasks`.
+- [0019 Processes](docs/adr/0019-processes.md): ptys through the FFM API (`PtyProcesses`), `TermFeed` off the UI thread, `Node.Grid`, `Terminals`, `Tasks`. The task picker can start a task in a background terminal tab.
 - [0020 Commands](docs/adr/0020-commands.md): `Command` data, a `Keymap` the user's `~/.lotuspad/keymap` overlays, one `CommandRegistry`, the palette.
 - [0021 Looks](docs/adr/0021-looks.md): VS Code's Light and Dark Modern by default; `VsTheme` maps any VS Code theme onto the tokens; views name no colour.
 - [0022 Pointer shapes](docs/adr/0022-pointer-shapes.md): `lotus.api.Cursor` through `Style.cursor`; `Cursors.at`; `SetCursor` only when it changes.
@@ -72,7 +72,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0043 Folder panel and editor panes](docs/adr/0043-folder-panel-and-editor-panes.md): Zed's row picking (`Picked`, `onPressHeld`), asking the agent about rows, the Editor view's panes, drag to split (`Panes.Zone`).
 - [0044 Closing and selections](docs/adr/0044-closing-and-selections.md): closing an edited tab asks (`Unsaved.Ask`); a selection marks its other occurrences (`Occurrences`).
 - [0045 Markdown preview and Mermaid](docs/adr/0045-markdown-preview-and-mermaid.md): `Pad.Preview` tab drawn by `MarkdownView`; Mermaid flowcharts, sequence, class and state diagrams, Gantt and pie charts as `Node.Drawing`, groups laid out as compound graphs.
-- [0046 Workspace restore](docs/adr/0046-workspace-restore.md): a `Workspace` value per folder: tabs, panes, carets, scroll, folds, sessions, terminals; `--fresh`.
+- [0046 Workspace restore](docs/adr/0046-workspace-restore.md): a `Workspace` value per folder: tabs, panes, carets, scroll, folds, sessions, terminals, and the project following the selected session. Supports `--fresh`.
 - [0047 History menu](docs/adr/0047-history-menu.md): sessions by day (`SessionList`); a file that cannot be read is a quiet row.
 - [0048 Status bar](docs/adr/0048-status-bar.md): Zed's quiet line (`StatusBar`): the Projects toggle, problems, server activity, caret; give-up ranks.
 - [0049 Inline diff hunks](docs/adr/0049-inline-diff-hunks.md): `InlineBlock` rows in the editor; a gutter bar opens its change (`Hunks`): stage, restore.

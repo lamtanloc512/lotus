@@ -186,11 +186,11 @@ final class Tasks {
     }
 
     /** The project's tasks, read; {@code then} runs the tests once they are known. */
-    record Found(Result<List<Task>> tasks, boolean thenTests) implements Msg {
+    record Found(Path root, Result<List<Task>> tasks, boolean thenTests) implements Msg {
     }
 
     /** Run {@code task}. */
-    record Pick(Task task) implements Msg {
+    record Pick(Task task, boolean background) implements Msg {
     }
 
     /** Run the first task the bar shows. */
@@ -220,7 +220,7 @@ final class Tasks {
     }
 
     private static Cmd<Pad.Msg> look(Path root, boolean thenTests) {
-        return Cmd.perform(() -> find(read(root)), r -> new Found(r, thenTests));
+        return Cmd.perform(() -> find(read(root)), r -> new Found(root, r, thenTests));
     }
 
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
@@ -231,33 +231,34 @@ final class Tasks {
                         .harness(m.harness().view(Harness.View.EDITOR));
                 yield Next.of(shown, look(m.root(), false));
             }
-            case Found(var tasks, var thenTests) -> {
+            case Found(var root, var _, var _) when !root.equals(m.root()) -> Next.of(m);
+            case Found(var _, var tasks, var thenTests) -> {
                 var list = tasks.fold(t -> t, e -> List.<Task>of());
                 var next = m.terminals(s.tasks(list));
                 if (!thenTests) {
                     yield Next.of(next);
                 }
                 var test = tests(list);
-                yield test.isPresent() ? run(next, test.get(), env) : Toasts.show(next, Kit.Tone.INFO, "No tests found",
+                yield test.isPresent() ? run(next, test.get(), false, env) : Toasts.show(next, Kit.Tone.INFO, "No tests found",
                         "Lotuspad looks for tests in package.json, pom.xml, Gradle, a makefile, Cargo.toml, go.mod and"
                                 + " pyproject.toml at the top of the folder.");
             }
-            case Pick(var task) -> run(m.panel(Pad.Panel.NONE), task, env);
+            case Pick(var task, var background) -> run(m.panel(Pad.Panel.NONE), task, background, env);
             case First() -> {
                 var hits = matching(s.tasks(), m.query());
-                yield hits.isEmpty() ? Next.of(m) : run(m.panel(Pad.Panel.NONE), hits.getFirst(), env);
+                yield hits.isEmpty() ? Next.of(m) : run(m.panel(Pad.Panel.NONE), hits.getFirst(), false, env);
             }
             case RunTests() -> Next.of(m, look(m.root(), true));
-            case RerunLast() -> s.last().map(t -> run(m, t, env))
+            case RerunLast() -> s.last().map(t -> run(m, t, false, env))
                     .orElseGet(() -> update(m, new Show(), env));
         };
     }
 
     /** Runs {@code task} in a new terminal tab, and keeps it as the last. */
-    static Next<Pad.Model, Pad.Msg> run(Pad.Model m, Task task, Pad.Env env) {
+    private static Next<Pad.Model, Pad.Msg> run(Pad.Model m, Task task, boolean background, Pad.Env env) {
         var kept = m.terminals(m.terminals().last(Optional.of(task)));
         return Terminals.update(kept, new Terminals.Run(task.name(), m.root(),
-                command(task.line(), System.getenv(), Platform.current())), env);
+                command(task.line(), System.getenv(), Platform.current()), background), env);
     }
 
     // ---- view -----------------------------------------------------------------------------------------
@@ -268,9 +269,11 @@ final class Tasks {
         var t = k.theme();
         var hits = matching(m.terminals().tasks(), m.query());
         var shown = hits.subList(0, Math.min(hits.size(), 12));
-        var list = ui.column(ui.each(shown, Task::name, task -> k.sidebarItem(
-                k.text(task.name(), Type.SM).fontWeight(FontWeight.MEDIUM), task.line(), task.source(), false,
-                new Pick(task)))).gap(t.space(0.25f));
+        var list = ui.column(ui.each(shown, Task::name, task -> ui.row(
+                k.sidebarItem(k.text(task.name(), Type.SM).fontWeight(FontWeight.MEDIUM), task.line(),
+                        task.source(), false, new Pick(task, false)).grow(1),
+                k.button("Run Task in Background", new Pick(task, true), Kit.Variant.GHOST, Kit.Size.SM))
+                .align(Align.CENTER).gap(t.space(1)))).gap(t.space(0.25f));
         return ui.column(
                         ui.row(k.input(m.query(), "Run task…", Pad.Query::new, true, Kit.Size.SM).grow(1),
                                 k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))

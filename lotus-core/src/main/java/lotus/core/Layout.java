@@ -593,7 +593,7 @@ public final class Layout {
                 for (int i = 0; i < n; i++) {
                     var child = children.get(i);
                     boolean stretch = align == Align.STRETCH && style(child).height().isEmpty();
-                    cross[i] = stretch ? content.height() : measure(child, main[i]).height();
+                    cross[i] = stretch ? content.height() : flexedHeight(child, main[i]);
                 }
             } else {
                 float[] basis = new float[n];

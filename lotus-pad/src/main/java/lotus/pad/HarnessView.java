@@ -49,6 +49,7 @@ final class HarnessView {
         var ui = k.ui();
         var t = k.theme();
         var p = m.projects();
+        var activeProject = p.owner(m.root()).orElse(m.root());
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var root : p.roots()) {
             var git = Optional.ofNullable(p.git().get(root));
@@ -59,7 +60,8 @@ final class HarnessView {
                     ? k.iconButton(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, new Projects.Toggle(root), Kit.Size.XS)
                     : k.slot(k.icon(Icons.FOLDER, 14).color(t.mutedForeground()));
             var branch = git.map(g -> g.at(root).label()).orElse("");
-            rows.add(projectRow(k, lead, name, branch, m.root().equals(root), root, true).key(root.toString()));
+            boolean selected = m.root().equals(root) || !open && activeProject.equals(root);
+            rows.add(projectRow(k, lead, name, branch, selected, root, true).key(root.toString()));
             if (several && open) {
                 for (var w : git.get().worktrees()) {
                     if (w.path().equals(root)) {
@@ -1843,7 +1845,7 @@ final class HarnessView {
                         .gap(t.space(2)).align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(4)));
                 body = ui.column(summary, k.separator(),
                         change.before().equals(change.after()) ? k.muted("The text is as it is in HEAD.")
-                                : diffView(change, Optional.empty(), m.colours(t), k).grow(1).scrollY()
+                                : diffView(change, Optional.empty(), m.colours(t), Style.empty(), k).grow(1).scrollY()
                                         .key("dialog-head-" + change.path()))
                         .grow(1);
             }
@@ -1860,7 +1862,7 @@ final class HarnessView {
                         .gap(t.space(2)).align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(4)));
                 body = ui.column(summary, k.separator(),
                         change.before().equals(change.after()) ? k.muted("This commit did not change the file's text.")
-                                : diffView(change, Optional.empty(), m.colours(t), k).grow(1).scrollY()
+                                : diffView(change, Optional.empty(), m.colours(t), Style.empty(), k).grow(1).scrollY()
                                         .key("dialog-commit-" + commit.oid()))
                         .grow(1);
             }
@@ -1880,7 +1882,7 @@ final class HarnessView {
                 if (change == null) {
                     body = ui.column(k.muted("No changes to this file in this session.")).padding(Insets.all(t.space(6)));
                 } else {
-                    body = FilePreviewView.diffBody(s, change, m.colours(t), k);
+                    body = FilePreviewView.diffBody(m, change, k);
                 }
             }
         }
@@ -1976,16 +1978,16 @@ final class HarnessView {
 
     /** A whole file's changes, hunk by hunk, with review actions when the diff belongs to an agent session. */
     static Node.Box<Pad.Msg> diffView(FileChange change, Optional<String> session, lotus.kit.SyntaxTheme syntax,
-                                    Kit<Pad.Msg> k) {
+                                    Style font, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var code = DiffCode.of(change.path(), syntax);
+        var code = DiffCode.of(change.path(), syntax, font);
         var out = new ArrayList<Node.Keyed<Pad.Msg>>();
         int remaining = Review.MAX_LINES;
         int index = 0;
         for (var hunk : Diffs.hunks(change)) {
             var title = k.text("@@ −" + hunk.oldStart() + " +" + hunk.newStart() + " @@", Type.XS)
-                    .fontFamily(t.fonts().mono()).color(t.info());
+                    .fontFamily(t.fonts().mono()).style(font).color(t.info());
             Node<Pad.Msg> action = session.<Node<Pad.Msg>>map(id -> k.button("Open in Review",
                     new Review.OpenAt(id, Review.Note.hunk(change.path(), hunk)), Kit.Variant.GHOST,
                     Kit.Size.XS)).orElseGet(ui::row);
@@ -2035,19 +2037,11 @@ final class HarnessView {
     static Node.Box<Pad.Msg> diffLine(Diff.Line line, Kit<Pad.Msg> k) {
         var content = k.text(line.text().replace("\t", "    "), Type.XS).fontFamily(k.theme().fonts().mono())
                 .color(k.theme().foreground()).maxLines(1).grow(1);
-        return diffLine(line, content, k);
+        return diffLine(line, content, DiffCode.Layout.UNIFIED, Style.empty(), k);
     }
 
-    static Node.Box<Pad.Msg> diffLine(Diff.Line line, Node<Pad.Msg> content, Kit<Pad.Msg> k) {
-        return diffLine(line, content, DiffCode.Layout.UNIFIED, k);
-    }
-
-    static Node.Box<Pad.Msg> diffLine(Diff.Line line, Node<Pad.Msg> content, DiffCode.Layout layout, Kit<Pad.Msg> k) {
-        return diffLine(line, content, layout, 0, k);
-    }
-
-    /** A diff row whose sign and numbers are at the code size {@code size} ({@code 0}: the small size). */
-    static Node.Box<Pad.Msg> diffLine(Diff.Line line, Node<Pad.Msg> content, DiffCode.Layout layout, float size,
+    /** A diff row whose sign and numbers use the same base font as its code. */
+    static Node.Box<Pad.Msg> diffLine(Diff.Line line, Node<Pad.Msg> content, DiffCode.Layout layout, Style font,
                                       Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
@@ -2067,22 +2061,23 @@ final class HarnessView {
             case REMOVED -> t.destructive();
             case SAME -> t.mutedForeground();
         };
-        var oldNumber = diffNumber(line.oldLine(), size, k);
-        var newNumber = diffNumber(line.newLine(), size, k);
+        var oldNumber = diffNumber(line.oldLine(), font, k);
+        var newNumber = diffNumber(line.newLine(), font, k);
         var numbers = switch (layout) {
             case UNIFIED -> ui.row(oldNumber, newNumber).gap(t.space(1));
             case BEFORE -> oldNumber;
             case AFTER -> newNumber;
         };
-        var signed = k.text(sign, Type.XS).fontFamily(mono).color(ink).width(14);
-        return ui.row(numbers, size > 0 ? signed.fontSize(size).lineHeight(DiffCode.LINE) : signed, content)
+        var signed = k.text(sign, Type.XS).fontFamily(mono).style(font).color(ink)
+                .width(Math.max(14, font.fontSize().orElse(0)));
+        return ui.row(numbers, signed, content)
                 .gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(0.5f), t.space(3))).background(tint);
     }
 
-    private static Node.Text<Pad.Msg> diffNumber(int line, float size, Kit<Pad.Msg> k) {
+    private static Node.Text<Pad.Msg> diffNumber(int line, Style font, Kit<Pad.Msg> k) {
         var t = k.theme();
-        var number = k.text(line > 0 ? String.valueOf(line) : "", Type.XS).fontFamily(t.fonts().mono())
+        double size = font.fontSize().orElse(0);
+        return k.text(line > 0 ? String.valueOf(line) : "", Type.XS).fontFamily(t.fonts().mono()).style(font)
                 .color(t.mutedForeground().withAlpha(0.7)).width(size > 0 ? size * 3.4f : 40);
-        return size > 0 ? number.fontSize(size).lineHeight(DiffCode.LINE) : number;
     }
 }
