@@ -101,7 +101,7 @@ Maven 3.9 with a JDK 25 on `JAVA_HOME`. The `lotus-ui` cloud environment's setup
 JAVA_HOME=/opt/jdk-25 mvn -q verify
 ```
 
-On Linux, Skia needs `libEGL.so.1` (`apt-get install -y libegl1`). Render the examples to PNG after `mvn -q install -DskipTests`:
+On Linux, Skia needs `libEGL.so.1` (`apt-get install -y libegl1`), and the text tests in `lotus.render` measure installed fonts: `fonts-inter fonts-jetbrains-mono fonts-dejavu-core fonts-dejavu-mono fonts-liberation fonts-noto-color-emoji` (the CI installs them). Render the examples to PNG after `mvn -q install -DskipTests`:
 
 ```bash
 mvn -q -pl lotus-examples dependency:build-classpath -Dmdep.outputFile=target/cp.txt

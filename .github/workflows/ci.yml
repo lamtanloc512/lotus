@@ -20,7 +20,10 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
-      - name: Skia's system libraries
-        run: sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
+      - name: Skia's system libraries and the fonts the text tests measure
+        run: >-
+          sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
+          fonts-inter fonts-jetbrains-mono fonts-dejavu-core fonts-dejavu-mono fonts-liberation fonts-noto-color-emoji
+          && fc-cache -f
       - name: Build and test
         run: mvn -B -e verify -Dlotus.skipRealServers=true

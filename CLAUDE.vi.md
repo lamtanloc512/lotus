@@ -103,7 +103,7 @@ Maven 3.9 với JDK 25 trên `JAVA_HOME`. Setup script của môi trường clou
 JAVA_HOME=/opt/jdk-25 mvn -q verify
 ```
 
-Trên Linux, Skia cần `libEGL.so.1` (`apt-get install -y libegl1`). Render các ví dụ ra PNG sau khi chạy `mvn -q install -DskipTests`:
+Trên Linux, Skia cần `libEGL.so.1` (`apt-get install -y libegl1`), và các test chữ trong `lotus.render` đo các font đã cài: `fonts-inter fonts-jetbrains-mono fonts-dejavu-core fonts-dejavu-mono fonts-liberation fonts-noto-color-emoji` (CI cài chúng). Render các ví dụ ra PNG sau khi chạy `mvn -q install -DskipTests`:
 
 ```bash
 mvn -q -pl lotus-examples dependency:build-classpath -Dmdep.outputFile=target/cp.txt
