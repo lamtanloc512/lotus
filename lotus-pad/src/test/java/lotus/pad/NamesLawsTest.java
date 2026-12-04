@@ -25,7 +25,9 @@ class NamesLawsTest {
                 .filter(s -> !java.util.Arrays.asList(JAVA_KEYWORDS).contains(s)
                         && !java.util.Arrays.asList(PYTHON_KEYWORDS).contains(s)
                         && !Languages.highlighter(Languages.of("a.java"), lotus.kit.Theme.light()).line(s, 0).tokens()
-                        .stream().findAny().isPresent());
+                        .stream().findAny().isPresent()
+                        && !Languages.highlighter(Languages.of("a.py"), lotus.kit.Theme.light()).line(s, 0).tokens()
+                        .stream().findAny().isPresent()); // a keyword of either ("not", "and") is no name
     }
 
     private static boolean namesAll(String file, String text, int from, int to) {

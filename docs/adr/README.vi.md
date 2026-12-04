@@ -63,3 +63,4 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0051](0051-harness-agent.vi.md) | Chạy trên HarnessAgent | 2026-12-04 | `HarnessAgent` bọc `ReActAgent`: hội thoại giữ trên đĩa (`Memories`), kết quả lớn ra file, chốt chặn khi gần đầy cửa sổ (`WindowGuard`) |
 | [0052](0052-outline.vi.md) | Outline | 2026-12-04 | trang sidebar liệt kê symbol của file đang hiện theo dạng cây (`Outline`): tô sáng symbol của con trỏ, nhấn để nhảy tới, gập được; ⇧⌘B |
 | [0053](0053-problems-tab.vi.md) | Tab Problems | 2026-12-04 | các lỗi là một tab kết quả như project diagnostics của Zed (`Problems`): tiêu đề là số đếm, thông báo dưới dòng, theo các server |
+| [0054](0054-paste-into-chat.vi.md) | Dán file và hình vào khung chat | 2026-12-04 | phím dán trong khung soạn tin nhận file và hình đã copy (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), được nhắc tới để hình đi dưới dạng ảnh |

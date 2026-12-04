@@ -522,10 +522,8 @@ public final class CodexServer implements AutoCloseable {
             var input = params.putArray("input");
             input.addObject().put("type", "text").put("text", request);
             for (var image : lotus.agent.Attachments.images(request)) { // pictures the request mentions
-                var file = dir.resolve(image).normalize();
-                if (file.startsWith(dir) && Files.isRegularFile(file)) {
-                    input.addObject().put("type", "localImage").put("path", file.toString());
-                }
+                lotus.agent.Attachments.picture(dir, image).ifPresent(file ->
+                        input.addObject().put("type", "localImage").put("path", file.toString()));
             }
             turn.id = p.call("turn/start", params, answerLimit, () -> turn.stopped).path("turn").path("id").asText("");
             p.busy.add(thread);

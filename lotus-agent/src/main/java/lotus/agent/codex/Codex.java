@@ -263,8 +263,8 @@ public final class Codex {
         var dir = root.toAbsolutePath().normalize();
         Process p;
         try {
-            var images = lotus.agent.Attachments.images(request).stream().map(path -> dir.resolve(path).normalize())
-                    .filter(f -> f.startsWith(dir) && Files.isRegularFile(f)).toList(); // pictures go as images
+            var images = lotus.agent.Attachments.images(request).stream()
+                    .flatMap(path -> lotus.agent.Attachments.picture(dir, path).stream()).toList(); // pictures go as images
             var pb = process(command(session, mode, model, effort, images)).directory(dir.toFile());
             pb.redirectError(ProcessBuilder.Redirect.DISCARD);
             p = pb.start();

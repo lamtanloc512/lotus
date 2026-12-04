@@ -1,5 +1,7 @@
 package lotus.agent;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -69,6 +71,32 @@ public final class Attachments {
             }
         }
         return new ArrayList<>(out);
+    }
+
+    /** Where pictures pasted into a request are kept, outside any project: they may be sent from there too. */
+    public static Path pasted() {
+        return Path.of(System.getProperty("user.home"), ".lotuspad", "pasted");
+    }
+
+    /** The file a picture's mention names, when it may go to the model: see {@link #picture(Path, Path, String)}. */
+    public static Optional<Path> picture(Path root, String mention) {
+        return picture(root, pasted(), mention);
+    }
+
+    /**
+     * The file {@code mention} names (relative to {@code root}, or absolute) when it may go to the model as a picture:
+     * a picture by its name that is a file inside {@code root} or inside {@code pasted}. A mention that leaves both
+     * ({@code ../}, another folder) names nothing.
+     */
+    public static Optional<Path> picture(Path root, Path pasted, String mention) {
+        if (mediaType(mention).isEmpty()) {
+            return Optional.empty();
+        }
+        var dir = root.toAbsolutePath().normalize();
+        var file = dir.resolve(mention).normalize();
+        var kept = pasted.toAbsolutePath().normalize();
+        return (file.startsWith(dir) || file.startsWith(kept)) && Files.isRegularFile(file) ? Optional.of(file)
+                : Optional.empty();
     }
 
     /** The pictures among the paths {@code request} mentions. */

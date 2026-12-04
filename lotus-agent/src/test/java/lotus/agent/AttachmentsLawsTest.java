@@ -50,4 +50,26 @@ class AttachmentsLawsTest {
         assertThat(Attachments.images("@a.PNG @b.txt @c.webp")).containsExactly("a.PNG", "c.webp");
         assertThat(Attachments.mediaType("x.jpg")).contains("image/jpeg");
     }
+
+    /**
+     * A picture may go to the model from the project or from the pasted pictures, by a mention relative to the project
+     * or absolute; one that leaves both, or that is not a picture, or not a file, may not.
+     */
+    @Example
+    void aPictureGoesFromTheProjectOrThePastedOnesOnly() throws java.io.IOException {
+        var base = java.nio.file.Files.createTempDirectory("attachments").toRealPath();
+        var root = java.nio.file.Files.createDirectories(base.resolve("project"));
+        var pasted = java.nio.file.Files.createDirectories(base.resolve("pasted"));
+        var inside = java.nio.file.Files.writeString(root.resolve("shot.png"), "png");
+        var kept = java.nio.file.Files.writeString(pasted.resolve("Pasted 1.png"), "png");
+        var elsewhere = java.nio.file.Files.writeString(base.resolve("secret.png"), "png");
+        java.nio.file.Files.writeString(root.resolve("notes.md"), "md");
+        assertThat(Attachments.picture(root, pasted, "shot.png")).contains(inside);
+        assertThat(Attachments.picture(root, pasted, inside.toString())).contains(inside);
+        assertThat(Attachments.picture(root, pasted, kept.toString())).contains(kept);
+        assertThat(Attachments.picture(root, pasted, "../secret.png")).isEmpty();
+        assertThat(Attachments.picture(root, pasted, elsewhere.toString())).isEmpty();
+        assertThat(Attachments.picture(root, pasted, "notes.md")).isEmpty();
+        assertThat(Attachments.picture(root, pasted, "missing.png")).isEmpty();
+    }
 }

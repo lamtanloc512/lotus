@@ -1302,6 +1302,7 @@ final class HarnessView {
         int lines = Math.clamp(h.draft().split("\n", -1).length, 1, MAX_LINES);
         float height = lines * TEXT * LINE + 4;
         var editor = ui.editor(h.draft(), Harness.Draft::new).lineNumbers(false).onSubmit(new Harness.Send()).lists(true)
+                .onPasteFiles(Harness.PasteFiles::new)
                 .captures(java.util.Map.<String, Pad.Msg>of("mod-enter", new Harness.Queue())).autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground()).height(height))
                 .key("composer-text");
         // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,

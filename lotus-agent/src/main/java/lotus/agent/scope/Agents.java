@@ -984,13 +984,14 @@ public final class Agents implements AutoCloseable {
     /** The largest picture sent to the model. */
     static final long MAX_PICTURE = 5_000_000;
 
-    /** The pictures {@code request} mentions that are files in {@code root}, small enough to send. */
+    /** The pictures {@code request} mentions that may be sent ({@link lotus.agent.Attachments#picture}), small enough. */
     static List<Picture> pictures(Path root, String request) {
         var out = new ArrayList<Picture>();
         for (var path : lotus.agent.Attachments.images(request)) {
-            var file = root.resolve(path).normalize();
+            var found = lotus.agent.Attachments.picture(root, path);
             try {
-                if (file.startsWith(root) && Files.isRegularFile(file) && Files.size(file) <= MAX_PICTURE) {
+                if (found.isPresent() && Files.size(found.get()) <= MAX_PICTURE) {
+                    var file = found.get();
                     out.add(new Picture(lotus.agent.Attachments.mediaType(path).orElseThrow(),
                             java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(file))));
                 }

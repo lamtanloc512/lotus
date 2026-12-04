@@ -80,6 +80,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0051 On HarnessAgent](docs/adr/0051-harness-agent.md): `HarnessAgent` around the `ReActAgent`: the conversation kept on disk (`Memories`), large results to files, a guard against a full window (`WindowGuard`).
 - [0052 Outline](docs/adr/0052-outline.md): a sidebar page of the shown file's symbols as a tree (`Outline`): the caret's symbol lit, a press goes there, folds; ⇧⌘B.
 - [0053 Problems tab](docs/adr/0053-problems-tab.md): the problems as a results tab like Zed's project diagnostics (`Problems`): titled by the counts, messages under their lines, following the servers.
+- [0054 Pasting files and pictures into the chat](docs/adr/0054-paste-into-chat.md): the composer's paste key takes copied files and pictures (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), mentioned so pictures go as images.
 
 ## Modules
 

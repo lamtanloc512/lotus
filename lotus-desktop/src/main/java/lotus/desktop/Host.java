@@ -408,10 +408,11 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 }
                 case Interaction.SetCursor<M>(var cursor) -> window.setMouseCursor(JwmInput.mouseCursor(cursor));
                 case Interaction.Copy<M>(var copied) -> Clipboard.set(ClipboardEntry.makePlainText(copied));
-                case Interaction.RequestPaste<M>() -> {
+                case Interaction.RequestPaste<M>(var wantFiles) -> {
                     var entry = Clipboard.get(ClipboardFormat.TEXT);
-                    if (entry != null) {
-                        feed(new Interaction.Paste(entry.getString()));
+                    var files = wantFiles ? Pasteboard.files() : java.util.List.<java.nio.file.Path>of();
+                    if (entry != null || !files.isEmpty()) {
+                        feed(new Interaction.Paste(entry == null ? "" : entry.getString(), files));
                     }
                 }
                 case Interaction.TextInputEnabled<M>(var on) -> window.setTextInputEnabled(on);

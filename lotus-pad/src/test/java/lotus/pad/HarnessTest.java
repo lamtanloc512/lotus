@@ -667,6 +667,33 @@ class HarnessTest {
         assertThat(app.state().harness().draft()).isEqualTo("Compare @Greeting.java @/elsewhere/notes.md ");
     }
 
+    /** Files pasted into the composer are mentioned as added ones are: in the folder by their paths in it. */
+    @Example
+    void pastedFilesAreMentioned() throws java.io.IOException {
+        var shot = java.nio.file.Files.writeString(root.resolve("shot.png"), "png");
+        var app = harness(new Scripted());
+        app.type("Look at").frame();
+        app.clipboard("shot.png").clipboardFiles(List.of(shot));
+        app.key("mod-v").settle();
+        assertThat(app.state().harness().draft()).isEqualTo("Look at @shot.png ");
+    }
+
+    /** A picture pasted from outside the folder is copied where the agent may send it from; the rest stay. */
+    @Example
+    void aPastedPictureOutsideTheFolderIsKept() throws java.io.IOException {
+        var outside = java.nio.file.Files.createTempDirectory("outside");
+        var into = outside.resolve("pasted");
+        var shot = java.nio.file.Files.writeString(outside.resolve("Pasted 1.png"), "png");
+        var notes = java.nio.file.Files.writeString(outside.resolve("notes.md"), "md");
+        var inside = java.nio.file.Files.writeString(root.resolve("here.png"), "png");
+        var kept = Harness.kept(List.of(shot, notes, inside), root, into);
+        assertThat(kept).containsExactly(into.resolve("Pasted 1.png"), notes.toAbsolutePath().normalize(),
+                inside.toAbsolutePath().normalize());
+        assertThat(java.nio.file.Files.readString(kept.getFirst())).isEqualTo("png");
+        assertThat(Harness.kept(List.of(shot), root, into)).as("a name taken gets a number")
+                .containsExactly(into.resolve("Pasted 1 2.png"));
+    }
+
     /** The context ring follows the model's last call; the popover tells the numbers. */
     @Example
     void usageFillsTheContextRing() {

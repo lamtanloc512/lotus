@@ -11,7 +11,7 @@ import lotus.kit.Kit;
 
 /**
  * The Editor view's activity bar: a column of icons at the window's left edge, one per page of the sidebar (Files,
- * Git with the number of changes, Search, Outline). It stays while the sidebar is closed; pressing
+ * Git with the number of changes, Search, Outline), and Settings at its foot. It stays while the sidebar is closed; pressing
  * the page that shows closes the sidebar, another page opens it there ({@link StatusBar.Page}). A page added to the
  * sidebar gets its icon here. A view only.
  */
@@ -44,6 +44,8 @@ final class ActivityBar {
             rows.add(button(k, item.icon(), item.page() == shown, new StatusBar.Page(item.page()), count)
                     .key(item.name()));
         }
+        rows.add(ui.spacer().key("space"));
+        rows.add(button(k, Icons.SETTINGS, false, new Settings.Show(Settings.Section.MODEL), 0).key("Settings"));
         return ui.column(rows).gap(t.space(1)).align(Align.CENTER).width(WIDTH)
                 .padding(Insets.of(t.space(1), 0, t.space(2), 0));
     }

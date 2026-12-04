@@ -554,10 +554,19 @@ public final class Interaction {
         }
     }
 
-    /** The clipboard's text, answering a {@link RequestPaste}. */
-    public record Paste(String text) implements Event {
+    /**
+     * The clipboard, answering a {@link RequestPaste}: its text, and the files it holds (copied in the file manager,
+     * or a picture the host wrote to a file of its own).
+     */
+    public record Paste(String text, List<java.nio.file.Path> files) implements Event {
         public Paste {
             Objects.requireNonNull(text, "text");
+            files = List.copyOf(files);
+        }
+
+        /** The clipboard's text alone. */
+        public Paste(String text) {
+            this(text, List.of());
         }
     }
 
@@ -594,8 +603,16 @@ public final class Interaction {
     public record Copy<M>(String text) implements Effect<M> {
     }
 
-    /** Read the clipboard and feed its text back as {@link Paste}. */
-    public record RequestPaste<M>() implements Effect<M> {
+    /**
+     * Read the clipboard and feed it back as {@link Paste}: its text, and with {@code files} (the focused editor takes
+     * pasted files) the files it holds, a picture written to a file of its own.
+     */
+    public record RequestPaste<M>(boolean files) implements Effect<M> {
+
+        /** For text alone. */
+        public RequestPaste() {
+            this(false);
+        }
     }
 
     /** Turn the system's text input (and IME) on while a field is focused, off otherwise. */
@@ -685,13 +702,17 @@ public final class Interaction {
                 focusedGrid(state, measured).get().on().compose().ifPresent(f -> out.add(new Send<>(f.apply(t))));
                 yield state;
             }
-            case Paste(var t) when focusedGrid(state, measured).isPresent() -> {
+            case Paste(var t, var files) when !files.isEmpty() && pasteFiles(state, measured).isPresent() -> {
+                out.add(new Send<>(pasteFiles(state, measured).get().apply(files)));
+                yield state;
+            }
+            case Paste(var t, var files) when focusedGrid(state, measured).isPresent() -> {
                 focusedGrid(state, measured).get().on().paste().ifPresent(f -> out.add(new Send<>(f.apply(t))));
                 yield state;
             }
             case Compose(var t, var cursor, var start, var end) -> edit(single(state), measured, text, out, false,
                     e -> e.compose(t, cursor, start, end)); // an input method composes at one place
-            case Paste(var t) -> paste(state, measured, text, out, t);
+            case Paste(var t, var files) -> paste(state, measured, text, out, t);
             case Refresh() -> refresh(state, laidOut, measured, text);
             case Held(var modifiers) -> state.withReach(state.reach().held(modifiers));
             case Tick(var now) -> chordDue(hover(state.withMotion(state.motion().at(Math.max(now, state.now()))), measured,
@@ -1723,6 +1744,14 @@ public final class Interaction {
         return edit(s, measured, text, out, false, e -> e.insert(t));
     }
 
+    /** What the focused editor makes of pasted files, when it takes them. */
+    private static <M> Optional<java.util.function.Function<List<java.nio.file.Path>, M>> pasteFiles(State<M> s,
+                                                                                                   Measured<M> measured) {
+        return s.focus().flatMap(f -> FocusTree.find(measured, f.id())).flatMap(FocusTree.Target::editor)
+                .flatMap(e -> e.assist().onPasteFiles()
+                        .map(f -> (java.util.function.Function<List<java.nio.file.Path>, M>) files -> f.apply(files)));
+    }
+
     /** Whether the focused node is an editor that refuses edits. */
     private static <M> boolean readOnly(State<M> s, Measured<M> measured) {
         return s.focus().flatMap(f -> FocusTree.find(measured, f.id())).flatMap(FocusTree.Target::editor)
@@ -1862,7 +1891,7 @@ public final class Interaction {
                 return s;
             }
             case EditKeys.Paste() -> {
-                out.add(new RequestPaste<>());
+                out.add(new RequestPaste<>(ed.assist().onPasteFiles().isPresent()));
                 return s;
             }
             default -> {
@@ -2031,7 +2060,7 @@ public final class Interaction {
                 return Optional.of(s);
             }
             case EditKeys.Paste() -> {
-                out.add(new RequestPaste<>());
+                out.add(new RequestPaste<>(ed.assist().onPasteFiles().isPresent()));
                 return Optional.of(s);
             }
             case EditKeys.Cut() -> out.add(new Copy<>(String.join("\n", Multi.selected(edit, area.extra()))));

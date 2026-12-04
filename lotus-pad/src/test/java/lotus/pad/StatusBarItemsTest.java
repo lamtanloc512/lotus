@@ -117,6 +117,20 @@ class StatusBarItemsTest {
         return keyed(app.laidOut().root(), "activity").children().subList(0, ActivityBar.ITEMS.size());
     }
 
+    /** Settings sit at the foot of the activity bar, below the pages; the title bar keeps neither it nor quick open. */
+    @Example
+    void settingsAreAtTheFootOfTheActivityBar() {
+        var app = editor();
+        var bar = keyed(app.laidOut().root(), "activity");
+        var gear = keyed(bar, "Settings");
+        assertThat(gear).isNotNull();
+        assertThat(bar.children().getLast()).isSameAs(gear);
+        assertThat(gear.bounds().y()).as("at the foot").isGreaterThan(bar.bounds().bottom() - 3 * gear.bounds().height());
+        assertThat(app.dump()).doesNotContain("onPress=QuickShow");
+        click(app, gear);
+        assertThat(app.dump()).contains("key=dialog");
+    }
+
     @Example
     void theActivityBarShowsThePageThatShowsAndAPressSwitchesOrCloses() {
         var app = editor();

@@ -63,3 +63,4 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0051](0051-harness-agent.md) | On HarnessAgent | 2026-12-04 | `HarnessAgent` around the `ReActAgent`: the conversation kept on disk (`Memories`), large results to files, a guard against a full window (`WindowGuard`) |
 | [0052](0052-outline.md) | Outline | 2026-12-04 | a sidebar page of the shown file's symbols as a tree (`Outline`): the caret's symbol lit, a press goes there, folds; ⇧⌘B |
 | [0053](0053-problems-tab.md) | Problems tab | 2026-12-04 | the problems as a results tab like Zed's project diagnostics (`Problems`): titled by the counts, messages under their lines, following the servers |
+| [0054](0054-paste-into-chat.md) | Pasting files and pictures into the chat | 2026-12-04 | the composer's paste key takes copied files and pictures (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), mentioned so pictures go as images |

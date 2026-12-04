@@ -762,6 +762,10 @@ final class Harness {
     record Attached(Result<List<Path>> files) implements Msg {
     }
 
+    /** Files pasted into the composer: copied in the Finder, or a picture the platform wrote to a file. */
+    record PasteFiles(List<Path> files) implements Msg {
+    }
+
     /** Mention the file open in the editor. */
     record MentionOpenFile() implements Msg {
     }
@@ -1194,6 +1198,11 @@ final class Harness {
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not change the model", e));
             case Attach(var folder) -> Next.of(m, Cmd.perform(() -> folder
                     ? env.chooseFolder().call().map(List::of).orElse(List.of()) : env.chooseFiles().call(), Attached::new));
+            case PasteFiles(var files) -> {
+                var root = m.root();
+                var into = lotus.agent.Attachments.pasted();
+                yield Next.of(m, Cmd.perform(() -> kept(files, root, into), Attached::new));
+            }
             case Attached(var files) -> files.fold(list -> {
                 var draft = h.draft();
                 for (var f : list) {
@@ -1646,6 +1655,32 @@ final class Harness {
      */
     static State toComposer(State h) {
         return h.view() == View.AGENT ? h : h.layout(h.layout().right(true).chat(h.layout().chat().overview(false)));
+    }
+
+    /**
+     * {@code files} as they are mentioned once pasted: a picture outside {@code root} copied into {@code into}, where
+     * the agent may send it from and a temporary file would not last (a name taken gets a number); the rest as they are.
+     */
+    static List<Path> kept(List<Path> files, Path root, Path into) throws java.io.IOException {
+        var out = new java.util.ArrayList<Path>();
+        var dir = root.toAbsolutePath().normalize();
+        for (var f : files) {
+            var file = f.toAbsolutePath().normalize();
+            var name = file.getFileName() == null ? "" : file.getFileName().toString();
+            if (file.startsWith(dir) || file.startsWith(into.toAbsolutePath().normalize())
+                    || lotus.agent.Attachments.mediaType(name).isEmpty() || !java.nio.file.Files.isRegularFile(file)) {
+                out.add(file);
+                continue;
+            }
+            java.nio.file.Files.createDirectories(into);
+            int dot = name.lastIndexOf('.');
+            var target = into.resolve(name);
+            for (int n = 2; java.nio.file.Files.exists(target); n++) {
+                target = into.resolve(name.substring(0, dot) + " " + n + name.substring(dot));
+            }
+            out.add(java.nio.file.Files.copy(file, target));
+        }
+        return out;
     }
 
     /** {@code draft} with {@code @path} added, a space apart from what is there. */

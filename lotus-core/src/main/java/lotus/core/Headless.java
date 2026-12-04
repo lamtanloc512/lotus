@@ -1,5 +1,6 @@
 package lotus.core;
 
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
@@ -51,6 +52,7 @@ public final class Headless<S, M> {
     private final Platform platform;
     private Interaction.State<M> input;
     private String clipboard = "";
+    private List<java.nio.file.Path> clipboardFiles = List.of();
     private lotus.api.Cursor cursor = lotus.api.Cursor.ARROW;
     private boolean lenient;
     private FaultLog faultLog = FaultLog.EMPTY;
@@ -207,8 +209,15 @@ public final class Headless<S, M> {
         return clipboard;
     }
 
+    /** Puts {@code files} on the clipboard beside its text, as if copied in the file manager or a screenshot. */
+    public Headless<S, M> clipboardFiles(List<java.nio.file.Path> files) {
+        clipboardFiles = List.copyOf(files);
+        return this;
+    }
+
     /** Puts {@code text} on the clipboard, as if copied from another app. */
     public Headless<S, M> clipboard(String text) {
+        clipboardFiles = List.of();
         clipboard = Objects.requireNonNull(text, "text");
         return this;
     }
@@ -539,8 +548,11 @@ public final class Headless<S, M> {
         for (var effect : step.effects()) {
             switch (effect) {
                 case Interaction.Send<M>(var message) -> loop.send(message);
-                case Interaction.Copy<M>(var copied) -> clipboard = copied;
-                case Interaction.RequestPaste<M>() -> feed(new Interaction.Paste(clipboard));
+                case Interaction.Copy<M>(var copied) -> {
+                    clipboard = copied;
+                    clipboardFiles = List.of();
+                }
+                case Interaction.RequestPaste<M>(var files) -> feed(new Interaction.Paste(clipboard, files ? clipboardFiles : List.of()));
                 case Interaction.SetCursor<M>(var shape) -> cursor = shape;
                 case Interaction.TextInputEnabled<M> _, Interaction.MoveWindow<M> _ -> {
                 }
