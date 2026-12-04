@@ -490,7 +490,9 @@ final class PadView {
                 case ASKING -> k.pulse(k.tabDot(t.warning()));
                 case IDLE -> k.tabIcon(Icons.SPARKLES, shown);
             };
-            var title = s.title().length() > 28 ? s.title().substring(0, 27) + "…" : s.title();
+            var fullTitle = s.title();
+            var title = fullTitle.codePointCount(0, fullTitle.length()) > 28
+                    ? fullTitle.substring(0, fullTitle.offsetByCodePoints(0, 27)) + "…" : fullTitle;
             var pill = k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS),
                             new Harness.PickSession(index))
                     .onMiddlePress(new Harness.CloseTab(id))

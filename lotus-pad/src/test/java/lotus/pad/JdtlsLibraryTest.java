@@ -61,6 +61,20 @@ class JdtlsLibraryTest {
             assertThat(method.file()).as("the same class, the same copy").isEqualTo(copy);
             assertThat(lineOf(source, method.span())).contains("toString");
 
+            var docs = clients.hover(main, at(MAIN, "String", 0)).orElseThrow();
+            var address = Markdown.read(docs).stream().filter(Markdown.Item.class::isInstance)
+                    .map(Markdown.Item.class::cast).flatMap(item -> item.spans().stream())
+                    .filter(span -> span instanceof Markdown.Text text && text.text().contains("java.lang.Object.toString"))
+                    .map(Markdown.Text.class::cast).flatMap(text -> text.link().stream())
+                    .findFirst().orElseThrow(() -> new AssertionError("Missing Object.toString link in " + docs));
+            var target = java.net.URI.create(address);
+            assertThat(target.getScheme()).isEqualTo("jdt");
+            var object = clients.librarySource(main, target.getScheme() + ":" + target.getRawSchemeSpecificPart());
+            assertThat(Library.label(object)).isEqualTo("Object.java \u2014 java.base");
+            int line = Integer.parseInt(target.getFragment());
+            assertThat(Files.readString(object).lines().skip(line - 1L).findFirst()).hasValueSatisfying(
+                    text -> assertThat(text).contains("toString"));
+
             clients.open(root, copy, source, 2);
             var inside = clients.definition(copy, at(source, "CharSequence", 0));
             assertThat(inside).isNotEmpty();

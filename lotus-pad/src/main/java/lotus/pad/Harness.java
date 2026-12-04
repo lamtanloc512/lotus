@@ -36,7 +36,11 @@ final class Harness {
 
     /** A window over the conversation. */
     sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, AgentView, ContextView,
-            Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask {
+            RenameView, Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask {
+    }
+
+    /** The session being renamed and its unsubmitted title. */
+    record RenameView(String session, String title) implements Dialog {
     }
 
     /**
@@ -234,7 +238,7 @@ final class Harness {
      * @param commands the custom commands ({@code /name}) of the user and of the open project
      */
     record Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored,
-                   List<lotus.agent.Skills.Command> commands, long listedAt) {
+                   List<lotus.agent.Skills.Command> commands, long listedAt, long revision) {
         Library {
             files = Map.copyOf(files);
             reopened = Set.copyOf(reopened);
@@ -243,14 +247,14 @@ final class Harness {
         }
 
         Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored) {
-            this(files, reopened, stored, List.of(), 0);
+            this(files, reopened, stored, List.of(), 0, 0);
         }
 
         static final Library EMPTY = new Library(Map.of(), Set.of(), List.of());
 
         /** With the user's and the project's custom commands {@code list}. */
         Library commands(List<lotus.agent.Skills.Command> list) {
-            return new Library(files, reopened, stored, list, listedAt);
+            return new Library(files, reopened, stored, list, listedAt, revision);
         }
 
         /** With session {@code id} read back from {@code file}. */
@@ -259,36 +263,37 @@ final class Harness {
             map.put(id, file);
             var set = new java.util.HashSet<>(reopened);
             set.add(id);
-            return new Library(map, set, stored, commands, listedAt);
+            return new Library(map, set, stored, commands, listedAt, revision);
         }
 
-        /** With session {@code id} known to be kept in {@code file}, as it is once written: it is not an earlier one. */
+        /** With the next save revision and session {@code id} known to be kept in {@code file}. */
         Library kept(String id, String file) {
-            if (file.equals(files.get(id))) {
-                return this;
+            Map<String, String> known = files;
+            if (!file.equals(known.get(id))) {
+                known = new HashMap<>(files);
+                known.put(id, file);
             }
-            var map = new HashMap<>(files);
-            map.put(id, file);
-            return new Library(map, reopened, stored, commands, listedAt);
+            return new Library(known, reopened, stored, commands, listedAt, revision + 1);
         }
 
         /** With the model given session {@code id}'s conversation again: it remembers it from now on. */
         Library remembered(String id) {
             var set = new java.util.HashSet<>(reopened);
             set.remove(id);
-            return new Library(files, set, stored, commands, listedAt);
+            return new Library(files, set, stored, commands, listedAt, revision);
         }
 
         /** Without {@code file}: it was deleted. */
         Library forgotten(String file) {
             var map = new HashMap<>(files);
             map.values().remove(file);
-            return new Library(map, reopened, stored.stream().filter(e -> !e.file().equals(file)).toList(), commands, listedAt);
+            return new Library(map, reopened, stored.stream().filter(e -> !e.file().equals(file)).toList(), commands,
+                    listedAt, revision);
         }
 
         /** With {@code list} as what is kept, listed at {@code now} (milliseconds since 1970). */
         Library stored(List<SessionStore.Entry> list, long now) {
-            return new Library(files, reopened, list, commands, now);
+            return new Library(files, reopened, list, commands, now, revision);
         }
     }
 
@@ -548,6 +553,18 @@ final class Harness {
 
     /** Show session {@code index}. */
     record PickSession(int index) implements Msg {
+    }
+
+    /** Open the title editor for a session, even when another tab is selected. */
+    record RenameSession(String session) implements Msg {
+    }
+
+    /** Edit the pending title in the rename dialog. */
+    record RenameTitle(String title) implements Msg {
+    }
+
+    /** Save the pending title to the session it belongs to. */
+    record SaveTitle() implements Msg {
     }
 
     /** Allow or deny every call the agent waits on. */
@@ -959,6 +976,20 @@ final class Harness {
                 return Next.of(shown.state(), Cmd.batch(shown.cmd(), Projects.read(owner, env)));
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not start a worktree session", e));
             case PickSession(var i) -> Next.of(m.harness(h.current(i).view(View.AGENT)));
+            case RenameSession(var id) -> Next.of(h.byId(id)
+                    .map(s -> m.harness(h.dialog(Optional.of(new RenameView(id, s.title()))))).orElse(m));
+            case RenameTitle(var title) -> h.dialog().orElse(null) instanceof RenameView(var id, var _)
+                    ? Next.of(m.harness(h.dialog(Optional.of(new RenameView(id, title))))) : Next.of(m);
+            case SaveTitle() -> {
+                if (!(h.dialog().orElse(null) instanceof RenameView(var id, var title)) || title.isBlank()) {
+                    yield Next.of(m);
+                }
+                var closed = h.dialog(Optional.empty());
+                var session = h.byId(id);
+                var renamed = session.map(s -> s.titled(title));
+                yield renamed.equals(session) ? Next.of(m.harness(closed))
+                        : keep(Next.of(m.harness(closed.put(renamed.orElseThrow()))), id, env, true);
+            }
             case Answer(var allow) -> {
                 var s = h.session();
                 if (s.phase() != Session.Phase.ASKING) {
@@ -1599,8 +1630,13 @@ final class Harness {
 
     /** {@code next} and, as a command, writing session {@code id} to disk, unless nothing was asked in it yet. */
     static Next<Pad.Model, Pad.Msg> keep(Next<Pad.Model, Pad.Msg> next, String id, Pad.Env env) {
+        return keep(next, id, env, false);
+    }
+
+    private static Next<Pad.Model, Pad.Msg> keep(Next<Pad.Model, Pad.Msg> next, String id, Pad.Env env,
+                                                 boolean named) {
         var m = next.state();
-        var kept = m.harness().byId(id).filter(s -> s.items().stream().anyMatch(i -> i instanceof Session.User));
+        var kept = m.harness().byId(id).filter(s -> named || s.items().stream().anyMatch(i -> i instanceof Session.User));
         if (kept.isEmpty()) {
             return next;
         }
@@ -1610,7 +1646,7 @@ final class Harness {
         var root = m.harness().layout().root(id, m.root());
         var known = m.harness().library().kept(id, file);
         return Next.of(m.harness(m.harness().library(known)), Cmd.batch(next.cmd(), Cmd.perform(() -> {
-            store.save(file, session, root);
+            store.save(file, session, root, known.revision());
             return true;
         }, Kept::new)));
     }
@@ -1620,7 +1656,8 @@ final class Harness {
         for (var s : m.harness().sessions()) {
             if (s.busy()) {
                 try {
-                    env.sessions().save(file(m.harness(), s.id(), env.sessions()), s, m.harness().layout().root(s.id(), m.root()));
+                    env.sessions().save(file(m.harness(), s.id(), env.sessions()), s,
+                            m.harness().layout().root(s.id(), m.root()), Long.MAX_VALUE);
                 } catch (java.io.IOException e) {
                     System.err.println("lotuspad: could not keep session " + s.title() + ": " + e.getMessage());
                 }

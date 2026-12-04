@@ -13,6 +13,15 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import lotus.api.Anchor;
+import lotus.api.Cmd;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.api.TextRange;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -44,6 +53,7 @@ class LspLibraryTest {
     private final List<String> asked = Collections.synchronizedList(new ArrayList<>());
     private final List<String> shown = Collections.synchronizedList(new ArrayList<>());
     private String answer;
+    private String hoverText;
 
     @BeforeTry
     void start() throws IOException {
@@ -52,6 +62,7 @@ class LspLibraryTest {
         clients = new LspClients(List.of(), home);
         asked.clear();
         shown.clear();
+        hoverText = "a String";
     }
 
     @AfterTry
@@ -87,7 +98,7 @@ class LspLibraryTest {
                         case "hover" -> {
                             asked.add("hover " + ((HoverParams) args[0]).getTextDocument().getUri());
                             return CompletableFuture.completedFuture(new org.eclipse.lsp4j.Hover(
-                                    new MarkupContent("markdown", "a String")));
+                                    new MarkupContent("markdown", hoverText)));
                         }
                         default -> {
                         }
@@ -113,6 +124,31 @@ class LspLibraryTest {
         clients.open(root, file, "class Main { String s; }\n", 1);
         asked.clear();
         return file;
+    }
+
+    @Example
+    void commandClickOnJavadocOpensTheLibrarySourceAtItsLine() throws Exception {
+        var file = server();
+        hoverText = "See Also:\n\n- [`java.lang.String`](" + STRING + "#2)";
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, AgentPort.NONE, p -> { }, Pad.Watcher.NONE,
+                Pad.Shell.NONE, List::of, clients);
+        var base = Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN);
+        var app = Headless.start(new Program<>(base.init(), Cmd.none(), base.view(), base.update()),
+                Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC)
+                .send(new Harness.ShowView(Harness.View.EDITOR)).send(new Pad.Open(file, true)).settle();
+        app.send(new Code.Hovered(14, new Anchor(400, 100, 1200, 800))).settle();
+        assertThat(shown).as("just showing the hover does not load a class").isEmpty();
+
+        app.holdCommand().press("java.lang.String").release().settle();
+        var doc = app.state().doc().orElseThrow();
+        assertThat(doc.name()).isEqualTo("String.java");
+        assertThat(doc.readOnly()).isTrue();
+        int start = SOURCE.indexOf("public");
+        assertThat(app.state().found()).contains(new TextRange(start, start));
+        assertThat(shown).containsExactly(STRING);
+
+        app.key("ctrl-minus").settle();
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("Main.java");
     }
 
     @Example

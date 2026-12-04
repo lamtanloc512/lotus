@@ -126,4 +126,36 @@ class ProblemsTest {
         app.send(new References.Filter(tab(app).id(), "incompatible")).settle();
         assertThat(app.dump()).contains("1 error in 1 file");
     }
+
+    @Example
+    void severityAndTextFiltersWorkTogetherAndSurviveDiagnosticUpdates() {
+        var app = withProblems();
+        app.send(new Code.ShowProblems()).settle();
+        app.press("Warnings").settle();
+        assertThat(app.dump()).contains("1 warning in 1 file");
+        assertThat(References.navigable(tab(app).view())).extracting(h -> h.problem().orElseThrow().message())
+                .containsExactly("the value of id is not used");
+
+        app.press("Compact").settle();
+        app.send(new References.Filter(tab(app).id(), "incompatible")).settle();
+        assertThat(app.dump()).contains("No problems match");
+        assertThat(References.current(tab(app).view())).isEmpty();
+        app.press("Errors").settle();
+        assertThat(app.dump()).contains("1 error in 1 file");
+
+        var file = core("EzyAbstractResponseApi2.java");
+        app.send(new Code.Event(new Lsp.Diagnostics(file, List.of(
+                problem(7, Lsp.Severity.WARNING, "incompatible types"),
+                problem(9, Lsp.Severity.INFO, "incompatible declaration"),
+                problem(13, Lsp.Severity.HINT, "incompatible argument"))))).settle();
+        app.advance(Problems.REST).settle();
+        assertThat(app.dump()).contains("No problems match");
+        assertThat(tab(app).view().filter()).isEqualTo("incompatible");
+        assertThat(tab(app).view().narrowing().severity()).isEqualTo(Problems.SeverityFilter.ERRORS);
+
+        app.press("Notes").settle();
+        assertThat(app.dump()).contains("2 notes in 1 file");
+        app.press("All").settle();
+        assertThat(app.dump()).contains("1 warning, 2 notes in 1 file");
+    }
 }

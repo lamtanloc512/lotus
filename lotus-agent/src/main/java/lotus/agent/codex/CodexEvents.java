@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.agent.AgentEvent;
 
 /**
@@ -55,10 +56,15 @@ public final class CodexEvents {
     }
 
     /** One file of a patch. */
-    public record Change(String path, Kind kind) {
+    public record Change(String path, Kind kind, Optional<String> diff) {
         public Change {
             Objects.requireNonNull(path, "path");
             Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(diff, "diff");
+        }
+
+        public Change(String path, Kind kind) {
+            this(path, kind, Optional.empty());
         }
     }
 

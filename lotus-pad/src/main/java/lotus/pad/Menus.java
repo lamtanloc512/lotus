@@ -775,6 +775,10 @@ final class Menus {
             }
             case Session(var i) -> {
                 out.add(item("Open", new Harness.PickSession(i)));
+                if (i >= 0 && i < m.harness().sessions().size()) {
+                    out.add(item("Rename Session…", new Harness.RenameSession(m.harness().sessions().get(i).id()))
+                            .icon(Icons.PENCIL));
+                }
                 out.add(item("New Session", new Harness.NewSession()).shortcut("⌘N").icon(Icons.PLUS));
                 out.add(MenuEntry.separator());
                 out.add(item("Delete Session", new DeleteSession(i)).icon(Icons.TRASH).destructive()

@@ -6,6 +6,7 @@ import java.util.Optional;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
 import lotus.agent.Json;
+import lotus.git.Patch;
 
 /**
  * Line diffs and tool inputs as the views draw them, worked out once while they keep being drawn: the transcript,
@@ -27,6 +28,12 @@ final class Diffs {
 
     /** Tool inputs read lately, bounded in entries and characters. */
     private static final Memo<String, Optional<Json.Obj>> INPUTS = new Memo<>(1024, 8_000_000, String::length);
+
+    private static final Memo<String, Optional<PatchCount>> PATCH_COUNTS = new Memo<>(512, 8_000_000, String::length);
+
+    /** The number of added and removed lines in one tool call's patch. */
+    record PatchCount(int added, int removed) {
+    }
 
     /** How many diffs were worked out, and inputs read, rather than remembered. For tests. */
     static volatile int computed, parsed;
@@ -91,6 +98,49 @@ final class Diffs {
             }
         }
         return new int[] {added, removed};
+    }
+
+    /** Per-call line counts from Codex's patch input, when every file's patch can be read. */
+    static Optional<PatchCount> patchCount(String input) {
+        return PATCH_COUNTS.get(input, raw -> Diffs.input(raw).flatMap(Diffs::countPatches));
+    }
+
+    private static Optional<PatchCount> countPatches(Json.Obj input) {
+        int added = 0;
+        int removed = 0;
+        for (var member : input.array("patches")) {
+            if (!(member instanceof Json.Obj patch) || patch.text("diff").isEmpty()) {
+                return Optional.empty();
+            }
+            var diff = patch.text("diff").orElseThrow();
+            switch (patch.text("kind").orElse("")) {
+                case "add" -> added += (int) diff.lines().count();
+                case "delete" -> removed += (int) diff.lines().count();
+                case "update" -> {
+                    try {
+                        var parsed = Patch.parse(diff);
+                        if (parsed.hunks().isEmpty() || parsed.binary()) {
+                            return Optional.empty();
+                        }
+                        for (var hunk : parsed.hunks()) {
+                            for (var line : hunk.lines()) {
+                                switch (line.kind()) {
+                                    case ADDED -> added++;
+                                    case REMOVED -> removed++;
+                                    case SAME -> { }
+                                }
+                            }
+                        }
+                    } catch (IllegalArgumentException e) {
+                        return Optional.empty();
+                    }
+                }
+                default -> {
+                    return Optional.empty();
+                }
+            }
+        }
+        return added == 0 && removed == 0 ? Optional.empty() : Optional.of(new PatchCount(added, removed));
     }
 
     /** {@link Json#object}{@code (input)}. */

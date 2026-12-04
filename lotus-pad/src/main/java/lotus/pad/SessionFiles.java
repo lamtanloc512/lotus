@@ -10,8 +10,10 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongSupplier;
 import lotus.agent.SavedSession;
@@ -35,6 +37,7 @@ final class SessionFiles implements SessionStore {
     private final Path folder;
     private final String launch;
     private final LongSupplier clock;
+    private final Map<String, Long> revisions = new HashMap<>();
 
     /** The sessions in {@code folder}, this run's files named from {@code now} (milliseconds since 1970) and {@code clock}. */
     SessionFiles(Path folder, long now, LongSupplier clock) {
@@ -60,6 +63,14 @@ final class SessionFiles implements SessionStore {
             throw new IOException("Not a session file name: " + file);
         }
         return folder.resolve(file + SUFFIX);
+    }
+
+    @Override
+    public synchronized void save(String file, Session session, Path root, long revision) throws IOException {
+        if (revision > revisions.getOrDefault(file, 0L)) {
+            save(file, session, root);
+            revisions.put(file, revision);
+        }
     }
 
     @Override
@@ -127,5 +138,6 @@ final class SessionFiles implements SessionStore {
     @Override
     public synchronized void delete(String file) throws IOException {
         Files.deleteIfExists(path(file));
+        revisions.put(file, Long.MAX_VALUE);
     }
 }

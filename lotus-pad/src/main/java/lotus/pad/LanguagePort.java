@@ -51,6 +51,11 @@ interface LanguagePort {
     /** What the thing at {@code at} is (Markdown), if the server says. */
     Optional<String> hover(Path file, Lsp.Pos at) throws Exception;
 
+    /** Opens a library source URI from documentation supplied by the server for {@code from}. */
+    default Path librarySource(Path from, String uri) throws Exception {
+        throw new java.io.IOException("No language server can open this library source");
+    }
+
     /** Where the thing at {@code at} is defined. */
     List<Lsp.Location> definition(Path file, Lsp.Pos at) throws Exception;
 

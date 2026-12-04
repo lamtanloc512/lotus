@@ -234,7 +234,7 @@ while True:
         elif "edit" in text:
             path = os.path.join(cwd, "a.txt")
             item = {"id": "p1", "type": "fileChange", "status": "inProgress",
-                    "changes": [{"path": path, "kind": {"type": "update"}, "diff": "-before\n+after\n"}]}
+                    "changes": [{"path": path, "kind": {"type": "update"}, "diff": "@@ -1 +1 @@\n-before\n+after\n"}]}
             note("item/started", turnId=turn, item=item)
             decision = ask("item/fileChange/requestApproval", turn, itemId="p1", reason="change a")
             if decision == "interrupted":

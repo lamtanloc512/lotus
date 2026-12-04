@@ -175,7 +175,12 @@ class HarnessTest {
     }
 
     private Headless<Pad.Model, Pad.Msg> harness(AgentPort agent) {
-        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent);
+        return harness(agent, SessionStore.NONE);
+    }
+
+    private Headless<Pad.Model, Pad.Msg> harness(AgentPort agent, SessionStore store) {
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent, p -> { }, Pad.Watcher.NONE,
+                Pad.Shell.NONE, List::of, LanguagePort.NONE, store);
         return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
     }
@@ -1013,6 +1018,36 @@ class HarnessTest {
         app.press("first").settle();
         assertThat(app.state().harness().layout().tabs()).contains(first);
         assertThat(app.state().harness().session().title()).isEqualTo("first");
+    }
+
+    @Example
+    void aSessionTitleCanBeChangedAndRestoredFromHistory() throws IOException {
+        var store = new SessionFiles(root.resolve("sessions"), 0, () -> 42L);
+        var app = harness(new Scripted(), store);
+        var tabMenu = new Menus.ShowMenu(new Menus.Session(0), new lotus.api.Anchor(500, 10, 1300, 820, 28, 28));
+        app.send(tabMenu).settle().press("Rename Session…").settle();
+        app.key("mod-a").type("   ").key("enter").settle();
+        assertThat(app.state().harness().session().title()).isEqualTo("New session");
+        app.key("mod-a").type("Discard me").key("escape").settle();
+        assertThat(app.state().harness().session().title()).isEqualTo("New session");
+
+        app.send(tabMenu).settle().press("Rename Session…").settle();
+        app.key("mod-a").type("  Sửa lời chào  ").key("enter").settle();
+        assertThat(app.state().harness().session().title()).isEqualTo("Sửa lời chào");
+        var file = store.list().getFirst().file();
+        app.type("Say new").key("enter").settle().press("Allow").settle();
+        assertThat(app.state().harness().session().title()).isEqualTo("Sửa lời chào");
+
+        app.send(new Harness.NewSession()).settle().send(tabMenu).settle().press("Rename Session…").settle();
+        app.key("mod-a").type("Đã sửa lời chào").key("enter").settle();
+        assertThat(app.state().harness().session().title()).isEqualTo("New session");
+
+        var restarted = harness(new Scripted(), store);
+        restarted.send(new Menus.ShowMenu(new Menus.History(), tabMenu.at())).settle()
+                .press("Đã sửa lời chào").settle();
+        assertThat(restarted.state().harness().session().title()).isEqualTo("Đã sửa lời chào");
+        assertThat(restarted.state().harness().library().files()).containsValue(file);
+        assertThat(restarted.dump()).contains("Đã sửa lời chào", "Say new");
     }
 
     private static void git(Path dir, String... args) throws Exception {

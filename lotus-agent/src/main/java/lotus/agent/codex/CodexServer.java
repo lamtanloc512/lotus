@@ -1063,13 +1063,23 @@ public final class CodexServer implements AutoCloseable {
         }
     }
 
-    /** A patch's input for its card and the permission rules: its one file's path, or the files. */
+    /** A patch's input for its card, including the file paths used by permission rules. */
     private static String patchInput(Path root, List<CodexEvents.Change> changes) {
+        var input = JSON.createObjectNode();
         if (changes.size() == 1) {
-            return CodexEvents.object("path", relative(root, root.resolve(changes.getFirst().path())));
+            input.put("path", relative(root, root.resolve(changes.getFirst().path())));
+        } else {
+            input.put("files", String.join(", ", changes.stream()
+                    .map(c -> relative(root, root.resolve(c.path()))).toList()));
         }
-        return CodexEvents.object("files", String.join(", ", changes.stream()
-                .map(c -> relative(root, root.resolve(c.path()))).toList()));
+        if (!changes.isEmpty() && changes.stream().allMatch(c -> c.diff().isPresent())) {
+            var patches = input.putArray("patches");
+            for (var change : changes) {
+                patches.addObject().put("kind", change.kind().name().toLowerCase(java.util.Locale.ROOT))
+                        .put("diff", change.diff().orElseThrow());
+            }
+        }
+        return input.toString();
     }
 
     private static String relative(Path root, Path file) {

@@ -259,7 +259,9 @@ class CodexServerTest {
     void aRefusedPatchLeavesTheFileAndAnAcceptedOneShowsItsDiff() throws IOException {
         Files.writeString(root.resolve("a.txt"), "before\n");
         var events = run("edit a", c -> false);
-        assertThat(events).contains(new AgentEvent.ToolCall("p1", "edit_file", "{\"path\":\"a.txt\"}", "a.txt"));
+        assertThat(events).contains(new AgentEvent.ToolCall("p1", "edit_file",
+                "{\"path\":\"a.txt\",\"patches\":[{\"kind\":\"update\",\"diff\":\"@@ -1 +1 @@\\n-before\\n+after\\n\"}]}",
+                "a.txt"));
         assertThat(events.getLast()).isEqualTo(new AgentEvent.Approval("s1", List.of("p1")));
         var refused = new ArrayList<AgentEvent>();
         server.answer("s1", Map.of("p1", false), refused::add);

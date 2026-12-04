@@ -9,12 +9,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.api.Node;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.render.SkiaText;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -76,11 +80,53 @@ class StepsViewTest {
         assertThat(app.dump()).contains("text \"Ran ls -la\"").contains("text \"Read README.md\"")
                 .doesNotContain("$ ls -la");
         app.press("Ran ls -la").settle();
-        assertThat(app.dump()).contains("$ ls -la\nREADME.md\nLICENSE.txt");
+        assertThat(app.dump()).contains("$ ls -la\nREADME.md\nLICENSE.txt")
+                .containsPattern("(?m)^( +)key=c1 column .* border=1 .*\\R\\1  key=head row ");
         app.press("Ran ls -la").settle();
         assertThat(app.dump()).doesNotContain("$ ls -la");
         app.press("Ran 4 commands, read README.md").settle();
         assertThat(app.dump()).doesNotContain("text \"Ran ls -la\"");
+    }
+
+    @Example
+    void patchCardsCountTheirOwnLinesAndHideCountsWhenThePatchIsMissing() {
+        var app = app("go", 0);
+        emit(app, StepsFixtures.call("c1", "edit_file", """
+                {"path":"a.txt","patches":[
+                  {"kind":"update","diff":"@@ -1,2 +1,3 @@\\n context\\n-before\\n+after\\n+extra\\n"},
+                  {"kind":"add","diff":"another line\\n"},
+                  {"kind":"delete","diff":""}
+                ]}
+                """, "a.txt", "Done", AgentEvent.Outcome.DONE));
+        emit(app, StepsFixtures.call("c2", "edit_file", "{\"path\":\"b.txt\"}", "b.txt", "Done", AgentEvent.Outcome.DONE));
+        flip(app, Chat.steps(id(app), "c1"));
+        assertThat(app.dump()).contains("text \"+3\"", "text \"−1\"")
+                .doesNotContain("text \"+0\"", "text \"−0\"");
+    }
+
+    @Example
+    void aLongCommandWrapsWithoutPushingItsStatusPastTheCard() {
+        var theme = Theme.dark();
+        try (var text = SkiaText.of(theme.fonts().sans())) {
+            var app = StepsFixtures.start(theme, text, Size.of(900, 1000), root, "go", 0);
+            var command = "mvn -Dtest=" + "LongClassName".repeat(25) + " verify";
+            emit(app, StepsFixtures.call("c1", "execute", "{\"command\":\"" + command + "\"}", "",
+                    "Build failed", AgentEvent.Outcome.FAILED));
+
+            var head = boxes(app.measured().root()).filter(box -> box.children().stream()
+                    .anyMatch(child -> child.content() instanceof Node.Text<Pad.Msg> label
+                            && label.content().equals("Ran " + command))).findFirst().orElseThrow();
+            var label = head.children().get(2).bounds();
+            var status = head.children().getLast().bounds();
+            assertThat(status.right()).isLessThan(head.bounds().right());
+            assertThat(label.right()).isLessThan(status.x());
+            assertThat(label.height()).isGreaterThan(status.height());
+            assertThat(app.dump()).contains("$ " + command, "Copy command");
+        }
+    }
+
+    private static Stream<LayoutBox<Pad.Msg>> boxes(LayoutBox<Pad.Msg> box) {
+        return Stream.concat(Stream.of(box), box.children().stream().flatMap(StepsViewTest::boxes));
     }
 
     @Example

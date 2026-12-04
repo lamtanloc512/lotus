@@ -305,7 +305,7 @@ final class HarnessView {
             case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), at),
                     chat.open(Chat.thought(s.id(), at), shows.thought(s.busy() && at == s.items().size() - 1)), k);
             case Session.Tool tool when Steps.role(tool) == Steps.Role.SILENT -> null;
-            case Session.Tool tool -> toolCard(tool, s, chat, shows, k);
+            case Session.Tool tool -> toolCard(tool, s, chat, false, shows, k);
             case Session.Notice(var text, var error) -> k.text(text, Type.SM)
                     .color(error ? t.destructive() : t.mutedForeground());
             case Session.Checkpoint _ -> null;
@@ -363,7 +363,7 @@ final class HarnessView {
         for (int j = 0; j < g.items().size(); j++) {
             switch (g.items().get(j)) {
                 case Session.Tool tool when Steps.role(tool) == Steps.Role.CALL ->
-                        rows.add(step(tool, s, chat, shows, k).key(tool.call()));
+                        rows.add(toolCard(tool, s, chat, true, shows, k).key(tool.call()));
                 case Session.Thought(var _, var text) -> {
                     var at = Chat.thought(s.id(), g.first() + j);
                     rows.add(thought(text, at, chat.open(at, shows.thought(false)), k).key("thought-" + j));
@@ -515,7 +515,8 @@ final class HarnessView {
                 .onPress(new Harness.ShowRight());
         return ui.row(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1),
                         k.text("/", Type.SM).color(t.border()),
-                        k.text(s.title(), Type.SM).color(t.foreground()).maxLines(1).grow(1), usage)
+                        k.text(s.title(), Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
+                        k.iconButton(Icons.PENCIL, new Harness.RenameSession(s.id()), Kit.Size.XS), ui.spacer(), usage)
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(11)).padding(Insets.symmetric(0, t.space(4)));
     }
 
@@ -1083,17 +1084,19 @@ final class HarnessView {
      * A tool call as a card: a header that says what it did and opens or closes the card (open while the tool runs,
      * waits for an answer or failed; closed once done, until the user opens it: {@link Chat#open}), and under it
      * what it worked on and what it gave back, in the code font, long output clipped to {@link #CLIP} lines with
-     * Show more, with quiet buttons to copy it and to open the file or its diff.
+     * Show more, with quiet buttons to copy it and to open the file or its diff. Within a group, a closed call is
+     * a flat row and an open call frames both the row and its detail.
      */
-    private static Node<Pad.Msg> toolCard(Session.Tool tool, Session s, Chat chat, Chat.Shows shows, Kit<Pad.Msg> k) {
+    private static Node<Pad.Msg> toolCard(Session.Tool tool, Session s, Chat chat, boolean grouped, Chat.Shows shows,
+                                         Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var key = Chat.card(s.id(), tool.call());
-        boolean open = chat.open(key, shows.tool(tool, Chat.openByDefault(tool)));
-        var head = toolHead(tool, s, open, key, false, k);
-        var card = ui.column(head).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
+        boolean open = chat.open(key, shows.tool(tool, grouped ? Steps.rowOpenByDefault(tool) : Chat.openByDefault(tool)));
+        var head = toolHead(tool, open, key, grouped, k);
         if (!open) {
-            return card;
+            return grouped ? head.radius(t.radiusMd())
+                    : ui.column(head).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
         }
         var body = new ArrayList<Node.Keyed<Pad.Msg>>();
         body.add(head.key("head"));
@@ -1103,28 +1106,10 @@ final class HarnessView {
     }
 
     /**
-     * One call of an open group of steps: a flat row (chevron, icon, what it did, its state) that a press opens to the
-     * call's detail, the card's body, under it in a bordered box; a failed call shows it until the user says otherwise.
-     */
-    private static Node<Pad.Msg> step(Session.Tool tool, Session s, Chat chat, Chat.Shows shows, Kit<Pad.Msg> k) {
-        var ui = k.ui();
-        var t = k.theme();
-        var key = Chat.card(s.id(), tool.call());
-        boolean open = chat.open(key, shows.tool(tool, Steps.rowOpenByDefault(tool)));
-        var head = toolHead(tool, s, open, key, true, k).radius(t.radiusMd());
-        if (!open) {
-            return head;
-        }
-        var body = ui.column(toolParts(tool, s, chat, key, k)).radius(t.radiusMd()).border(1, t.border())
-                .background(t.card()).clip();
-        return ui.column(List.of(head.key("head"), body.key("body"))).gap(t.space(1));
-    }
-
-    /**
      * A call's header row, which opens or closes its detail. As a row of a group ({@code row}) it is written in the
      * quiet colour, a command by what it ran, wrapped to the conversation's width with its marks on the first line.
      */
-    private static Node.Box<Pad.Msg> toolHead(Session.Tool tool, Session s, boolean open, String key, boolean row,
+    private static Node.Box<Pad.Msg> toolHead(Session.Tool tool, boolean open, String key, boolean row,
                                               Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
@@ -1134,15 +1119,15 @@ final class HarnessView {
             float line = Type.SM.size() * Type.SM.leading();
             return ui.row(ui.row(chevron).height(line).align(Align.CENTER),
                             ui.row(glyph).height(line).align(Align.CENTER),
-                            k.text(stepLabel(tool), Type.SM).color(t.mutedForeground()).grow(1),
-                            ui.row(badge(tool, s, k), toolState(tool, k)).gap(t.space(2)).height(line)
+                            k.text(stepLabel(tool), Type.SM).color(t.mutedForeground()).width(0).grow(1),
+                            ui.row(badge(tool, k), toolState(tool, k)).gap(t.space(2)).height(line)
                                     .align(Align.CENTER))
                     .gap(t.space(2)).align(Align.START).padding(Insets.symmetric(t.space(1.5f), t.space(3)))
                     .hover(Style.empty().background(k.hover())).active(Style.empty().background(k.pressed()))
                     .transition(Kit.COLORS).onPress(new Harness.Flip(key));
         }
         return ui.row(chevron, glyph, k.text(summary(tool), Type.SM).color(t.foreground()).maxLines(1).grow(1),
-                        badge(tool, s, k), toolState(tool, k))
+                        badge(tool, k), toolState(tool, k))
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
                 .hover(Style.empty().background(k.hover())).active(Style.empty().background(k.pressed()))
                 .transition(Kit.COLORS).onPress(new Harness.Flip(key));
@@ -1256,11 +1241,15 @@ final class HarnessView {
                 : String.join("\n", lines.subList(0, keep)) + "\n" + more;
     }
 
-    /** {@code +a −r} for an edit or write, from its input. */
-    private static Node<Pad.Msg> badge(Session.Tool tool, Session s, Kit<Pad.Msg> k) {
+    /** {@code +a −r} from this call's patch or text edit, when it changed lines. */
+    private static Node<Pad.Msg> badge(Session.Tool tool, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        int[] n = Diffs.input(tool.input()).isEmpty() ? null : switch (tool.name()) {
+        if (!EDITS.contains(tool.name())) {
+            return ui.row();
+        }
+        var patch = Diffs.patchCount(tool.input());
+        int[] n = patch.isPresent() ? new int[] {patch.get().added(), patch.get().removed()} : switch (tool.name()) {
             case "edit_file" -> Diffs.counts(Diffs.lines(arg(tool.input(), "old_string"), arg(tool.input(), "new_string")));
             case "multi_edit" -> editPairs(tool.input()).stream()
                     .map(e -> Diffs.counts(Diffs.lines(e[0], e[1])))
@@ -1268,7 +1257,7 @@ final class HarnessView {
             case "write_file" -> Diffs.counts(Diffs.lines("", arg(tool.input(), "content")));
             default -> null;
         };
-        if (n == null) {
+        if (n == null || n[0] == 0 && n[1] == 0) {
             return ui.row();
         }
         return ui.row(k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS).color(t.destructive()))
@@ -1679,6 +1668,9 @@ final class HarnessView {
         if (d instanceof Unsaved.Ask a) {
             return Unsaved.dialog(m, a, k, theme);
         }
+        if (d instanceof Harness.RenameView r) {
+            return renameDialog(r, k);
+        }
         var ui = k.ui();
         var t = k.theme();
         String path;
@@ -1692,6 +1684,7 @@ final class HarnessView {
             case GitPanel.Diff _ -> throw new IllegalStateException("drawn by GitPanel");
             case Review.Open _ -> throw new IllegalStateException("drawn by Review");
             case Unsaved.Ask _ -> throw new IllegalStateException("drawn by Unsaved");
+            case Harness.RenameView _ -> throw new IllegalStateException("drawn by renameDialog");
             case Harness.HeadView(var change, var head) -> {
                 path = change.path();
                 var n = Diffs.counts(change);
@@ -1815,6 +1808,24 @@ final class HarnessView {
                 .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
                 .onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90)).onPress(new Harness.CloseDialog());
+        return k.modal(scrim, panel);
+    }
+
+    /** The session title editor, with Enter to save and Escape to cancel. */
+    private static Node<Pad.Msg> renameDialog(Harness.RenameView rename, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var cancel = new Harness.CloseDialog();
+        var save = new Harness.SaveTitle();
+        var panel = ui.column(k.text("Rename Session", Type.LG).fontWeight(FontWeight.SEMI_BOLD),
+                        k.input(rename.title(), "Session title", Harness.RenameTitle::new, true, Kit.Size.SM),
+                        ui.row(ui.spacer(), k.button("Cancel", cancel, Kit.Variant.GHOST, Kit.Size.SM),
+                                k.button("Rename", save, rename.title().isBlank() ? Kit.Variant.SECONDARY
+                                        : Kit.Variant.PRIMARY, Kit.Size.SM)).gap(t.space(2)))
+                .gap(t.space(4)).padding(t.space(6)).width(t.space(105)).shrinkTo(0).radius(t.radiusLg())
+                .border(1, t.border()).background(t.background()).shadow(k.shadowLg())
+                .onKey("enter", save).onKey("escape", cancel);
+        var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(cancel);
         return k.modal(scrim, panel);
     }
 

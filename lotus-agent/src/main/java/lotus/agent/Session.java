@@ -21,7 +21,7 @@ import java.util.Objects;
  * never lost and never read twice, and steers keep the order they were sent in.
  *
  * @param id      stable id, also the agent library's session id
- * @param title   what the list shows: the start of the first request
+ * @param title   what the list shows: a name set by the user or the start of the first request
  * @param items   the transcript, oldest first
  * @param phase   idle, running, or paused for approval
  * @param reply   the paused reply to answer, when {@code phase} is {@link Phase#ASKING} ({@code ""} if not)
@@ -31,6 +31,8 @@ import java.util.Objects;
  */
 public record Session(String id, String title, List<Item> items, Phase phase, String reply,
                       Map<String, FileChange> changes, Mode mode, Usage usage) {
+
+    private static final String UNTITLED = "New session";
 
     /**
      * Token counts.
@@ -253,14 +255,21 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
 
     /** A new, empty session. */
     public static Session start(String id, Mode mode) {
-        return new Session(id, "New session", List.of(), Phase.IDLE, "", Map.of(), mode, Usage.NONE);
+        return new Session(id, UNTITLED, List.of(), Phase.IDLE, "", Map.of(), mode, Usage.NONE);
+    }
+
+    /** A copy with the supplied display title, or this session if the title is blank or identical. */
+    public Session titled(String name) {
+        var clean = name.strip();
+        return clean.isEmpty() || clean.equals(title) ? this
+                : new Session(id, clean, items, phase, reply, changes, mode, usage);
     }
 
     /** This session with the user's {@code request} added and the agent running. */
     public Session ask(String request) {
         var list = new ArrayList<>(items);
         list.add(new User(request));
-        var name = items.stream().anyMatch(i -> i instanceof User) ? title : titleOf(request);
+        var name = UNTITLED.equals(title) && items.stream().noneMatch(i -> i instanceof User) ? titleOf(request) : title;
         return new Session(id, name, list, Phase.RUNNING, "", changes, mode, usage);
     }
 
@@ -452,7 +461,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
 
     private static String titleOf(String request) {
         var line = request.strip().lines().findFirst().orElse("").strip();
-        return line.isEmpty() ? "New session" : line.length() > 60 ? line.substring(0, 59) + "…" : line;
+        return line.isEmpty() ? UNTITLED : line.length() > 60 ? line.substring(0, 59) + "…" : line;
     }
 
     /**
@@ -717,7 +726,8 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
             }
         }
         var earlier = items.subList(0, index);
-        var name = earlier.stream().anyMatch(i -> i instanceof User) ? title : "New session";
+        var name = earlier.stream().noneMatch(i -> i instanceof User) && title.equals(titleOf(request.text()))
+                ? UNTITLED : title;
         var back = new Session(id, name, earlier, Phase.IDLE, "", kept, mode, usage);
         return new Rewind(back, request.text(), files);
     }

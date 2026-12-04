@@ -27,6 +27,20 @@ final class Problems {
     /** How long the servers' problems rest before the tab reads them again. */
     static final Duration REST = Duration.ofMillis(300);
 
+    /** The severity choices of the Problems tab, with informational diagnostics and hints grouped as notes. */
+    enum SeverityFilter {
+        ALL, ERRORS, WARNINGS, NOTES;
+
+        boolean matches(Lsp.Severity severity) {
+            return switch (this) {
+                case ALL -> true;
+                case ERRORS -> severity == Lsp.Severity.ERROR;
+                case WARNINGS -> severity == Lsp.Severity.WARNING;
+                case NOTES -> severity == Lsp.Severity.INFO || severity == Lsp.Severity.HINT;
+            };
+        }
+    }
+
     sealed interface Msg extends Pad.Msg permits Due, Read {
     }
 

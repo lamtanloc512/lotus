@@ -393,7 +393,7 @@ final class ReferencesView {
                 parts.add(count(others, "note"));
             }
             if (parts.isEmpty()) {
-                return v.filter().isBlank() ? "No problems" : "No problems match";
+                return v.narrowing().active() ? "No problems match" : "No problems";
             }
             return String.join(", ", parts) + " in " + count(s.matchingFiles(), "file");
         }
@@ -431,6 +431,19 @@ final class ReferencesView {
         return keys;
     }
 
+    private static Node<Pad.Msg> severityFilter(Kit<Pad.Msg> k, int tab, Problems.SeverityFilter selected) {
+        return k.segmented(
+                severitySegment(k, tab, selected, Problems.SeverityFilter.ALL, "All"),
+                severitySegment(k, tab, selected, Problems.SeverityFilter.ERRORS, "Errors"),
+                severitySegment(k, tab, selected, Problems.SeverityFilter.WARNINGS, "Warnings"),
+                severitySegment(k, tab, selected, Problems.SeverityFilter.NOTES, "Notes"));
+    }
+
+    private static Node<Pad.Msg> severitySegment(Kit<Pad.Msg> k, int tab, Problems.SeverityFilter selected,
+                                                  Problems.SeverityFilter level, String label) {
+        return k.segment(label, selected == level, new References.FilterSeverity(tab, level));
+    }
+
     /** The shown tab's body. */
     static Node<Pad.Msg> view(Pad.Model m, Pad.Results tab, Kit<Pad.Msg> k) {
         var ui = k.ui();
@@ -457,7 +470,7 @@ final class ReferencesView {
             rows.addAll(SECTIONS.get(key, x -> section(x, k)));
         }
         boolean problems = v.query().kind() == References.Kind.PROBLEMS;
-        var none = problems ? "No problems found" : "Nothing to show";
+        var none = problems ? (v.narrowing().active() ? "No problems match the filters" : "No problems found") : "Nothing to show";
         Node<Pad.Msg> body = rows.isEmpty()
                 ? ui.column(k.muted(v.filter().isBlank() ? none : "Nothing matches \u201c" + v.filter() + "\u201d"))
                         .padding(t.space(4))
@@ -466,6 +479,9 @@ final class ReferencesView {
 
         var field = Picking.field(k, v.filter(), "Filter by file or text", text -> new References.Filter(id, text),
                 keys(id, v.filter().isEmpty()), "references-filter-" + id + "-" + v.ask());
+        var filters = problems
+                ? ui.row(field.grow(1), severityFilter(k, id, v.narrowing().severity())).gap(t.space(2)).align(Align.CENTER)
+                : ui.row(field.grow(1)).align(Align.CENTER);
         var more = more(s);
         var count = k.text(summary(v, s), Type.SM).fontWeight(FontWeight.MEDIUM).maxLines(1).giveUp(2);
         var tools = ui.row(
@@ -483,7 +499,7 @@ final class ReferencesView {
                                                 : ui.row().width(0),
                                         ui.spacer(), tools)
                                 .gap(t.space(2)).align(Align.CENTER),
-                        ui.row(field.grow(1)).align(Align.CENTER))
+                        filters)
                 .gap(t.space(1.5f)).padding(Insets.symmetric(t.space(2), t.space(3)));
         var root = ui.column(head, k.separator(), scroller).grow(1);
         for (var e : keys(id, true).entrySet()) {

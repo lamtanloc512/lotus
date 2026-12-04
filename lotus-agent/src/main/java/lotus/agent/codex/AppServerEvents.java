@@ -339,7 +339,8 @@ public final class AppServerEvents {
                 case "delete" -> CodexEvents.Kind.DELETE;
                 default -> CodexEvents.Kind.UPDATE;
             };
-            changes.add(new CodexEvents.Change(c.path("path").asText(), kind));
+            changes.add(new CodexEvents.Change(c.path("path").asText(), kind,
+                    java.util.Optional.ofNullable(c.path("diff").textValue())));
         }
         return changes;
     }

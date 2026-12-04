@@ -927,6 +927,13 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     }
 
     @Override
+    public Path librarySource(Path from, String uri) throws Exception {
+        var server = existing(from, LspPolicy.Kind.DEFINITION)
+                .orElseThrow(() -> new IOException("No language server can open this library source"));
+        return place(server, uri);
+    }
+
+    @Override
     public List<Lsp.Location> definition(Path file, Lsp.Pos at) throws Exception {
         var server = existing(file, LspPolicy.Kind.DEFINITION);
         if (server.isEmpty()) {

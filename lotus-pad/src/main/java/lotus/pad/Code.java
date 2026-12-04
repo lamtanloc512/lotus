@@ -409,7 +409,8 @@ final class Code {
 
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
-            Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, HoverShown, Define, Defined, Declare, Declared, Implement, Implemented, TypeDefine,
+            Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, LibraryLinkOpened, HoverShown,
+            Define, Defined, Declare, Declared, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, ShowCalls, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
             ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, CancelAsk, LinkOver,
@@ -528,8 +529,12 @@ final class Code {
     record HoverGrace(int doc, int leaves) implements Msg {
     }
 
-    /** A link in a card was clicked: a {@code file:} address (with a line as its fragment) opens in the editor, {@code http(s):} in the browser. */
+    /** A documentation link was clicked. File and library source links open in the editor. */
     record OpenLink(String target) implements Msg {
+    }
+
+    /** The source for a library link selected in document {@code doc}. */
+    record LibraryLinkOpened(int doc, Lsp.Span span, Result<Path> source) implements Msg {
     }
 
     /** The server's hover text arrived. */
@@ -933,6 +938,10 @@ final class Code {
             case HoverGrace(var doc, var leaves) -> Next.of(hover(c).filter(h -> h.doc() == doc && h.away() && h.leaves() == leaves)
                     .map(_ -> m.code(c.popup(Optional.empty()))).orElse(m));
             case OpenLink(var target) -> openLink(m, target, env);
+            case LibraryLinkOpened(var doc, var span, var source) -> m.doc().filter(d -> d.id() == doc)
+                    .map(_ -> source.fold(file -> update(m, new GoTo(file, span), env),
+                            why -> failed(m, "Could not open library source", why)))
+                    .orElse(Next.of(m));
             case HoverShown(var doc, var version, var span, var index, var _, var text) -> {
                 var shown = m.doc().filter(x -> x.id() == doc);
                 var said = text.fold(t -> t.map(String::strip).orElse(""), e -> "");
@@ -1227,10 +1236,17 @@ final class Code {
                 } catch (java.net.URISyntaxException | RuntimeException e) {
                     return Next.of(m);
                 }
-                var line = LINE.matcher(uri.getFragment() == null ? "" : uri.getFragment());
-                int n = line.find() ? Math.max(0, Integer.parseInt(line.group(1)) - 1) : 0;
-                var at = new Lsp.Pos(n, 0);
-                return update(m, new GoTo(file, new Lsp.Span(at, at)), env);
+                return update(m, new GoTo(file, linkSpan(uri)), env);
+            }
+            case "jdt" -> {
+                if (!"contents".equals(uri.getHost())) {
+                    return Next.of(m);
+                }
+                var address = uri.getScheme() + ":" + uri.getRawSchemeSpecificPart();
+                var span = linkSpan(uri);
+                return m.doc().flatMap(d -> d.path().map(from -> Next.of(m.code(m.code().popup(Optional.empty())),
+                        Cmd.<Path, Pad.Msg>perform(() -> env.languages().librarySource(from, address),
+                                source -> new LibraryLinkOpened(d.id(), span, source))))).orElse(Next.of(m));
             }
             default -> {
                 return Next.of(m);
@@ -1240,6 +1256,12 @@ final class Code {
 
     /** The line a link's fragment names: {@code 15} (jdtls) or {@code L15}, maybe with a column or range after. */
     private static final java.util.regex.Pattern LINE = java.util.regex.Pattern.compile("^L?(\\d{1,9})");
+
+    private static Lsp.Span linkSpan(java.net.URI uri) {
+        var line = LINE.matcher(Objects.toString(uri.getFragment(), ""));
+        var at = new Lsp.Pos(line.find() ? Math.max(0, Integer.parseInt(line.group(1)) - 1) : 0, 0);
+        return new Lsp.Span(at, at);
+    }
 
     /** A question the servers answer with places, asked at a position of a file. */
     @FunctionalInterface

@@ -28,6 +28,11 @@ interface SessionStore {
     /** Writes {@code session}, working in {@code root}, to {@code file}: all of it or, if that fails, none. */
     void save(String file, Session session, Path root) throws IOException;
 
+    /** Saves a snapshot at its logical revision so a store can reject an older write that arrives late. */
+    default void save(String file, Session session, Path root, long revision) throws IOException {
+        save(file, session, root);
+    }
+
     /** Every stored session, in no order. A file that cannot be read is listed with the reason. */
     List<Entry> list() throws IOException;
 

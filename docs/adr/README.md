@@ -63,7 +63,7 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0051](0051-startup.md) | Startup | 2026-12-04 | `Startup` marks time a launch; packages ship an AOT cache made by one launch; no build-time generation for now |
 | [0052](0052-harness-agent.md) | On HarnessAgent | 2026-12-04 | `HarnessAgent` around the `ReActAgent`: the conversation kept on disk (`Memories`), large results to files, a guard against a full window (`WindowGuard`) |
 | [0053](0053-outline.md) | Outline | 2026-12-04 | a sidebar page of the shown file's symbols as a tree (`Outline`): the caret's symbol lit, a press goes there, folds; ⇧⌘B |
-| [0054](0054-problems-tab.md) | Problems tab | 2026-12-04 | the problems as a results tab like Zed's project diagnostics (`Problems`): titled by the counts, messages under their lines, following the servers |
+| [0054](0054-problems-tab.md) | Problems tab | 2026-12-04 | the problems as a results tab like Zed's project diagnostics (`Problems`): titled by the counts, messages under their lines, filterable by severity and text, following the servers |
 | [0055](0055-paste-into-chat.md) | Pasting files and pictures into the chat | 2026-12-04 | the composer's paste key takes copied files and pictures (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), mentioned so pictures go as images |
 | [0056](0056-composer-attachments.md) | Attachments in the composer | 2026-12-04 | a draft's `@file` mentions as chips above its text (`Mentions`, `HarnessView.attached`): a picture shows its thumbnail, a file its name |
 | [0057](0057-diff-tabs.md) | Diff tabs | 2026-12-04 | a larger diff dialog with **Open in New Tab** (`GitPanel.OpenInTab`, `Pad.Diff`), and no **Open in Editor** in the editor view |

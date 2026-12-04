@@ -185,6 +185,18 @@ final class References {
     record Peek(Hit hit, int seq) {
     }
 
+    /** The text and severity criteria applied together to a results tab. */
+    record Narrowing(String text, Problems.SeverityFilter severity) {
+        Narrowing {
+            Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(severity, "severity");
+        }
+
+        boolean active() {
+            return !text.isBlank() || severity != Problems.SeverityFilter.ALL;
+        }
+    }
+
     /**
      * A results tab's state.
      *
@@ -195,7 +207,7 @@ final class References {
      * @param root     the folder paths are shown relative to
      * @param origin   the tab the question was asked in, which Escape goes back to; -1 for none
      * @param folded   the files whose group is closed
-     * @param filter   what the user typed to narrow the list
+     * @param narrowing the text and severity filters
      * @param context  the lines of context above and below each place: 0 is the compact list
      * @param selected the place the keyboard is on
      * @param pending  a file asked to open beside the results
@@ -205,7 +217,7 @@ final class References {
      * @param ask      counts requests to focus the filter field
      */
     record View(Query query, List<Group> groups, int found, Map<Path, List<String>> texts, Path root, int origin,
-                Set<Path> folded, String filter, int context, Optional<Hit> selected, Optional<Pending> pending,
+                Set<Path> folded, Narrowing narrowing, int context, Optional<Hit> selected, Optional<Pending> pending,
                 Optional<Peek> peek, int seq, boolean loading, int ask) {
         View {
             Objects.requireNonNull(query, "query");
@@ -213,7 +225,7 @@ final class References {
             texts = Map.copyOf(texts);
             Objects.requireNonNull(root, "root");
             folded = Set.copyOf(folded);
-            Objects.requireNonNull(filter, "filter");
+            Objects.requireNonNull(narrowing, "narrowing");
             Objects.requireNonNull(selected, "selected");
             Objects.requireNonNull(pending, "pending");
             Objects.requireNonNull(peek, "peek");
@@ -223,63 +235,69 @@ final class References {
         static View of(Query query, Loaded loaded, Path root, int origin) {
             var groups = group(loaded.hits(), query.file(), root);
             var first = groups.stream().flatMap(g -> g.hits().stream()).findFirst();
-            return new View(query, groups, loaded.found(), loaded.texts(), root, origin, Set.of(), "", CONTEXT, first,
+            var narrowing = new Narrowing("", Problems.SeverityFilter.ALL);
+            return new View(query, groups, loaded.found(), loaded.texts(), root, origin, Set.of(), narrowing, CONTEXT, first,
                     Optional.empty(), Optional.empty(), 0, false, 0);
         }
 
         /** This tab with the answer {@code loaded} to the same question, keeping the folds, the filter and the place. */
         View reloaded(Loaded loaded) {
             var fresh = group(loaded.hits(), query.file(), root);
-            var all = fresh.stream().flatMap(g -> g.hits().stream()).toList();
-            var keep = selected.filter(all::contains).or(() -> all.stream().findFirst());
             var files = fresh.stream().map(Group::file).collect(java.util.stream.Collectors.toSet());
             var still = new HashSet<>(folded);
             still.retainAll(files);
-            return new View(query, fresh, loaded.found(), loaded.texts(), root, origin, still, filter, context, keep,
-                    pending, peek, seq, false, ask);
+            var next = new View(query, fresh, loaded.found(), loaded.texts(), root, origin, still, narrowing,
+                    context, selected, pending, peek, seq, false, ask);
+            return next.selected(current(next));
         }
 
         View folded(Set<Path> f) {
-            return new View(query, groups, found, texts, root, origin, f, filter, context, selected, pending, peek, seq,
+            return new View(query, groups, found, texts, root, origin, f, narrowing, context, selected, pending, peek, seq,
                     loading, ask);
         }
 
-        View filter(String f) {
-            var next = new View(query, groups, found, texts, root, origin, folded, f, context, selected, pending, peek,
-                    seq, loading, ask);
-            // the place stays while it is still listed, else the first that is
-            var nav = navigable(next);
-            return next.selected(selected.filter(nav::contains).or(() -> nav.stream().findFirst()));
+        String filter() {
+            return narrowing.text();
+        }
+
+        View filter(String text) {
+            return narrowed(new Narrowing(text, narrowing.severity()));
+        }
+
+        View narrowed(Narrowing criteria) {
+            var next = new View(query, groups, found, texts, root, origin, folded, criteria, context, selected, pending,
+                    peek, seq, loading, ask);
+            return next.selected(current(next));
         }
 
         View context(int c) {
-            return new View(query, groups, found, texts, root, origin, folded, filter, c, selected, pending, peek, seq,
+            return new View(query, groups, found, texts, root, origin, folded, narrowing, c, selected, pending, peek, seq,
                     loading, ask);
         }
 
         View selected(Optional<Hit> s) {
-            return new View(query, groups, found, texts, root, origin, folded, filter, context, s, pending, peek, seq,
+            return new View(query, groups, found, texts, root, origin, folded, narrowing, context, s, pending, peek, seq,
                     loading, ask);
         }
 
         View pending(Optional<Pending> p) {
-            return new View(query, groups, found, texts, root, origin, folded, filter, context, selected, p, peek, seq,
+            return new View(query, groups, found, texts, root, origin, folded, narrowing, context, selected, p, peek, seq,
                     loading, ask);
         }
 
         /** Looking at {@code hit} beside the results: the next peek. */
         View peeked(Hit hit) {
-            return new View(query, groups, found, texts, root, origin, folded, filter, context, Optional.of(hit),
+            return new View(query, groups, found, texts, root, origin, folded, narrowing, context, Optional.of(hit),
                     pending, Optional.of(new Peek(hit, seq + 1)), seq + 1, loading, ask);
         }
 
         View loading(boolean l) {
-            return new View(query, groups, found, texts, root, origin, folded, filter, context, selected, pending, peek,
+            return new View(query, groups, found, texts, root, origin, folded, narrowing, context, selected, pending, peek,
                     seq, l, ask);
         }
 
         View asking() {
-            return new View(query, groups, found, texts, root, origin, folded, filter, context, selected, pending, peek,
+            return new View(query, groups, found, texts, root, origin, folded, narrowing, context, selected, pending, peek,
                     seq, loading, ask + 1);
         }
 
@@ -471,6 +489,8 @@ final class References {
     /** The groups of {@code v} narrowed by its filter and cut to {@link #MAX_FILES} files and {@link #MAX_HITS} places. */
     static Shown shown(View v) {
         var words = words(v.filter());
+        var severity = v.narrowing().severity();
+        boolean active = v.narrowing().active();
         var out = new ArrayList<Group>();
         int matching = 0;
         int files = 0;
@@ -478,9 +498,13 @@ final class References {
         for (var g : v.groups()) {
             var path = shown(v.root(), g.file());
             var lines = v.texts().get(g.file());
-            var keep = words.isEmpty() ? g.hits() : g.hits().stream()
-                    .filter(h -> matches(words, path, (lines != null && h.line() < lines.size() ? lines.get(h.line()) : "")
-                            + h.problem().map(p -> "\n" + p.message()).orElse(""))).toList();
+            var keep = !active ? g.hits() : g.hits().stream()
+                    .filter(h -> severity == Problems.SeverityFilter.ALL
+                            || h.problem().filter(p -> severity.matches(p.severity())).isPresent())
+                    .filter(h -> words.isEmpty() || matches(words, path,
+                            (lines != null && h.line() < lines.size() ? lines.get(h.line()) : "")
+                                    + h.problem().map(p -> "\n" + p.message()).orElse("")))
+                    .toList();
             if (keep.isEmpty()) {
                 continue;
             }
@@ -590,8 +614,8 @@ final class References {
     }
 
     /** Messages of the results tabs and the choice popup. */
-    sealed interface Msg extends Pad.Msg permits Found, Refresh, Refreshed, Fold, FoldAll, FoldSelected, Filter, Context,
-            TogglePin, Select, Enter, Read, Move, Go, Escape, FocusFilter, ChoiceText, ChoiceMove, ChoiceEnter, ChoicePick {
+    sealed interface Msg extends Pad.Msg permits Found, Refresh, Refreshed, Fold, FoldAll, FoldSelected, Filter, FilterSeverity,
+            Context, TogglePin, Select, Enter, Read, Move, Go, Escape, FocusFilter, ChoiceText, ChoiceMove, ChoiceEnter, ChoicePick {
     }
 
     /**
@@ -623,6 +647,10 @@ final class References {
 
     /** The filter changed. */
     record Filter(int tab, String text) implements Msg {
+    }
+
+    /** Show only problems of the chosen severity. */
+    record FilterSeverity(int tab, Problems.SeverityFilter severity) implements Msg {
     }
 
     /** Show {@code lines} lines of context. */
@@ -813,6 +841,8 @@ final class References {
                 return v.folded(f);
             });
             case Filter(var tab, var text) -> edit(m, tab, v -> v.filter(text));
+            case FilterSeverity(var tab, var severity) -> edit(m, tab,
+                    v -> v.query().kind() == Kind.PROBLEMS ? v.narrowed(new Narrowing(v.filter(), severity)) : v);
             case Context(var tab, var lines) -> edit(m, tab, v -> v.context(lines));
             case TogglePin(var tab) -> find(m, tab).map(r -> Next.<Pad.Model, Pad.Msg>of(with(m, r.pinned(!r.pinned())))).orElse(Next.of(m));
             case FocusFilter(var tab) -> edit(m, tab, View::asking);

@@ -74,6 +74,23 @@ class SessionFilesTest {
         assertThat(((Result.Ok<lotus.agent.SavedSession>) store.load(name)).value().session().title()).isEqualTo("second");
     }
 
+    @Example
+    void aLateSaveCannotUndoARenameOrRecreateADeletedSession() throws IOException {
+        var store = files();
+        var name = store.name("s1");
+        var root = Path.of("/p");
+        var before = asked("Original title");
+        var renamed = before.titled("New title");
+        store.save(name, renamed, root, 2);
+        store.save(name, before, root, 1);
+        assertThat(store.load(name)).isInstanceOfSatisfying(Result.Ok.class, ok ->
+                assertThat(((lotus.agent.SavedSession) ok.value()).session()).isEqualTo(renamed));
+
+        store.delete(name);
+        store.save(name, renamed, root, 3);
+        assertThat(store.list()).isEmpty();
+    }
+
     /** A failed write leaves the old file: here the new text cannot be moved into place over a folder. */
     @Example
     void aFailedWriteKeepsTheOldFileAndNoTemporaryFile() throws IOException {
