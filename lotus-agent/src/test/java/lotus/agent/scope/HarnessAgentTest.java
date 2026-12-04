@@ -98,7 +98,7 @@ class HarnessAgentTest {
     }
 
     @Example
-    void aRunLeavesNothingOfTheHarnessInTheProjectOrTheSettingsFolder() throws IOException {
+    void aRunLeavesNothingInTheProjectAndOnlyTheConversationInTheSettingsFolder() throws IOException {
         var calls = new CopyOnWriteArrayList<Call>();
         var before = files(root);
         try (var agents = new Agents(root, reading(calls), AgentOptions.DEFAULT, userFolder)) {
@@ -109,7 +109,117 @@ class HarnessAgentTest {
                     .containsExactly(new AgentEvent.Finished("", false), new AgentEvent.Finished("", false));
         }
         assertThat(files(root)).isEqualTo(before);
-        assertThat(files(userFolder)).isEmpty();
+        assertThat(files(userFolder)).allSatisfy(f -> assertThat(f.startsWith(Path.of("agent", "state"))).as(f.toString()).isTrue())
+                .isNotEmpty();
+    }
+
+    /** The model's call {@code i} by the roles of its messages. */
+    private static List<MsgRole> roles(List<Call> calls, int i) {
+        return calls.get(i).messages().stream().map(Msg::getRole).toList();
+    }
+
+    private static final List<MsgRole> SECOND_RUN = List.of(MsgRole.SYSTEM, MsgRole.USER, MsgRole.ASSISTANT,
+            MsgRole.TOOL, MsgRole.ASSISTANT, MsgRole.USER);
+
+    /** A new object on the same settings folder, as after a restart or a new model, has the whole conversation. */
+    @Example
+    void anotherObjectOnTheSameSettingsFolderRemembersTheConversation() {
+        var first = new CopyOnWriteArrayList<Call>();
+        try (var agents = new Agents(root, reading(first), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "file-a", "Read it", java.util.Optional.empty(), Session.Mode.AUTO, e -> { });
+        }
+        var second = new CopyOnWriteArrayList<Call>();
+        try (var agents = new Agents(root, reading(second), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s7", "file-a", "Again", java.util.Optional.of("REPLAYED Again"), Session.Mode.AUTO, e -> { });
+        }
+        assertThat(roles(second, 0)).isEqualTo(SECOND_RUN);
+        var tool = second.getFirst().messages().get(3);
+        assertThat(tool.getContent()).anySatisfy(b -> assertThat(b).isInstanceOf(
+                io.agentscope.core.message.ToolResultBlock.class));
+        assertThat(second.getFirst().messages().getLast().getTextContent()).isEqualTo("Again");
+        assertThat(second.getFirst().messages()).noneMatch(m -> m.getTextContent().contains("REPLAYED"));
+    }
+
+    /** With nothing kept for the key, the replay goes in place of the request, and only once. */
+    @Example
+    void anUnknownKeyIsSentTheReplay() {
+        var calls = new CopyOnWriteArrayList<Call>();
+        try (var agents = new Agents(root, reading(calls), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "old-file", "Again", java.util.Optional.of("REPLAYED Again"), Session.Mode.AUTO, e -> { });
+        }
+        assertThat(roles(calls, 0)).containsExactly(MsgRole.SYSTEM, MsgRole.USER);
+        assertThat(calls.getFirst().messages().getLast().getTextContent()).isEqualTo("REPLAYED Again");
+    }
+
+    /** A forgotten conversation is not sent again, by this object or by one made after it. */
+    @Example
+    void aForgottenConversationStaysForgottenAfterARestart() {
+        try (var agents = new Agents(root, reading(new CopyOnWriteArrayList<>()), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "file-a", "Read it", java.util.Optional.empty(), Session.Mode.AUTO, e -> { });
+            agents.forget("s1", "file-a");
+            assertThat(agents.remembers("file-a")).isFalse();
+        }
+        var calls = new CopyOnWriteArrayList<Call>();
+        try (var agents = new Agents(root, reading(calls), AgentOptions.DEFAULT, userFolder)) {
+            assertThat(agents.remembers("file-a")).isFalse();
+            agents.run("s1", "file-a", "Again", java.util.Optional.of("REPLAYED Again"), Session.Mode.AUTO, e -> { });
+            assertThat(agents.remembers("file-a")).isTrue();
+        }
+        assertThat(roles(calls, 0)).containsExactly(MsgRole.SYSTEM, MsgRole.USER);
+        assertThat(calls.getFirst().messages().getLast().getTextContent()).isEqualTo("REPLAYED Again");
+    }
+
+    /**
+     * A session that was asking when Lotuspad quit takes a new request after the restart: the unanswered call is
+     * refused, and the model reads that before the request.
+     */
+    @Example
+    void aCallLeftUnansweredAtAQuitIsRefusedByTheNextRequest() {
+        try (var agents = new Agents(root, AgentsTest.runs("echo hello"), AgentOptions.DEFAULT, userFolder)) {
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "file-a", "Say hello", java.util.Optional.empty(), Session.Mode.ASK, events::add);
+            assertThat(events.getLast()).isInstanceOf(AgentEvent.Approval.class);
+        }
+        var calls = new CopyOnWriteArrayList<Call>();
+        var events = new ArrayList<AgentEvent>();
+        try (var agents = new Agents(root, reading(calls), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "file-a", "Something else", java.util.Optional.empty(), Session.Mode.ASK, events::add);
+        }
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        var first = calls.getFirst().messages();
+        assertThat(first.stream().map(Msg::getRole).toList()).containsExactly(MsgRole.SYSTEM, MsgRole.USER,
+                MsgRole.ASSISTANT, MsgRole.TOOL, MsgRole.USER);
+        assertThat(toolText(first.get(3))).isEqualTo(Agents.UNANSWERED);
+        assertThat(first.getLast().getTextContent()).isEqualTo("Something else");
+    }
+
+    /** A deleted session leaves nothing behind. */
+    @Example
+    void aDiscardedSessionLeavesNothing() throws IOException {
+        try (var agents = new Agents(root, reading(new CopyOnWriteArrayList<>()), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "file-a", "Read it", java.util.Optional.empty(), Session.Mode.AUTO, e -> { });
+            agents.forget("s1", "file-a");
+            agents.run("s1", "file-a", "Again", java.util.Optional.empty(), Session.Mode.AUTO, e -> { });
+            agents.run("s2", "file-b", "Other", java.util.Optional.empty(), Session.Mode.AUTO, e -> { });
+        }
+        Agents.discard(userFolder, "file-a");
+        assertThat(Memories.of(userFolder).remembers("file-a")).isFalse();
+        assertThat(Memories.of(userFolder).remembers("file-b")).isTrue();
+        assertThat(files(userFolder)).noneMatch(f -> f.toString().contains("file-a"));
+    }
+
+    private static String toolText(Msg msg) {
+        var out = new StringBuilder();
+        for (var b : msg.getContent()) {
+            if (b instanceof io.agentscope.core.message.ToolResultBlock r) {
+                for (var o : r.getOutput()) {
+                    if (o instanceof TextBlock t) {
+                        out.append(t.getText());
+                    }
+                }
+            }
+        }
+        return out.toString();
     }
 
     @Example
@@ -119,8 +229,6 @@ class HarnessAgentTest {
             agents.run("s1", "Read it", Session.Mode.AUTO, e -> { });
             agents.run("s1", "Again", Session.Mode.AUTO, e -> { });
         }
-        var third = calls.get(2).messages();
-        assertThat(third.stream().map(Msg::getRole).toList()).containsExactly(MsgRole.SYSTEM, MsgRole.USER,
-                MsgRole.ASSISTANT, MsgRole.TOOL, MsgRole.ASSISTANT, MsgRole.USER);
+        assertThat(roles(calls, 2)).isEqualTo(SECOND_RUN);
     }
 }

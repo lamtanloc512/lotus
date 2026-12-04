@@ -23,7 +23,17 @@ import java.util.function.Supplier;
  */
 final class ScopeAgents implements AgentPort {
 
-    private volatile AgentSettings settings = AgentSettings.load();
+    private volatile AgentSettings settings;
+    /** {@code ~/.lotuspad}: the user's hooks, MCP servers and instructions, and what the agent remembers. */
+    private final Path settingsFolder;
+    private final Maker maker;
+
+    /** How the agent of a folder is made: {@link Agents#of}, or a scripted one in tests. */
+    @FunctionalInterface
+    interface Maker {
+        Agents make(Path root, AgentSettings settings, lotus.agent.scope.AgentOptions options, Supplier<String> tokens,
+                    Path settingsFolder);
+    }
     private volatile lotus.agent.scope.AgentOptions options;
     /** The agent of each folder sessions work in (worktrees run side by side), the least used dropped past a few. */
     private final java.util.LinkedHashMap<Path, Agents> agents = new java.util.LinkedHashMap<>(4, 0.75f, true) {
@@ -78,6 +88,16 @@ final class ScopeAgents implements AgentPort {
      */
     ScopeAgents(lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
                 Supplier<java.util.Optional<Codex>> findCodex, Supplier<java.util.Optional<ClaudeCode>> findClaude) {
+        this(AgentSettings.load(), options, login, findCodex, findClaude, Agents.settingsFolder(), Agents::of);
+    }
+
+    /** With {@code settings} at first, the settings folder {@code settingsFolder} and agents made by {@code maker}. */
+    ScopeAgents(AgentSettings settings, lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
+                Supplier<java.util.Optional<Codex>> findCodex, Supplier<java.util.Optional<ClaudeCode>> findClaude,
+                Path settingsFolder, Maker maker) {
+        this.settings = settings;
+        this.settingsFolder = settingsFolder;
+        this.maker = maker;
         this.options = options;
         this.login = login;
         this.findCodex = findCodex;
@@ -138,8 +158,8 @@ final class ScopeAgents implements AgentPort {
     }
 
     /** The hooks the user's {@code ~/.lotuspad/hooks.json} lists. */
-    static lotus.agent.Hooks.Read hooks() {
-        var file = AgentSettings.file().resolveSibling("hooks.json");
+    lotus.agent.Hooks.Read hooks() {
+        var file = settingsFolder.resolve("hooks.json");
         try {
             return java.nio.file.Files.isRegularFile(file) ? lotus.agent.Hooks.parse(java.nio.file.Files.readString(file))
                     : new lotus.agent.Hooks.Read(java.util.List.of(), java.util.List.of());
@@ -149,8 +169,8 @@ final class ScopeAgents implements AgentPort {
     }
 
     /** The MCP servers the user's {@code ~/.lotuspad/mcp.json} lists, and what could not be read of it. */
-    static lotus.agent.McpServers.Read mcpServers() {
-        var file = AgentSettings.file().resolveSibling("mcp.json");
+    lotus.agent.McpServers.Read mcpServers() {
+        var file = settingsFolder.resolve("mcp.json");
         try {
             return java.nio.file.Files.isRegularFile(file) ? lotus.agent.McpServers.parse(java.nio.file.Files.readString(file))
                     : new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of());
@@ -209,7 +229,7 @@ final class ScopeAgents implements AgentPort {
                 Supplier<String> tokens = login.<Supplier<String>>map(l -> l).orElse(() -> {
                     throw new IllegalStateException("Install the Anthropic command line: " + ConsoleLogin.INSTALL);
                 });
-                var made = Agents.of(dir, now, opts, tokens);
+                var made = maker.make(dir, now, opts, tokens, settingsFolder);
                 made.checks(checks(dir));
                 var hooks = hooks();
                 made.hooks(hooks.afterEdit());
@@ -231,6 +251,23 @@ final class ScopeAgents implements AgentPort {
 
     @Override
     public void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+        run(root, session, java.util.Optional.empty(), request, java.util.Optional.empty(), mode, emit);
+    }
+
+    /**
+     * Lotuspad's own agent keeps each session's conversation under {@code memory}, across launches, and sends the
+     * replay only when it does not remember it; Codex and Claude Code remember nothing across launches, so they are
+     * sent the replay whenever there is one.
+     */
+    @Override
+    public void run(Path root, String session, String memory, String request, java.util.Optional<String> replay,
+                    Session.Mode mode, Consumer<AgentEvent> emit) {
+        run(root, session, java.util.Optional.of(memory), request, replay, mode, emit);
+    }
+
+    private void run(Path root, String session, java.util.Optional<String> memory, String asked,
+                     java.util.Optional<String> replay, Session.Mode mode, Consumer<AgentEvent> emit) {
+        var request = replay.orElse(asked);
         AgentSettings now;
         synchronized (this) {
             now = settings;
@@ -272,7 +309,11 @@ final class ScopeAgents implements AgentPort {
             emit.accept(new AgentEvent.Note("Some of your agent settings could not be used: "
                     + String.join("; ", problems)));
         }
-        agent.run(session, request, mode, emit);
+        if (memory.isPresent()) {
+            agent.run(session, memory.get(), asked, replay, mode, emit);
+        } else {
+            agent.run(session, request, mode, emit);
+        }
     }
 
     @Override
@@ -405,6 +446,22 @@ final class ScopeAgents implements AgentPort {
         server.ifPresent(s -> s.forget(session));
         claude.ifPresent(c -> c.forget(session));
         agents.values().forEach(a -> a.forget(session));
+    }
+
+    @Override
+    public void forget(String session, String memory) {
+        synchronized (this) {
+            codex.ifPresent(c -> c.forget(session));
+            server.ifPresent(s -> s.forget(session));
+            claude.ifPresent(c -> c.forget(session));
+            agents.values().forEach(a -> a.forgotten(session, memory));
+        }
+        lotus.agent.scope.Memories.of(settingsFolder).forget(memory); // also when no agent of this launch ran it
+    }
+
+    @Override
+    public void discard(String memory) {
+        Agents.discard(settingsFolder, memory);
     }
 
     @Override

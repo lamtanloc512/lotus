@@ -95,10 +95,16 @@ public interface Engine extends AutoCloseable {
         read(home.resolve("hooks.json")).map(lotus.agent.Hooks::parse).ifPresent(h -> agents.hooks(h.afterEdit()));
         read(home.resolve("mcp.json")).map(lotus.agent.McpServers::parse).ifPresent(m -> agents.connect(m.servers(),
                 Map.of("PATH", String.join(java.io.File.pathSeparator, path.stream().map(Path::toString).toList()))));
+        // the command line keeps no conversation between runs: each session's memory lives under a key of this
+        // process alone, deleted when the engine closes
+        var launch = "cli-" + java.util.UUID.randomUUID() + "-";
+        var keys = java.util.concurrent.ConcurrentHashMap.<String>newKeySet();
         return new Engine() {
             @Override
             public void run(String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
-                agents.run(session, request, mode, emit);
+                var key = launch + session;
+                keys.add(key);
+                agents.run(session, key, request, Optional.empty(), mode, emit);
             }
 
             @Override
@@ -114,6 +120,7 @@ public interface Engine extends AutoCloseable {
             @Override
             public void close() {
                 agents.close();
+                keys.forEach(k -> Agents.discard(Agents.settingsFolder(), k));
             }
         };
     }

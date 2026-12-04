@@ -389,6 +389,7 @@ final class Menus {
                 var file = Harness.file(h, h.sessions().get(i).id(), env.sessions());
                 var gone = h.without(i, m.prefs().defaultMode());
                 yield Next.of(m.harness(gone.library(gone.library().forgotten(file))), Cmd.perform(() -> {
+                    env.agent().discard(file); // what the model remembers of it goes with it
                     env.sessions().delete(file);
                     return true;
                 }, r -> new Harness.Kept(r)));

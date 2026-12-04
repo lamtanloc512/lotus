@@ -99,8 +99,10 @@ public final class Agents implements AutoCloseable {
     private final Map<String, Consumer<AgentEvent>> live = new ConcurrentHashMap<>();
     private final Set<String> cutOff = ConcurrentHashMap.newKeySet(); // sessions whose stream Stop had to cut
     private final java.time.Duration stopGrace;
-    /** How many times each session was forgotten: the model's memory of it is kept under a new name each time. */
-    private final Map<String, Integer> generations = new ConcurrentHashMap<>();
+    /** What the model remembers of each session, kept on disk under the session's key. */
+    private final Memories memories;
+    /** Each session's key, by Lotuspad's name for it; a session with none is its own key. */
+    private final Map<String, String> keys = new ConcurrentHashMap<>();
     /** The steers each running session was given, by the model's name for it, until its run ends. */
     private final Map<String, Inbox> inboxes = new ConcurrentHashMap<>();
     private volatile AgentOptions options;
@@ -178,8 +180,11 @@ public final class Agents implements AutoCloseable {
         this(root, model, options, settingsFolder());
     }
 
-    /** An agent on {@code root} whose user's own instructions are read from {@code settingsFolder}. */
-    Agents(Path root, Model model, AgentOptions options, Path settingsFolder) {
+    /**
+     * An agent on {@code root} whose user's own instructions are read from {@code settingsFolder}, where it also keeps
+     * what it remembers ({@link Memories}).
+     */
+    public Agents(Path root, Model model, AgentOptions options, Path settingsFolder) {
         this(root, model, options, settingsFolder, Resilient.Backoff.DEFAULT, MODEL_SILENCE, STOP_GRACE);
     }
 
@@ -220,7 +225,8 @@ public final class Agents implements AutoCloseable {
                 + "\nHand a focused piece of work (a search across many files, a review) to a subagent with the task"
                 + " tool; it starts with no memory of this conversation, so say everything it needs. Subagents:\n"
                 + lotus.agent.Skills.agentListing(subagents);
-        this.store = new io.agentscope.core.state.InMemoryAgentStateStore();
+        this.memories = Memories.of(settingsFolder);
+        this.store = memories.store();
         var parts = new Harness.Parts(system, this.model, toolkit, permissions.build(), options.maxSteps(),
                 new Steering(), workspace(settingsFolder, this.root), this.root, store);
         this.build = () -> Harness.build(parts);
@@ -244,6 +250,12 @@ public final class Agents implements AutoCloseable {
     public static Agents of(Path root, AgentSettings settings, AgentOptions options,
                             java.util.function.Supplier<String> tokens) {
         return new Agents(root, Models.of(settings, tokens, Caching.key(root)), options);
+    }
+
+    /** As above, with the user's instructions read from, and the agent's memories kept in, {@code settingsFolder}. */
+    public static Agents of(Path root, AgentSettings settings, AgentOptions options,
+                            java.util.function.Supplier<String> tokens, Path settingsFolder) {
+        return new Agents(root, Models.of(settings, tokens, Caching.key(root)), options, settingsFolder);
     }
 
     /**
@@ -458,7 +470,7 @@ public final class Agents implements AutoCloseable {
     }
 
     /** The folder the app keeps its settings in, {@code ~/.lotuspad}, where the user's own AGENTS.md lives. */
-    static Path settingsFolder() {
+    public static Path settingsFolder() {
         return AgentSettings.file().getParent();
     }
 
@@ -547,19 +559,50 @@ public final class Agents implements AutoCloseable {
         return RuntimeContext.builder().userId(USER).sessionId(memory(sessionId)).build();
     }
 
-    /** The name the model's memory of session {@code sessionId} is kept under. */
+    /** The name the model's memory of session {@code sessionId} is kept under now. */
     private String memory(String sessionId) {
-        int g = generations.getOrDefault(sessionId, 0);
-        return g == 0 ? sessionId : sessionId + "#" + g;
+        return memories.name(key(sessionId));
+    }
+
+    private String key(String sessionId) {
+        return keys.getOrDefault(sessionId, sessionId);
     }
 
     /**
      * Forgets what the model was told in session {@code sessionId}: its next request starts a new conversation
-     * with the model (after a rewind, or before replaying a reopened session).
+     * with the model (after a rewind, or a summary taken in or undone), in this launch and after a restart.
      */
     public void forget(String sessionId) {
         paused.remove(sessionId);
-        generations.merge(sessionId, 1, Integer::sum);
+        memories.forget(key(sessionId));
+    }
+
+    /** {@link #forget(String)}, the session's memory being kept under {@code key}. */
+    public void forget(String sessionId, String key) {
+        forgotten(sessionId, key);
+        memories.forget(key);
+    }
+
+    /**
+     * Session {@code sessionId}, kept under {@code key}, was forgotten by another object on the same settings folder
+     * ({@link Memories#forget}): its paused calls are dropped here, and its next run starts afresh.
+     */
+    public void forgotten(String sessionId, String key) {
+        paused.remove(sessionId);
+        keys.put(sessionId, Objects.requireNonNull(key, "key"));
+    }
+
+    /** Whether the model remembers a conversation kept under {@code key}. */
+    public boolean remembers(String key) {
+        return memories.remembers(key);
+    }
+
+    /**
+     * Deletes all that the agents of the settings folder {@code settingsFolder} remember of the session whose key is
+     * {@code key}, as when the user deletes the session.
+     */
+    public static void discard(Path settingsFolder, String key) {
+        Memories.of(settingsFolder).discard(key);
     }
 
     private static PermissionMode permission(Session.Mode mode) {
@@ -582,12 +625,49 @@ public final class Agents implements AutoCloseable {
                     new io.agentscope.core.message.Base64Source(picture.mediaType(), picture.base64())).build());
         }
         var msg = Msg.builder().role(MsgRole.USER).content(content).build();
+        paused.remove(sessionId);
+        refuseUnanswered(memory(sessionId));
         var inbox = new Inbox(emit);
         var old = inboxes.put(memory(sessionId), inbox);
         if (old != null) {
             old.close();
         }
         drive(sessionId, msg, mode, emit);
+    }
+
+    /** What a call the user never answered gets as its result when a new request comes instead. */
+    static final String UNANSWERED = "Not run: the user sent a new request instead of answering.";
+
+    /**
+     * Refuses the calls the conversation kept under {@code name} still waits on an answer for, as if the user had said
+     * no: the run that asked was stopped, or Lotuspad quit while it asked, and a new request comes now. Without this
+     * the agent would refuse every new request of the session.
+     */
+    private void refuseUnanswered(String name) {
+        var context = agent.getDelegate().getAgentState(USER, name).contextMutable();
+        var last = io.agentscope.core.util.MessageUtils.lastAssistantMessage(context);
+        if (last == null) {
+            return;
+        }
+        var pending = io.agentscope.core.util.MessageUtils.pendingToolUseIds(context);
+        for (var call : last.getContentBlocks(ToolUseBlock.class)) {
+            if (pending.contains(call.getId())) {
+                context.add(io.agentscope.core.tool.ToolResultMessageBuilder.buildToolResultMsg(
+                        io.agentscope.core.message.ToolResultBlock.text(UNANSWERED).withState(ToolResultState.DENIED),
+                        call, Harness.NAME));
+            }
+        }
+    }
+
+    /**
+     * Sends {@code request} in session {@code sessionId}, whose memory is kept under {@code key} (the name of the file
+     * the session is kept in, the same in every launch): as it is when the model remembers that conversation, else
+     * as {@code replay} (the conversation as text, ending with the request) when there is one.
+     */
+    public void run(String sessionId, String key, String request, Optional<String> replay, Session.Mode mode,
+                    Consumer<AgentEvent> emit) {
+        keys.put(sessionId, Objects.requireNonNull(key, "key"));
+        run(sessionId, Memories.message(memories.remembers(key), request, replay), mode, emit);
     }
 
     /**
