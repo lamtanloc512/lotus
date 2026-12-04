@@ -543,6 +543,22 @@ class HarnessTest {
         assertThat(app.state().prefs().agent().allowedCommands()).containsExactly("edit:Greeting.java");
     }
 
+    /** A new session made in the Editor view stays there, in the right panel's chat; in the Agent view it stays too. */
+    @Example
+    void aNewSessionKeepsTheView() {
+        var app = harness(new Scripted());
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Harness.ShowBeside(true)).settle();
+        int before = app.state().harness().sessions().size();
+        app.send(new Harness.NewSession()).settle();
+        var h = app.state().harness();
+        assertThat(h.view()).isEqualTo(Harness.View.EDITOR);
+        assertThat(h.sessions()).hasSize(before + 1);
+        assertThat(h.layout().right()).isTrue();
+        assertThat(h.layout().chat().overview()).isFalse();
+        app.send(new Harness.ShowView(Harness.View.AGENT)).send(new Harness.NewSession()).settle();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+    }
+
     /** The agent's plan shows as one card for the request, updated in place. */
     @Example
     void thePlanShowsAsACard() {

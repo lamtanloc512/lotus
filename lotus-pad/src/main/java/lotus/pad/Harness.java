@@ -214,8 +214,12 @@ final class Harness {
         State fresh(Session.Mode mode) {
             var list = new ArrayList<>(sessions);
             list.add(Session.start("s" + (made + 1), mode));
-            return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1, effort,
-                    layout.opened("s" + (made + 1)), library);
+            var opened = layout.opened("s" + (made + 1));
+            if (view != View.AGENT) {
+                opened = opened.right(true).chat(opened.chat().overview(false));
+            }
+            return new State(view, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1, effort,
+                    opened, library);
         }
     }
 
