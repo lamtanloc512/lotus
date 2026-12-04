@@ -810,8 +810,16 @@ final class Harness {
     record UseSummary(String session) implements Msg {
     }
 
-    /** Keep the whole conversation of session {@code session}, leaving its waiting summary unused. */
+    /** Keep the whole conversation of session {@code session}, leaving its waiting summary unused but at hand. */
     record KeepConversation(String session) implements Msg {
+    }
+
+    /** Take the summary at item {@code at} out of session {@code session}: the model reads the whole conversation again. */
+    record RestoreConversation(String session, int at) implements Msg {
+    }
+
+    /** Let go of the summary session {@code session}'s user kept aside. */
+    record DropSummary(String session) implements Msg {
     }
 
     /** Show what a request of the shown session carries. */
@@ -1297,13 +1305,34 @@ final class Harness {
                 var made = Compaction.made(asked, summary.fold(x -> x, e -> ""), s.get());
                 yield settle(Next.of(m.harness(h.layout(h.layout().summary(id, made)))), id, env);
             }
-            case UseSummary(var id) -> h.layout().summary(id) instanceof Compaction.Ready r
-                    ? settle(Next.of(m.harness(h.layout(h.layout().summary(id, Compaction.chosen(r))))), id, env)
-                    : Next.of(m);
-            case KeepConversation(var id) -> h.layout().summary(id) instanceof Compaction.Ready
+            case UseSummary(var id) -> h.byId(id).flatMap(s -> Compaction.waiting(h.layout().summary(id), s))
+                    .map(r -> settle(Next.of(m.harness(h.layout(h.layout().summary(id, Compaction.chosen(r))))), id, env))
+                    .orElse(Next.of(m));
+            case KeepConversation(var id) -> h.layout().summary(id) instanceof Compaction.Ready r
                     ? Next.of(m.harness(h.layout(h.layout().summary(id, new Compaction.Declined(
-                            h.byId(id).map(s -> s.usage().context()).orElse(0))))))
+                            h.byId(id).map(s -> s.usage().context()).orElse(0), Optional.of(r))))))
                     : Next.of(m);
+            case DropSummary(var id) -> h.layout().summary(id) instanceof Compaction.Declined(var context, var kept)
+                    ? Next.of(m.harness(h.layout(h.layout().summary(id, new Compaction.Declined(context)))))
+                    : Next.of(m);
+            case RestoreConversation(var id, var at) -> {
+                var s = h.byId(id).filter(x -> !x.busy());
+                var undone = s.flatMap(x -> Compaction.undo(x, at));
+                if (undone.isEmpty() || Compaction.busy(h.layout().summary(id))) {
+                    yield Next.of(m);
+                }
+                var use = ContextUse.of(s.get().usage(), h.model(), h.layout().chat().models().entries());
+                int share = m.prefs().agent().compactAt().percent(h.model());
+                int context = use.known() ? (int) Math.round(share / 100.0 * use.window()) : 0;
+                var back = h.put(undone.get().session()).library(h.library().reopened(id, file(h, id, env.sessions())));
+                var agent = env.agent();
+                yield keep(Next.of(m.harness(back.layout(back.layout().summary(id,
+                                new Compaction.Declined(context, Optional.of(undone.get().summary()))))),
+                        Cmd.perform(() -> {
+                            agent.forget(id); // the next request carries the whole conversation again (Replay)
+                            return true;
+                        }, x -> new Done())), id, env);
+            }
             case ShowSummary(var id) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat()
                     .flip(Chat.summaryKey(id))))));
         };

@@ -78,6 +78,11 @@ final class ContextShots {
                 write(out, "compact-ready" + suffix, app, text, theme);
                 app.send(new Harness.ShowSummary(app.state().harness().session().id())).settle();
                 write(out, "compact-read" + suffix, app, text, theme);
+                var id = app.state().harness().session().id();
+                app.send(new Harness.ShowSummary(id)).send(new Harness.KeepConversation(id)).settle();
+                write(out, "compact-kept" + suffix, app, text, theme);
+                app.send(new Harness.UseSummary(id)).settle();
+                write(out, "compact-taken" + suffix, app, text, theme);
                 app = talked(root, theme, text, false);
                 app.send(new Harness.ShowContext()).settle();
                 write(out, "context-view" + suffix, app, text, theme);

@@ -341,7 +341,8 @@ class HarnessTest {
         assertThat(agent.summarized).hasSize(1);
         app.press("Keep the full conversation").settle();
         assertThat(app.dump()).doesNotContain("A summary of the conversation is ready");
-        assertThat(app.state().harness().layout().summary(id)).isEqualTo(new Compaction.Declined(105_000));
+        assertThat(app.state().harness().layout().summary(id)).isInstanceOfSatisfying(Compaction.Declined.class,
+                d -> assertThat(d.context()).isEqualTo(105_000));
         assertThat(agent.forgotten).isEmpty();
 
         agent.context = 110_000; // grew by 4%: not yet
@@ -353,6 +354,45 @@ class HarnessTest {
         assertThat(agent.summarized).hasSize(2);
         assertThat(app.state().harness().session().items().getLast()).isInstanceOf(lotus.agent.Session.Summary.class);
         assertThat(agent.forgotten).containsExactly(id);
+    }
+
+    /**
+     * The user can change their mind both ways: a kept conversation keeps its summary at hand to use later, and a
+     * summary taken in can be taken out again, after which it is at hand once more.
+     */
+    @Example
+    void aSummaryCanBeTakenBackAndUsedAgain() {
+        var agent = new Scripted();
+        agent.context = 105_000; // 82% of 128,000
+        var app = harness(agent);
+        app.type("Say new").key("enter").settle().press("Allow").settle();
+        var id = app.state().harness().session().id();
+        int before = app.state().harness().session().items().size();
+        app.press("Keep the full conversation").settle();
+        assertThat(app.dump()).contains("The full conversation is kept").contains("Use the summary");
+
+        app.press("Use the summary").settle();
+        assertThat(app.state().harness().session().items()).hasSize(before + 1).last()
+                .isInstanceOf(lotus.agent.Session.Summary.class);
+        assertThat(agent.forgotten).containsExactly(id);
+        assertThat(app.dump()).contains("Go back to the full conversation").doesNotContain("The full conversation is kept");
+
+        app.press("Go back to the full conversation").settle();
+        assertThat(app.state().harness().session().items()).hasSize(before)
+                .noneMatch(i -> i instanceof lotus.agent.Session.Summary);
+        assertThat(agent.forgotten).containsExactly(id, id);
+        assertThat(app.dump()).contains("The full conversation is kept").doesNotContain("Go back to the full conversation");
+        app.type("More").key("enter").settle();
+        assertThat(agent.requests.getLast()).contains("User: Say new").doesNotContain("Summary of the conversation before");
+        app.press("Allow").settle();
+
+        app.press("Use the summary").settle();
+        assertThat(app.state().harness().session().items()).anyMatch(i -> i instanceof lotus.agent.Session.Summary);
+        app.press("Go back to the full conversation").settle();
+        app.send(new Harness.DropSummary(id)).settle();
+        assertThat(app.dump()).doesNotContain("The full conversation is kept");
+        assertThat(app.state().harness().layout().summary(id)).isInstanceOfSatisfying(Compaction.Declined.class,
+                d -> assertThat(d.kept()).isEmpty());
     }
 
     /**

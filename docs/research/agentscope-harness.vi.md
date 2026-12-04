@@ -61,6 +61,11 @@ của từng request.
   tắt. Bản tóm tắt chỉ được đưa vào khi phiên đang rảnh và khi các mục nó bao gồm vẫn là các mục đầu của phiên (rewind
   thì bỏ nó). Nếu giữ hội thoại đầy đủ: không đề nghị lại cho tới khi context tăng thêm 10% cửa sổ
   (`Compaction.STEP`). Tới 95% (`FORCE`) thì bản tóm tắt đang chờ được đưa vào mà không hỏi.
+- **Đổi ý.** Giữ hội thoại đầy đủ thì bản tóm tắt vẫn nằm sẵn, trong một thẻ nhỏ dưới hội thoại với Use the summary
+  và Read the summary (`Declined.kept`); nút đóng của thẻ bỏ nó đi. Bản tóm tắt cuối cùng đã đưa vào có nút Go back
+  to the full conversation khi phiên rảnh (`Compaction.undo`): nó rời khỏi transcript, model quên phiên lần nữa nên
+  request kế tiếp replay hội thoại không có nó, và nó lại nằm sẵn như khi người dùng chọn giữ hội thoại, không có
+  bản tóm tắt mới trước khi context vượt ngưỡng của model thêm một bước.
 - **Thuần.** `lotus.pad.Compaction` là máy trạng thái (`Idle`, `Running`, `Ready`, `Declined`), các luật nằm trong
   `CompactionLawsTest`; luật của ngưỡng nằm trong `CompactAtLawsTest`.
 

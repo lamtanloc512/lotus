@@ -77,6 +77,8 @@ class CompactionLawsTest {
         var r = ready(s, Compaction.Reason.FULL);
         var rewound = s.rewind(index).session();
         assertThat(Compaction.fits(r.upTo(), r.last(), rewound)).isEqualTo(index >= r.upTo());
+        assertThat(Compaction.waiting(new Compaction.Declined(0, java.util.Optional.of(r)), rewound).isPresent())
+                .isEqualTo(index >= r.upTo());
         if (index < r.upTo()) {
             assertThat(Compaction.take(r, rewound)).isSameAs(rewound);
             assertThat(Compaction.made(new Compaction.Running(r.upTo(), r.last(), r.reason()), "x", rewound))
@@ -113,5 +115,32 @@ class CompactionLawsTest {
         assertThat(Compaction.wanted(Compaction.IDLE, s, use, at, "x")).isEqualTo(due);
         assertThat(Compaction.wanted(new Compaction.Declined(declined), s, use, at, "x"))
                 .isEqualTo(due && used >= declined + Compaction.STEP * 128_000);
+    }
+
+    @Property
+    void takingASummaryOutGivesBackTheSessionAndTakingItInAgainGivesBackTheSummary(@ForAll("sessions") Session s) {
+        Assume.that(Compaction.start(s, Compaction.Reason.FULL).isPresent());
+        var r = ready(s, Compaction.Reason.FULL);
+        var taken = Compaction.take(r, s);
+        var undone = Compaction.undo(taken, r.upTo()).orElseThrow();
+        assertThat(undone.session().items()).hasSize(s.items().size());
+        for (int i = 0; i < s.items().size(); i++) {
+            assertThat(undone.session().items().get(i)).isSameAs(s.items().get(i));
+        }
+        assertThat(undone.summary().take()).isFalse();
+        assertThat(Compaction.waiting(new Compaction.Declined(0, java.util.Optional.of(undone.summary())),
+                undone.session())).contains(undone.summary());
+        assertThat(Compaction.take(Compaction.chosen(undone.summary()), undone.session()).items())
+                .isEqualTo(taken.items());
+    }
+
+    @Property
+    void onlyTheLastSummaryCanBeTakenOut(@ForAll("sessions") Session s, @ForAll @IntRange(max = 40) int at) {
+        var items = s.items();
+        boolean last = at >= 1 && at < items.size() && items.get(at) instanceof Session.Summary
+                && items.subList(at + 1, items.size()).stream().noneMatch(i -> i instanceof Session.Summary);
+        assertThat(Compaction.undo(s, at).isPresent()).isEqualTo(last);
+        assertThat(s.withoutSummary(at).items()).hasSize(items.size() - (at < items.size()
+                && items.get(at) instanceof Session.Summary ? 1 : 0));
     }
 }

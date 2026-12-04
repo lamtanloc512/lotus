@@ -10,15 +10,18 @@ import lotus.agent.Session;
  * session goes on; nothing waits for it. A summary the user asked for is taken in at once. One made because the
  * context filled is offered in the chat, and the user chooses: the model reads the summary and what follows it
  * ({@link #take}), or the whole conversation as before ({@link Declined}), in which case nothing is offered again
- * until the context has grown by {@link #STEP} of the window. A summary is taken in only while the session is idle
- * (a running turn takes it when it ends) and only while the conversation it sums up is still there: a rewind drops it.
- * When the context reaches {@link #FORCE} with a summary waiting, it is taken in without asking, so a session never
- * runs out of room for want of a press.
+ * until the context has grown by {@link #STEP} of the window. The user may change their mind either way: a kept
+ * conversation keeps its summary at hand ({@link Declined#kept}), to be taken in later, and a summary taken in can be
+ * taken out again while it is the last one ({@link #undo}), which keeps it at hand in the same way. A summary is
+ * taken in only while the session is idle (a running turn takes it when it ends) and only while the conversation it
+ * sums up is still there: a rewind drops it. When the context reaches {@link #FORCE} with a summary waiting, it is
+ * taken in without asking, so a session never runs out of room for want of a press.
  *
  * <p>Laws (in {@code CompactionLawsTest}): a summary sums up exactly the items before the place it is put, which is
  * where the conversation stood when it was asked for; it is put in only while those items are unchanged; taking it in
  * adds one item and moves nothing; a declined summary is not offered again before the context grows by a step;
- * nothing starts while a summary is being made or waits.
+ * nothing starts while a summary is being made or waits; taking a summary out gives back the session it went into,
+ * and taking the summary it keeps in again gives back the session it was taken out of.
  */
 final class Compaction {
 
@@ -71,8 +74,27 @@ final class Compaction {
         }
     }
 
-    /** The user kept the whole conversation when it held {@code context} tokens. */
-    record Declined(int context) implements State {
+    /**
+     * The user kept the whole conversation when it held {@code context} tokens.
+     *
+     * @param kept the summary left unused, still there to be taken in if the user changes their mind
+     */
+    record Declined(int context, java.util.Optional<Ready> kept) implements State {
+        public Declined {
+            Objects.requireNonNull(kept, "kept");
+        }
+
+        Declined(int context) {
+            this(context, java.util.Optional.empty());
+        }
+    }
+
+    /** A summary taken out again: the session without it, and the summary, unused, to be taken in later. */
+    record Undone(Session session, Ready summary) {
+        public Undone {
+            Objects.requireNonNull(session, "session");
+            Objects.requireNonNull(summary, "summary");
+        }
     }
 
     /** The state of a session nothing was asked of. */
@@ -93,7 +115,7 @@ final class Compaction {
         }
         return switch (s) {
             case Idle i -> true;
-            case Declined(var context) -> use.used() >= context + STEP * use.window();
+            case Declined(var context, var kept) -> use.used() >= context + STEP * use.window();
             case Running r -> false;
             case Ready r -> false;
         };
@@ -154,6 +176,35 @@ final class Compaction {
      */
     static boolean due(Ready r, Session session, ContextUse use) {
         return !session.busy() && (r.take() || use.known() && use.fraction() >= FORCE);
+    }
+
+    /**
+     * The summary that waits for the user in {@code s}: one offered, or one the user kept aside, while the
+     * conversation it sums up is still the first of {@code session}.
+     */
+    static java.util.Optional<Ready> waiting(State s, Session session) {
+        var r = switch (s) {
+            case Ready x -> java.util.Optional.of(x);
+            case Declined d -> d.kept();
+            case Idle i -> java.util.Optional.<Ready>empty();
+            case Running x -> java.util.Optional.<Ready>empty();
+        };
+        return r.filter(x -> fits(x.upTo(), x.last(), session));
+    }
+
+    /**
+     * The summary at {@code at} in {@code session} taken out, when it is the last summary and something comes before
+     * it: what the model reads from then on is the whole conversation again.
+     */
+    static java.util.Optional<Undone> undo(Session session, int at) {
+        var items = session.items();
+        if (at < 1 || at >= items.size() || !(items.get(at) instanceof Session.Summary summary)
+                || items.subList(at + 1, items.size()).stream().anyMatch(i -> i instanceof Session.Summary)) {
+            return java.util.Optional.empty();
+        }
+        var back = session.withoutSummary(at);
+        return java.util.Optional.of(new Undone(back,
+                new Ready(at, back.items().get(at - 1), Reason.FULL, summary.text(), false)));
     }
 
     /** {@code session} with {@code r} taken in, or as it is when the conversation it sums up is no longer there. */

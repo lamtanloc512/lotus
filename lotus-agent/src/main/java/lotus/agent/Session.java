@@ -402,6 +402,19 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         return new Session(id, title, list, phase, reply, changes, mode, new Usage(0, 0, usage.output(), usage.window()));
     }
 
+    /**
+     * This session with the summary at {@code at} taken out, or as it is when no summary stands there: what came
+     * before and after it stays, and no context is counted until the next call says how much.
+     */
+    public Session withoutSummary(int at) {
+        if (at < 0 || at >= items.size() || !(items.get(at) instanceof Summary)) {
+            return this;
+        }
+        var list = new ArrayList<>(items);
+        list.remove(at);
+        return new Session(id, title, list, phase, reply, changes, mode, new Usage(0, 0, usage.output(), usage.window()));
+    }
+
     /** This session as it was when it held only its first {@code n} items: what a summary made now is of. */
     public Session first(int n) {
         return new Session(id, title, items.subList(0, Math.clamp(n, 0, items.size())), phase, reply, changes, mode, usage);

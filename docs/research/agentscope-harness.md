@@ -54,6 +54,12 @@ our tools. AgentScope stays; the work is to use more of it, measured by what eac
   at the summary. A summary goes in only while the session is idle and only while the items it covers are still the
   session's first (a rewind drops it). Kept conversation: nothing is offered again until the context has grown by
   10% of the window (`Compaction.STEP`). At 95% (`FORCE`) a waiting summary goes in without asking.
+- **Changing one's mind.** A kept conversation keeps its summary at hand, in a quiet card under the conversation
+  with Use the summary and Read the summary (`Declined.kept`); the card's close button lets it go. The last summary
+  taken in has Go back to the full conversation while the session is idle (`Compaction.undo`): it leaves the
+  transcript, the model forgets the session again, so the next request replays the conversation without it, and it
+  is kept at hand as if the user had kept the conversation, with no new summary before the context passes the
+  model's share by a step.
 - **Pure.** `lotus.pad.Compaction` is the state machine (`Idle`, `Running`, `Ready`, `Declined`) with its laws in
   `CompactionLawsTest`; the thresholds' in `CompactAtLawsTest`.
 
