@@ -422,6 +422,7 @@ final class StatusBar {
             case Pad.Other o -> out.add(text(k, PadView.size(o.size()), t.mutedForeground(), 0).key("size"));
             case Pad.Results r -> out.add(text(k, ReferencesView.summary(r.view(), References.shown(r.view())),
                     t.mutedForeground(), 0).key("summary"));
+            case Pad.Preview _ -> out.add(text(k, "Markdown preview", t.mutedForeground(), 0).key("summary"));
         }
     }
 }

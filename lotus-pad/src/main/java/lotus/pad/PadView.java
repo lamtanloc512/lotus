@@ -307,6 +307,8 @@ final class PadView {
                         agent ? k.iconMenuButton(Icons.HISTORY, at -> new Menus.ShowMenu(new Menus.History(), at),
                                 Kit.Size.SM) : ui.row(),
                         ui.spacer(),
+                        !agent && m.tab().filter(MdPreview::markdown).isPresent()
+                                ? k.iconButton(Icons.EYE, new MdPreview.Open(true), Kit.Size.SM).key("md-preview") : ui.row(),
                         agent ? ui.row() : k.iconMenuButton(Icons.COLUMNS_2, at -> new Menus.ShowMenu(new Menus.Layout(), at),
                                 Kit.Size.SM),
                         m.harness().layout().right()
@@ -339,6 +341,7 @@ final class PadView {
             // the preview tab, in italics: the next file opened with one click takes its place
             Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(in.get().id(), d.id());
             Node<Msg> lead = d instanceof Pad.Results ? k.tabIcon(Icons.SEARCH, shown)
+                    : d instanceof Pad.Preview ? k.tabIcon(Icons.EYE, shown)
                     : d.readOnly() ? ui.row(fileGlyph(k, d.name(), GLYPH),
                     k.icon(Icons.LOCK, 11).color(t.mutedForeground())).gap(t.space(0.5f)).align(Align.CENTER)
                     : fileGlyph(k, d.name(), GLYPH);
@@ -479,6 +482,7 @@ final class PadView {
                     case Pad.Picture pic -> picture(pic, k);
                     case Pad.Other o -> other(o, k);
                     case Pad.Results r -> ReferencesView.view(m, r, k);
+                    case Pad.Preview pv -> MdPreview.view(m, pv, k);
                 }).orElseGet(() -> empty(k));
                 yield ui.column(strip, k.separator(), inside).grow(1).key("pane-" + l.id());
             }
@@ -492,6 +496,7 @@ final class PadView {
             case Pad.Picture p -> picture(p, k);
             case Pad.Other o -> other(o, k);
             case Pad.Results r -> ReferencesView.view(m, r, k);
+            case Pad.Preview p -> MdPreview.view(m, p, k);
         }).orElseGet(() -> empty(k));
     }
 

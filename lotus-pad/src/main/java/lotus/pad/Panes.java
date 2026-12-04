@@ -203,6 +203,11 @@ record Panes(Pane root, int focused) {
                 ? new Split(s.id(), s.axis(), ratio, s.first(), s.second()) : p), focused);
     }
 
+    /** Leaf {@code leaf} holding document {@code doc} alone. */
+    Panes only(int leaf, int doc) {
+        return new Panes(replace(root, leaf, l -> new Leaf(l.id(), List.of(doc), doc)), focused);
+    }
+
     /** Leaf {@code leaf} showing document {@code doc}, which it gains if it lacks it. */
     Panes show(int leaf, int doc) {
         return new Panes(replace(root, leaf, l -> new Leaf(l.id(), l.tabs().contains(doc) ? l.tabs()

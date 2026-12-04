@@ -90,6 +90,8 @@ final class ZedKeys {
                 "mod-k mod-right|mod-k mod-down");
         app(out, "view.previous-pane", "workspace::ActivatePaneLeft, ActivatePaneUp", "mod-k mod-left|mod-k mod-up");
         app(out, "view.close-pane", "", "ctrl-alt-backslash");
+        app(out, "markdown.preview", "markdown::OpenPreview", "mod-shift-v");
+        app(out, "markdown.preview-side", "markdown::OpenPreviewToTheSide", "mod-k v");
         // ---- docks and panels -------------------------------------------------------------------------------
         app(out, "view.folder-panel", "workspace::ToggleLeftDock", "mod-b");
         app(out, "view.right-panel", "workspace::ToggleRightDock", "mod-alt-b|mod-r", "mod-alt-b");

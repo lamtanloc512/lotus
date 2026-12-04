@@ -40,7 +40,7 @@ public final class Pad {
      * tab strip, closing, pinning, renaming, reloading) takes a {@code Tab}; code that only makes sense for text
      * takes a {@code Doc}, reached through {@link Model#doc()} or {@link #asText()}.
      */
-    public sealed interface Tab permits Doc, Picture, Other, Results {
+    public sealed interface Tab permits Doc, Picture, Other, Results, Preview {
 
         /** Unique for the session: keys the tab's view, so each keeps its own state. */
         int id();
@@ -86,7 +86,7 @@ public final class Pad {
         default Optional<Doc> asText() {
             return switch (this) {
                 case Doc d -> Optional.of(d);
-                case Picture _, Other _, Results _ -> Optional.empty();
+                case Picture _, Other _, Results _, Preview _ -> Optional.empty();
             };
         }
     }
@@ -216,6 +216,49 @@ public final class Pad {
 
         @Override
         public Results moved(Path p) {
+            return this;
+        }
+    }
+
+    /**
+     * A Markdown file drawn as a page: the text of tab {@code source} as it is now, typed but unsaved included. It
+     * has no file of its own and holds no text; Open Preview opens it ({@link MdPreview}).
+     *
+     * @param id      see {@link Tab#id}
+     * @param source  the id of the tab whose text it shows
+     * @param name    the source's name when it opened
+     * @param preview see {@link Tab#preview}
+     * @param pinned  see {@link Tab#pinned}
+     */
+    public record Preview(int id, int source, String name, boolean preview, boolean pinned) implements Tab {
+
+        @Override
+        public Optional<Path> path() {
+            return Optional.empty();
+        }
+
+        @Override
+        public String title() {
+            return "Preview " + name;
+        }
+
+        @Override
+        public boolean dirty() {
+            return false;
+        }
+
+        @Override
+        public Preview pinned(boolean on) {
+            return new Preview(id, source, name, false, on);
+        }
+
+        @Override
+        public Preview kept() {
+            return new Preview(id, source, name, false, pinned);
+        }
+
+        @Override
+        public Preview moved(Path p) {
             return this;
         }
     }
@@ -680,7 +723,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
             Servers.Msg, StatusBar.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1417,6 +1460,7 @@ public final class Pad {
             case Toasts.Act(var id, var message) -> update(Toasts.update(m, new Toasts.Close(id)).state(), message, env);
             case Toasts.Msg t -> Toasts.update(m, t);
             case Unsaved.Msg u -> Unsaved.update(m, u, env);
+            case MdPreview.Msg u -> MdPreview.update(m, u, env);
             case Edit(var change) -> {
                 var edited = m.doc().map(d -> m.doc(d.text(change.after()))).orElse(m);
                 yield Next.of(edited, Predict.typed(edited).combine(HotExit.typed(edited)));

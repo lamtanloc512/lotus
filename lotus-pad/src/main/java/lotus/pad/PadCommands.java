@@ -41,7 +41,7 @@ final class PadCommands {
                     item("references.next"), item("references.previous")),
             menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), item("view.terminal"), separator(),
                     item("view.next-tab"), item("view.previous-tab"), separator(), item("view.split-right"),
-                    item("view.close-pane")),
+                    item("view.close-pane"), separator(), item("markdown.preview")),
             menu("Terminal", item("terminal.new"), separator(), item("task.run"), item("task.rerun")));
 
     /**
@@ -147,6 +147,10 @@ final class PadCommands {
                 Command.send("view.layout-two-columns", "Two Columns", "View", new Panes.Layout(2, lotus.api.Axis.ROW)),
                 Command.send("view.layout-three-columns", "Three Columns", "View", new Panes.Layout(3, lotus.api.Axis.ROW)),
                 Command.send("view.layout-two-rows", "Two Rows", "View", new Panes.Layout(2, lotus.api.Axis.COLUMN)),
+                Command.when("markdown.preview", "Open Markdown Preview", "View", m -> m.tab().filter(MdPreview::markdown)
+                        .map(t -> new MdPreview.Open(false))),
+                Command.when("markdown.preview-side", "Open Markdown Preview to the Side", "View", m -> m.tab()
+                        .filter(MdPreview::markdown).map(t -> new MdPreview.Open(true))),
                 Command.send("view.next-pane", "Focus Next Pane", "View", new Panes.FocusNext(1)),
                 Command.send("view.previous-pane", "Focus Previous Pane", "View", new Panes.FocusNext(-1)),
                 Command.send("view.close-pane", "Close Pane", "View", new Panes.ClosePane()),

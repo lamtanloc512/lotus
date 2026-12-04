@@ -98,6 +98,8 @@ giữ nguyên tiếng Anh vì là chú thích kỹ thuật ngắn.
 | `view.next-pane` | Focus Next Pane | `workspace::ActivatePaneRight, ActivatePaneDown` | ⌘K ⌘→, ⌘K ⌘↓ | Ctrl+K Ctrl+→, Ctrl+K Ctrl+↓ | Ctrl+K Ctrl+→, Ctrl+K Ctrl+↓ | ⌃⌥→ | Lotuspad's panes are an ordered list, so Right and Down both go to the next pane, Left and Up to the previous one. |
 | `view.previous-pane` | Focus Previous Pane | `workspace::ActivatePaneLeft, ActivatePaneUp` | ⌘K ⌘←, ⌘K ⌘↑ | Ctrl+K Ctrl+←, Ctrl+K Ctrl+↑ | Ctrl+K Ctrl+←, Ctrl+K Ctrl+↑ | ⌃⌥← |  |
 | `view.close-pane` | Close Pane | none | ⌃⌥\ | Ctrl+Alt+\ | Ctrl+Alt+\ | ⌃⌥\ | Ours (Zed has no key for closing a pane). |
+| `markdown.preview` | Open Markdown Preview | `markdown::OpenPreview` | ⇧⌘V | Ctrl+Shift+V | Ctrl+Shift+V | - | Chỉ khi đang hiện một file Markdown; Ctrl+Shift+V của terminal vẫn dán trước. |
+| `markdown.preview-side` | Open Markdown Preview to the Side | `markdown::OpenPreviewToTheSide` | ⌘K V | Ctrl+K V | Ctrl+K V | - | Bàn phím vẫn ở trong file. |
 | `view.folder-panel` | Folder Panel | `workspace::ToggleLeftDock` | ⌘B | Ctrl+B | Ctrl+B | ⌘B |  |
 | `view.right-panel` | Toggle Right Panel | `workspace::ToggleRightDock` | ⌥⌘B, ⌘R | Ctrl+Alt+B | Ctrl+Alt+B | ⌥⌘B | Zed's right dock. ⌘R is its second key on macOS. |
 | `view.terminal` | Terminal | `terminal_panel::Toggle, workspace::ToggleBottomDock` | ⌃`, ⌘J | Ctrl+`, Ctrl+J | Ctrl+`, Ctrl+J | ⌃` | Zed toggles its bottom dock with ⌘J and the terminal panel with Ctrl+`; here both open the terminal. |
