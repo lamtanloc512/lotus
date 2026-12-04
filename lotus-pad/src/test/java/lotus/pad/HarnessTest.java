@@ -503,7 +503,8 @@ class HarnessTest {
         app.send(new Harness.MentionProblems()).settle();
         assertThat(app.state().harness().draft())
                 .isEqualTo("Problems in @Greeting.java:\n- 2:5 error: cannot find symbol (javac)\n");
-        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        assertThat(app.state().harness().layout().right()).isTrue();
     }
 
     /** Typing "/" offers the commands; built-in ones act, a custom one is sent as its request. */

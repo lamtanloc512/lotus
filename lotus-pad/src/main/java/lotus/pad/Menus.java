@@ -40,7 +40,11 @@ final class Menus {
 
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
-            Project, Branches, GitFile, Choose, Reference, ServerStatus, EffortPick {
+            Project, Branches, GitFile, Choose, Reference, ServerStatus, EffortPick, Layout {
+    }
+
+    /** The editor's panes: split the focused one, or lay them out as one, two or three of equal size. */
+    record Layout() implements Target {
     }
 
     /** The status bar's server in trouble: restart, the log, the settings. */
@@ -143,7 +147,7 @@ final class Menus {
 
     /** Messages of the menus. */
     sealed interface Msg extends Pad.Msg permits ShowMenu, CloseMenu, Reveal, Trash, Copy, CloseOthers, CloseRight,
-            CloseSaved, NewFileIn, Mention, DeleteSession, Done, CloseLeft, CloseAll, Pin, RevealInPanel, OpenDefault,
+            CloseSaved, NewFileIn, Mention, PickOne, PickMore, PickRange, DeleteSession, Done, CloseLeft, CloseAll, Pin, RevealInPanel, OpenDefault,
             OpenTerminal, CopyTrimmed, NewFolderIn, RenameStart, NameText, NameConfirm, Duplicate, DeleteAsk, Delete, Ignore, FileDone {
     }
 
@@ -249,8 +253,26 @@ final class Menus {
     record NewFileIn(Path folder) implements Msg {
     }
 
-    /** Mention {@code path} to the agent: it goes into the composer as {@code @path}. */
-    record Mention(Path path) implements Msg {
+    /**
+     * Mention {@code paths} to the agent: each goes into the composer as {@code @path}. The view the user works in
+     * stays: in the Editor view the conversation opens in the right-hand panel.
+     */
+    record Mention(List<Path> paths) implements Msg {
+        public Mention {
+            paths = List.copyOf(paths);
+        }
+    }
+
+    /** A plain click on a row of the folder panel: it alone is picked, then {@code then} (open it, fold it). */
+    record PickOne(Path path, Pad.Msg then) implements Msg {
+    }
+
+    /** A click with the command key on a row: it joins the picked rows, or leaves them. */
+    record PickMore(Path path) implements Msg {
+    }
+
+    /** A click with Shift on a row: the rows from the last one clicked to it are picked. */
+    record PickRange(Path path) implements Msg {
     }
 
     /** Delete the agent's session {@code index} (not while it works). */
@@ -294,8 +316,8 @@ final class Menus {
                         n + (n == 1 ? " line" : " lines") + " without their indentation");
             }
             case Copy(var text) -> Toasts.also(Next.of(m, run(() -> shell.copy(text), "Copy")), lotus.kit.Kit.Tone.SUCCESS, "Copied", text);
-            case CloseOthers(var keep) -> Next.of(closeWhere(m, i -> i != keep && !m.docs().get(i).pinned()));
-            case CloseRight(var from) -> Next.of(closeWhere(m, i -> i > from && !m.docs().get(i).pinned()));
+            case CloseOthers(var keep) -> closeAsking(m, i -> i != keep && !m.docs().get(i).pinned());
+            case CloseRight(var from) -> closeAsking(m, i -> i > from && !m.docs().get(i).pinned());
             case CloseSaved() -> Next.of(closeWhere(m, i -> !m.docs().get(i).pinned()));
             case NewFileIn(var folder) -> Next.of(name(m, Pad.Panel.NEW_FILE, folder, ""));
             case NewFolderIn(var folder) -> Next.of(name(m, Pad.Panel.NEW_FOLDER, folder, ""));
@@ -343,8 +365,8 @@ final class Menus {
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m);
             }, err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, what + " failed", err));
-            case CloseLeft(var from) -> Next.of(closeWhere(m, i -> i < from && !m.docs().get(i).pinned()));
-            case CloseAll() -> Next.of(closeWhere(m, i -> !m.docs().get(i).pinned()));
+            case CloseLeft(var from) -> closeAsking(m, i -> i < from && !m.docs().get(i).pinned());
+            case CloseAll() -> closeAsking(m, i -> !m.docs().get(i).pinned());
             case Pin(var i, var on) -> {
                 if (i < 0 || i >= m.docs().size()) {
                     yield Next.of(m);
@@ -371,12 +393,22 @@ final class Menus {
             }
             case OpenDefault(var path) -> Next.of(m, run(() -> shell.open(path), "Open " + path.getFileName()));
             case OpenTerminal(var folder) -> Next.of(m, run(() -> shell.terminal(folder), "Open a terminal"));
-            case Mention(var path) -> {
+            case Mention(var paths) -> {
                 var h = m.harness();
-                var rel = m.root().relativize(path).toString();
-                var draft = h.draft().isEmpty() || h.draft().endsWith(" ") || h.draft().endsWith("\n")
-                        ? h.draft() + "@" + rel + " " : h.draft() + " @" + rel + " ";
-                yield Next.of(m.harness(h.draft(draft).view(Harness.View.AGENT)));
+                var draft = h.draft();
+                for (var path : paths) {
+                    var rel = m.root().relativize(path).toString();
+                    draft = draft.isEmpty() || draft.endsWith(" ") || draft.endsWith("\n")
+                            ? draft + "@" + (rel.isEmpty() ? "." : rel) + " " : draft + " @" + rel + " ";
+                }
+                yield Next.of(m.harness(Harness.toComposer(h.draft(draft))));
+            }
+            case PickOne(var path, var then) -> Pad.update(m.projects(m.projects().picked(Picked.one(path))), then, env);
+            case PickMore(var path) -> Next.of(m.projects(m.projects().picked(m.projects().picked().toggle(path))));
+            case PickRange(var path) -> {
+                var shown = PadView.rows(m).stream().filter(r -> r.hidden() == 0).map(PadView.Row::path).toList();
+                var from = m.tab().flatMap(Pad.Tab::path);
+                yield Next.of(m.projects(m.projects().picked(m.projects().picked().range(path, shown, from))));
             }
             case DeleteSession(var i) -> {
                 var h = m.harness();
@@ -398,7 +430,18 @@ final class Menus {
         };
     }
 
-    /** Closes the tabs at the indices {@code which} accepts, keeping those with unsaved changes. */
+    /** {@code m} with the tabs {@code which} picks closed, asking first about those with unsaved changes. */
+    static Next<Pad.Model, Pad.Msg> closeAsking(Pad.Model m, java.util.function.IntPredicate which) {
+        var dirty = new ArrayList<Integer>();
+        for (int i = 0; i < m.docs().size(); i++) {
+            if (which.test(i) && m.docs().get(i).dirty()) {
+                dirty.add(m.docs().get(i).id());
+            }
+        }
+        return Unsaved.ask(closeWhere(m, which), dirty);
+    }
+
+    /** {@code m} with the tabs {@code which} picks closed, but for those with unsaved changes. */
     static Pad.Model closeWhere(Pad.Model m, java.util.function.IntPredicate which) {
         var docs = new ArrayList<Pad.Tab>();
         int active = -1;
@@ -453,11 +496,42 @@ final class Menus {
         return lotus.api.Platform.current() == lotus.api.Platform.MAC ? "Reveal in Finder" : "Show in Folder";
     }
 
+    /** The menu over several picked rows of the folder panel: what applies to all of them at once. */
+    private static void picks(Pad.Model m, List<Path> paths, List<MenuEntry<Pad.Msg>> out) {
+        var root = m.root();
+        var full = String.join("\n", paths.stream().map(Path::toString).toList());
+        var rel = String.join("\n", paths.stream().map(p -> root.relativize(p).toString())
+                .map(r -> r.isEmpty() ? "." : r).toList());
+        out.add(item("Ask the Agent About Them", new Mention(paths)).icon(Icons.SPARKLES));
+        out.add(MenuEntry.separator());
+        out.add(item("Copy Paths", new Copy(full)).shortcut("⌥⌘C"));
+        out.add(item("Copy Relative Paths", new Copy(rel)).shortcut("⌥⇧⌘C"));
+    }
+
     /** The entries of {@code menu} over {@code m}. */
     static List<MenuEntry<Pad.Msg>> entries(Pad.Model m, Menu menu) {
         var out = new ArrayList<MenuEntry<Pad.Msg>>();
         var finder = finder();
         switch (menu.target()) {
+            case Layout() -> {
+                out.add(command(m, "view.split-right", "Split Right", new Panes.SplitPane(lotus.api.Axis.ROW))
+                        .icon(Icons.COLUMNS_2).enabled(m.tab().isPresent()));
+                out.add(command(m, "view.split-down", "Split Down", new Panes.SplitPane(lotus.api.Axis.COLUMN))
+                        .icon(Icons.ROWS_2).enabled(m.tab().isPresent()));
+                out.add(MenuEntry.separator());
+                out.add(command(m, "view.layout-single", "Single Pane", new Panes.Layout(1, lotus.api.Axis.ROW))
+                        .icon(Icons.SQUARE));
+                out.add(command(m, "view.layout-two-columns", "Two Columns", new Panes.Layout(2, lotus.api.Axis.ROW))
+                        .icon(Icons.COLUMNS_2).enabled(m.tab().isPresent()));
+                out.add(command(m, "view.layout-three-columns", "Three Columns", new Panes.Layout(3, lotus.api.Axis.ROW))
+                        .icon(Icons.COLUMNS_3).enabled(m.tab().isPresent()));
+                out.add(command(m, "view.layout-two-rows", "Two Rows", new Panes.Layout(2, lotus.api.Axis.COLUMN))
+                        .icon(Icons.ROWS_2).enabled(m.tab().isPresent()));
+            }
+            case File(var path) when m.projects().picked().targets(path).size() > 1 ->
+                    picks(m, m.projects().picked().targets(path), out);
+            case Folder(var path) when m.projects().picked().targets(path).size() > 1 ->
+                    picks(m, m.projects().picked().targets(path), out);
             case File(var path) -> {
                 var rel = m.root().relativize(path).toString();
                 var folder = path.getParent();
@@ -467,7 +541,7 @@ final class Menus {
                 out.add(item(finder, new Reveal(path)).icon(Icons.FOLDER_OPEN));
                 out.add(item("Open in Default App", new OpenDefault(path)));
                 out.add(item("Open in Terminal", new OpenTerminal(folder)).icon(Icons.TERMINAL));
-                out.add(item("Ask the Agent About It", new Mention(path)).icon(Icons.SPARKLES));
+                out.add(item("Ask the Agent About It", new Mention(List.of(path))).icon(Icons.SPARKLES));
                 out.add(MenuEntry.separator());
                 out.add(item("Duplicate", new Duplicate(path)).icon(Icons.COPY));
                 out.add(item("Copy Path", new Copy(path.toString())).shortcut("⌥⌘C"));
@@ -488,7 +562,7 @@ final class Menus {
                 out.add(MenuEntry.separator());
                 out.add(item(finder, new Reveal(path)).icon(Icons.FOLDER_OPEN));
                 out.add(item("Open in Terminal", new OpenTerminal(path)).icon(Icons.TERMINAL));
-                out.add(item("Ask the Agent About It", new Mention(path)).icon(Icons.SPARKLES));
+                out.add(item("Ask the Agent About It", new Mention(List.of(path))).icon(Icons.SPARKLES));
                 out.add(MenuEntry.separator());
                 out.add(item("Copy Path", new Copy(path.toString())).shortcut("⌥⌘C"));
                 out.add(item("Copy Relative Path", new Copy(rel.isEmpty() ? "." : rel)).shortcut("⌥⇧⌘C"));

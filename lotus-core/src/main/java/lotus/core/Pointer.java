@@ -266,6 +266,16 @@ public final class Pointer {
 
     /** Feeds {@code event} to the machine in {@code state}, against the frame {@code measured} on screen. */
     public static <M> Step<M> step(State<M> state, Event event, Measured<M> measured) {
+        return step(state, event, measured, java.util.Set.of(), lotus.api.Platform.MAC);
+    }
+
+    /**
+     * Feeds {@code event} to the machine in {@code state}, against the frame {@code measured} on screen, with the
+     * modifiers {@code held} on {@code platform}: a press released with them held sends its
+     * {@link lotus.api.Handler.OnPressHeld} message.
+     */
+    public static <M> Step<M> step(State<M> state, Event event, Measured<M> measured, java.util.Set<lotus.api.Modifier> held,
+                                   lotus.api.Platform platform) {
         Objects.requireNonNull(state, "state");
         Objects.requireNonNull(event, "event");
         Objects.requireNonNull(measured, "measured");
@@ -313,10 +323,10 @@ public final class Pointer {
                 }
                 var released = HitTest.pressableAt(measured, at);
                 var window = measured.root().bounds();
-                var message = HitTest.pressMessage(target, window);
+                var message = HitTest.pressMessage(target, window, held, platform);
                 boolean same = released.isPresent() && message.isPresent()
                         && released.get().bounds().equals(target.bounds())
-                        && HitTest.pressMessage(released.get(), window).equals(message);
+                        && HitTest.pressMessage(released.get(), window, held, platform).equals(message);
                 if (!same) {
                     yield new Step<>(idle, List.of());
                 }

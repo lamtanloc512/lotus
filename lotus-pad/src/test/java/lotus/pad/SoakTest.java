@@ -92,7 +92,9 @@ class SoakTest {
             rig.feed(Interaction.TextInput.of("x"));
             frames(rig, 1);
             rig.queue.add(new Pad.CloseActive());
-            rig.queue.add(new Pad.CloseActive()); // the second discards the edit
+            frames(rig, 1);
+            var asked = (Unsaved.Ask) rig.state.harness().dialog().orElseThrow();
+            rig.queue.add(new Unsaved.Discard(asked.docs())); // Don't Save
             frames(rig, 1);
         }
         frames(rig, 5);

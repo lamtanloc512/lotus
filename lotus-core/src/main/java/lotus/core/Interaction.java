@@ -850,7 +850,7 @@ public final class Interaction {
 
     private static <M> State<M> pointer(State<M> s, Pointer.Event e, Measured<M> measured, TextMeasurer text,
                                         Platform platform, List<Effect<M>> out, List<String> keys) {
-        var press = Pointer.step(s.pointer(), e, measured);
+        var press = Pointer.step(s.pointer(), e, measured, s.reach().held(), platform);
         for (var effect : press.effects()) {
             switch (effect) {
                 case Pointer.Send<M>(var message) -> out.add(new Send<>(message));

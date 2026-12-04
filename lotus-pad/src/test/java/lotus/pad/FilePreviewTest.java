@@ -293,18 +293,18 @@ class FilePreviewTest {
     }
 
     @Example
-    void thePanelWidensForAFileAndGoesBackForTheOverview() {
+    void thePanelKeepsOneWidthForTheOverviewAndAFile() {
         var app = start();
         app.send(new Harness.ToggleRight()).settle();
         float overview = panelWidth(app);
-        assertThat(overview).isLessThan(480);
+        float content = contentWidth(app);
         app.send(new Harness.OpenFile("Greeting.java")).settle();
-        assertThat(panelWidth(app)).isEqualTo(FilePreview.FILE_DEFAULT, org.assertj.core.data.Offset.offset(0.5f));
-        assertThat(contentWidth(app)).isGreaterThanOrEqualTo(PadView.CONTENT_BASIS - 0.5f);
+        assertThat(panelWidth(app)).isEqualTo(overview);
+        assertThat(contentWidth(app)).isEqualTo(content);
         app.press("Overview").settle();
-        assertThat(panelWidth(app)).isEqualTo(overview, org.assertj.core.data.Offset.offset(0.5f));
-        app.press("Greeting.java").settle(); // back to the file: its own width again
-        assertThat(panelWidth(app)).isEqualTo(FilePreview.FILE_DEFAULT, org.assertj.core.data.Offset.offset(0.5f));
+        assertThat(panelWidth(app)).isEqualTo(overview);
+        app.press("Greeting.java").settle();
+        assertThat(panelWidth(app)).isEqualTo(overview);
     }
 
     @Example
@@ -312,14 +312,14 @@ class FilePreviewTest {
         var app = start(new AgentFilesTest.Making(), 900, 700);
         app.send(new Harness.OpenFile("Greeting.java")).settle();
         assertThat(contentWidth(app)).isGreaterThanOrEqualTo(PadView.CONTENT_BASIS - 0.5f);
-        assertThat(panelWidth(app)).isBetween((float) Prefs.PANEL_MIN - 0.5f, (float) FilePreview.FILE_DEFAULT + 0.5f);
+        assertThat(panelWidth(app)).isBetween((float) Prefs.PANEL_MIN - 0.5f, (float) app.state().prefs().panel() + 0.5f);
     }
 
     @Example
-    void draggingTheSplitterSetsTheViewersWidthAndLeavesTheOverviewsAlone() {
+    void draggingTheSplitterWhileAFileShowsSetsTheOneWidthTheOverviewKeeps() {
         var app = start();
         app.send(new Harness.ToggleRight()).settle();
-        int overview = app.state().prefs().panel();
+        int before = app.state().prefs().panel();
         app.send(new Harness.OpenFile("Greeting.java")).settle();
         var splitter = find(app.measured().root(), b -> b.content() instanceof Node.Box<Pad.Msg> x
                 && x.style().width().isPresent() && x.style().width().getAsDouble() == Pad.SPLITTER
@@ -327,9 +327,10 @@ class FilePreviewTest {
         float x = splitter.bounds().x() + splitter.bounds().width() / 2;
         float y = splitter.bounds().y() + 100;
         app.feedDrag(x, y, x - 120, y).settle();
-        assertThat(app.state().harness().layout().chat().viewing()).isEqualTo(FilePreview.FILE_DEFAULT + 120);
-        assertThat(app.state().prefs().panel()).isEqualTo(overview);
-        assertThat(panelWidth(app)).isEqualTo(FilePreview.FILE_DEFAULT + 120, org.assertj.core.data.Offset.offset(0.5f));
+        assertThat(app.state().prefs().panel()).isEqualTo(before + 120);
+        assertThat(panelWidth(app)).isEqualTo(before + 120, org.assertj.core.data.Offset.offset(0.5f));
+        app.press("Overview").settle();
+        assertThat(panelWidth(app)).isEqualTo(before + 120, org.assertj.core.data.Offset.offset(0.5f));
     }
 
     @Example

@@ -227,29 +227,4 @@ record FilePreview(List<Tab> tabs, Optional<String> shown, int clock, int blurs)
         var list = tabs.stream().map(t -> t.path().equals(path) ? change.apply(t) : t).toList();
         return list.equals(tabs) ? this : new FilePreview(list, shown, clock, blurs);
     }
-
-    // ---- the panel's width --------------------------------------------------------------------------
-
-    /** The width a panel that shows a file starts from: a file needs more room than the overview. */
-    static final int FILE_DEFAULT = 600;
-
-    /** The most the panel can take when it shows a file. */
-    static final int FILE_MAX = 1400;
-
-    /**
-     * The width of the right-hand panel: the overview's ({@code overview}) while it shows its overview, else the width
-     * the user gave the viewer ({@code remembered}), which starts at {@link #FILE_DEFAULT}, within the panel's bounds.
-     * Going back to the overview gives back the overview's width. Pure.
-     */
-    static int width(int overview, int remembered, boolean viewing) {
-        return viewing ? Math.clamp(remembered, Prefs.PANEL_MIN, FILE_MAX) : overview;
-    }
-
-    /**
-     * The most the panel can be dragged to: the room in a row {@code row} wide that the others ({@code others}) leave,
-     * within what the panel shows ({@code viewing}) allows.
-     */
-    static int most(boolean viewing, float row, float others) {
-        return Prefs.most(viewing ? FILE_MAX : Prefs.PANEL_MAX, Prefs.PANEL_MIN, row, others);
-    }
 }

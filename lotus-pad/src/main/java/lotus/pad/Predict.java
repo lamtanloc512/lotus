@@ -175,7 +175,7 @@ final class Predict {
                 var d = cleared.doc().orElseThrow();
                 var text = s.text().replace(s.at(), s.at(), lotus.api.Rope.of(s.ghost()));
                 int end = s.at() + s.ghost().length();
-                var next = cleared.doc(d.text(text)).armed(false).found(Optional.of(new TextRange(end, end)));
+                var next = cleared.doc(d.text(text)).found(Optional.of(new TextRange(end, end)));
                 yield Next.of(next, typed(next));
             }
             case Dismiss() -> Next.of(m.code(code.predict(Optional.empty())));

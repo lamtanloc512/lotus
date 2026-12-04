@@ -230,7 +230,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
     }
 
     /** The narrowest and widest right-hand panel; the window leaves less than the widest when it is small. */
-    static final int PANEL_MIN = 200, PANEL_MAX = 720;
+    static final int PANEL_MIN = 200, PANEL_MAX = 1400;
 
     /** With the right-hand panel's default width. */
     Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNumbers, boolean guides, boolean autoClose,

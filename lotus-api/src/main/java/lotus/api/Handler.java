@@ -151,6 +151,29 @@ public sealed interface Handler<M> {
     }
 
     /**
+     * Sends {@code message} in place of the node's {@link OnPress} when it is pressed while exactly {@code modifiers}
+     * are held: a Command-click or a Shift-click that adds to a selection. Written as a keystroke's modifiers
+     * ({@code mod}, {@code shift}, {@code mod-shift}), where {@code mod} is the platform's command key. A press with
+     * other modifiers held sends the {@link OnPress} message as before.
+     *
+     * @param modifiers the modifiers, as a keystroke writes them
+     * @param message   the message to send
+     * @param <M>       the message type
+     */
+    record OnPressHeld<M>(String modifiers, M message) implements Handler<M> {
+        public OnPressHeld {
+            Objects.requireNonNull(modifiers, "modifiers");
+            Objects.requireNonNull(message, "message");
+            Keystroke.parse(modifiers + "-a", Platform.MAC); // throws for a modifier that is not one
+        }
+
+        /** The modifiers that must be held on {@code platform}. */
+        public java.util.Set<Modifier> held(Platform platform) {
+            return Keystroke.parse(modifiers + "-a", platform).modifiers();
+        }
+    }
+
+    /**
      * Sends {@code message} when the middle button (the wheel) goes down on this node: a tab's close, as in browsers
      * and editors. The deepest node with this handler under the pointer gets it; nothing else reacts to the button.
      *

@@ -92,6 +92,24 @@ public final class HitTest {
     }
 
     /**
+     * The message {@code box} sends when pressed with {@code held} on {@code platform}: the {@link Handler.OnPressHeld}
+     * for exactly those modifiers, else what {@link #pressMessage(LayoutBox, Rect)} gives.
+     */
+    public static <M> Optional<M> pressMessage(LayoutBox<M> box, Rect window, java.util.Set<lotus.api.Modifier> held,
+                                               lotus.api.Platform platform) {
+        var plain = pressMessage(box, window);
+        if (plain.isEmpty() || held.isEmpty() || !(box.content() instanceof Node.Box<M> b)) {
+            return plain;
+        }
+        for (var handler : b.handlers()) {
+            if (handler instanceof Handler.OnPressHeld<M> h && h.held(platform).equals(held)) {
+                return Optional.of(h.message());
+            }
+        }
+        return plain;
+    }
+
+    /**
      * The message {@code box} sends when pressed in a window with {@code window}'s size, if it handles presses:
      * an {@link Handler.OnPressAt} is given the box's place.
      */

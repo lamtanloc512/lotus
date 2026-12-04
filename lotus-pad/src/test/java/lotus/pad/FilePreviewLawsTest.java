@@ -231,33 +231,4 @@ class FilePreviewLawsTest {
         assertThat(Previews.place(Path.of("/work"), "https://example.com/a.java")).isEmpty();
     }
 
-    // ---- the panel's width ------------------------------------------------------------------------------
-
-    @Property
-    void theOverviewKeepsItsOwnWidthWhateverTheViewerWasGiven(@ForAll @IntRange(min = Prefs.PANEL_MIN, max = Prefs.PANEL_MAX) int overview,
-                                                              @ForAll @IntRange(min = -50, max = 4000) int remembered) {
-        assertThat(FilePreview.width(overview, remembered, false)).isEqualTo(overview);
-    }
-
-    @Property
-    void aViewerWidthStaysBetweenThePanelsLeastAndTheViewersMost(@ForAll @IntRange(min = Prefs.PANEL_MIN, max = Prefs.PANEL_MAX) int overview,
-                                                                 @ForAll @IntRange(min = -50, max = 4000) int remembered) {
-        int width = FilePreview.width(overview, remembered, true);
-        assertThat(width).isBetween(Prefs.PANEL_MIN, FilePreview.FILE_MAX);
-        assertThat(FilePreview.width(overview, width, true)).isEqualTo(width);
-        if (remembered >= Prefs.PANEL_MIN && remembered <= FilePreview.FILE_MAX) {
-            assertThat(width).isEqualTo(remembered);
-        }
-    }
-
-    @Property
-    void aDragNeverAsksForMoreThanTheWindowLeavesAndTheViewerMayBeWider(@ForAll @IntRange(min = 600, max = 3000) int row) {
-        float others = PadView.CONTENT_BASIS + Pad.SPLITTER;
-        int overview = FilePreview.most(false, row, others);
-        int viewer = FilePreview.most(true, row, others);
-        assertThat(overview).isBetween(Prefs.PANEL_MIN, Prefs.PANEL_MAX);
-        assertThat(viewer).isBetween(Prefs.PANEL_MIN, FilePreview.FILE_MAX).isGreaterThanOrEqualTo(overview);
-        assertThat(Math.max(Prefs.PANEL_MIN, row - others)).isGreaterThanOrEqualTo(Math.min(viewer, row - others));
-        assertThat((float) viewer).isLessThanOrEqualTo(Math.max(Prefs.PANEL_MIN, row - others));
-    }
 }

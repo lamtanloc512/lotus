@@ -122,6 +122,38 @@ record Panes(Pane root, int focused) {
         return new Panes(replace(root, at.id(), l -> new Split(split, axis, 0.5f, l, fresh)), fresh.id());
     }
 
+    /**
+     * {@code count} panes of equal size side by side ({@link Axis#ROW}) or stacked ({@link Axis#COLUMN}), in place
+     * of every pane: each other pane holds and shows one of the open tabs ({@code open}, by id) after {@code shown},
+     * or {@code shown} again when there are no more, and the first holds the rest and shows {@code shown}, so a tab
+     * is in one pane while there are enough. The first is focused. With no tab open, or a count of one, a single
+     * pane.
+     */
+    static Panes layout(int count, Axis axis, List<Integer> open, int shown) {
+        if (open.isEmpty() || count <= 1) {
+            return new Panes(new Leaf(0, open, open.isEmpty() ? -1 : shown), 0);
+        }
+        var others = new ArrayList<Integer>();
+        int from = Math.max(0, open.indexOf(shown));
+        for (int i = 1; i < open.size() && others.size() < count - 1; i++) {
+            others.add(open.get((from + i) % open.size()));
+        }
+        while (others.size() < count - 1) {
+            others.add(shown);
+        }
+        int id = 0;
+        var leaves = new ArrayList<Pane>();
+        leaves.add(new Leaf(id++, open.stream().filter(t -> t == shown || !others.contains(t)).toList(), shown));
+        for (var doc : others) {
+            leaves.add(new Leaf(id++, List.of(doc), doc));
+        }
+        Pane tree = leaves.getLast();
+        for (int i = leaves.size() - 2; i >= 0; i--) {
+            tree = new Split(id++, axis, 1f / (leaves.size() - i), leaves.get(i), tree);
+        }
+        return new Panes(tree, 0);
+    }
+
     /** The panes after {@link #beside}, and the leaf it found. */
     record Beside(Panes panes, int leaf) {
     }
@@ -345,11 +377,15 @@ record Panes(Pane root, int focused) {
 
     // ---- in Lotuspad ------------------------------------------------------------------------------------
 
-    sealed interface Msg extends Pad.Msg permits SplitPane, Focus, FocusNext, ShowIn, Resize, In, ClosePane, DragTab {
+    sealed interface Msg extends Pad.Msg permits SplitPane, Layout, Focus, FocusNext, ShowIn, Resize, In, ClosePane, DragTab {
     }
 
     /** Split the focused pane: {@link Axis#ROW} puts the new pane to the right, {@link Axis#COLUMN} below. */
     record SplitPane(Axis axis) implements Msg {
+    }
+
+    /** Lay the editor out as {@code count} panes of equal size along {@code axis} ({@link #layout}). */
+    record Layout(int count, Axis axis) implements Msg {
     }
 
     /** Focus pane {@code leaf}. */
@@ -455,6 +491,8 @@ record Panes(Pane root, int focused) {
         var p = m.panes();
         return switch (msg) {
             case SplitPane(var axis) -> m.tab().isEmpty() ? Next.of(m) : Next.of(m.panes(p.splitFocused(axis)));
+            case Layout(var count, var axis) -> Next.of(m.panes(layout(count, axis, m.docs().stream().map(Pad.Tab::id).toList(),
+                    m.tab().map(Pad.Tab::id).orElse(-1))));
             case Focus(var leaf) -> Next.of(focused(m, p.focus(leaf)));
             case FocusNext(var delta) -> Next.of(focused(m, p.focusNext(delta)));
             case ShowIn(var leaf, var doc) -> Next.of(focused(m, p.focus(leaf).show(leaf, doc)));

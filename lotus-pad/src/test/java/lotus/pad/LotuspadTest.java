@@ -79,7 +79,7 @@ class LotuspadTest {
     @Example
     void quickOpenFindsFilesByTheirLetters() {
         var app = pad().key("mod-p").frame();
-        assertThat(app.dump()).contains("placeholder=\"Go to file…\"").contains("focus /");
+        assertThat(app.dump()).contains("text \"Go to file…\"").contains("focus /");
         app.type("rdm").frame().key("enter").settle(); // r…d…m: readme.md
         assertThat(app.state().doc().orElseThrow().name()).isEqualTo("readme.md");
         assertThat(app.state().panel()).isEqualTo(Pad.Panel.NONE);
@@ -103,7 +103,7 @@ class LotuspadTest {
         var app = pad().doubleClick("notes.txt").settle(); // plain text: no pairs
         app.key("cmd-down").type("(").frame();
         assertThat(app.state().doc().orElseThrow().text()).endsWith("again\r\n(".replace("\r\n", "\n"));
-        app.key("mod-w").settle();
+        app.key("mod-w").settle().press("Don't Save").settle();
         app = app.press("src").settle().doubleClick("Main.java").settle();
         app.key("cmd-down").type("f").type("(").type("\"").frame();
         assertThat(app.state().doc().orElseThrow().text()).endsWith("f(\"\")");
@@ -183,10 +183,54 @@ class LotuspadTest {
         assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("omega\nbeta\nomega again\n");
         app.key("mod-w").frame();
         assertThat(app.state().docs()).hasSize(1);
-        assertThat(app.dump()).contains("unsaved changes");
-        app.key("mod-w").frame();
+        assertThat(app.state().harness().dialog()).containsInstanceOf(Unsaved.Ask.class);
+        assertThat(app.dump()).contains("Do you want to save the changes you made to notes.txt?");
+        app.press("Don't Save").settle();
         assertThat(app.state().docs()).isEmpty();
+        assertThat(app.state().harness().dialog()).isEmpty();
         assertThat(Files.readString(root.resolve("notes.txt"))).contains("alpha"); // never written
+    }
+
+    /** Save in the question writes the file, then closes its tab; Cancel keeps the tab and its changes. */
+    @Example
+    void closingAnEditedFileAsksAndSaveWritesThenCloses() throws IOException {
+        var app = pad().doubleClick("notes.txt").settle().type("x").frame();
+        app.key("mod-w").settle();
+        app.press("Cancel").settle();
+        assertThat(app.state().docs()).hasSize(1);
+        assertThat(app.state().docs().getFirst().dirty()).isTrue();
+        assertThat(app.state().harness().dialog()).isEmpty();
+        app.key("mod-w").settle().press("Save").settle();
+        assertThat(app.state().docs()).isEmpty();
+        assertThat(app.state().closing()).isEmpty();
+        assertThat(Files.readString(root.resolve("notes.txt"))).startsWith("x");
+    }
+
+    /** Close All closes the clean tabs at once and asks about the edited ones together. */
+    @Example
+    void closeAllAsksAboutEveryEditedTabAtOnce() throws IOException {
+        var app = pad().doubleClick("notes.txt").settle().type("x").frame();
+        app.press("src").settle().doubleClick("Main.java").settle().type("y").frame();
+        app.press("docs").settle().doubleClick("readme.md").settle();
+        app.send(new Menus.CloseAll()).settle();
+        assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("notes.txt", "Main.java");
+        assertThat(app.dump()).contains("Do you want to save the changes to 2 files?").contains("Save All");
+        app.press("Save All").settle();
+        assertThat(app.state().docs()).isEmpty();
+        assertThat(Files.readString(root.resolve("notes.txt"))).startsWith("x");
+        assertThat(Files.readString(root.resolve("src/Main.java"))).startsWith("y");
+    }
+
+    /** A new file is named in the Save As bar before it is saved and closed; giving up keeps it open. */
+    @Example
+    void savingANewFileOnCloseAsksForItsName() throws IOException {
+        var app = pad().key("mod-n").frame().type("hello").frame();
+        app.key("mod-w").settle().press("Save").settle();
+        assertThat(app.state().panel()).isEqualTo(Pad.Panel.SAVE_AS);
+        app.key("mod-a").type("hello.txt").key("enter").settle();
+        assertThat(Files.readString(root.resolve("hello.txt"))).isEqualTo("hello");
+        assertThat(app.state().docs()).noneMatch(d -> d.name().equals("hello.txt"));
+        assertThat(app.state().closing()).isEmpty();
     }
 
     @Example
@@ -341,7 +385,7 @@ class LotuspadTest {
         assertThat(app.state().menu()).isEmpty();
     }
 
-    /** Close Others keeps the tab asked about and those with unsaved changes. */
+    /** Close Others keeps the tab asked about and those with unsaved changes, and asks about them. */
     @Example
     void closeOthersKeepsUnsavedTabs() {
         var app = pad().doubleClick("notes.txt").settle().type("x").frame();
@@ -349,6 +393,7 @@ class LotuspadTest {
         app.press("docs").settle().doubleClick("readme.md").settle();
         app.send(new Menus.CloseOthers(2)).settle();
         assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("notes.txt", "readme.md");
+        assertThat(app.state().harness().dialog()).contains(new Unsaved.Ask(java.util.List.of(app.state().docs().getFirst().id())));
     }
 
     /** New File, New Folder and Rename ask for a name in a bar; renaming moves the open tab along. */
@@ -414,6 +459,103 @@ class LotuspadTest {
         app.send(new Menus.Pin(0, true)).settle();
         app.middleClick(tabAt(app, 0)[0], tabAt(app, 0)[1]).settle();
         assertThat(app.state().docs()).extracting(Pad.Tab::name).containsExactly("Main.java");
+    }
+
+    /** The command key adds a row to the picked ones, Shift picks a range, a plain click picks one, as Zed does. */
+    @Example
+    void theFolderPanelPicksRowsWithTheCommandKeyAndShift() {
+        var app = pad().press("notes.txt").settle();
+        assertThat(app.state().projects().picked().paths()).containsExactly(root.resolve("notes.txt"));
+        app.holdCommand().press("docs").release().settle();
+        assertThat(app.state().projects().picked().paths()).containsExactly(root.resolve("notes.txt"), root.resolve("docs"));
+        assertThat(app.state().expanded()).as("a command click picks, it does not open").doesNotContain(root.resolve("docs"));
+        app.hold(lotus.api.Modifier.SHIFT).press("src").release().settle();
+        var rows = PadView.rows(app.state()).stream().map(PadView.Row::path).toList();
+        int a = rows.indexOf(root.resolve("docs")), b = rows.indexOf(root.resolve("src"));
+        assertThat(app.state().projects().picked().paths()).isEqualTo(rows.subList(Math.min(a, b), Math.max(a, b) + 1));
+        var row = rowAt(app, "notes.txt"); // the row, not the tab of the same name in the title bar
+        app.click(row[0], row[1]).settle();
+        assertThat(app.state().projects().picked().paths()).containsExactly(root.resolve("notes.txt"));
+    }
+
+    private float[] rowAt(Headless<Pad.Model, Pad.Msg> app, String name) {
+        var line = app.dump().lines().filter(l -> l.contains("PickOne[path=" + root.resolve(name) + ","))
+                .findFirst().orElseThrow();
+        var nums = line.substring(line.indexOf('[') + 1, line.indexOf(']')).split("[ ,x]+");
+        return new float[] {Float.parseFloat(nums[0]) + 20, Float.parseFloat(nums[1]) + 10};
+    }
+
+    /** Asking the agent about several picked rows mentions each and keeps the Editor view, the conversation beside. */
+    @Example
+    void askingTheAgentAboutPickedRowsKeepsTheEditor() {
+        var app = pad().press("notes.txt").settle();
+        app.holdCommand().press("src").release().settle();
+        app.send(new Menus.ShowMenu(new Menus.Folder(root.resolve("src")), new lotus.api.Anchor(100, 200, 1200, 800))).settle();
+        assertThat(app.dump()).contains("Ask the Agent About Them").contains("Copy Relative Paths")
+                .doesNotContain("Rename…");
+        app.press("Ask the Agent About Them").settle();
+        var h = app.state().harness();
+        assertThat(h.draft()).contains("@notes.txt").contains("@src");
+        assertThat(h.view()).isEqualTo(Harness.View.EDITOR);
+        assertThat(h.layout().right()).isTrue();
+        assertThat(h.layout().chat().overview()).isFalse();
+    }
+
+    /** In the Editor view the right panel has the conversation and the overview as tabs; the ring opens the overview. */
+    @Example
+    void theEditorsRightPanelShowsTheOverviewAsATab() {
+        var app = pad().send(new Harness.ToggleRight()).settle();
+        assertThat(app.dump()).contains("text \"Agent\"").contains("text \"Overview\"");
+        float width = app.state().prefs().panel();
+        app.press("Overview").settle();
+        assertThat(app.state().harness().layout().chat().overview()).isTrue();
+        assertThat(app.dump()).contains("text \"Session\"");
+        assertThat(app.state().prefs().panel()).isEqualTo((int) width);
+        app.send(new Harness.ShowBeside(false)).settle(); // its Agent tab: a press by label finds the title bar's first
+        assertThat(app.state().harness().layout().chat().overview()).isFalse();
+        app.send(new Harness.ShowRight()).settle();
+        assertThat(app.state().harness().layout().chat().overview()).isTrue();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+    }
+
+    /** Go to File lists each file with its folder, moves with the arrows and opens the chosen one. */
+    @Example
+    void goToFileShowsFoldersAndOpensTheChosenRow() {
+        var app = pad().send(new Pad.QuickShow()).settle();
+        app.type("java").settle();
+        var hits = QuickOpen.hits(app.state());
+        assertThat(hits).isNotEmpty();
+        assertThat(app.dump()).contains("text \"Main.\"").contains("text \"java\"").contains("text \"src\"");
+        app.key("down").settle();
+        int chosen = Math.min(1, hits.size() - 1);
+        assertThat(app.state().quick()).isEqualTo(chosen);
+        app.key("enter").settle();
+        assertThat(app.state().tab().flatMap(Pad.Tab::path)).contains(hits.get(chosen));
+    }
+
+    /** With nothing typed, Go to File lists the open files first, the shown one after the others. */
+    @Example
+    void goToFileListsTheOpenFilesFirst() {
+        var app = pad().doubleClick("notes.txt").settle();
+        app.press("src").settle().doubleClick("Main.java").settle();
+        app.send(new Pad.QuickShow()).settle();
+        assertThat(QuickOpen.hits(app.state()).subList(0, 2))
+                .containsExactly(root.resolve("notes.txt"), root.resolve("src/Main.java"));
+    }
+
+    /** The layout menu lays the editor out as two or three panes side by side, and back to one. */
+    @Example
+    void theEditorSplitsIntoTwoOrThreePanes() {
+        var app = pad().doubleClick("notes.txt").settle();
+        app.press("src").settle().doubleClick("Main.java").settle();
+        app.send(new Panes.Layout(3, lotus.api.Axis.ROW)).settle();
+        assertThat(app.state().panes().leaves()).hasSize(3);
+        app.send(new Panes.Layout(2, lotus.api.Axis.ROW)).settle();
+        assertThat(app.state().panes().leaves()).hasSize(2);
+        assertThat(app.state().panes().leaves()).extracting(Panes.Leaf::shown).doesNotHaveDuplicates();
+        app.send(new Panes.Layout(1, lotus.api.Axis.ROW)).settle();
+        assertThat(app.state().panes().split()).isFalse();
+        assertThat(app.state().docs()).hasSize(2);
     }
 
     private static float[] tabAt(Headless<Pad.Model, Pad.Msg> app, int index) {

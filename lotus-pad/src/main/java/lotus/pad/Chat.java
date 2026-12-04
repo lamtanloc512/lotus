@@ -27,11 +27,12 @@ import lotus.agent.Session;
  * @param took      how long each session's last finished turn took, in whole seconds
  * @param previews  the files each session has open in the panel ({@link FilePreview}), by session id; a session with none
  *                  has no entry
- * @param viewing   the width the user gave the panel while it shows a file ({@link FilePreview#width})
+ * @param overview  whether the Editor view's right-hand panel shows the session's overview rather than its
+ *                  conversation
  */
 record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, float split,
             Map<String, Settings.Models> catalogs, ModelMenu.Backend running, Map<String, Integer> took,
-            Map<String, FilePreview> previews, int viewing) {
+            Map<String, FilePreview> previews, boolean overview) {
 
     /** The least and most of the panel's height the sections above Changes take. */
     static final float SPLIT_MIN = 0.15f, SPLIT_MAX = 0.85f;
@@ -45,12 +46,11 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         Objects.requireNonNull(running, "running");
         took = Map.copyOf(took);
         previews = Map.copyOf(previews);
-        viewing = Math.clamp(viewing, Prefs.PANEL_MIN, FilePreview.FILE_MAX);
     }
 
     static final Chat EMPTY = new Chat(Set.of(), Set.of(), Set.of(), 0.5f, Map.of(),
             new ModelMenu.Backend("", lotus.agent.scope.AgentSettings.Provider.OPENAI, ""), Map.of(), Map.of(),
-            FilePreview.FILE_DEFAULT);
+            false);
 
     /** The right-hand panel's sections, top to bottom. */
     enum Section {
@@ -102,7 +102,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(key)) {
             set.add(key);
         }
-        return new Chat(set, unclipped, folded, split, catalogs, running, took, previews, viewing);
+        return new Chat(set, unclipped, folded, split, catalogs, running, took, previews, overview);
     }
 
     /** Part {@code key}'s long text shown whole, or clipped again. */
@@ -111,7 +111,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(key)) {
             set.add(key);
         }
-        return new Chat(flipped, set, folded, split, catalogs, running, took, previews, viewing);
+        return new Chat(flipped, set, folded, split, catalogs, running, took, previews, overview);
     }
 
     /** Section {@code s} folded to its header, or opened again. */
@@ -120,11 +120,11 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(s)) {
             set.add(s);
         }
-        return new Chat(flipped, unclipped, set, split, catalogs, running, took, previews, viewing);
+        return new Chat(flipped, unclipped, set, split, catalogs, running, took, previews, overview);
     }
 
     Chat split(float at) {
-        return new Chat(flipped, unclipped, folded, at, catalogs, running, took, previews, viewing);
+        return new Chat(flipped, unclipped, folded, at, catalogs, running, took, previews, overview);
     }
 
     /** The models {@code host} lists, as far as they were asked for: none for a host nobody asked. */
@@ -141,12 +141,12 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
     Chat models(Settings.Models m) {
         var map = new HashMap<>(catalogs);
         map.put(m.host(), m);
-        return new Chat(flipped, unclipped, folded, split, map, running, took, previews, viewing);
+        return new Chat(flipped, unclipped, folded, split, map, running, took, previews, overview);
     }
 
     /** These with {@code b} as what runs the model. */
     Chat running(ModelMenu.Backend b) {
-        return new Chat(flipped, unclipped, folded, split, catalogs, b, took, previews, viewing);
+        return new Chat(flipped, unclipped, folded, split, catalogs, b, took, previews, overview);
     }
 
     /** What runs the model, as the panel names it. */
@@ -167,25 +167,25 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         } else {
             map.put(id, p);
         }
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, viewing);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, overview);
     }
 
     /** Without what session {@code id} had open: the session is gone. */
     Chat forgotten(String id) {
         var map = new HashMap<>(previews);
         map.remove(id);
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, viewing);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, overview);
     }
 
-    /** The panel given {@code width} while it shows a file. */
-    Chat viewing(int width) {
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, width);
+    /** The Editor view's panel showing the overview ({@code true}) or the conversation. */
+    Chat overview(boolean shown) {
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, shown);
     }
 
     /** Session {@code id}'s last turn took {@code seconds}. */
     Chat took(String id, int seconds) {
         var map = new HashMap<>(took);
         map.put(id, seconds);
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, map, previews, viewing);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, map, previews, overview);
     }
 }

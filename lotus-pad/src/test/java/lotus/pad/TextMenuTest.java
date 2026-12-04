@@ -398,12 +398,13 @@ class TextMenuTest {
     // ---- 4. Add to Agent Thread ---------------------------------------------------------------------
 
     @Example
-    void addToAgentThreadWritesTheSelectedLinesIntoTheComposerAndShowsTheAgent() {
+    void addToAgentThreadWritesTheSelectedLinesIntoTheComposerAndKeepsTheEditor() {
         for (var app : List.of(selectedForwards(new Scripted()), selectedBackwards(new Scripted()))) {
             openMenu(app);
             app.press("Add to Agent Thread").settle();
             assertThat(app.state().harness().draft()).isEqualTo("@main.py:2-3 ");
-            assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+            assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+            assertThat(app.state().harness().layout().right()).as("the conversation opens beside the code").isTrue();
             assertThat(app.state().menu()).isEmpty();
         }
     }
@@ -415,7 +416,7 @@ class TextMenuTest {
         app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
         app.key("mod-shift-period").settle();
         assertThat(app.state().harness().draft()).isEqualTo("Why does @main.py:2 ");
-        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
     }
 
     @Example

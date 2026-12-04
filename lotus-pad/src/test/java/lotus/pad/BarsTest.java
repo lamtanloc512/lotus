@@ -25,13 +25,23 @@ class BarsTest {
 
     private static void collect(LayoutBox<Pad.Msg> box, List<LayoutBox<Pad.Msg>> frames, List<LayoutBox<Pad.Msg>> buttons) {
         if (box.content() instanceof Node.Box<Pad.Msg> b) {
-            if (b.children().stream().anyMatch(c -> unkeyed(c) instanceof Node.Input<Pad.Msg>)) {
+            if (b.children().stream().anyMatch(c -> unkeyed(c) instanceof Node.Input<Pad.Msg>)
+                    || b.style().border().isPresent() && b.children().stream().anyMatch(c -> lineEditor(c, 2))) {
                 frames.add(box);
             } else if (!b.handlers().isEmpty() && b.style().height().isPresent() && b.style().radius().isPresent()) {
                 buttons.add(box);
             }
         }
         box.children().forEach(c -> collect(c, frames, buttons));
+    }
+
+    /** Whether {@code node}, or what it holds within {@code depth} boxes, is a one-line editor: a picker's field. */
+    private static boolean lineEditor(Node<Pad.Msg> node, int depth) {
+        return switch (unkeyed(node)) {
+            case Node.Editor<Pad.Msg> e -> !e.lineNumbers();
+            case Node.Box<Pad.Msg> b -> depth > 0 && b.children().stream().anyMatch(c -> lineEditor(c, depth - 1));
+            default -> false;
+        };
     }
 
     private static Node<Pad.Msg> unkeyed(Node<Pad.Msg> node) {

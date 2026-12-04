@@ -82,6 +82,26 @@ class MenuHandlersTest {
         assertThat(sent(off)).isEmpty();
     }
 
+    /**
+     * A press sends the {@code onPressHeld} message for exactly the modifiers held, {@code mod} being the platform's
+     * command key; with none held, or others, it sends its plain press.
+     */
+    @Property(tries = 200)
+    void aPressWithModifiersHeldSendsTheirMessage(@ForAll java.util.Set<lotus.api.Modifier> held,
+                                                  @ForAll boolean mac) {
+        var platform = mac ? Platform.MAC : Platform.LINUX;
+        Node<Object> row = UI.row().height(30).onPress("press").onPressHeld("mod", "toggle")
+                .onPressHeld("shift", "range");
+        var m = Layout.measure(UI.column(row).grow(1), lotus.core.Size.of(200, 100), Trees.TEXT);
+        var at = Point.of(50, 15);
+        var s = Interaction.step(Interaction.<Object>initial(), new Interaction.Held(held), m, Trees.TEXT, platform).state();
+        var down = Interaction.step(s, new Interaction.PointerInput(new Pointer.Down(at)), m, Trees.TEXT, platform);
+        var up = Interaction.step(down.state(), new Interaction.PointerInput(new Pointer.Up(at)), m, Trees.TEXT, platform);
+        var expected = held.equals(java.util.Set.of(platform.command())) ? "toggle"
+                : held.equals(java.util.Set.of(lotus.api.Modifier.SHIFT)) ? "range" : "press";
+        assertThat(sent(up)).containsExactly(expected);
+    }
+
     /** A menu item that presses mod-a for the field that has focus selects its text, and the menu closes. */
     @Example
     void aMenuItemPressesKeysForTheFocusedField() {

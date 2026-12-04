@@ -71,11 +71,13 @@ final class Projects {
      * @param expanded the projects whose worktrees show
      * @param changes  what git says of the open folder and the open files ({@link Changes}), kept here with the rest
      *                 of what Lotuspad knows of git
+     * @param picked   the rows picked in the folder panel ({@link Picked})
      */
     record State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes,
-                 GitPanel.State panel, ProjectSearch.State search) {
+                 GitPanel.State panel, ProjectSearch.State search, Picked picked) {
         State {
             Objects.requireNonNull(search, "search");
+            Objects.requireNonNull(picked, "picked");
             roots = List.copyOf(roots);
             git = Map.copyOf(git);
             expanded = Set.copyOf(expanded);
@@ -84,7 +86,7 @@ final class Projects {
         }
 
         State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes) {
-            this(roots, git, expanded, changes, GitPanel.State.EMPTY, ProjectSearch.State.EMPTY);
+            this(roots, git, expanded, changes, GitPanel.State.EMPTY, ProjectSearch.State.EMPTY, Picked.NONE);
         }
 
         State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded) {
@@ -92,12 +94,17 @@ final class Projects {
         }
 
         State panel(GitPanel.State p) {
-            return new State(roots, git, expanded, changes, p, search);
+            return new State(roots, git, expanded, changes, p, search, picked);
         }
 
         /** The sidebar's search page. */
         State search(ProjectSearch.State s) {
-            return new State(roots, git, expanded, changes, panel, s);
+            return new State(roots, git, expanded, changes, panel, s, picked);
+        }
+
+        /** What the folder panel has picked. */
+        State picked(Picked p) {
+            return new State(roots, git, expanded, changes, panel, search, p);
         }
 
         static State of(List<Path> roots) {
@@ -105,7 +112,7 @@ final class Projects {
         }
 
         State changes(Changes.State c) {
-            return new State(roots, git, expanded, c, panel, search);
+            return new State(roots, git, expanded, c, panel, search, picked);
         }
 
         /** These projects with {@code root} among them (at the end, if new). */
@@ -115,7 +122,7 @@ final class Projects {
             }
             var list = new ArrayList<>(roots);
             list.add(root);
-            return new State(list, git, expanded, changes, panel, search);
+            return new State(list, git, expanded, changes, panel, search, picked);
         }
 
         /** The project {@code folder} belongs to: itself, or the repository it is a worktree of. */
@@ -257,7 +264,7 @@ final class Projects {
                     map.remove(root);
                     return false;
                 });
-                yield Next.of(m.projects(new State(s.roots(), map, s.expanded(), s.changes(), s.panel(), s.search())));
+                yield Next.of(m.projects(new State(s.roots(), map, s.expanded(), s.changes(), s.panel(), s.search(), s.picked())));
             }
             case Open(var folder) -> Pad.update(m, new Pad.FolderChosen(Result.ok(Optional.of(folder))), env);
             case Add() -> Next.of(m, Cmd.perform(() -> env.chooseFolder().call(),
@@ -268,14 +275,14 @@ final class Projects {
                 list.remove(root);
                 var expanded = new HashSet<>(s.expanded());
                 expanded.remove(root);
-                yield kept(m, new State(list, s.git(), expanded, s.changes(), s.panel(), s.search()), env, Cmd.none());
+                yield kept(m, new State(list, s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked()), env, Cmd.none());
             }
             case Toggle(var root) -> {
                 var expanded = new HashSet<>(s.expanded());
                 if (!expanded.remove(root)) {
                     expanded.add(root);
                 }
-                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel(), s.search())));
+                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked())));
             }
         };
     }

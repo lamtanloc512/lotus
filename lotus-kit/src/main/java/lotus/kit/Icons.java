@@ -388,6 +388,21 @@ public final class Icons {
             "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
             "M15 3v18");
 
+    /** Lucide {@code columns-2}: panes side by side. */
+    public static final Icon COLUMNS_2 = Icon.lucide("columns-2",
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+            "M12 3v18");
+
+    /** Lucide {@code columns-3}: three panes side by side. */
+    public static final Icon COLUMNS_3 = Icon.lucide("columns-3",
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+            "M9 3v18", "M15 3v18");
+
+    /** Lucide {@code rows-2}: panes one above the other. */
+    public static final Icon ROWS_2 = Icon.lucide("rows-2",
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+            "M3 12h18");
+
     /** Lucide {@code chevrons-down-up}: collapse every group. */
     public static final Icon CHEVRONS_DOWN_UP = Icon.lucide("chevrons-down-up",
             "m7 20 5-5 5 5",

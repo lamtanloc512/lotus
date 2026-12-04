@@ -679,14 +679,24 @@ final class HarnessView {
         return ui.column(ui.each(list, FileChange::path, c -> changeRow(k, c))).gap(t.space(0.25f));
     }
 
-    /** The Editor view's right-hand panel: the conversation, beside the code. */
+    /**
+     * The Editor view's right-hand panel: two tabs, the conversation beside the code and the session's overview (its
+     * facts, plan, sub-agents, commands and changes, as the Agent view's panel shows them).
+     */
     static Node.Box<Pad.Msg> beside(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var top = ui.row(k.icon(Icons.SPARKLES, 14), k.text("Agent", Type.SM).fontWeight(FontWeight.MEDIUM),
-                        ui.spacer(), k.iconButton(Icons.PLUS, new Harness.NewSession(), Kit.Size.SM))
-                .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(11)).padding(Insets.of(0, t.space(2), 0, t.space(4)));
-        return ui.column(top, k.separator(), ((Node.Box<Pad.Msg>) main(m, k)).key("beside")).grow(1);
+        boolean overview = m.harness().layout().chat().overview();
+        var tabs = ui.row(k.tab(k.tabIcon(Icons.SPARKLES, !overview), "Agent", !overview, false, ui.row(),
+                                new Harness.ShowBeside(false)).key("agent"),
+                        k.tab(k.tabIcon(Icons.LIST, overview), "Overview", overview, false, ui.row(),
+                                new Harness.ShowBeside(true)).key("overview"),
+                        ui.spacer().key("space"),
+                        k.iconButton(Icons.PLUS, new Harness.NewSession(), Kit.Size.SM).key("new"))
+                .gap(t.space(1)).align(Align.CENTER).height(t.space(11)).padding(Insets.symmetric(0, t.space(2)));
+        Node.Box<Pad.Msg> body = overview ? overview(m, k) : (Node.Box<Pad.Msg>) main(m, k);
+        return ui.column(tabs.key("tabs"), k.separator().key("rule"),
+                body.grow(1).key(overview ? "overview" : "beside")).grow(1);
     }
 
     private static Node<Pad.Msg> setup(Harness.State h, Kit<Pad.Msg> k) {
@@ -1473,6 +1483,9 @@ final class HarnessView {
         if (d instanceof Review.Open r) {
             return Review.dialog(m, r, k, theme);
         }
+        if (d instanceof Unsaved.Ask a) {
+            return Unsaved.dialog(m, a, k, theme);
+        }
         var ui = k.ui();
         var t = k.theme();
         String path;
@@ -1485,6 +1498,7 @@ final class HarnessView {
             case Harness.ContextView _ -> throw new IllegalStateException("drawn by ContextTable");
             case GitPanel.Diff _ -> throw new IllegalStateException("drawn by GitPanel");
             case Review.Open _ -> throw new IllegalStateException("drawn by Review");
+            case Unsaved.Ask _ -> throw new IllegalStateException("drawn by Unsaved");
             case Harness.HeadView(var change, var head) -> {
                 path = change.path();
                 var n = Diffs.counts(change);

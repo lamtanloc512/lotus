@@ -36,7 +36,7 @@ final class Harness {
 
     /** A window over the conversation. */
     sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, AgentView, ContextView,
-            Settings.Open, GitPanel.Diff, Review.Open {
+            Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask {
     }
 
     /**
@@ -653,7 +653,14 @@ final class Harness {
     record ToggleRight() implements Msg {
     }
 
-    /** Show the right-hand panel: the session in numbers, its plan, commands and changes. */
+    /** The Editor view's right-hand panel shows the session's overview ({@code true}) or its conversation. */
+    record ShowBeside(boolean overview) implements Msg {
+    }
+
+    /**
+     * Show the right-hand panel with the session in numbers, its plan, commands and changes: in the Agent view its
+     * panel, in the Editor view the panel's Overview tab.
+     */
     record ShowRight() implements Msg {
     }
 
@@ -1204,7 +1211,7 @@ final class Harness {
                     yield Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No problems here",
                             "The language server reports none for this file.");
                 }
-                yield Next.of(m.harness(h.draft(problems(h.draft(), relative(m.root(), file.get()), found)).view(View.AGENT)));
+                yield Next.of(m.harness(toComposer(h.draft(problems(h.draft(), relative(m.root(), file.get()), found)))));
             }
             case MentionLines() -> {
                 var d = m.doc();
@@ -1215,7 +1222,7 @@ final class Harness {
                 var lines = SelectedLines.of(doc.text(), doc.caret().start(), doc.caret().end());
                 var file = doc.path().get();
                 var shown = file.toAbsolutePath().normalize().startsWith(m.root()) ? relative(m.root(), file) : file.toString();
-                var next = m.harness(h.draft(mention(h.draft(), shown, lines.first() + 1, lines.last() + 1)).view(View.AGENT));
+                var next = m.harness(toComposer(h.draft(mention(h.draft(), shown, lines.first() + 1, lines.last() + 1))));
                 yield Next.of(doc.dirty() ? next.notice("Unsaved changes: save the file so the agent reads these lines") : next);
             }
             case CloseTab(var id) -> {
@@ -1234,7 +1241,10 @@ final class Harness {
                 yield Next.of(m.harness(h.layout(tabs).current(index)));
             }
             case ToggleRight() -> Next.of(m.harness(h.layout(h.layout().right(!h.layout().right()))));
-            case ShowRight() -> Next.of(m.harness(h.layout(h.layout().right(true))));
+            case ShowRight() -> Next.of(m.harness(h.layout(h.view() == View.AGENT ? h.layout().right(true)
+                    : h.layout().right(true).chat(h.layout().chat().overview(true)))));
+            case ShowBeside(var overview) -> Next.of(m.harness(h.layout(h.layout().right(true)
+                    .chat(h.layout().chat().overview(overview)))));
             case Flip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().flip(key)))));
             case Unclip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().unclip(key)))));
             case Fold(var section) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().fold(section)))));
@@ -1255,20 +1265,18 @@ final class Harness {
             case OpenChatLink(var target) -> Code.update(m, new Code.OpenLink(chatLink(h.layout().root(h.session().id(),
                     m.root()), target)), env);
             case ResizeRight(var drag) -> {
-                boolean viewing = h.view() == View.AGENT && h.layout().chat().preview(h.session().id()).viewing();
                 if (drag.phase() == lotus.api.Drag.Phase.START) {
-                    yield Next.of(m.harness(h.layout(h.layout().base(FilePreview.width(m.prefs().panel(),
-                            h.layout().chat().viewing(), viewing)))));
+                    yield Next.of(m.harness(h.layout(h.layout().base(m.prefs().panel()))));
                 }
-                // narrower than the least width the panel closes; the same drag can open it again
-                int most = FilePreview.most(viewing, drag.within().width(), PadView.CONTENT_BASIS + Pad.SPLITTER); // the text keeps its room
+                // narrower than the least width the panel closes; the same drag can open it again. One width for
+                // every tab the panel shows, so switching tabs never moves the conversation or the sidebar
+                int most = Prefs.most(Prefs.PANEL_MAX, Prefs.PANEL_MIN, drag.within().width(),
+                        PadView.CONTENT_BASIS + Pad.SPLITTER); // the text keeps its room
                 var fit = Prefs.fit(h.layout().base() - drag.dx(), Prefs.PANEL_MIN, most);
-                // while a file is shown the drag sets the viewer's own width, and the overview's stays as it was
                 var next = fit.isEmpty() ? m.harness(h.layout(h.layout().right(false)))
-                        : viewing ? m.harness(h.layout(h.layout().chat(h.layout().chat().viewing(fit.getAsInt())).right(true)))
                         : m.prefs(m.prefs().panel(fit.getAsInt())).harness(h.layout(h.layout().right(true)));
                 var prefs = next.prefs();
-                yield drag.phase() == lotus.api.Drag.Phase.END && !viewing ? Next.of(next, Cmd.perform(() -> {
+                yield drag.phase() == lotus.api.Drag.Phase.END ? Next.of(next, Cmd.perform(() -> {
                     env.savePrefs().accept(prefs);
                     return true;
                 }, r -> new Done())) : Next.of(next);
@@ -1625,6 +1633,14 @@ final class Harness {
                     .append(d.source().isEmpty() ? "" : " (" + d.source() + ")").append('\n');
         }
         return out.toString();
+    }
+
+    /**
+     * {@code h} with its composer in sight, the view the user works in kept: in the Agent view as it is, in the Editor
+     * view with the right-hand panel open on the conversation.
+     */
+    static State toComposer(State h) {
+        return h.view() == View.AGENT ? h : h.layout(h.layout().right(true).chat(h.layout().chat().overview(false)));
     }
 
     /** {@code draft} with {@code @path} added, a space apart from what is there. */

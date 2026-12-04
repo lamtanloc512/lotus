@@ -71,7 +71,7 @@ final class PadView {
         if (m.harness().layout().right()) { // the right-hand panel: the conversation beside code, or the session's facts
             // its width is the one the user chose and no more: a panel that grew into free room would follow the
             // splitter at half speed, since the content grows into the same room
-            var panel = (agent ? HarnessView.right(m, k) : HarnessView.beside(m, k)).width(panelWidth(m, agent))
+            var panel = (agent ? HarnessView.right(m, k) : HarnessView.beside(m, k)).width(m.prefs().panel())
                     .grow(0).shrinkTo(Prefs.PANEL_MIN).radius(t.radiusXl()).border(1, t.border())
                     .background(t.background()).shadow(k.shadowXs()).clip();
             var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Harness.ResizeRight::new);
@@ -99,13 +99,6 @@ final class PadView {
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
         return keys(stacked(layers), m);
-    }
-
-    /** The right-hand panel's width: the user's, or the viewer's while the Agent view's panel shows a file. */
-    static int panelWidth(Model m, boolean agent) {
-        var layout = m.harness().layout();
-        return FilePreview.width(m.prefs().panel(), layout.chat().viewing(),
-                agent && layout.chat().preview(m.harness().session().id()).viewing());
     }
 
     /**
@@ -163,6 +156,7 @@ final class PadView {
         var t = k.theme();
         var rows = rows(m);
         var current = m.tab().flatMap(Pad.Tab::path).orElse(null);
+        var picked = m.projects().picked();
         var name = m.root().getFileName() == null ? m.root().toString() : m.root().getFileName().toString();
         var header = ui.row(k.text(name.toUpperCase(Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
                         .color(t.mutedForeground()).maxLines(1).grow(1), GitPanel.switcher(m, k))
@@ -192,10 +186,14 @@ final class PadView {
             var label = r.path().getFileName().toString();
             var kind = r.folder() ? folderGlyph(k, label, open, GLYPH) : fileGlyph(k, label, GLYPH);
             // one click shows a file in the preview tab; a double click keeps it open
-            Msg press = r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false);
+            // a plain click picks the row alone; the command key adds or takes it away, Shift picks a range, as Zed
+            Msg press = new Menus.PickOne(r.path(), r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false));
             Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
+            boolean lit = picked.several() ? picked.holds(r.path()) : r.path().equals(current);
             var item = tinted(k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(1.5f)).align(Align.CENTER), label, "",
-                    r.path().equals(current), press), Changes.tint(m.projects().changes(), r.path(), r.folder()), t)
+                    lit, press), Changes.tint(m.projects().changes(), r.path(), r.folder()), t)
+                    .onPressHeld("mod", new Menus.PickMore(r.path()))
+                    .onPressHeld("shift", new Menus.PickRange(r.path()))
                     .onContextMenu(a -> new Menus.ShowMenu(target, a));
             return r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
         })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY(); // no gap: the guides run on
@@ -308,7 +306,10 @@ final class PadView {
                         k.iconButton(Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
                         agent ? k.iconMenuButton(Icons.HISTORY, at -> new Menus.ShowMenu(new Menus.History(), at),
                                 Kit.Size.SM) : ui.row(),
-                        ui.spacer(), m.harness().layout().right()
+                        ui.spacer(),
+                        agent ? ui.row() : k.iconMenuButton(Icons.COLUMNS_2, at -> new Menus.ShowMenu(new Menus.Layout(), at),
+                                Kit.Size.SM),
+                        m.harness().layout().right()
                                 ? right.background(t.selected()).hover(Style.empty().background(k.hoverShown())) : right,
                         ui.row().width(t.space(1)))
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
@@ -408,19 +409,7 @@ final class PadView {
                                 k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
                         .gap(t.space(2)).align(Align.CENTER).onKey("enter", new Pad.GoToLineConfirm());
             }
-            case QUICK_OPEN -> {
-                var hits = Search.files(m.root(), m.index(), m.query(), 12);
-                var list = ui.column(ui.each(hits, Path::toString, p -> k.sidebarItem(
-                        k.text(p.getFileName().toString(), Type.SM).fontWeight(FontWeight.MEDIUM),
-                        m.root().relativize(p).toString(), "", false, new Pad.QuickPick(p)))).gap(t.space(0.25f));
-                yield ui.column(
-                                ui.row(k.input(m.query(), "Go to file…", Pad.Query::new, true, Kit.Size.SM).grow(1),
-                                        k.button("×", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
-                                        .gap(t.space(2)).align(Align.CENTER),
-                                hits.isEmpty() ? k.muted(m.index().isEmpty() ? "Indexing…" : "No file matches")
-                                        : list)
-                        .gap(t.space(2)).onKey("enter", new Pad.QuickFirst());
-            }
+            case QUICK_OPEN -> QuickOpen.bar(m, k);
             case PROBLEMS -> Code.problems(m, k);
             case REFERENCES -> Code.references(m, k);
             case RENAME_SYMBOL -> Code.renameBar(m, k);
@@ -601,6 +590,9 @@ final class PadView {
                         Search.all(d.text(), m.find(), 2_000).fold(hits -> hits, err -> List.<TextRange>of()),
                         Style.empty().background(t.warning().withAlpha(0.25)));
             }
+        } else if (!Occurrences.cached(d.text(), d.caret().start(), d.caret().end()).isEmpty()) { // the selection's text elsewhere
+            editor = editor.marks(Occurrences.cached(d.text(), d.caret().start(), d.caret().end()),
+                    Style.empty().background(t.info().withAlpha(t.darkMode() ? 0.22 : 0.16)));
         } else if (!Code.highlightMarks(m, d).isEmpty()) { // the other uses of the symbol at the caret, quieter
             editor = editor.marks(Code.highlightMarks(m, d), Style.empty().background(t.muted()));
         }
