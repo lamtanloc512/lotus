@@ -150,7 +150,8 @@ final class FilePreviewView {
     /**
      * The file's text in a read-only editor in the code's font and the look's syntax colours, with the lines the session
      * changed in the gutter. The text is the editor's own when the file is open there (unsaved edits show), else what was
-     * read. A line a link asked for is revealed and marked until {@link Previews#MARK} passes.
+     * read. A line a link asked for is revealed and marked until {@link Previews#MARK} passes; else the place last
+     * viewed comes back, or, the first time, the first changed line is revealed.
      */
     private static Node<Pad.Msg> editor(Pad.Model m, Path file, FilePreview.Tab tab, int blurs, Disk.Text text,
                                         List<lotus.git.Gutter.Mark> marks, Kit<Pad.Msg> k) {
@@ -195,6 +196,10 @@ final class FilePreviewView {
                             Style.empty().background(t.warning().withAlpha(0.28)));
         } else if (tab.view().isPresent()) {
             editor = editor.restore(new TextRange(0, 0), false, tab.view().get(), "restore-" + tab.path() + "-" + blurs);
+        } else if (!marks.isEmpty() && rope.lineCount() > 0) {
+            int first = marks.stream().mapToInt(lotus.git.Gutter.Mark::from).min().orElseThrow();
+            var from = rope.lineStart(Math.clamp(first, 0, rope.lineCount() - 1));
+            editor = editor.select(new TextRange(from, from), "first-" + tab.path() + "-" + blurs);
         }
         return ui.column(editor.key("viewer-" + tab.path() + "-" + blurs)).grow(1);
     }

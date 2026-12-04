@@ -275,6 +275,20 @@ class FilePreviewTest {
         assertThat(review(app).focus()).isEmpty();
     }
 
+    @Example
+    void theFileOfAChangeOpensAtItsFirstChangedLine() throws IOException {
+        var app = asked("Done.");
+        var before = Files.readString(root.resolve("Long.txt"));
+        var after = before.replace("line 40\n", "First change\n").replace("line 90\n", "Second change\n");
+        Files.writeString(root.resolve("Long.txt"), after);
+        var id = app.state().harness().session().id();
+        app.send(new Harness.Event(id, new lotus.agent.AgentEvent.FileChanged("Long.txt", before, after)))
+                .send(new Harness.OpenFile("Long.txt")).settle()
+                .send(new Harness.PreviewMode("Long.txt", FilePreview.Mode.FILE)).settle();
+        var editor = editor(app);
+        assertThat(editor.select().orElseThrow().range().start()).isEqualTo(editor.text().lineStart(39));
+    }
+
     private static Review.Open review(Headless<Pad.Model, Pad.Msg> app) {
         return (Review.Open) app.state().harness().dialog().orElseThrow();
     }
