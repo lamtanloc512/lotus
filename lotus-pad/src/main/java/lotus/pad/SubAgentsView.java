@@ -272,7 +272,10 @@ final class SubAgentsView {
         var ui = k.ui();
         var t = k.theme();
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        var keys = new java.util.HashSet<String>();
         for (var e : all(s)) {
+            var key = keys.add(e.path()) ? e.path() : e.path() + "#" + rows.size();
+            keys.add(key);
             var a = e.agent();
             rows.add(ui.row(mark(a, k), ui.column(k.text(a.label(), Type.XS).color(t.foreground()).maxLines(1),
                                     k.text(latest(a), Type.XS).color(t.mutedForeground()).maxLines(1))
@@ -283,26 +286,30 @@ final class SubAgentsView {
                     .padding(Insets.of(t.space(1), t.space(1.5f), t.space(1), t.space(1.5f) + t.space(4) * e.depth()))
                     .radius(t.radiusSm()).hover(Style.empty().background(k.hover()))
                     .active(Style.empty().background(k.pressed())).transition(Kit.COLORS)
-                    .onPress(new Harness.OpenAgent(s.id(), a.id())).key(a.id()));
+                    .onPress(new Harness.OpenAgent(s.id(), a.id())).key(key));
         }
         return ui.column(rows).gap(t.space(0.5f));
     }
 
-    /** A sub-agent and how deep it sits: 0 for one the session started. */
-    record Placed(Session.SubAgent agent, int depth) {
+    /**
+     * A sub-agent, how deep it sits (0 for one the session started) and its path: the ids from the session's own
+     * sub-agent down to it, so one agent named under two parents has two paths.
+     */
+    record Placed(Session.SubAgent agent, int depth, String path) {
     }
 
     /** Every sub-agent of {@code s}, depth first, each followed by its own. Pure. */
     static List<Placed> all(Session s) {
         var out = new ArrayList<Placed>();
-        walk(s, 0, out);
+        walk(s, 0, "", out);
         return out;
     }
 
-    private static void walk(Session s, int depth, List<Placed> out) {
+    private static void walk(Session s, int depth, String above, List<Placed> out) {
         for (var a : s.agents()) {
-            out.add(new Placed(a, depth));
-            walk(a.session(), depth + 1, out);
+            var path = above.isEmpty() ? a.id() : above + "/" + a.id();
+            out.add(new Placed(a, depth, path));
+            walk(a.session(), depth + 1, path, out);
         }
     }
 

@@ -157,6 +157,18 @@ class CodexServerTest {
         assertThat(s.usage().context()).isEqualTo(13);
     }
 
+    /** A child that speaks of the thread that started it adds no sub-agent: the session is never its own sub-agent. */
+    @Example
+    void aChildSpeakingOfItsParentAddsNoSubAgent() {
+        var events = run("spawn a helper to tell root", c -> false);
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Within(var _, AgentEvent.SubAgent _));
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.SubAgent a && a.id().equals("th1"));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        var s = folded("spawn a helper to tell root", events);
+        assertThat(s.agents()).extracting(Session.SubAgent::id).containsExactly("th2");
+        assertThat(s.agent("th2").orElseThrow().session().agents()).isEmpty();
+    }
+
     /** A call a sub-agent asks about waits for the user like the agent's own, and the answer reaches its thread. */
     @Example
     void aSubAgentsQuestionIsTheUsersAndTheAnswerGoesBack() {

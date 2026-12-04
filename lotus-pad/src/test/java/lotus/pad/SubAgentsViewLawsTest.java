@@ -45,6 +45,43 @@ class SubAgentsViewLawsTest {
         assertThat(named).doesNotHaveDuplicates();
     }
 
+    /**
+     * The right panel lists every sub-agent at every depth, a row each, even when one agent is named under two
+     * parents (a saved session where Codex's own thread came back inside each of its children).
+     */
+    @Property(tries = 300)
+    void thePanelHasARowForEveryPlacedSubAgent(@ForAll("nestings") List<List<String>> paths) {
+        var s = Session.start("s", Session.Mode.ASK).ask("go");
+        for (var path : paths) {
+            AgentEvent e = AgentEvent.SubAgent.state(path.getLast(), Session.AgentState.RUNNING);
+            for (int i = path.size() - 2; i >= 0; i--) {
+                e = new AgentEvent.Within(path.get(i), e);
+            }
+            s = Session.apply(s, e);
+        }
+        var placed = SubAgentsView.all(s);
+        var panel = (lotus.api.Node.Box<Pad.Msg>) SubAgentsView.panelRows(s, lotus.kit.Kit.of(lotus.kit.Theme.light()));
+        assertThat(panel.children()).hasSize(placed.size());
+    }
+
+    @Provide
+    Arbitrary<List<List<String>>> nestings() {
+        return Arbitraries.of("a", "b", "c", "root").list().ofMinSize(1).ofMaxSize(3).list().ofMaxSize(8);
+    }
+
+    @Example
+    void anAgentNamedUnderTwoParentsHasTwoRows() {
+        var s = Session.start("s", Session.Mode.ASK).ask("go");
+        for (var parent : List.of("a", "b")) {
+            s = Session.apply(s, AgentEvent.SubAgent.state(parent, Session.AgentState.RUNNING));
+            s = Session.apply(s, new AgentEvent.Within(parent, AgentEvent.SubAgent.state("root", Session.AgentState.DONE)));
+        }
+        assertThat(SubAgentsView.all(s)).extracting(SubAgentsView.Placed::path)
+                .containsExactly("a", "a/root", "b", "b/root");
+        var panel = (lotus.api.Node.Box<Pad.Msg>) SubAgentsView.panelRows(s, lotus.kit.Kit.of(lotus.kit.Theme.light()));
+        assertThat(panel.children()).hasSize(4);
+    }
+
     /** A row's line is one line, bounded, and plain words come out as they went in. */
     @Property(tries = 500)
     void aLineIsOneBoundedLine(@ForAll String text) {

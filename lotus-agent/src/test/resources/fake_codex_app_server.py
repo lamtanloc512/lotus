@@ -161,6 +161,14 @@ while True:
             test = {"id": "c2", "type": "commandExecution", "command": "mvn test", "cwd": cwd, "status": "inProgress",
                     "commandActions": []}
             note("item/started", threadId=child, turnId="t9", item=test)
+            if "root" in text:  # the child speaks of the thread that started it
+                note("item/completed", threadId=child, turnId="t9", item={
+                    "id": "up", "type": "subAgentActivity", "kind": "started", "agentThreadId": THREAD,
+                    "agentPath": "/root", "model": "gpt-x"})
+                note("item/completed", threadId=child, turnId="t9", item={
+                    "id": "msg", "type": "collabAgentToolCall", "tool": "sendMessage", "status": "completed",
+                    "senderThreadId": child, "receiverThreadIds": [THREAD],
+                    "agentsStates": {THREAD: {"status": "running"}}})
             spawn.update(status="completed", receiverThreadIds=[child], agentsStates={child: {"status": "running"}})
             note("item/completed", turnId=turn, item=spawn)
             if "ask" in text:

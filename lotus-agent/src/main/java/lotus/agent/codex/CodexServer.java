@@ -142,11 +142,40 @@ public final class CodexServer implements AutoCloseable {
         }
 
         /**
+         * Whether {@code thread} may be shown as a sub-agent of {@code of}: never {@code of} or a thread above it (a
+         * child's activity names its parent too), and a thread whose parent is known only when it descends from
+         * {@code of} (a child's message to a sibling names the sibling).
+         */
+        boolean under(String thread, String of) {
+            var t = of;
+            for (int i = 0; i < 64 && !t.isEmpty(); i++) {
+                if (t.equals(thread)) {
+                    return false;
+                }
+                t = parents.getOrDefault(t, "");
+            }
+            if (!parents.containsKey(thread)) {
+                return true;
+            }
+            t = thread;
+            for (int i = 0; i < 64 && parents.containsKey(t); i++) {
+                t = parents.get(t);
+                if (t.equals(of)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
          * A sub-agent's thread learned: its messages go to its root's inbox from now on, and what it said before it was
-         * known (a child often speaks before its parent's spawn ends) follows there, in order. Reader thread only.
+         * known (a child often speaks before its parent's spawn ends) follows there, in order. A session's own thread
+         * is never adopted: a child that speaks of the thread that started it does not make that thread its child.
+         * Reader thread only.
          */
         void adopt(AppServerEvents.Spawn spawn) {
-            if (parents.containsKey(spawn.child()) || root(spawn.parent()).equals(spawn.child())) {
+            if (loaded.contains(spawn.child()) || parents.containsKey(spawn.child())
+                    || root(spawn.parent()).equals(spawn.child())) {
                 return;
             }
             parents.put(spawn.child(), spawn.parent());
@@ -851,6 +880,9 @@ public final class CodexServer implements AutoCloseable {
         Consumer<AgentEvent> out = agent.isEmpty() ? emit : event -> emit.accept(new AgentEvent.Within(agent, event));
         switch (e) {
             case AppServerEvents.Agent(var event) -> {
+                if (event instanceof AgentEvent.SubAgent sub && !p.under(sub.id(), agent.isEmpty() ? turn.thread : agent)) {
+                    return false;
+                }
                 if (event instanceof AgentEvent.ToolCall call) {
                     if (!turn.shown.add(call.call())) {
                         return false; // already on a card, from its approval
