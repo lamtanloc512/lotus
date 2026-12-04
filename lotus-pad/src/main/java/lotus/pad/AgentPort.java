@@ -17,6 +17,19 @@ public interface AgentPort {
     /** Runs {@code request} in session {@code session} on {@code root}, reporting through {@code emit}. */
     void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit);
 
+    /**
+     * Runs {@code request} in session {@code session}, whose model's memory is kept under {@code memory}: the name of
+     * the file the session is kept in, the same in every launch. When the caller believes the model forgot the
+     * conversation (the session was reopened, rewound or summed up) it gives {@code replay}, the conversation as text
+     * ending with the request. A backend that still remembers the conversation under {@code memory} sends the request
+     * alone, so the conversation never reaches the model twice; one that does not sends the replay. By default the
+     * backend remembers nothing across launches and sends the replay whenever there is one.
+     */
+    default void run(Path root, String session, String memory, String request, java.util.Optional<String> replay,
+                     Session.Mode mode, Consumer<AgentEvent> emit) {
+        run(root, session, replay.orElse(request), mode, emit);
+    }
+
     /** Answers the paused calls ({@code true} allows a call), reporting the rest of the run. */
     void answer(Path root, String session, Map<String, Boolean> allowed, Session.Mode mode, Consumer<AgentEvent> emit);
 
@@ -94,6 +107,15 @@ public interface AgentPort {
      * (after the session was rewound). The transcript is the caller's.
      */
     default void forget(String session) {
+    }
+
+    /** {@link #forget(String)}, the session's memory being kept under {@code memory} (see {@link #run}). */
+    default void forget(String session, String memory) {
+        forget(session);
+    }
+
+    /** Deletes all the backend remembers of the session kept under {@code memory}: the user deleted it. */
+    default void discard(String memory) {
     }
 
     /**

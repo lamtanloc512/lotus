@@ -41,10 +41,15 @@ framework; version 2.0.5 on Maven Central as `io.agentscope`). It fits: Lotuspad
 - models for Anthropic, OpenAI-compatible services, DashScope, Gemini and Ollama as extensions.
 
 We tried AgentScope's higher-level `HarnessAgent` (workspace, sandboxed file system, memory, skills,
-subagents) first and set it aside for now: its file system writes into an overlay workspace unless set
+subagents) first and set it aside then: its file system writes into an overlay workspace unless set
 up carefully, it wrote its own logs into the project folder, and it calls the model again after each run
 to keep memory. For an editor whose point is "the agent edits your files, you review them", a plain
-`ReActAgent` with our own tools that work directly in the folder is simpler and predictable.
+`ReActAgent` with our own tools that work directly in the folder was simpler and predictable.
+
+Since 2026-12-04 the agent is built with `HarnessAgent` again, set up so that none of those happen: its
+workspace is outside the project and the project is read-only beneath it, the transcript (the log) and
+memory are off, and our tools stay. It takes the state store, eviction of large results and AgentScope's
+compactor as a guard; see `agentscope-harness.md`, "On HarnessAgent".
 
 ## What we built
 

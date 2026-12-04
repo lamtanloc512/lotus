@@ -2,8 +2,9 @@
 
 > Vietnamese reader copy: [agentscope-harness.vi.md](agentscope-harness.vi.md). Keep both in sync in the same commit.
 
-Lotuspad's own agent (the AgentScope backend, `lotus.agent.scope`) is AgentScope Java 2.0.5's `ReActAgent` with
-our tools. AgentScope stays; the work is to use more of it, measured by what each request costs.
+Lotuspad's own agent (the AgentScope backend, `lotus.agent.scope`) is AgentScope Java 2.0.5's `HarnessAgent`
+around a `ReActAgent`, with our tools. AgentScope stays; the work is to use more of it, measured by what each
+request costs.
 
 ## Decisions (2026-12-04)
 
@@ -100,7 +101,7 @@ a real model would ask for in parts.
 
 ## What AgentScope 2.0.5 already has
 
-`agentscope-harness` has been a dependency all along, and no code of ours used it. Its `HarnessAgent` wraps a
+`agentscope-harness` was a dependency before any code of ours used it. Its `HarnessAgent` wraps a
 `ReActAgent` (the same `stream` of events, the same `RequireUserConfirmEvent` for approvals) and adds middleware.
 Each piece can be turned off on its own (`disableCompaction()`, `disableFilesystemTools()`, ...).
 
@@ -123,27 +124,90 @@ Where AgentScope puts things: a *workspace* (`.agentscope/workspace` by default)
 (`LocalFilesystemSpec.project(path).projectWritable(true)`, `ProjectAwareOverlay`): reads look in the workspace
 first, then the project, and writes go to the project.
 
-## Moving to HarnessAgent
+## On HarnessAgent (2026-12-04)
 
-1. Build `HarnessAgent` in place of `ReActAgent`, with every middleware off, our toolkit and our steering
-   middleware. Nothing should change. `TokenBench` and `AgentsTest` must give the same results.
-2. Point the workspace at `~/.lotuspad/agent/<hash of the folder>`, never inside the project. Our tools stay,
-   since they carry checkpoints, hooks, language-server checks and the permission rules, so
-   `disableFilesystemTools()` and `disableShellTool()` stay on.
-3. Turn on tool-result eviction. Our `read_file` must then reach the eviction folder, or eviction writes into the
-   project layer.
-4. Turn on compaction with a cheaper model (`CompactionConfig.model`), and retire `Replay` and our summary once it
-   keeps a session across a restart through `AgentStateStore`.
-5. Memory: turn on `MemoryConfig` with the save tool asking the user (an approval card), and show MEMORY.md in
-   Settings.
-6. Skills, subagents, plan mode and MCP one at a time, each against its tests in `AgentsTest` and Lotuspad's.
+Lotuspad's agent is built with `HarnessAgent` (`lotus.agent.scope.Harness`), which wraps the same `ReActAgent`.
+Of the harness it takes three things; the rest stays Lotuspad's own.
 
-Open questions:
+What the builder needed, read from the 2.0.5 sources:
 
-- The project's own AGENTS.md or CLAUDE.md is not the workspace's AGENTS.md. Either keep `Agents.prompt` for it
-  or pass it through `additionalContextFiles`.
-- Whether `JsonFileAgentStateStore` under the workspace is how a reopened session should resume, so that a
-  restart no longer needs the replay.
+- Every part is off but the three: its file, shell and web tools (`disableFilesystemTools`, `disableShellTool`,
+  `disableWebTools`; ours carry checkpoints, hooks, language-server checks and the permission rules), memory
+  (`disableMemoryTools`, `disableMemoryHooks`), the transcript, the workspace context, `@path` expansion, skills,
+  subagents, `tools.json`, its compaction middleware, and tracing (`enableAgentTracingLog(false)`; it is on by
+  default).
+- The `wait_async_results` tool is always registered and cost 376 tokens a request; it is removed after `build()`.
+  `InboxMiddleware` cannot be turned off and finds nothing to read.
+- A state store is always passed: without one the agent writes to `~/.agentscope/state`
+  (`disableSessionPersistence()` does nothing).
+- The workspace is `~/.lotuspad/agent/<Caching.key(root)>`, never inside the project; the project is the
+  read-only lower layer (`LocalFilesystemSpec.project(root).projectWritable(false)`) and the isolation scope is
+  `AGENT`, so the harness's paths carry no user prefix. With `projectWritable(true)` its transcript was written
+  into the project folder, which fits the logs found there when `HarnessAgent` was first tried.
+- `build()` copies the toolkit: MCP tools are registered before it, and `Agents.connect` builds again after.
+
+What it gives:
+
+1. **A conversation the model keeps** (`Memories`). Each session's conversation is AgentScope's
+   `JsonFileAgentStateStore` under `~/.lotuspad/agent/state`, named by the session's key: the name of the file
+   Lotuspad keeps the session in, the same in every launch. A restart, a new model or effort, and a folder's agent
+   dropped past `ScopeAgents.MAX_FOLDERS` now leave the model with the exact conversation, tool results included;
+   before, a restart handed back at most 40,000 characters of text with each tool as a name and an outcome, and the
+   others lost the conversation silently. `AgentPort.run` takes the key and, when Lotuspad believes the model
+   forgot, the replay; the agent sends the replay only when it remembers nothing under the key
+   (`Memories.message`), so a conversation never reaches the model twice. Forgetting (a rewind, a summary taken
+   in or undone, a turn Stop had to cut) moves the key on to a new generation, written in
+   `~/.lotuspad/agent/forgotten/<key>`, and deletes the older ones: a cut turn that writes late writes where
+   nothing reads, and a forgotten conversation stays forgotten after a restart. Deleting a session deletes what it
+   kept (`AgentPort.discard`). A new request in a session left asking (Lotuspad quit, or Stop) refuses the
+   unanswered calls first (`Agents.UNANSWERED`); without it the agent refused every later request. The command line
+   keeps nothing between runs. Codex and Claude Code are unchanged: they are sent the replay.
+2. **Large results leave the context** (`ToolResultEvictionMiddleware`). A tool result over `Harness.EVICT_AT`,
+   32,000 characters, is written to `<workspace>/large_tool_results/lotus/<call>-<hash>`, and the model reads its
+   first and last 2,000 characters and the path. The size is above what our tools return as asked by default
+   (`execute` 30,000, `grep_files` 20,000, `web_fetch` 20,000; `read_file` is never evicted), so what leaves is an
+   MCP server's result, a page fetched with a larger `max_chars`, a background command's 64 K tail, a subagent's
+   long answer. `read_file` reads `large_tool_results/...` from the workspace when the project has no such file,
+   and nothing else outside the project. The chat's card still shows the whole output.
+3. **A guard for a turn that outgrows the window** (`WindowGuard`). Before a step whose request would reach
+   `Harness.guardAt` tokens, AgentScope's `ConversationCompactor` sums the conversation up to that step into one
+   message and keeps the latest steps (2,000 to 8,000 tokens), with no memory flush and nothing written; the chat
+   says so (`Agents.GUARDED`). The size is the model's share (`CompactAt`) of the window or 20,000 below the
+   window, whichever is larger, and none when the window is not known, so it never runs where Lotuspad's offer of
+   a summary at the turn's end does the work. It is counted as `CompactAt` counts: the backend's count of the last
+   request plus what joined since at four characters a token. AgentScope's `CompactionMiddleware` is not used: it
+   counts the conversation alone at 2.5 characters a token, so where a token is four characters its default
+   trigger (the window less 20,000) falls near 56% of a 200,000-token window, below the 80% at which Lotuspad
+   offers a summary; its emergency recovery
+   only runs through `call()`, not `streamEvents()`; and its prune step rewrites old results every few steps.
+
+The prune step was measured anyway (a 28-step script of 18 broad `grep_files` and 8 listings, with the cache marks
+counted): it cut the input sent from 1,909,977 to 1,096,403 tokens but raised the input billed from 310,852 to
+374,707, since each prune rewrote the cache from the first pruned result (about 30,000 tokens written at 1.25 each
+time). It is off.
+
+`TokenBench` (8 steps): 7,871 system and 1,827 tool tokens per request before and after each of the four steps
+(`wait_async_results` would have added 376). The input billed was 67,655 tokens before, then 67,690, 67,694, 67,658
+and 67,718; the script reads this repository's own files, so the totals move a little with them, and no result of
+it is large enough to leave the context or near the window.
+
+Not taken, and why:
+
+- Memory (`MEMORY.md`, its tools, the flush after each call): a new feature, with a model call after each run; it
+  needs a way for the user to see and approve what is kept.
+- `WorkspaceContextMiddleware`: it names tools Lotuspad does not have, puts the session id in the system prompt
+  and has none of `Cut`'s notices; `Agents.prompt` stays.
+- AgentScope's skills, subagents, plan mode, task list and `tools.json`: ours carry the permission rules, the
+  events the chat shows and the user's settings; each would be a change of its own with its tests.
+- `Replay` stays for what the store does not have: sessions saved before this change, rewinds and summaries,
+  Codex and Claude Code.
+
+Open:
+
+- A session moved from Codex or Claude Code back to Lotuspad's agent in one launch is not sent the turns it missed;
+  as before, the agent has what it was told.
+- After a turn Stop had to cut, the model starts afresh, as before, with a note in the chat; Lotuspad does not send
+  the replay then.
 
 ## Not done
 

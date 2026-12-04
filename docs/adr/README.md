@@ -59,3 +59,4 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0047](0047-history-menu.md) | History menu | 2026-12-04 | sessions by day (`SessionList`); a file that cannot be read is a quiet row |
 | [0048](0048-status-bar.md) | Status bar | 2026-12-04 | Zed's quiet line (`StatusBar`): page toggles, problems, server activity, caret; give-up ranks |
 | [0049](0049-inline-diff-hunks.md) | Inline diff hunks | 2026-12-04 | `InlineBlock` rows in the editor; a gutter bar opens its change (`Hunks`): stage, restore |
+| [0050](0050-harness-agent.md) | On HarnessAgent | 2026-12-04 | `HarnessAgent` around the `ReActAgent`: the conversation kept on disk (`Memories`), large results to files, a guard against a full window (`WindowGuard`) |

@@ -40,7 +40,8 @@ import lotus.agent.Json;
 import lotus.agent.Session;
 
 /**
- * A coding agent on one project folder, built on AgentScope Java's {@link ReActAgent}: it reasons, calls
+ * A coding agent on one project folder, built on AgentScope Java's {@code HarnessAgent} ({@link Harness}), which
+ * wraps its {@link ReActAgent}: it reasons, calls
  * the {@link ProjectTools} (read, search, write, edit, run commands) and {@link WebTools} (fetch a page), and
  * pauses for the user's approval as the session's {@link Session.Mode} says. Every run reports
  * {@link AgentEvent}s, the app's own values, so the rest of the app never sees AgentScope's types.
@@ -75,7 +76,7 @@ public final class Agents implements AutoCloseable {
     private final ProjectTools tools;
     private final Toolkit toolkit;
     private final BackgroundTools background;
-    private volatile ReActAgent agent;
+    private volatile io.agentscope.harness.agent.HarnessAgent agent;
     /** Each running session's mode, by the model's name for it: what its subagents may do. */
     private final Map<String, Session.Mode> modes = new ConcurrentHashMap<>();
     /** The subagents the agent may hand work to. */
@@ -87,7 +88,9 @@ public final class Agents implements AutoCloseable {
     private volatile List<lotus.agent.Hooks.Hook> hooks = List.of();
     private final java.util.concurrent.atomic.AtomicInteger tasks = new java.util.concurrent.atomic.AtomicInteger();
     /** Makes the agent again over the toolkit as it is now: the agent reads the tools when it is made. */
-    private final java.util.function.Supplier<ReActAgent> build;
+    private final java.util.function.Supplier<io.agentscope.harness.agent.HarnessAgent> build;
+    /** Where the agent keeps each session's conversation; one for every agent this object makes. */
+    private final io.agentscope.core.state.AgentStateStore store;
     private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
     private final Set<String> stopping = ConcurrentHashMap.newKeySet();
     /** What each running session's turn is read through; Stop cuts it when the agent does not end by itself. */
@@ -96,8 +99,10 @@ public final class Agents implements AutoCloseable {
     private final Map<String, Consumer<AgentEvent>> live = new ConcurrentHashMap<>();
     private final Set<String> cutOff = ConcurrentHashMap.newKeySet(); // sessions whose stream Stop had to cut
     private final java.time.Duration stopGrace;
-    /** How many times each session was forgotten: the model's memory of it is kept under a new name each time. */
-    private final Map<String, Integer> generations = new ConcurrentHashMap<>();
+    /** What the model remembers of each session, kept on disk under the session's key. */
+    private final Memories memories;
+    /** Each session's key, by Lotuspad's name for it; a session with none is its own key. */
+    private final Map<String, String> keys = new ConcurrentHashMap<>();
     /** The steers each running session was given, by the model's name for it, until its run ends. */
     private final Map<String, Inbox> inboxes = new ConcurrentHashMap<>();
     private volatile AgentOptions options;
@@ -160,9 +165,11 @@ public final class Agents implements AutoCloseable {
                     context.add(msg); // and the conversation keeps it
                 }
                 inbox.emit.accept(new AgentEvent.Steered(taken.getLast().getKey()));
-                return next.apply(new io.agentscope.core.middleware.ReasoningInput(messages, input.tools(), input.options()));
+                return next.apply(new io.agentscope.core.middleware.ReasoningInput(messages, input.tools(),
+                        input.options()));
             });
         }
+
     }
 
     /** An agent on {@code root} answering with {@code model}, with the default options. */
@@ -175,8 +182,11 @@ public final class Agents implements AutoCloseable {
         this(root, model, options, settingsFolder());
     }
 
-    /** An agent on {@code root} whose user's own instructions are read from {@code settingsFolder}. */
-    Agents(Path root, Model model, AgentOptions options, Path settingsFolder) {
+    /**
+     * An agent on {@code root} whose user's own instructions are read from {@code settingsFolder}, where it also keeps
+     * what it remembers ({@link Memories}).
+     */
+    public Agents(Path root, Model model, AgentOptions options, Path settingsFolder) {
         this(root, model, options, settingsFolder, Resilient.Backoff.DEFAULT, MODEL_SILENCE, STOP_GRACE);
     }
 
@@ -217,10 +227,21 @@ public final class Agents implements AutoCloseable {
                 + "\nHand a focused piece of work (a search across many files, a review) to a subagent with the task"
                 + " tool; it starts with no memory of this conversation, so say everything it needs. Subagents:\n"
                 + lotus.agent.Skills.agentListing(subagents);
-        var resilient = this.model;
-        this.build = () -> ReActAgent.builder().name("lotus").sysPrompt(system).model(resilient).toolkit(toolkit)
-                .modelExecutionConfig(io.agentscope.core.model.ExecutionConfig.builder().maxAttempts(1).build()) // Resilient retries
-                .permissionContext(permissions.build()).maxIters(options.maxSteps()).middleware(new Steering()).build();
+        this.memories = Memories.of(settingsFolder);
+        this.store = memories.store();
+        var workspace = workspace(settingsFolder, this.root);
+        tools.evictedTo(workspace);
+        int window = this.model.getContextWindowSize();
+        var guard = new WindowGuard(this.model, Harness.guardAt(window,
+                options.compactAt().percent(this.model.getModelName())), window, name -> {
+                    var inbox = inboxes.get(name);
+                    if (inbox != null) {
+                        inbox.emit.accept(new AgentEvent.Note(GUARDED));
+                    }
+                });
+        var parts = new Harness.Parts(system, this.model, toolkit, permissions.build(), options.maxSteps(),
+                List.of(new Steering(), guard), workspace, this.root, store, Harness.EVICT_AT);
+        this.build = () -> Harness.build(parts);
         this.agent = build.get();
     }
 
@@ -241,6 +262,12 @@ public final class Agents implements AutoCloseable {
     public static Agents of(Path root, AgentSettings settings, AgentOptions options,
                             java.util.function.Supplier<String> tokens) {
         return new Agents(root, Models.of(settings, tokens, Caching.key(root)), options);
+    }
+
+    /** As above, with the user's instructions read from, and the agent's memories kept in, {@code settingsFolder}. */
+    public static Agents of(Path root, AgentSettings settings, AgentOptions options,
+                            java.util.function.Supplier<String> tokens, Path settingsFolder) {
+        return new Agents(root, Models.of(settings, tokens, Caching.key(root)), options, settingsFolder);
     }
 
     /**
@@ -298,7 +325,9 @@ public final class Agents implements AutoCloseable {
             }
         }
         if (!servers.isEmpty()) {
+            var old = agent;
             agent = build.get(); // with the servers' tools; call this before the first run, as conversations go
+            old.getDelegate().close(); // not the harness's close, which would close the servers it shares
         }
         return problems;
     }
@@ -432,7 +461,8 @@ public final class Agents implements AutoCloseable {
      * @return whether {@code next} could be taken; when not, make a new agent
      */
     public boolean retune(AgentOptions next) {
-        if (next.maxSteps() != options.maxSteps() || next.readAgentsMd() != options.readAgentsMd()) {
+        if (next.maxSteps() != options.maxSteps() || next.readAgentsMd() != options.readAgentsMd()
+                || !next.compactAt().equals(options.compactAt())) {
             return false;
         }
         options = next;
@@ -444,8 +474,16 @@ public final class Agents implements AutoCloseable {
         return root;
     }
 
+    /**
+     * Where the agent of the project at {@code root} keeps its own files: under {@code settingsFolder}, one folder per
+     * project named by its {@link Caching#key}, never inside the project.
+     */
+    static Path workspace(Path settingsFolder, Path root) {
+        return settingsFolder.resolve("agent").resolve(Caching.key(root));
+    }
+
     /** The folder the app keeps its settings in, {@code ~/.lotuspad}, where the user's own AGENTS.md lives. */
-    static Path settingsFolder() {
+    public static Path settingsFolder() {
         return AgentSettings.file().getParent();
     }
 
@@ -534,19 +572,50 @@ public final class Agents implements AutoCloseable {
         return RuntimeContext.builder().userId(USER).sessionId(memory(sessionId)).build();
     }
 
-    /** The name the model's memory of session {@code sessionId} is kept under. */
+    /** The name the model's memory of session {@code sessionId} is kept under now. */
     private String memory(String sessionId) {
-        int g = generations.getOrDefault(sessionId, 0);
-        return g == 0 ? sessionId : sessionId + "#" + g;
+        return memories.name(key(sessionId));
+    }
+
+    private String key(String sessionId) {
+        return keys.getOrDefault(sessionId, sessionId);
     }
 
     /**
      * Forgets what the model was told in session {@code sessionId}: its next request starts a new conversation
-     * with the model (after a rewind, or before replaying a reopened session).
+     * with the model (after a rewind, or a summary taken in or undone), in this launch and after a restart.
      */
     public void forget(String sessionId) {
         paused.remove(sessionId);
-        generations.merge(sessionId, 1, Integer::sum);
+        memories.forget(key(sessionId));
+    }
+
+    /** {@link #forget(String)}, the session's memory being kept under {@code key}. */
+    public void forget(String sessionId, String key) {
+        forgotten(sessionId, key);
+        memories.forget(key);
+    }
+
+    /**
+     * Session {@code sessionId}, kept under {@code key}, was forgotten by another object on the same settings folder
+     * ({@link Memories#forget}): its paused calls are dropped here, and its next run starts afresh.
+     */
+    public void forgotten(String sessionId, String key) {
+        paused.remove(sessionId);
+        keys.put(sessionId, Objects.requireNonNull(key, "key"));
+    }
+
+    /** Whether the model remembers a conversation kept under {@code key}. */
+    public boolean remembers(String key) {
+        return memories.remembers(key);
+    }
+
+    /**
+     * Deletes all that the agents of the settings folder {@code settingsFolder} remember of the session whose key is
+     * {@code key}, as when the user deletes the session.
+     */
+    public static void discard(Path settingsFolder, String key) {
+        Memories.of(settingsFolder).discard(key);
     }
 
     private static PermissionMode permission(Session.Mode mode) {
@@ -569,12 +638,54 @@ public final class Agents implements AutoCloseable {
                     new io.agentscope.core.message.Base64Source(picture.mediaType(), picture.base64())).build());
         }
         var msg = Msg.builder().role(MsgRole.USER).content(content).build();
+        paused.remove(sessionId);
+        refuseUnanswered(memory(sessionId));
         var inbox = new Inbox(emit);
         var old = inboxes.put(memory(sessionId), inbox);
         if (old != null) {
             old.close();
         }
         drive(sessionId, msg, mode, emit);
+    }
+
+    /** What the session is told when the guard against a full window summed its conversation up in a turn. */
+    static final String GUARDED = "This turn grew close to what the model can read at once, so the conversation"
+            + " before it was summed up for the model to go on. The chat still shows all of it; the model has the"
+            + " summary and the latest steps.";
+
+    /** What a call the user never answered gets as its result when a new request comes instead. */
+    static final String UNANSWERED = "Not run: the user sent a new request instead of answering.";
+
+    /**
+     * Refuses the calls the conversation kept under {@code name} still waits on an answer for, as if the user had said
+     * no: the run that asked was stopped, or Lotuspad quit while it asked, and a new request comes now. Without this
+     * the agent would refuse every new request of the session.
+     */
+    private void refuseUnanswered(String name) {
+        var context = agent.getDelegate().getAgentState(USER, name).contextMutable();
+        var last = io.agentscope.core.util.MessageUtils.lastAssistantMessage(context);
+        if (last == null) {
+            return;
+        }
+        var pending = io.agentscope.core.util.MessageUtils.pendingToolUseIds(context);
+        for (var call : last.getContentBlocks(ToolUseBlock.class)) {
+            if (pending.contains(call.getId())) {
+                context.add(io.agentscope.core.tool.ToolResultMessageBuilder.buildToolResultMsg(
+                        io.agentscope.core.message.ToolResultBlock.text(UNANSWERED).withState(ToolResultState.DENIED),
+                        call, Harness.NAME));
+            }
+        }
+    }
+
+    /**
+     * Sends {@code request} in session {@code sessionId}, whose memory is kept under {@code key} (the name of the file
+     * the session is kept in, the same in every launch): as it is when the model remembers that conversation, else
+     * as {@code replay} (the conversation as text, ending with the request) when there is one.
+     */
+    public void run(String sessionId, String key, String request, Optional<String> replay, Session.Mode mode,
+                    Consumer<AgentEvent> emit) {
+        keys.put(sessionId, Objects.requireNonNull(key, "key"));
+        run(sessionId, Memories.message(memories.remembers(key), request, replay), mode, emit);
     }
 
     /**
@@ -663,7 +774,7 @@ public final class Agents implements AutoCloseable {
         var next = msg;
         try {
             while (next != null) {
-                var asked = turn(agent, next, ctx, emit, cut.asMono());
+                var asked = turn(agent::streamEvents, next, ctx, emit, cut.asMono());
                 next = null;
                 if (asked != null && !stopping.contains(sessionId)) {
                     boolean all = asked.getToolCalls().stream().allMatch(t ->
@@ -720,14 +831,20 @@ public final class Agents implements AutoCloseable {
         }
     }
 
+    /** How an agent runs: its events for some messages in a session. */
+    @FunctionalInterface
+    private interface Runs {
+        reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent> stream(List<Msg> msgs, RuntimeContext ctx);
+    }
+
     /** One stream of {@code agent}: its events as ours; the approval request it paused on, if any. */
-    private static RequireUserConfirmEvent turn(ReActAgent agent, Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit,
+    private static RequireUserConfirmEvent turn(Runs agent, Msg msg, RuntimeContext ctx, Consumer<AgentEvent> emit,
                                                 reactor.core.publisher.Mono<Boolean> cut) {
         var inputs = new HashMap<String, StringBuilder>();
         var outputs = new HashMap<String, StringBuilder>();
         var names = new HashMap<String, String>();
         RequireUserConfirmEvent[] asked = {null};
-        agent.streamEvents(List.of(msg), ctx).takeUntilOther(cut).doOnNext(e -> {
+        agent.stream(List.of(msg), ctx).takeUntilOther(cut).doOnNext(e -> {
             switch (e) {
                 case TextBlockDeltaEvent t -> emit.accept(new AgentEvent.Text(t.getReplyId() + "/" + t.getBlockId(),
                         t.getDelta()));
@@ -810,7 +927,7 @@ public final class Agents implements AutoCloseable {
                 var subCtx = RuntimeContext.builder().userId(USER).sessionId(key).build();
                 Msg next = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(prompt).build()).build();
                 for (int round = 0; next != null && round < 20; round++) {
-                    var asked = turn(sub, next, subCtx, shown, reactor.core.publisher.Mono.never());
+                    var asked = turn(sub::streamEvents, next, subCtx, shown, reactor.core.publisher.Mono.never());
                     // what it may not do unasked is refused: a subagent cannot stop to ask
                     next = asked == null ? null : confirmations(asked.getToolCalls(), Map.of());
                 }
@@ -960,6 +1077,11 @@ public final class Agents implements AutoCloseable {
     @Override
     public void close() {
         background.close(); // the commands it left running stop with it
+        try {
+            agent.close();
+        } catch (RuntimeException e) {
+            // a server that is gone already
+        }
         try {
             toolkit.closeMcpClients();
         } catch (RuntimeException e) {

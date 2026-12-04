@@ -3,7 +3,7 @@
 > Bản tiếng Anh cho agent: [0008-agent-harness.md](0008-agent-harness.md).
 
 - **Ngày:** 2026-12-02
-- **Trạng thái:** Đã chấp nhận
+- **Trạng thái:** Đã chấp nhận; phần `ReActAgent` được thay bởi [0050](0050-harness-agent.vi.md)
 - **Bối cảnh:** Xem [`agent-harness.vi.md`](../research/agent-harness.vi.md)
 
 ## Quyết định

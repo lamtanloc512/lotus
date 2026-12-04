@@ -3,7 +3,7 @@
 > Vietnamese reader copy: [0008-agent-harness.vi.md](0008-agent-harness.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-02
-- **Status:** Accepted
+- **Status:** Accepted; its `ReActAgent` is superseded by [0050](0050-harness-agent.md)
 - **Context:** See [`agent-harness.md`](../research/agent-harness.md)
 
 ## Decision

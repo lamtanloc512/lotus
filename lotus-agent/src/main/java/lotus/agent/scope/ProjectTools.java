@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -51,6 +52,35 @@ public final class ProjectTools {
 
     ProjectTools(Path root) {
         this.root = root.toAbsolutePath().normalize();
+    }
+
+    /** The folder whose {@link Harness#EVICTED} folder holds the tool results taken out of the context; or none. */
+    private volatile Path workspace;
+
+    /** Lets {@code read_file} read the results the agent's harness takes out of the context into {@code workspace}. */
+    void evictedTo(Path workspace) {
+        this.workspace = workspace.toAbsolutePath().normalize();
+    }
+
+    /**
+     * The file an evicted result was written to, for the path its notice gives ({@code large_tool_results/...});
+     * nothing for any other path, for a path that leaves that folder, or when the project has a file by that path,
+     * which wins.
+     */
+    Optional<Path> evicted(String path) {
+        var folder = workspace;
+        if (folder == null || path == null) {
+            return Optional.empty();
+        }
+        var rel = path.strip().replace('\\', '/');
+        while (rel.startsWith("./")) {
+            rel = rel.substring(2);
+        }
+        if (!rel.startsWith(Harness.EVICTED + "/") || Files.exists(root.resolve(rel).normalize())) {
+            return Optional.empty();
+        }
+        var file = folder.resolve(rel).normalize();
+        return file.startsWith(folder.resolve(Harness.EVICTED)) ? Optional.of(file) : Optional.empty();
     }
 
     /** The instruction files each session (by its model's name) has been given, by folder. */
@@ -224,7 +254,8 @@ public final class ProjectTools {
                            Integer offset,
                            @ToolParam(name = "limit", description = "How many lines to read", required = false)
                            Integer limit) throws IOException {
-        var file = resolve(path);
+        var outside = evicted(path);
+        var file = outside.orElseGet(() -> resolve(path));
         if (!Files.isRegularFile(file)) {
             return "Error: no file " + path;
         }
@@ -245,7 +276,7 @@ public final class ProjectTools {
             out.append("[Lines ").append(from).append('-').append(last).append(" of ").append(lines.size())
                     .append(" shown. Read on with offset ").append(last + 1).append(".]\n");
         }
-        return (out.isEmpty() ? "(empty file)" : out.toString()) + rules(ctx, file);
+        return (out.isEmpty() ? "(empty file)" : out.toString()) + (outside.isPresent() ? "" : rules(ctx, file));
     }
 
     @Tool(converter = PlainText.class, name = "list_files", readOnly = true, description = "List a folder of the project: its folders (ending"

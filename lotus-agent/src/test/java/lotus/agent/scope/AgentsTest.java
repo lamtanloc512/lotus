@@ -470,7 +470,7 @@ class AgentsTest {
         }
         try (var agents = new Agents(root, runs("echo hello && touch x"), options, userFolder)) {
             var events = new ArrayList<AgentEvent>();
-            agents.run("s1", "Say hello", Session.Mode.ASK, events::add);
+            agents.run("s2", "Say hello", Session.Mode.ASK, events::add); // s1's conversation is remembered
             assertThat(events).anyMatch(e -> e instanceof AgentEvent.Approval);
         }
     }
@@ -496,11 +496,14 @@ class AgentsTest {
         };
     }
 
+    /** How many sessions {@link #fetchIn} started: each is a conversation of its own. */
+    private final AtomicInteger fetched = new AtomicInteger();
+
     /** Runs the scripted fetch in {@code mode} and returns what the agent reported; {@link #hits} counts the requests made. */
     private List<AgentEvent> fetchIn(Session.Mode mode, AgentOptions options) throws IOException {
         var events = new ArrayList<AgentEvent>();
         try (var agents = new Agents(root, fetches(pageUrl()), options, userFolder)) {
-            agents.run("s1", "Read the page", mode, events::add);
+            agents.run("fetch-" + fetched.incrementAndGet(), "Read the page", mode, events::add); // a new conversation
         }
         return events;
     }
@@ -588,7 +591,7 @@ class AgentsTest {
         for (var mode : Session.Mode.values()) {
             var command = new ArrayList<AgentEvent>();
             try (var agents = new Agents(root, runs("echo hello"), AgentOptions.DEFAULT, userFolder)) {
-                agents.run("s1", "Say hello", mode, command::add);
+                agents.run("command-" + mode, "Say hello", mode, command::add);
             }
             var fetch = fetchIn(mode, AgentOptions.DEFAULT);
             assertThat(outcomeOf(fetch)).as(mode.name()).isEqualTo(outcomeOf(command));

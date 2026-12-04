@@ -59,3 +59,4 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0047](0047-history-menu.vi.md) | Menu History | 2026-12-04 | phiên theo ngày (`SessionList`); file không đọc được là một hàng lặng |
 | [0048](0048-status-bar.vi.md) | Thanh trạng thái | 2026-12-04 | dòng lặng của Zed (`StatusBar`): nút trang, lỗi, hoạt động của server, caret; hạng nhường |
 | [0049](0049-inline-diff-hunks.vi.md) | Hunk diff tại chỗ | 2026-12-04 | hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore |
+| [0050](0050-harness-agent.vi.md) | Chạy trên HarnessAgent | 2026-12-04 | `HarnessAgent` bọc `ReActAgent`: hội thoại giữ trên đĩa (`Memories`), kết quả lớn ra file, chốt chặn khi gần đầy cửa sổ (`WindowGuard`) |
