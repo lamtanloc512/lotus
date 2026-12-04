@@ -208,6 +208,60 @@ class HarnessAgentTest {
         assertThat(files(userFolder)).noneMatch(f -> f.toString().contains("file-a"));
     }
 
+    /** A page of {@code lines} numbered lines, served on the loopback address while {@code body} runs. */
+    private static void serving(int lines, java.util.function.Consumer<String> body) throws IOException {
+        var text = new StringBuilder();
+        for (int i = 1; i <= lines; i++) {
+            text.append("page line ").append(i).append('\n');
+        }
+        var bytes = text.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/big", ex -> {
+            ex.getResponseHeaders().add("Content-Type", "text/plain");
+            ex.sendResponseHeaders(200, bytes.length);
+            ex.getResponseBody().write(bytes);
+            ex.close();
+        });
+        server.start();
+        try {
+            body.accept("http://127.0.0.1:" + server.getAddress().getPort() + "/big");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** Fetches {@code url} whole, then reads the file the notice names, then answers. */
+    static Model fetching(String url, List<Call> calls) {
+        return new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                calls.add(new Call(List.copyOf(messages), tools.stream().map(ToolSchema::getName).sorted().toList()));
+                var last = messages.getLast();
+                if (calls.size() == 1) {
+                    var fetch = ToolUseBlock.builder().id("call_fetch").name("web_fetch")
+                            .input(Map.of("url", url, "max_chars", 100_000))
+                            .content("{\"url\":\"" + url + "\",\"max_chars\":100000}").build();
+                    return Flux.just(new ChatResponse("r", List.of(fetch), null, null, null));
+                }
+                if (calls.size() == 2) {
+                    var m = java.util.regex.Pattern.compile("large_tool_results/[^`\\s]+").matcher(toolText(last));
+                    var path = m.find() ? m.group() : "missing";
+                    var read = ToolUseBlock.builder().id("call_read").name("read_file").input(Map.of("path", path))
+                            .content("{\"path\":\"" + path + "\"}").build();
+                    return Flux.just(new ChatResponse("r", List.of(read), null, null, null));
+                }
+                return Flux.just(new ChatResponse("r", List.of(TextBlock.builder().text("Done.").build()), null, null,
+                        null));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+        };
+    }
+
     private static String toolText(Msg msg) {
         var out = new StringBuilder();
         for (var b : msg.getContent()) {
@@ -220,6 +274,55 @@ class HarnessAgentTest {
             }
         }
         return out.toString();
+    }
+
+    /**
+     * A result over the limit reaches the model as its two ends and a path; read_file reads it by that path from the
+     * workspace; the chat's card still has the whole output.
+     */
+    @Example
+    void aLargeResultLeavesTheContextAndIsReadBack() throws IOException {
+        var calls = new CopyOnWriteArrayList<Call>();
+        var events = new ArrayList<AgentEvent>();
+        serving(4_000, url -> {
+            try (var agents = new Agents(root, fetching(url, calls), AgentOptions.DEFAULT, userFolder)) {
+                agents.run("s1", "Fetch it", Session.Mode.AUTO, events::add);
+            }
+        });
+        assertThat(calls).hasSize(3);
+        var evicted = toolText(calls.get(1).messages().getLast());
+        assertThat(evicted.length()).isLessThan(Harness.EVICT_AT / 4);
+        assertThat(evicted).contains(Harness.EVICTED + "/").contains("page line 1\n").contains("page line 4000");
+        var read = toolText(calls.get(2).messages().getLast());
+        assertThat(read).contains("page line 2000").doesNotStartWith("Error");
+        assertThat(toolText(calls.get(2).messages().get(3))).isEqualTo(evicted);
+        var card = events.stream().filter(e -> e instanceof AgentEvent.ToolResult r && r.call().equals("call_fetch"))
+                .map(e -> ((AgentEvent.ToolResult) e).output()).findFirst().orElseThrow();
+        assertThat(card).contains("page line 2000").hasSizeGreaterThan(Harness.EVICT_AT);
+        var workspace = Agents.workspace(userFolder, root);
+        assertThat(files(workspace)).anySatisfy(f -> assertThat(f.startsWith(Path.of(Harness.EVICTED))).isTrue());
+        assertThat(files(root)).containsExactly(Path.of("Greeting.java"));
+    }
+
+    /** read_file reaches the evicted results and nothing else outside the project. */
+    @Example
+    void readFileReachesTheEvictedResultsAlone() throws IOException {
+        var tools = new ProjectTools(root);
+        var workspace = userFolder.resolve("ws");
+        tools.evictedTo(workspace);
+        Files.createDirectories(workspace.resolve(Harness.EVICTED).resolve("lotus"));
+        Files.writeString(workspace.resolve(Harness.EVICTED).resolve("lotus/x"), "kept\n");
+        Files.writeString(workspace.resolve("secret"), "no\n");
+        assertThat(tools.readFile(null, Harness.EVICTED + "/lotus/x", null, null)).contains("kept");
+        assertThat(tools.readFile(null, "./" + Harness.EVICTED + "/lotus/x", null, null)).contains("kept");
+        assertThat(tools.evicted(Harness.EVICTED + "/../secret")).isEmpty();
+        assertThat(tools.evicted("Greeting.java")).isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> tools.readFile(null, Harness.EVICTED + "/../../../../secret", null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        Files.createDirectories(root.resolve(Harness.EVICTED));
+        Files.writeString(root.resolve(Harness.EVICTED).resolve("mine"), "the project's own\n");
+        assertThat(tools.readFile(null, Harness.EVICTED + "/mine", null, null)).contains("the project's own");
     }
 
     @Example

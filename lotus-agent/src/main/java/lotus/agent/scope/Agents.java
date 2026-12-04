@@ -165,9 +165,11 @@ public final class Agents implements AutoCloseable {
                     context.add(msg); // and the conversation keeps it
                 }
                 inbox.emit.accept(new AgentEvent.Steered(taken.getLast().getKey()));
-                return next.apply(new io.agentscope.core.middleware.ReasoningInput(messages, input.tools(), input.options()));
+                return next.apply(new io.agentscope.core.middleware.ReasoningInput(messages, input.tools(),
+                        input.options()));
             });
         }
+
     }
 
     /** An agent on {@code root} answering with {@code model}, with the default options. */
@@ -227,8 +229,10 @@ public final class Agents implements AutoCloseable {
                 + lotus.agent.Skills.agentListing(subagents);
         this.memories = Memories.of(settingsFolder);
         this.store = memories.store();
+        var workspace = workspace(settingsFolder, this.root);
+        tools.evictedTo(workspace);
         var parts = new Harness.Parts(system, this.model, toolkit, permissions.build(), options.maxSteps(),
-                new Steering(), workspace(settingsFolder, this.root), this.root, store);
+                List.of(new Steering()), workspace, this.root, store, Harness.EVICT_AT);
         this.build = () -> Harness.build(parts);
         this.agent = build.get();
     }
