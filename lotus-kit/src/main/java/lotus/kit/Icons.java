@@ -396,6 +396,11 @@ public final class Icons {
             "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
             "M15 3v18");
 
+    /** Lucide {@code panel-bottom}: the panel under the editor. */
+    public static final Icon PANEL_BOTTOM = Icon.lucide("panel-bottom",
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+            "M3 15h18");
+
     /** Lucide {@code columns-2}: panes side by side. */
     public static final Icon COLUMNS_2 = Icon.lucide("columns-2",
             "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",

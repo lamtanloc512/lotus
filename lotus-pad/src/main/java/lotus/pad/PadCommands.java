@@ -166,6 +166,10 @@ final class PadCommands {
                 Command.send("view.previous-pane", "Focus Previous Pane", "View", new Panes.FocusNext(-1)),
                 Command.send("view.close-pane", "Close Pane", "View", new Panes.ClosePane()),
                 Command.send("terminal.new", "New Terminal", "Terminal", new Terminals.NewShell(Optional.empty())),
+                Command.when("tab.to-bottom-panel", "Move Tab to Bottom Panel", "View", m -> m.tab()
+                        .filter(t -> !m.panes().dock().tabs().contains(t.id())).map(t -> (Msg) new Panes.ToDock(t.id()))),
+                Command.when("tab.to-editor-area", "Move Tab to Editor Area", "View", m -> m.tab()
+                        .filter(t -> m.panes().dock().tabs().contains(t.id())).map(t -> (Msg) new Panes.FromDock(t.id()))),
                 Command.send("terminal.new-in-editor", "New Terminal in Editor Area", "Terminal",
                         new Terminals.NewInEditor()),
                 Command.when("terminal.to-editor", "Move Terminal to Editor Area", "Terminal",

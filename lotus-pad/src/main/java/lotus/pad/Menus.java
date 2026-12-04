@@ -609,6 +609,13 @@ final class Menus {
                     out.add(MenuEntry.separator());
                     out.add(item(finder, new Reveal(p)).icon(Icons.FOLDER_OPEN));
                 });
+                if (m.panes().dock().tabs().contains(d.id())) {
+                    out.add(item("Move to Editor Area", new Panes.FromDock(d.id())).icon(Icons.COLUMNS_2));
+                    out.add(MenuEntry.separator());
+                } else if (!(d instanceof Pad.Term)) {
+                    out.add(item("Move to Bottom Panel", new Panes.ToDock(d.id())).icon(Icons.PANEL_BOTTOM));
+                    out.add(MenuEntry.separator());
+                }
                 if (d instanceof Pad.Term term) {
                     out.add(item("Move to Bottom Panel", new Terminals.ToPanel(term.terminal())).icon(Icons.TERMINAL));
                     out.add(item("Clear", new Terminals.Clear(term.terminal())));

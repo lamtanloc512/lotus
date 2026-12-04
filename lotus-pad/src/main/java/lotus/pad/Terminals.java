@@ -593,7 +593,7 @@ final class Terminals {
                 if (s.open()) {
                     yield Next.of(m.terminals(s.open(false)));
                 }
-                if (inPanel(m).isEmpty()) {
+                if (inPanel(m).isEmpty() && m.panes().dock().tabs().isEmpty()) {
                     var command = shell(m);
                     yield start(m, env, name(command), startIn(m), command, true);
                 }
@@ -636,8 +636,10 @@ final class Terminals {
                 yield Next.of(moved.state(), started.cmd().combine(moved.cmd()));
             }
             case Pick(var id) -> s.tab(id).isEmpty() ? Next.of(m)
-                    : Next.of(m.terminals(new State(true, s.tabs(), id, s.nextId(), s.height(), s.grab(), s.tasks(),
-                    s.last()).with(s.tab(id).get().unseen(false))));
+                    // the panel's terminal shows: a file of the panel is no longer the active tab
+                    : Next.of(Panes.focused(m.terminals(new State(true, s.tabs(), id, s.nextId(), s.height(), s.grab(),
+                    s.tasks(), s.last()).with(s.tab(id).get().unseen(false))), m.panes().dock(new Panes.Dock(
+                    m.panes().dock().tabs(), -1))));
             case Clear(var id) -> {
                 var tab = s.tab(id);
                 if (tab.isEmpty()) {
@@ -995,15 +997,19 @@ final class Terminals {
     /** The panel, when it is open: tab pills over the shown terminal, under an edge that drags its height. */
     static Optional<Node<Pad.Msg>> view(Pad.Model m, Kit<Pad.Msg> k, lotus.kit.TermColors colours) {
         var s = m.terminals();
+        var dock = m.panes().dock();
+        var docked = m.docs().stream().filter(d -> dock.tabs().contains(d.id())).toList();
         var showing = panelShown(m);
-        if (!s.open() || showing.isEmpty()) {
+        if (!s.open() || showing.isEmpty() && docked.isEmpty()) {
             return Optional.empty();
         }
         var ui = k.ui();
         var t = k.theme();
+        var doc = docked.stream().filter(d -> d.id() == dock.shown()).findFirst()
+                .or(() -> showing.isEmpty() ? docked.stream().findFirst() : Optional.empty());
         var pills = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var tab : inPanel(m)) {
-            boolean shown = tab.id() == showing.get().id();
+            boolean shown = doc.isEmpty() && tab.id() == showing.get().id();
             Node<Pad.Msg> lead = !tab.running()
                     ? k.tabDot(((Ended) tab.status()).exit().success() ? t.success() : t.destructive())
                     : tab.unseen() && !shown ? k.tabDot(t.info()) : k.tabIcon(Icons.TERMINAL, shown);
@@ -1013,24 +1019,42 @@ final class Terminals {
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.TerminalTab(tab.id(), false), a))
                     .key("terminal-" + tab.id()));
         }
-        var tab = showing.get();
-        var note = switch (tab.status()) {
-            case Running _ -> tab.scroll() > 0 ? HarnessView.quiet(k, Icons.ARROW_DOWN, tab.scroll() + " lines back",
-                    new Scroll(tab.id(), -tab.scroll())) : ui.row();
-            case Ended(var exit) -> k.text(ended(exit), Type.XS).color(exit.success() ? t.mutedForeground()
-                    : t.destructive());
-        };
-        Node<Pad.Msg> crumbs = m.prefs().options().bool(TerminalSettings.BREADCRUMBS)
-                ? k.text(tab.title(), Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(1) : ui.row();
+        for (var d : docked) {
+            boolean shown = doc.filter(x -> x.id() == d.id()).isPresent();
+            int index = m.docs().indexOf(d);
+            pills.add(k.tab(PadView.fileGlyph(k, d.name(), PadView.GLYPH), d.title(), shown, d.preview(),
+                            k.iconButton(Icons.X, new Pad.Close(index), Kit.Size.XS), new Panes.DockShow(d.id()))
+                    .onMiddlePress(new Pad.Close(index))
+                    .onContextMenu(a -> new Menus.ShowMenu(new Menus.Tab(index), a))
+                    .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(Panes.DOCK, d.id(), drag))
+                    .key("docked-" + d.id()));
+        }
+        Node<Pad.Msg> note = ui.row();
+        Node<Pad.Msg> crumbs = ui.row();
+        Node<Pad.Msg> body;
+        if (doc.isPresent()) {
+            body = ui.column(PadView.docked(m, doc.get(), k)).grow(1);
+        } else {
+            var tab = showing.get();
+            note = switch (tab.status()) {
+                case Running _ -> tab.scroll() > 0 ? HarnessView.quiet(k, Icons.ARROW_DOWN, tab.scroll() + " lines back",
+                        new Scroll(tab.id(), -tab.scroll())) : ui.row();
+                case Ended(var exit) -> k.text(ended(exit), Type.XS).color(exit.success() ? t.mutedForeground()
+                        : t.destructive());
+            };
+            crumbs = m.prefs().options().bool(TerminalSettings.BREADCRUMBS)
+                    ? k.text(tab.title(), Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(1) : ui.row();
+            body = grid(m, k, tab, colours);
+        }
         var bar = ui.row(ui.row(pills).gap(t.space(1)).align(Align.CENTER),
                         k.iconButton(Icons.PLUS, new NewShell(Optional.empty()), Kit.Size.XS), crumbs, ui.spacer(),
                         note, k.iconButton(Icons.X, new Toggle(), Kit.Size.XS))
                 .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
-        var grid = grid(m, k, tab, colours);
         var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(lotus.api.Axis.COLUMN, Resize::new);
-        var panel = ui.column(edge, k.separator(), bar, grid).height(s.height()).shrinkTo(MIN)
-                .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
-        return Optional.of(panel);
+        var panel = ui.column(edge, k.separator(), ui.column(bar, body).grow(1).key(Panes.DOCK_KEY))
+                .height(s.height()).shrinkTo(MIN);
+        // a terminal's copy keys; a tab of the editor area keeps its own
+        return Optional.of(doc.isPresent() ? panel : panel.onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy()));
     }
 
     /**

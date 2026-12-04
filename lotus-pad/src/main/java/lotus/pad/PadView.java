@@ -396,11 +396,14 @@ final class PadView {
     private static Node<Msg> tabStrip(Model m, Kit<Msg> k, Optional<Panes.Leaf> in) {
         var ui = k.ui();
         var t = k.theme();
+        var docked = m.panes().dock().tabs();
         var indices = java.util.stream.IntStream.range(0, m.docs().size()).boxed()
+                .filter(i -> !docked.contains(m.docs().get(i).id()))
                 .filter(i -> in.isEmpty() || in.get().tabs().contains(m.docs().get(i).id())).toList();
-        boolean focused = in.isEmpty() || in.get().id() == m.panes().focusedLeaf().id();
-        java.util.function.UnaryOperator<Msg> via = msg -> focused ? msg : new Panes.In(in.get().id(), msg);
+        boolean focused = (in.isEmpty() || in.get().id() == m.panes().focusedLeaf().id()) && !inDock(m);
         int leaf = in.map(Panes.Leaf::id).orElse(m.panes().focusedLeaf().id());
+        java.util.function.UnaryOperator<Msg> via = msg -> focused ? msg : new Panes.In(leaf, msg);
+        var shownHere = in.orElse(m.panes().focusedLeaf());
         // where a dragged tab would land in this strip: a bar on the side of the tab it takes the place of, or after the last
         var landing = m.panes().drop().flatMap(Panes.Drop::strip).filter(l -> l.leaf() == leaf);
         boolean icons = Workbench.on(m, "tabs.file_icons");
@@ -409,13 +412,13 @@ final class PadView {
         boolean closeLeft = m.prefs().options().text("tabs.close_position").equals("left");
         var pills = new ArrayList<>(ui.each(indices, i -> Panes.tabKey(leaf, m.docs().get(i).id()), i -> {
             var d = m.docs().get(i);
-            boolean shown = focused ? i == m.active() : d.id() == in.get().shown();
+            boolean shown = focused ? i == m.active() : d.id() == shownHere.shown();
             Node<Msg> close = d.pinned() ? k.slot(k.icon(Icons.PIN, k.metrics(Kit.Size.XS).icon()).color(t.mutedForeground()))
                     : d.dirty()
                     ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(via.apply(new Pad.Close(i)))
                     : closeButtons ? k.iconButton(Icons.X, via.apply(new Pad.Close(i)), Kit.Size.XS) : ui.row();
             // the preview tab, in italics: the next file opened with one click takes its place
-            Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(in.get().id(), d.id());
+            Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(leaf, d.id());
             boolean problems = d instanceof Pad.Results r && r.view().query().kind() == References.Kind.PROBLEMS;
             Node<Msg> lead = problems ? ReferencesView.problemsLead(m, k)
                     : d instanceof Pad.Results ? k.tabIcon(Icons.SEARCH, shown)
@@ -581,8 +584,27 @@ final class PadView {
     // ---- the editor ------------------------------------------------------------------------------
 
     private static Node<Msg> body(Model m, Kit<Msg> k) {
+        var leaf = m.panes().focusedLeaf();
         return m.panes().split() ? pane(m, m.panes().root(), k)
-                : droppable(m, m.panes().focusedLeaf().id(), shown(m, k), k);
+                : droppable(m, leaf.id(), inDock(m) ? unfocused(m, leaf, k) : shown(m, k), k);
+    }
+
+    /** Whether the active tab is one of the panel under the editor area: then no pane of the editor area has it. */
+    static boolean inDock(Model m) {
+        return m.tab().filter(t -> m.panes().dock().tabs().contains(t.id())).isPresent();
+    }
+
+    /** Pane {@code l} as a pane that is not focused draws it: the tab it shows, its first press focusing it. */
+    private static Node<Msg> unfocused(Model m, Panes.Leaf l, Kit<Msg> k) {
+        return m.docs().stream().filter(d -> d.id() == l.shown()).findFirst().<Node<Msg>>map(d -> switch (d) {
+            case Pad.Doc doc -> beside(m, l.id(), doc, k);
+            case Pad.Picture pic -> picture(pic, k);
+            case Pad.Other o -> other(o, k);
+            case Pad.Results r -> ReferencesView.view(m, r, k);
+            case Pad.Preview pv -> MdPreview.view(m, pv, k);
+            case Pad.Diff diff -> GitPanel.tab(diff, m.colours(k.theme()), k);
+            case Pad.Term term -> Terminals.inEditor(m, term, k);
+        }).orElseGet(() -> empty(k));
     }
 
     /**
@@ -642,21 +664,12 @@ final class PadView {
                 yield (row ? ui.row(first, grip, second) : ui.column(first, grip, second)).grow(1);
             }
             case Panes.Leaf l -> {
-                boolean focused = l.id() == m.panes().focusedLeaf().id();
+                boolean focused = l.id() == m.panes().focusedLeaf().id() && !inDock(m);
                 var strip = ui.row(Workbench.on(m, "tab_bar.show") ? tabStrip(m, k, Optional.of(l)) : ui.row(), ui.spacer(),
                                 k.iconButton(Icons.X, new Panes.In(l.id(), new Panes.ClosePane()), Kit.Size.XS))
                         .gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)))
                         .background(focused ? t.background() : t.muted().withAlpha(0.5));
-                var tab = m.docs().stream().filter(d -> d.id() == l.shown()).findFirst();
-                Node<Msg> inside = focused ? shown(m, k) : tab.map(d -> switch (d) {
-                    case Pad.Doc doc -> beside(m, l.id(), doc, k);
-                    case Pad.Picture pic -> picture(pic, k);
-                    case Pad.Other o -> other(o, k);
-                    case Pad.Results r -> ReferencesView.view(m, r, k);
-                    case Pad.Preview pv -> MdPreview.view(m, pv, k);
-                    case Pad.Diff diff -> GitPanel.tab(diff, m.colours(k.theme()), k);
-                    case Pad.Term term -> Terminals.inEditor(m, term, k);
-                }).orElseGet(() -> empty(k));
+                Node<Msg> inside = focused ? shown(m, k) : unfocused(m, l, k);
                 var body = droppable(m, l.id(), inside, k);
                 float opacity = m.prefs().options().number("active_pane_modifiers.inactive_opacity");
                 if (!focused && opacity < 1 && body instanceof Node.Box<Msg> b) {
@@ -669,6 +682,25 @@ final class PadView {
                 }
                 yield leafBox.key("pane-" + l.id());
             }
+        };
+    }
+
+    /**
+     * Tab {@code tab} in the panel under the editor area: as the active tab is drawn when it is the active one, else as a
+     * pane that is not focused draws it, whose first press makes it the active tab.
+     */
+    static Node<Msg> docked(Model m, Pad.Tab tab, Kit<Msg> k) {
+        if (m.tab().filter(t -> t.id() == tab.id()).isPresent()) {
+            return shown(m, k);
+        }
+        return switch (tab) {
+            case Pad.Doc doc -> beside(m, Panes.DOCK, doc, k);
+            case Pad.Picture pic -> picture(pic, k);
+            case Pad.Other o -> other(o, k);
+            case Pad.Results r -> ReferencesView.view(m, r, k);
+            case Pad.Preview pv -> MdPreview.view(m, pv, k);
+            case Pad.Diff diff -> GitPanel.tab(diff, m.colours(k.theme()), k);
+            case Pad.Term term -> Terminals.inEditor(m, term, k);
         };
     }
 
