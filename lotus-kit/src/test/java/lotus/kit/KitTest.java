@@ -139,6 +139,7 @@ class KitTest {
             }
             case Node.Graphic<String> g -> add(g.style(), out);
             case Node.Picture<String> p -> add(p.style(), out);
+            case Node.Drawing<String> d -> add(d.style(), out);
             case Node.Grid<String> g -> add(g.style(), out);
             case Node.Spacer<String> _ -> {
             }

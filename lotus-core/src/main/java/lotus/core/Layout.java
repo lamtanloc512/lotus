@@ -145,6 +145,18 @@ public final class Layout {
         return new Rect(box.x() + (box.width() - width) / 2, box.y() + (box.height() - height) / 2, width, height);
     }
 
+    /** Where {@code drawing} is drawn in {@code box}: as large as fits, its proportions kept, centred. */
+    public static Rect fit(Node.Drawing<?> drawing, Rect box) {
+        Objects.requireNonNull(drawing, "drawing");
+        Objects.requireNonNull(box, "box");
+        float w = drawing.drawing().width();
+        float h = drawing.drawing().height();
+        float scale = Math.min(box.width() / w, box.height() / h);
+        float width = Math.min(box.width(), w * scale);
+        float height = Math.min(box.height(), h * scale);
+        return new Rect(box.x() + (box.width() - width) / 2, box.y() + (box.height() - height) / 2, width, height);
+    }
+
     /** One layout run. Its memo is local mutation that never escapes the run (Red Book ch.14). */
     private static final class Pass<M> {
 
@@ -175,7 +187,8 @@ public final class Layout {
                 case Node.Editor<M> ed -> new Size(0, text.measure("X", TextSpec.of(ed.style()).singleLine(),
                         UNBOUNDED).height()); // one line; it is meant to grow
                 case Node.Graphic<M> g -> new Size(g.size(), g.size());
-                case Node.Picture<M> p -> natural(p, available);
+                case Node.Picture<M> p -> natural(p.image().width(), p.image().height(), p.style(), available);
+                case Node.Drawing<M> d -> natural(d.drawing().width(), d.drawing().height(), d.style(), available);
                 case Node.Grid<M> g -> {
                     var m = Grids.metrics(g, text);
                     var pad = g.style().padding().orElse(lotus.api.Insets.ZERO);
@@ -193,13 +206,11 @@ public final class Layout {
         }
 
         /**
-         * A picture's natural size within {@code available}: a set width with the height that keeps its
-         * proportions, a set height with the width that does, else its pixel size scaled down to fit the width.
+         * A picture's or drawing's natural size within {@code available}, being {@code w} by {@code h}: a set width
+         * with the height that keeps its proportions, a set height with the width that does, else its size scaled
+         * down to fit the width.
          */
-        private static Size natural(Node.Picture<?> p, float available) {
-            float w = p.image().width();
-            float h = p.image().height();
-            var style = p.style();
+        private static Size natural(float w, float h, Style style, float available) {
             if (style.width().isPresent()) { // available is already that width, capped by the room there is
                 return new Size(available, available * h / w);
             }
@@ -351,7 +362,7 @@ public final class Layout {
                             ? text.measure(t.content(), TextSpec.of(t.style()).singleLine(), UNBOUNDED).width()
                             : text.minWidth(t.content(), spec(t));
                     case Node.Graphic<M> g -> (float) g.style().width().orElse(g.size());
-                    case Node.Picture<M> _ -> 0; // a picture scales down instead
+                    case Node.Picture<M> _, Node.Drawing<M> _ -> 0; // a picture scales down instead
                     case Node.Grid<M> _ -> 0; // a grid holds fewer cells instead
                     case Node.Input<M> _, Node.Editor<M> _, Node.Spacer<M> _ -> 0; // fields scroll their text instead
                     case Node.Keyed<M>(var _, var inner) -> minContent(inner);
@@ -527,8 +538,8 @@ public final class Layout {
                 case Node.Box<M> box -> arrangeBox(box, rect);
                 case Node.Text<M> t -> new LayoutBox<>(t.style().keepEnd().orElse(false) ? keptEnd(t, rect.width()) : t,
                         rect, List.of());
-                case Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _, Node.Picture<M> _, Node.Grid<M> _,
-                     Node.Spacer<M> _ -> new LayoutBox<>(node, rect, List.of());
+                case Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _, Node.Picture<M> _, Node.Drawing<M> _,
+                     Node.Grid<M> _, Node.Spacer<M> _ -> new LayoutBox<>(node, rect, List.of());
                 case Node.Keyed<M>(var _, var inner) -> new LayoutBox<>(node, rect, arrange(inner, rect).children());
             };
         }
@@ -672,6 +683,7 @@ public final class Layout {
                 case Node.Editor<M> ed -> ed.style();
                 case Node.Graphic<M> g -> g.style();
                 case Node.Picture<M> p -> p.style();
+                case Node.Drawing<M> d -> d.style();
                 case Node.Grid<M> g -> g.style();
                 case Node.Spacer<M> _ -> Style.empty();
                 case Node.Keyed<M>(var _, var inner) -> style(inner);
@@ -684,7 +696,7 @@ public final class Layout {
                 case Node.Spacer<M>(var g) -> g;
                 case Node.Keyed<M>(var _, var inner) -> grow(inner);
                 case Node.Box<M> _, Node.Text<M> _, Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _,
-                     Node.Picture<M> _, Node.Grid<M> _ -> (float) style(node).grow().orElse(0);
+                     Node.Picture<M> _, Node.Drawing<M> _, Node.Grid<M> _ -> (float) style(node).grow().orElse(0);
             };
         }
     }

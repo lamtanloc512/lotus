@@ -19,7 +19,7 @@ import java.util.function.Function;
  * @param <M> the message type its handlers produce
  */
 public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Editor, Node.Graphic, Node.Picture,
-        Node.Grid, Node.Spacer, Node.Keyed {
+        Node.Drawing, Node.Grid, Node.Spacer, Node.Keyed {
 
     /** This node with an identity among its siblings. */
     default Keyed<M> key(Object key) {
@@ -240,6 +240,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** Sends {@code message} on a double click on this box; see {@link Handler.OnDoublePress}. */
         public Box<M> onDoublePress(M message) {
             return handler(new Handler.OnDoublePress<>(message));
+        }
+
+        /** Sends {@code message} when pressed with exactly {@code modifiers} held; see {@link Handler.OnPressHeld}. */
+        public Box<M> onPressHeld(String modifiers, M message) {
+            return handler(new Handler.OnPressHeld<>(modifiers, message));
         }
 
         /** Sends {@code message} when the middle button goes down on this box; see {@link Handler.OnMiddlePress}. */
@@ -1042,6 +1047,33 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** This picture over {@code color} where it is transparent. */
         public Picture<M> background(Color color) {
             return style(Style.empty().background(color));
+        }
+    }
+
+    /**
+     * A {@link lotus.api.Drawing}: at its natural size, scaled down as a whole (labels too) to the width it gets,
+     * keeping its proportions; sized and placed in a box as a {@link Picture} is, drawn centred. Not interactive
+     * itself. Its labels take the style's font family.
+     *
+     * @param drawing what it shows
+     * @param style   size, grow, font family and a background
+     * @param <M>     the message type
+     */
+    record Drawing<M>(lotus.api.Drawing drawing, Style style) implements Node<M> {
+
+        public Drawing {
+            Objects.requireNonNull(drawing, "drawing");
+            Objects.requireNonNull(style, "style");
+        }
+
+        /** This drawing with {@code extra} combined over its style. */
+        public Drawing<M> style(Style extra) {
+            return new Drawing<>(drawing, style.combine(extra));
+        }
+
+        /** This drawing taking {@code grow} shares of its parent's free main-axis space. */
+        public Drawing<M> grow(float grow) {
+            return style(Style.empty().grow(grow));
         }
     }
 

@@ -88,6 +88,11 @@ public final class Ui<M> {
         return new Node.Graphic<>(icon, Style.empty());
     }
 
+    /** {@code drawing} at its natural size, scaled down to fit the width it gets. See {@link Node.Drawing}. */
+    public Node.Drawing<M> drawing(Drawing drawing) {
+        return new Node.Drawing<>(drawing, Style.empty());
+    }
+
     /** {@code image} at its natural size, scaled down to fit the width it gets. See {@link Node.Picture}. */
     public Node.Picture<M> picture(Image image) {
         return new Node.Picture<>(image, Node.Picture.Fit.CONTAIN, Style.empty());

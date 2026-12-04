@@ -161,6 +161,7 @@ public final class Painter {
             case Node.Editor<?> ed -> editor(box, ed, canvas, text, options, overlay, fill);
             case Node.Graphic<?> g -> icon(g, r, canvas, options);
             case Node.Picture<?> p -> picture(p, r, canvas, options, fill);
+            case Node.Drawing<?> d -> drawing(d, r, canvas, text, fill);
             case Node.Grid<?> g -> grid(g, r, canvas, text, options, fill);
             case Node.Spacer<?> _ -> {
             }
@@ -572,6 +573,81 @@ public final class Painter {
             canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(at.getLeft() + 0.5f, at.getTop() + 0.5f,
                     Math.max(0, at.getWidth() - 1), Math.max(0, at.getHeight() - 1)), edge);
         }
+    }
+
+    /** Parsed drawing paths by their SVG text, the least lately used freed past {@code DRAWN_MAX}. */
+    private static final int DRAWN_MAX = 4_096;
+    private static final java.util.LinkedHashMap<String, io.github.humbleui.skija.Path> DRAWN =
+            new java.util.LinkedHashMap<>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, io.github.humbleui.skija.Path> e) {
+                    if (size() > DRAWN_MAX) {
+                        e.getValue().close();
+                        return true;
+                    }
+                    return false;
+                }
+            };
+
+    private static io.github.humbleui.skija.Path path(String d) {
+        synchronized (DRAWN) {
+            return DRAWN.computeIfAbsent(d, x -> {
+                var p = io.github.humbleui.skija.Path.makeFromSVGString(x);
+                return p == null ? new io.github.humbleui.skija.Path() : p;
+            });
+        }
+    }
+
+    /**
+     * Draws {@code d} where {@link lotus.core.Layout#fit} puts it in {@code r}, scaled as a whole: its paths filled
+     * then stroked, its labels in the node's family, each centred on its line.
+     */
+    private static void drawing(Node.Drawing<?> d, Rect r, Canvas canvas, SkiaText text, Paint fill) {
+        var at = lotus.core.Layout.fit(d, r);
+        d.style().background().ifPresent(c -> {
+            fill.setColor(c.argb());
+            canvas.drawRect(rect(at), fill);
+        });
+        var drawing = d.drawing();
+        float scale = at.width() / drawing.width();
+        int save = canvas.save();
+        canvas.translate(at.x(), at.y());
+        canvas.scale(scale, scale);
+        var family = d.style().fontFamily().orElse("");
+        try (var paint = new Paint().setAntiAlias(true)) {
+            for (var shape : drawing.shapes()) {
+                switch (shape) {
+                    case lotus.api.Drawing.Path p -> {
+                        var path = path(p.d());
+                        if (p.fill().isPresent()) {
+                            paint.setMode(PaintMode.FILL).setPathEffect(null).setColor(p.fill().get().argb());
+                            canvas.drawPath(path, paint);
+                        }
+                        if (p.stroke().isPresent() && p.strokeWidth() > 0) {
+                            paint.setMode(PaintMode.STROKE).setStrokeWidth(p.strokeWidth())
+                                    .setStrokeJoin(io.github.humbleui.skija.PaintStrokeJoin.ROUND)
+                                    .setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
+                                    .setPathEffect(p.dash() > 0 ? io.github.humbleui.skija.PathEffect.makeDash(
+                                            new float[] {p.dash(), p.dash() * 0.75f}, 0) : null)
+                                    .setColor(p.stroke().get().argb());
+                            canvas.drawPath(path, paint);
+                        }
+                    }
+                    case lotus.api.Drawing.Label l -> {
+                        var spec = new TextSpec(l.size(), l.weight(), 0, 0, 1, family);
+                        var size = text.measure(l.text(), spec, Float.MAX_VALUE);
+                        float x = switch (l.anchor()) {
+                            case START -> l.x();
+                            case MIDDLE -> l.x() - size.width() / 2;
+                            case END -> l.x() - size.width();
+                        };
+                        text.draw(canvas, l.text(), spec, l.color().argb(), x, l.y() - size.height() / 2,
+                                size.width() + 1);
+                    }
+                }
+            }
+        }
+        canvas.restoreToCount(save);
     }
 
     /**

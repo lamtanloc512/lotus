@@ -85,6 +85,7 @@ final class Cursors {
             case Node.Editor<?> e -> e.style();
             case Node.Graphic<?> g -> g.style();
             case Node.Picture<?> p -> p.style();
+            case Node.Drawing<?> d -> d.style();
             case Node.Grid<?> g -> g.style();
             default -> Style.empty();
         };
