@@ -510,6 +510,14 @@ final class Harness {
     record Unqueue(String session, int index) implements Msg {
     }
 
+    /** Up in the composer: the request sent before the one it shows ({@link Recall}). */
+    record RecallOlder() implements Msg {
+    }
+
+    /** Down in the composer: the request sent after the one it shows, or an empty composer ({@link Recall}). */
+    record RecallNewer() implements Msg {
+    }
+
     /** The request being written changed. */
     record Draft(String text) implements Msg {
     }
@@ -895,6 +903,10 @@ final class Harness {
                 yield Next.of(m.harness(ticked.layout(h.layout().elapsed(id, Optional.of(seconds)))),
                         Cmd.after(SECOND, new Second(id, seconds + 1)));
             }
+            case RecallOlder() -> Next.of(Recall.older(Recall.history(h.session()), h.draft())
+                    .map(text -> m.harness(h.draft(text))).orElse(m));
+            case RecallNewer() -> Next.of(Recall.newer(Recall.history(h.session()), h.draft())
+                    .map(text -> m.harness(h.draft(text))).orElse(m));
             case Draft(var text) -> {
                 var next = m.harness(h.draft(text));
                 // the first "/" reads the custom commands again, so a file just written is offered

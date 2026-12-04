@@ -146,11 +146,14 @@ final class Review {
      * @param said    how the last commit, push or suggestion went, shown in the dialog (a toast would cover its
      *                buttons)
      * @param split   whether the old and new code are shown side by side
+     * @param git     the side of the repository's changes shown in place of the session's, when opened from the Git
+     *                page; comments on it go to the session as well
      */
     record Open(String session, List<Note> notes, Optional<Note> writing, String message, Optional<String> working,
-                Optional<Said> said, Optional<Note> focus, boolean split) implements Harness.Dialog {
+                Optional<Said> said, Optional<Note> focus, boolean split, Optional<GitSide> git) implements Harness.Dialog {
         Open {
             Objects.requireNonNull(session, "session");
+            Objects.requireNonNull(git, "git");
             notes = notes.stream().sorted(Note.ORDER).toList();
             Objects.requireNonNull(writing, "writing");
             Objects.requireNonNull(message, "message");
@@ -160,39 +163,64 @@ final class Review {
 
         static Open of(String session, List<Note> notes) {
             return new Open(session, notes, Optional.empty(), "", Optional.empty(), Optional.empty(), Optional.empty(),
-                    false);
+                    false, Optional.empty());
+        }
+
+        /** Showing only {@code target}'s file, hunk or line, with no comment opened on it. */
+        Open focus(Optional<Note> target) {
+            return new Open(session, notes, Optional.empty(), message, working, said, target, split, git);
+        }
+
+        /** Showing {@code side} of the repository's changes instead of the session's. */
+        Open git(Optional<GitSide> side) {
+            return new Open(session, notes, writing, message, working, said, focus, split, side);
         }
 
         Open at(Optional<Note> target) {
-            return new Open(session, notes, target, message, working, said, target, split);
+            return new Open(session, notes, target, message, working, said, target, split, git);
         }
 
         Open notes(List<Note> n) {
-            return new Open(session, n, writing, message, working, said, focus, split);
+            return new Open(session, n, writing, message, working, said, focus, split, git);
         }
 
         Open writing(Optional<Note> w) {
-            return new Open(session, notes, w, message, working, said, focus, split);
+            return new Open(session, notes, w, message, working, said, focus, split, git);
         }
 
         Open message(String text) {
-            return new Open(session, notes, writing, text, working, said, focus, split);
+            return new Open(session, notes, writing, text, working, said, focus, split, git);
         }
 
         Open working(Optional<String> w) {
-            return new Open(session, notes, writing, message, w, said, focus, split);
+            return new Open(session, notes, writing, message, w, said, focus, split, git);
         }
 
         Open split(boolean show) {
-            return new Open(session, notes, writing, message, working, said, focus, show);
+            return new Open(session, notes, writing, message, working, said, focus, show, git);
         }
 
         /** Done working, saying how it went. */
         Open said(boolean failed, String text) {
             return new Open(session, notes, writing, message, Optional.empty(), Optional.of(new Said(failed, text)),
-                    focus, split);
+                    focus, split, git);
         }
 
+    }
+
+    /**
+     * One side of a repository's changes, as the Git page lists them: what is staged against the last commit, or what
+     * is not against the index (untracked files from nothing).
+     *
+     * @param top    the repository's top folder, which the paths are relative to
+     * @param staged whether it is the staged side
+     * @param files  each changed file with its text on both sides, by path
+     */
+    record GitSide(java.nio.file.Path top, boolean staged, List<FileChange> files) {
+        GitSide {
+            Objects.requireNonNull(top, "top");
+            files = files.stream().sorted(Comparator.comparing(FileChange::path)).toList();
+        }
     }
 
     /** How something went: a failure or not, in a sentence. */
@@ -204,11 +232,22 @@ final class Review {
 
     /** Messages of the review dialog. */
     sealed interface Msg extends Pad.Msg permits Show, Comment, Write, SaveNote, CancelNote, RemoveNote, Send,
-            Message, Suggest, Suggested, Commit, Committed, PullRequest, Pushed, OpenAt, SetSplit {
+            Message, Suggest, Suggested, Commit, Committed, PullRequest, Pushed, OpenAt, SetSplit, GitRead, ShowAll {
     }
 
     /** Open the review at the supplied file, hunk or line. */
     record OpenAt(String session, Note target) implements Msg {
+    }
+
+    /**
+     * One side of the repository's changes was read for the Git page's {@code path}: the dialog opens on them, at that
+     * file, for the current session's comments.
+     */
+    record GitRead(String path, Result<GitSide> side) implements Msg {
+    }
+
+    /** Show every file of the dialog again, after it opened at one. */
+    record ShowAll() implements Msg {
     }
 
     /** Open the dialog for the current session. */
@@ -422,7 +461,19 @@ final class Review {
                         "The agent has not changed any files in this session.");
             }
             return Next.of(with(m, open(m).filter(d -> d.session().equals(session.id()))
-                    .map(d -> d.at(Optional.empty())).orElseGet(() -> Open.of(session.id(), notes))));
+                    .map(d -> d.at(Optional.empty()).git(Optional.empty())).orElseGet(() -> Open.of(session.id(), notes))));
+        }
+        if (msg instanceof GitRead(var path, var side)) {
+            return side.fold(g -> {
+                if (g.files().isEmpty()) {
+                    return Toasts.show(m, Kit.Tone.INFO, "Nothing to review", "Git lists no changes on this side.");
+                }
+                var id = h.session().id();
+                var at = g.files().stream().anyMatch(c -> c.path().equals(path)) ? Optional.of(Note.file(path))
+                        : Optional.<Note>empty();
+                var base = open(m).filter(d -> d.session().equals(id)).orElseGet(() -> Open.of(id, h.layout().chat().review(id)));
+                return Next.of(with(m, base.focus(at).git(Optional.of(g))));
+            }, e -> Toasts.show(m, Kit.Tone.ERROR, "Could not read the changes", e));
         }
         var shown = open(m);
         if (shown.isEmpty()) {
@@ -436,7 +487,8 @@ final class Review {
         var session = h.byId(d.session());
         var root = h.layout().root(d.session(), m.root());
         return switch (msg) {
-            case Show _, OpenAt _ -> Next.of(m);
+            case Show _, OpenAt _, GitRead _ -> Next.of(m);
+            case ShowAll() -> Next.of(with(m, d.at(Optional.empty())));
             case SetSplit(var split) -> Next.of(m.harness(h.dialog(Optional.of(d.split(split)))));
             case Comment(var target) -> Next.of(with(m, d.writing(Optional.of(edit(d, target)))));
             case Write(var text) -> Next.of(with(m, d.writing(d.writing().map(w -> w.text(text)))));
@@ -619,8 +671,8 @@ final class Review {
         var ui = k.ui();
         var t = k.theme();
         var s = m.harness().byId(d.session());
-        var changes = s.map(x -> x.changes().values().stream().filter(c -> !c.reviewed())
-                .sorted(Comparator.comparing(FileChange::path)).toList()).orElse(List.of());
+        var changes = d.git().map(GitSide::files).orElseGet(() -> s.map(x -> x.changes().values().stream()
+                .filter(c -> !c.reviewed()).sorted(Comparator.comparing(FileChange::path)).toList()).orElse(List.of()));
         boolean busy = s.map(lotus.agent.Session::busy).orElse(true);
         int added = 0;
         int removed = 0;
@@ -629,15 +681,19 @@ final class Review {
             added += n[0];
             removed += n[1];
         }
+        var subtitle = d.git().map(g -> (g.staged() ? "Staged changes in " : "Changes in ")
+                        + (g.top().getFileName() == null ? g.top().toString() : g.top().getFileName().toString()))
+                .orElseGet(() -> s.map(lotus.agent.Session::title).orElse(""));
         var title = ui.column(k.text("Review changes", Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()),
-                k.text(s.map(lotus.agent.Session::title).orElse("") + (changes.isEmpty() ? ""
+                k.text(subtitle + (changes.isEmpty() ? ""
                         : " · Click a line to comment on it"), Type.XS).color(t.mutedForeground()).maxLines(1)).grow(1);
         var counts = changes.isEmpty() ? ui.row() : ui.row(
                 k.text(changes.size() + (changes.size() == 1 ? " file" : " files"), Type.SM).color(t.mutedForeground()),
                 k.text("+" + added, Type.SM).color(t.success()), k.text("−" + removed, Type.SM).color(t.destructive()))
                 .gap(t.space(1.5f)).align(Align.CENTER);
         Node<Pad.Msg> all = d.focus().isPresent()
-                ? k.button("All changes", new Show(), Kit.Variant.GHOST, Kit.Size.SM) : ui.row();
+                ? k.button("All changes", d.git().isPresent() ? new ShowAll() : new Show(), Kit.Variant.GHOST, Kit.Size.SM)
+                : ui.row();
         var layout = k.segmented(
                 k.segment("Unified", !d.split(), new SetSplit(false)),
                 k.segment("Split", d.split(), new SetSplit(true)));
@@ -648,11 +704,11 @@ final class Review {
         var visible = changes.stream().filter(c -> d.focus().isEmpty() || d.focus().get().path().equals(c.path())).toList();
         if (visible.isEmpty()) {
             body = ui.column(d.writing().<Node<Pad.Msg>>map(n -> writing(n, k)).orElseGet(() ->
-                            k.muted(s.isEmpty() ? "The session is closed."
+                            k.muted(d.git().isPresent() ? "Git lists no changes on this side." : s.isEmpty() ? "The session is closed."
                                     : "Everything the agent changed is reviewed. Commit it, or push it for a pull request.")))
                     .padding(Insets.all(t.space(6))).grow(1).scrollY();
         } else {
-            body = ui.column(files(d, visible, m.colours(t), k)).gap(t.space(4)).padding(Insets.all(t.space(4))).grow(1)
+            body = ui.column(files(d, visible, m.colours(t), m.prefs().codeSize(), k)).gap(t.space(4)).padding(Insets.all(t.space(4))).grow(1)
                     .scrollY().key(d.focus().map(Review::place).orElse("review-" + d.session()));
         }
         var panel = ui.column(header, k.separator(), body, k.separator(), footer(d, s.isPresent() && !busy, k))
@@ -666,7 +722,7 @@ final class Review {
     }
 
     /** Each file: a header with its counts and buttons, then its hunks with their lines and notes. */
-    private static List<Node.Keyed<Pad.Msg>> files(Open d, List<FileChange> changes, SyntaxTheme syntax,
+    private static List<Node.Keyed<Pad.Msg>> files(Open d, List<FileChange> changes, SyntaxTheme syntax, float size,
                                                   Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
@@ -675,14 +731,14 @@ final class Review {
         for (var c : changes) {
             var counts = Diffs.counts(c);
             var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
-            var code = DiffCode.of(c.path(), syntax);
+            var code = DiffCode.of(c.path(), syntax, size);
             var head = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
                             k.text(c.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1)
                                     .grow(1),
                             k.text("+" + counts[0], Type.XS).color(t.success()), k.text("−" + counts[1], Type.XS)
                                     .color(t.destructive()),
-                            k.button("Open", new Harness.OpenInEditor(c.path()), Kit.Variant.GHOST,
-                                    Kit.Size.XS))
+                            k.button("Open", d.git().isPresent() ? new GitPanel.OpenFile(c.path())
+                                    : new Harness.OpenInEditor(c.path()), Kit.Variant.GHOST, Kit.Size.XS))
                     .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
                     .background(t.muted().withAlpha(0.5));
             var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -869,6 +925,11 @@ final class Review {
             rows.add(queue(d, k).key("queue"));
         }
         rows.add(send.key("send"));
+        if (d.git().isPresent()) { // the Git page commits what it lists
+            d.said().ifPresent(said -> rows.add(k.text(said.text(), Type.SM)
+                    .color(said.failed() ? t.destructive() : t.foreground()).key("said")));
+            return ui.column(rows).gap(t.space(2)).padding(Insets.symmetric(t.space(3), t.space(4)));
+        }
         d.said().ifPresent(said -> rows.add(ui.row(k.icon(said.failed() ? Icons.WARNING : Icons.CHECK, 14)
                         .color(said.failed() ? t.destructive() : t.success()),
                 k.text(said.text(), Type.SM).color(said.failed() ? t.destructive() : t.foreground()).grow(1))

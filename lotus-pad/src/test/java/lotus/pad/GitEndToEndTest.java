@@ -386,6 +386,34 @@ class GitEndToEndTest {
         assertThat(app.dump()).contains("Nothing to commit");
     }
 
+    /**
+     * A press on a changed file opens the review at it, with the side it is listed on: its lines, in the code size;
+     * All changes shows the side's other files, an untracked one from nothing; the staged side is HEAD to the index.
+     */
+    @Example
+    void aChangedFileOpensTheReviewAtItWithItsSide() throws IOException {
+        write("src/Main.java", "class Main { int x; }\n");
+        git("add", "src/Main.java");
+        var app = pad().send(new StatusBar.Page(Workspace.Page.GIT)).settle();
+        app.press("a.txt").settle();
+        var review = (Review.Open) app.state().harness().dialog().orElseThrow();
+        assertThat(review.git()).hasValueSatisfying(g -> {
+            assertThat(g.staged()).isFalse();
+            assertThat(g.files()).extracting(lotus.agent.FileChange::path).containsExactly("a.txt", "fresh.txt");
+        });
+        var dump = app.dump();
+        assertThat(dump).contains("Changes in ").contains("text \"TWO\"").doesNotContain("text \"file\"");
+        assertThat(review.writing()).as("no comment opens by itself").isEmpty();
+        assertThat(dump).contains("size=" + app.state().prefs().codeSize());
+        app.press("All changes").settle();
+        assertThat(app.dump()).contains("text \"file\"").doesNotContain("Commit message");
+        app.send(new GitPanel.ReviewAt("src/Main.java", true)).settle();
+        var staged = (Review.Open) app.state().harness().dialog().orElseThrow();
+        assertThat(staged.git().orElseThrow().files()).extracting(lotus.agent.FileChange::path)
+                .containsExactly("src/Main.java");
+        assertThat(app.dump()).contains("Staged changes in ");
+    }
+
     @Example
     void aStagedChangeSurvivesDiscardingTheGroupAndTheDiffOffersDiscardToo() throws IOException {
         write("a.txt", "one\nSTAGED\nthree\n");

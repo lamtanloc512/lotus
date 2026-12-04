@@ -402,7 +402,11 @@ final class GitPanel {
             ShowBranches, BranchesRead, SwitchTo, NewBranch, BranchName, CreateBranch, CancelBranch, OpenDiff,
             DiffRead, Hunk, ArmDiscard, OpenFile, DiscardAsk, Discard, Discarded, ShowOptions, SetListing,
             SetGrouping, Fold, ShowTab, LogRead, Expand, TouchedRead, OpenTouched, TouchedFileRead, SyncNow, Synced,
-            OpenInTab {
+            OpenInTab, ReviewAt {
+    }
+
+    /** Open the review dialog on the side of the changes {@code path} is listed on, at {@code path}. */
+    record ReviewAt(String path, boolean staged) implements Msg {
     }
 
     /** Show the git panel ({@code true}) or the folder tree in the sidebar. */
@@ -677,6 +681,12 @@ final class GitPanel {
             case OpenDiff(var path, var staged) when top.isPresent() ->
                     Next.of(m, readDiff(git, top.get(), path, staged));
             case OpenDiff _ -> Next.of(m);
+            case ReviewAt(var path, var staged) when top.isPresent() -> {
+                var root = top.get();
+                var status = repo(m).orElseThrow().status();
+                yield Next.of(m, Cmd.perform(() -> side(git, root, status, staged), r -> new Review.GitRead(path, r)));
+            }
+            case ReviewAt _ -> Next.of(m);
             case OpenInTab() -> {
                 var open = m.harness().dialog().filter(d -> d instanceof Diff).map(d -> (Diff) d);
                 if (open.isEmpty()) {
@@ -851,6 +861,46 @@ final class GitPanel {
 
     private static Cmd<Pad.Msg> readLog(GitPort git, Path root) {
         return Cmd.perform(() -> git.log(root), LogRead::new);
+    }
+
+    /** The most files, and the largest file, the review reads of one side; the rest is the Git page's to show. */
+    static final int REVIEW_FILES = 200, REVIEW_BYTES = 1 << 20;
+
+    /**
+     * One side of {@code status} as the review shows it: each file listed there with its text in HEAD and the index
+     * (staged), or in the index and on disk (not staged; an untracked file from nothing). Folders, conflicts, and files
+     * that are too large or not text are left out. Reads git and the disk: call it in a command.
+     */
+    static Review.GitSide side(GitPort git, Path root, Git.Status status, boolean staged) throws java.io.IOException {
+        var files = new ArrayList<lotus.agent.FileChange>();
+        for (var e : status.entries()) {
+            if (files.size() >= REVIEW_FILES || e.path().endsWith("/") || e instanceof Git.Unmerged
+                    || e instanceof Git.Ignored || (staged ? !e.staged() : !e.unstaged())) {
+                continue;
+            }
+            var from = e instanceof Git.Renamed r ? r.from() : e.path();
+            String before;
+            String after;
+            if (staged) {
+                before = git.show(root, Git.Rev.HEAD, from).orElse("");
+                after = git.show(root, Git.Rev.INDEX, e.path()).orElse("");
+            } else {
+                before = e instanceof Git.Untracked ? "" : git.show(root, Git.Rev.INDEX, e.path()).orElse("");
+                var file = root.resolve(e.path());
+                after = java.nio.file.Files.isRegularFile(file) && java.nio.file.Files.size(file) <= REVIEW_BYTES
+                        ? text(java.nio.file.Files.readAllBytes(file)) : "";
+            }
+            if (before.length() > REVIEW_BYTES || after.length() > REVIEW_BYTES || before.indexOf('\0') >= 0
+                    || after.indexOf('\0') >= 0 || before.equals(after)) {
+                continue;
+            }
+            files.add(new lotus.agent.FileChange(e.path(), before, after));
+        }
+        return new Review.GitSide(root, staged, files);
+    }
+
+    private static String text(byte[] bytes) {
+        return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private static Cmd<Pad.Msg> readDiff(GitPort git, Path root, String path, boolean staged) {
@@ -1187,7 +1237,7 @@ final class GitPanel {
             case BOTH -> !e.unstaged();
         };
         var tint = Changes.color(Git.Tint.of(e), t);
-        Pad.Msg open = e instanceof Git.Untracked || conflict ? new OpenFile(path) : new OpenDiff(path, staged);
+        Pad.Msg open = conflict || path.endsWith("/") ? new OpenFile(path) : new ReviewAt(path, staged);
         var target = new Menus.GitFile(path, staged, e instanceof Git.Untracked, conflict);
         var content = new ArrayList<Node<Pad.Msg>>();
         if (depth > 0) {

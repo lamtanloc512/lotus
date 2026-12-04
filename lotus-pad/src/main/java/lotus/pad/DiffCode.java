@@ -11,8 +11,11 @@ import lotus.kit.Kit;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Type;
 
-/** The editor's syntax colours for diff rows, with separate lexer state on the old and new sides of each hunk. */
-record DiffCode(SyntaxTheme syntax, Highlighter lexer) {
+/**
+ * The editor's syntax colours for diff rows, with separate lexer state on the old and new sides of each hunk, in the
+ * code font at {@code size} points ({@code 0}: the type scale's small size, as cards in the conversation use).
+ */
+record DiffCode(SyntaxTheme syntax, Highlighter lexer, float size) {
 
     /** Which line numbers and syntax state to draw for a diff row. */
     enum Layout {
@@ -20,7 +23,12 @@ record DiffCode(SyntaxTheme syntax, Highlighter lexer) {
     }
 
     static DiffCode of(String path, SyntaxTheme syntax) {
-        return new DiffCode(syntax, Languages.highlighter(Languages.of(path), syntax));
+        return of(path, syntax, 0);
+    }
+
+    /** At the code size {@code size}, as editors draw code. */
+    static DiffCode of(String path, SyntaxTheme syntax, float size) {
+        return new DiffCode(syntax, Languages.highlighter(Languages.of(path), syntax), size);
     }
 
     Color page(Kit<Pad.Msg> k) {
@@ -53,14 +61,14 @@ record DiffCode(SyntaxTheme syntax, Highlighter lexer) {
             if (line.kind() != Diff.Kind.REMOVED && layout != Layout.BEFORE) {
                 after = tokens.end();
             }
-            rows.add(HarnessView.diffLine(line, code(source, tokens.tokens(), ink, k), layout, k));
+            rows.add(HarnessView.diffLine(line, code(source, tokens.tokens(), ink, k), layout, size, k));
         }
         return List.copyOf(rows);
     }
 
-    private static Node<Pad.Msg> code(String source, List<Highlighter.Token> tokens, Color ink, Kit<Pad.Msg> k) {
+    private Node<Pad.Msg> code(String source, List<Highlighter.Token> tokens, Color ink, Kit<Pad.Msg> k) {
         if (tokens.isEmpty()) {
-            return k.text(source, Type.XS).fontFamily(k.theme().fonts().mono()).color(ink).maxLines(1).grow(1);
+            return sized(k.text(source, Type.XS).fontFamily(k.theme().fonts().mono()).color(ink).maxLines(1).grow(1));
         }
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         int from = 0;
@@ -77,7 +85,14 @@ record DiffCode(SyntaxTheme syntax, Highlighter lexer) {
         return k.ui().row(parts).grow(1).giveUp(1).clip();
     }
 
-    private static Node.Text<Pad.Msg> run(String source, Color ink, Style style, Kit<Pad.Msg> k) {
-        return k.text(source, Type.XS).fontFamily(k.theme().fonts().mono()).color(ink).style(style).noWrap();
+    private Node.Text<Pad.Msg> run(String source, Color ink, Style style, Kit<Pad.Msg> k) {
+        return sized(k.text(source, Type.XS).fontFamily(k.theme().fonts().mono()).color(ink).style(style).noWrap());
     }
+
+    private Node.Text<Pad.Msg> sized(Node.Text<Pad.Msg> text) {
+        return size > 0 ? text.fontSize(size).lineHeight(LINE) : text;
+    }
+
+    /** The line height of code at a size of its own, as editors space it. */
+    static final float LINE = 1.5f;
 }

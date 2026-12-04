@@ -564,6 +564,28 @@ class HarnessTest {
         assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
     }
 
+    /** Up on an empty composer brings the last request back, Up again the one before; Down returns, then empties it. */
+    @Example
+    void theArrowsGoThroughTheRequestsSent() {
+        var app = harness(new Scripted());
+        var id = app.state().harness().session().id();
+        app.type("first").key("enter").settle();
+        app.send(new Harness.Event(id, new AgentEvent.Finished("", false))).settle();
+        app.type("second").key("enter").settle();
+        app.send(new Harness.Event(id, new AgentEvent.Finished("", false))).settle();
+        assertThat(app.state().harness().draft()).isEmpty();
+        app.key("up").settle();
+        assertThat(app.state().harness().draft()).isEqualTo("second");
+        app.key("up").settle();
+        assertThat(app.state().harness().draft()).isEqualTo("first");
+        app.key("down").settle();
+        assertThat(app.state().harness().draft()).isEqualTo("second");
+        app.key("down").settle();
+        assertThat(app.state().harness().draft()).isEmpty();
+        app.type("draft").key("up").settle();
+        assertThat(app.state().harness().draft()).as("a draft being written keeps its arrows").isEqualTo("draft");
+    }
+
     /** The agent's plan shows as one card for the request, updated in place. */
     @Example
     void thePlanShowsAsACard() {

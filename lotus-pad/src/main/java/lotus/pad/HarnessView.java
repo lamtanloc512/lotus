@@ -1461,11 +1461,22 @@ final class HarnessView {
         boolean modifierSends = options.bool(GitAiSettings.MODIFIER_SENDS);
         var editor = ui.editor(attachments.text(), attachments::edit).lineNumbers(false).lists(true)
                 .onPasteFiles(Harness.PasteFiles::new);
-        editor = modifierSends // Return breaks the line, the command key sends
-                ? editor.captures(java.util.Map.<String, Pad.Msg>of("mod-enter", new Harness.Send(),
-                        "mod-shift-enter", new Harness.Queue()))
-                : editor.onSubmit(new Harness.Send()).captures(java.util.Map.<String, Pad.Msg>of("mod-enter",
-                        new Harness.Queue()));
+        var keys = new java.util.HashMap<String, Pad.Msg>();
+        if (modifierSends) { // Return breaks the line, the command key sends
+            keys.put("mod-enter", new Harness.Send());
+            keys.put("mod-shift-enter", new Harness.Queue());
+        } else {
+            keys.put("mod-enter", new Harness.Queue());
+            editor = editor.onSubmit(new Harness.Send());
+        }
+        var history = Recall.history(s);
+        if (Recall.browsing(history, h.draft())) { // the arrows go through the requests sent, as a shell's history
+            keys.put("up", new Harness.RecallOlder());
+            if (!h.draft().isEmpty()) {
+                keys.put("down", new Harness.RecallNewer());
+            }
+        }
+        editor = editor.captures(java.util.Map.copyOf(keys));
         editor = editor.autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground())
                 .height(height));
         // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,
@@ -1898,6 +1909,12 @@ final class HarnessView {
     }
 
     static Node.Box<Pad.Msg> diffLine(Diff.Line line, Node<Pad.Msg> content, DiffCode.Layout layout, Kit<Pad.Msg> k) {
+        return diffLine(line, content, layout, 0, k);
+    }
+
+    /** A diff row whose sign and numbers are at the code size {@code size} ({@code 0}: the small size). */
+    static Node.Box<Pad.Msg> diffLine(Diff.Line line, Node<Pad.Msg> content, DiffCode.Layout layout, float size,
+                                      Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var mono = t.fonts().mono();
@@ -1916,20 +1933,22 @@ final class HarnessView {
             case REMOVED -> t.destructive();
             case SAME -> t.mutedForeground();
         };
-        var oldNumber = diffNumber(line.oldLine(), k);
-        var newNumber = diffNumber(line.newLine(), k);
+        var oldNumber = diffNumber(line.oldLine(), size, k);
+        var newNumber = diffNumber(line.newLine(), size, k);
         var numbers = switch (layout) {
             case UNIFIED -> ui.row(oldNumber, newNumber).gap(t.space(1));
             case BEFORE -> oldNumber;
             case AFTER -> newNumber;
         };
-        return ui.row(numbers, k.text(sign, Type.XS).fontFamily(mono).color(ink).width(14), content)
-                .gap(t.space(1)).padding(Insets.symmetric(t.space(0.5f), t.space(3))).background(tint);
+        var signed = k.text(sign, Type.XS).fontFamily(mono).color(ink).width(14);
+        return ui.row(numbers, size > 0 ? signed.fontSize(size).lineHeight(DiffCode.LINE) : signed, content)
+                .gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(0.5f), t.space(3))).background(tint);
     }
 
-    private static Node.Text<Pad.Msg> diffNumber(int line, Kit<Pad.Msg> k) {
+    private static Node.Text<Pad.Msg> diffNumber(int line, float size, Kit<Pad.Msg> k) {
         var t = k.theme();
-        return k.text(line > 0 ? String.valueOf(line) : "", Type.XS).fontFamily(t.fonts().mono())
-                .color(t.mutedForeground().withAlpha(0.7)).width(40);
+        var number = k.text(line > 0 ? String.valueOf(line) : "", Type.XS).fontFamily(t.fonts().mono())
+                .color(t.mutedForeground().withAlpha(0.7)).width(size > 0 ? size * 3.4f : 40);
+        return size > 0 ? number.fontSize(size).lineHeight(DiffCode.LINE) : number;
     }
 }
