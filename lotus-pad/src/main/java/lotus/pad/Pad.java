@@ -41,7 +41,7 @@ public final class Pad {
      * tab strip, closing, pinning, renaming, reloading) takes a {@code Tab}; code that only makes sense for text
      * takes a {@code Doc}, reached through {@link Model#doc()} or {@link #asText()}.
      */
-    public sealed interface Tab permits Doc, Picture, Other, Results, Preview, Diff {
+    public sealed interface Tab permits Doc, Picture, Other, Results, Preview, Diff, Term {
 
         /** Unique for the session: keys the tab's view, so each keeps its own state. */
         int id();
@@ -87,7 +87,7 @@ public final class Pad {
         default Optional<Doc> asText() {
             return switch (this) {
                 case Doc d -> Optional.of(d);
-                case Picture _, Other _, Results _, Preview _, Diff _ -> Optional.empty();
+                case Picture _, Other _, Results _, Preview _, Diff _, Term _ -> Optional.empty();
             };
         }
     }
@@ -260,6 +260,45 @@ public final class Pad {
 
         @Override
         public Preview moved(Path p) {
+            return this;
+        }
+    }
+
+    /**
+     * A terminal of the panel under the editor shown as a tab of the editor area instead ({@link Terminals}): the
+     * terminal and its program stay the panel's, the tab only draws it. Closing the tab ends the terminal; Move to
+     * Bottom Panel gives it back to the panel.
+     *
+     * @param id       see {@link Tab#id}
+     * @param terminal the terminal's id in {@link Terminals.State}
+     * @param name     what its tab shows: the terminal's title when it moved
+     * @param preview  see {@link Tab#preview}
+     * @param pinned   see {@link Tab#pinned}
+     */
+    public record Term(int id, int terminal, String name, boolean preview, boolean pinned) implements Tab {
+
+        @Override
+        public Optional<Path> path() {
+            return Optional.empty();
+        }
+
+        @Override
+        public boolean dirty() {
+            return false;
+        }
+
+        @Override
+        public Term pinned(boolean on) {
+            return new Term(id, terminal, name, false, on);
+        }
+
+        @Override
+        public Term kept() {
+            return new Term(id, terminal, name, false, pinned);
+        }
+
+        @Override
+        public Term moved(Path p) {
             return this;
         }
     }
@@ -1313,8 +1352,8 @@ public final class Pad {
         if (m.menu().isPresent() && !(msg instanceof Menus.ShowMenu) && !background(msg)) {
             m = m.menu(Optional.empty()); // whatever the user does next, the menu closes
         }
-        var next = Workbench.reveal(m, Outline.follow(Blame.follow(Changes.follow(m, msg, Code.follow(m, msg,
-                react(m, msg, env), env), env), env), env));
+        var next = Terminals.follow(m, msg, Workbench.reveal(m, Outline.follow(Blame.follow(Changes.follow(m, msg,
+                Code.follow(m, msg, react(m, msg, env), env), env), env), env)), env);
         var folders = watched(next.state());
         if (env.watcher() == Watcher.NONE || folders.equals(watched(m)) && !(msg instanceof FolderChosen)) {
             return next;

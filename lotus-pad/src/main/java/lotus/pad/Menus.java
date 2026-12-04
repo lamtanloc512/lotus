@@ -40,7 +40,11 @@ final class Menus {
 
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
-            Project, Branches, GitFile, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout {
+            Project, Branches, GitFile, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout, TerminalTab {
+    }
+
+    /** A terminal's tab in the panel under the editor: move it to the editor area, clear it, close it. */
+    record TerminalTab(int id, boolean inEditor) implements Target {
     }
 
     /** The editor's panes: split the focused one, or lay them out as one, two or three of equal size. */
@@ -580,6 +584,13 @@ final class Menus {
                     out.add(item("Delete…", new DeleteAsk(path)).destructive());
                 }
             }
+            case TerminalTab(var id, var inEditor) -> {
+                out.add(item("Move to Editor Area", new Terminals.ToEditor(id)).icon(Icons.COLUMNS_2));
+                out.add(item("New Terminal", new Terminals.NewShell(Optional.empty())).icon(Icons.PLUS));
+                out.add(item("Clear", new Terminals.Clear(id)));
+                out.add(MenuEntry.separator());
+                out.add(item("Close", new Terminals.Close(id)).icon(Icons.X));
+            }
             case Tab(var i) -> {
                 var d = m.docs().get(Math.clamp(i, 0, m.docs().size() - 1));
                 int n = m.docs().size();
@@ -598,6 +609,11 @@ final class Menus {
                     out.add(MenuEntry.separator());
                     out.add(item(finder, new Reveal(p)).icon(Icons.FOLDER_OPEN));
                 });
+                if (d instanceof Pad.Term term) {
+                    out.add(item("Move to Bottom Panel", new Terminals.ToPanel(term.terminal())).icon(Icons.TERMINAL));
+                    out.add(item("Clear", new Terminals.Clear(term.terminal())));
+                    out.add(MenuEntry.separator());
+                }
                 out.add(item(d.pinned() ? "Unpin Tab" : "Pin Tab", new Pin(i, !d.pinned())).icon(Icons.PIN));
                 if (d.preview()) {
                     out.add(item("Keep Open", new Pad.Keep(i)));

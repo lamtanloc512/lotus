@@ -135,6 +135,51 @@ class TerminalsTest {
         return app.state().terminals().shown().orElseThrow();
     }
 
+    /** The editor tabs that show a terminal. */
+    private static List<Pad.Term> terms(Headless<Pad.Model, Pad.Msg> app) {
+        return app.state().docs().stream().filter(d -> d instanceof Pad.Term).map(d -> (Pad.Term) d).toList();
+    }
+
+    /**
+     * A terminal moves to the editor area as a tab and leaves the panel, keeps its program and takes its input there;
+     * Move to Bottom Panel gives it back, still running; closing its editor tab ends it.
+     */
+    @Example
+    void aTerminalMovesToTheEditorAreaAndBack() {
+        var app = pad().send(new Terminals.Toggle()).settle();
+        int id = shown(app).id();
+        out(app, id, "hello from the shell");
+        app.send(new Terminals.ToEditor(id)).settle();
+        assertThat(terms(app)).singleElement().satisfies(t -> assertThat(t.terminal()).isEqualTo(id));
+        assertThat(Terminals.inPanel(app.state())).isEmpty();
+        assertThat(app.state().terminals().open()).as("the panel had nothing else").isFalse();
+        assertThat(app.dump()).contains("hello from the shell");
+        app.send(new Terminals.Typed(id, "ls\n")).settle();
+        assertThat(port.written.toString()).contains("ls");
+        app.send(new Terminals.ToPanel(id)).settle();
+        assertThat(terms(app)).isEmpty();
+        assertThat(app.state().terminals().open()).isTrue();
+        assertThat(Terminals.panelShown(app.state()).map(Terminals.Tab::id)).contains(id);
+        assertThat(port.stopped).isEmpty();
+        app.send(new Terminals.ToEditor(id)).settle();
+        app.send(new Pad.CloseActive()).settle();
+        assertThat(terms(app)).isEmpty();
+        assertThat(app.state().terminals().tab(id)).as("closing its tab ends it").isEmpty();
+        assertThat(port.stopped).containsExactly(Terminals.Tab.pid(id));
+    }
+
+    /** A new terminal can start in the editor area; the panel's own terminals stay in it. */
+    @Example
+    void aNewTerminalCanStartInTheEditorArea() {
+        var app = pad().send(new Terminals.Toggle()).settle();
+        int panel = shown(app).id();
+        app.send(new Terminals.NewInEditor()).settle();
+        assertThat(terms(app)).hasSize(1);
+        assertThat(terms(app).getFirst().terminal()).isNotEqualTo(panel);
+        assertThat(Terminals.inPanel(app.state())).extracting(Terminals.Tab::id).containsExactly(panel);
+        assertThat(app.state().tab()).containsInstanceOf(Pad.Term.class);
+    }
+
     @Example
     void theKeyOpensAShellInTheProjectSizedToThePanel() {
         var app = pad();

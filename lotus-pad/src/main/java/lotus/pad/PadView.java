@@ -404,6 +404,7 @@ final class PadView {
             Node<Msg> lead = problems ? ReferencesView.problemsLead(m, k)
                     : d instanceof Pad.Results ? k.tabIcon(Icons.SEARCH, shown)
                     : d instanceof Pad.Preview ? k.tabIcon(Icons.EYE, shown)
+                    : d instanceof Pad.Term ? k.tabIcon(Icons.TERMINAL, shown)
                     : d.readOnly() ? ui.row(icons ? fileGlyph(k, d.name(), GLYPH) : ui.row(),
                     k.icon(Icons.LOCK, 11).color(t.mutedForeground())).gap(t.space(0.5f)).align(Align.CENTER)
                     : icons ? fileGlyph(k, d.name(), GLYPH) : ui.row();
@@ -461,7 +462,8 @@ final class PadView {
             return Optional.empty();
         }
         var d = tab.get();
-        Node<Msg> lead = d instanceof Pad.Results ? k.tabIcon(Icons.SEARCH, true) : fileGlyph(k, d.name(), GLYPH);
+        Node<Msg> lead = d instanceof Pad.Results ? k.tabIcon(Icons.SEARCH, true)
+                : d instanceof Pad.Term ? k.tabIcon(Icons.TERMINAL, true) : fileGlyph(k, d.name(), GLYPH);
         var pill = k.tab(lead, d.title(), true, d.preview(), ui.row().width(0), new Pad.Remembered())
                 .border(1, t.primary().withAlpha(0.7)).shadow(k.shadowLg()).opacity(0.92f);
         return Optional.of(ui.column(ui.row(pill)).padding(Insets.of(drop.get().y() + 10, 0, 0, drop.get().x() + 12))
@@ -637,6 +639,7 @@ final class PadView {
                     case Pad.Results r -> ReferencesView.view(m, r, k);
                     case Pad.Preview pv -> MdPreview.view(m, pv, k);
                     case Pad.Diff diff -> GitPanel.tab(diff, m.colours(k.theme()), k);
+                    case Pad.Term term -> Terminals.inEditor(m, term, k);
                 }).orElseGet(() -> empty(k));
                 var body = droppable(m, l.id(), inside, k);
                 float opacity = m.prefs().options().number("active_pane_modifiers.inactive_opacity");
@@ -662,6 +665,7 @@ final class PadView {
             case Pad.Results r -> ReferencesView.view(m, r, k);
             case Pad.Preview p -> MdPreview.view(m, p, k);
             case Pad.Diff diff -> GitPanel.tab(diff, m.colours(k.theme()), k);
+            case Pad.Term term -> Terminals.inEditor(m, term, k);
         }).orElseGet(() -> empty(k));
     }
 

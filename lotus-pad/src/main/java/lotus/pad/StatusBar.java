@@ -487,6 +487,7 @@ final class StatusBar {
             case Pad.Preview _ -> out.add(text(k, "Markdown preview", t.mutedForeground(), 0).key("summary"));
             case Pad.Diff d -> out.add(text(k, (d.staged() ? "Staged" : "Not staged") + " diff of " + d.file(),
                     t.mutedForeground(), 0).key("summary"));
+            case Pad.Term _ -> out.add(text(k, "Terminal", t.mutedForeground(), 0).key("summary"));
         }
     }
 }

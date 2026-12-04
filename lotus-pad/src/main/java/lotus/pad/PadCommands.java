@@ -166,6 +166,13 @@ final class PadCommands {
                 Command.send("view.previous-pane", "Focus Previous Pane", "View", new Panes.FocusNext(-1)),
                 Command.send("view.close-pane", "Close Pane", "View", new Panes.ClosePane()),
                 Command.send("terminal.new", "New Terminal", "Terminal", new Terminals.NewShell(Optional.empty())),
+                Command.send("terminal.new-in-editor", "New Terminal in Editor Area", "Terminal",
+                        new Terminals.NewInEditor()),
+                Command.when("terminal.to-editor", "Move Terminal to Editor Area", "Terminal",
+                        m -> Terminals.panelShown(m).filter(t -> m.terminals().open())
+                                .map(t -> (Msg) new Terminals.ToEditor(t.id()))),
+                Command.when("terminal.to-panel", "Move Terminal to Bottom Panel", "Terminal",
+                        m -> m.tab().filter(t -> t instanceof Pad.Term).map(t -> (Msg) new Terminals.ToPanel(((Pad.Term) t).terminal()))),
                 Command.send("task.run", "Run Task…", "Terminal", new Tasks.Show()),
                 Command.send("find.in-files", "Find in Files…", "Find", new ProjectSearch.Show()),
                 Command.send("task.tests", "Run Tests", "Terminal", new Tasks.RunTests()),
