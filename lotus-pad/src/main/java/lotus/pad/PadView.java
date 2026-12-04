@@ -83,12 +83,15 @@ final class PadView {
             parts.add(ActivityBar.view(m, k).key("activity"));
         }
         if (m.sidebar()) {
-            var side = shrinking(agent ? HarnessView.sidebar(m, k) : sidebar(m, k), Prefs.SIDEBAR_MIN);
+            // the sidebar is a panel of its own, as the content and the right panel are
+            var side = shrinking(card(agent ? HarnessView.sidebar(m, k) : sidebar(m, k), k), Prefs.SIDEBAR_MIN);
             parts.add(side.key("sidebar"));
-            parts.add(ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Pad.ResizeSidebar::new).key("splitter"));
+            float lead = agent ? t.space(2) : ActivityBar.WIDTH;
+            parts.add(ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, d -> new Pad.ResizeSidebar(d, lead))
+                    .key("splitter"));
         }
         parts.add(content.key("content"));
-        boolean edge = agent && !m.sidebar();
+        boolean edge = agent; // the Editor view's activity bar keeps its own room from the edge
         Node.Box<Msg> below = ui.row(parts).padding(Insets.of(0, t.space(2), t.space(2), edge ? t.space(2) : 0));
         var root = ui.column(toolbar(m, k, chrome), below.grow(1));
         root = root.background(shell(t));
@@ -104,6 +107,13 @@ final class PadView {
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
         return keys(stacked(layers), m);
+    }
+
+    /** {@code panel} drawn as the content is: on the background, rounded, with a border and a faint shadow. */
+    private static Node<Msg> card(Node<Msg> panel, Kit<Msg> k) {
+        var t = k.theme();
+        return panel instanceof Node.Box<Msg> box ? box.radius(t.radiusXl()).border(1, t.border())
+                .background(t.background()).shadow(k.shadowXs()).clip() : panel;
     }
 
     /**

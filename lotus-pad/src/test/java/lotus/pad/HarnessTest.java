@@ -689,14 +689,15 @@ class HarnessTest {
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted(), saved::add);
         var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
-        float edge = app.state().prefs().sidebar() + Pad.SPLITTER / 2;
-        app.feedDrag(edge, 400, 364, 420).settle();
+        float lead = Theme.light().space(2); // the margin that keeps the sidebar's panel off the window's edge
+        float edge = lead + app.state().prefs().sidebar() + Pad.SPLITTER / 2;
+        app.feedDrag(edge, 400, lead + 364, 420).settle();
         assertThat(app.state().prefs().sidebar()).isEqualTo(360);
         assertThat(saved).extracting(Prefs::sidebar).containsExactly(360);
-        app.feedDrag(364, 400, Prefs.SIDEBAR_MIN - 20, 400).settle(); // a little below the least width: it holds
+        app.feedDrag(lead + 364, 400, lead + Prefs.SIDEBAR_MIN - 20, 400).settle(); // a little below the least width: it holds
         assertThat(app.state().sidebar()).isTrue();
         assertThat(app.state().prefs().sidebar()).isEqualTo(Prefs.SIDEBAR_MIN);
-        app.feedDrag(Prefs.SIDEBAR_MIN + Pad.SPLITTER / 2, 400, 30, 400).settle(); // well below: it closes
+        app.feedDrag(lead + Prefs.SIDEBAR_MIN + Pad.SPLITTER / 2, 400, lead + 30, 400).settle(); // well below: it closes
         assertThat(app.state().sidebar()).isFalse();
         assertThat(app.state().prefs().sidebar()).isEqualTo(Prefs.SIDEBAR_MIN); // and opens at its last width
         app.key("mod-b").settle();
