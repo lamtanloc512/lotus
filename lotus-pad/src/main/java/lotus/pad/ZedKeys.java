@@ -153,6 +153,11 @@ final class ZedKeys {
         app(out, "task.run", "task::Spawn", "mod-shift-r", "alt-shift-t");
         app(out, "task.rerun", "task::Rerun", "mod-alt-r", "alt-t|mod-shift-r");
         app(out, "git.toggle-blame", "git::Blame", "mod-alt-g b", "alt-g b");
+        app(out, "git.toggle-change", "editor::ToggleSelectedDiffHunks", "mod-quote");
+        app(out, "git.expand-changes", "editor::ExpandAllDiffHunks", "mod-shift-quote");
+        app(out, "git.collapse-changes", "editor::CollapseAllDiffHunks", "");
+        app(out, "git.stage-change", "git::ToggleStaged", "mod-alt-y", "ctrl-alt-y");
+        app(out, "git.restore-change", "git::Restore", "mod-alt-z", "ctrl-alt-z");
         in(out, GIT, "git.commit", "git::Commit", "mod-enter");
         in(out, GIT, "git.stage-all", "git::StageAll", "mod-ctrl-y", "ctrl-space");
         in(out, GIT, "git.unstage-all", "git::UnstageAll", "mod-ctrl-shift-y", "ctrl-shift-space");

@@ -39,16 +39,22 @@ class GutterLawsTest {
     @Provide
     Arbitrary<Buffer> buffers() {
         var run = Combinators.combine(Arbitraries.integers().between(0, 3), Arbitraries.integers().between(1, 4),
-                Arbitraries.of(Kind.class)).as((gap, length, kind) -> new int[]{gap, length, kind.ordinal()});
+                Arbitraries.of(Kind.class), Arbitraries.integers().between(1, 3))
+                .as((gap, length, kind, gone) -> new int[]{gap, length, kind.ordinal(), gone});
         return Combinators.combine(run.list().ofMaxSize(6), Arbitraries.integers().between(0, 4)).as((runs, extra) -> {
             var marks = new ArrayList<Mark>();
             int at = 0;
+            int base = 0;
             for (var r : runs) {
-                int from = at + r[0] + (marks.isEmpty() ? 0 : 1);
+                int gap = r[0] + (marks.isEmpty() ? 0 : 1);
+                int from = at + gap;
+                int baseFrom = base + gap;
                 var kind = Kind.values()[r[2]];
                 int to = kind == Kind.REMOVED ? from : from + r[1];
-                marks.add(new Mark(from, to, kind));
+                int baseTo = kind == Kind.ADDED ? baseFrom : baseFrom + r[3];
+                marks.add(new Mark(from, to, baseFrom, baseTo));
                 at = to;
+                base = baseTo;
             }
             return new Buffer(at + extra, List.copyOf(marks));
         });
@@ -141,7 +147,7 @@ class GutterLawsTest {
         var after = Gutter.follow(c.buffer().marks(), e);
         for (var m : c.buffer().marks()) {
             if (m.from() > e.to()) {
-                assertThat(after).contains(new Mark(m.from() + delta, m.to() + delta, m.kind()));
+                assertThat(after).contains(new Mark(m.from() + delta, m.to() + delta, m.baseFrom(), m.baseTo()));
             }
         }
     }
@@ -192,17 +198,60 @@ class GutterLawsTest {
                 @@ -9 +10,0 @@
                 -i
                 """);
-        assertThat(Gutter.marks(p)).containsExactly(new Mark(1, 3, Kind.ADDED), new Mark(6, 7, Kind.MODIFIED),
-                new Mark(10, 10, Kind.REMOVED));
+        assertThat(Gutter.marks(p)).containsExactly(new Mark(1, 3, 1, 1), new Mark(6, 7, 4, 5),
+                new Mark(10, 10, 8, 9));
     }
 
     @Example
     void typingInAnAddedLineKeepsItAdded() {
-        var marks = List.of(new Mark(2, 4, Kind.ADDED), new Mark(8, 8, Kind.REMOVED));
+        var marks = List.of(new Mark(2, 4, 2, 2), new Mark(8, 8, 6, 7));
         assertThat(Gutter.follow(marks, Edit.between("a\nb\nx\ny\nc\n", "a\nb\nx\nyy\nc\n")))
-                .containsExactly(new Mark(2, 4, Kind.ADDED), new Mark(8, 8, Kind.REMOVED));
+                .containsExactly(new Mark(2, 4, 2, 2), new Mark(8, 8, 6, 7));
         assertThat(Gutter.follow(marks, new Edit(5, 6, 1)))
-                .containsExactly(new Mark(2, 4, Kind.ADDED), new Mark(5, 6, Kind.MODIFIED), new Mark(8, 8, Kind.REMOVED));
-        assertThat(Gutter.follow(marks, new Edit(2, 4, 0))).containsExactly(new Mark(6, 6, Kind.REMOVED));
+                .containsExactly(new Mark(2, 4, 2, 2), new Mark(5, 6, 3, 4), new Mark(8, 8, 6, 7));
+        assertThat(Gutter.follow(marks, new Edit(2, 4, 0))).containsExactly(new Mark(6, 6, 6, 7));
+    }
+
+    /** The buffer with each mark's base lines put back over its own lines: the base, when the marks are exact. */
+    static List<String> restored(List<String> buffer, List<String> base, List<Mark> marks) {
+        var out = new ArrayList<String>();
+        int at = 0;
+        for (var m : marks) {
+            out.addAll(buffer.subList(at, m.from()));
+            out.addAll(base.subList(m.baseFrom(), m.baseTo()));
+            at = m.to();
+        }
+        out.addAll(buffer.subList(at, buffer.size()));
+        return out;
+    }
+
+    private static List<String> texts(List<Patch.Line> script, java.util.function.Predicate<Patch.Line> side) {
+        return script.stream().filter(side).map(Patch.Line::text).toList();
+    }
+
+    @Property(tries = 1000)
+    void puttingEveryMarksBaseLinesBackGivesTheBase(@ForAll("scripts") List<Patch.Line> script,
+                                                    @ForAll @IntRange(max = 4) int context) {
+        var base = texts(script, Scripts::onOldSide);
+        var buffer = texts(script, Scripts::onNewSide);
+        assertThat(restored(buffer, base, Gutter.marks(Patch.of(script, context)))).isEqualTo(base);
+    }
+
+    @Property(tries = 1000)
+    void followedMarksStillGiveTheBaseBack(@ForAll("scripts") List<Patch.Line> script,
+                                           @ForAll @IntRange(max = 40) int x, @ForAll @IntRange(max = 40) int y,
+                                           @ForAll @IntRange(max = 3) int written) {
+        var base = texts(script, Scripts::onOldSide);
+        var buffer = texts(script, Scripts::onNewSide);
+        int from = Math.min(Math.min(x, y), buffer.size());
+        int to = Math.min(Math.max(x, y), buffer.size());
+        var edited = new ArrayList<>(buffer.subList(0, from));
+        for (int i = 0; i < written; i++) {
+            edited.add("typed " + i);
+        }
+        edited.addAll(buffer.subList(to, buffer.size()));
+        var marks = Gutter.follow(Gutter.marks(Patch.of(script, 0)), new Edit(from, to, written));
+        assertThat(restored(edited, base, marks)).isEqualTo(base);
+        assertWellFormed(marks, edited.size());
     }
 }

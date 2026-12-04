@@ -16,10 +16,17 @@ import java.util.Objects;
  * the last space that fits, or where the row is full when no space does; a character is never split, nor a row
  * left empty. A caret at the place a line is cut is on the row that begins there.
  *
+ * <p>Rows that are not text ({@link Space}: an {@link lotus.api.InlineBlock}'s) can stand above a line. They are
+ * counted apart: {@link #rows()} and everything about a row are the text's rows alone, which the caret moves over, and
+ * {@link #top} says where a text row stands on screen once the spaces above it are counted. A space above a hidden
+ * line is not shown.
+ *
  * <p>Laws ({@code DisplayMapLawsTest}): with no folds and no wrap, row {@code r} is line {@code r}; the rows of a
  * shown line, put together, are the line, and no row shows a hidden line; no row is wider than {@code wrap}
  * unless it holds one character; {@code rowOf} of a row's start is that row, and rows go down as offsets go up;
- * {@code offset(rowOf(o), column(o))} is {@code o}.
+ * {@code offset(rowOf(o), column(o))} is {@code o}. With spaces ({@code SpacesLawsTest}): the text rows are the
+ * same as without; each stands on its own screen row, in order; a screen row is a text row's or a space's, never
+ * both; the screen rows are the text rows and the shown spaces' rows; with no spaces a row's top is the row.
  */
 public final class DisplayMap {
 
@@ -51,23 +58,53 @@ public final class DisplayMap {
         }
     }
 
+    /**
+     * Rows that are not text above line {@code line} (the line count: after the last line).
+     *
+     * @param line the line they stand above
+     * @param rows how many
+     */
+    public record Space(int line, int rows) {
+        public Space {
+            if (line < 0 || rows < 0) {
+                throw new IllegalArgumentException("bad space " + rows + " above " + line);
+            }
+        }
+    }
+
+    /**
+     * A space as shown.
+     *
+     * @param index which of the spaces asked for, in the order given
+     * @param top   its first screen row
+     * @param rows  how many screen rows it takes
+     */
+    public record Placed(int index, int top, int rows) {
+    }
+
     private final Lines lines;
     private final List<Fold> folds;
     private final int wrap;
+    private final List<Space> spaces;
+    /** Each text row's screen row, and the screen row count last, when spaces are shown; null when none are. */
+    private int[] tops;
+    private List<Placed> placed = List.of();
     /** Each row's line and start, when the map is not the identity; null when it is. */
     private final int[] rowLine;
     private final int[] rowStart;
     /** Each line's first row (a hidden line: its header's), when not the identity. */
     private final int[] lineRow;
 
-    private DisplayMap(Lines lines, List<Fold> folds, int wrap) {
+    private DisplayMap(Lines lines, List<Fold> folds, int wrap, List<Space> spaces) {
         this.lines = lines;
         this.folds = folds;
         this.wrap = wrap;
+        this.spaces = spaces;
         if (folds.isEmpty() && wrap <= 0) {
             rowLine = null;
             rowStart = null;
             lineRow = null;
+            place();
             return;
         }
         boolean[] hidden = new boolean[lines.count()];
@@ -98,6 +135,46 @@ public final class DisplayMap {
         }
         rowLine = rl.toArray();
         rowStart = rs.toArray();
+        place();
+    }
+
+    /** Works out where the shown spaces stand: above their line's first row, or after the last row. */
+    private void place() {
+        if (spaces.stream().allMatch(sp -> sp.rows() == 0)) {
+            return;
+        }
+        int n = rows();
+        var at = new ArrayList<List<Integer>>(n + 1);
+        for (int r = 0; r <= n; r++) {
+            at.add(null);
+        }
+        for (int i = 0; i < spaces.size(); i++) {
+            var sp = spaces.get(i);
+            if (sp.rows() == 0 || sp.line() > lines.count() || sp.line() < lines.count() && hidden(sp.line())) {
+                continue;
+            }
+            int r = sp.line() == lines.count() ? n : firstRow(sp.line());
+            if (at.get(r) == null) {
+                at.set(r, new ArrayList<>(1));
+            }
+            at.get(r).add(i);
+        }
+        var shown = new ArrayList<Placed>();
+        var t = new int[n + 1];
+        int offset = 0;
+        for (int r = 0; r <= n; r++) {
+            if (at.get(r) != null) {
+                for (int i : at.get(r)) {
+                    shown.add(new Placed(i, r + offset, spaces.get(i).rows()));
+                    offset += spaces.get(i).rows();
+                }
+            }
+            t[r] = r + offset;
+        }
+        if (!shown.isEmpty()) {
+            tops = t;
+            placed = List.copyOf(shown);
+        }
     }
 
     /**
@@ -106,10 +183,15 @@ public final class DisplayMap {
      * more than the fold around it.
      */
     public static DisplayMap of(Lines lines, List<Fold> folds, int wrap) {
+        return of(lines, folds, wrap, List.of());
+    }
+
+    /** As {@link #of(Lines, List, int)}, with {@code spaces} standing above their lines. */
+    public static DisplayMap of(Lines lines, List<Fold> folds, int wrap, List<Space> spaces) {
         Objects.requireNonNull(lines, "lines");
         var kept = folds.stream().filter(f -> f.header() < lines.count() - 1).sorted(
                 java.util.Comparator.comparingInt(Fold::header)).toList();
-        return new DisplayMap(lines, kept, wrap);
+        return new DisplayMap(lines, kept, wrap, List.copyOf(spaces));
     }
 
     /** The maps made last, by text (the same instance), folds and wrap: making one that wraps reads every line. */
@@ -120,28 +202,29 @@ public final class DisplayMap {
         }
     };
 
-    private record Key(Object text, List<Fold> folds, int wrap) {
+    private record Key(Object text, List<Fold> folds, int wrap, List<Space> spaces) {
         @Override
         public boolean equals(Object o) {
-            return o instanceof Key k && k.text == text && k.folds.equals(folds) && k.wrap == wrap;
+            return o instanceof Key k && k.text == text && k.folds.equals(folds) && k.wrap == wrap
+                    && k.spaces.equals(spaces);
         }
 
         @Override
         public int hashCode() {
-            return System.identityHashCode(text) * 31 + folds.hashCode() * 7 + wrap;
+            return System.identityHashCode(text) * 31 + folds.hashCode() * 7 + wrap + spaces.hashCode() * 13;
         }
     }
 
-    /** As {@link #of(Lines, List, int)}, remembering the last few made, since a frame asks for one many times. */
-    static DisplayMap cached(Lines lines, List<Fold> folds, int wrap) {
-        if (folds.isEmpty() && wrap <= 0) {
+    /** As {@link #of(Lines, List, int, List)}, remembering the last few made, since a frame asks for one many times. */
+    static DisplayMap cached(Lines lines, List<Fold> folds, int wrap, List<Space> spaces) {
+        if (folds.isEmpty() && wrap <= 0 && spaces.isEmpty()) {
             return of(lines);
         }
-        var key = new Key(lines.text(), List.copyOf(folds), wrap);
+        var key = new Key(lines.text(), List.copyOf(folds), wrap, List.copyOf(spaces));
         synchronized (MADE) {
             var map = MADE.get(key);
             if (map == null) {
-                map = of(lines, folds, wrap);
+                map = of(lines, folds, wrap, spaces);
                 MADE.put(key, map);
             }
             return map;
@@ -150,7 +233,7 @@ public final class DisplayMap {
 
     /** One row per line. */
     public static DisplayMap of(Lines lines) {
-        return new DisplayMap(lines, List.of(), 0);
+        return new DisplayMap(lines, List.of(), 0, List.of());
     }
 
     /** Where a line of text {@code s} is cut into rows of at most {@code wrap} columns: the rows' starts, 0 first. */
@@ -199,6 +282,59 @@ public final class DisplayMap {
     /** The wrap width in display columns; 0 when it does not wrap. */
     public int wrap() {
         return Math.max(0, wrap);
+    }
+
+    /** The spaces asked for, in the order given. */
+    public List<Space> spaces() {
+        return spaces;
+    }
+
+    /** The spaces shown, top to bottom, with where each stands. */
+    public List<Placed> placed() {
+        return placed;
+    }
+
+    /** The screen row text row {@code r} stands on; {@code rows()} gives the screen row count. */
+    public int top(int r) {
+        return tops == null ? r : tops[r];
+    }
+
+    /** How many rows the screen holds: the text's and the shown spaces'. */
+    public int screenRows() {
+        return top(rows());
+    }
+
+    /** The text row on screen row {@code s}, or -1 when a space or nothing stands there. */
+    public int rowOnScreen(int s) {
+        if (s < 0 || s >= screenRows()) {
+            return -1;
+        }
+        int r = atOrAbove(s);
+        return top(r) == s ? r : -1;
+    }
+
+    /** The last text row standing on or above screen row {@code s}; the first row when none does. */
+    public int atOrAbove(int s) {
+        if (tops == null) {
+            return Math.clamp(s, 0, rows() - 1);
+        }
+        int lo = 0;
+        int hi = rows() - 1;
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            if (tops[mid] <= s) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return lo;
+    }
+
+    /** The first text row standing on or below screen row {@code s}; the last row when none does. */
+    public int atOrBelow(int s) {
+        int r = atOrAbove(s);
+        return top(r) >= s || r == rows() - 1 ? r : r + 1;
     }
 
     /** Whether a row is a line. */
@@ -304,17 +440,17 @@ public final class DisplayMap {
     @Override
     public boolean equals(Object o) {
         return o instanceof DisplayMap d && d.lines.text().equals(lines.text()) && d.folds.equals(folds)
-                && d.wrap() == wrap();
+                && d.wrap() == wrap() && d.spaces.equals(spaces);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(folds, wrap());
+        return Objects.hash(folds, wrap(), spaces);
     }
 
     @Override
     public String toString() {
-        return "DisplayMap[rows=" + rows() + ", folds=" + folds + ", wrap=" + wrap() + "]";
+        return "DisplayMap[rows=" + rows() + ", folds=" + folds + ", wrap=" + wrap() + ", spaces=" + spaces + "]";
     }
 
     /** A growing list of ints. */

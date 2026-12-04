@@ -99,6 +99,26 @@ public final class TreeDump {
                         sep = ",";
                     }
                 }
+                var inline = ed.assist().inline();
+                if (!inline.lineTints().isEmpty()) {
+                    out.append(" lineTints=");
+                    var sep = "";
+                    for (var t : inline.lineTints()) {
+                        out.append(sep).append(t.from()).append("..").append(t.to()).append('=').append(hex(t.color()));
+                        sep = ",";
+                    }
+                }
+                for (var block : inline.blocks()) {
+                    out.append(" block@").append(block.line()).append("=\"")
+                            .append(quote(String.join("\n", block.lines())).replace("\n", "\\n")).append('"');
+                    if (!block.actions().isEmpty()) {
+                        out.append('[').append(String.join(",", block.actions().stream()
+                                .map(lotus.api.InlineBlock.Action::label).toList())).append(']');
+                    }
+                }
+                if (inline.onGutterMark().isPresent()) {
+                    out.append(" pressableMarks");
+                }
                 ed.assist().tint().ifPresent(t -> out.append(" tint=").append(t.range().start()).append("..")
                         .append(t.range().end()));
                 ed.assist().ghost().ifPresent(g -> out.append(" ghost=").append(g.at()).append(':')

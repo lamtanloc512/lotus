@@ -4,6 +4,7 @@ import static lotus.git.Repos.commit;
 import static lotus.git.Repos.git;
 import static lotus.git.Repos.write;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -329,8 +330,9 @@ class GitCliTest {
         assertThat(patch.apply(old.toString())).contains(fresh);
         var zero = engine.diff(repo, Compare.UNSTAGED, "f.txt", 0);
         assertThat(zero.hunks()).hasSize(3);
-        assertThat(Gutter.marks(zero)).containsExactly(new Gutter.Mark(2, 3, Gutter.Kind.MODIFIED),
-                new Gutter.Mark(19, 19, Gutter.Kind.REMOVED), new Gutter.Mark(38, 39, Gutter.Kind.MODIFIED));
+        assertThat(Gutter.marks(zero)).extracting(Gutter.Mark::from, Gutter.Mark::to, Gutter.Mark::kind)
+                .containsExactly(tuple(2, 3, Gutter.Kind.MODIFIED), tuple(19, 19, Gutter.Kind.REMOVED),
+                        tuple(38, 39, Gutter.Kind.MODIFIED));
         assertThat(engine.show(repo, Rev.HEAD, "f.txt")).contains(old.toString());
         assertThat(Patch.parse(git(repo, "diff", "--no-color", "-U3", "--", "f.txt")).apply(old.toString()))
                 .isEqualTo(patch.apply(old.toString()));

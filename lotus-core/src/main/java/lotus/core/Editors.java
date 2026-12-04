@@ -28,9 +28,25 @@ final class Editors {
      * @param wrap       whether long lines wrap
      * @param folding    whether lines fold, and the gutter has room for the fold markers
      * @param minimap    whether the editor asks for a minimap
+     * @param blocks     its {@link lotus.api.InlineBlock}s
      */
     record Metrics(TextSpec spec, float lineHeight, float advance, float textLeft, float gutter, boolean wrap,
-                   boolean folding, boolean minimap) {
+                   boolean folding, boolean minimap, List<? extends lotus.api.InlineBlock<?>> blocks) {
+        /** The rows the blocks take above their lines, in the order given, their lines wrapped at {@code wrap}. */
+        List<DisplayMap.Space> spaces(int wrap) {
+            if (blocks.isEmpty()) {
+                return List.of();
+            }
+            var out = new ArrayList<DisplayMap.Space>(blocks.size());
+            for (var block : blocks) {
+                int rows = 0;
+                for (var line : block.lines()) {
+                    rows += wrap > 0 ? DisplayMap.cuts(line, wrap).length : 1;
+                }
+                out.add(new DisplayMap.Space(block.line(), Math.max(rows, block.actions().isEmpty() ? 0 : 1)));
+            }
+            return out;
+        }
         /** The width of the fold column, between the numbers and the text; 0 when lines do not fold. */
         float foldColumn() {
             return folding && gutter > 0 ? FOLD_COLUMN * advance : 0;
@@ -59,7 +75,7 @@ final class Editors {
             gutter = (digits + NUMBERS_BEFORE + NUMBERS_AFTER + (folding ? FOLD_COLUMN : 0)) * advance;
         }
         return new Metrics(spec, lineHeight, advance, gutter + advance, gutter, ed.assist().wrap(), folding,
-                ed.assist().minimap());
+                ed.assist().minimap(), ed.assist().inline().blocks());
     }
 
     /** The display columns a row holds when lines wrap in box {@code b}; 0 when they do not. */
@@ -73,13 +89,14 @@ final class Editors {
 
     /** The rows of {@code area}'s text in box {@code b}: its folds closed, wrapped as the editor asks. */
     static DisplayMap map(Interaction.Area area, Metrics m, Rect b) {
-        return DisplayMap.cached(Lines.of(area.edit().shown()), m.folding() ? area.folds() : List.of(),
-                wrapColumns(m, b));
+        int wrap = wrapColumns(m, b);
+        return DisplayMap.cached(Lines.of(area.edit().shown()), m.folding() ? area.folds() : List.of(), wrap,
+                m.spaces(wrap));
     }
 
     /** How far the text can scroll up: until its last row sits at the bottom. */
     static float maxY(DisplayMap map, Metrics m, Rect box) {
-        return Math.max(0, map.rows() * m.lineHeight() - box.height());
+        return Math.max(0, map.screenRows() * m.lineHeight() - box.height());
     }
 
     /** How far the text can scroll left: until its longest line's end shows, with a little room; not when wrapping. */
@@ -271,9 +288,20 @@ final class Editors {
         return x(map, map.rowOf(i), i, m, text);
     }
 
-    /** The row under {@code p}, kept on the map. */
+    /** The screen row under {@code p}: a text row's or a block's, or past either end. */
+    static int screenRow(Interaction.Area area, Metrics m, Rect box, Point p) {
+        return (int) Math.floor((p.y() - box.y() + area.scrollY()) / m.lineHeight());
+    }
+
+    /** The text row under {@code p}, kept on the map; over a block's rows, the text row below them. */
     private static int rowAt(DisplayMap map, Interaction.Area area, Metrics m, Rect box, Point p) {
-        return Math.clamp((int) Math.floor((p.y() - box.y() + area.scrollY()) / m.lineHeight()), 0, map.rows() - 1);
+        int s = screenRow(area, m, box, p);
+        return s < 0 ? 0 : map.atOrBelow(s);
+    }
+
+    /** Where text row {@code row} stands, its top from the text's top. */
+    static float top(DisplayMap map, int row, Metrics m) {
+        return map.top(row) * m.lineHeight();
     }
 
     /** The index under {@code p}: the nearest caret position on the row under it. */
@@ -297,8 +325,8 @@ final class Editors {
                                         TextMeasurer text) {
         float y = p.y() - box.y() + area.scrollY();
         float x = p.x() - box.x() - m.textLeft() + area.scrollX();
-        int row = (int) Math.floor(y / m.lineHeight());
-        if (y < 0 || x < 0 || row >= map.rows()) {
+        int row = y < 0 ? -1 : map.rowOnScreen((int) Math.floor(y / m.lineHeight()));
+        if (x < 0 || row < 0) {
             return java.util.OptionalInt.empty();
         }
         var r = map.row(row);
@@ -325,7 +353,7 @@ final class Editors {
         var map = map(area, m, box);
         int caret = area.edit().shownCaret();
         int row = map.rowOf(caret);
-        float top = row * m.lineHeight();
+        float top = top(map, row, m);
         float y = area.scrollY();
         if (top < y) {
             y = top;
@@ -349,7 +377,7 @@ final class Editors {
      */
     static Interaction.Area centre(Interaction.Area area, Metrics m, Rect box, TextMeasurer text) {
         var map = map(area, m, box);
-        float top = map.rowOf(area.edit().shownCaret()) * m.lineHeight();
+        float top = top(map, map.rowOf(area.edit().shownCaret()), m);
         boolean visible = top >= area.scrollY() && top + m.lineHeight() <= area.scrollY() + box.height();
         var moved = visible ? area : area.scrolled(area.scrollX(), top - (box.height() - m.lineHeight()) / 2);
         return reveal(clamp(moved, m, box), m, box, text);
@@ -408,8 +436,8 @@ final class Editors {
         var b = box.bounds();
         var map = map(area, m, b);
         float left = b.x() + m.textLeft() - area.scrollX();
-        int first = Math.max(0, Math.min(map.rows() - 1, (int) Math.floor(area.scrollY() / m.lineHeight())));
-        int last = Math.min(map.rows() - 1, (int) Math.floor((area.scrollY() + b.height()) / m.lineHeight()));
+        int first = map.atOrAbove((int) Math.floor(area.scrollY() / m.lineHeight()));
+        int last = map.atOrAbove((int) Math.floor((area.scrollY() + b.height()) / m.lineHeight()));
         var rows = new ArrayList<Interaction.Row>();
         int firstLine = map.row(first).line();
         var colours = Highlights.rows(id, ed.highlighter(), lines, firstLine, map.row(last).line());
@@ -425,7 +453,7 @@ final class Editors {
             var fold = !m.folding() || !firstRow ? Interaction.FoldMark.NONE
                     : closed.contains(r.line()) ? Interaction.FoldMark.FOLDED
                     : Folds.foldable(lines, r.line()) ? Interaction.FoldMark.OPEN : Interaction.FoldMark.NONE;
-            float y = b.y() + i * m.lineHeight() - area.scrollY();
+            float y = b.y() + top(map, i, m) - area.scrollY();
             if (seg.inCells()) { // only the part on screen, from its column
                 float cell = cell(m, text);
                 int c0 = Math.max(0, (int) Math.floor(area.scrollX() / cell) - LONG_ROW_MARGIN);
@@ -467,7 +495,7 @@ final class Editors {
                 int row = map.rowOf(r.head());
                 if (row >= first && row <= last) {
                     carets.add(new Rect(left + x(map, row, r.head(), m, text),
-                            b.y() + row * m.lineHeight() - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight()));
+                            b.y() + top(map, row, m) - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight()));
                 }
             }
         }
@@ -488,7 +516,7 @@ final class Editors {
         if (focused && caretOn && !edit.hasSelection()) {
             int at = edit.shownCaret();
             int row = map.rowOf(at);
-            caret = Optional.of(new Rect(left + x(map, row, at, m, text), b.y() + row * m.lineHeight() - area.scrollY(),
+            caret = Optional.of(new Rect(left + x(map, row, at, m, text), b.y() + top(map, row, m) - area.scrollY(),
                     Interaction.CARET_WIDTH, m.lineHeight()));
         }
         Optional<Rect> composition = edit.composition().map(c -> {
@@ -497,7 +525,8 @@ final class Editors {
             int row = map.rowOf(start);
             float x0 = x(map, row, start, m, text);
             float x1 = x(map, row, end, m, text);
-            return new Rect(left + x0, b.y() + (row + 1) * m.lineHeight() - area.scrollY() - 1, Math.max(0, x1 - x0), 1);
+            return new Rect(left + x0, b.y() + top(map, row, m) + m.lineHeight() - area.scrollY() - 1, Math.max(0, x1 - x0),
+                    1);
         });
         var guides = new ArrayList<Rect>();
         if (ed.indent().guides().isPresent()) {
@@ -507,7 +536,7 @@ final class Editors {
                 if (!r.first(lines)) {
                     continue; // a wrapped line's later rows carry no guides
                 }
-                float y = b.y() + i * m.lineHeight() - area.scrollY();
+                float y = b.y() + top(map, i, m) - area.scrollY();
                 for (int c = 0; c < guideDepth(lines, r.line()); c += step) {
                     guides.add(new Rect(left + text.caretX(" ".repeat(c), m.spec(), c), y, 1, m.lineHeight()));
                 }
@@ -529,13 +558,204 @@ final class Editors {
         var tints = new ArrayList<Rect>();
         ed.assist().tint().map(lotus.api.Tint::range).filter(r -> r.end() <= edit.shown().length() && r.end() > r.start())
                 .ifPresent(r -> spans(map, r.start(), r.end(), first, last, m, b, area, text, tints, false));
+        var bars = toolbars(ed, map, m, b, area, pointer, text);
         var links = new ArrayList<Rect>();
         ed.assist().links().shown().filter(r -> r.end() <= edit.shown().length() && r.end() > r.start())
                 .ifPresent(r -> spans(map, r.start(), r.end(), first, last, m, b, area, text, links, false));
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
                 brackets, caret, carets, composition, guides, waves, links, minimap(id, ed, map, area, m, b),
-                bars(ed, map, first, last, m, b, area), ghost(ed, edit, map, first, last, m, b, left, area, text),
-                ellipses, gutterView(m, b, rows, pointer), tints);
+                bars(ed, map, first, last, m, b, area, pointer), ghost(ed, edit, map, first, last, m, b, left, area, text),
+                ellipses, gutterView(m, b, rows, pointer), tints, bands(ed, map, first, last, m, b, area),
+                blockRows(ed, map, m, b, area, left, bars), bars);
+    }
+
+    // ---- inline blocks and tinted lines ------------------------------------------------------------
+
+    /** The first and last screen rows the editor shows. */
+    private static int[] screenSpan(Interaction.Area area, Metrics m, Rect b) {
+        return new int[]{(int) Math.floor(area.scrollY() / m.lineHeight()),
+                (int) Math.floor((area.scrollY() + b.height()) / m.lineHeight())};
+    }
+
+    /** Where the text area ends on the right: before the minimap, if any. */
+    private static float textRight(Node.Editor<?> ed, Rect b) {
+        return b.x() + b.width() - miniArea(ed, b).map(Rect::width).orElse(0f);
+    }
+
+    /** The blocks' rows and the tinted lines that show, as backgrounds from the gutter's edge to the text's right. */
+    private static List<Interaction.Band> bands(Node.Editor<?> ed, DisplayMap map, int first, int last, Metrics m,
+                                                Rect b, Interaction.Area area) {
+        var inline = ed.assist().inline();
+        if (inline.blocks().isEmpty() && inline.lineTints().isEmpty()) {
+            return List.of();
+        }
+        var out = new ArrayList<Interaction.Band>();
+        float x = b.x() + m.gutter();
+        float width = Math.max(0, textRight(ed, b) - x);
+        var span = screenSpan(area, m, b);
+        for (var p : map.placed()) {
+            var block = inline.blocks().get(p.index());
+            var color = block.style().background();
+            if (color.isEmpty() || p.top() + p.rows() <= span[0] || p.top() > span[1]) {
+                continue;
+            }
+            out.add(new Interaction.Band(new Rect(x, b.y() + p.top() * m.lineHeight() - area.scrollY(), width,
+                    p.rows() * m.lineHeight()), color.get()));
+        }
+        var lines = map.lines();
+        for (var tint : inline.lineTints()) {
+            int to = Math.min(tint.to(), lines.count());
+            for (int i = first; i <= last; i++) {
+                int line = map.row(i).line();
+                if (line >= tint.from() && line < to && !map.hidden(line)) {
+                    out.add(new Interaction.Band(new Rect(x, b.y() + top(map, i, m) - area.scrollY(), width,
+                            m.lineHeight()), tint.color()));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The blocks' rows that show, their text coloured by the block's colour or the editor's highlighter, wrapped as the
+     * editor wraps; a row a block's buttons are drawn over stops before them.
+     */
+    private static List<Interaction.BlockRow> blockRows(Node.Editor<?> ed, DisplayMap map, Metrics m, Rect b,
+                                                        Interaction.Area area, float left,
+                                                        List<Interaction.Toolbar> toolbars) {
+        var blocks = ed.assist().inline().blocks();
+        if (blocks.isEmpty()) {
+            return List.of();
+        }
+        var out = new ArrayList<Interaction.BlockRow>();
+        var span = screenSpan(area, m, b);
+        for (var p : map.placed()) {
+            var block = blocks.get(p.index());
+            if (p.top() + p.rows() <= span[0] || p.top() > span[1]) {
+                continue;
+            }
+            float firstY = b.y() + p.top() * m.lineHeight() - area.scrollY();
+            float stop = toolbars.stream().filter(t -> t.rect().y() <= firstY + m.lineHeight() && t.rect().bottom() > firstY)
+                    .map(t -> t.rect().x() - TOOLBAR_MARGIN / 2).findFirst().orElse(Float.POSITIVE_INFINITY);
+            var color = block.style().color();
+            int state = lotus.api.Highlighter.START;
+            int screen = p.top();
+            for (var raw : block.lines()) {
+                var line = raw.length() > LONG_ROW ? raw.substring(0, LONG_ROW) : raw;
+                var tokens = List.<lotus.api.Highlighter.Token>of();
+                if (color.isEmpty()) {
+                    var lit = ed.highlighter().line(line, state);
+                    state = lit.end();
+                    tokens = lit.tokens();
+                }
+                boolean tabs = line.indexOf('\t') >= 0;
+                var full = tabs ? Lines.expand(line) : line;
+                var cuts = map.wrap() > 0 ? DisplayMap.cuts(line, map.wrap()) : new int[]{0};
+                for (int k = 0; k < cuts.length; k++, screen++) {
+                    if (screen < span[0] || screen > span[1]) {
+                        continue;
+                    }
+                    int e0 = tabs ? Lines.expandedIndex(line, cuts[k]) : cuts[k];
+                    int e1 = k + 1 < cuts.length ? (tabs ? Lines.expandedIndex(line, cuts[k + 1]) : cuts[k + 1])
+                            : full.length();
+                    var seg = new Segment(line, 0, e0, full.substring(e0, e1), tabs);
+                    var runs = tokens.isEmpty() ? tokens : rowRuns(tokens, seg);
+                    float y = b.y() + screen * m.lineHeight() - area.scrollY();
+                    out.add(new Interaction.BlockRow(y, seg.shown(), runs, color, screen == p.top() ? stop
+                            : Float.POSITIVE_INFINITY));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** How far a block's buttons sit inside its first row, and from the text area's right edge, in pixels. */
+    static final float TOOLBAR_INSET = 2, TOOLBAR_MARGIN = 8;
+
+    /** The blocks' buttons whose row shows, laid out from the right end of the block's first row. */
+    static List<Interaction.Toolbar> toolbars(Node.Editor<?> ed, DisplayMap map, Metrics m, Rect b,
+                                              Interaction.Area area, Optional<Point> pointer, TextMeasurer text) {
+        var blocks = ed.assist().inline().blocks();
+        if (blocks.isEmpty()) {
+            return List.of();
+        }
+        var out = new ArrayList<Interaction.Toolbar>();
+        var span = screenSpan(area, m, b);
+        for (var p : map.placed()) {
+            var block = blocks.get(p.index());
+            if (block.actions().isEmpty() || p.top() < span[0] - 1 || p.top() > span[1]
+                    || !block.always() && pointer.filter(at -> over(map, p, block, m, b, area, at)).isEmpty()) {
+                continue;
+            }
+            var spec = TextSpec.of(ed.style().combine(block.actionStyle())).singleLine();
+            float height = m.lineHeight() - 2 * TOOLBAR_INSET;
+            float pad = Math.max(4, height / 3);
+            var widths = new float[block.actions().size()];
+            float total = TOOLBAR_INSET;
+            for (int k = 0; k < widths.length; k++) {
+                var a = block.actions().get(k);
+                widths[k] = a.icon().isPresent() ? height
+                        : text.measure(a.label(), spec, Float.POSITIVE_INFINITY).width() + 2 * pad;
+                total += widths[k] + TOOLBAR_INSET;
+            }
+            float y = b.y() + p.top() * m.lineHeight() - area.scrollY();
+            float x = Math.max(b.x() + m.gutter(), textRight(ed, b) - TOOLBAR_MARGIN - total);
+            var bar = new Rect(x, y + 1, total, m.lineHeight() - 2);
+            var buttons = new ArrayList<Interaction.Button>();
+            float at = x + TOOLBAR_INSET;
+            for (int k = 0; k < widths.length; k++) {
+                var a = block.actions().get(k);
+                var r = new Rect(at, y + TOOLBAR_INSET, widths[k], height);
+                buttons.add(new Interaction.Button(r, a.icon(), a.label(), pointer.filter(r::contains).isPresent()));
+                at += widths[k] + TOOLBAR_INSET;
+            }
+            out.add(new Interaction.Toolbar(bar, block.actionStyle(), spec, buttons, block));
+        }
+        return out;
+    }
+
+    /** Whether {@code at} is on block {@code p}'s rows or on the lines it is about, inside the editor. */
+    private static boolean over(DisplayMap map, DisplayMap.Placed p, lotus.api.InlineBlock<?> block, Metrics m, Rect b,
+                                Interaction.Area area, Point at) {
+        if (!b.contains(at)) {
+            return false;
+        }
+        int end = block.line() + block.follows();
+        int bottom = end >= map.lines().count() ? map.screenRows()
+                : map.top(map.hidden(end) ? map.firstRow(end) + 1 : map.firstRow(end));
+        float y = at.y() - b.y() + area.scrollY();
+        return y >= p.top() * m.lineHeight() && y < bottom * m.lineHeight();
+    }
+
+    /** The message of the block's button under {@code at}, if a button is there. */
+    static <M> Optional<M> actionAt(Node.Editor<M> ed, Interaction.Area area, Metrics m, Rect b, Point at,
+                                    TextMeasurer text) {
+        var blocks = ed.assist().inline().blocks();
+        if (blocks.isEmpty()) {
+            return Optional.empty();
+        }
+        var map = map(area, m, b);
+        for (var bar : toolbars(ed, map, m, b, area, Optional.of(at), text)) {
+            var buttons = bar.buttons();
+            for (int k = 0; k < buttons.size(); k++) {
+                if (buttons.get(k).rect().contains(at)) {
+                    int index = k;
+                    return blocks.stream().filter(block -> block == bar.block()).findFirst()
+                            .map(block -> block.actions().get(index).message());
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Whether {@code at} is on a block's row (not on the gutter beside it). */
+    static boolean onBlock(Node.Editor<?> ed, Interaction.Area area, Metrics m, Rect b, Point at) {
+        if (ed.assist().inline().blocks().isEmpty()) {
+            return false;
+        }
+        var map = map(area, m, b);
+        int s = screenRow(area, m, b, at);
+        return s >= 0 && s < map.screenRows() && map.rowOnScreen(s) < 0;
     }
 
     /**
@@ -563,7 +783,7 @@ final class Editors {
     static Rect ellipsis(Rect b, Metrics m, Interaction.Area area, DisplayMap map, int row, TextMeasurer text) {
         var seg = segment(map, map.row(row));
         float left = b.x() + m.textLeft() - area.scrollX();
-        float y = b.y() + row * m.lineHeight() - area.scrollY();
+        float y = b.y() + top(map, row, m) - area.scrollY();
         float x0 = left + caretX(seg, seg.shown().length(), m, text) + m.advance() / 2;
         return new Rect(x0, y + m.lineHeight() * 0.2f, 3 * m.advance(), m.lineHeight() * 0.6f);
     }
@@ -588,7 +808,7 @@ final class Editors {
             return Optional.empty();
         }
         return Optional.of(new Interaction.GhostText(left + x(map, row, from, m, text),
-                b.y() + row * m.lineHeight() - area.scrollY(), g.get().text(), g.get().color()));
+                b.y() + top(map, row, m) - area.scrollY(), g.get().text(), g.get().color()));
     }
 
     // ---- diff bars --------------------------------------------------------------------------------
@@ -605,19 +825,34 @@ final class Editors {
     }
 
     /**
-     * The gutter's diff bars for lines {@code first} to {@code last}: each {@link lotus.api.GutterMark} as a bar at the
-     * gutter's left edge, from its first line's top to its last line's bottom. It sits in the room the numbers leave
+     * A {@link lotus.api.GutterMark} as placed: where it is drawn and where a press counts as on it.
+     *
+     * @param index which mark of the editor's
+     * @param drawn the bar, or for a point the small zone around the boundary
+     * @param hit   where a press or the pointer counts as on it: the gutter's room before the numbers, the bar's height
+     * @param point lines were removed here and no block shows them: a triangle
+     */
+    record PlacedMark(int index, Rect drawn, Rect hit, boolean point) {
+    }
+
+    /**
+     * The gutter's diff bars for text rows {@code first} to {@code last}: each {@link lotus.api.GutterMark} as a bar at
+     * the gutter's left edge, from its first line's top to its last line's bottom, taking in the rows of blocks that
+     * stand just above its first line (what it removed, shown). It sits in the room the numbers leave
      * ({@link #NUMBERS_BEFORE}), so the text does not move when marks come and go. A mark past the text is dropped.
      */
-    private static List<Interaction.Bar> bars(Node.Editor<?> ed, DisplayMap map, int first, int last, Metrics m,
-                                              Rect b, Interaction.Area area) {
-        var out = new ArrayList<Interaction.Bar>();
+    static List<PlacedMark> placedMarks(Node.Editor<?> ed, DisplayMap map, int first, int last, Metrics m, Rect b,
+                                        Interaction.Area area) {
+        var out = new ArrayList<PlacedMark>();
         if (m.gutter() <= 0) {
             return out;
         }
         var lines = map.lines();
         float x = b.x() + BAR_INSET;
-        for (var mark : ed.assist().gutterMarks()) {
+        float reach = Math.max(BAR_INSET + POINT_WIDTH, NUMBERS_BEFORE * m.advance());
+        var marks = ed.assist().gutterMarks();
+        for (int k = 0; k < marks.size(); k++) {
+            var mark = marks.get(k);
             if (past(mark, lines)) {
                 continue;
             }
@@ -626,16 +861,55 @@ final class Editors {
             if (to < first || from > last + 1) {
                 continue;
             }
-            float top = b.y() + from * m.lineHeight() - area.scrollY();
-            if (mark.point()) {
-                out.add(new Interaction.Bar(new Rect(x, top - POINT_HEIGHT / 2, POINT_WIDTH, POINT_HEIGHT),
-                        mark.color(), true));
+            int above = map.top(from);
+            for (var p : map.placed()) {
+                if (map.spaces().get(p.index()).line() == mark.from() && p.top() + p.rows() == map.top(from)) {
+                    above = Math.min(above, p.top());
+                }
+            }
+            float top = b.y() + above * m.lineHeight() - area.scrollY();
+            boolean point = mark.point() && above == map.top(from);
+            if (point) {
+                float mid = b.y() + top(map, from, m) - area.scrollY();
+                out.add(new PlacedMark(k, new Rect(x, mid - POINT_HEIGHT / 2, POINT_WIDTH, POINT_HEIGHT),
+                        new Rect(b.x(), mid - m.lineHeight() / 3, reach, m.lineHeight() * 2 / 3), true));
             } else {
-                out.add(new Interaction.Bar(new Rect(x, top, BAR_WIDTH, (to - from) * m.lineHeight()),
-                        mark.color(), false));
+                int bottom = mark.point() ? map.top(from) : map.top(to - 1) + 1;
+                float height = (bottom - above) * m.lineHeight();
+                out.add(new PlacedMark(k, new Rect(x, top, BAR_WIDTH, height), new Rect(b.x(), top, reach, height),
+                        false));
             }
         }
         return out;
+    }
+
+    /** How much wider a bar is drawn under the pointer, when a press on it does something. */
+    static final float BAR_HOT = 2;
+
+    /** The bars as drawn: the one under the pointer wider, when the editor takes presses on them. */
+    private static List<Interaction.Bar> bars(Node.Editor<?> ed, DisplayMap map, int first, int last, Metrics m,
+                                              Rect b, Interaction.Area area, Optional<Point> pointer) {
+        var out = new ArrayList<Interaction.Bar>();
+        boolean pressable = ed.assist().inline().onGutterMark().isPresent();
+        for (var p : placedMarks(ed, map, first, last, m, b, area)) {
+            boolean hot = pressable && pointer.filter(p.hit()::contains).isPresent();
+            var r = p.drawn();
+            var drawn = hot && !p.point() ? new Rect(r.x(), r.y(), r.width() + BAR_HOT, r.height()) : r;
+            out.add(new Interaction.Bar(drawn, ed.assist().gutterMarks().get(p.index()).color(), p.point(), hot));
+        }
+        return out;
+    }
+
+    /** The mark whose bar is under {@code at}, when the editor takes presses on its bars. */
+    static Optional<lotus.api.GutterMark> markAt(Node.Editor<?> ed, Interaction.Area area, Metrics m, Rect b, Point at) {
+        if (ed.assist().inline().onGutterMark().isEmpty() || m.gutter() <= 0 || at.x() >= b.x() + m.gutter()) {
+            return Optional.empty();
+        }
+        var map = map(area, m, b);
+        int first = map.atOrAbove((int) Math.floor(area.scrollY() / m.lineHeight()));
+        int last = map.atOrAbove((int) Math.floor((area.scrollY() + b.height()) / m.lineHeight()));
+        return placedMarks(ed, map, first, last, m, b, area).stream().filter(p -> p.hit().contains(at)).findFirst()
+                .map(p -> ed.assist().gutterMarks().get(p.index()));
     }
 
     /** The row whose top is line {@code line}'s top: its first row; past the last line, the row count. */
@@ -661,7 +935,7 @@ final class Editors {
 
     /** The minimap's scale for a text of {@code map}'s rows in an editor of box {@code b}. */
     static MiniScale miniScale(DisplayMap map, Metrics m, Rect b) {
-        return new MiniScale(map.rows(), b.height(), m.lineHeight());
+        return new MiniScale(map.screenRows(), b.height(), m.lineHeight());
     }
 
     private static Optional<Interaction.Minimap> minimap(NodeId id, Node.Editor<?> ed, DisplayMap map,
@@ -674,8 +948,8 @@ final class Editors {
         var lines = map.lines();
         var scale = miniScale(map, m, b);
         float scroll = scale.shift(area.scrollY());
-        int first = Math.min(map.rows() - 1, (int) Math.floor(scroll / MINI_LINE));
-        int last = Math.min(map.rows() - 1, first + (int) Math.ceil(a.height() / MINI_LINE));
+        int first = map.atOrAbove((int) Math.floor(scroll / MINI_LINE));
+        int last = map.atOrAbove((int) Math.ceil((scroll + a.height()) / MINI_LINE));
         int firstLine = map.row(first).line();
         var colours = Highlights.rows(id, ed.highlighter(), lines, firstLine, map.row(last).line());
         var blocks = new ArrayList<Interaction.Block>();
@@ -684,7 +958,7 @@ final class Editors {
             var row = map.row(i);
             var seg = segment(map, row);
             var raw = seg.shown();
-            float y = a.y() + i * MINI_LINE - scroll;
+            float y = a.y() + map.top(i) * MINI_LINE - scroll;
             var runs = colours.isEmpty() ? List.<lotus.api.Highlighter.Token>of()
                     : rowRuns(colours.get(row.line() - firstLine).tokens(),
                             new Segment(seg.raw(), seg.base(), seg.from(),
@@ -714,9 +988,9 @@ final class Editors {
             }
             int from = rowAbove(map, mark.from());
             int to = Math.max(from + 1, rowAbove(map, Math.min(mark.to(), lines.count())));
-            float y = a.y() + from * MINI_LINE - scroll;
-            ticks.add(new Interaction.Bar(new Rect(a.x() + 1, y, 2, mark.point() ? 1.5f : (to - from) * MINI_LINE),
-                    mark.color(), mark.point()));
+            float y = a.y() + map.top(from) * MINI_LINE - scroll;
+            float height = mark.point() ? 1.5f : (map.top(to - 1) + 1 - map.top(from)) * MINI_LINE;
+            ticks.add(new Interaction.Bar(new Rect(a.x() + 1, y, 2, height), mark.color(), mark.point(), false));
         }
         return Optional.of(new Interaction.Minimap(a, blocks,
                 new Rect(a.x(), a.y() + scale.bandTop(area.scrollY()), a.width(), scale.bandHeight()), ticks));
@@ -731,15 +1005,15 @@ final class Editors {
         int at = edit.shownCaret();
         int row = map.rowOf(at);
         return new Rect(b.x() + m.textLeft() - area.scrollX() + x(map, row, at, m, text),
-                b.y() + row * m.lineHeight() - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight());
+                b.y() + top(map, row, m) - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight());
     }
 
     /** The fold marker's place in the gutter of row {@code row}, when the editor folds. */
-    static Optional<Rect> foldMarker(Metrics m, Rect b, Interaction.Area area, int row) {
+    static Optional<Rect> foldMarker(DisplayMap map, Metrics m, Rect b, Interaction.Area area, int row) {
         if (!m.folding() || m.gutter() <= 0) {
             return Optional.empty();
         }
-        return Optional.of(new Rect(b.x() + m.gutter() - m.foldColumn(), b.y() + row * m.lineHeight() - area.scrollY(),
+        return Optional.of(new Rect(b.x() + m.gutter() - m.foldColumn(), b.y() + top(map, row, m) - area.scrollY(),
                 m.foldColumn(), m.lineHeight()));
     }
 
@@ -804,7 +1078,7 @@ final class Editors {
                 x1 += m.advance() / 2; // a selected line break shows as a sliver past the line's end
             }
             if (x1 > x0) {
-                out.add(new Rect(left + x0, b.y() + row * m.lineHeight() - area.scrollY(), x1 - x0, m.lineHeight()));
+                out.add(new Rect(left + x0, b.y() + top(map, row, m) - area.scrollY(), x1 - x0, m.lineHeight()));
             }
         }
     }
