@@ -74,7 +74,8 @@ final class SettingsView {
         var ui = k.ui();
         var t = k.theme();
         var label = ui.column(k.text(name, Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()),
-                k.text(about, Type.XS).color(t.mutedForeground())).gap(t.space(0.5f)).grow(1);
+                k.text(about, Type.XS).color(t.mutedForeground())).gap(t.space(0.5f)).grow(1).width(0);
+        // the words take what the control leaves: a control keeps its own width, its choices on one line
         return ui.row(label, control).gap(t.space(6)).align(Align.CENTER).padding(Insets.symmetric(t.space(3), 0));
     }
 
@@ -115,8 +116,10 @@ final class SettingsView {
             out.add(row(k, "Account", status + ". OpenAI's Codex command line runs the agent and signs in by itself,"
                             + " with your ChatGPT plan (codex login). Codex does not stop to ask: Ask and Plan only read,"
                             + " Edits may change the folder, Auto may also use the network.",
-                    k.button(in ? "Sign in again" : "Sign in to Codex", new Harness.SignInCodex(), Kit.Variant.SECONDARY,
-                            Kit.Size.SM)));
+                    ui.row(k.button(in ? "Sign in again" : "Sign in to Codex", new Harness.SignInCodex(),
+                                    Kit.Variant.SECONDARY, Kit.Size.SM),
+                            in ? k.button("Sign out", new Settings.InTerminal("Sign out of Codex", "codex logout"),
+                                    Kit.Variant.GHOST, Kit.Size.SM) : ui.row()).gap(t.space(2))));
             out.add(block(k, "Model", "Empty for Codex's own default, or one of its models.", models(o, k)));
             return out;
         }
@@ -176,12 +179,15 @@ final class SettingsView {
         var actions = status.startsWith("Not installed")
                 ? ui.row(k.button("Install in a terminal", new Settings.InTerminal("Install Claude Code",
                         lotus.agent.claude.ClaudeCode.INSTALL), Kit.Variant.SECONDARY, Kit.Size.SM), again)
-                : status.startsWith("Signed in") || status.isEmpty() ? ui.row(again)
+                : status.startsWith("Signed in") ? ui.row(k.button("Sign out", new Settings.InTerminal(
+                        "Sign out of Claude Code", "claude auth logout"), Kit.Variant.GHOST, Kit.Size.SM), again)
+                : status.isEmpty() ? ui.row(again)
                 : ui.row(k.button("Sign in", new Settings.InTerminal("Sign in to Claude Code", "claude auth login"),
                         Kit.Variant.SECONDARY, Kit.Size.SM), again);
         out.add(row(k, "Account", (status.isEmpty() ? "Asking Claude Code…" : status) + ". Anthropic's Claude Code"
                         + " command line runs the agent and signs in by itself, with your Claude plan (Pro, Max) or an"
-                        + " API key; Lotuspad never sees its credentials. Sign in opens claude auth login in a terminal.",
+                        + " API key, the ones it keeps on this Mac; Lotuspad never sees them. Sign in and Sign out run"
+                        + " claude auth login and claude auth logout in a terminal; Check again reads the account again.",
                 actions.gap(t.space(2))));
         out.add(block(k, "Runs as in a terminal", "Your ~/.claude settings, CLAUDE.md files, hooks, plugins and MCP"
                 + " servers apply, and Claude Code uses its own tools: Lotuspad's tools, language-server checks and"

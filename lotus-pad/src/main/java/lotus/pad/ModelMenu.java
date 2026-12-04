@@ -735,8 +735,8 @@ final class ModelMenu {
         var picks = m.prefs().picks();
 
         var lines = new ArrayList<Line>();
-        if (open.managing()) {
-            lines.add(new Line("manage", ui.row(k.text("Choose which models the list shows", Type.XS)
+        if (open.managing()) { // what a press does now, and the way back to picking
+            lines.add(new Line("manage", ui.row(k.text("Click a model to show or hide it in the list", Type.XS)
                             .color(t.mutedForeground()).maxLines(1)).align(Align.CENTER).height(head)
                     .padding(Insets.symmetric(0, k.metrics(Kit.MENU_SIZE).padding())), head));
         }
@@ -773,10 +773,11 @@ final class ModelMenu {
         float total = fixed + list;
 
         var captures = Map.<String, Pad.Msg>of("up", new Move(-1), "down", new Move(1), "enter", new Confirm(),
-                "escape", new Close(), "mod-f", new FavouriteActive());
+                "escape", open.managing() ? new Manage() : new Close(), "mod-f", new FavouriteActive());
         var field = Picking.field(k, open.typed(), "Search models…", Typed::new, captures, "model-search").grow(1);
-        var manage = k.iconButton(Icons.SLIDERS_HORIZONTAL, new Manage(), Kit.Size.SM,
-                open.managing() ? Kit.Variant.SECONDARY : Kit.Variant.GHOST);
+        // the button that went to managing says how to come back, in the same place
+        Node<Pad.Msg> manage = open.managing() ? k.button("Done", new Manage(), Kit.Variant.PRIMARY, Kit.Size.SM)
+                : k.iconButton(Icons.SLIDERS_HORIZONTAL, new Manage(), Kit.Size.SM, Kit.Variant.GHOST);
         var body = new ArrayList<Node.Keyed<Pad.Msg>>();
         lines.forEach(line -> body.add(line.node().key(line.key())));
 
@@ -802,7 +803,9 @@ final class ModelMenu {
         float left = place.left() - margin - DETAILS_WIDTH;
         float side = left >= margin ? left : place.left() + place.width() + margin;
         boolean room = side >= margin && side + DETAILS_WIDTH <= menu.at().width() - margin;
-        Node<Pad.Msg> beside = ui.row();
+        // the empty box lets every press through: on top of the panel it would take them all, and the menu would not
+        // answer the pointer (while managing, or with no room beside it for the details)
+        Node<Pad.Msg> beside = ui.row().passThrough(true);
         if (active.isPresent() && room && !open.managing()) {
             beside = ui.column(details(k, m, active.get(), active.get().key().equals(running))
                     .maxHeight(Math.max(place.height(), 160)))

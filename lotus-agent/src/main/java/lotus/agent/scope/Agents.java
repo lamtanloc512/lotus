@@ -98,6 +98,7 @@ public final class Agents implements AutoCloseable {
     /** Where each running session's events go, for what the model's retries say. */
     private final Map<String, Consumer<AgentEvent>> live = new ConcurrentHashMap<>();
     private final Set<String> cutOff = ConcurrentHashMap.newKeySet(); // sessions whose stream Stop had to cut
+    private final Set<String> retrying = ConcurrentHashMap.newKeySet(); // sessions waiting to call the model again
     private final java.time.Duration stopGrace;
     /** What the model remembers of each session, kept on disk under the session's key. */
     private final Memories memories;
@@ -213,8 +214,16 @@ public final class Agents implements AutoCloseable {
         this.skills = skills;
         this.settingsFolder = settingsFolder;
         toolkit.registerTool(skills);
-        this.model = new Resilient(Objects.requireNonNull(model, "model"), e -> live.values().forEach(c -> c.accept(e)),
-                backoff, silence);
+        this.model = new Resilient(Objects.requireNonNull(model, "model"), e -> live.forEach((id, c) -> {
+            if (e instanceof AgentEvent.Status st) { // the model is being waited for, or answers again
+                if (st.text().isEmpty()) {
+                    retrying.remove(id);
+                } else {
+                    retrying.add(id);
+                }
+            }
+            c.accept(e);
+        }), backoff, silence);
         this.subagents = skills.agents();
         toolkit.registerTool(new Tasks());
         var permissions = PermissionContextState.builder().mode(PermissionMode.DEFAULT);
@@ -741,6 +750,11 @@ public final class Agents implements AutoCloseable {
         paused.remove(sessionId);
         agent.interrupt(USER, memory(sessionId));
         var cut = cuts.get(sessionId);
+        if (cut != null && retrying.contains(sessionId)) {
+            // only waiting to try the model again: nothing of the turn is written yet, so it ends now and is remembered
+            cut.tryEmitValue(true);
+            return;
+        }
         if (cut != null) {
             Thread.ofVirtual().name("agent-stop-watchdog").start(() -> {
                 try {
@@ -796,16 +810,19 @@ public final class Agents implements AutoCloseable {
             }
             over(key);
             told(sessionId, emit);
+            waited(sessionId, emit);
             emit.accept(new AgentEvent.Finished("", stopping.remove(sessionId)));
         } catch (RuntimeException e) {
             over(key);
             boolean stopped = stopping.remove(sessionId);
             told(sessionId, emit);
+            waited(sessionId, emit);
             emit.accept(new AgentEvent.Finished(stopped ? "" : message(e), stopped));
         } finally {
             cuts.remove(sessionId, cut);
             live.remove(sessionId);
             tools.unlisten(key);
+            retrying.remove(sessionId);
         }
     }
 
@@ -817,6 +834,13 @@ public final class Agents implements AutoCloseable {
      */
     static AgentEvent.Usage usage(io.agentscope.core.model.ChatUsage u) {
         return new AgentEvent.Usage(u.getInputTokens(), u.getCachedTokens(), u.getOutputTokens(), 0);
+    }
+
+    /** The status line cleared when {@code sessionId}'s turn ends while it was waiting to try the model again. */
+    private void waited(String sessionId, Consumer<AgentEvent> emit) {
+        if (retrying.remove(sessionId)) {
+            emit.accept(new AgentEvent.Status(""));
+        }
     }
 
     /**

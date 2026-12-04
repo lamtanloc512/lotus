@@ -103,7 +103,7 @@ final class Resilient implements Model {
             if (status.isPresent()) {
                 int code = status.get();
                 if (code == 429) {
-                    return Optional.of(Trouble.RATE_LIMITED);
+                    return exhausted(error).isPresent() ? Optional.empty() : Optional.of(Trouble.RATE_LIMITED);
                 }
                 if (code == 529 || code == 503) {
                     return Optional.of(Trouble.OVERLOADED);
@@ -118,6 +118,29 @@ final class Resilient implements Model {
             }
         }
         return found;
+    }
+
+    private static final java.util.regex.Pattern USED_UP = java.util.regex.Pattern.compile(
+            "(?i)usage ?limit|insufficient_quota|quota|exceeded your current|billing|out of credits?|credit balance");
+
+    private static final java.util.regex.Pattern MESSAGE = java.util.regex.Pattern.compile(
+            "\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+
+    /**
+     * The server's own words when a refusal says an allowance is used up (a free tier's limit, a plan's quota, no
+     * credit left): waiting a few seconds cures nothing, so it is not tried again. The {@code "message"} of a JSON
+     * error body when there is one, else the error's text. Pure.
+     */
+    static Optional<String> exhausted(Throwable error) {
+        Throwable e = error;
+        for (int i = 0; i < CAUSES && e != null; i++, e = e.getCause() == e ? null : e.getCause()) {
+            var text = e.getMessage() == null ? "" : e.getMessage();
+            if (USED_UP.matcher(text).find()) {
+                var m = MESSAGE.matcher(text);
+                return Optional.of(m.find() ? m.group(1).replace("\\\"", "\"") : text);
+            }
+        }
+        return Optional.empty();
     }
 
     private static Optional<Trouble> connection(Throwable e) {
@@ -188,6 +211,11 @@ final class Resilient implements Model {
                         if (shown.get() || trouble.isEmpty() || n > backoff.retries()) {
                             if (waiting.getAndSet(false)) {
                                 say.accept(new AgentEvent.Status(""));
+                            }
+                            var usedUp = exhausted(signal.failure());
+                            if (usedUp.isPresent()) {
+                                return Mono.error(new IllegalStateException("Usage limit reached: " + usedUp.get(),
+                                        signal.failure()));
                             }
                             return Mono.error(trouble.isPresent() && !shown.get() ? new IllegalStateException(
                                     trouble.get().gaveUp(n) + ": " + describe(signal.failure()), signal.failure())

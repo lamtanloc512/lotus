@@ -922,7 +922,8 @@ class ModelMenuTest {
         var port = multi();
         var app = opened(port);
         app.send(new ModelMenu.Manage()).settle();
-        assertThat(shows(app, "Choose which models the list shows")).isTrue();
+        assertThat(shows(app, "Click a model to show or hide it in the list")).isTrue();
+        assertThat(shows(app, "Done")).isTrue();
         var mistral = ModelMenu.key("openrouter.ai", "cohere/command-r");
         var running = ModelMenu.key("opencode.ai", "gpt-a");
         app.send(new ModelMenu.ToggleHidden(mistral)).send(new ModelMenu.ToggleHidden(running)).settle();
@@ -932,6 +933,43 @@ class ModelMenuTest {
         assertThat(shows(app, "Command R")).isFalse();
         assertThat(shows(app, "GPT A")).isTrue();
         assertThat(app.state().menu()).isPresent();
+    }
+
+    /**
+     * The sliders go to managing and turn into Done, which comes back; Escape comes back too; the menu stays. While
+     * managing the pointer reaches the panel: a press on a model shows or hides it.
+     */
+    @Example
+    void doneOrEscapeLeavesManagingAndKeepsTheMenu() {
+        var app = opened(multi());
+        var sliders = managers(app.measured().root(), new ArrayList<>()).getFirst();
+        app.click(sliders.x() + sliders.width() / 2, sliders.y() + sliders.height() / 2).settle();
+        assertThat(shows(app, "Click a model to show or hide it in the list")).isTrue();
+        app.clickOn("Command R").settle();
+        assertThat(saved.getLast().picks().hidden()).containsExactly(ModelMenu.key("openrouter.ai", "cohere/command-r"));
+        var done = managers(app.measured().root(), new ArrayList<>()).getFirst();
+        float x = done.x() + done.width() / 2;
+        float y = done.y() + done.height() / 2;
+        app.click(x, y).settle();
+        assertThat(app.state().menu()).isPresent();
+        assertThat(shows(app, "Click a model to show or hide it in the list")).isFalse();
+        app.send(new ModelMenu.Manage()).settle();
+        app.key("escape").settle();
+        assertThat(app.state().menu()).isPresent();
+        assertThat(shows(app, "Click a model to show or hide it in the list")).isFalse();
+        app.key("escape").settle();
+        assertThat(app.state().menu()).isEmpty();
+    }
+
+    private static List<Rect> managers(LayoutBox<?> box, List<Rect> out) {
+        if (box.content() instanceof lotus.api.Node.Box<?> b && b.handlers().stream()
+                .anyMatch(h -> h instanceof lotus.api.Handler.OnPress<?> p && p.message() instanceof ModelMenu.Manage)) {
+            out.add(box.bounds());
+        }
+        for (var c : box.children()) {
+            managers(c, out);
+        }
+        return out;
     }
 
     @Example

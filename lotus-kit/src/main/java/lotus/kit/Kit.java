@@ -314,7 +314,7 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         var m = metrics(size);
         float inset = segmentInset(m);
         var pill = ui.row(label(label, m).fontWeight(chosen ? FontWeight.MEDIUM : FontWeight.REGULAR)
-                        .color(chosen ? theme.foreground() : theme.mutedForeground()))
+                        .color(chosen ? theme.foreground() : theme.mutedForeground()).noWrap()) // a choice is one line
                 .align(Align.CENTER).padding(Insets.symmetric(0, m.padding() - inset))
                 .radius(Math.max(0, m.radius() - inset));
         // the press area is the whole segment, so the hover is on it; the chosen one is the answer already, and

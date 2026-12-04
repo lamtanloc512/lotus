@@ -125,4 +125,45 @@ class AgentsFaultsTest {
             assertThat(next.getLast()).isEqualTo(new AgentEvent.Finished("", false));
         }
     }
+
+    @Test
+    void stopEndsTheTurnWhileItWaitsToRetry() throws Exception {
+        var m = model(n -> Flux.error(new ResilientTest.Http(429, "slow down")));
+        try (var agents = new Agents(root, m, AgentOptions.DEFAULT, userFolder,
+                new Resilient.Backoff(6, Duration.ofSeconds(5), Duration.ofSeconds(30)), Duration.ofSeconds(30),
+                Duration.ofMillis(500))) {
+            var events = new CopyOnWriteArrayList<AgentEvent>();
+            var turn = CompletableFuture.runAsync(() -> agents.run("s1", "hi", Session.Mode.ASK, events::add));
+            long until = System.nanoTime() + 5_000_000_000L;
+            while (events.stream().noneMatch(e -> e instanceof AgentEvent.Status st && st.text().startsWith("Rate limited"))
+                    && System.nanoTime() < until) {
+                Thread.sleep(20);
+            }
+            long t0 = System.nanoTime();
+            agents.stop("s1");
+            turn.get(5, TimeUnit.SECONDS);
+            assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(1500);
+            assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", true));
+            assertThat(events).as("the status line is cleared").contains(new AgentEvent.Status(""));
+            assertThat(events).as("nothing was written: nothing is cut off or forgotten")
+                    .noneMatch(e -> e instanceof AgentEvent.Note);
+        }
+    }
+
+    @Test
+    void aUsedUpAllowanceEndsTheTurnAtOnceWithTheServersWords() {
+        var calls = new AtomicInteger();
+        var m = model(n -> {
+            calls.incrementAndGet();
+            return Flux.error(new ResilientTest.Http(429, "HTTP request failed with status 429 | {\"type\":\"error\",\"error\":"
+                    + "{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Subscribe to keep going.\"}}"));
+        });
+        try (var agents = agents(m, Duration.ofSeconds(3))) {
+            var events = new CopyOnWriteArrayList<AgentEvent>();
+            agents.run("s1", "hi", Session.Mode.ASK, events::add);
+            assertThat(calls.get()).as("not tried again").isEqualTo(1);
+            var last = (AgentEvent.Finished) events.getLast();
+            assertThat(last.error()).isEqualTo("Usage limit reached: Free usage limit reached. Subscribe to keep going.");
+        }
+    }
 }

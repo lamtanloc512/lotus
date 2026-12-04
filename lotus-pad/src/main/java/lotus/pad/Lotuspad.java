@@ -239,7 +239,7 @@ public final class Lotuspad {
         return Path.of(System.getProperty("user.home"), ".lotuspad", "settings.properties");
     }
 
-    private static Prefs loadPrefs() {
+    static Prefs loadPrefs() {
         try {
             return Prefs.parse(Files.readString(prefsFile()));
         } catch (java.io.IOException e) {
