@@ -212,6 +212,11 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     public enum AgentState {
         /** Working, or waiting for the user's answer. */
         RUNNING,
+        /**
+         * Paused on a question it asked the agent that started it, until that agent answers and it goes on with its
+         * whole conversation; its time does not run meanwhile.
+         */
+        WAITING,
         /** Finished its task. */
         DONE,
         /** Ended in an error. */
@@ -639,7 +644,8 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                     if (items.get(i) instanceof Tool t && (t.state() == ToolState.RUNNING || t.state() == ToolState.ASKING)) {
                         items.set(i, t.with(stopped ? ToolState.DENIED : ToolState.FAILED,
                                 stopped ? "Stopped" : t.output()));
-                    } else if (items.get(i) instanceof SubAgent a && a.state() == AgentState.RUNNING) {
+                    } else if (items.get(i) instanceof SubAgent a
+                            && (a.state() == AgentState.RUNNING || a.state() == AgentState.WAITING)) {
                         items.set(i, update(a, AgentEvent.SubAgent.state(a.id(), stopped ? AgentState.STOPPED
                                 : error.isEmpty() ? AgentState.DONE : AgentState.FAILED)));
                     }
@@ -760,7 +766,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         if (e.state() == AgentState.STOPPED && (a.state() == AgentState.DONE || a.state() == AgentState.FAILED)) {
             e = new AgentEvent.SubAgent(e.id(), e.name(), e.role(), e.task(), e.model(), a.state(), ""); // closed once done
         }
-        if (e.state() == AgentState.RUNNING) {
+        if (e.state() == AgentState.RUNNING || e.state() == AgentState.WAITING) {
             child = child.busy() ? child : child.working();
         } else if (child.busy()) {
             child = apply(child, new AgentEvent.Finished(e.state() != AgentState.FAILED ? ""

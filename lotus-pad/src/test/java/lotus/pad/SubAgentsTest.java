@@ -135,6 +135,37 @@ class SubAgentsTest {
         assertThat(dump).contains("make clean").contains("text \"Ada (subagent) wants to:\""); // asked under the conversation
     }
 
+    /**
+     * Lotuspad's own agent: Ada asks the user about her command inside her own conversation, and Bo waits for the
+     * main agent's answer to his question.
+     */
+    static class Asking extends Port {
+        @Override
+        public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+            emit.accept(new AgentEvent.SubAgent("task-1", "Ada", "Ada", "Clean up", "m", Session.AgentState.RUNNING, ""));
+            emit.accept(new AgentEvent.SubAgent("task-2", "Bo", "Bo", "Find it", "m", Session.AgentState.RUNNING, ""));
+            emit.accept(in("task-2", new AgentEvent.ToolCall("q1", "ask_parent", "{\"question\":\"Which module?\"}", "")));
+            emit.accept(AgentEvent.SubAgent.state("task-2", Session.AgentState.WAITING));
+            emit.accept(in("task-1", new AgentEvent.ToolCall("c3", "execute", "{\"command\":\"make clean\"}", "")));
+            emit.accept(in("task-1", new AgentEvent.Approval("r", List.of("c3"))));
+        }
+    }
+
+    @Example
+    void aSubagentsApprovalCardNamesItAndOneWaitingForTheAgentSaysSo() {
+        var port = new Asking();
+        var app = started(port);
+        var dump = app.dump();
+        assertThat(dump).contains("text \"Ada (subagent) wants to:\"").contains("make clean");
+        assertThat(dump).contains("text \"Asks the main agent\"").contains("text \"Asks the main agent: Which module?\"")
+                .contains("text \"1 running · 1 asking\"");
+        var s = app.state().harness().session();
+        assertThat(s.phase()).isEqualTo(Session.Phase.ASKING);
+        assertThat(s.agent("task-2").orElseThrow().state()).isEqualTo(Session.AgentState.WAITING);
+        app.press("Allow").settle();
+        assertThat(port.answers).containsExactly(Map.of("c3", true));
+    }
+
     @Example
     void aRowOpensItsSubAgentWhichFollowsItsWorkAndEscapeCloses() {
         var app = started(new Port());

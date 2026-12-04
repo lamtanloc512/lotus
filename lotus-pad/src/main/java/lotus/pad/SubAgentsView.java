@@ -47,6 +47,7 @@ final class SubAgentsView {
             if (n > 0) {
                 parts.add(n + " " + switch (state) {
                     case RUNNING -> "running";
+                    case WAITING -> "asking";
                     case DONE -> "done";
                     case FAILED -> "failed";
                     case STOPPED -> "stopped";
@@ -96,6 +97,7 @@ final class SubAgentsView {
         var t = k.theme();
         return switch (a.state()) {
             case RUNNING -> a.session().phase() == Session.Phase.ASKING ? t.warning() : t.info();
+            case WAITING -> t.warning();
             case DONE -> t.success();
             case FAILED -> t.destructive();
             case STOPPED -> t.mutedForeground();
@@ -119,6 +121,8 @@ final class SubAgentsView {
             case RUNNING -> !asking ? k.spinner(14, t.info())
                     : compact ? k.icon(Icons.HAND, 14).color(t.warning())
                     : k.text("Needs your OK", Type.XS).color(t.warning()).noWrap();
+            case WAITING -> compact ? k.icon(Icons.MESSAGE_SQUARE, 14).color(t.warning())
+                    : k.text("Asks the main agent", Type.XS).color(t.warning()).noWrap();
             case DONE -> k.icon(Icons.CHECK, 14).color(t.success());
             case FAILED -> k.icon(Icons.X, 14).color(t.destructive());
             case STOPPED -> k.icon(Icons.SQUARE, 12).color(t.mutedForeground());
@@ -138,12 +142,19 @@ final class SubAgentsView {
         }
         return switch (a.state()) {
             case RUNNING -> HarnessView.doing(s);
+            case WAITING -> question(a).map(q -> "Asks the main agent: " + firstLine(q)).orElse("Asks the main agent");
             case DONE -> last(s, i -> i instanceof Session.Reply r && !r.text().isBlank() ? Optional.of(r.text())
                     : Optional.empty()).map(SubAgentsView::firstLine).orElse("Done");
             case FAILED -> last(s, i -> i instanceof Session.Notice(var text, var error) && error ? Optional.of(text)
                     : Optional.empty()).map(SubAgentsView::firstLine).orElse("Failed");
             case STOPPED -> "Stopped";
         };
+    }
+
+    /** The question sub-agent {@code a} asked the main agent last ({@code ask_parent}), if any. Pure. */
+    static Optional<String> question(Session.SubAgent a) {
+        return last(a.session(), i -> i instanceof Session.Tool t && t.name().equals("ask_parent")
+                ? lotus.agent.Json.object(t.input()).flatMap(o -> o.text("question")) : Optional.empty());
     }
 
     private static Optional<String> last(Session s, java.util.function.Function<Session.Item, Optional<String>> pick) {
@@ -201,6 +212,7 @@ final class SubAgentsView {
         return switch (a.state()) {
             case RUNNING -> a.session().phase() == Session.Phase.ASKING ? "Needs your OK"
                     : time.isEmpty() ? "Working" : "Working · " + time;
+            case WAITING -> "Asks the main agent";
             case DONE -> time.isEmpty() ? "Done" : "Done in " + time;
             case FAILED -> time.isEmpty() ? "Failed" : "Failed after " + time;
             case STOPPED -> "Stopped";
@@ -259,7 +271,8 @@ final class SubAgentsView {
                         .key("spent"));
             }
             // a sub-agent that asks says so in its mark alone; the status would say it again
-            boolean asking = a.state() == Session.AgentState.RUNNING && a.session().phase() == Session.Phase.ASKING;
+            boolean asking = a.state() == Session.AgentState.RUNNING && a.session().phase() == Session.Phase.ASKING
+                    || a.state() == Session.AgentState.WAITING;
             var state = asking ? ui.row(mark(a, k))
                     : ui.row(mark(a, k), k.text(status(a), Type.XS).color(t.mutedForeground()).noWrap());
             header = ui.row(avatar(a, k), ui.row(facts).gap(t.space(2)).align(Align.CENTER).grow(1).width(0),
@@ -280,6 +293,9 @@ final class SubAgentsView {
                 if (!HarnessView.lives(a.session())) {
                     parts.add(HarnessView.working(a.session(), elapsed, k).key("working"));
                 }
+            } else if (a.state() == Session.AgentState.WAITING) {
+                parts.add(k.text("It waits for the main agent's answer to its question.", Type.SM).color(t.warning())
+                        .key("waiting"));
             } else if (a.session().phase() == Session.Phase.ASKING) {
                 parts.add(k.text("It waits for your answer under the conversation.", Type.SM).color(t.warning())
                         .key("asking"));

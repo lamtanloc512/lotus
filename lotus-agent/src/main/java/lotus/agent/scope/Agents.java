@@ -122,6 +122,38 @@ public final class Agents implements AutoCloseable {
     /** Each session's plan for its request being worked on, and whether it was reminded of the plan's open steps. */
     private final Map<String, Planned> plans = new ConcurrentHashMap<>();
     private volatile AgentOptions options;
+    /** Each running request's events on their way to its caller, kept across a subagent's pause for approval. */
+    private final Map<String, Relay> relays = new ConcurrentHashMap<>();
+    /** Lotuspad's name for each running session, by the model's name for it. */
+    private final Map<String, String> owners = new ConcurrentHashMap<>();
+    /**
+     * The subagents waiting for the main agent's answer to their question, by the model's name for the session, a
+     * slash and their id; dropped (stopped) when the session's request ends.
+     */
+    private final Map<String, Sub> waiting = new ConcurrentHashMap<>();
+    /** The subagents of each running request that ended, by the same key as {@link #waiting}. */
+    private final Set<String> ended = ConcurrentHashMap.newKeySet();
+    /** What the main agent answered each waiting subagent, by its key, until its {@code ask_parent} call takes it. */
+    private final Map<String, String> answers = new ConcurrentHashMap<>();
+
+    /**
+     * A request's events between the thread that works on it and its caller: {@link #run} and {@link #answer}
+     * return when the work ends or pauses; a subagent's question to the user pauses the caller while the work
+     * stays open, and the answer goes on reading the same events. One subagent asks the user at a time.
+     */
+    private static final class Relay {
+        private static final Object END = new Object();
+        final java.util.concurrent.BlockingQueue<Object> events = new java.util.concurrent.LinkedBlockingQueue<>();
+        final java.util.concurrent.Semaphore asks = new java.util.concurrent.Semaphore(1);
+        volatile java.util.concurrent.CompletableFuture<Map<String, Boolean>> asking;
+        volatile Consumer<AgentEvent> last = e -> { };
+        boolean done;
+
+        boolean waitsForUser() {
+            var a = asking;
+            return a != null && !a.isDone();
+        }
+    }
 
     /** A request's newest plan, and whether the agent was reminded of its open steps ({@link PlanReview#reminder}). */
     private record Planned(List<lotus.agent.Todo> plan, boolean reminded) {
@@ -272,7 +304,9 @@ public final class Agents implements AutoCloseable {
         var system = prompt(this.root, settingsFolder, options) + (known.isEmpty() ? "" : "\nSkills you can use: read"
                 + " one with the skill tool before a task it fits.\n" + lotus.agent.Skills.listing(known))
                 + "\nHand a focused piece of work (a search across many files, a review) to a subagent with the task"
-                + " tool; it starts with no memory of this conversation, so say everything it needs. Subagents:\n"
+                + " tool; it starts with no memory of this conversation, so say everything it needs. When task answers"
+                + " that a subagent asks you something, answer it with task, resume set to its id and the answer as"
+                + " prompt. Subagents:\n"
                 + lotus.agent.Skills.agentListing(subagents);
         this.memories = Memories.of(settingsFolder);
         this.store = memories.store();
@@ -706,7 +740,7 @@ public final class Agents implements AutoCloseable {
         if (old != null) {
             old.close();
         }
-        drive(sessionId, msg, mode, emit);
+        relayed(sessionId, out -> drive(sessionId, msg, mode, out), emit);
     }
 
     /** What the session is told when the guard against a full window summed its conversation up in a turn. */
@@ -773,13 +807,23 @@ public final class Agents implements AutoCloseable {
      * {@code false} to deny it; calls left out are denied. Reports the rest of the run through {@code emit}.
      */
     public void answer(String sessionId, Map<String, Boolean> allowed, Session.Mode mode, Consumer<AgentEvent> emit) {
+        var relay = relays.get(sessionId);
+        if (relay != null) { // a subagent asked: its call waits for this answer, the request still open
+            var asking = relay.asking;
+            if (asking != null) {
+                asking.complete(Map.copyOf(allowed));
+            }
+            pump(sessionId, relay, emit);
+            return;
+        }
         var waiting = paused.remove(sessionId);
         if (waiting == null || waiting.isEmpty()) {
             over(memory(sessionId));
             settled(sessionId, emit).accept(new AgentEvent.Finished("", false));
             return;
         }
-        drive(sessionId, confirmations(waiting, allowed), mode, emit);
+        var answered = confirmations(waiting, allowed);
+        relayed(sessionId, out -> drive(sessionId, answered, mode, out), emit);
     }
 
     private static Msg confirmations(List<ToolUseBlock> waiting, Map<String, Boolean> allowed) {
@@ -801,6 +845,11 @@ public final class Agents implements AutoCloseable {
         stopping.add(sessionId);
         paused.remove(sessionId);
         agent.interrupt(USER, memory(sessionId));
+        var relay = relays.get(sessionId);
+        if (relay != null && relay.waitsForUser()) { // a subagent waits for the user: it is refused, and the run ends
+            relay.asking.complete(Map.of());
+            Thread.ofVirtual().name("agent-stop-relay").start(() -> pump(sessionId, relay, relay.last));
+        }
         var cut = cuts.get(sessionId);
         if (cut != null && retrying.contains(sessionId)) {
             // only waiting to try the model again: nothing of the turn is written yet, so it ends now and is remembered
@@ -866,6 +915,7 @@ public final class Agents implements AutoCloseable {
         var ctx = context(sessionId);
         var key = ctx.getSessionId(); // the tools see the model's name for the session
         modes.put(key, mode); // what the session's subagents may do
+        owners.put(key, sessionId);
         agent.setPermissionMode(USER, key, permission(mode));
         stopping.remove(sessionId);
         tools.listen(key, emit);
@@ -882,10 +932,7 @@ public final class Agents implements AutoCloseable {
                 var asked = turn(agent::streamEvents, next, ctx, emit, cut.asMono());
                 next = null;
                 if (asked != null && !stopping.contains(sessionId)) {
-                    boolean all = asked.getToolCalls().stream().allMatch(t ->
-                            (mode == Session.Mode.ACCEPT_EDITS && EDITS.contains(t.getName()))
-                                    || (mode != Session.Mode.PLAN && lotus.agent.Permissions.allowed(
-                                            options.allowedCommands(), call(t))));
+                    boolean all = asked.getToolCalls().stream().allMatch(t -> unasked(mode, t));
                     if (all) {
                         // allowed by the mode or by the user's command list: go on
                         var yes = new HashMap<String, Boolean>();
@@ -904,12 +951,14 @@ public final class Agents implements AutoCloseable {
             over(key);
             told(sessionId, emit);
             waited(sessionId, emit);
+            unanswered(key, emit);
             emit.accept(new AgentEvent.Finished("", stopping.remove(sessionId)));
         } catch (RuntimeException e) {
             over(key);
             boolean stopped = stopping.remove(sessionId);
             told(sessionId, emit);
             waited(sessionId, emit);
+            unanswered(key, emit);
             emit.accept(new AgentEvent.Finished(stopped ? "" : message(e), stopped));
         } finally {
             cuts.remove(sessionId, cut);
@@ -917,6 +966,89 @@ public final class Agents implements AutoCloseable {
             tools.unlisten(key);
             retrying.remove(sessionId);
         }
+    }
+
+    /**
+     * Whether call {@code t} runs without asking the user in {@code mode}: an edit in the Edits mode, or what the
+     * user's rules ({@link lotus.agent.Permissions}) allow outside plan mode. The same for the agent and its subagents.
+     */
+    private boolean unasked(Session.Mode mode, ToolUseBlock t) {
+        return (mode == Session.Mode.ACCEPT_EDITS && EDITS.contains(t.getName()))
+                || (mode != Session.Mode.PLAN && lotus.agent.Permissions.allowed(options.allowedCommands(), call(t)));
+    }
+
+    /**
+     * Session {@code key}'s request ends: the subagents still waiting for the agent's answer are stopped, and what is
+     * kept of its subagents is dropped.
+     */
+    private void unanswered(String key, Consumer<AgentEvent> emit) {
+        var prefix = key + "/";
+        for (var k : List.copyOf(waiting.keySet())) {
+            if (k.startsWith(prefix)) {
+                var sub = waiting.remove(k);
+                answers.remove(k);
+                if (sub != null) {
+                    emit.accept(AgentEvent.SubAgent.state(sub.id, Session.AgentState.STOPPED));
+                }
+            }
+        }
+        ended.removeIf(k -> k.startsWith(prefix));
+        owners.remove(key);
+    }
+
+    /**
+     * Has {@code work} report through a {@link Relay} on a thread of its own, and passes its events to {@code emit}
+     * until it ends or a subagent waits for the user.
+     */
+    private void relayed(String sessionId, Consumer<Consumer<AgentEvent>> work, Consumer<AgentEvent> emit) {
+        var old = relays.get(sessionId);
+        if (old != null) { // a request paused on a subagent's question, left for a new one: it ends unheard
+            stop(sessionId);
+            pump(sessionId, old, e -> { });
+        }
+        var relay = new Relay();
+        relays.put(sessionId, relay);
+        Thread.ofVirtual().name("agent-run").start(() -> {
+            try {
+                work.accept(relay.events::add);
+            } finally {
+                relay.events.add(Relay.END);
+            }
+        });
+        pump(sessionId, relay, emit);
+    }
+
+    /** Passes {@code relay}'s events to {@code emit} until its work ends or a subagent waits for the user. */
+    private void pump(String sessionId, Relay relay, Consumer<AgentEvent> emit) {
+        synchronized (relay) {
+            relay.last = emit;
+            while (!relay.done) {
+                Object next;
+                try {
+                    next = relay.events.take();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                if (next == Relay.END) {
+                    relay.done = true;
+                    relays.remove(sessionId, relay);
+                    return;
+                }
+                var e = (AgentEvent) next;
+                emit.accept(e);
+                if (asksUser(e) && relay.waitsForUser()) {
+                    return;
+                }
+            }
+        }
+    }
+
+    private static boolean asksUser(AgentEvent e) {
+        return switch (e) {
+            case AgentEvent.Within(var _, var inner) -> inner instanceof AgentEvent.Approval || asksUser(inner);
+            default -> false;
+        };
     }
 
     /**
@@ -1014,13 +1146,17 @@ public final class Agents implements AutoCloseable {
 
     /**
      * The {@code task} tool: a subagent does a piece of work in a conversation of its own and answers with its
-     * result. It may only do what the session's mode lets it do without asking (reading always, editing in the
-     * Edits and Auto modes, commands and the web in Auto), as it cannot stop to ask; and only the tools its
-     * definition names. It runs on the model its definition names, or the session's. The session hears it as a
-     * sub-agent ({@link AgentEvent.SubAgent}, id {@code task-n}): started with the model it runs on, what it does as
-     * {@link AgentEvent.Within} (its edits count as the session's changes too), and its end as a state; the
-     * {@code task} call itself is not shown ({@link #TASK}). The user never talks to it: the session's steers go to
-     * the main agent.
+     * result. It may do what the main agent may: the session's mode and the user's rules decide alike
+     * ({@link #unasked}), and a call the main agent would ask about is asked of the user the same way, as an
+     * {@link AgentEvent.Approval} inside it ({@link #askUser}), while the {@code task} call stays open; and only the
+     * tools its definition names, never {@code task}. It runs on the model its definition names, or the session's.
+     * The session hears it as a sub-agent ({@link AgentEvent.SubAgent}, id {@code task-n}): started with the model
+     * it runs on, what it does as {@link AgentEvent.Within} (its edits count as the session's changes too), and its
+     * end as a state; the {@code task} call itself is not shown ({@link #TASK}). The user never talks to it: the
+     * session's steers go to the main agent. It may ask the main agent a question ({@link AskParent}): it pauses
+     * ({@link Session.AgentState#WAITING}), the {@code task} call answers with the question, and a {@code task} call
+     * with {@code resume} set to its id gives the answer, the subagent going on with its whole conversation. A paused
+     * subagent is kept until the session's request ends.
      */
     public final class Tasks {
 
@@ -1029,28 +1165,42 @@ public final class Agents implements AutoCloseable {
 
         @Tool(converter = PlainText.class, name = TASK, readOnly = true, description = "Hand a focused piece of work to a subagent (one of those"
                 + " listed in your instructions): it works on its own, then answers with its result. It does not"
-                + " know this conversation: give it everything it needs in the prompt.")
+                + " know this conversation: give it everything it needs in the prompt. A subagent may answer with a"
+                + " question instead: it waits, paused; call task again with resume set to its id and your answer as"
+                + " the prompt, and it goes on.")
         public String task(RuntimeContext ctx,
-                           @ToolParam(name = "agent", description = "The subagent's name") String name,
-                           @ToolParam(name = "prompt", description = "The work, with all it needs to know") String prompt) {
+                           @ToolParam(name = "agent", required = false, description = "The subagent's name, to start one")
+                           String name,
+                           @ToolParam(name = "prompt", description = "The work, with all it needs to know; or your answer"
+                                   + " to a waiting subagent's question") String prompt,
+                           @ToolParam(name = "resume", required = false, description = "The id of a subagent waiting for"
+                                   + " your answer (task-1), to give it the prompt as the answer") String resume) {
+            var parent = ctx == null || ctx.getSessionId() == null ? "" : ctx.getSessionId();
+            Consumer<AgentEvent> out = tools.listener(parent).orElse(e -> { });
+            var task = prompt == null ? "" : prompt;
+            if (resume != null && !resume.isBlank()) {
+                var id = resume.strip();
+                var sub = waiting.remove(parent + "/" + id);
+                if (sub == null) {
+                    return notWaiting(parent, id);
+                }
+                answers.put(sub.key, task);
+                out.accept(AgentEvent.SubAgent.state(id, Session.AgentState.RUNNING));
+                var held = new HashMap<>(sub.decided);
+                held.put(sub.question.getId(), true);
+                return work(sub, confirmations(sub.held, held), out);
+            }
             var def = subagents.stream().filter(a -> a.name().equals(name == null ? "" : name.strip())).findFirst()
                     .orElse(null);
             if (def == null) {
                 var known = "No subagent " + name + ". There are: " + String.join(", ",
                         subagents.stream().map(lotus.agent.Skills.AgentDef::name).toList());
-                var parent = ctx == null || ctx.getSessionId() == null ? "" : ctx.getSessionId();
-                tools.listener(parent).ifPresent(out -> out.accept(new AgentEvent.SubAgent("task-" + tasks.incrementAndGet(),
-                        name == null ? "" : name.strip(), "", prompt == null ? "" : prompt, "", Session.AgentState.FAILED,
-                        known)));
+                out.accept(new AgentEvent.SubAgent("task-" + tasks.incrementAndGet(), name == null ? "" : name.strip(), "",
+                        task, "", Session.AgentState.FAILED, known));
                 return known;
             }
-            var parent = ctx == null || ctx.getSessionId() == null ? "" : ctx.getSessionId();
-            Consumer<AgentEvent> out = tools.listener(parent).orElse(e -> { });
             var mode = modes.getOrDefault(parent, Session.Mode.ASK);
-            int n = tasks.incrementAndGet();
-            var id = "task-" + n;
-            var key = parent + "/" + id;
-            var task = prompt == null ? "" : prompt;
+            var id = "task-" + tasks.incrementAndGet();
             Model runs;
             try {
                 runs = modelFor(def);
@@ -1058,12 +1208,39 @@ public final class Agents implements AutoCloseable {
                 var why = "Its model " + def.model() + " could not be made: " + message(e);
                 out.accept(new AgentEvent.SubAgent(id, def.name(), def.name(), task, def.model(),
                         Session.AgentState.FAILED, why));
+                ended.add(parent + "/" + id);
                 return "The subagent " + def.name() + " did not start. " + why;
             }
             out.accept(new AgentEvent.SubAgent(id, def.name(), def.name(), task, runs.getModelName(),
                     Session.AgentState.RUNNING, ""));
+            Sub sub;
+            try {
+                sub = new Sub(id, parent, def, mode, runs);
+            } catch (RuntimeException e) {
+                return failed(new Sub(id, parent, def, mode, runs, null), e, out);
+            }
+            return work(sub, Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(task).build()).build(),
+                    out);
+        }
+
+        /** Why {@code id} cannot be resumed in session {@code parent}, and which can. */
+        private String notWaiting(String parent, String id) {
+            var prefix = parent + "/";
+            var can = waiting.keySet().stream().filter(k -> k.startsWith(prefix)).map(k -> k.substring(prefix.length()))
+                    .sorted().toList();
+            var why = ended.contains(prefix + id) ? "The subagent " + id + " has finished; it waits for nothing."
+                    + " Start a new one with task and agent." : "No subagent " + id + " waits for an answer.";
+            return why + (can.isEmpty() ? "" : " Waiting: " + String.join(", ", can) + ".");
+        }
+
+        /**
+         * Goes on with {@code sub} from {@code next} until it answers, ends, is stopped, or asks the main agent:
+         * what the {@code task} call answers.
+         */
+        private String work(Sub sub, Msg next, Consumer<AgentEvent> out) {
+            var session = owners.getOrDefault(sub.parent, sub.parent);
             var replies = new java.util.LinkedHashMap<String, StringBuilder>();
-            Consumer<AgentEvent> within = e -> out.accept(new AgentEvent.Within(id, e));
+            Consumer<AgentEvent> within = e -> out.accept(new AgentEvent.Within(sub.id, e));
             Consumer<AgentEvent> shown = e -> {
                 if (e instanceof AgentEvent.Text(var block, var delta)) {
                     replies.computeIfAbsent(block, b -> new StringBuilder()).append(delta);
@@ -1071,31 +1248,162 @@ public final class Agents implements AutoCloseable {
                 within.accept(e);
             };
             var stopped = reactor.core.publisher.Flux.interval(java.time.Duration.ofMillis(100))
-                    .filter(x -> stopping.contains(parent)).next().map(x -> true);
-            tools.listen(key, within); // its edits are its own and the session's changes
+                    .filter(x -> stopping.contains(session)).next().map(x -> true);
+            tools.listen(sub.key, within); // its edits are its own and the session's changes
             try {
-                var sub = subagent(def, mode, runs);
-                var subCtx = RuntimeContext.builder().userId(USER).sessionId(key).build();
-                Msg next = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(task).build()).build();
-                for (int round = 0; next != null && round < 20 && !stopping.contains(parent); round++) {
-                    var asked = turn(sub::streamEvents, next, subCtx, shown, stopped);
-                    // what it may not do unasked is refused: a subagent cannot stop to ask
-                    next = asked == null ? null : confirmations(asked.getToolCalls(), Map.of());
+                while (next != null && !stopping.contains(session)) {
+                    var asked = turn(sub.agent::streamEvents, next, sub.ctx, shown, stopped);
+                    next = null;
+                    if (asked == null || stopping.contains(session)) {
+                        break;
+                    }
+                    var decided = new HashMap<String, Boolean>();
+                    var user = new ArrayList<ToolUseBlock>();
+                    ToolUseBlock question = null;
+                    for (var t : asked.getToolCalls()) {
+                        if (ASK_PARENT.equals(t.getName()) && question == null) {
+                            question = t;
+                        } else if (ASK_PARENT.equals(t.getName())) {
+                            decided.put(t.getId(), false);
+                        } else if (unasked(sub.mode, t)) {
+                            decided.put(t.getId(), true);
+                        } else {
+                            user.add(t);
+                        }
+                    }
+                    if (!user.isEmpty()) {
+                        decided.putAll(askUser(session, asked.getReplyId(), user, within));
+                    }
+                    if (stopping.contains(session)) {
+                        break;
+                    }
+                    if (question != null) {
+                        sub.held = asked.getToolCalls();
+                        sub.decided = Map.copyOf(decided);
+                        sub.question = question;
+                        waiting.put(sub.key, sub);
+                        out.accept(AgentEvent.SubAgent.state(sub.id, Session.AgentState.WAITING));
+                        return asks(sub, text(question.getInput(), "question"));
+                    }
+                    next = confirmations(asked.getToolCalls(), decided);
                 }
             } catch (RuntimeException e) {
-                var why = message(e);
-                out.accept(new AgentEvent.SubAgent(id, "", "", "", "", Session.AgentState.FAILED, why));
-                return "The subagent failed (model " + runs.getModelName() + "): " + why;
+                return failed(sub, e, out);
             } finally {
-                tools.unlisten(key);
+                tools.unlisten(sub.key);
             }
-            if (stopping.contains(parent)) {
-                out.accept(AgentEvent.SubAgent.state(id, Session.AgentState.STOPPED));
+            ended.add(sub.key);
+            if (stopping.contains(session)) {
+                out.accept(AgentEvent.SubAgent.state(sub.id, Session.AgentState.STOPPED));
                 return "The subagent was stopped.";
             }
-            out.accept(AgentEvent.SubAgent.state(id, Session.AgentState.DONE));
+            out.accept(AgentEvent.SubAgent.state(sub.id, Session.AgentState.DONE));
             var last = replies.values().stream().reduce((a, b) -> b).map(StringBuilder::toString).orElse("").strip();
             return last.isEmpty() ? "The subagent gave no answer." : last;
+        }
+
+        private String failed(Sub sub, RuntimeException e, Consumer<AgentEvent> out) {
+            var why = message(e);
+            ended.add(sub.key);
+            out.accept(new AgentEvent.SubAgent(sub.id, "", "", "", "", Session.AgentState.FAILED, why));
+            return "The subagent failed (model " + sub.runs.getModelName() + "): " + why;
+        }
+    }
+
+    /** What the {@code task} call answers when subagent {@code sub} asks the main agent {@code question}. */
+    static String asks(Sub sub, String question) {
+        return "The subagent " + sub.id + " (" + sub.def.name() + ") asks: " + question.strip() + "\n\nIt waits,"
+                + " paused, with its whole conversation. Answer it by calling task with resume \"" + sub.id + "\" and"
+                + " your answer as the prompt; it then goes on and answers again. It is dropped when this request ends.";
+    }
+
+    /**
+     * Asks the user about subagent calls {@code calls} as the main agent asks about its own: an
+     * {@link AgentEvent.Approval} through {@code within}, the caller of {@link #run} or {@link #answer} returning
+     * while it waits, and the user's {@link #answer} (or Stop, which refuses them) deciding. One subagent asks at a
+     * time. Blocks.
+     *
+     * @return each call's id with whether the user allowed it
+     */
+    private Map<String, Boolean> askUser(String session, String reply, List<ToolUseBlock> calls,
+                                         Consumer<AgentEvent> within) {
+        var relay = relays.get(session);
+        var no = new HashMap<String, Boolean>();
+        calls.forEach(t -> no.put(t.getId(), false));
+        if (relay == null) {
+            return no;
+        }
+        relay.asks.acquireUninterruptibly();
+        try {
+            var asking = new java.util.concurrent.CompletableFuture<Map<String, Boolean>>();
+            relay.asking = asking;
+            if (stopping.contains(session)) {
+                return no;
+            }
+            within.accept(new AgentEvent.Approval(reply, calls.stream().map(ToolUseBlock::getId).toList()));
+            var given = asking.join();
+            var out = new HashMap<String, Boolean>();
+            calls.forEach(t -> out.put(t.getId(), given.getOrDefault(t.getId(), false)));
+            return out;
+        } finally {
+            relay.asking = null;
+            relay.asks.release();
+        }
+    }
+
+    /** The tool a subagent asks the main agent a question with. */
+    static final String ASK_PARENT = "ask_parent";
+
+    /**
+     * The {@code ask_parent} tool, a subagent's only: always asked about ({@link PermissionBehavior#ASK}), so calling
+     * it pauses the subagent, and the main agent's answer lets it run, giving the answer as its result.
+     */
+    public final class AskParent {
+
+        AskParent() {
+        }
+
+        @Tool(converter = PlainText.class, name = ASK_PARENT, readOnly = true, description = "Ask the agent that gave"
+                + " you this work a question you cannot go on without; you pause until it answers, and the answer is"
+                + " this tool's result. Ask only what you cannot find out yourself.")
+        public String askParent(RuntimeContext ctx,
+                                @ToolParam(name = "question", description = "The question, with what it is about")
+                                String question) {
+            var key = ctx == null || ctx.getSessionId() == null ? "" : ctx.getSessionId();
+            var answer = answers.remove(key);
+            return answer == null || answer.isBlank() ? "The agent gave no answer." : answer;
+        }
+    }
+
+    /** A subagent at work, or paused on its question to the main agent until it is resumed. */
+    final class Sub {
+        final String id;
+        final String parent;
+        final String key;
+        final lotus.agent.Skills.AgentDef def;
+        final Session.Mode mode;
+        final Model runs;
+        final io.agentscope.harness.agent.HarnessAgent agent;
+        final RuntimeContext ctx;
+        /** While it waits: the calls of the step it paused on, what was decided of them, and its question. */
+        volatile List<ToolUseBlock> held = List.of();
+        volatile Map<String, Boolean> decided = Map.of();
+        volatile ToolUseBlock question;
+
+        Sub(String id, String parent, lotus.agent.Skills.AgentDef def, Session.Mode mode, Model runs) {
+            this(id, parent, def, mode, runs, subagent(def, mode, runs));
+        }
+
+        Sub(String id, String parent, lotus.agent.Skills.AgentDef def, Session.Mode mode, Model runs,
+            io.agentscope.harness.agent.HarnessAgent agent) {
+            this.id = id;
+            this.parent = parent;
+            this.key = parent + "/" + id;
+            this.def = def;
+            this.mode = mode;
+            this.runs = runs;
+            this.agent = agent;
+            this.ctx = RuntimeContext.builder().userId(USER).sessionId(key).build();
         }
     }
 
@@ -1116,9 +1424,11 @@ public final class Agents implements AutoCloseable {
     }
 
     /**
-     * An agent for {@code def} answering with {@code runs}, allowed what {@code mode} lets it do unasked and its
-     * definition names; built as the main agent is ({@link Harness}), with its middleware (the guard against a full
-     * window) and its eviction of large tool results, but a conversation of its own kept only in memory.
+     * An agent for {@code def} answering with {@code runs}, with the main agent's permissions in {@code mode} (its
+     * reads allowed, the rest decided by the mode and the user's rules as the main agent's are), only the tools its
+     * definition names, never {@code task}, and {@code ask_parent}, which is always asked about; built as the main
+     * agent is ({@link Harness}), with its middleware (the guard against a full window) and its eviction of large
+     * tool results, but a conversation of its own kept only in memory.
      */
     private io.agentscope.harness.agent.HarnessAgent subagent(lotus.agent.Skills.AgentDef def, Session.Mode mode,
                                                               Model runs) {
@@ -1126,31 +1436,22 @@ public final class Agents implements AutoCloseable {
         kit.registerTool(tools);
         kit.registerTool(new WebTools());
         kit.registerTool(skills);
-        var allowed = new java.util.HashSet<>(READS);
-        allowed.remove("task");
-        if (mode == Session.Mode.ACCEPT_EDITS || mode == Session.Mode.AUTO) {
-            allowed.addAll(EDITS);
-        }
-        if (mode == Session.Mode.AUTO) {
-            allowed.addAll(List.of("execute", "web_fetch"));
-        }
-        if (!def.tools().isEmpty()) {
-            allowed.retainAll(def.tools());
-        }
-        var permissions = PermissionContextState.builder().mode(PermissionMode.DEFAULT);
-        for (var t : List.of("read_file", "list_files", "glob_files", "grep_files", "todo_write", "diagnostics", "skill",
-                "write_file", "edit_file", "multi_edit", "execute", "web_fetch")) {
-            var rule = new PermissionRule(t, null, allowed.contains(t) ? PermissionBehavior.ALLOW : PermissionBehavior.DENY,
-                    "lotus");
-            if (allowed.contains(t)) {
-                permissions.addAllowRule(t, rule);
-            } else {
-                permissions.addDenyRule(t, rule);
+        kit.registerTool(new AskParent());
+        var permissions = PermissionContextState.builder().mode(permission(mode));
+        for (var t : kit.getToolNames()) {
+            if (t.equals(ASK_PARENT)) {
+                permissions.addAskRule(t, new PermissionRule(t, null, PermissionBehavior.ASK, "lotus"));
+            } else if (!def.tools().isEmpty() && !def.tools().contains(t)) {
+                permissions.addDenyRule(t, new PermissionRule(t, null, PermissionBehavior.DENY, "lotus"));
+            } else if (READS.contains(t)) {
+                permissions.addAllowRule(t, new PermissionRule(t, null, PermissionBehavior.ALLOW, "lotus"));
             }
         }
         var system = "You are " + def.name() + ", a subagent working in the project folder " + root
                 + ". Paths are relative to it. Do the work you are given with the tools you have, then answer with"
-                + " the result in a short report: what you found or changed, with paths and lines.\n\n" + def.prompt();
+                + " the result in a short report: what you found or changed, with paths and lines. If you cannot go"
+                + " on without an answer from the agent that gave you the work, ask it with ask_parent.\n\n"
+                + def.prompt();
         return Harness.build(subagentParts(system, runs, kit, permissions.build()));
     }
 
@@ -1216,7 +1517,7 @@ public final class Agents implements AutoCloseable {
 
     /** The tools whose text reaches the model as it is ({@link PlainText}); any other tool's is a JSON string. */
     static final Set<String> PLAIN = java.util.stream.Stream.of(ProjectTools.class, BackgroundTools.class,
-                    WebTools.class, SkillFiles.class, Tasks.class)
+                    WebTools.class, SkillFiles.class, Tasks.class, AskParent.class)
             .flatMap(c -> java.util.Arrays.stream(c.getMethods()))
             .map(m -> m.getAnnotation(io.agentscope.core.tool.Tool.class)).filter(Objects::nonNull)
             .map(io.agentscope.core.tool.Tool::name).collect(java.util.stream.Collectors.toUnmodifiableSet());

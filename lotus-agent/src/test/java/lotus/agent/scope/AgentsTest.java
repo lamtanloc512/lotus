@@ -249,7 +249,7 @@ class AgentsTest {
 
     /**
      * A subagent does a piece of work in its own conversation and answers; the session hears it as a sub-agent on
-     * the session's model, its tool calls inside it, and in Ask mode it may read but not edit.
+     * the session's model, its tool calls inside it, and in Ask mode it reads unasked and asks the user before an edit.
      */
     @Example
     void aSubagentWorksAndAnswers() throws Exception {
@@ -291,6 +291,13 @@ class AgentsTest {
         try (var agents = new Agents(root, model, AgentOptions.DEFAULT, userFolder)) {
             var events = new ArrayList<AgentEvent>();
             agents.run("s1", "Have it reviewed", Session.Mode.ASK, events::add);
+            // its edit is asked about as the main agent's would be: the run pauses with the task call open
+            assertThat(events.getLast()).isInstanceOfSatisfying(AgentEvent.Within.class, w -> {
+                assertThat(w.agent()).isEqualTo("task-1");
+                assertThat(w.event()).isInstanceOfSatisfying(AgentEvent.Approval.class,
+                        ap -> assertThat(ap.calls()).containsExactly("e1"));
+            });
+            agents.answer("s1", Map.of("e1", false), Session.Mode.ASK, events::add);
             assertThat(events).contains(new AgentEvent.SubAgent("task-1", "reviewer", "reviewer", "Review Greeting.java",
                     "scripted", Session.AgentState.RUNNING, ""));
             assertThat(events).anyMatch(e -> e instanceof AgentEvent.Within(var id, AgentEvent.ToolCall c)
@@ -307,8 +314,8 @@ class AgentsTest {
                 assertThat(a.model()).isEqualTo("scripted");
                 assertThat(a.state()).isEqualTo(Session.AgentState.DONE);
             });
-            assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval); // the subagent never stops to ask
-            assertThat(Files.readString(root.resolve("Greeting.java"))).contains("old"); // no edits in Ask mode
+            assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval); // the main agent asked nothing
+            assertThat(Files.readString(root.resolve("Greeting.java"))).contains("old"); // the user said no
             assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
         }
     }
