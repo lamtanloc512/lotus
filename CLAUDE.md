@@ -39,7 +39,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0010 Editors](docs/adr/0010-editors.md): `Indent` and `Syntax` data (pairs, brackets, comments), TextMate scopes, several selections (`Multi`), wrap and folds (`DisplayMap`, `Folds`).
 - [0011 Editor menu](docs/adr/0011-editor-menu.md): Zed's four groups; items that cannot work stay disabled; keys from `PadCommands.keyLabel`.
 - [0012 Command-click](docs/adr/0012-command-click.md): `Assist.Links` and `Interaction.Held`; `Code.click` decides a jump, the references or a popup.
-- [0013 Minimap](docs/adr/0013-minimap.md): grab or centre the band and drag past the strip; `MiniScale`.
+- [0013 Minimap](docs/adr/0013-minimap.md): grab the band, or press to go to the line under the pointer, and drag past the strip; `MiniScale`.
 - [0014 Pictures](docs/adr/0014-pictures.md): `Node.Picture` of an `Image` read from its header; decoded once by the renderer.
 - [0015 Windows](docs/adr/0015-windows.md): JWM and Skia on the GPU in `lotus.desktop`; headless and windowed hosts share `Loop`.
 - [0016 Scrolling](docs/adr/0016-scrolling.md): offsets are runtime state by `NodeId`; `END` follows new content.

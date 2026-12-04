@@ -99,30 +99,38 @@ class MinimapDragTest {
         assertThat(band(app).y()).isCloseTo(before.y() - 25, within(0.01f));
     }
 
-    /** Behaviour 2: a press off the band centres it on the pointer, and dragging on keeps following. */
+    /**
+     * Behaviour 2: a press off the band brings the line drawn under the pointer to the middle of the editor, also in
+     * a file whose miniature is a sliding window; dragging on moves from there without a jump.
+     */
     @Example
-    void pressingOffTheBandCentresItAndKeepsFollowing() {
-        var app = editor(400);
+    void pressingOffTheBandGoesToTheLineUnderItAndKeepsFollowing() {
+        var app = editor(400); // 800 px of miniature in a 300 px strip: a window of it
         float x = stripX(app) + 20;
+        float lineHeight = view(app).lineHeight();
         app.down(x, 200).frame();
-        var band = band(app);
-        assertThat(band.y() + band.height() / 2).isCloseTo(200, within(0.01f));
+        float centred = 100 * lineHeight + lineHeight / 2 - 150; // line 100 is drawn at 200 when the window is at the top
+        assertThat(scrollY(app)).isCloseTo(centred, within(0.01f));
+        var shown = view(app).rows().stream().filter(r -> r.number() == 101).findFirst().orElseThrow();
+        assertThat(shown.y() + lineHeight / 2 - view(app).box().bounds().y()).isCloseTo(150, within(1f));
+        app.hover(x, 200).frame();
+        assertThat(scrollY(app)).as("no jump").isCloseTo(centred, within(0.01f));
         app.hover(x, 230).frame();
-        assertThat(band(app).y() + band(app).height() / 2).isCloseTo(230, within(0.01f));
+        assertThat(scrollY(app)).isGreaterThan(centred);
         app.up(x, 230).frame();
     }
 
-    /** Behaviour 2: the click keeps the result it had, for a file the strip shows whole. */
+    /** Behaviour 2, for a file the strip shows whole: the line under the pointer in the middle. */
     @Example
-    void aClickScrollsAsItAlwaysDid() {
+    void aClickScrollsToTheLineUnderThePointer() {
         var app = editor(60); // 120 px of miniature in a 300 px strip
         float lineHeight = view(app).lineHeight();
         float max = 60 * lineHeight - 300;
         assertThat(max).isPositive();
-        float y = 100;
+        float y = 101;
         app.click(stripX(app) + 20, y).frame();
-        float old = Math.clamp(y / Editors.MINI_LINE * lineHeight - 150, 0, max);
-        assertThat(scrollY(app)).isCloseTo(old, within(0.05f));
+        float centred = Math.clamp(50 * lineHeight + lineHeight / 2 - 150, 0, max);
+        assertThat(scrollY(app)).isCloseTo(centred, within(0.05f));
     }
 
     /** Behaviour 3: the drag goes on beside the strip, above it and below it, clamps, and ends at the release. */

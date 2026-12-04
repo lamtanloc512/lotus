@@ -358,14 +358,14 @@ public final class Interaction {
      * @param scrollY  how far the text is scrolled up
      * @param applied  the token of the last {@link lotus.api.Selection} applied
      * @param usedAt   when it was last on screen
-     * @param grab     while the button is held on the minimap: how far below the band's top the pointer holds it
+     * @param grab     while the button is held on the minimap: where it was pressed, and the band then
      * @param extra    the selections beside {@code edit}'s own, the primary (task 1.6): carets added with ⌘D,
      *                 ⌥⌘↑ ⌥⌘↓, an Option-click or a column drag; empty for one selection
      * @param box      while a column selection is dragged (Shift and Option held at the press): where it began
      * @param folds    the folds closed (task 1.9), by header line; they move with the text
      */
     public record Area(TextEdit edit, History history, int goal,
-                       float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab,
+                       float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<MiniScale.Hold> grab,
                        List<Selections.Range> extra, Optional<Integer> box, List<DisplayMap.Fold> folds) {
         public Area {
             folds = List.copyOf(folds);
@@ -379,14 +379,14 @@ public final class Interaction {
 
         /** An area with nothing folded. */
         Area(TextEdit edit, History history, int goal,
-             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab,
+             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<MiniScale.Hold> grab,
              List<Selections.Range> extra, Optional<Integer> box) {
             this(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, List.of());
         }
 
         /** An area with one selection. */
         Area(TextEdit edit, History history, int goal,
-             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Float> grab) {
+             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<MiniScale.Hold> grab) {
             this(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, List.of(), Optional.empty());
         }
 
@@ -430,7 +430,7 @@ public final class Interaction {
             return new Area(edit, history, goal, x, y, applied, usedAt, grab, extra, box, folds);
         }
 
-        Area grabbing(Optional<Float> grab) {
+        Area grabbing(Optional<MiniScale.Hold> grab) {
             return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
         }
     }
@@ -905,7 +905,7 @@ public final class Interaction {
                     float to = scale.press(area.scrollY(), y);
                     var areas = new HashMap<>(s.areas());
                     areas.put(target.id(), area.scrolled(area.scrollX(), to)
-                            .grabbing(Optional.of(scale.grab(area.scrollY(), y))));
+                            .grabbing(Optional.of(scale.hold(area.scrollY(), y))));
                     s = s.withAreas(areas);
                     focus = Optional.of(new Focus(target.id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
                     selecting = false;
@@ -1004,7 +1004,7 @@ public final class Interaction {
                     var lines = Lines.of(area.edit().shown());
                     var m = Editors.metrics(target.get().editor().get(), lines.count(), text);
                     var box = target.get().box().bounds();
-                    float to = Editors.miniScale(Editors.map(area, m, box), m, box).scrollAt(at.y() - box.y(), area.grab().get());
+                    float to = Editors.miniScale(Editors.map(area, m, box), m, box).drag(at.y() - box.y(), area.grab().get());
                     var areas = new HashMap<>(s.areas());
                     areas.put(grab.getKey(), area.scrolled(area.scrollX(), to));
                     s = s.withAreas(areas);

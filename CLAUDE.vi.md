@@ -41,7 +41,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0010 Editor](docs/adr/0010-editors.vi.md): dữ liệu `Indent` và `Syntax` (cặp, ngoặc, chú thích), scope TextMate, nhiều vùng chọn (`Multi`), wrap và fold (`DisplayMap`, `Folds`).
 - [0011 Menu của editor](docs/adr/0011-editor-menu.vi.md): bốn nhóm của Zed; mục không dùng được thì vẫn hiện, bị tắt; phím lấy từ `PadCommands.keyLabel`.
 - [0012 Command-click](docs/adr/0012-command-click.vi.md): `Assist.Links` và `Interaction.Held`; `Code.click` quyết định nhảy, liệt kê tham chiếu hay hiện popup.
-- [0013 Minimap](docs/adr/0013-minimap.vi.md): nắm hoặc căn giữa băng rồi kéo cả ra ngoài dải; `MiniScale`.
+- [0013 Minimap](docs/adr/0013-minimap.vi.md): nắm băng, hoặc nhấn để tới dòng dưới con trỏ, rồi kéo cả ra ngoài dải; `MiniScale`.
 - [0014 Ảnh](docs/adr/0014-pictures.vi.md): `Node.Picture` của một `Image` đọc từ header; renderer giải mã một lần.
 - [0015 Cửa sổ](docs/adr/0015-windows.vi.md): JWM và Skia trên GPU trong `lotus.desktop`; host headless và host cửa sổ dùng chung `Loop`.
 - [0016 Cuộn](docs/adr/0016-scrolling.vi.md): độ cuộn là state của runtime theo `NodeId`; `END` bám theo nội dung mới.

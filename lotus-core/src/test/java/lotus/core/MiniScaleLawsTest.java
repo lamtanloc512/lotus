@@ -45,16 +45,86 @@ class MiniScaleLawsTest {
         assertThat(scale.scrollAt(y, grab)).isCloseTo(start, org.assertj.core.data.Offset.offset(0.05f * pixel));
     }
 
-    /** A press anywhere in the drawn miniature leaves the band drawn under the pointer. */
+    /**
+     * A press off the band, anywhere in the drawn miniature, brings the row drawn under the pointer into the middle of
+     * the editor, or as near as the file's ends allow: that row is in view after it, for a file of any length.
+     */
     @Property
-    void theBandDrawnForAPressContainsIt(@ForAll @IntRange(min = 1, max = 20_000) int lines,
-                                         @ForAll @FloatRange(min = 20, max = 2_000) float height,
-                                         @ForAll @FloatRange(min = 8, max = 40) float lineHeight,
-                                         @ForAll @FloatRange(min = 0, max = 1) float from,
-                                         @ForAll @FloatRange(min = 0, max = 1) float where) {
+    void aPressGoesToTheRowDrawnUnderThePointer(@ForAll @IntRange(min = 1, max = 20_000) int lines,
+                                                @ForAll @FloatRange(min = 20, max = 2_000) float height,
+                                                @ForAll @FloatRange(min = 8, max = 40) float lineHeight,
+                                                @ForAll @FloatRange(min = 0, max = 1) float from,
+                                                @ForAll @FloatRange(min = 0, max = 1) float where) {
         var scale = new MiniScale(lines, height, lineHeight);
         Assume.that(scale.max() > 0);
+        float scroll = from * scale.max();
+        float y = where * Math.min(height, scale.content()) * 0.999f;
+        Assume.that(!scale.onBand(scroll, y));
+        int row = (int) Math.floor((y + scale.shift(scroll)) / Editors.MINI_LINE);
+        assertThat(scale.rowAt(scroll, y)).isEqualTo(row);
+        float s = scale.press(scroll, y);
+        assertThat(s).isEqualTo(Math.clamp(row * lineHeight + lineHeight / 2 - height / 2, 0, scale.max()));
+        if (height >= lineHeight) {
+            assertThat(row * lineHeight).isGreaterThanOrEqualTo(s - EPS);
+            assertThat((row + 1) * lineHeight).isLessThanOrEqualTo(s + height + 0.1f);
+        }
+    }
+
+    /** A drag that follows a press starts from the scroll the press gave: the pointer not moved, nothing moves. */
+    @Property
+    void aDragAfterAPressStartsWhereThePressLeftIt(@ForAll @IntRange(min = 1, max = 20_000) int lines,
+                                                   @ForAll @FloatRange(min = 20, max = 2_000) float height,
+                                                   @ForAll @FloatRange(min = 8, max = 40) float lineHeight,
+                                                   @ForAll @FloatRange(min = 0, max = 1) float from,
+                                                   @ForAll @FloatRange(min = 0, max = 1) float where) {
+        var scale = new MiniScale(lines, height, lineHeight);
+        Assume.that(scale.max() > 0);
+        float scroll = from * scale.max();
         float y = where * Math.min(height, scale.content());
+        float s = scale.press(scroll, y);
+        Assume.that(s > 0 && s < scale.max());
+        float pixel = scale.max() / scale.bandTop(scale.max());
+        assertThat(scale.drag(y, scale.hold(scroll, y))).isCloseTo(s, org.assertj.core.data.Offset.offset(0.05f * pixel + 0.01f));
+    }
+
+    /**
+     * Whatever a press held, the drag that follows stays within the file, never moves against the pointer, and reaches
+     * the file's start at the strip's top and its end at its bottom.
+     */
+    @Property
+    void aDragReachesBothEndsAndFollowsThePointersWay(@ForAll @IntRange(min = 1, max = 20_000) int lines,
+                                                      @ForAll @FloatRange(min = 20, max = 2_000) float height,
+                                                      @ForAll @FloatRange(min = 8, max = 40) float lineHeight,
+                                                      @ForAll @FloatRange(min = 0, max = 1) float from,
+                                                      @ForAll @FloatRange(min = 0, max = 1) float where,
+                                                      @ForAll @FloatRange(min = 0, max = 1) float a,
+                                                      @ForAll @FloatRange(min = 0, max = 1) float b) {
+        var scale = new MiniScale(lines, height, lineHeight);
+        Assume.that(scale.max() > 0);
+        var hold = scale.hold(from * scale.max(), where * Math.min(height, scale.content()));
+        float lo = Math.min(a, b) * height;
+        float hi = Math.max(a, b) * height;
+        assertThat(scale.drag(lo, hold)).isBetween(0f, scale.max());
+        assertThat(scale.drag(hi, hold)).isGreaterThanOrEqualTo(scale.drag(lo, hold) - 0.01f);
+        if (hold.y() > 0) {
+            assertThat(scale.drag(-10, hold)).isZero();
+        }
+        if (hold.y() < height) {
+            assertThat(scale.drag(height + 10, hold)).isCloseTo(scale.max(), org.assertj.core.data.Offset.offset(scale.max() * 1e-4f));
+        }
+    }
+
+    /** When the whole miniature fits the strip, the band drawn after a press holds the pointer. */
+    @Property
+    void theBandDrawnForAPressContainsItWhenTheFileFitsTheStrip(@ForAll @IntRange(min = 20, max = 400) int lines,
+                                                               @ForAll @FloatRange(min = 0, max = 400) float extra,
+                                                               @ForAll @FloatRange(min = 8, max = 40) float lineHeight,
+                                                               @ForAll @FloatRange(min = 0, max = 1) float from,
+                                                               @ForAll @FloatRange(min = 0, max = 1) float where) {
+        float height = lines * Editors.MINI_LINE + extra;
+        var scale = new MiniScale(lines, height, lineHeight);
+        Assume.that(scale.max() > 0 && scale.bandHeight() == height / lineHeight * Editors.MINI_LINE);
+        float y = where * scale.content() * 0.999f;
         float s = scale.press(from * scale.max(), y);
         float top = scale.bandTop(s);
         assertThat(y).isBetween(top - EPS, top + scale.bandHeight() + EPS);
@@ -86,7 +156,7 @@ class MiniScaleLawsTest {
         assertThat(scale.scrollAt(y, held * scale.bandHeight())).isZero();
     }
 
-    /** For a file whose miniature fits the strip, a press centres the band on the pointer, as the click always did. */
+    /** For a file whose miniature fits the strip, a press centres the band on the pointer, within half a row. */
     @Property
     void aPressCentresTheBandWhenTheFileFitsTheStrip(@ForAll @IntRange(min = 20, max = 400) int lines,
                                                      @ForAll @FloatRange(min = 8, max = 40) float lineHeight,
@@ -94,10 +164,10 @@ class MiniScaleLawsTest {
         float height = lines * Editors.MINI_LINE + 200;
         var scale = new MiniScale(lines, height, lineHeight);
         Assume.that(scale.max() > 0 && scale.bandHeight() == height / lineHeight * Editors.MINI_LINE);
-        float y = where * height;
+        float y = where * scale.content() * 0.999f;
         Assume.that(!scale.onBand(0, y));
-        float old = Math.clamp(y / Editors.MINI_LINE * lineHeight - height / 2, 0, scale.max());
-        assertThat(scale.press(0, y)).isCloseTo(old, org.assertj.core.data.Offset.offset(0.05f));
+        float centred = Math.clamp(y / Editors.MINI_LINE * lineHeight - height / 2, 0, scale.max());
+        assertThat(scale.press(0, y)).isCloseTo(centred, org.assertj.core.data.Offset.offset(lineHeight / 2 + 0.05f));
     }
 
     /** The miniature's window and the band both reach the bottom with the editor, for a file of any length. */

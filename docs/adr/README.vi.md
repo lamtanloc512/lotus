@@ -22,7 +22,7 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0010](0010-editors.vi.md) | Editor | 2026-12-02 | dữ liệu `Indent` và `Syntax` (cặp, ngoặc, chú thích), scope TextMate, nhiều vùng chọn (`Multi`), wrap và fold (`DisplayMap`, `Folds`) |
 | [0011](0011-editor-menu.vi.md) | Menu của editor | 2026-12-02 | bốn nhóm của Zed; mục không dùng được thì vẫn hiện, bị tắt; phím lấy từ `PadCommands.keyLabel` |
 | [0012](0012-command-click.vi.md) | Command-click | 2026-12-02 | `Assist.Links` và `Interaction.Held`; `Code.click` quyết định nhảy, liệt kê tham chiếu hay hiện popup |
-| [0013](0013-minimap.vi.md) | Minimap | 2026-12-02 | nắm hoặc căn giữa băng rồi kéo cả ra ngoài dải; `MiniScale` |
+| [0013](0013-minimap.vi.md) | Minimap | 2026-12-02 | nắm băng, hoặc nhấn để tới dòng dưới con trỏ, rồi kéo cả ra ngoài dải; `MiniScale` |
 | [0014](0014-pictures.vi.md) | Ảnh | 2026-12-02 | `Node.Picture` của một `Image` đọc từ header; renderer giải mã một lần |
 | [0015](0015-windows.vi.md) | Cửa sổ | 2026-12-02 | JWM và Skia trên GPU trong `lotus.desktop`; host headless và host cửa sổ dùng chung `Loop` |
 | [0016](0016-scrolling.vi.md) | Cuộn | 2026-12-02 | độ cuộn là state của runtime theo `NodeId`; `END` bám theo nội dung mới |
