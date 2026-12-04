@@ -77,7 +77,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0048 Status bar](docs/adr/0048-status-bar.md): Zed's quiet line (`StatusBar`): the Projects toggle, problems, server activity, caret; give-up ranks.
 - [0049 Inline diff hunks](docs/adr/0049-inline-diff-hunks.md): `InlineBlock` rows in the editor; a gutter bar opens its change (`Hunks`): stage, restore.
 - [0050 Activity bar](docs/adr/0050-activity-bar.md): the Editor view's column of sidebar pages (`ActivityBar`); every new page gets its icon there.
-- [0051 Startup](docs/adr/0051-startup.md): `Startup` marks (`-Dlotus.startup=report|exit`) time a launch; the JDK's AOT cache first; no build-time generation for now.
+- [0051 Startup](docs/adr/0051-startup.md): `Startup` marks (`-Dlotus.startup=report|exit`) time a launch; every package ships an AOT cache made by one launch (`train-aot.sh`); no build-time generation for now.
 - [0052 On HarnessAgent](docs/adr/0052-harness-agent.md): `HarnessAgent` around the `ReActAgent`: the conversation kept on disk (`Memories`), large results to files, a guard against a full window (`WindowGuard`).
 - [0053 Outline](docs/adr/0053-outline.md): a sidebar page of the shown file's symbols as a tree (`Outline`): the caret's symbol lit, a press goes there, folds; ⇧⌘B.
 - [0054 Problems tab](docs/adr/0054-problems-tab.md): the problems as a results tab like Zed's project diagnostics (`Problems`): titled by the counts, messages under their lines, following the servers.
@@ -128,7 +128,7 @@ Open an example in a real window (JWM; Metal on macOS, Direct3D 12 on Windows, O
 
 With no display (a cloud container), run it under Xvfb: `xvfb-run -a -s "-screen 0 1280x800x24"`, click with `xdotool mousemove X Y click 1` (window at 0,0, coordinates from the tree dump) and screenshot with `import -window root`. The window needs `libgl1 libglx-mesa0 libgl1-mesa-dri libopengl0` on Linux; Xvfb, xdotool and ImageMagick are only for this check.
 
-Build `Lotuspad.app` for macOS (its own Temurin 25 runtime and icon; unsigned) after `mvn -q install -DskipTests`: `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (or `x64`).
+Build `Lotuspad.app` for macOS (its own Temurin 25 runtime and icon; unsigned) after `mvn -q install -DskipTests`: `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (or `x64`). Every package launches the finished app once to make its AOT cache (`lotus-pad/packaging/train-aot.sh`, a display needed, `xvfb-run` on Linux; the Mac app only on a Mac of its CPU; `NO_AOT=1` skips it), and its launcher reads it with `-XX:AOTCache`.
 Linux and Windows builds come from one jpackage app image (`lotus-pad/packaging/app-image.sh`: launchers `Lotuspad` and `lotus-agent`, jpackage's runtime with `bin/java` kept for the managed language servers): `lotus-pad/packaging/linux/build-appimage.sh target/dist` makes the AppImage (`AppRun` starts Lotuspad, or the agent for `agent …` or a link named `lotus-agent`; without `appimagetool` it leaves the AppDir), `lotus-pad/packaging/windows/build-windows.sh target/dist` the Windows zip (Git Bash). jpackage builds only for its own machine, so `.github/workflows/release.yml` builds each on its own runner and publishes them for a `v*` tag; `.github/workflows/ci.yml` runs `mvn verify`. Without `--dark` or `--light`, Lotuspad reads the desktop's appearance at launch (`Appearance`: `defaults`, `reg query`, `gsettings`).
 
 Run Lotuspad on a folder (build first; on macOS JWM may need `-XstartOnFirstThread`):

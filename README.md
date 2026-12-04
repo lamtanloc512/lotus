@@ -86,7 +86,7 @@ java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/classes:$(cat lotu
 To package it yourself, run one of these after `mvn -q install -DskipTests`:
 
 ```bash
-lotus-pad/packaging/macos/build-app.sh arm64 target/dist      # or x64; runs on macOS or Linux
+lotus-pad/packaging/macos/build-app.sh arm64 target/dist      # or x64; on a Mac of that CPU it gets its AOT cache
 ```
 
 ```bash

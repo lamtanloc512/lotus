@@ -30,9 +30,22 @@ Milliseconds from launch, medians of seven runs:
 4. **A hello world reaches `main` in 23 ms, or 27 ms with Lotuspad's whole class path.** The class path's length is not the cost.
 5. **Phases after `main`, with the cache:** preferences and the log about 95 ms, the login shell's `PATH` about 28 ms, services (LSP clients, git, agents, processes) about 60 ms, fonts 13 ms, the window toolkit 32 ms, starting the program (first `init` and `view`) about 67 ms, the first layout 40 ms, and the first frame about 65 ms.
 
+## The packaged app
+
+The jpackage image for Linux, launched by its own launcher, from another folder than the one it was made in (as an AppImage is mounted), seven runs, medians:
+
+| Image | main | first frame |
+|---|---|---|
+| jpackage's runtime as it was (no class data archive) | 227 | 1167 |
+| with the JDK's class data archive (`--generate-cds-archive`) | 186 | 1071 |
+| with Lotuspad's AOT cache, moved | 246 | 650 |
+| the AppDir with its AOT cache, moved | 247 | 594 |
+
+With the cache, 4,775 classes come from it and about 90 do not (pattern-switch classes made at run time). Moving the folder does not void it. Making the cache adds a few seconds to the build and 39 MB to the image.
+
 ## Options weighed
 
-- **Ship the AOT cache.** It is the largest saving for the least change. The packaging scripts would run a training launch on the build machine (it needs a display, as the release runners have, or Xvfb on Linux) and add `-XX:AOTCache` to the launcher. The cache is tied to the JDK build and the class path, so it is built after jpackage has laid out the runtime and the jars. A cache that does not match is ignored with a warning, and the app still starts.
+- **Ship the AOT cache (done).** It is the largest saving for the least change. The packaging scripts run a training launch of the finished app on the build machine (`train-aot.sh`; it needs a display, as the release runners have, or Xvfb on Linux) and add `-XX:AOTCache` to the launcher. The cache is tied to the JDK build and the class path, so it is made after jpackage has laid out the runtime and the jars. A cache that cannot be read is reported as an error on standard error, and the app still starts without it.
 - **Generate the command table, key map and menus at build time.** Frameworks that do their work at build time gain most by removing reflection, class-path scanning and proxies at launch. Lotuspad has none of these: its registries are plain code already. Generated code would still run at launch. Data read from a file would save the parsing but add a reader. Either way the upper bound is about 40 ms, less once the cache has linked those classes.
 - **Native image.** Its obstacles are JNI and FFM upcalls in the toolkit and Skia, reflection in the JSON and LSP libraries, managed language servers that need `java.home/bin/java`, and no class loading at run time, which a plugin system needs. Not now.
 - **Take work off the critical path.** The next targets are the 95 ms before preferences are read, the services phase, and the first `view` and layout. These are changes to Lotuspad itself, each measured with the marks.

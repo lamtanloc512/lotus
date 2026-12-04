@@ -2,8 +2,8 @@
 #   Linux    Lotuspad-<version>-linux-x86_64.AppImage, Lotuspad-<version>-linux-aarch64.AppImage
 #   Windows  Lotuspad-<version>-windows-x64.zip
 #   macOS    Lotuspad-<version>-macos-arm64.zip, Lotuspad-<version>-macos-x64.zip
-# jpackage builds only for the machine it runs on, so Linux and Windows build on their own runners; the macOS apps are
-# put together on Linux from Temurin's macOS runtime and Skia's macOS library (lotus-pad/packaging/macos/build-app.sh).
+# Each build runs on a machine of its own OS and CPU: jpackage builds only for the machine it runs on, and each app is
+# launched once there to make its AOT cache (lotus-pad/packaging/train-aot.sh), which holds only for that runtime.
 # Run by hand (Actions > Release > Run workflow) to get the files as build artifacts without a release.
 name: Release
 
@@ -24,7 +24,8 @@ jobs:
           - { name: linux-x86_64, runner: ubuntu-24.04 }
           - { name: linux-aarch64, runner: ubuntu-24.04-arm }
           - { name: windows-x64, runner: windows-latest }
-          - { name: macos, runner: ubuntu-24.04 }
+          - { name: macos-arm64, runner: macos-15 }
+          - { name: macos-x64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -38,6 +39,10 @@ jobs:
           cache: maven
       - name: Build the jars
         run: mvn -B -q install -DskipTests
+
+      - name: A display for the training launch
+        if: startsWith(matrix.name, 'linux-')
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb libegl1 libgl1 libglx-mesa0 libgl1-mesa-dri libopengl0
 
       - name: AppImage
         if: startsWith(matrix.name, 'linux-')
@@ -53,11 +58,11 @@ jobs:
         if: matrix.name == 'windows-x64'
         run: lotus-pad/packaging/windows/build-windows.sh dist
 
-      - name: macOS apps
-        if: matrix.name == 'macos'
-        run: |
-          lotus-pad/packaging/macos/build-app.sh arm64 dist
-          lotus-pad/packaging/macos/build-app.sh x64 dist
+      - name: macOS app
+        if: startsWith(matrix.name, 'macos-')
+        run: lotus-pad/packaging/macos/build-app.sh "${MATRIX_NAME#macos-}" dist
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
 
       - uses: actions/upload-artifact@v4
         with:

@@ -2,6 +2,8 @@
 # Builds Lotuspad as a jpackage app image (its own trimmed Java 25 runtime, launchers Lotuspad and lotus-agent) for the
 # machine it runs on, from the built jars. Linux's AppImage and the Windows zip are made from it; macOS has its own
 # script (macos/build-app.sh). jpackage builds only for its own OS and CPU, so each release runs on its own runner.
+# Lotuspad's launcher reads an AOT cache made by one launch of the finished image (train-aot.sh); without a display
+# the image is made without it. NO_AOT=1 skips it.
 #   mvn -q install -DskipTests && lotus-pad/packaging/app-image.sh target/image
 # Prints the app image's folder.
 set -euo pipefail
@@ -46,7 +48,13 @@ rm -rf -- "${DEST:?}/Lotuspad"
   --input "$(native "$WORK/input")" --main-jar "lotus-pad-$VERSION-SNAPSHOT.jar" --main-class lotus.pad.Lotuspad \
   --java-options --enable-native-access=ALL-UNNAMED \
   --add-launcher "lotus-agent=$(native "$WORK/lotus-agent.properties")" \
-  --jlink-options "--strip-debug --no-man-pages --no-header-files" \
+  --jlink-options "--strip-debug --no-man-pages --no-header-files --generate-cds-archive" \
   --icon "$(native "$ICON")" --dest "$(native "$DEST")"
 cp "$REPO/LICENSE" "$REPO/NOTICE" "$DEST/Lotuspad/"
+
+if [ "$OS" = windows ]; then APPDIR="$DEST/Lotuspad/app" LAUNCHER="$DEST/Lotuspad/Lotuspad.exe"
+else APPDIR="$DEST/Lotuspad/lib/app" LAUNCHER="$DEST/Lotuspad/bin/Lotuspad"; fi
+if [ "${NO_AOT-}" != 1 ] && "$HERE/train-aot.sh" "$APPDIR/Lotuspad.aot" "$REPO" "$LAUNCHER"; then
+  printf 'java-options=-XX:AOTCache=$APPDIR/Lotuspad.aot\n' >>"$APPDIR/Lotuspad.cfg"
+fi
 echo "$DEST/Lotuspad"
