@@ -355,7 +355,7 @@ final class HarnessView {
                 }
             }
         }
-        return ui.column(head.key("head"), ui.column(rows).gap(t.space(0.5f))
+        return ui.column(head.key("head"), ui.column(rows).gap(t.space(1))
                 .padding(Insets.of(0, 0, 0, t.space(3))).key("rows"));
     }
 
@@ -830,28 +830,27 @@ final class HarnessView {
     private static final java.util.Set<String> EDITS = java.util.Set.of("write_file", "edit_file", "multi_edit");
 
     /**
-     * The model's thinking: a quiet header that opens and closes it (open while it is the newest thing a working
-     * agent did), the text under it in the muted colour.
+     * The model's thinking, set apart from the calls beside it: a header with its own icon that opens and closes it
+     * (open while it is the newest thing a working agent did), the start of the text under it while closed, and the
+     * whole text while open, behind a rule in the muted colour. The text wraps to the conversation's width.
      */
     private static Node<Pad.Msg> thought(String text, String key, boolean open, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var head = k.item(Kit.Size.XS, false, List.of(k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12)
-                                .color(t.mutedForeground()),
-                        k.text("Thinking", Type.XS).fontWeight(FontWeight.MEDIUM).color(t.mutedForeground()).noWrap(),
-                        open ? ui.row() : k.text(firstLine(text), Type.XS).color(t.mutedForeground()).maxLines(1)
-                                .giveUp(1)))
-                .onPress(new Harness.Flip(key));
-        if (!open) {
-            return ui.row(head);
-        }
-        return ui.column(ui.row(head), ui.column(k.text(text.strip(), Type.SM).color(t.mutedForeground()))
-                        .padding(Insets.of(0, 0, 0, t.space(3))))
-                .gap(t.space(1));
-    }
-
-    private static String firstLine(String text) {
-        return text.strip().lines().findFirst().orElse("");
+        var head = ui.row(k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground()),
+                        k.icon(Icons.SPARKLES, 14).color(t.mutedForeground()),
+                        k.text("Thinking", Type.SM).fontWeight(FontWeight.MEDIUM).color(t.mutedForeground()).noWrap(),
+                        ui.spacer())
+                .gap(t.space(2)).align(Align.CENTER).height(t.space(7)).padding(Insets.symmetric(0, t.space(3)))
+                .radius(t.radiusMd()).hover(Style.empty().background(k.hover()))
+                .active(Style.empty().background(k.pressed())).transition(Kit.COLORS).onPress(new Harness.Flip(key));
+        var body = open
+                ? k.text(text.strip(), Type.SM).color(t.mutedForeground()).grow(1)
+                : k.text(text.strip().replaceAll("\\s+", " "), Type.XS).color(t.mutedForeground()).maxLines(2).grow(1);
+        var rule = ui.row().width(2).radius(1).background(t.border());
+        return ui.column(head, ui.row(rule, body).gap(t.space(3)).align(Align.STRETCH)
+                        .padding(Insets.of(0, t.space(3), 0, t.space(3) + 12 + t.space(2) + 6)))
+                .gap(t.space(1)).padding(Insets.symmetric(t.space(1), 0));
     }
 
     /** The agent's plan: each step with a mark for done, in progress or to do. */
@@ -1005,7 +1004,7 @@ final class HarnessView {
     static String stepLabel(Session.Tool tool) {
         return tool.name().equals("execute")
                 ? Steps.Tense.of(tool.state()).verb("Ran", "Running", "Run") + " "
-                        + cut(shown(tool.input(), "command").strip().lines().findFirst().orElse("a command"))
+                        + shown(tool.input(), "command").strip().lines().findFirst().orElse("a command")
                 : summary(tool);
     }
 
@@ -1076,7 +1075,7 @@ final class HarnessView {
         var t = k.theme();
         var key = Chat.card(s.id(), tool.call());
         boolean open = chat.open(key, Steps.rowOpenByDefault(tool));
-        var head = toolHead(tool, s, open, key, true, k).height(t.space(7)).radius(t.radiusMd());
+        var head = toolHead(tool, s, open, key, true, k).radius(t.radiusMd());
         if (!open) {
             return head;
         }
@@ -1087,17 +1086,26 @@ final class HarnessView {
 
     /**
      * A call's header row, which opens or closes its detail. As a row of a group ({@code row}) it is written in the
-     * quiet colour, a command by what it ran.
+     * quiet colour, a command by what it ran, wrapped to the conversation's width with its marks on the first line.
      */
     private static Node.Box<Pad.Msg> toolHead(Session.Tool tool, Session s, boolean open, String key, boolean row,
                                               Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        return ui.row(k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground()),
-                        k.icon(icon(tool), 14),
-                        k.text(row ? stepLabel(tool) : summary(tool), Type.SM)
-                                .color(row ? t.mutedForeground() : t.foreground()).maxLines(1)
-                                .grow(1),
+        var chevron = k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground());
+        var glyph = k.icon(icon(tool), 14);
+        if (row) {
+            float line = Type.SM.size() * Type.SM.leading();
+            return ui.row(ui.row(chevron).height(line).align(Align.CENTER),
+                            ui.row(glyph).height(line).align(Align.CENTER),
+                            k.text(stepLabel(tool), Type.SM).color(t.mutedForeground()).grow(1),
+                            ui.row(badge(tool, s, k), toolState(tool, k)).gap(t.space(2)).height(line)
+                                    .align(Align.CENTER))
+                    .gap(t.space(2)).align(Align.START).padding(Insets.symmetric(t.space(1.5f), t.space(3)))
+                    .hover(Style.empty().background(k.hover())).active(Style.empty().background(k.pressed()))
+                    .transition(Kit.COLORS).onPress(new Harness.Flip(key));
+        }
+        return ui.row(chevron, glyph, k.text(summary(tool), Type.SM).color(t.foreground()).maxLines(1).grow(1),
                         badge(tool, s, k), toolState(tool, k))
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
                 .hover(Style.empty().background(k.hover())).active(Style.empty().background(k.pressed()))
