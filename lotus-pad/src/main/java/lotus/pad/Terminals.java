@@ -233,7 +233,63 @@ final class Terminals {
     // ---- messages ---------------------------------------------------------------------------------
 
     sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Shown, Gone, Input,
-            Typed, Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear, Focused, Composed {
+            Typed, Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear, Focused, Composed, ToEditor,
+            ToPanel, NewInEditor {
+    }
+
+    /** Show terminal {@code id} as a tab of the editor area ({@link Pad.Term}) instead of in the panel. */
+    record ToEditor(int id) implements Msg {
+    }
+
+    /** Give terminal {@code id}, shown as a tab of the editor area, back to the panel, where it shows. */
+    record ToPanel(int id) implements Msg {
+    }
+
+    /** Start a shell in a tab of the editor area. */
+    record NewInEditor() implements Msg {
+    }
+
+    /** The terminals shown as tabs of the editor area: each {@link Pad.Term}'s terminal. */
+    static java.util.Set<Integer> inEditor(Pad.Model m) {
+        var out = new java.util.HashSet<Integer>();
+        for (var d : m.docs()) {
+            if (d instanceof Pad.Term t) {
+                out.add(t.terminal());
+            }
+        }
+        return out;
+    }
+
+    /** The panel's own terminals: those not shown in the editor area, in order. */
+    static List<Tab> inPanel(Pad.Model m) {
+        var away = inEditor(m);
+        return m.terminals().tabs().stream().filter(t -> !away.contains(t.id())).toList();
+    }
+
+    /** The terminal the panel shows: the active one when it is the panel's, else its first. */
+    static Optional<Tab> panelShown(Pad.Model m) {
+        var own = inPanel(m);
+        return own.stream().filter(t -> t.id() == m.terminals().active()).findFirst().or(() -> own.stream().findFirst());
+    }
+
+    /**
+     * {@code next}, the result of {@code msg} on {@code before}, with every terminal whose editor tab was closed ended
+     * too, as closing its tab in the panel ends it; one given back to the panel ({@link ToPanel}) is not.
+     */
+    static Next<Pad.Model, Pad.Msg> follow(Pad.Model before, Pad.Msg msg, Next<Pad.Model, Pad.Msg> next, Pad.Env env) {
+        if (msg instanceof ToPanel) {
+            return next;
+        }
+        var gone = inEditor(before);
+        gone.removeAll(inEditor(next.state()));
+        var out = next;
+        for (int id : gone) {
+            if (out.state().terminals().tab(id).isPresent()) {
+                var closed = update(out.state(), new Close(id), env);
+                out = Next.of(closed.state(), out.cmd().combine(closed.cmd()));
+            }
+        }
+        return out;
     }
 
     /** Tab {@code id}'s grid took the keyboard, or lost it. */
@@ -537,7 +593,7 @@ final class Terminals {
                 if (s.open()) {
                     yield Next.of(m.terminals(s.open(false)));
                 }
-                if (s.tabs().isEmpty()) {
+                if (inPanel(m).isEmpty()) {
                     var command = shell(m);
                     yield start(m, env, name(command), startIn(m), command, true);
                 }
@@ -549,6 +605,36 @@ final class Terminals {
                 yield start(m, env, name(command), here.orElseGet(() -> startIn(m)), command, true);
             }
             case Run(var title, var folder, var command) -> start(m, env, title, folder, command, false);
+            case ToEditor(var id) -> {
+                var tab = s.tab(id);
+                if (tab.isEmpty() || inEditor(m).contains(id)) {
+                    yield Next.of(m);
+                }
+                var shown = m.harness().view() == Harness.View.EDITOR ? m : m.harness(m.harness().view(Harness.View.EDITOR));
+                var moved = shown.added(new Pad.Term(shown.nextId(), id, tab.get().title(), false, false));
+                yield Next.of(inPanel(moved).isEmpty() ? moved.terminals(moved.terminals().open(false)) : moved);
+            }
+            case ToPanel(var id) -> {
+                for (int i = 0; i < m.docs().size(); i++) {
+                    if (m.docs().get(i) instanceof Pad.Term t && t.terminal() == id) {
+                        var back = Pad.drop(m, i);
+                        var st = back.terminals();
+                        yield Next.of(back.terminals(new State(true, st.tabs(), id, st.nextId(), st.height(), st.grab(),
+                                st.tasks(), st.last())));
+                    }
+                }
+                yield Next.of(m);
+            }
+            case NewInEditor() -> {
+                var command = shell(m);
+                var started = start(m, env, name(command), startIn(m), command, true);
+                var made = started.state().terminals().tabs();
+                if (made.isEmpty()) {
+                    yield started;
+                }
+                var moved = update(started.state(), new ToEditor(made.getLast().id()), env);
+                yield Next.of(moved.state(), started.cmd().combine(moved.cmd()));
+            }
             case Pick(var id) -> s.tab(id).isEmpty() ? Next.of(m)
                     : Next.of(m.terminals(new State(true, s.tabs(), id, s.nextId(), s.height(), s.grab(), s.tasks(),
                     s.last()).with(s.tab(id).get().unseen(false))));
@@ -909,22 +995,25 @@ final class Terminals {
     /** The panel, when it is open: tab pills over the shown terminal, under an edge that drags its height. */
     static Optional<Node<Pad.Msg>> view(Pad.Model m, Kit<Pad.Msg> k, lotus.kit.TermColors colours) {
         var s = m.terminals();
-        if (!s.open() || s.shown().isEmpty()) {
+        var showing = panelShown(m);
+        if (!s.open() || showing.isEmpty()) {
             return Optional.empty();
         }
         var ui = k.ui();
         var t = k.theme();
         var pills = new ArrayList<Node.Keyed<Pad.Msg>>();
-        for (var tab : s.tabs()) {
-            boolean shown = tab.id() == s.active();
+        for (var tab : inPanel(m)) {
+            boolean shown = tab.id() == showing.get().id();
             Node<Pad.Msg> lead = !tab.running()
                     ? k.tabDot(((Ended) tab.status()).exit().success() ? t.success() : t.destructive())
                     : tab.unseen() && !shown ? k.tabDot(t.info()) : k.tabIcon(Icons.TERMINAL, shown);
             var title = tab.title().length() > 24 ? tab.title().substring(0, 23) + "…" : tab.title();
             pills.add(k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Close(tab.id()), Kit.Size.XS),
-                    new Pick(tab.id())).onMiddlePress(new Close(tab.id())).key("terminal-" + tab.id()));
+                    new Pick(tab.id())).onMiddlePress(new Close(tab.id()))
+                    .onContextMenu(a -> new Menus.ShowMenu(new Menus.TerminalTab(tab.id(), false), a))
+                    .key("terminal-" + tab.id()));
         }
-        var tab = s.shown().get();
+        var tab = showing.get();
         var note = switch (tab.status()) {
             case Running _ -> tab.scroll() > 0 ? HarnessView.quiet(k, Icons.ARROW_DOWN, tab.scroll() + " lines back",
                     new Scroll(tab.id(), -tab.scroll())) : ui.row();
@@ -937,6 +1026,40 @@ final class Terminals {
                         k.iconButton(Icons.PLUS, new NewShell(Optional.empty()), Kit.Size.XS), crumbs, ui.spacer(),
                         note, k.iconButton(Icons.X, new Toggle(), Kit.Size.XS))
                 .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
+        var grid = grid(m, k, tab, colours);
+        var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(lotus.api.Axis.COLUMN, Resize::new);
+        var panel = ui.column(edge, k.separator(), bar, grid).height(s.height()).shrinkTo(MIN)
+                .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
+        return Optional.of(panel);
+    }
+
+    /**
+     * A terminal shown as a tab of the editor area: its screen filling the pane, with what the panel's bar says of it
+     * (scrolled back, how it ended) above when there is something to say; a quiet note when it has ended and gone.
+     */
+    static Node<Pad.Msg> inEditor(Pad.Model m, Pad.Term term, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var tab = m.terminals().tab(term.terminal());
+        if (tab.isEmpty()) {
+            return ui.column(ui.spacer(), ui.row(ui.spacer(), k.muted("The terminal has ended."), ui.spacer()), ui.spacer())
+                    .grow(1);
+        }
+        var grid = grid(m, k, tab.get(), lotus.kit.TermColors.of(t));
+        Node<Pad.Msg> note = switch (tab.get().status()) {
+            case Running _ -> tab.get().scroll() > 0 ? HarnessView.quiet(k, Icons.ARROW_DOWN,
+                    tab.get().scroll() + " lines back", new Scroll(tab.get().id(), -tab.get().scroll())) : ui.row();
+            case Ended(var exit) -> k.text(ended(exit), Type.XS).color(exit.success() ? t.mutedForeground()
+                    : t.destructive());
+        };
+        return ui.column(ui.row(ui.spacer(), note).padding(Insets.symmetric(0, t.space(2))), grid).grow(1)
+                .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
+    }
+
+    /** Terminal {@code tab}'s screen as a grid that takes its keys, text, mouse and size, in {@code colours}. */
+    private static Node.Grid<Pad.Msg> grid(Pad.Model m, Kit<Pad.Msg> k, Tab tab, lotus.kit.TermColors colours) {
+        var ui = k.ui();
+        var t = k.theme();
         var options = m.prefs().options();
         var palette = palette(colours).contrast(options.integer(TerminalSettings.MINIMUM_CONTRAST),
                 TermCells.Measure.APCA);
@@ -950,7 +1073,7 @@ final class Terminals {
                 tab.focused(), shape), tab.preedit(), palette);
         int id = tab.id();
         var platform = Platform.current();
-        var grid = ui.grid(cells)
+        return ui.grid(cells)
                 .style(font(m, t).background(colours.background()).padding(Insets.symmetric(t.space(1), t.space(3))))
                 .onKey(key -> key(tab, key, platform, m.prefs().terminal().optionAsMeta()))
                 .onText(text -> new Typed(id, text))
@@ -960,10 +1083,6 @@ final class Terminals {
                 .onFocus(on -> new Focused(id, on))
                 .onCompose(text -> new Composed(id, text))
                 .autofocus().grow(1);
-        var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(lotus.api.Axis.COLUMN, Resize::new);
-        var panel = ui.column(edge, k.separator(), bar, grid).height(s.height()).shrinkTo(MIN)
-                .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
-        return Optional.of(panel);
     }
 
     /**
