@@ -18,12 +18,23 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
    | Exception, Result, đa luồng, lưu dữ liệu | `java-errors-concurrency` |
    | ADT, hàm thuần, Result, Cmd, Model-Update-View | `fp-in-java` |
    | Combinator, luật, monoid, property test | `fp-algebraic-design` |
+   | Mọi thứ chạy theo frame, theo event hay theo message được stream: view, runtime, layout, cache, buffer | `performance` |
 
 3. **Lõi FP, vỏ OOP.** `update`, `view`, `layout`, `diff` là hàm thuần. Tài nguyên native và event loop là object đóng gói.
 4. **Mỗi luật có một property test** (jqwik). Code lõi không merge nếu thiếu test.
 5. Khi review, chạy checklist ở cuối mỗi skill liên quan.
 6. **Tài liệu song ngữ.** `SKILL.md`, `CLAUDE.md`, `README.md` và `docs/**/*.md` viết bằng tiếng Anh (agent đọc). Mỗi file có bản tiếng Việt để đọc nằm cạnh (`*.vi.md`). Sửa bản nào thì sửa cả bản kia trong cùng commit.
-7. **Ít comment, chỉ ở mức trừu tượng.** Viết Javadoc cho kiểu và cho phương thức public hoặc khó hiểu: nó là gì, luật của nó, hợp đồng của nó. Thân phương thức không có comment; để tên, kiểu hoặc test nói thay. Comment, tài liệu và research chỉ ghi điều đã quyết định, không ghi ý tưởng đến từ đâu hay sản phẩm nào làm giống vậy; chỉ ghi nhận các dự án khác ở mục Cảm hứng của README.
+7. **Chi phí không tăng theo độ dài phiên.** Một bước, một frame hay một từ được stream không được tốn hơn khi transcript hoặc cây dài gấp mười. Nạp `performance` cho mọi thay đổi trên các đường đó và ghi số `LongBench` trước và sau.
+8. **Subagent được giao model vừa với việc.** Chỉ giao việc có brief rõ ràng (các file, skill cần nạp, luật cần giữ, cần báo lại gì). Chọn model theo thứ việc cần:
+
+   | Việc | Model |
+   |---|---|
+   | Thiết kế, ADR, thay đổi xuyên module, đọc profile rồi quyết định, lỗi khó, review đường nóng | model lớn nhất, hoặc giữ ở session chính |
+   | Thay đổi đã đặc tả rõ trong một đến ba file, test cho các luật đã cho, bản `*.vi.md` từ bản tiếng Anh đã xong, cập nhật tài liệu từ một diff có sẵn | model cỡ vừa |
+   | Tìm nơi dùng một thứ, liệt kê file, đọc log, chạy benchmark hoặc test rồi báo số | model nhỏ và nhanh nhất (agent explore chỉ đọc) |
+
+   Subagent không push lên `main`. Session chính đọc diff của nó, chạy test rồi commit.
+9. **Ít comment, chỉ ở mức trừu tượng.** Viết Javadoc cho kiểu và cho phương thức public hoặc khó hiểu: nó là gì, luật của nó, hợp đồng của nó. Thân phương thức không có comment; để tên, kiểu hoặc test nói thay. Comment, tài liệu và research chỉ ghi điều đã quyết định, không ghi ý tưởng đến từ đâu hay sản phẩm nào làm giống vậy; chỉ ghi nhận các dự án khác ở mục Cảm hứng của README.
  
 ## Quyết định
 

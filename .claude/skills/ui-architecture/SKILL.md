@@ -98,6 +98,8 @@ The headless host and the window host (`lotus.desktop`) run the same `Loop` and 
 
 ## 10. Performance rules
 
+The full rules, with the faults they come from and a checklist, are the `performance` skill; load it for any change on a per-frame path.
+
 - Zero allocations in the steady frame on hot paths; reuse buffers (off-heap `MemorySegment` for GPU instance data).
 - Every cache is bounded in entries **and** bytes. Per-frame caches use two generations (current, previous) swapped each frame.
 - An idle window draws nothing. No file I/O on the UI thread.

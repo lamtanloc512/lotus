@@ -44,7 +44,7 @@ short:
    (`Headless`) that types and clicks over one that calls private methods.
 4. **Choose the paradigm first.** A new type, module or API starts with the `paradigm-choice` skill. Then follow
    the skill for the task (`ui-architecture`, `java-api-design`, `java-types-generics`, `java-errors-concurrency`,
-   `fp-in-java`, `fp-algebraic-design`), and run its checklist when you review.
+   `fp-in-java`, `fp-algebraic-design`, `performance`), and run its checklist when you review.
 5. **Bilingual docs.** `README.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SKILL.md` files and `docs/**/*.md` are in
    English, and each has a Vietnamese copy beside it (`*.vi.md`). Change both in the same commit. If you cannot
    write Vietnamese, say so in the pull request, and a maintainer will add the copy.

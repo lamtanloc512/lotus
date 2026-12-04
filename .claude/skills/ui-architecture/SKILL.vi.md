@@ -94,6 +94,8 @@ Host headless và host cửa sổ (`lotus.desktop`) chạy cùng một `Loop` v�
 
 ## 10. Quy tắc hiệu năng
 
+Quy tắc đầy đủ, cùng các lỗi đã sinh ra chúng và một checklist, nằm ở skill `performance`; nạp nó cho mọi thay đổi trên đường chạy mỗi frame.
+
 - Không cấp phát trong frame ổn định ở đường nóng; tái dùng buffer (`MemorySegment` ngoài heap cho dữ liệu instance gửi GPU).
 - Mọi cache có giới hạn cả số mục **và** số byte. Cache theo frame dùng hai thế hệ (hiện tại, trước) hoán đổi mỗi frame.
 - Cửa sổ rảnh thì không vẽ gì. Không I/O file trên UI thread.

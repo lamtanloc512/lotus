@@ -16,12 +16,23 @@ A declarative UI framework for Java 25: the UI is a pure function of state, draw
    | Exceptions, Result, concurrency, persistence | `java-errors-concurrency` |
    | ADTs, pure functions, Result, Cmd, Model-Update-View | `fp-in-java` |
    | Combinators, laws, monoids, property tests | `fp-algebraic-design` |
+   | Anything run per frame, per event or per streamed message: views, runtime, layout, caches, buffers | `performance` |
 
 3. **Functional core, OOP shell.** `update`, `view`, `layout`, `diff` are pure functions. Native resources and the event loop are encapsulated objects.
 4. **Every law has a property test** (jqwik). Core code does not merge without tests.
 5. When reviewing, run the checklist at the end of each relevant skill.
 6. **Bilingual docs.** `SKILL.md`, `CLAUDE.md`, `README.md` and `docs/**/*.md` are English (read by agents). Each has a Vietnamese reader copy beside it (`*.vi.md`). Change one, change the other in the same commit.
-7. **Few comments, on the abstraction.** Write Javadoc on types and on public or non-obvious methods: what it is, its laws, its contract. Leave method bodies without comments; a name, a type or a test says it instead. Comments, docs and research state what was decided, never where an idea came from or which product does the same; credit other projects only in the README's Inspiration section.
+7. **Cost stays flat with the session's length.** A step, a frame or a streamed word must not cost more when the transcript or the tree is ten times longer. Load `performance` for any change on those paths and quote `LongBench` numbers before and after.
+8. **Subagents get a model sized to the task.** Delegate only work with a clear brief (the files, the skills to load, the laws to keep, what to report). Pick the model by what the task needs:
+
+   | Task | Model |
+   |---|---|
+   | Design, an ADR, a change across modules, a profile to read and decide on, a hard bug, reviewing a hot path | the largest model, or keep it in the main session |
+   | A well-specified change in one to three files, tests for given laws, a `*.vi.md` copy from a finished English text, doc updates from a given diff | a mid-size model |
+   | Finding where something is used, listing files, reading logs, running a benchmark or the tests and reporting the numbers | the smallest, fastest model (a read-only explore agent) |
+
+   A subagent does not push to `main`. The main session reads its diff, runs the tests and commits.
+9. **Few comments, on the abstraction.** Write Javadoc on types and on public or non-obvious methods: what it is, its laws, its contract. Leave method bodies without comments; a name, a type or a test says it instead. Comments, docs and research state what was decided, never where an idea came from or which product does the same; credit other projects only in the README's Inspiration section.
 
 ## Decisions
 
