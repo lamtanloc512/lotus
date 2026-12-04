@@ -524,11 +524,8 @@ final class HarnessView {
         var chat = h.layout().chat();
         var upper = new ArrayList<Node.Keyed<Pad.Msg>>();
         upper.add(section(k, chat, Chat.Section.SESSION, "", ui.row(), facts(m, k)).key("session"));
-        lastPlan(s).ifPresent(todos -> {
-            long done = todos.stream().filter(x -> x.state() == lotus.agent.Todo.State.DONE).count();
-            upper.add(section(k, chat, Chat.Section.PLAN, done + "/" + todos.size(), ui.row(), todoRows(todos, k))
-                    .key("plan"));
-        });
+        lotus.agent.PlanReview.latest(s.items()).ifPresent(p -> upper.add(section(k, chat, Chat.Section.PLAN,
+                planCount(p), ui.row(), planBody(p, s.busy(), k)).key("plan")));
         if (!s.agents().isEmpty()) {
             var all = SubAgentsView.all(s).stream().map(SubAgentsView.Placed::agent).toList();
             upper.add(section(k, chat, Chat.Section.AGENTS, SubAgentsView.tally(all), ui.row(),
@@ -589,14 +586,35 @@ final class HarnessView {
                 : ui.column(head, ui.column(body).padding(inset)).background(t.background());
     }
 
-    /** The newest plan of session {@code s}, if it made one. */
-    static Optional<List<lotus.agent.Todo>> lastPlan(Session s) {
-        for (int i = s.items().size() - 1; i >= 0; i--) {
-            if (s.items().get(i) instanceof Session.Plan(var todos)) {
-                return Optional.of(todos);
-            }
+    /** The plan section's count: steps done of all, and when the plan was made for an earlier request, so. */
+    static String planCount(lotus.agent.PlanReview.Latest p) {
+        int done = p.todos().size() - lotus.agent.PlanReview.open(p.todos()).size();
+        return done + "/" + p.todos().size() + (p.current() ? "" : "  ·  from an earlier request");
+    }
+
+    /**
+     * The plan section's steps: faded when the plan was made for an earlier request, and when the newest request's
+     * turn ended with steps not done, a line in the warning colour that says how many were left open.
+     */
+    private static Node<Pad.Msg> planBody(lotus.agent.PlanReview.Latest p, boolean busy, Kit<Pad.Msg> k) {
+        var t = k.theme();
+        var rows = todoRows(p.todos(), k);
+        if (!p.current()) {
+            return rows.opacity(0.6f);
         }
-        return Optional.empty();
+        int open = lotus.agent.PlanReview.open(p.todos()).size();
+        if (busy || open == 0) {
+            return rows;
+        }
+        return k.ui().column(rows.key("steps"), k.ui().row(k.icon(Icons.WARNING, 13).color(t.warning()),
+                                k.text(leftOpen(open), Type.XS).color(t.warning()).grow(1))
+                        .gap(t.space(2)).align(Align.CENTER).key("open"))
+                .gap(t.space(2.5f));
+    }
+
+    /** What the plan section says of the steps a finished turn left not done. */
+    static String leftOpen(int open) {
+        return open == 1 ? "1 step left open when the turn ended" : open + " steps left open when the turn ended";
     }
 
     /** The session as label and value, row by row. */
@@ -646,7 +664,7 @@ final class HarnessView {
     }
 
     /** A plan's steps, each with its mark. */
-    private static Node<Pad.Msg> todoRows(List<lotus.agent.Todo> todos, Kit<Pad.Msg> k) {
+    private static Node.Box<Pad.Msg> todoRows(List<lotus.agent.Todo> todos, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();

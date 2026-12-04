@@ -557,6 +557,25 @@ class HarnessTest {
         assertThat(app.dump()).contains("text \"1 of 2 done\"").doesNotContain("0 of 2 done");
     }
 
+    /**
+     * The Overview's plan says how many steps a finished turn left open, and once another request comes, that the plan
+     * was made for an earlier one.
+     */
+    @Example
+    void theOverviewTellsAStalePlan() {
+        var app = harness(new Scripted());
+        app.send(new Harness.ToggleRight()).settle();
+        app.type("Say new").key("enter").settle();
+        var id = app.state().harness().session().id();
+        app.send(new Harness.Event(id, new AgentEvent.Todos(List.of(new lotus.agent.Todo("Find the greeting",
+                lotus.agent.Todo.State.DONE), new lotus.agent.Todo("Change it", lotus.agent.Todo.State.ACTIVE))))).settle();
+        assertThat(app.dump()).contains("text \"1/2\"").doesNotContain("left open");
+        app.send(new Harness.Event(id, new AgentEvent.Finished("", false))).settle();
+        assertThat(app.dump()).contains("text \"1 step left open when the turn ended\"");
+        app.type("Something else").key("enter").settle();
+        assertThat(app.dump()).contains("text \"1/2  ·  from an earlier request\"").doesNotContain("left open");
+    }
+
     @Example
     void aDeniedEditChangesNothing() throws IOException {
         var app = harness(new Scripted());

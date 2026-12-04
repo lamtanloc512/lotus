@@ -410,4 +410,80 @@ class HarnessAgentTest {
         }
         assertThat(roles(calls, 2)).isEqualTo(SECOND_RUN);
     }
+
+    /**
+     * A model that plans two steps, marks one done and answers; told of the open step, it marks the plan done when
+     * {@code heeds}, else answers again without touching it.
+     */
+    static Model planning(List<Call> calls, boolean heeds) {
+        var n = new AtomicInteger();
+        return new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                calls.add(new Call(List.copyOf(messages), tools.stream().map(ToolSchema::getName).sorted().toList()));
+                var last = messages.getLast();
+                boolean reminded = last.getRole() == MsgRole.USER && last.getTextContent().contains("not marked done");
+                boolean first = last.getRole() == MsgRole.USER && !reminded;
+                if (first || (reminded && heeds)) {
+                    var todos = first ? "[x] Read Greeting.java\\n[ ] Change the greeting"
+                            : "[x] Read Greeting.java\\n[x] Change the greeting";
+                    var call = ToolUseBlock.builder().id("call_" + n.incrementAndGet()).name("todo_write")
+                            .input(Map.of("todos", todos.replace("\\n", "\n")))
+                            .content("{\"todos\":\"" + todos + "\"}").build();
+                    return Flux.just(new ChatResponse("r", List.of(call), null, null, null));
+                }
+                return Flux.just(new ChatResponse("r", List.of(TextBlock.builder().text("Done.").build()), null, null,
+                        null));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+        };
+    }
+
+    private static long reminders(List<Call> calls) {
+        return calls.stream().filter(c -> c.messages().getLast().getRole() == MsgRole.USER
+                && c.messages().getLast().getTextContent().contains("not marked done")).count();
+    }
+
+    /** An answer given while the request's plan has open steps brings one reminder, and the updated plan follows. */
+    @Example
+    void anAnswerWithStepsOpenBringsOneReminder() {
+        var calls = new CopyOnWriteArrayList<Call>();
+        var events = new ArrayList<AgentEvent>();
+        try (var agents = new Agents(root, planning(calls, true), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "Change the greeting", Session.Mode.AUTO, events::add);
+        }
+        assertThat(reminders(calls)).isEqualTo(1);
+        assertThat(calls.stream().filter(c -> c.messages().getLast().getRole() == MsgRole.USER)
+                .filter(c -> c.messages().getLast().getTextContent().contains("not marked done")).findFirst().orElseThrow()
+                .messages().getLast().getTextContent()).contains("- Change the greeting").doesNotContain("- Read Greeting.java");
+        assertThat(events).filteredOn(e -> e instanceof AgentEvent.Todos).last()
+                .isEqualTo(new AgentEvent.Todos(lotus.agent.Todo.parse("[x] Read Greeting.java\n[x] Change the greeting")));
+        assertThat(events).filteredOn(e -> e instanceof AgentEvent.Finished).containsExactly(new AgentEvent.Finished("", false));
+    }
+
+    /** A model that leaves the step open after the reminder is not reminded again; the next request starts afresh. */
+    @Example
+    void theReminderComesOnceARequest() {
+        var calls = new CopyOnWriteArrayList<Call>();
+        try (var agents = new Agents(root, planning(calls, false), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "Change the greeting", Session.Mode.AUTO, e -> { });
+            assertThat(reminders(calls)).isEqualTo(1);
+            agents.run("s1", "Again", Session.Mode.AUTO, e -> { });
+        }
+        assertThat(reminders(calls)).isEqualTo(2);
+    }
+
+    /** In plan mode the open steps are the answer: no reminder. */
+    @Example
+    void planModeIsNotReminded() {
+        var calls = new CopyOnWriteArrayList<Call>();
+        try (var agents = new Agents(root, planning(calls, true), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "Plan the change", Session.Mode.PLAN, e -> { });
+        }
+        assertThat(reminders(calls)).isZero();
+    }
 }

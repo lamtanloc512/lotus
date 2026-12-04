@@ -37,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Json;
+import lotus.agent.PlanReview;
 import lotus.agent.Session;
 
 /**
@@ -106,7 +107,13 @@ public final class Agents implements AutoCloseable {
     private final Map<String, String> keys = new ConcurrentHashMap<>();
     /** The steers each running session was given, by the model's name for it, until its run ends. */
     private final Map<String, Inbox> inboxes = new ConcurrentHashMap<>();
+    /** Each session's plan for its request being worked on, and whether it was reminded of the plan's open steps. */
+    private final Map<String, Planned> plans = new ConcurrentHashMap<>();
     private volatile AgentOptions options;
+
+    /** A request's newest plan, and whether the agent was reminded of its open steps ({@link PlanReview#reminder}). */
+    private record Planned(List<lotus.agent.Todo> plan, boolean reminded) {
+    }
 
     /**
      * A running session's steers the model has not read yet: taken before its next reasoning step ({@link Steering}),
@@ -648,6 +655,7 @@ public final class Agents implements AutoCloseable {
         }
         var msg = Msg.builder().role(MsgRole.USER).content(content).build();
         paused.remove(sessionId);
+        plans.put(sessionId, new Planned(List.of(), false));
         refuseUnanswered(memory(sessionId));
         var inbox = new Inbox(emit);
         var old = inboxes.put(memory(sessionId), inbox);
@@ -771,7 +779,13 @@ public final class Agents implements AutoCloseable {
     }
 
     /** Runs one turn, then keeps going on its own while the mode allows the calls it pauses on. */
-    private void drive(String sessionId, Msg msg, Session.Mode mode, Consumer<AgentEvent> emit) {
+    private void drive(String sessionId, Msg msg, Session.Mode mode, Consumer<AgentEvent> out) {
+        Consumer<AgentEvent> emit = e -> {
+            if (e instanceof AgentEvent.Todos(var todos)) {
+                plans.compute(sessionId, (k, p) -> new Planned(todos, p != null && p.reminded()));
+            }
+            out.accept(e);
+        };
         var ctx = context(sessionId);
         var key = ctx.getSessionId(); // the tools see the model's name for the session
         modes.put(key, mode); // what the session's subagents may do
@@ -806,6 +820,8 @@ public final class Agents implements AutoCloseable {
                                 asked.getToolCalls().stream().map(ToolUseBlock::getId).toList()));
                         return; // the run waits for the user's answer
                     }
+                } else if (asked == null && !stopping.contains(sessionId)) {
+                    next = remind(sessionId, mode).orElse(null);
                 }
             }
             over(key);
@@ -824,6 +840,21 @@ public final class Agents implements AutoCloseable {
             tools.unlisten(key);
             retrying.remove(sessionId);
         }
+    }
+
+    /**
+     * The message that has the agent review its plan, once a request, when it answered while the plan it made for
+     * the request has steps not done; nothing in plan mode, where open steps are the answer.
+     */
+    private Optional<Msg> remind(String sessionId, Session.Mode mode) {
+        var planned = plans.get(sessionId);
+        if (mode == Session.Mode.PLAN || planned == null || planned.reminded()) {
+            return Optional.empty();
+        }
+        return PlanReview.reminder(planned.plan()).map(text -> {
+            plans.put(sessionId, new Planned(planned.plan(), true));
+            return Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(text).build()).build();
+        });
     }
 
     /**
