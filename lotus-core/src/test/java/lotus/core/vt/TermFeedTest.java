@@ -57,11 +57,16 @@ class TermFeedTest {
         var clock = new AtomicLong(1_000_000_000L);
         long interval = 500_000_000L;
         var feed = new TermFeed(Terminal.of(40, 10), interval, clock::get, frames::add);
-        for (int i = 0; i < 1000; i++) {
+        feed.accept(bytes("line 0\r\n"), 0, bytes("line 0\r\n").length);
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (frames.isEmpty() && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        assertThat(frames).hasSize(1); // the first parse goes out at once
+        for (int i = 1; i < 1000; i++) {
             feed.accept(bytes("line " + i + "\r\n"), 0, bytes("line " + i + "\r\n").length);
         }
-        assertThat(frames).hasSizeLessThanOrEqualTo(1); // the first parse goes out at once, the rest wait
-        long deadline = System.nanoTime() + 5_000_000_000L;
+        assertThat(frames).hasSize(1); // the rest wait for the interval
         while (frames.size() < 2 && System.nanoTime() < deadline) {
             Thread.sleep(5);
         }

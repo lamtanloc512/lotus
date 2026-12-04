@@ -888,11 +888,24 @@ public final class ClaudeCode implements AutoCloseable {
         }
     }
 
-    /** Ends every session's process. */
+    /** Ends every session's process and waits for them to be gone, 4 s at most. */
     @Override
     public void close() {
+        var running = List.copyOf(procs.values());
         for (var session : List.copyOf(procs.keySet())) {
             stop(session);
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+        for (var p : running) { // each stop gives its process 3 s, then ends it: wait for that
+            try {
+                long left = deadline - System.nanoTime();
+                if (left <= 0 || !p.process.waitFor(left, TimeUnit.NANOSECONDS)) {
+                    p.process.destroyForcibly();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                p.process.destroyForcibly();
+            }
         }
     }
 }

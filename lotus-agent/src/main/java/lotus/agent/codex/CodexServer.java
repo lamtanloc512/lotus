@@ -89,10 +89,16 @@ public final class CodexServer implements AutoCloseable {
         final java.util.Set<String> loaded = ConcurrentHashMap.newKeySet(); // threads this process knows
         final StringBuilder err = new StringBuilder(); // the end of its standard error
         volatile boolean alive = true;
+        volatile Thread errReader; // what keeps err, ended when the process's standard error closes
 
         Proc(Process process) {
             this.process = process;
             this.out = process.getOutputStream();
+        }
+
+        /** Whether it can take a request: its reader has not seen it end, and it was not ended meanwhile. */
+        boolean running() {
+            return alive && process.isAlive();
         }
 
         /** Why the process ended, for a notice: {@code stopped unexpectedly (exit 1: the last line it said)}. */
@@ -103,6 +109,14 @@ public final class CodexServer implements AutoCloseable {
                 Thread.currentThread().interrupt();
             }
             var exit = process.isAlive() ? "" : "exit " + process.exitValue();
+            var reader = errReader;
+            if (!process.isAlive() && reader != null) {
+                try {
+                    reader.join(java.time.Duration.ofMillis(500)); // what it said last may still be on its way
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             String last;
             synchronized (err) {
                 last = err.toString().lines().filter(l -> !l.isBlank()).reduce((a, b) -> b).orElse("").strip();
@@ -278,17 +292,17 @@ public final class CodexServer implements AutoCloseable {
     /** {@link #proc()}, giving up on a process still starting once {@code cancelled} says so ({@link Stopped}). */
     private Proc proc(BooleanSupplier cancelled) throws IOException {
         var running = proc;
-        if (running != null && running.alive) {
+        if (running != null && running.running()) {
             return running;
         }
         synchronized (startLock) {
             running = proc;
-            if (running != null && running.alive) {
+            if (running != null && running.running()) {
                 return running;
             }
             var p = new Proc(codex.appServer());
             Thread.ofVirtual().name("codex-app-server").start(() -> read(p));
-            Thread.ofVirtual().name("codex-app-server-err").start(() -> errors(p));
+            p.errReader = Thread.ofVirtual().name("codex-app-server-err").start(() -> errors(p));
             var init = JSON.createObjectNode();
             init.putObject("clientInfo").put("name", "lotuspad").put("title", "Lotuspad").put("version", "0.1");
             try {
@@ -640,6 +654,12 @@ public final class CodexServer implements AutoCloseable {
         if (alone) {
             Report.line("Codex did not end an interrupted turn in " + Math.max(1, grace.toSeconds()) + " s: ending its app server");
             p.process.destroyForcibly();
+            try {
+                p.process.waitFor(2, TimeUnit.SECONDS); // gone before the next request looks for a process
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            p.alive = false;
         } else {
             Report.line("Codex did not end an interrupted turn in " + Math.max(1, grace.toSeconds()) + " s: forgetting its thread");
             threads.remove(session, thread);
