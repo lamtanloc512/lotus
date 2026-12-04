@@ -1,6 +1,6 @@
-# 54. Dán file và hình vào khung chat
+# 55. Dán file và hình vào khung chat
 
-> Bản tiếng Anh cho agent: [0054-paste-into-chat.md](0054-paste-into-chat.md).
+> Bản tiếng Anh cho agent: [0055-paste-into-chat.md](0055-paste-into-chat.md).
 
 - **Ngày:** 2026-12-04
 - **Trạng thái:** Đã chấp nhận

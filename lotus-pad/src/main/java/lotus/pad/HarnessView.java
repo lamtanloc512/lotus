@@ -512,6 +512,9 @@ final class HarnessView {
         return FilePreviewView.panel(m, k, overview(m, k));
     }
 
+    /** At most this many changed files, the Changes section is as tall as its rows and takes no share at the divider. */
+    static final int FITTED_CHANGES = 5;
+
     /** The panel's overview: the session's facts, plan, sub-agents, commands and changes. */
     private static Node.Box<Pad.Msg> overview(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
@@ -539,12 +542,15 @@ final class HarnessView {
         }
         var list = Harness.changes(h);
         Node<Pad.Msg> review = list.isEmpty() ? ui.row() : quiet(k, Icons.FILE_CODE, "Review", new Review.Show());
+        // a short list of changes is as tall as it is, and the sections above take the rest; a longer one shares the
+        // height with them at the divider
+        boolean fits = list.size() <= FITTED_CHANGES;
         var changes = section(k, chat, Chat.Section.CHANGES, list.isEmpty() ? "" : totals(list), review,
-                changeList(m, k), true);
+                changeList(m, k), !fits);
         // each part is a bounded box that scrolls its own content and clips it, on the card's own colour
         var top = ui.column(upper).scrollY().grow(chat.split()).height(0).background(t.background()).clip();
-        if (chat.folded().contains(Chat.Section.CHANGES)) {
-            return ui.column(top.grow(1).key("top"), k.separator().key("rule"), changes.key("changes")).background(t.background());
+        if (fits || chat.folded().contains(Chat.Section.CHANGES)) {
+            return ui.column(top.grow(1).key("top"), k.separator().key("rule"), changes.background(t.background()).key("changes")).background(t.background());
         }
         var grip = ui.column(ui.spacer(), ui.row().height(1).background(t.border()), ui.spacer()).height(Pad.SPLITTER)
                 .hover(Style.empty().background(k.hover())).transition(Kit.COLORS)
@@ -974,26 +980,32 @@ final class HarnessView {
         return Diffs.input(json).isPresent() ? arg(json, name) : json;
     }
 
-    /** How a tool call reads in the conversation: an icon and a sentence. */
+    /**
+     * How a tool call reads in the conversation: a sentence in the tense of its state ({@link Steps.Tense}), "Ran a
+     * command" once it ended, "Running a command" while it runs, "Run a command" while it waits for the user's yes.
+     */
     static String summary(Session.Tool tool) {
         var input = tool.input();
+        var t = Steps.Tense.of(tool.state());
         return switch (tool.name()) {
-            case "read_file" -> "Read " + tool.path();
-            case "list_files" -> "Listed " + (tool.path().isEmpty() ? "the folder" : tool.path());
-            case "glob_files" -> "Found files matching " + arg(input, "pattern");
-            case "grep_files" -> "Searched for " + arg(input, "pattern");
-            case "write_file" -> "Wrote " + tool.path();
-            case "edit_file", "multi_edit" -> "Edited " + tool.path();
-            case "execute" -> "Ran a command";
-            case "web_fetch" -> arg(input, "url").isBlank() ? "Fetched a page" : "Fetched " + host(arg(input, "url"));
-            default -> "Used " + tool.name();
+            case "read_file" -> t.verb("Read", "Reading", "Read") + " " + tool.path();
+            case "list_files" -> t.verb("Listed", "Listing", "List") + " " + (tool.path().isEmpty() ? "the folder" : tool.path());
+            case "glob_files" -> t.verb("Found", "Finding", "Find") + " files matching " + arg(input, "pattern");
+            case "grep_files" -> t.verb("Searched", "Searching", "Search") + " for " + arg(input, "pattern");
+            case "write_file" -> t.verb("Wrote", "Writing", "Write") + " " + tool.path();
+            case "edit_file", "multi_edit" -> t.verb("Edited", "Editing", "Edit") + " " + tool.path();
+            case "execute" -> t.verb("Ran", "Running", "Run") + " a command";
+            case "web_fetch" -> t.verb("Fetched", "Fetching", "Fetch") + " "
+                    + (arg(input, "url").isBlank() ? "a page" : host(arg(input, "url")));
+            default -> t.verb("Used", "Using", "Use") + " " + tool.name();
         };
     }
 
     /** How a call reads as a row of an open group: a command by its first line, any other call as {@link #summary}. */
     static String stepLabel(Session.Tool tool) {
         return tool.name().equals("execute")
-                ? "Ran " + cut(shown(tool.input(), "command").strip().lines().findFirst().orElse("a command"))
+                ? Steps.Tense.of(tool.state()).verb("Ran", "Running", "Run") + " "
+                        + cut(shown(tool.input(), "command").strip().lines().findFirst().orElse("a command"))
                 : summary(tool);
     }
 

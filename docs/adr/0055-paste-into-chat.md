@@ -1,6 +1,6 @@
-# 54. Pasting files and pictures into the chat
+# 55. Pasting files and pictures into the chat
 
-> Vietnamese reader copy: [0054-paste-into-chat.vi.md](0054-paste-into-chat.vi.md). Keep both in sync in the same commit.
+> Vietnamese reader copy: [0055-paste-into-chat.vi.md](0055-paste-into-chat.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-04
 - **Status:** Accepted

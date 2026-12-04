@@ -1,6 +1,6 @@
-# 52. Outline
+# 53. Outline
 
-> Bản tiếng Anh cho agent: [0052-outline.md](0052-outline.md).
+> Bản tiếng Anh cho agent: [0053-outline.md](0053-outline.md).
 
 - **Ngày:** 2026-12-04
 - **Trạng thái:** Đã chấp nhận

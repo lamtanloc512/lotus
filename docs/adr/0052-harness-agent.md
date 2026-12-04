@@ -1,6 +1,6 @@
-# 51. On HarnessAgent
+# 52. On HarnessAgent
 
-> Vietnamese reader copy: [0051-harness-agent.vi.md](0051-harness-agent.vi.md). Keep both in sync in the same commit.
+> Vietnamese reader copy: [0052-harness-agent.vi.md](0052-harness-agent.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-04
 - **Status:** Accepted

@@ -94,9 +94,9 @@ class StepsViewTest {
         emit(app, StepsFixtures.call("c2", "execute", "{\"command\":\"pwd\"}", "", "/", AgentEvent.Outcome.DONE));
         emit(app, new AgentEvent.ToolCall("c3", "read_file", "{\"path\":\"A.java\"}", "A.java"));
         assertThat(app.dump().lines().filter(l -> l.strip().startsWith(key))).hasSize(1);
-        assertThat(app.dump()).contains("text \"Ran ls\"").contains("text \"Ran pwd\"").contains("text \"Read A.java\"");
+        assertThat(app.dump()).contains("text \"Ran ls\"").contains("text \"Ran pwd\"").contains("text \"Reading A.java\"");
         emit(app, new AgentEvent.Text("b", "Done."));
-        assertThat(app.dump()).contains("text \"Ran ls\"").contains("text \"Ran 2 commands, read A.java\"");
+        assertThat(app.dump()).contains("text \"Ran ls\"").contains("text \"Ran 2 commands, reading A.java\"");
     }
 
     @Example
@@ -128,7 +128,7 @@ class StepsViewTest {
         emit(app, new AgentEvent.ToolCall("c2", "execute", "{\"command\":\"make\"}", ""));
         assertThat(app.dump()).doesNotContain("text \"Read A.java\"");
         app.press("Running make…").settle();
-        assertThat(app.dump()).contains("text \"Read A.java\"").contains("text \"Ran make\"");
+        assertThat(app.dump()).contains("text \"Read A.java\"").contains("text \"Running make\"");
     }
 
     @Example
@@ -137,7 +137,7 @@ class StepsViewTest {
         emit(app, new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"rm -rf build\"}", ""),
                 new AgentEvent.Approval("r1", List.of("c1")));
         var dump = app.dump();
-        assertThat(dump).contains("The agent wants to:").contains("text \"Needs your OK\"").contains("text \"Ran rm -rf build\"");
+        assertThat(dump).contains("The agent wants to:").contains("text \"Needs your OK\"").contains("text \"Run rm -rf build\"");
         assertThat(dump).doesNotContain("Waiting for the model").doesNotContain("key=working");
     }
 

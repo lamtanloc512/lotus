@@ -1,6 +1,6 @@
-# 52. Outline
+# 53. Outline
 
-> Vietnamese reader copy: [0052-outline.vi.md](0052-outline.vi.md). Keep both in sync in the same commit.
+> Vietnamese reader copy: [0053-outline.vi.md](0053-outline.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-04
 - **Status:** Accepted

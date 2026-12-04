@@ -60,7 +60,8 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0048](0048-status-bar.vi.md) | Thanh trạng thái | 2026-12-04 | dòng lặng của Zed (`StatusBar`): nút Projects, lỗi, hoạt động của server, caret; hạng nhường |
 | [0049](0049-inline-diff-hunks.vi.md) | Hunk diff tại chỗ | 2026-12-04 | hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore |
 | [0050](0050-activity-bar.vi.md) | Thanh hoạt động | 2026-12-04 | cột trang sidebar của màn hình Editor (`ActivityBar`); mọi trang mới có icon ở đó |
-| [0051](0051-harness-agent.vi.md) | Chạy trên HarnessAgent | 2026-12-04 | `HarnessAgent` bọc `ReActAgent`: hội thoại giữ trên đĩa (`Memories`), kết quả lớn ra file, chốt chặn khi gần đầy cửa sổ (`WindowGuard`) |
-| [0052](0052-outline.vi.md) | Outline | 2026-12-04 | trang sidebar liệt kê symbol của file đang hiện theo dạng cây (`Outline`): tô sáng symbol của con trỏ, nhấn để nhảy tới, gập được; ⇧⌘B |
-| [0053](0053-problems-tab.vi.md) | Tab Problems | 2026-12-04 | các lỗi là một tab kết quả như project diagnostics của Zed (`Problems`): tiêu đề là số đếm, thông báo dưới dòng, theo các server |
-| [0054](0054-paste-into-chat.vi.md) | Dán file và hình vào khung chat | 2026-12-04 | phím dán trong khung soạn tin nhận file và hình đã copy (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), được nhắc tới để hình đi dưới dạng ảnh |
+| [0051](0051-startup.vi.md) | Khởi động | 2026-12-04 | các mốc `Startup` đo thời gian mở app; AOT cache của JDK trước tiên; chưa sinh code lúc build |
+| [0052](0052-harness-agent.vi.md) | Chạy trên HarnessAgent | 2026-12-04 | `HarnessAgent` bọc `ReActAgent`: hội thoại giữ trên đĩa (`Memories`), kết quả lớn ra file, chốt chặn khi gần đầy cửa sổ (`WindowGuard`) |
+| [0053](0053-outline.vi.md) | Outline | 2026-12-04 | trang sidebar liệt kê symbol của file đang hiện theo dạng cây (`Outline`): tô sáng symbol của con trỏ, nhấn để nhảy tới, gập được; ⇧⌘B |
+| [0054](0054-problems-tab.vi.md) | Tab Problems | 2026-12-04 | các lỗi là một tab kết quả như project diagnostics của Zed (`Problems`): tiêu đề là số đếm, thông báo dưới dòng, theo các server |
+| [0055](0055-paste-into-chat.vi.md) | Dán file và hình vào khung chat | 2026-12-04 | phím dán trong khung soạn tin nhận file và hình đã copy (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), được nhắc tới để hình đi dưới dạng ảnh |

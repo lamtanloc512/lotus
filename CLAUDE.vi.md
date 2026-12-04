@@ -79,10 +79,11 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0048 Thanh trạng thái](docs/adr/0048-status-bar.vi.md): dòng lặng của Zed (`StatusBar`): nút Projects, lỗi, hoạt động của server, caret; hạng nhường.
 - [0049 Hunk diff tại chỗ](docs/adr/0049-inline-diff-hunks.vi.md): hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore.
 - [0050 Thanh hoạt động](docs/adr/0050-activity-bar.vi.md): cột trang sidebar của màn hình Editor (`ActivityBar`); mọi trang mới có icon ở đó.
-- [0051 Chạy trên HarnessAgent](docs/adr/0051-harness-agent.vi.md): `HarnessAgent` bọc `ReActAgent`: hội thoại giữ trên đĩa (`Memories`), kết quả lớn ra file, chốt chặn khi gần đầy cửa sổ (`WindowGuard`).
-- [0052 Outline](docs/adr/0052-outline.vi.md): trang sidebar liệt kê symbol của file đang hiện theo dạng cây (`Outline`): tô sáng symbol của con trỏ, nhấn để nhảy tới, gập được; ⇧⌘B.
-- [0053 Tab Problems](docs/adr/0053-problems-tab.vi.md): các lỗi là một tab kết quả như project diagnostics của Zed (`Problems`): tiêu đề là số đếm, thông báo dưới dòng, theo các server.
-- [0054 Dán file và hình vào khung chat](docs/adr/0054-paste-into-chat.vi.md): phím dán trong khung soạn tin nhận file và hình đã copy (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), được nhắc tới để hình đi dưới dạng ảnh.
+- [0051 Khởi động](docs/adr/0051-startup.vi.md): các mốc `Startup` (`-Dlotus.startup=report|exit`) đo thời gian mở app; AOT cache của JDK trước tiên; chưa sinh code lúc build.
+- [0052 Chạy trên HarnessAgent](docs/adr/0052-harness-agent.vi.md): `HarnessAgent` bọc `ReActAgent`: hội thoại giữ trên đĩa (`Memories`), kết quả lớn ra file, chốt chặn khi gần đầy cửa sổ (`WindowGuard`).
+- [0053 Outline](docs/adr/0053-outline.vi.md): trang sidebar liệt kê symbol của file đang hiện theo dạng cây (`Outline`): tô sáng symbol của con trỏ, nhấn để nhảy tới, gập được; ⇧⌘B.
+- [0054 Tab Problems](docs/adr/0054-problems-tab.vi.md): các lỗi là một tab kết quả như project diagnostics của Zed (`Problems`): tiêu đề là số đếm, thông báo dưới dòng, theo các server.
+- [0055 Dán file và hình vào khung chat](docs/adr/0055-paste-into-chat.vi.md): phím dán trong khung soạn tin nhận file và hình đã copy (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), được nhắc tới để hình đi dưới dạng ảnh.
 
 ## Module
 

@@ -1,6 +1,6 @@
-# 53. Problems tab
+# 54. Problems tab
 
-> Vietnamese reader copy: [0053-problems-tab.vi.md](0053-problems-tab.vi.md). Keep both in sync in the same commit.
+> Vietnamese reader copy: [0054-problems-tab.vi.md](0054-problems-tab.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-04
 - **Status:** Accepted

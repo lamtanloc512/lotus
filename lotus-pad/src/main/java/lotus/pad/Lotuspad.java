@@ -108,6 +108,7 @@ public final class Lotuspad {
     }
 
     public static void main(String[] args) {
+        lotus.core.Startup.mark("main");
         lotus.core.Report.catchUncaught();
         lotus.core.Report.line("Lotuspad starts: Java " + Runtime.version() + ", " + System.getProperty("os.name") + " "
                 + System.getProperty("os.version") + ", " + (Runtime.getRuntime().maxMemory() >> 20) + " MB heap");
@@ -151,10 +152,12 @@ public final class Lotuspad {
         var prefs = loadPrefs();
         var launch = prefs.look(theme, launchImport(prefs)).theme(); // what the window is first drawn in
         var keys = loadKeys();
+        lotus.core.Startup.mark("preferences read");
         // where servers, git, ant, codex and claude are, as a terminal finds them; a shell whose setup hangs makes
         // the window wait three seconds at most, then the PATH the last launch kept is used
         var path = SearchPath.startup(Path.of(System.getProperty("user.home"), ".lotuspad", "search-path"),
                 SearchPath::printedByLoginShell, java.time.Duration.ofSeconds(3));
+        lotus.core.Startup.mark("search path");
         var languages = new LspClients(path);
         Runtime.getRuntime().addShutdownHook(new Thread(languages::close, "lotuspad-lsp-shutdown"));
         Pad.Watcher watcher;
@@ -174,11 +177,13 @@ public final class Lotuspad {
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
                 languages, SessionFiles.home(), git(path), processes, HotExit.FileBackups.home(),
                 new Consoles(processes, Consoles.FRAME), HotExit.FileBackups.workspaces());
+        lotus.core.Startup.mark("services made");
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(launch.background(), launch.foreground(), launch.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN)
                 .menus(PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, keys.merged()));
         try (var text = SkiaText.of(theme.fonts().sans())) {
+            lotus.core.Startup.mark("fonts open");
             Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN, prefs, keys, fresh),
                     options,
                     text, new Pad.Quit());

@@ -1,6 +1,6 @@
-# 51. Chạy trên HarnessAgent
+# 52. Chạy trên HarnessAgent
 
-> Bản tiếng Anh cho agent: [0051-harness-agent.md](0051-harness-agent.md).
+> Bản tiếng Anh cho agent: [0052-harness-agent.md](0052-harness-agent.md).
 
 - **Ngày:** 2026-12-04
 - **Trạng thái:** Đã chấp nhận

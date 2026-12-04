@@ -83,9 +83,12 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         OPEN.add(this);
         this.text = text;
         this.options = options;
+        lotus.core.Startup.mark("toolkit up");
         this.window = App.makeWindow();
         this.scale = window.getScreen().getScale();
+        lotus.core.Startup.mark("window made");
         this.loop = Loop.background(program, options.size(), text, this::wake);
+        lotus.core.Startup.mark("program started");
         this.probe = Watchdog.start();
         loop.probe(probe);
         window.setEventListener(this);
@@ -102,6 +105,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         window.setLayer(layer(backend));
         window.setContentSize(Math.round(options.size().width() * scale), Math.round(options.size().height() * scale));
         feed(new Interaction.Refresh());
+        lotus.core.Startup.mark("first layout");
         window.setVisible(true);
     }
 
@@ -294,6 +298,10 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             survive(Fault.of(Fault.Phase.DRAW, "nextFrameAt", e));
         }
         if (!shown) {
+            lotus.core.Startup.mark("first frame");
+            if (lotus.core.Startup.exitAfterFirstFrame()) {
+                Thread.ofVirtual().start(Desktop::quit);
+            }
             // the first swap can land before the window system has mapped the window (seen with Mesa on X11,
             // where it shows shifted); one more frame puts the right pixels up
             shown = true;

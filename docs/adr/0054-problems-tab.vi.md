@@ -1,6 +1,6 @@
-# 53. Tab Problems
+# 54. Tab Problems
 
-> Bản tiếng Anh cho agent: [0053-problems-tab.md](0053-problems-tab.md).
+> Bản tiếng Anh cho agent: [0054-problems-tab.md](0054-problems-tab.md).
 
 - **Ngày:** 2026-12-04
 - **Trạng thái:** Đã chấp nhận
