@@ -115,9 +115,12 @@ class ThemesTest {
             case LIGHT -> false;
             case DARK -> true;
         };
-        var look = Prefs.DEFAULT.appearance(a).look(system, Optional.empty());
+        var prefs = Prefs.DEFAULT.appearance(a);
+        var look = prefs.look(system, Optional.empty());
         assertThat(look.id()).isEqualTo(dark ? "dark-modern" : "light-modern");
         assertThat(look.theme().darkMode()).isEqualTo(dark);
+        assertThat(prefs.selectedTheme()).isEqualTo(a == Prefs.Appearance.SYSTEM ? ThemeChoice.AUTO
+                : new ThemeChoice.Bundled(look.id()));
     }
 
     @Property
@@ -176,12 +179,21 @@ class ThemesTest {
 
     @Example
     void choosingALookChangesEveryPartAtOnceAndIsSaved() {
-        var app = start(Theme.light(), Prefs.DEFAULT).send(new Harness.ShowView(Harness.View.EDITOR)).settle()
+        var app = start(Theme.light(), Prefs.parse("appearance=dark")).send(new Harness.ShowView(Harness.View.EDITOR)).settle()
                 .doubleClick("A.java").settle();
+        assertThat(app.state().look(Theme.light()).id()).isEqualTo("dark-modern");
         app.send(new Settings.Show(Settings.Section.APPEARANCE)).settle();
-        assertThat(app.dump()).contains("text \"Theme\"").contains("text \"Automatic\"").contains("text \"Light Modern\"")
+        assertThat(app.dump()).contains("text \"Theme\"").contains("text \"Follow system\"").contains("text \"Light Modern\"")
                 .contains("text \"Dark Modern\"").contains("text \"Light+\"").contains("text \"Dark+\"")
-                .contains("text \"Lotus Light\"").contains("text \"Lotus Dark\"").contains("text \"Import VS Code theme…\"");
+                .contains("text \"Lotus Light\"").contains("text \"Lotus Dark\"").contains("text \"Import VS Code theme…\"")
+                .doesNotContain("text \"Light\"", "text \"Dark\"", "text \"Automatic\"");
+
+        app.press("Follow system").settle();
+        var prefs = Prefs.parse(saved.getLast().print());
+        assertThat(prefs.selectedTheme()).isEqualTo(ThemeChoice.AUTO);
+        assertThat(prefs.look(Theme.light(), Optional.empty()).id()).isEqualTo("light-modern");
+        assertThat(prefs.look(Theme.dark(), Optional.empty()).id()).isEqualTo("dark-modern");
+        assertThat(app.state().look(Theme.light()).id()).isEqualTo("light-modern");
 
         app.press("Dark+").settle();
         var plus = Look.bundled("dark-plus").orElseThrow();

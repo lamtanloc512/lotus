@@ -147,6 +147,14 @@ public interface AgentPort {
         return "Not installed: " + lotus.agent.claude.ClaudeCode.INSTALL;
     }
 
+    /**
+     * Signs the command line {@code provider} runs on out of its account (Claude Code or Codex) and tells whether it
+     * is signed in now, in the words of {@link #claudeCodeStatus} and {@link #codexStatus}; blocks.
+     */
+    default String signOutOf(lotus.agent.scope.AgentSettings.Provider provider) throws IOException {
+        throw new IOException("Nothing to sign out of");
+    }
+
     /** Signs out of the Console account and goes back to the saved key, if any. */
     default void signOut() throws IOException {
     }

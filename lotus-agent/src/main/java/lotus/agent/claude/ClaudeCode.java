@@ -226,6 +226,19 @@ public final class ClaudeCode implements AutoCloseable {
         return account(json, text);
     }
 
+    /**
+     * Signs Claude Code out ({@code claude auth logout}) and ends every session's process, which kept the account it
+     * started with; then whether it is signed in, as {@link #account()} says it (an API key or a token it is given
+     * elsewhere keeps it signed in).
+     *
+     * @throws IOException if Claude Code cannot be asked
+     */
+    public String logout() throws IOException {
+        run(Duration.ofSeconds(30), "auth", "logout");
+        close();
+        return account();
+    }
+
     /** What {@code claude auth status} ({@code json}) and its {@code --text} form ({@code text}) say, in a few words. */
     static String account(String json, String text) {
         var status = Control.tree(json);

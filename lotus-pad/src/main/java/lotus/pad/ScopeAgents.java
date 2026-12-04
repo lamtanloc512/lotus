@@ -526,6 +526,23 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public String signOutOf(AgentSettings.Provider provider) throws IOException {
+        return switch (provider) {
+            case CLAUDE_CODE -> claudeOrFail().logout();
+            case CODEX -> {
+                var c = codex().orElseThrow(() -> new IOException("Install Codex first: " + Codex.INSTALL));
+                synchronized (this) {
+                    server.ifPresent(lotus.agent.codex.CodexServer::close); // it kept the account it started with
+                    server = java.util.Optional.empty();
+                }
+                c.logout();
+                yield c.account();
+            }
+            case ANTHROPIC, OPENAI -> throw new IOException("Nothing to sign out of");
+        };
+    }
+
+    @Override
     public String claudeCodeStatus() throws IOException {
         var c = claude();
         return c.isEmpty() ? "Not installed: " + ClaudeCode.INSTALL : c.get().account();

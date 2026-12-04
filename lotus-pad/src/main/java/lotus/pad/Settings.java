@@ -217,10 +217,7 @@ final class Settings {
     record Pick(Section section) implements Msg {
     }
 
-    record SetAppearance(Prefs.Appearance appearance) implements Msg {
-    }
-
-    /** Use another look: a bundled one, or the imported file's. The syntax colours follow it. */
+    /** Follow the system or use a fixed look. The syntax colours follow it. */
     record SetTheme(ThemeChoice choice) implements Msg {
     }
 
@@ -326,6 +323,10 @@ final class Settings {
 
     /** Ask the draft's command line again whether it is signed in. */
     record CheckAccount() implements Msg {
+    }
+
+    /** Sign the draft's command line (Claude Code, Codex) out of its account, then show what it says now. */
+    record SignOut() implements Msg {
     }
 
     /** Run {@code line} (Claude Code's sign-in, or its install) in a terminal tab called {@code title}. */
@@ -436,6 +437,12 @@ final class Settings {
             case AccountStatus(var provider, var status) -> provider != o.draft().provider() ? Next.of(m) // gone on
                     : Next.of(with(m, o.account(status.fold(x -> x, e -> "Could not ask " + name(provider) + ": " + e))));
             case CheckAccount() -> Next.of(with(m, o.account("")), account(env, o.draft().provider()));
+            case SignOut() -> {
+                var provider = o.draft().provider();
+                var port = env.agent();
+                yield Next.of(with(m, o.account("Signing out…")), Cmd.perform(() -> port.signOutOf(provider),
+                        r -> new AccountStatus(provider, r)));
+            }
             case InTerminal(var title, var line) -> Terminals.update(m.harness(m.harness().dialog(Optional.empty())),
                     new Terminals.Run(title, m.root(), Tasks.command(line, System.getenv(), lotus.api.Platform.current())),
                     env);
@@ -471,8 +478,10 @@ final class Settings {
             }
             case Pick(var section) -> section == Section.SERVERS ? looked(Next.of(with(m, o.section(section))), env)
                     : Next.of(with(m, o.section(section)));
-            case SetAppearance(var a) -> keep(m, p.appearance(a), env, false);
-            case SetTheme(var choice) -> keep(m.syntax(Optional.empty()), p.theme(choice), env, false);
+            case SetTheme(var choice) -> {
+                var prefs = choice instanceof ThemeChoice.Auto ? p.appearance(Prefs.Appearance.SYSTEM) : p;
+                yield keep(m.syntax(Optional.empty()), prefs.theme(choice), env, false);
+            }
             case ImportTheme() -> Next.of(m, Cmd.perform(() -> env.chooseFiles().call(), ThemeChosen::new));
             case ThemeChosen(var files) -> files.fold(list -> list.isEmpty() ? Next.<Pad.Model, Pad.Msg>of(m)
                     : Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> Themes.read(list.getFirst()),

@@ -183,6 +183,10 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
             return defaultHost(p);
         }
         u = u.replaceFirst("^[a-zA-Z][a-zA-Z0-9+.-]*://", "");
+        var lower = u.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith(OPENCODE + "/inference/go") || lower.startsWith(OPENCODE + "/zen/go")) {
+            return OPENCODE_GO; // OpenCode Go is a service of its own on OpenCode's host, with its own key slot
+        }
         int slash = u.indexOf('/');
         if (slash >= 0) {
             u = u.substring(0, slash);
@@ -194,6 +198,12 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         u = u.toLowerCase(java.util.Locale.ROOT);
         return u.isEmpty() ? defaultHost(p) : u;
     }
+
+    /** OpenCode's host, where Zen is. */
+    static final String OPENCODE = "opencode.ai";
+
+    /** What OpenCode Go's addresses count as: a host of its own, since its subscription is not Zen's balance. */
+    public static final String OPENCODE_GO = "opencode.ai/go";
 
     /** The host these settings send requests to. */
     public String host() {
@@ -217,6 +227,9 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         }
         var to = host(next, address);
         var key = to.equals(host()) ? apiKey : map.getOrDefault(to, "");
+        if (key.isBlank() && (to.equals(OPENCODE_GO) || to.equals(OPENCODE))) { // one OpenCode key serves Zen and Go
+            key = map.getOrDefault(to.equals(OPENCODE) ? OPENCODE_GO : OPENCODE, "");
+        }
         map.remove(to);
         var a = next == Provider.ANTHROPIC && address.isBlank() ? auth : Auth.KEY;
         return new AgentSettings(next, key, model, address.strip(), effort, a, map);
@@ -301,7 +314,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
     /** The environment variables services' keys are read from when none is saved, by host. */
     static final java.util.Map<String, String> ENV_KEYS = java.util.Map.of("api.anthropic.com", "ANTHROPIC_API_KEY",
             "api.openai.com", "OPENAI_API_KEY", "openrouter.ai", "OPENROUTER_API_KEY", "opencode.ai", "OPENCODE_API_KEY",
-            "api.deepseek.com", "DEEPSEEK_API_KEY", "api.groq.com", "GROQ_API_KEY");
+            OPENCODE_GO, "OPENCODE_API_KEY", "api.deepseek.com", "DEEPSEEK_API_KEY", "api.groq.com", "GROQ_API_KEY");
 
     /** These settings as the file keeps them; a key {@code env} holds for its host stays there. Pure. */
     Properties render(java.util.function.Function<String, String> env) {

@@ -373,6 +373,14 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
         return new Prefs(appearance, codeSize, indent, lineNumbers, guides, autoClose, defaultMode, agent, sidebar, uiSize, uiFont, panel, projects, predict, blame, saving, minimap, wrap, recentModels, choice, terminal, picks);
     }
 
+    /** The picker shows a fixed Modern look for settings saved with the old appearance override. */
+    ThemeChoice selectedTheme() {
+        if (theme instanceof ThemeChoice.Auto && appearance != Appearance.SYSTEM) {
+            return new ThemeChoice.Bundled(Look.modern(appearance == Appearance.DARK).id());
+        }
+        return theme;
+    }
+
     /**
      * The look to draw with. {@link ThemeChoice.Auto} is VS Code's Modern, dark when the appearance is dark or, for
      * the system's, when {@code system} is; a bundled look is that look whatever the appearance; an imported one is

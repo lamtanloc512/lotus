@@ -1478,10 +1478,11 @@ final class HarnessView {
     // ---- dialogs -----------------------------------------------------------------------------------
 
     /** The dialog over everything: a dimmed page that closes it, and the panel in the middle. */
-    static Node<Pad.Msg> dialog(Pad.Model m, Harness.Dialog d, Kit<Pad.Msg> k, lotus.kit.Theme theme) {
+    static Node<Pad.Msg> dialog(Pad.Model m, Harness.Dialog d, Kit<Pad.Msg> k, lotus.kit.Theme system) {
         if (d instanceof Settings.Open o) {
-            return SettingsView.dialog(m, o, k);
+            return SettingsView.dialog(m, o, k, system);
         }
+        var theme = k.theme();
         if (d instanceof Harness.RewindView r) {
             return rewindDialog(m, r, k, theme);
         }

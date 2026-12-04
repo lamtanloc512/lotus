@@ -99,7 +99,7 @@ final class PadView {
         // in enters and what goes out leaves
         var layers = new ArrayList<Node.Keyed<Msg>>();
         layers.add(root.key("page"));
-        m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, t).key("dialog")));
+        m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, system).key("dialog")));
         Code.layer(m, k).ifPresent(l -> layers.add(l.key("code")));
         Toasts.layer(m, k).ifPresent(l -> layers.add(l.key("toasts")));
         dragGhost(m, k).ifPresent(l -> layers.add(l.key("drag")));

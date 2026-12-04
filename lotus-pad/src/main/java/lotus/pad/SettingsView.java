@@ -14,6 +14,8 @@ import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Look;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 
 /** The settings dialog, as macOS lays settings out: sections on the left, labelled rows on the right. */
@@ -22,7 +24,7 @@ final class SettingsView {
     private SettingsView() {
     }
 
-    static Node<Pad.Msg> dialog(Pad.Model m, Settings.Open o, Kit<Pad.Msg> k) {
+    static Node<Pad.Msg> dialog(Pad.Model m, Settings.Open o, Kit<Pad.Msg> k, Theme system) {
         var ui = k.ui();
         var t = k.theme();
         var nav = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -36,7 +38,7 @@ final class SettingsView {
         var content = switch (o.section()) {
             case MODEL -> model(o, k);
             case AGENT -> agentSection(m, o, k);
-            case APPEARANCE -> appearance(m, k);
+            case APPEARANCE -> appearance(m, k, system);
             case EDITOR -> editor(m, k);
             case SERVERS -> servers(m, k);
         };
@@ -74,8 +76,8 @@ final class SettingsView {
         var ui = k.ui();
         var t = k.theme();
         var label = ui.column(k.text(name, Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()),
-                k.text(about, Type.XS).color(t.mutedForeground())).gap(t.space(0.5f)).grow(1).width(0);
-        // the words take what the control leaves: a control keeps its own width, its choices on one line
+                k.text(about, Type.XS).color(t.mutedForeground())).gap(t.space(0.5f)).grow(1).shrinkTo(120);
+        // the words give way when the row is short: a control keeps its own width, its choices on one line
         return ui.row(label, control).gap(t.space(6)).align(Align.CENTER).padding(Insets.symmetric(t.space(3), 0));
     }
 
@@ -90,7 +92,17 @@ final class SettingsView {
 
     // ---- sections ------------------------------------------------------------------------------------
 
+    /**
+     * The model page: every provider in one list, the chosen one open under its row with what it needs (an account,
+     * a key, a model, an address), so setting one up never leaves its row.
+     */
     private static List<Node<Pad.Msg>> model(Settings.Open o, Kit<Pad.Msg> k) {
+        return List.of(block(k, "Provider", "Who serves the model. Choose one to set it up; the model itself is"
+                + " picked in the composer, from every provider set up here.", providers(o, k, details(o, k))));
+    }
+
+    /** What the draft's provider needs, as rows: its account, key, model and address. */
+    private static List<Node<Pad.Msg>> details(Settings.Open o, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var d = o.draft();
@@ -99,14 +111,7 @@ final class SettingsView {
         boolean anthropic = d.provider() == AgentSettings.Provider.ANTHROPIC
                 && d.host().equals(AgentSettings.host(AgentSettings.Provider.ANTHROPIC, ""));
         boolean other = !codex && !claudeCode && !anthropic;
-        var providers = k.segmented(
-                k.segment("Anthropic", anthropic, new Settings.SetProvider(AgentSettings.Provider.ANTHROPIC)),
-                k.segment("Other services", other, other ? new Harness.Done()
-                        : new Settings.SetProvider(AgentSettings.Provider.OPENAI)),
-                k.segment("Codex", codex, new Settings.SetProvider(AgentSettings.Provider.CODEX)),
-                k.segment("Claude Code", claudeCode, new Settings.SetProvider(AgentSettings.Provider.CLAUDE_CODE)));
         var out = new ArrayList<Node<Pad.Msg>>();
-        out.add(row(k, "Provider", "Who serves the model.", providers));
         if (claudeCode) {
             return claudeCode(o, k, out);
         }
@@ -118,24 +123,12 @@ final class SettingsView {
                             + " Edits may change the folder, Auto may also use the network.",
                     ui.row(k.button(in ? "Sign in again" : "Sign in to Codex", new Harness.SignInCodex(),
                                     Kit.Variant.SECONDARY, Kit.Size.SM),
-                            in ? k.button("Sign out", new Settings.InTerminal("Sign out of Codex", "codex logout"),
-                                    Kit.Variant.GHOST, Kit.Size.SM) : ui.row()).gap(t.space(2))));
+                            in ? k.button("Sign out", new Settings.SignOut(), Kit.Variant.GHOST, Kit.Size.SM)
+                                    : ui.row()).gap(t.space(2))));
             out.add(block(k, "Model", "Empty for Codex's own default, or one of its models.", models(o, k)));
             return out;
         }
         var service = Services.of(d.provider(), d.baseUrl());
-        if (other) {
-            var cloud = new ArrayList<Node.Keyed<Pad.Msg>>();
-            var local = new ArrayList<Node.Keyed<Pad.Msg>>();
-            for (var s : Services.COMPATIBLE) {
-                var chip = k.segment(s.name(), service.equals(java.util.Optional.of(s)), new Settings.SetService(s))
-                        .key(s.name());
-                (s.local() ? local : cloud).add(chip);
-            }
-            out.add(block(k, "Service", "Each service keeps its own key here. For another, choose the nearest and"
-                            + " change the address below.",
-                    ui.column(ui.row(cloud).gap(t.space(1.5f)), ui.row(local).gap(t.space(1.5f))).gap(t.space(1.5f))));
-        }
         if (anthropic) {
             boolean in = d.auth() == AgentSettings.Auth.CONSOLE;
             var account = in
@@ -167,6 +160,102 @@ final class SettingsView {
         return out;
     }
 
+    /** One provider of the list: what it is called, what the saved settings have for it, and what a press sends. */
+    record Choice(String name, String about, Icon icon, String status, boolean chosen, boolean inUse, Pad.Msg pick) {
+    }
+
+    /**
+     * Every provider Lotuspad knows, in one list: the command lines that sign themselves in, Anthropic, then the
+     * services keyed by host, then those on this computer. Each says whether it is set up (a key kept, signed in, or
+     * local), the one requests go to now says In use, and the one being set up is chosen. Pure.
+     */
+    static List<Choice> choices(Settings.Open o) {
+        var d = o.draft();
+        var saved = o.saved();
+        var out = new ArrayList<Choice>();
+        boolean savedAnthropic = saved.provider() == AgentSettings.Provider.ANTHROPIC
+                && saved.host().equals(AgentSettings.host(AgentSettings.Provider.ANTHROPIC, ""));
+        out.add(new Choice("Claude Code", "Your Claude plan, through Anthropic's own command line", Icons.SPARKLES,
+                "Command line", d.provider() == AgentSettings.Provider.CLAUDE_CODE,
+                saved.provider() == AgentSettings.Provider.CLAUDE_CODE,
+                new Settings.SetProvider(AgentSettings.Provider.CLAUDE_CODE)));
+        out.add(new Choice("Codex", "Your ChatGPT plan, through OpenAI's own command line", Icons.TERMINAL,
+                "Command line", d.provider() == AgentSettings.Provider.CODEX, saved.provider() == AgentSettings.Provider.CODEX,
+                new Settings.SetProvider(AgentSettings.Provider.CODEX)));
+        var anthropicHost = AgentSettings.host(AgentSettings.Provider.ANTHROPIC, "");
+        boolean console = saved.auth() == AgentSettings.Auth.CONSOLE;
+        out.add(new Choice("Anthropic", "Claude through Anthropic's API: a key, or a Console account", Icons.LOCK,
+                console ? "Console account" : saved.keyFor(anthropicHost).isBlank() ? "No key" : "Key saved",
+                d.provider() == AgentSettings.Provider.ANTHROPIC && d.host().equals(anthropicHost), savedAnthropic,
+                new Settings.SetProvider(AgentSettings.Provider.ANTHROPIC)));
+        var draftService = Services.of(d.provider(), d.baseUrl());
+        var savedService = Services.of(saved);
+        for (var local : new boolean[] {false, true}) {
+            for (var s : Services.COMPATIBLE) {
+                if (s.local() != local) {
+                    continue;
+                }
+                var status = s.local() ? "On this computer" : saved.keyFor(s.host()).isBlank() ? "No key" : "Key saved";
+                out.add(new Choice(s.name(), about(s), s.local() ? Icons.SERVER : Icons.LOCK, status,
+                        draftService.equals(java.util.Optional.of(s)), savedService.equals(java.util.Optional.of(s)),
+                        new Settings.SetService(s)));
+            }
+        }
+        return out;
+    }
+
+    private static String about(Services.Service s) {
+        return switch (s.name()) {
+            case "OpenAI" -> "OpenAI's own API";
+            case "OpenRouter" -> "Hundreds of models behind one key";
+            case "OpenCode Zen" -> "Models picked for coding agents, pay as you go";
+            case "OpenCode Go" -> "OpenCode's subscription";
+            default -> s.local() ? "A model running on this computer" : s.name() + "'s API";
+        };
+    }
+
+    /** The list of {@link #choices}: a row each, a press opens that one, with {@code details} under it. */
+    private static Node<Pad.Msg> providers(Settings.Open o, Kit<Pad.Msg> k, List<Node<Pad.Msg>> details) {
+        var ui = k.ui();
+        var t = k.theme();
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (var c : choices(o)) {
+            var tail = new ArrayList<Node<Pad.Msg>>();
+            if (c.inUse()) {
+                tail.add(k.badge("In use", Kit.Variant.PRIMARY));
+            }
+            boolean ready = !c.status().equals("No key");
+            tail.add(k.text(c.status(), Type.XS).color(ready ? t.foreground() : t.mutedForeground()).noWrap());
+            var line = ui.row(k.icon(c.icon(), 15).color(c.chosen() ? t.foreground() : t.mutedForeground()),
+                    ui.column(k.text(c.name(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1),
+                            k.text(c.about(), Type.XS).color(t.mutedForeground()).maxLines(1)).gap(t.space(0.25f))
+                            .grow(1).shrinkTo(80),
+                    ui.row(keyedAll(tail)).gap(t.space(2)).align(Align.CENTER))
+                    .gap(t.space(3)).align(Align.CENTER).padding(Insets.symmetric(t.space(2), t.space(3)))
+                    .radius(t.radiusMd()).onPress(c.pick()).cursor(lotus.api.Cursor.HAND)
+                    .hover(lotus.api.Style.empty().background(k.hover()));
+            rows.add((c.chosen() ? line.background(t.selected()) : line).key(c.name()));
+            if (c.chosen()) {
+                var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+                for (int i = 0; i < details.size(); i++) {
+                    parts.add(details.get(i).key(i));
+                }
+                rows.add(ui.column(parts).padding(Insets.of(0, t.space(3), t.space(2), t.space(10)))
+                        .key(c.name() + "-details"));
+            }
+        }
+        return ui.column(rows).gap(t.space(0.5f)).padding(Insets.all(t.space(1))).radius(t.radiusLg())
+                .border(1, t.border());
+    }
+
+    private static List<Node.Keyed<Pad.Msg>> keyedAll(List<Node<Pad.Msg>> nodes) {
+        var out = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (int i = 0; i < nodes.size(); i++) {
+            out.add(nodes.get(i).key(i));
+        }
+        return out;
+    }
+
     /**
      * The Claude Code provider's rows after {@code out}: its sign-in with what to do about it (install, sign in in a
      * terminal tab, ask again), the model and the effort.
@@ -179,15 +268,15 @@ final class SettingsView {
         var actions = status.startsWith("Not installed")
                 ? ui.row(k.button("Install in a terminal", new Settings.InTerminal("Install Claude Code",
                         lotus.agent.claude.ClaudeCode.INSTALL), Kit.Variant.SECONDARY, Kit.Size.SM), again)
-                : status.startsWith("Signed in") ? ui.row(k.button("Sign out", new Settings.InTerminal(
-                        "Sign out of Claude Code", "claude auth logout"), Kit.Variant.GHOST, Kit.Size.SM), again)
+                : status.startsWith("Signed in") ? ui.row(k.button("Sign out", new Settings.SignOut(),
+                        Kit.Variant.GHOST, Kit.Size.SM), again)
                 : status.isEmpty() ? ui.row(again)
                 : ui.row(k.button("Sign in", new Settings.InTerminal("Sign in to Claude Code", "claude auth login"),
                         Kit.Variant.SECONDARY, Kit.Size.SM), again);
         out.add(row(k, "Account", (status.isEmpty() ? "Asking Claude Code…" : status) + ". Anthropic's Claude Code"
                         + " command line runs the agent and signs in by itself, with your Claude plan (Pro, Max) or an"
-                        + " API key, the ones it keeps on this Mac; Lotuspad never sees them. Sign in and Sign out run"
-                        + " claude auth login and claude auth logout in a terminal; Check again reads the account again.",
+                        + " API key, the ones it keeps on this Mac; Lotuspad never sees them. Sign in runs claude auth"
+                        + " login in a terminal; Sign out runs claude auth logout here and reads the account again.",
                 actions.gap(t.space(2))));
         out.add(block(k, "Runs as in a terminal", "Your ~/.claude settings, CLAUDE.md files, hooks, plugins and MCP"
                 + " servers apply, and Claude Code uses its own tools: Lotuspad's tools, language-server checks and"
@@ -348,12 +437,8 @@ final class SettingsView {
                 .toList());
     }
 
-    private static List<Node<Pad.Msg>> appearance(Pad.Model m, Kit<Pad.Msg> k) {
+    private static List<Node<Pad.Msg>> appearance(Pad.Model m, Kit<Pad.Msg> k, Theme system) {
         var p = m.prefs();
-        var a = p.appearance();
-        var looks = k.segmented(k.segment("System", a == Prefs.Appearance.SYSTEM, new Settings.SetAppearance(Prefs.Appearance.SYSTEM)),
-                k.segment("Light", a == Prefs.Appearance.LIGHT, new Settings.SetAppearance(Prefs.Appearance.LIGHT)),
-                k.segment("Dark", a == Prefs.Appearance.DARK, new Settings.SetAppearance(Prefs.Appearance.DARK)));
         var sizes = new ArrayList<Node<Pad.Msg>>();
         for (int size : Prefs.CODE_SIZES) {
             sizes.add(k.segment(String.valueOf(size), size == p.codeSize(), new Settings.SetCodeSize(size)));
@@ -366,9 +451,7 @@ final class SettingsView {
         var fonts = k.segmented(k.segment("System", p.uiFont() == Prefs.UiFont.SYSTEM, new Settings.SetUiFont(Prefs.UiFont.SYSTEM)),
                 k.segment("Auvyx", p.uiFont() == Prefs.UiFont.AUVYX, new Settings.SetUiFont(Prefs.UiFont.AUVYX)));
         var out = new ArrayList<Node<Pad.Msg>>();
-        out.add(row(k, "Appearance", "Light, dark, or as macOS is. The Automatic theme follows it.", looks));
-        out.add(block(k, "Theme", "Colours of the window and of code. Automatic is VS Code's Light Modern or Dark Modern.",
-                themes(m, k)));
+        out.add(block(k, "Theme", "Window and editor colours.", themes(m, k, system)));
         out.add(row(k, "Workbench font", "The font of everything but code: the system's, or the bundled Auvyx faces.",
                 fonts));
         out.add(row(k, "Workbench font size", "The size of lists, tabs, menus and the conversation.", segments(k, uiSizes)));
@@ -380,21 +463,22 @@ final class SettingsView {
     }
 
     /** The themes to choose from: one row each, with a preview of its page, text and primary colour, and the import. */
-    private static Node<Pad.Msg> themes(Pad.Model m, Kit<Pad.Msg> k) {
+    private static Node<Pad.Msg> themes(Pad.Model m, Kit<Pad.Msg> k, Theme system) {
         var ui = k.ui();
         var t = k.theme();
-        var choice = m.prefs().theme();
+        var choice = m.prefs().selectedTheme();
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
-        var auto = lotus.kit.Look.modern(t.darkMode());
-        rows.add(themeRow(k, auto, "Automatic", "Light Modern or Dark Modern", choice instanceof ThemeChoice.Auto,
+        var auto = Look.modern(system.darkMode());
+        rows.add(themeRow(k, auto, "Follow system", "Light Modern or Dark Modern", choice instanceof ThemeChoice.Auto,
                 new Settings.SetTheme(ThemeChoice.AUTO)).key("auto"));
-        for (var look : lotus.kit.Look.bundled()) {
+        for (var look : Look.bundled()) {
             rows.add(themeRow(k, look, look.name(), "", choice instanceof ThemeChoice.Bundled(var id) && id.equals(look.id()),
                     new Settings.SetTheme(new ThemeChoice.Bundled(look.id()))).key(look.id()));
         }
         if (choice instanceof ThemeChoice.Imported(var file)) {
             var look = m.imported();
-            rows.add(themeRow(k, look.orElse(auto), look.map(lotus.kit.Look::name).orElse(file.getFileName().toString()),
+            rows.add(themeRow(k, look.orElseGet(() -> Look.modern(t.darkMode())),
+                    look.map(Look::name).orElse(file.getFileName().toString()),
                     look.isPresent() ? "Imported from " + file : "Reading " + file + "…", true,
                     new Settings.SetTheme(choice)).key("imported"));
         }
@@ -405,7 +489,7 @@ final class SettingsView {
     }
 
     /** One theme: its preview (page, text, primary), name, a line about it, and a check when it is the one in use. */
-    private static Node.Box<Pad.Msg> themeRow(Kit<Pad.Msg> k, lotus.kit.Look look, String name, String about, boolean chosen,
+    private static Node.Box<Pad.Msg> themeRow(Kit<Pad.Msg> k, Look look, String name, String about, boolean chosen,
                                               Pad.Msg onPress) {
         var ui = k.ui();
         var t = k.theme();

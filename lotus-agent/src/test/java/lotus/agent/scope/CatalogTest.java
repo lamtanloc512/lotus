@@ -100,6 +100,32 @@ class CatalogTest {
                 .isEqualTo("https://api.anthropic.com/v1/models?limit=1000");
     }
 
+    /**
+     * OpenCode Go is a service of its own on OpenCode's host: its addresses, OpenAI's and Anthropic's alike, count as
+     * its host, its one list names both APIs, and Zen's key serves it until one of its own is kept.
+     */
+    @Example
+    void aGoModelRunsOnItsOwnApiAndZensKeyServesGo() {
+        var zen = new AgentSettings(AgentSettings.Provider.OPENAI, "oc-key", "big-pickle", Services.ZEN.address());
+        var go = zen.withAddress(AgentSettings.Provider.OPENAI, Services.GO.address());
+        assertThat(go.host()).isEqualTo(AgentSettings.OPENCODE_GO).isNotEqualTo(zen.host());
+        assertThat(Services.of(go)).contains(Services.GO);
+        assertThat(go.apiKey()).as("one OpenCode key").isEqualTo("oc-key");
+        assertThat(Catalog.address(go)).isEqualTo("https://opencode.ai/inference/go/openai/v1/models");
+        var qwen = Catalog.use(go, new Catalog.Entry("qwen3.8-max", "Qwen3.8 Max", 1_000_000, Catalog.Api.MESSAGES,
+                "https://opencode.ai/inference/go/anthropic"));
+        assertThat(qwen.provider()).isEqualTo(AgentSettings.Provider.ANTHROPIC);
+        assertThat(qwen.host()).isEqualTo(AgentSettings.OPENCODE_GO);
+        assertThat(qwen.apiKey()).isEqualTo("oc-key");
+        assertThat(Catalog.address(qwen)).isEqualTo("https://opencode.ai/inference/go/openai/v1/models");
+        assertThat(Services.of(qwen)).contains(Services.GO);
+        var own = go.withKey("go-key").withAddress(AgentSettings.Provider.OPENAI, Services.ZEN.address());
+        assertThat(own.apiKey()).as("Zen keeps its own key").isEqualTo("oc-key");
+        assertThat(own.withAddress(AgentSettings.Provider.OPENAI, Services.GO.address()).apiKey()).isEqualTo("go-key");
+        assertThat(AgentSettings.host(AgentSettings.Provider.ANTHROPIC, "https://opencode.ai/inference/anthropic"))
+                .as("Zen's Anthropic address is Zen's").isEqualTo("opencode.ai");
+    }
+
     /** Going to another service and back gives the key back, and every other key stays. */
     @Property
     void goingBackGivesTheKeyBack(@ForAll("services") Services.Service from, @ForAll("services") Services.Service to,
@@ -111,7 +137,10 @@ class CatalogTest {
         assertThat(back.apiKey()).isEqualTo(key);
         assertThat(back.keyFor("elsewhere.example")).isEqualTo(other);
         assertThat(away.keyFor(from.host())).isEqualTo(key);
-        if (!from.host().equals(to.host())) {
+        var opencode = java.util.Set.of(Services.ZEN.host(), Services.GO.host());
+        if (opencode.contains(from.host()) && opencode.contains(to.host())) {
+            assertThat(away.apiKey()).as("one OpenCode key serves Zen and Go").isEqualTo(key);
+        } else if (!from.host().equals(to.host())) {
             assertThat(away.apiKey()).isEmpty();
         }
     }

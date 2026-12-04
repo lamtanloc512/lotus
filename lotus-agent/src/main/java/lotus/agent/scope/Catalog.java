@@ -76,6 +76,9 @@ public final class Catalog {
         if (s.host().equals(Services.ZEN.host())) {
             return "https://opencode.ai/zen/v1/models"; // one list for all of Zen's APIs
         }
+        if (s.host().equals(Services.GO.host())) {
+            return "https://opencode.ai/inference/go/openai/v1/models"; // one list for all of Go's APIs
+        }
         var base = s.baseUrl().strip().replaceAll("/+$", "");
         return switch (s.provider()) {
             case ANTHROPIC -> (base.isEmpty() ? "https://api.anthropic.com" : base) + "/v1/models?limit=1000";
@@ -174,7 +177,8 @@ public final class Catalog {
     public static List<Entry> fetch(AgentSettings s, Supplier<String> token) throws IOException {
         var request = HttpRequest.newBuilder(URI.create(address(s))).timeout(Duration.ofSeconds(30)).GET()
                 .header("Accept", "application/json");
-        if (s.provider() == AgentSettings.Provider.ANTHROPIC && !s.host().equals(Services.ZEN.host())) {
+        boolean opencode = s.host().equals(Services.ZEN.host()) || s.host().equals(Services.GO.host());
+        if (s.provider() == AgentSettings.Provider.ANTHROPIC && !opencode) {
             request.header("anthropic-version", "2023-06-01");
             if (s.console()) {
                 request.header("Authorization", "Bearer " + token.get());

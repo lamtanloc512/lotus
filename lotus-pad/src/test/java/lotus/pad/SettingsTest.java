@@ -237,10 +237,12 @@ class SettingsTest {
         app.key("mod-comma").settle();
         assertThat(app.dump()).contains("text \"Settings\"").contains("text \"Provider\"").contains("No key saved for Anthropic yet.");
 
-        app.press("Appearance").settle().press("Dark").settle();
-        assertThat(app.state().prefs().appearance()).isEqualTo(Prefs.Appearance.DARK);
-        assertThat(saved.getLast().appearance()).isEqualTo(Prefs.Appearance.DARK);
-        var darkPage = String.format("#%08X", Theme.dark().background().argb());
+        app.press("Appearance").settle().press("Dark Modern").settle();
+        var dark = lotus.kit.Look.modern(true);
+        var choice = new ThemeChoice.Bundled(dark.id());
+        assertThat(app.state().prefs().theme()).isEqualTo(choice);
+        assertThat(saved.getLast().theme()).isEqualTo(choice);
+        var darkPage = String.format("#%08X", dark.theme().background().argb());
         assertThat(app.dump()).contains("background=" + darkPage);
 
         app.send(new Settings.Pick(Settings.Section.AGENT)).settle();
@@ -303,30 +305,32 @@ class SettingsTest {
         var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
         app.key("mod-comma").settle();
-        app.press("Other services").settle().press("OpenRouter").settle();
+        app.send(new Settings.SetService(lotus.agent.scope.Services.OPENROUTER)).settle(); // a row of the list
         assertThat(port.asked).containsExactly("openrouter.ai ");
         assertThat(app.dump()).contains("text \"z-ai/glm-5.4\"").contains("text \"2 models.\"")
                 .contains("No key saved for OpenRouter yet.");
         app.send(new Settings.ModelName("qwen")).settle();
         assertThat(app.dump()).contains("text \"qwen/qwen4\"").doesNotContain("text \"z-ai/glm-5.4\"");
-        app.press("qwen/qwen4").settle();
+        app.send(new Settings.UseModel(new lotus.agent.scope.Catalog.Entry("qwen/qwen4", "Qwen 4", 262_144,
+                lotus.agent.scope.Catalog.Api.CHAT, ""))).settle();
         app.send(new Settings.KeyDraft("sk-or-router-key-2222")).send(new Settings.SaveModel()).settle();
         assertThat(port.settings.baseUrl()).isEqualTo("https://openrouter.ai/api/v1");
         assertThat(port.settings.model()).isEqualTo("qwen/qwen4");
         assertThat(port.settings.apiKey()).isEqualTo("sk-or-router-key-2222");
         assertThat(port.settings.keyFor("api.anthropic.com")).isEqualTo("sk-ant-own-key-1111");
 
-        app.press("OpenCode Zen").settle();
+        app.send(new Settings.SetService(lotus.agent.scope.Services.ZEN)).settle();
         assertThat(app.dump()).contains("text \"Needs an API Lotuspad does not speak yet\"");
-        app.press("claude-opus-5-5").settle();
+        app.send(new Settings.UseModel(new lotus.agent.scope.Catalog.Entry("claude-opus-5-5", "Claude Opus 5.5",
+                1_000_000, lotus.agent.scope.Catalog.Api.MESSAGES, "https://opencode.ai/inference/anthropic"))).settle();
         app.send(new Settings.KeyDraft("sk-zen-key-3333")).send(new Settings.SaveModel()).settle();
         assertThat(port.settings.provider()).isEqualTo(AgentSettings.Provider.ANTHROPIC);
         assertThat(port.settings.baseUrl()).isEqualTo("https://opencode.ai/inference/anthropic");
         assertThat(port.settings.apiKey()).isEqualTo("sk-zen-key-3333");
 
-        app.press("OpenRouter").settle();
+        app.send(new Settings.SetService(lotus.agent.scope.Services.OPENROUTER)).settle();
         assertThat(app.dump()).contains("Saved for OpenRouter: sk-or-r…2222");
-        app.press("Anthropic").settle().send(new Settings.SaveModel()).settle();
+        app.send(new Settings.SetProvider(AgentSettings.Provider.ANTHROPIC)).settle().send(new Settings.SaveModel()).settle();
         assertThat(port.settings.baseUrl()).isEmpty();
         assertThat(port.settings.apiKey()).isEqualTo("sk-ant-own-key-1111");
         assertThat(port.settings.keyFor("opencode.ai")).isEqualTo("sk-zen-key-3333");
@@ -358,6 +362,67 @@ class SettingsTest {
         app.press("gpt-6.2-sol").settle().send(new Settings.SaveModel()).settle();
         assertThat(port.settings.provider()).isEqualTo(AgentSettings.Provider.CODEX);
         assertThat(port.settings.model()).isEqualTo("gpt-6.2-sol");
+    }
+
+    /** Sign out signs the command line out here, and the account line says what it says now, not what it said. */
+    @Example
+    void signOutSignsOutAndTheAccountLineFollows() {
+        var signedOut = new java.util.concurrent.atomic.AtomicBoolean();
+        var asked = new ArrayList<AgentSettings.Provider>();
+        var port = new Recording() {
+            @Override
+            public String claudeCodeStatus() {
+                return signedOut.get() ? "Not signed in" : "Signed in as a@b.c (Org) with a Claude account";
+            }
+
+            @Override
+            public String signOutOf(AgentSettings.Provider provider) {
+                asked.add(provider);
+                signedOut.set(true);
+                return claudeCodeStatus();
+            }
+
+            @Override
+            public boolean canUseClaudeCode() {
+                return true;
+            }
+        };
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, port);
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
+        app.key("mod-comma").settle().press("Claude Code").settle();
+        assertThat(app.dump()).contains("Signed in as a@b.c");
+        app.press("Sign out").settle();
+        assertThat(asked).containsExactly(AgentSettings.Provider.CLAUDE_CODE);
+        assertThat(app.dump()).contains("Not signed in").doesNotContain("Signed in as a@b.c")
+                .contains("text \"Sign in\"");
+        assertThat(app.state().harness().dialog()).as("the dialog stays").isPresent();
+    }
+
+    /**
+     * Law: the model page lists every provider once, OpenCode Go among them; the one being set up is the draft's,
+     * In use is the saved one's, and a kept key reads Key saved.
+     */
+    @Property
+    void theProviderListHasEachOnceTheChosenAndTheOneInUse(@ForAll("savedSettings") AgentSettings saved,
+                                                           @ForAll("savedSettings") AgentSettings drafted) {
+        var open = new Settings.Open(Settings.Section.MODEL, Settings.ModelDraft.of(drafted), "", "", saved,
+                Settings.Models.NONE);
+        var choices = SettingsView.choices(open);
+        assertThat(choices).extracting(SettingsView.Choice::name).doesNotHaveDuplicates()
+                .contains("Claude Code", "Codex", "Anthropic", "OpenCode Zen", "OpenCode Go", "Ollama");
+        assertThat(choices.stream().filter(SettingsView.Choice::chosen).count()).isLessThanOrEqualTo(1);
+        assertThat(choices.stream().filter(SettingsView.Choice::inUse).count()).isLessThanOrEqualTo(1);
+        if (saved.provider() == AgentSettings.Provider.CODEX) {
+            assertThat(choices.stream().filter(SettingsView.Choice::inUse)).extracting(SettingsView.Choice::name)
+                    .containsExactly("Codex");
+        }
+        if (drafted.provider() == AgentSettings.Provider.CLAUDE_CODE) {
+            assertThat(choices.stream().filter(SettingsView.Choice::chosen)).extracting(SettingsView.Choice::name)
+                    .containsExactly("Claude Code");
+        }
+        var router = choices.stream().filter(c -> c.name().equals("OpenRouter")).findFirst().orElseThrow();
+        assertThat(router.status()).isEqualTo(saved.keyFor("openrouter.ai").isBlank() ? "No key" : "Key saved");
     }
 
     @Provide

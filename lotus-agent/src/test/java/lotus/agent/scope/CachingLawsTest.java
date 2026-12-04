@@ -70,7 +70,10 @@ class CachingLawsTest {
         var pa = Path.of("/work", a);
         var pb = Path.of("/work", b);
         assertThat(Caching.key(pa)).isEqualTo(Caching.key(Path.of("/work/./" + a)));
-        assertThat(Caching.key(pa)).matches("lotus-[0-9a-f]{16}").doesNotContain(a);
+        assertThat(Caching.key(pa)).matches("lotus-[0-9a-f]{16}");
+        if (a.chars().anyMatch(c -> c > 'f')) { // a name of hex letters alone may be in any hash by chance
+            assertThat(Caching.key(pa).substring("lotus-".length())).as("the hash, not the name").doesNotContain(a);
+        }
         assertThat(Caching.key(pa).equals(Caching.key(pb))).isEqualTo(a.equals(b));
     }
 

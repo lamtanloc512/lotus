@@ -49,8 +49,15 @@ public final class Services {
     public static final Service ZEN = new Service("OpenCode Zen", AgentSettings.Provider.OPENAI,
             "https://opencode.ai/zen/v1", "sk-…");
 
+    /**
+     * OpenCode Go: OpenCode's subscription, its own models behind the same kind of key; OpenAI's API for most, and
+     * Anthropic's for some, each named by its list.
+     */
+    public static final Service GO = new Service("OpenCode Go", AgentSettings.Provider.OPENAI,
+            "https://opencode.ai/inference/go/openai/v1", "sk-…");
+
     /** The OpenAI-compatible services offered by name, in the order Settings shows them. */
-    public static final List<Service> COMPATIBLE = List.of(OPENAI, OPENROUTER, ZEN,
+    public static final List<Service> COMPATIBLE = List.of(OPENAI, OPENROUTER, ZEN, GO,
             new Service("DeepSeek", AgentSettings.Provider.OPENAI, "https://api.deepseek.com/v1", "sk-…"),
             new Service("Groq", AgentSettings.Provider.OPENAI, "https://api.groq.com/openai/v1", "gsk_…"),
             new Service("Ollama", AgentSettings.Provider.OPENAI, "http://localhost:11434/v1", ""),
