@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import lotus.agent.Diff;
 import lotus.git.Git;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -17,6 +18,38 @@ import net.jqwik.api.Provide;
 
 /** The review's pure parts: the request its notes make, how a note is kept, and the paths a commit takes. */
 class ReviewLawsTest {
+
+    @Provide
+    Arbitrary<String> source() {
+        return Arbitraries.of("alpha", "beta", "gamma", "delta").list().ofMaxSize(12)
+                .map(lines -> String.join("\n", lines));
+    }
+
+    @Property
+    void splitPreservesEachSideAndAlignsContext(@ForAll("source") String before, @ForAll("source") String after) {
+        var lines = Diff.lines(before, after);
+        var rows = Review.split(lines);
+        assertThat(rows.stream().flatMap(row -> row.before().stream()))
+                .containsExactlyElementsOf(lines.stream().filter(l -> l.kind() != Diff.Kind.ADDED).toList());
+        assertThat(rows.stream().flatMap(row -> row.after().stream()))
+                .containsExactlyElementsOf(lines.stream().filter(l -> l.kind() != Diff.Kind.REMOVED).toList());
+        for (var row : rows) {
+            assertThat(row.before().isPresent() || row.after().isPresent()).isTrue();
+            assertThat(row.before().filter(l -> l.kind() == Diff.Kind.SAME))
+                    .isEqualTo(row.after().filter(l -> l.kind() == Diff.Kind.SAME));
+        }
+    }
+
+    @Example
+    void replacementsPairBeforeAnUnevenRunLeavesABlank() {
+        var lines = Diff.lines("old one\nold two\ncontext", "new one\ncontext");
+        var rows = Review.split(lines);
+        assertThat(rows).hasSize(3);
+        assertThat(rows.getFirst().before().map(Diff.Line::text)).contains("old one");
+        assertThat(rows.getFirst().after().map(Diff.Line::text)).contains("new one");
+        assertThat(rows.get(1).before().map(Diff.Line::text)).contains("old two");
+        assertThat(rows.get(1).after()).isEmpty();
+    }
 
     @Provide
     Arbitrary<Review.Note> note() {

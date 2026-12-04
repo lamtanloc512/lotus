@@ -572,7 +572,10 @@ public final class Agents implements AutoCloseable {
                 in one file) or write_file (new files).
                 Run builds, tests and git with execute; commands run in the project folder. Start commands that
                 keep running (a dev server, a watcher) with start_background and check them with read_background.
-                For a task of three steps or more, keep a plan with todo_write and update it as you go.
+                For a task of three steps or more, create a plan with todo_write and update it as steps start or finish.
+                If you used a plan for the current request, review every step after verification and call todo_write
+                with the full updated plan before sending your final answer. Mark completed steps [x] and keep
+                unfinished steps open. Explain any blockers in your final answer.
                 After editing code, read the problems the language server reports in the edit's result (or ask
                 with diagnostics) and fix the ones you caused.
                 Read a web page with web_fetch, only for a page the user points to or one the task clearly

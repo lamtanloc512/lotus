@@ -14,8 +14,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
+import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitCli;
@@ -181,6 +184,73 @@ class ReviewTest {
     }
 
     @Example
+    void reviewStaysCenteredWithRoomForItsFooterAfterResizing() {
+        var app = pad(new Editing(), new Browsing(), engine);
+        app.type("Say new").key("enter").settle().send(new Review.Show()).settle();
+        for (var size : List.of(Size.of(1514, 1028), Size.of(900, 580))) {
+            app.resize(size).settle();
+            var panel = reviewPanel(app);
+            var bounds = panel.bounds();
+            assertThat(bounds.width()).isGreaterThan(size.width() - 220).isLessThan(size.width() - 60);
+            assertThat(bounds.x()).isCloseTo(size.width() - bounds.right(), org.assertj.core.data.Offset.offset(1f));
+            assertThat(bounds.height()).isGreaterThan(size.height() - 60);
+            assertThat(bounds.x()).isPositive();
+            assertThat(bounds.y()).isPositive();
+            assertThat(panel.children().getLast().bounds().bottom()).isLessThan(size.height());
+        }
+    }
+
+    private static LayoutBox<Pad.Msg> reviewPanel(Headless<Pad.Model, Pad.Msg> app) {
+        var dialog = app.measured().root().children().stream()
+                .filter(box -> box.node() instanceof Node.Keyed<Pad.Msg> keyed && keyed.key().value().equals("dialog"))
+                .findFirst().orElseThrow();
+        return dialog.children().getLast().children().getFirst().children().getFirst();
+    }
+
+    private static Optional<Rect> textBounds(LayoutBox<Pad.Msg> box, String label) {
+        if (box.content() instanceof Node.Text<Pad.Msg> text && text.content().equals(label)) {
+            return Optional.of(box.bounds());
+        }
+        return box.children().stream().map(child -> textBounds(child, label)).flatMap(Optional::stream).findFirst();
+    }
+
+    @Example
+    void splitWidensTheReviewAndKeepsCommentsOnTheirOwnSide() {
+        var agent = new Editing();
+        var app = pad(agent, new Browsing(), engine);
+        app.type("Say new").key("enter").settle().send(new Review.Show()).resize(Size.of(1845, 900)).settle();
+        var unified = reviewPanel(app).bounds();
+        app.clickOn("Split").settle();
+        var split = reviewPanel(app).bounds();
+        assertThat(split.width()).isGreaterThan(unified.width() + 250);
+        assertThat(split.height()).isEqualTo(unified.height());
+        assertThat(split.right()).isLessThan(1845);
+        var oldCode = textBounds(reviewPanel(app), "\"old\"").orElseThrow().center();
+        var newCode = textBounds(reviewPanel(app), "\"new\"").orElseThrow().center();
+        assertThat(oldCode.x()).isLessThan(split.center().x());
+        assertThat(newCode.x()).isGreaterThan(split.center().x());
+        assertThat(oldCode.y()).isEqualTo(newCode.y());
+
+        app.clickOn("\"old\"").settle().type("Keep the previous wording").settle();
+        app.clickOn("Unified").settle();
+        assertThat(reviewPanel(app).bounds()).isEqualTo(unified);
+        var review = (Review.Open) app.state().harness().dialog().orElseThrow();
+        assertThat(review.writing()).hasValueSatisfying(note -> {
+            assertThat(note.removed()).isTrue();
+            assertThat(note.text()).isEqualTo("Keep the previous wording");
+        });
+        app.clickOn("Add to Queue").settle().clickOn("Split").settle();
+        app.clickOn("\"new\"").settle().type("Extract a constant").key("enter").settle();
+        app.resize(Size.of(900, 580)).settle();
+        assertThat(reviewPanel(app).bounds().right()).isLessThan(900);
+        app.clickOn("Send Queue to Agent").settle();
+        assertThat(agent.requests).hasSize(2);
+        assertThat(agent.requests.getLast())
+                .contains("Greeting.java:2 (a line you removed)\n> String text = \"old\";\nKeep the previous wording",
+                        "Greeting.java:2\n> String text = \"new\";\nExtract a constant");
+    }
+
+    @Example
     void commentsOnLinesGoToTheAgentAsOneRequestAndTheDraftStays() {
         var agent = new Editing();
         var app = pad(agent, new Browsing(), engine);
@@ -189,15 +259,18 @@ class ReviewTest {
         assertThat(app.state().harness().draft()).isEqualTo("half written");
         app.press("Review").settle(); // beside the changed files in the side panel
         assertThat(app.state().harness().dialog()).containsInstanceOf(Review.Open.class);
-        assertThat(app.dump()).contains("text \"Review changes\"").contains("No comments yet");
+        assertThat(app.dump()).contains("text \"Review changes\"").contains("No comments queued");
 
-        app.clickOn("    String text = \"new\";").settle(); // the added line
+        app.clickOn("\"new\"").settle(); // the added line
         app.type("Use a constant").key("enter").settle();
-        app.clickOn("    String text = \"old\";").settle(); // the removed one
-        app.type("Why not keep it?").settle(); // still being written: Send takes it too
-        assertThat(app.dump()).contains("text \"Use a constant\"").contains("text \"2 comments\"");
+        app.clickOn("\"old\"").settle(); // the removed one
+        app.type("Why not keep it?").settle();
+        assertThat(app.dump()).contains("text \"Use a constant\"").contains("text \"1 comment queued\"");
+        app.press("Add to Queue").settle();
+        assertThat(app.dump()).contains("text \"2 comments queued\"");
+        assertThat(agent.requests).hasSize(1);
 
-        app.press("Send Comments to Agent").settle();
+        app.press("Send Queue to Agent").settle();
         assertThat(agent.requests).hasSize(2);
         assertThat(agent.requests.get(1)).isEqualTo("""
                 Review comments on your changes; please address each:

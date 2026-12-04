@@ -401,7 +401,8 @@ final class GitPanel {
     sealed interface Msg extends Pad.Msg permits Show, Message, Amend, Stage, Unstage, Commit, Committed, Wrote,
             ShowBranches, BranchesRead, SwitchTo, NewBranch, BranchName, CreateBranch, CancelBranch, OpenDiff,
             DiffRead, Hunk, ArmDiscard, OpenFile, DiscardAsk, Discard, Discarded, ShowOptions, SetListing,
-            SetGrouping, Fold, ShowTab, LogRead, Expand, TouchedRead, OpenTouched, TouchedFileRead, SyncNow, Synced {
+            SetGrouping, Fold, ShowTab, LogRead, Expand, TouchedRead, OpenTouched, TouchedFileRead, SyncNow, Synced,
+            OpenInTab {
     }
 
     /** Show the git panel ({@code true}) or the folder tree in the sidebar. */
@@ -475,6 +476,10 @@ final class GitPanel {
 
     /** Open {@code path}'s diff on one side of the index. */
     record OpenDiff(String path, boolean staged) implements Msg {
+    }
+
+    /** Open the diff the dialog shows as a tab of its own, wide, in the editor; the dialog closes. */
+    record OpenInTab() implements Msg {
     }
 
     /** The diff was read. */
@@ -672,6 +677,15 @@ final class GitPanel {
             case OpenDiff(var path, var staged) when top.isPresent() ->
                     Next.of(m, readDiff(git, top.get(), path, staged));
             case OpenDiff _ -> Next.of(m);
+            case OpenInTab() -> {
+                var open = m.harness().dialog().filter(d -> d instanceof Diff).map(d -> (Diff) d);
+                if (open.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var d = open.get();
+                var closed = m.harness(m.harness().dialog(Optional.empty()).view(Harness.View.EDITOR));
+                yield Next.of(closed.added(new Pad.Diff(closed.nextId(), d.path(), d.staged(), d.patch(), false, false)));
+            }
             case OpenFile(var path) when top.isPresent() -> {
                 var file = top.get().resolve(path).normalize();
                 var closed = m.harness(m.harness().dialog(Optional.empty()).view(Harness.View.EDITOR));
@@ -908,8 +922,7 @@ final class GitPanel {
                                 new ShowTab(Tab.CHANGES), Kit.Size.XS),
                         k.segment("History", s.tab() == Tab.HISTORY, new ShowTab(Tab.HISTORY), Kit.Size.XS),
                         ui.spacer(),
-                        k.iconButton(Icons.SLIDERS_HORIZONTAL, new ShowOptions(new Anchor(0, 0, 0, 0)), Kit.Size.XS)
-                                .onPressAt(ShowOptions::new))
+                        k.iconMenuButton(Icons.SLIDERS_HORIZONTAL, ShowOptions::new, Kit.Size.XS))
                 .gap(t.space(0.5f)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(2)));
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         parts.add(branchRow(m, s, repo.get(), k).key("branch"));
@@ -1065,7 +1078,9 @@ final class GitPanel {
                         .height(lines * size * 1.5f + 2))
                 .captures(java.util.Map.of("mod-enter", new Commit())).key("commit-message");
         var hint = !s.message().isEmpty() ? "" : s.amend() ? "Message (empty keeps the last commit's)" : "Message (⌘↩ to commit)";
-        Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).color(t.mutedForeground()).maxLines(1)), editor);
+        var placeholder = ui.column(k.text(hint, Type.SM).color(t.mutedForeground()).maxLines(1))
+                .padding(Insets.of(0, 0, 0, size));
+        Node<Pad.Msg> field = ui.stack(placeholder, editor);
         var box = ui.column(field).padding(Insets.symmetric(t.space(1.5f), t.space(2))).radius(t.radiusMd())
                 .border(1, t.fieldBorder()).background(t.fieldBackground());
         boolean ready = canCommit(s, repo(m));
@@ -1197,20 +1212,81 @@ final class GitPanel {
         return p.endsWith("/") ? p.substring(0, p.length() - 1) : p;
     }
 
-    /** The diff dialog: the file's hunks on one side of the index, each with its actions. */
+    /** How wide and how tall the diff dialog opens: room for long lines and a screenful of hunks. */
+    private static final float DIALOG_WIDTH = 1240, DIALOG_HEIGHT = 820;
+
+    /**
+     * The diff dialog: the file's hunks on one side of the index, each with its actions, and the ways out: the whole
+     * file staged or discarded, the file in the editor (which the editor view itself leaves out) or the same diff as
+     * a tab of its own, wide.
+     */
     static Node<Pad.Msg> dialog(Pad.Model m, Diff d, Kit<Pad.Msg> k, Theme theme) {
         var ui = k.ui();
         var t = k.theme();
+        var counts = tally(d.patch());
+        var name = name(d.path());
+        Node<Pad.Msg> whole = d.staged()
+                ? k.button("Unstage File", new Unstage(List.of(d.path())), Kit.Variant.SECONDARY, Kit.Size.SM)
+                : ui.row(k.button("Discard File…", new DiscardAsk(List.of(d.path())), Kit.Variant.GHOST, Kit.Size.SM),
+                        k.button("Stage File", new Stage(List.of(d.path())), Kit.Variant.SECONDARY, Kit.Size.SM))
+                        .gap(t.space(1));
+        Node<Pad.Msg> editor = m.harness().view() == Harness.View.EDITOR ? ui.row()
+                : k.button("Open in Editor", new OpenFile(d.path()), Kit.Variant.GHOST, Kit.Size.SM);
+        var header = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
+                        k.text(d.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1).grow(1),
+                        k.badge(d.staged() ? "Staged" : "Not staged", Kit.Variant.SECONDARY),
+                        k.text("+" + counts[0], Type.SM).color(t.success()),
+                        k.text("−" + counts[1], Type.SM).color(t.destructive()),
+                        whole,
+                        k.button("Open in New Tab", new OpenInTab(), Kit.Variant.GHOST, Kit.Size.SM),
+                        editor,
+                        k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM))
+                .gap(t.space(2)).align(Align.CENTER).height(t.space(12)).padding(Insets.symmetric(0, t.space(4)));
+        var panel = ui.column(header, k.separator(), body(d, true, "git-diff-" + d.path() + "-" + d.staged(), m.colours(t), k))
+                .width(DIALOG_WIDTH).height(DIALOG_HEIGHT).radius(t.radiusLg())
+                .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
+                .onKey("escape", new Harness.CloseDialog());
+        var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90))
+                .onPress(new Harness.CloseDialog());
+        return k.modal(scrim, panel);
+    }
+
+    /** {@code d} as a tab of the editor: the same hunks, wide, read-only; staging stays in the dialog and the page. */
+    static Node<Pad.Msg> tab(Pad.Diff d, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var counts = tally(d.patch());
+        var header = ui.row(PadView.fileGlyph(k, name(d.file()), PadView.GLYPH),
+                        k.text(d.file(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1).grow(1),
+                        k.badge(d.staged() ? "Staged" : "Not staged", Kit.Variant.SECONDARY),
+                        k.text("+" + counts[0], Type.SM).color(t.success()),
+                        k.text("−" + counts[1], Type.SM).color(t.destructive()),
+                        k.text("As the diff was", Type.XS).color(t.mutedForeground()))
+                .gap(t.space(2)).align(Align.CENTER).height(t.space(10)).padding(Insets.symmetric(0, t.space(4)))
+                .background(t.muted().withAlpha(0.4f));
+        return ui.column(header, k.separator(),
+                        body(new Diff(d.file(), d.staged(), d.patch(), -1), false, "diff-tab-" + d.id(), syntax, k))
+                .grow(1).key("diff-tab-" + d.id());
+    }
+
+    /**
+     * The hunks of {@code d}: each {@code @@} line, then its lines, with the buttons that change it when
+     * {@code actions} (a tab of its own shows them as they are). Scrolled under {@code key}.
+     */
+    private static Node<Pad.Msg> body(Diff d, boolean actions, String key, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
-        int added = 0;
-        int removed = 0;
-        int key = 0;
+        var code = DiffCode.of(d.path(), syntax);
+        int line = 0;
         for (int i = 0; i < d.patch().hunks().size(); i++) {
             var h = d.patch().hunks().get(i);
             var title = k.text("@@ −" + h.oldStart() + " +" + h.newStart() + " @@", Type.XS)
                     .fontFamily(t.fonts().mono()).color(t.info());
             Node<Pad.Msg> buttons;
-            if (d.staged()) {
+            if (!actions) {
+                buttons = ui.row();
+            } else if (d.staged()) {
                 buttons = k.button("Unstage", new Hunk(i, GitPort.Apply.UNSTAGE), Kit.Variant.SECONDARY, Kit.Size.XS);
             } else {
                 buttons = ui.row(d.armed() == i
@@ -1222,50 +1298,55 @@ final class GitPanel {
             }
             rows.add(ui.row(title, ui.spacer(), buttons).gap(t.space(1)).align(Align.CENTER)
                     .padding(Insets.symmetric(t.space(1), t.space(3))).background(t.info().withAlpha(0.08))
-                    .key("h" + key++));
-            int oldLine = h.oldStart();
-            int newLine = h.newStart();
-            for (var line : h.lines()) {
-                var kind = switch (line.kind()) {
-                    case SAME -> lotus.agent.Diff.Kind.SAME;
-                    case ADDED -> lotus.agent.Diff.Kind.ADDED;
-                    case REMOVED -> lotus.agent.Diff.Kind.REMOVED;
-                };
-                var shown = new lotus.agent.Diff.Line(kind, kind == lotus.agent.Diff.Kind.ADDED ? 0 : oldLine,
-                        kind == lotus.agent.Diff.Kind.REMOVED ? 0 : newLine, line.text());
-                if (kind != lotus.agent.Diff.Kind.ADDED) {
-                    oldLine++;
-                }
-                if (kind != lotus.agent.Diff.Kind.REMOVED) {
-                    newLine++;
-                }
-                added += kind == lotus.agent.Diff.Kind.ADDED ? 1 : 0;
-                removed += kind == lotus.agent.Diff.Kind.REMOVED ? 1 : 0;
-                rows.add(HarnessView.diffLine(shown, k).key("l" + key++));
+                    .key("h" + line++));
+            var lines = patchLines(h);
+            for (var row : code.rows(lines, lines.size(), k)) {
+                rows.add(row.key("l" + line++));
             }
         }
-        Node<Pad.Msg> body = d.patch().binary() ? ui.column(k.muted("A binary file: git shows no lines."))
+        return d.patch().binary() ? ui.column(k.muted("A binary file: git shows no lines."))
                 .padding(Insets.all(t.space(6)))
-                : ui.column(rows).grow(1).scrollY().key("git-diff-" + d.path() + "-" + d.staged());
-        var name = d.path().contains("/") ? d.path().substring(d.path().lastIndexOf('/') + 1) : d.path();
-        Node<Pad.Msg> whole = d.staged()
-                ? k.button("Unstage File", new Unstage(List.of(d.path())), Kit.Variant.SECONDARY, Kit.Size.SM)
-                : ui.row(k.button("Discard File…", new DiscardAsk(List.of(d.path())), Kit.Variant.GHOST, Kit.Size.SM),
-                        k.button("Stage File", new Stage(List.of(d.path())), Kit.Variant.SECONDARY, Kit.Size.SM))
-                        .gap(t.space(1));
-        var header = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
-                        k.text(d.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1).grow(1),
-                        k.badge(d.staged() ? "Staged" : "Not staged", Kit.Variant.SECONDARY),
-                        k.text("+" + added, Type.SM).color(t.success()), k.text("−" + removed, Type.SM).color(t.destructive()),
-                        whole,
-                        k.button("Open in Editor", new OpenFile(d.path()), Kit.Variant.GHOST, Kit.Size.SM),
-                        k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM))
-                .gap(t.space(2)).align(Align.CENTER).height(t.space(12)).padding(Insets.symmetric(0, t.space(4)));
-        var panel = ui.column(header, k.separator(), body).width(980).height(640).radius(t.radiusLg())
-                .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
-                .onKey("escape", new Harness.CloseDialog());
-        var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90))
-                .onPress(new Harness.CloseDialog());
-        return k.modal(scrim, panel);
+                : ui.column(rows).background(code.page(k)).grow(1).scrollY().key(key);
+    }
+
+    private static List<lotus.agent.Diff.Line> patchLines(Patch.Hunk h) {
+        var lines = new ArrayList<lotus.agent.Diff.Line>();
+        int oldLine = h.oldStart();
+        int newLine = h.newStart();
+        for (var l : h.lines()) {
+            var kind = switch (l.kind()) {
+                case SAME -> lotus.agent.Diff.Kind.SAME;
+                case ADDED -> lotus.agent.Diff.Kind.ADDED;
+                case REMOVED -> lotus.agent.Diff.Kind.REMOVED;
+            };
+            var shown = new lotus.agent.Diff.Line(kind, kind == lotus.agent.Diff.Kind.ADDED ? 0 : oldLine,
+                    kind == lotus.agent.Diff.Kind.REMOVED ? 0 : newLine, l.text());
+            if (kind != lotus.agent.Diff.Kind.ADDED) {
+                oldLine++;
+            }
+            if (kind != lotus.agent.Diff.Kind.REMOVED) {
+                newLine++;
+            }
+            lines.add(shown);
+        }
+        return lines;
+    }
+
+    /** How many lines {@code patch} adds and how many it removes, as {@code {added, removed}}. Pure. */
+    private static int[] tally(Patch patch) {
+        int added = 0;
+        int removed = 0;
+        for (var h : patch.hunks()) {
+            for (var l : h.lines()) {
+                added += l.kind() == Patch.Kind.ADDED ? 1 : 0;
+                removed += l.kind() == Patch.Kind.REMOVED ? 1 : 0;
+            }
+        }
+        return new int[] {added, removed};
+    }
+
+    /** A path's file name, as a header and a tab say it. */
+    private static String name(String path) {
+        return path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : path;
     }
 }

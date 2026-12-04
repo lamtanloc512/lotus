@@ -63,7 +63,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0034 Steering](docs/adr/0034-steering.md): Enter steers a busy session, ⌘↩ queues; `Session.Steer`; how each backend takes it.
 - [0035 Keys](docs/adr/0035-keys.md): Zed's shortcuts per platform (`ZedKeys`), sequences (`Chords`), contexts as boxes.
 - [0036 Context menus](docs/adr/0036-context-menus.md): `Anchor.placement`: at the pointer as macOS does, flipped only when it must.
-- [0037 Agent file viewer](docs/adr/0037-agent-file-viewer.md): in the Agent view a file opens as a tab of the right panel (`FilePreview`, `Previews`).
+- [0037 Agent file viewer](docs/adr/0037-agent-file-viewer.md): Agent files open in right-panel tabs, and diff hunks link into Review changes with a session feedback queue.
 - [0038 References](docs/adr/0038-references.md): a results tab of excerpts (`References`, `ReferencesView`), peeked beside; a popup for a short choice.
 - [0039 Stability](docs/adr/0039-stability.md): a `Fault` per phase, the last good tree stays; `Report` and `Watchdog`; language server and backend time limits; heavy cases bounded.
 - [0040 Agent cost](docs/adr/0040-agent-cost.md): `TokenBench`, provider caching (`Caching`), plain-text tools, instructions and outputs cut.
@@ -82,6 +82,8 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0053 Outline](docs/adr/0053-outline.md): a sidebar page of the shown file's symbols as a tree (`Outline`): the caret's symbol lit, a press goes there, folds; ⇧⌘B.
 - [0054 Problems tab](docs/adr/0054-problems-tab.md): the problems as a results tab like Zed's project diagnostics (`Problems`): titled by the counts, messages under their lines, following the servers.
 - [0055 Pasting files and pictures into the chat](docs/adr/0055-paste-into-chat.md): the composer's paste key takes copied files and pictures (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), mentioned so pictures go as images.
+- [0056 Attachments in the composer](docs/adr/0056-composer-attachments.md): a draft's `@file` mentions as chips above its text (`Mentions`, `HarnessView.attached`). A picture shows its thumbnail and keeps its path in the request sent to the agent. A press opens the file and the X removes it.
+- [0057 Diff tabs](docs/adr/0057-diff-tabs.md): a larger diff dialog with **Open in New Tab** (`GitPanel.OpenInTab` opens a read-only `Pad.Diff`), and no **Open in Editor** in the editor view.
 
 ## Modules
 

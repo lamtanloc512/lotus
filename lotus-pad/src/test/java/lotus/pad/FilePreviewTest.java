@@ -190,7 +190,11 @@ class FilePreviewTest {
         var app = asked("Done.");
         app.press("Greeting.java").settle(); // the turn's chip
         assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
-        assertThat(shows(app, "    String text = \\\"new\\\";")).isTrue();
+        var syntax = app.state().colours(Theme.light());
+        var expected = Languages.highlighter(Languages.of("Greeting.java"), syntax).line("\"new\"", 0)
+                .tokens().getFirst().style().color();
+        assertThat(find(app.measured().root(), b -> b.content() instanceof Node.Text<Pad.Msg> text
+                && text.content().equals("\"new\"") && text.style().color().equals(expected))).isNotEmpty();
         assertThat(viewerBox(app)).isEmpty();
         app.press("File").settle();
         assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.FILE);
@@ -198,6 +202,81 @@ class FilePreviewTest {
         assertThat(app.dump()).contains("gutterMarks=1..2=");
         app.press("Diff").settle();
         assertThat(viewerBox(app)).isEmpty();
+    }
+
+    @Example
+    void previewCommentsOpenAtTheirTargetsAndSendFromOneQueue() throws IOException {
+        var app = asked("Done.");
+        app.press("Greeting.java").settle();
+        app.send(new Harness.Draft("my unsent draft")).settle();
+        assertThat(app.dump()).doesNotContain("Accept all", "Reject all", "Comment on hunk");
+
+        app.press("Comment on file").settle();
+        assertThat(review(app).focus().orElseThrow().file()).isTrue();
+        app.press("Cancel").settle();
+        app.key("escape").settle();
+
+        app.press("Open in Review").settle();
+        var hunk = review(app).writing().orElseThrow();
+        assertThat(Review.place(hunk)).isEqualTo("Greeting.java @@ -1,3 +1,3 @@");
+        assertThat(hunk.quote()).contains("-    String text", "+    String text");
+        assertThat(app.dump()).contains("All changes", "Add to Queue", "No comments queued");
+        app.type("Use a constant").settle().press("Add to Queue").settle();
+        assertThat(app.dump()).contains("1 comment queued");
+        app.key("escape").settle();
+
+        app.clickOn("\"old\"").settle();
+        assertThat(review(app).writing().orElseThrow().removed()).isTrue();
+        app.type("Keep the original value").settle().press("Add to Queue").settle();
+        assertThat(app.dump()).contains("2 comments queued");
+        var h = app.state().harness();
+        assertThat(h.session().items().stream().filter(Session.User.class::isInstance)).hasSize(1);
+
+        app.press("Send Queue to Agent").settle();
+        h = app.state().harness();
+        assertThat(h.dialog()).isEmpty();
+        assertThat(h.layout().chat().review(h.session().id())).isEmpty();
+        assertThat(h.draft()).isEqualTo("my unsent draft");
+        assertThat(h.session().items().stream().filter(Session.User.class::isInstance).map(Session.User.class::cast)
+                .map(Session.User::text).toList().getLast())
+                .contains("Greeting.java:2 (a line you removed)", "> String text = \"old\";", "Keep the original value",
+                        "Greeting.java @@ -1,3 +1,3 @@", "-    String text", "Use a constant");
+        assertThat(preview(app).shown()).contains("Greeting.java");
+        assertThat(Files.readString(root.resolve("Greeting.java"))).contains("\"new\"");
+    }
+
+    @Example
+    void openInReviewFromTheSecondHunkShowsThatHunkAndCanReturnToAllChanges() throws IOException {
+        var app = asked("Done.");
+        var before = Files.readString(root.resolve("Long.txt"));
+        var after = before.replace("line 4\n", "First change\n").replace("line 40\n", "Second change\n");
+        Files.writeString(root.resolve("Long.txt"), after);
+        var id = app.state().harness().session().id();
+        app.send(new Harness.Event(id, new lotus.agent.AgentEvent.FileChanged("Long.txt", before, after)))
+                .send(new Harness.OpenDiff("Long.txt")).settle();
+
+        var links = find(app.measured().root(), b -> b.content() instanceof Node.Box<Pad.Msg> box
+                && box.handlers().stream().anyMatch(h -> h instanceof lotus.api.Handler.OnPress<?> press
+                        && press.message() instanceof Review.OpenAt at && !at.target().range().isEmpty()));
+        assertThat(links).hasSize(2);
+        var second = links.getLast().bounds();
+        app.click(second.x() + second.width() / 2, second.y() + second.height() / 2).settle();
+
+        var target = review(app).writing().orElseThrow();
+        assertThat(Review.place(target)).startsWith("Long.txt @@ -37,");
+        assertThat(target.quote()).contains("Second change").doesNotContain("First change");
+        var body = find(app.measured().root(), b -> b.node() instanceof Node.Keyed<Pad.Msg> k
+                && k.key().value().equals(Review.place(target))).getFirst();
+        assertThat(find(body, b -> b.content() instanceof Node.Text<Pad.Msg> t
+                && t.content().contains("First change"))).isEmpty();
+        assertThat(find(body, b -> b.content() instanceof Node.Text<Pad.Msg> t
+                && t.content().contains("Second change"))).isNotEmpty();
+        app.press("All changes").settle();
+        assertThat(review(app).focus()).isEmpty();
+    }
+
+    private static Review.Open review(Headless<Pad.Model, Pad.Msg> app) {
+        return (Review.Open) app.state().harness().dialog().orElseThrow();
     }
 
     @Example

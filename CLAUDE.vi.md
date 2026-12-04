@@ -24,7 +24,7 @@ Framework UI khai báo cho Java 25: giao diện là hàm thuần của state, v�
 5. Khi review, chạy checklist ở cuối mỗi skill liên quan.
 6. **Tài liệu song ngữ.** `SKILL.md`, `CLAUDE.md`, `README.md` và `docs/**/*.md` viết bằng tiếng Anh (agent đọc). Mỗi file có bản tiếng Việt để đọc nằm cạnh (`*.vi.md`). Sửa bản nào thì sửa cả bản kia trong cùng commit.
 7. **Ít comment, chỉ ở mức trừu tượng.** Viết Javadoc cho kiểu và cho phương thức public hoặc khó hiểu: nó là gì, luật của nó, hợp đồng của nó. Thân phương thức không có comment; để tên, kiểu hoặc test nói thay. Comment, tài liệu và research chỉ ghi điều đã quyết định, không ghi ý tưởng đến từ đâu hay sản phẩm nào làm giống vậy; chỉ ghi nhận các dự án khác ở mục Cảm hứng của README.
-
+ 
 ## Quyết định
 
 Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): ngày, bối cảnh và toàn bộ quyết định. Đọc ADR của một vùng trước khi sửa nó. Quyết định mới hoặc thay đổi là một ADR (cả hai ngôn ngữ) cùng dòng của nó ở đây, trong cùng một commit; cách viết có trong mục lục.
@@ -65,7 +65,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0034 Steering](docs/adr/0034-steering.vi.md): Enter lái phiên đang chạy, ⌘↩ xếp hàng; `Session.Steer`; cách từng backend nhận.
 - [0035 Phím](docs/adr/0035-keys.vi.md): phím tắt của Zed theo nền tảng (`ZedKeys`), chuỗi phím (`Chords`), context là box.
 - [0036 Menu chuột phải](docs/adr/0036-context-menus.vi.md): `Anchor.placement`: tại con trỏ như macOS, chỉ lật khi buộc phải.
-- [0037 Agent file viewer](docs/adr/0037-agent-file-viewer.vi.md): trong chế độ Agent, file mở thành tab của panel phải (`FilePreview`, `Previews`).
+- [0037 Agent file viewer](docs/adr/0037-agent-file-viewer.vi.md): Tệp của Agent mở ở tab bên phải, và từng hunk liên kết đến Review changes với hàng đợi góp ý theo phiên.
 - [0038 Tham chiếu](docs/adr/0038-references.vi.md): tab kết quả gồm các đoạn trích (`References`, `ReferencesView`), xem lướt ở pane bên; popup khi ít lựa chọn.
 - [0039 Ổn định](docs/adr/0039-stability.vi.md): `Fault` theo từng pha, cây tốt gần nhất vẫn hiện; `Report` và `Watchdog`; giới hạn thời gian cho language server và backend; trường hợp nặng có chặn.
 - [0040 Chi phí agent](docs/adr/0040-agent-cost.vi.md): `TokenBench`, cache theo nhà cung cấp (`Caching`), tool trả văn bản thuần, cắt instruction và output.
@@ -84,6 +84,8 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0053 Outline](docs/adr/0053-outline.vi.md): trang sidebar liệt kê symbol của file đang hiện theo dạng cây (`Outline`): tô sáng symbol của con trỏ, nhấn để nhảy tới, gập được; ⇧⌘B.
 - [0054 Tab Problems](docs/adr/0054-problems-tab.vi.md): các lỗi là một tab kết quả như project diagnostics của Zed (`Problems`): tiêu đề là số đếm, thông báo dưới dòng, theo các server.
 - [0055 Dán file và hình vào khung chat](docs/adr/0055-paste-into-chat.vi.md): phím dán trong khung soạn tin nhận file và hình đã copy (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), được nhắc tới để hình đi dưới dạng ảnh.
+- [0056 File đính kèm trong khung soạn tin](docs/adr/0056-composer-attachments.vi.md): các mention `@file` của draft thành chip trên chữ (`Mentions`, `HarnessView.attached`). Hình hiện thumbnail và giữ đường dẫn trong yêu cầu gửi cho agent. Nhấn chip để mở file hoặc nhấn X để bỏ.
+- [0057 Tab cho diff](docs/adr/0057-diff-tabs.vi.md): dialog diff to hơn với **Open in New Tab** (`GitPanel.OpenInTab` mở một `Pad.Diff` chỉ đọc), và không có **Open in Editor** trong editor view.
 
 ## Module
 

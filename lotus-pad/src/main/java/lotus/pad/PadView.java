@@ -598,6 +598,7 @@ final class PadView {
                     case Pad.Other o -> other(o, k);
                     case Pad.Results r -> ReferencesView.view(m, r, k);
                     case Pad.Preview pv -> MdPreview.view(m, pv, k);
+                    case Pad.Diff diff -> GitPanel.tab(diff, m.colours(k.theme()), k);
                 }).orElseGet(() -> empty(k));
                 yield ui.column(strip, k.separator(), droppable(m, l.id(), inside, k)).grow(1).key("pane-" + l.id());
             }
@@ -612,6 +613,7 @@ final class PadView {
             case Pad.Other o -> other(o, k);
             case Pad.Results r -> ReferencesView.view(m, r, k);
             case Pad.Preview p -> MdPreview.view(m, p, k);
+            case Pad.Diff diff -> GitPanel.tab(diff, m.colours(k.theme()), k);
         }).orElseGet(() -> empty(k));
     }
 

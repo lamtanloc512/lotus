@@ -46,7 +46,7 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0034](0034-steering.vi.md) | Steering | 2026-12-03 | Enter lái phiên đang chạy, ⌘↩ xếp hàng; `Session.Steer`; cách từng backend nhận |
 | [0035](0035-keys.vi.md) | Phím | 2026-12-03 | phím tắt của Zed theo nền tảng (`ZedKeys`), chuỗi phím (`Chords`), context là box |
 | [0036](0036-context-menus.vi.md) | Menu chuột phải | 2026-12-03 | `Anchor.placement`: tại con trỏ như macOS, chỉ lật khi buộc phải |
-| [0037](0037-agent-file-viewer.vi.md) | Agent file viewer | 2026-12-04 | trong chế độ Agent, file mở thành tab của panel phải (`FilePreview`, `Previews`) |
+| [0037](0037-agent-file-viewer.vi.md) | Agent file viewer | 2026-12-04 | tab tệp bên phải, liên kết đến vị trí review và hàng đợi góp ý theo phiên |
 | [0038](0038-references.vi.md) | Tham chiếu | 2026-12-04 | tab kết quả gồm các đoạn trích (`References`, `ReferencesView`), xem lướt ở pane bên; popup khi ít lựa chọn |
 | [0039](0039-stability.vi.md) | Ổn định | 2026-12-04 | `Fault` theo từng pha, cây tốt gần nhất vẫn hiện; `Report` và `Watchdog`; giới hạn thời gian cho language server và backend; trường hợp nặng có chặn |
 | [0040](0040-agent-cost.vi.md) | Chi phí agent | 2026-12-04 | `TokenBench`, cache theo nhà cung cấp (`Caching`), tool trả văn bản thuần, cắt instruction và output |
@@ -65,3 +65,5 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0053](0053-outline.vi.md) | Outline | 2026-12-04 | trang sidebar liệt kê symbol của file đang hiện theo dạng cây (`Outline`): tô sáng symbol của con trỏ, nhấn để nhảy tới, gập được; ⇧⌘B |
 | [0054](0054-problems-tab.vi.md) | Tab Problems | 2026-12-04 | các lỗi là một tab kết quả như project diagnostics của Zed (`Problems`): tiêu đề là số đếm, thông báo dưới dòng, theo các server |
 | [0055](0055-paste-into-chat.vi.md) | Dán file và hình vào khung chat | 2026-12-04 | phím dán trong khung soạn tin nhận file và hình đã copy (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), được nhắc tới để hình đi dưới dạng ảnh |
+| [0056](0056-composer-attachments.vi.md) | File đính kèm trong khung soạn tin | 2026-12-04 | các mention `@file` của draft thành chip trên chữ (`Mentions`, `HarnessView.attached`): hình hiện thumbnail, file hiện tên |
+| [0057](0057-diff-tabs.vi.md) | Tab cho diff | 2026-12-04 | dialog diff to hơn với **Open in New Tab** (`GitPanel.OpenInTab`, `Pad.Diff`), và không có **Open in Editor** trong editor view |

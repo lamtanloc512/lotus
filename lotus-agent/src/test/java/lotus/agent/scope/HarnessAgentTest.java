@@ -94,6 +94,8 @@ class HarnessAgentTest {
         var system = calls.getFirst().messages().getFirst();
         assertThat(system.getRole()).isEqualTo(MsgRole.SYSTEM);
         assertThat(system.getTextContent()).startsWith(Agents.basePrompt(root))
+                .contains("with the full updated plan before sending your final answer")
+                .contains("unfinished steps open")
                 .doesNotContain("## Workspace").doesNotContain("AgentStateStore").doesNotContain("memory_");
     }
 

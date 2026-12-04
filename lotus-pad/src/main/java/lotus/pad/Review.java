@@ -13,6 +13,7 @@ import java.util.Set;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
 import lotus.api.Align;
+import lotus.api.Border;
 import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.FontWeight;
@@ -25,6 +26,7 @@ import lotus.git.Git;
 import lotus.git.Permalink;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 
@@ -34,7 +36,7 @@ import lotus.kit.Type;
  * branch.
  *
  * <p>Values and pure functions (the notes, the request they make, the paths a commit takes); git and the model are
- * asked in commands. The notes live in the open dialog: closing it without sending them drops them.
+ * asked in commands. Queued notes live in the session’s chat view state and survive closing the dialog.
  */
 final class Review {
 
@@ -51,53 +53,102 @@ final class Review {
     static final Set<String> MAIN_BRANCHES = Set.of("main", "master");
 
     /**
-     * A comment on one line of the agent's change.
+     * An immutable comment on a file, hunk or line of the agent’s change.
      *
      * @param path    the file, relative to the session's folder
-     * @param line    the line's number: in the new text, or in the old one for a removed line
+     * @param line    the line's number in the corresponding side of the diff, or zero for a file
      * @param removed whether the line is one the agent removed
-     * @param quote   the line's text, as the diff shows it
+     * @param quote   the diff text shown at the target
      * @param text    the comment
+     * @param range   the unified diff header for a hunk, empty for other targets
      */
-    record Note(String path, int line, boolean removed, String quote, String text) {
+    record Note(String path, int line, boolean removed, String quote, String text, String range) {
+        Note(String path, int line, boolean removed, String quote, String text) {
+            this(path, line, removed, quote, text, "");
+        }
+
         Note {
             Objects.requireNonNull(path, "path");
             Objects.requireNonNull(quote, "quote");
             Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(range, "range");
             if (path.isBlank()) {
                 throw new IllegalArgumentException("a note needs a file");
             }
-            if (line < 1) {
-                throw new IllegalArgumentException("lines count from 1: " + line);
+            if (line < 0) {
+                throw new IllegalArgumentException("negative line: " + line);
             }
         }
 
         Note text(String t) {
-            return new Note(path, line, removed, quote, t);
+            return new Note(path, line, removed, quote, t, range);
         }
 
-        /** Whether this note is on the same line as {@code o}. */
+        /** Whether this note names the same target as {@code o}. */
         boolean sameLine(Note o) {
-            return path.equals(o.path) && line == o.line && removed == o.removed;
+            return path.equals(o.path) && line == o.line && removed == o.removed && range.equals(o.range);
         }
 
         /** The order of notes: by file, then line, a removed line before the line that took its place. */
         static final Comparator<Note> ORDER = Comparator.comparing(Note::path).thenComparingInt(Note::line)
-                .thenComparing(n -> !n.removed());
+                .thenComparing(n -> !n.removed()).thenComparing(Note::range);
+        static Note file(String path) {
+            return new Note(path, 0, false, "", "");
+        }
+
+        static Note line(String path, Diff.Line line) {
+            boolean removed = line.kind() == Diff.Kind.REMOVED;
+            return new Note(path, removed ? line.oldLine() : line.newLine(), removed, line.text(), "");
+        }
+
+        boolean file() {
+            return line == 0 && range.isEmpty();
+        }
+
+        boolean includes(Diff.Hunk hunk) {
+            return !range.isEmpty() ? range.equals(range(hunk))
+                    : hunk.lines().stream().anyMatch(l -> removed == (l.kind() == Diff.Kind.REMOVED)
+                            && line == (removed ? l.oldLine() : l.newLine()));
+        }
+
+        static Note hunk(String path, Diff.Hunk hunk) {
+            var excerpt = new StringBuilder();
+            for (var line : hunk.lines()) {
+                excerpt.append(switch (line.kind()) {
+                    case ADDED -> '+';
+                    case REMOVED -> '-';
+                    case SAME -> ' ';
+                }).append(line.text()).append('\n');
+                if (excerpt.length() > 2400) {
+                    excerpt.setLength(2400);
+                    excerpt.append("\n…");
+                    break;
+                }
+            }
+            return new Note(path, hunk.newStart(), false, excerpt.toString().stripTrailing(), "", range(hunk));
+        }
+
+        private static String range(Diff.Hunk hunk) {
+            long oldCount = hunk.lines().stream().filter(l -> l.oldLine() > 0).count();
+            long newCount = hunk.lines().stream().filter(l -> l.newLine() > 0).count();
+            return "@@ -" + hunk.oldStart() + "," + oldCount + " +" + hunk.newStart() + "," + newCount + " @@";
+        }
     }
 
     /**
      * The review dialog of session {@code session}.
      *
-     * @param notes   the comments written so far, in {@link Note#ORDER}, one per line at most
+     * @param notes   the queued comments in {@link Note#ORDER}, one per target at most
+     * @param focus   the target opened from a preview, if any
      * @param writing the comment being written, if any
      * @param message the commit message
      * @param working what runs now ("Committing…"), during which the buttons wait
      * @param said    how the last commit, push or suggestion went, shown in the dialog (a toast would cover its
      *                buttons)
+     * @param split   whether the old and new code are shown side by side
      */
     record Open(String session, List<Note> notes, Optional<Note> writing, String message, Optional<String> working,
-                Optional<Said> said) implements Harness.Dialog {
+                Optional<Said> said, Optional<Note> focus, boolean split) implements Harness.Dialog {
         Open {
             Objects.requireNonNull(session, "session");
             notes = notes.stream().sorted(Note.ORDER).toList();
@@ -107,35 +158,41 @@ final class Review {
             Objects.requireNonNull(said, "said");
         }
 
-        static Open of(String session) {
-            return new Open(session, List.of(), Optional.empty(), "", Optional.empty(), Optional.empty());
+        static Open of(String session, List<Note> notes) {
+            return new Open(session, notes, Optional.empty(), "", Optional.empty(), Optional.empty(), Optional.empty(),
+                    false);
+        }
+
+        Open at(Optional<Note> target) {
+            return new Open(session, notes, target, message, working, said, target, split);
         }
 
         Open notes(List<Note> n) {
-            return new Open(session, n, writing, message, working, said);
+            return new Open(session, n, writing, message, working, said, focus, split);
         }
 
         Open writing(Optional<Note> w) {
-            return new Open(session, notes, w, message, working, said);
+            return new Open(session, notes, w, message, working, said, focus, split);
         }
 
         Open message(String text) {
-            return new Open(session, notes, writing, text, working, said);
+            return new Open(session, notes, writing, text, working, said, focus, split);
         }
 
         Open working(Optional<String> w) {
-            return new Open(session, notes, writing, message, w, said);
+            return new Open(session, notes, writing, message, w, said, focus, split);
+        }
+
+        Open split(boolean show) {
+            return new Open(session, notes, writing, message, working, said, focus, show);
         }
 
         /** Done working, saying how it went. */
         Open said(boolean failed, String text) {
-            return new Open(session, notes, writing, message, Optional.empty(), Optional.of(new Said(failed, text)));
+            return new Open(session, notes, writing, message, Optional.empty(), Optional.of(new Said(failed, text)),
+                    focus, split);
         }
 
-        /** The notes with the one being written, when it says something: what Send sends. */
-        List<Note> all() {
-            return writing.filter(w -> !w.text().isBlank()).map(w -> saved(notes, w)).orElse(notes);
-        }
     }
 
     /** How something went: a failure or not, in a sentence. */
@@ -147,15 +204,23 @@ final class Review {
 
     /** Messages of the review dialog. */
     sealed interface Msg extends Pad.Msg permits Show, Comment, Write, SaveNote, CancelNote, RemoveNote, Send,
-            Message, Suggest, Suggested, Commit, Committed, PullRequest, Pushed {
+            Message, Suggest, Suggested, Commit, Committed, PullRequest, Pushed, OpenAt, SetSplit {
+    }
+
+    /** Open the review at the supplied file, hunk or line. */
+    record OpenAt(String session, Note target) implements Msg {
     }
 
     /** Open the dialog for the current session. */
     record Show() implements Msg {
     }
 
+    /** Switch the open dialog's diff layout. */
+    record SetSplit(boolean split) implements Msg {
+    }
+
     /** Start a comment on a line (or edit the one there). */
-    record Comment(String path, int line, boolean removed, String quote) implements Msg {
+    record Comment(Note target) implements Msg {
     }
 
     /** The comment being written changed. */
@@ -235,7 +300,9 @@ final class Review {
                 : "Review comments on your changes; please address each:\n");
         for (var n : sorted) {
             out.append('\n').append(place(n)).append('\n');
-            out.append("> ").append(n.quote().strip()).append('\n');
+            if (!n.file()) {
+                out.append("> ").append(n.quote().strip().replace("\n", "\n> ")).append('\n');
+            }
             out.append(n.text().strip()).append('\n');
         }
         return out.toString();
@@ -243,7 +310,10 @@ final class Review {
 
     /** Where a note is, as the request writes it: {@code path:line}, and whether the line was removed. Pure. */
     static String place(Note n) {
-        return n.path() + ":" + n.line() + (n.removed() ? " (a line you removed)" : "");
+        if (!n.range().isEmpty()) {
+            return n.path() + " " + n.range();
+        }
+        return n.file() ? n.path() : n.path() + ":" + n.line() + (n.removed() ? " (a line you removed)" : "");
     }
 
     /**
@@ -332,18 +402,27 @@ final class Review {
     }
 
     private static Pad.Model with(Pad.Model m, Open d) {
-        return m.harness(m.harness().dialog(Optional.of(d)));
+        var h = m.harness();
+        return m.harness(h.layout(h.layout().chat(h.layout().chat().review(d.session(), d.notes())))
+                .dialog(Optional.of(d)));
     }
 
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
         var h = m.harness();
+        if (msg instanceof OpenAt(var id, var target) && h.session().id().equals(id)) {
+            var d = open(m).filter(shown -> shown.session().equals(id))
+                    .orElseGet(() -> Open.of(id, h.layout().chat().review(id)));
+            return Next.of(with(m, d.at(Optional.of(edit(d, target)))));
+        }
         if (msg instanceof Show) {
-            var s = h.session();
-            if (s.changes().isEmpty()) {
+            var session = h.session();
+            var notes = h.layout().chat().review(session.id());
+            if (session.changes().isEmpty() && notes.isEmpty()) {
                 return Toasts.show(m, Kit.Tone.INFO, "Nothing to review",
                         "The agent has not changed any files in this session.");
             }
-            return Next.of(with(m, Open.of(s.id())));
+            return Next.of(with(m, open(m).filter(d -> d.session().equals(session.id()))
+                    .map(d -> d.at(Optional.empty())).orElseGet(() -> Open.of(session.id(), notes))));
         }
         var shown = open(m);
         if (shown.isEmpty()) {
@@ -357,12 +436,9 @@ final class Review {
         var session = h.byId(d.session());
         var root = h.layout().root(d.session(), m.root());
         return switch (msg) {
-            case Show _ -> Next.of(m);
-            case Comment(var path, var line, var removed, var quote) -> {
-                var at = new Note(path, line, removed, quote, "");
-                var text = d.notes().stream().filter(n -> n.sameLine(at)).findFirst().map(Note::text).orElse("");
-                yield Next.of(with(m, d.writing(Optional.of(at.text(text)))));
-            }
+            case Show _, OpenAt _ -> Next.of(m);
+            case SetSplit(var split) -> Next.of(m.harness(h.dialog(Optional.of(d.split(split)))));
+            case Comment(var target) -> Next.of(with(m, d.writing(Optional.of(edit(d, target)))));
             case Write(var text) -> Next.of(with(m, d.writing(d.writing().map(w -> w.text(text)))));
             case SaveNote() -> {
                 var w = d.writing();
@@ -384,7 +460,7 @@ final class Review {
                 yield Next.of(with(m, d.notes(kept)));
             }
             case Send() -> {
-                var notes = d.all();
+                var notes = d.notes();
                 if (notes.isEmpty() || session.isEmpty()) {
                     yield Next.of(m);
                 }
@@ -392,14 +468,15 @@ final class Review {
                     yield Next.of(with(m, d.said(true, "Another session is open: go back to this one to send it"
                             + " your comments.")));
                 }
-                var draft = h.draft();
-                var closed = m.harness(h.dialog(Optional.empty()));
-                var sent = Harness.submit(closed, request(notes), env);
-                if (!sent.state().harness().dialog().isEmpty() || sent.state().harness().draft().equals(draft)) {
-                    yield sent;
+                if (!h.ready() && !h.session().busy()) {
+                    yield Harness.submit(m, request(notes), env);
                 }
-                // the request went out (or waits for the turn): the user's own draft stays in the composer
-                yield Next.of(sent.state().harness(sent.state().harness().draft(draft)), sent.cmd());
+                var cleared = with(m, d.notes(List.of()));
+                if (d.writing().filter(w -> !w.text().isBlank()).isEmpty()) {
+                    cleared = cleared.harness(cleared.harness().dialog(Optional.empty()));
+                }
+                var sent = Harness.submit(cleared, request(notes), env);
+                yield Next.of(sent.state().harness(sent.state().harness().draft(h.draft())), sent.cmd());
             }
             case Message(var text) -> Next.of(with(m, d.message(text)));
             case Suggest() -> {
@@ -531,6 +608,10 @@ final class Review {
                 e -> Toasts.show(m, Kit.Tone.ERROR, "Could not push", e));
     }
 
+    private static Note edit(Open d, Note target) {
+        return d.notes().stream().filter(n -> n.sameLine(target)).findFirst().orElse(target);
+    }
+
     // ---- view -------------------------------------------------------------------------------------------
 
     /** The dialog: each file the agent changed with its hunks and the notes on its lines, then send and commit. */
@@ -555,96 +636,91 @@ final class Review {
                 k.text(changes.size() + (changes.size() == 1 ? " file" : " files"), Type.SM).color(t.mutedForeground()),
                 k.text("+" + added, Type.SM).color(t.success()), k.text("−" + removed, Type.SM).color(t.destructive()))
                 .gap(t.space(1.5f)).align(Align.CENTER);
-        var header = ui.row(k.icon(Icons.GIT_PULL_REQUEST, 16).color(t.foreground()), title, counts,
+        Node<Pad.Msg> all = d.focus().isPresent()
+                ? k.button("All changes", new Show(), Kit.Variant.GHOST, Kit.Size.SM) : ui.row();
+        var layout = k.segmented(
+                k.segment("Unified", !d.split(), new SetSplit(false)),
+                k.segment("Split", d.split(), new SetSplit(true)));
+        var header = ui.row(k.icon(Icons.GIT_PULL_REQUEST, 16).color(t.foreground()), title.giveUp(1), all, layout, counts,
                         k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM))
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(12)).padding(Insets.symmetric(0, t.space(4)));
         Node<Pad.Msg> body;
-        if (changes.isEmpty()) {
-            body = ui.column(k.muted(s.isEmpty() ? "The session is closed."
-                            : "Everything the agent changed is reviewed. Commit it, or push it for a pull request."))
-                    .padding(Insets.all(t.space(6))).grow(1);
+        var visible = changes.stream().filter(c -> d.focus().isEmpty() || d.focus().get().path().equals(c.path())).toList();
+        if (visible.isEmpty()) {
+            body = ui.column(d.writing().<Node<Pad.Msg>>map(n -> writing(n, k)).orElseGet(() ->
+                            k.muted(s.isEmpty() ? "The session is closed."
+                                    : "Everything the agent changed is reviewed. Commit it, or push it for a pull request.")))
+                    .padding(Insets.all(t.space(6))).grow(1).scrollY();
         } else {
-            body = ui.column(files(d, changes, busy, k)).gap(t.space(4)).padding(Insets.all(t.space(4))).grow(1)
-                    .scrollY().key("review-" + d.session());
+            body = ui.column(files(d, visible, m.colours(t), k)).gap(t.space(4)).padding(Insets.all(t.space(4))).grow(1)
+                    .scrollY().key(d.focus().map(Review::place).orElse("review-" + d.session()));
         }
         var panel = ui.column(header, k.separator(), body, k.separator(), footer(d, s.isPresent() && !busy, k))
-                .width(1040).height(700).radius(t.radiusLg()).border(1, t.border()).background(t.background())
+                .radius(t.radiusLg()).border(1, t.border()).background(t.background())
                 .shadow(k.shadowLg()).clip().onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90))
                 .onPress(new Harness.CloseDialog());
-        return k.modal(scrim, panel);
+        var centered = ui.column(panel.width(d.split() ? 1800 : 1320).grow(1)).align(Align.CENTER)
+                .padding(Insets.symmetric(0, d.split() ? 0 : t.space(5)));
+        return k.modal(scrim, centered, Align.STRETCH);
     }
 
     /** Each file: a header with its counts and buttons, then its hunks with their lines and notes. */
-    private static List<Node.Keyed<Pad.Msg>> files(Open d, List<FileChange> changes, boolean busy, Kit<Pad.Msg> k) {
+    private static List<Node.Keyed<Pad.Msg>> files(Open d, List<FileChange> changes, SyntaxTheme syntax,
+                                                  Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var out = new ArrayList<Node.Keyed<Pad.Msg>>();
         int budget = MAX_LINES;
         for (var c : changes) {
-            var n = Diffs.counts(c);
+            var counts = Diffs.counts(c);
             var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
-            var buttons = busy ? ui.row() : ui.row(
-                    k.button("Reject", new Harness.RejectHunk(d.session(), c.path(), -1), Kit.Variant.GHOST,
-                            Kit.Size.XS),
-                    k.button("Accept", new Harness.AcceptHunk(d.session(), c.path(), -1), Kit.Variant.GHOST,
-                            Kit.Size.XS)).gap(t.space(1));
+            var code = DiffCode.of(c.path(), syntax);
             var head = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
                             k.text(c.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1)
                                     .grow(1),
-                            k.text("+" + n[0], Type.XS).color(t.success()), k.text("−" + n[1], Type.XS)
+                            k.text("+" + counts[0], Type.XS).color(t.success()), k.text("−" + counts[1], Type.XS)
                                     .color(t.destructive()),
-                            buttons, k.button("Open", new Harness.OpenInEditor(c.path()), Kit.Variant.GHOST,
+                            k.button("Open", new Harness.OpenInEditor(c.path()), Kit.Variant.GHOST,
                                     Kit.Size.XS))
                     .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
                     .background(t.muted().withAlpha(0.5));
             var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
             rows.add(head.key("head"));
-            int index = 0;
-            int i = 0;
-            for (var hunk : Diffs.hunks(c)) {
-                int at = index++;
-                var range = k.text("@@ −" + hunk.oldStart() + " +" + hunk.newStart() + " @@", Type.XS)
-                        .fontFamily(t.fonts().mono()).color(t.info());
-                var hunkHead = busy ? ui.row(range) : ui.row(range, ui.spacer(),
-                        k.button("Reject", new Harness.RejectHunk(d.session(), c.path(), at), Kit.Variant.GHOST,
-                                Kit.Size.XS),
-                        k.button("Accept", new Harness.AcceptHunk(d.session(), c.path(), at), Kit.Variant.GHOST,
-                                Kit.Size.XS)).gap(t.space(1)).align(Align.CENTER);
-                rows.add(hunkHead.padding(Insets.symmetric(t.space(1), t.space(3))).background(t.info().withAlpha(0.08))
-                        .key("h" + i++));
-                for (var line : hunk.lines()) {
-                    if (budget-- <= 0) {
-                        rows.add(k.muted("… more lines: open the file to see them").key("more"));
-                        break;
-                    }
-                    boolean gone = line.kind() == Diff.Kind.REMOVED;
-                    int number = gone ? line.oldLine() : line.newLine();
-                    var row = ui.row(HarnessView.diffLine(line, k).grow(1));
-                    if (number > 0) {
-                        row = row.onPress(new Comment(c.path(), number, gone, line.text()))
-                                .hover(Style.empty().background(k.hover())).transition(Kit.COLORS);
-                    }
-                    rows.add(row.key("l" + i++));
-                    if (number > 0) {
-                        var here = new Note(c.path(), number, gone, line.text(), "");
-                        for (int j = 0; j < d.notes().size(); j++) {
-                            var note = d.notes().get(j);
-                            boolean editing = d.writing().filter(w -> w.sameLine(note)).isPresent();
-                            if (note.sameLine(here) && !editing) {
-                                rows.add(note(note, j, k).key("n" + i++));
-                            }
-                        }
-                        if (d.writing().filter(w -> w.sameLine(here)).isPresent()) {
-                            rows.add(writing(d.writing().get(), k).key("w" + i++));
-                        }
-                    }
+            var hunks = Diffs.hunks(c);
+            if (d.focus().filter(n -> !n.file()).isPresent()) {
+                hunks = hunks.stream().filter(d.focus().get()::includes).toList();
+            }
+            var file = Note.file(c.path());
+            if (d.writing().filter(file::sameLine).isPresent() || hunks.isEmpty()) {
+                d.writing().filter(n -> n.path().equals(c.path())).ifPresent(n -> rows.add(writing(n, k).key("file-note")));
+            }
+            if (d.split() && !hunks.isEmpty()) {
+                rows.add(ui.row(sideTitle("Before", k), k.separatorVertical(), sideTitle("After", k))
+                        .background(t.muted().withAlpha(0.5)).key("sides"));
+            }
+            for (var hunk : hunks) {
+                var at = Note.hunk(c.path(), hunk);
+                var range = k.text(at.range(), Type.XS).fontFamily(t.fonts().mono()).color(t.info());
+                var hunkKey = "hunk-" + at.range();
+                rows.add(ui.row(range, ui.spacer(), k.button("Comment on hunk", new Comment(at),
+                                Kit.Variant.GHOST, Kit.Size.XS))
+                        .align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(3)))
+                        .background(t.info().withAlpha(0.10)).key(hunkKey));
+                d.writing().filter(at::sameLine).ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note")));
+                var lines = hunk.lines().subList(0, Math.min(hunk.lines().size(), budget));
+                if (d.split()) {
+                    splitRows(rows, d, c.path(), hunkKey, code, lines, k);
+                } else {
+                    unifiedRows(rows, d, c.path(), hunkKey, code, lines, k);
                 }
+                budget -= lines.size();
                 if (budget <= 0) {
+                    rows.add(k.muted("… more lines: open the file to see them").key("more"));
                     break;
                 }
             }
-            out.add(ui.column(rows).radius(t.radiusMd()).border(1, t.border()).clip().key(c.path()));
+            out.add(ui.column(rows).background(code.page(k)).radius(t.radiusMd()).border(1, t.border()).clip().key(c.path()));
             if (budget <= 0) {
                 break;
             }
@@ -652,43 +728,128 @@ final class Review {
         return out;
     }
 
-    /** A saved note under its line: what it says, a press to edit it and a button to drop it. */
-    private static Node<Pad.Msg> note(Note n, int index, Kit<Pad.Msg> k) {
-        var ui = k.ui();
-        var t = k.theme();
-        var card = ui.row(k.icon(Icons.MESSAGE_SQUARE, 14).color(t.info()),
-                        k.text(n.text(), Type.SM).color(t.foreground()).grow(1),
-                        k.iconButton(Icons.X, new RemoveNote(index), Kit.Size.XS))
-                .gap(t.space(2)).align(Align.START).padding(Insets.symmetric(t.space(2), t.space(3)))
-                .radius(t.radiusMd()).border(1, t.border()).background(t.card())
-                .hover(Style.empty().background(k.hover())).transition(Kit.COLORS)
-                .onPress(new Comment(n.path(), n.line(), n.removed(), n.quote()));
-        return ui.row(card.grow(1)).padding(Insets.of(t.space(1), t.space(3), t.space(2), t.space(12)));
+    private static Node.Box<Pad.Msg> sideTitle(String label, Kit<Pad.Msg> k) {
+        return k.ui().row(k.text(label, Type.XS).color(k.theme().mutedForeground()))
+                .padding(Insets.symmetric(k.theme().space(1), k.theme().space(3))).width(0).grow(1);
     }
 
-    /** The note being written: a field, Cancel and Comment. */
+    private static void unifiedRows(List<Node.Keyed<Pad.Msg>> rows, Open d, String path, String hunkKey,
+                                    DiffCode code, List<Diff.Line> lines, Kit<Pad.Msg> k) {
+        var rendered = code.rows(lines, DiffCode.Layout.UNIFIED, k);
+        for (int i = 0; i < lines.size(); i++) {
+            var note = Note.line(path, lines.get(i));
+            var key = hunkKey + "-line-" + i;
+            rows.add(commentCell(rendered.get(i), note, k).key(key));
+            d.writing().filter(note::sameLine)
+                    .ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note-" + place(n))));
+        }
+    }
+
+    /** One aligned row of a hunk. An empty side represents a line present only on the other side. */
+    record SplitRow(Optional<Diff.Line> before, Optional<Diff.Line> after) {
+    }
+
+    /** Align context on both sides and pair removals with additions in each run, keeping each side in source order. */
+    static List<SplitRow> split(List<Diff.Line> lines) {
+        var rows = new ArrayList<SplitRow>();
+        int i = 0;
+        while (i < lines.size()) {
+            var line = lines.get(i);
+            if (line.kind() == Diff.Kind.SAME) {
+                rows.add(new SplitRow(Optional.of(line), Optional.of(line)));
+                i++;
+                continue;
+            }
+            var before = new ArrayList<Diff.Line>();
+            var after = new ArrayList<Diff.Line>();
+            while (i < lines.size() && lines.get(i).kind() != Diff.Kind.SAME) {
+                var change = lines.get(i++);
+                (change.kind() == Diff.Kind.REMOVED ? before : after).add(change);
+            }
+            for (int j = 0; j < Math.max(before.size(), after.size()); j++) {
+                rows.add(new SplitRow(j < before.size() ? Optional.of(before.get(j)) : Optional.empty(),
+                        j < after.size() ? Optional.of(after.get(j)) : Optional.empty()));
+            }
+        }
+        return List.copyOf(rows);
+    }
+
+    private static void splitRows(List<Node.Keyed<Pad.Msg>> rows, Open d, String path, String hunkKey,
+                                  DiffCode code, List<Diff.Line> lines, Kit<Pad.Msg> k) {
+        var before = code.rows(lines, DiffCode.Layout.BEFORE, k).iterator();
+        var after = code.rows(lines, DiffCode.Layout.AFTER, k).iterator();
+        var ui = k.ui();
+        int i = 0;
+        for (var pair : split(lines)) {
+            var left = pair.before().map(line -> Note.line(path, line));
+            var right = pair.after().map(line -> Note.line(path, line));
+            var oldCell = left.map(n -> commentCell(before.next(), n, k)).orElseGet(ui::row);
+            var newCell = right.map(n -> commentCell(after.next(), n, k)).orElseGet(ui::row);
+            var key = hunkKey + "-split-" + i++;
+            rows.add(ui.row(oldCell.width(0).grow(1).clip(), k.separatorVertical(), newCell.width(0).grow(1).clip())
+                    .key(key));
+            d.writing().filter(n -> left.filter(n::sameLine).isPresent() || right.filter(n::sameLine).isPresent())
+                    .ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note-" + place(n))));
+        }
+    }
+
+    private static Node.Box<Pad.Msg> commentCell(Node.Box<Pad.Msg> rendered, Note note, Kit<Pad.Msg> k) {
+        return k.ui().row(rendered.grow(1)).onPress(new Comment(note))
+                .style(Style.empty().cursor(lotus.api.Cursor.HAND))
+                .hover(Style.empty().background(k.hover())).transition(Kit.COLORS);
+    }
+
+    /** The inline editor for a comment at the selected target. */
     private static Node<Pad.Msg> writing(Note n, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var field = k.input(n.text(), "Comment on line " + n.line() + " for the agent", Write::new, true, Kit.Size.SM)
-                .onKey("enter", new SaveNote()).onKey("escape", new CancelNote()).grow(1);
+        var label = n.file() ? "Comment on file" : n.range().isEmpty()
+                ? "Comment on line " + n.line() : "Comment on hunk";
+        Node<Pad.Msg> field = n.range().isEmpty() && !n.file()
+                ? k.input(n.text(), label, Write::new, true, Kit.Size.SM)
+                        .onKey("enter", new SaveNote()).onKey("escape", new CancelNote()).grow(1)
+                : ui.column(k.text(place(n), Type.XS).color(t.mutedForeground()).keepEnd(),
+                        ui.editor(n.text(), Write::new).lineNumbers(false).wrap(true).autofocus(true)
+                                .captures(java.util.Map.<String, Pad.Msg>of(
+                                        "mod-enter", new SaveNote(), "escape", new CancelNote()))
+                                .style(Style.empty().height(t.space(16)).fontSize(t.size(Type.SM))
+                                        .padding(Insets.all(t.space(1.5f))).background(t.background()).color(t.foreground())
+                                        .border(Border.of(1, t.border())).radius(t.radiusMd())))
+                        .gap(t.space(1)).grow(1);
         var box = ui.row(field, k.button("Cancel", new CancelNote(), Kit.Variant.GHOST, Kit.Size.SM),
-                        k.button("Comment", new SaveNote(), n.text().isBlank() ? Kit.Variant.SECONDARY
+                        k.button("Add to Queue", new SaveNote(), n.text().isBlank() ? Kit.Variant.SECONDARY
                                 : Kit.Variant.PRIMARY, Kit.Size.SM))
                 .gap(t.space(1.5f)).align(Align.CENTER).padding(Insets.all(t.space(2))).radius(t.radiusMd())
                 .border(1, t.ring()).background(t.card());
-        return ui.row(box.grow(1)).padding(Insets.of(t.space(1), t.space(3), t.space(2), t.space(12)));
+        return ui.row(box.grow(1)).padding(Insets.symmetric(t.space(1), t.space(3))).revealed();
+    }
+
+    /** A bounded list of queued comments, including comments outside the focused diff. */
+    private static Node.Box<Pad.Msg> queue(Open d, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (int i = 0; i < d.notes().size(); i++) {
+            var note = d.notes().get(i);
+            var open = new OpenAt(d.session(), note);
+            var text = ui.column(k.text(place(note), Type.XS).color(t.mutedForeground()).keepEnd(),
+                            k.text(note.text(), Type.SM).color(t.foreground()).maxLines(1))
+                    .grow(1).giveUp(1).padding(Insets.symmetric(t.space(1), t.space(2)))
+                    .onPress(open).hover(Style.empty().background(k.hover())).transition(Kit.COLORS);
+            rows.add(ui.row(text, k.iconButton(Icons.X, new RemoveNote(i), Kit.Size.XS)).align(Align.CENTER).key(List.of(note.path(), note.line(), note.removed(), note.range())));
+        }
+        return ui.column(rows).maxHeight(t.space(20)).scrollY().clip().border(1, t.border()).radius(t.radiusMd());
     }
 
     /** The bottom bar: the notes and Send, then the commit message, Suggest, Commit and Create Pull Request. */
     private static Node<Pad.Msg> footer(Open d, boolean ready, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        int notes = d.all().size();
-        var counted = notes == 0 ? "No comments yet" : notes == 1 ? "1 comment" : notes + " comments";
+        int notes = d.notes().size();
+        var counted = notes == 0 ? "No comments queued" : notes + (notes == 1 ? " comment queued" : " comments queued");
         var send = ui.row(k.icon(Icons.MESSAGE_SQUARE, 14).color(t.mutedForeground()),
                         k.text(counted, Type.SM).color(t.mutedForeground()).grow(1),
-                        k.button(notes == 1 ? "Send Comment to Agent" : "Send Comments to Agent", new Send(),
+                        k.button("Send Queue to Agent", new Send(),
                                 notes > 0 ? Kit.Variant.PRIMARY : Kit.Variant.SECONDARY, Kit.Size.SM))
                 .gap(t.space(2)).align(Align.CENTER);
         var working = d.working();
@@ -704,6 +865,9 @@ final class Review {
                                 new PullRequest(), Kit.Variant.SECONDARY, Kit.Size.SM))
                 .gap(t.space(1.5f)).align(Align.CENTER);
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        if (notes > 0) {
+            rows.add(queue(d, k).key("queue"));
+        }
         rows.add(send.key("send"));
         d.said().ifPresent(said -> rows.add(ui.row(k.icon(said.failed() ? Icons.WARNING : Icons.CHECK, 14)
                         .color(said.failed() ? t.destructive() : t.success()),

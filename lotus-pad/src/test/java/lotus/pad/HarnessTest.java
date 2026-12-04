@@ -205,7 +205,7 @@ class HarnessTest {
         var open = app.state().harness().layout().chat().preview(s.id());
         assertThat(open.shown()).contains("Greeting.java");
         assertThat(open.current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
-        assertThat(app.dump()).contains("text \"Open in Editor\"").contains("    String text = \\\"new\\\";");
+        assertThat(app.dump()).contains("text \"Open in Editor\"").contains("text \"\\\"new\\\"\"");
     }
 
     /**
@@ -244,8 +244,8 @@ class HarnessTest {
         var id = app.state().harness().session().id();
         app.send(new Harness.OpenDiff("Greeting.java")).settle();
         assertThat(app.state().harness().dialog()).isEmpty();
-        assertThat(app.dump()).contains("text \"Accept\"").contains("text \"Reject\"").contains("text \"Accept all\"");
-        app.press("Accept").settle();
+        assertThat(app.dump()).contains("Comment on file").doesNotContain("text \"Accept\"", "text \"Reject\"");
+        app.send(new Harness.AcceptHunk(id, "Greeting.java", 0)).settle();
         assertThat(app.state().harness().session().changes().get("Greeting.java").reviewed()).isTrue();
         assertThat(Harness.changes(app.state().harness())).isEmpty();
         assertThat(app.dump()).contains("Everything the agent changed here is reviewed.");

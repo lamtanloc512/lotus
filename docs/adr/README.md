@@ -46,7 +46,7 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0034](0034-steering.md) | Steering | 2026-12-03 | Enter steers a busy session, ⌘↩ queues; `Session.Steer`; how each backend takes it |
 | [0035](0035-keys.md) | Keys | 2026-12-03 | Zed's shortcuts per platform (`ZedKeys`), sequences (`Chords`), contexts as boxes |
 | [0036](0036-context-menus.md) | Context menus | 2026-12-03 | `Anchor.placement`: at the pointer as macOS does, flipped only when it must |
-| [0037](0037-agent-file-viewer.md) | Agent file viewer | 2026-12-04 | in the Agent view a file opens as a tab of the right panel (`FilePreview`, `Previews`) |
+| [0037](0037-agent-file-viewer.md) | Agent file viewer | 2026-12-04 | right-panel file tabs, links to review targets, and a session feedback queue |
 | [0038](0038-references.md) | References | 2026-12-04 | a results tab of excerpts (`References`, `ReferencesView`), peeked beside; a popup for a short choice |
 | [0039](0039-stability.md) | Stability | 2026-12-04 | a `Fault` per phase, the last good tree stays; `Report` and `Watchdog`; language server and backend time limits; heavy cases bounded |
 | [0040](0040-agent-cost.md) | Agent cost | 2026-12-04 | `TokenBench`, provider caching (`Caching`), plain-text tools, instructions and outputs cut |
@@ -65,3 +65,5 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0053](0053-outline.md) | Outline | 2026-12-04 | a sidebar page of the shown file's symbols as a tree (`Outline`): the caret's symbol lit, a press goes there, folds; ⇧⌘B |
 | [0054](0054-problems-tab.md) | Problems tab | 2026-12-04 | the problems as a results tab like Zed's project diagnostics (`Problems`): titled by the counts, messages under their lines, following the servers |
 | [0055](0055-paste-into-chat.md) | Pasting files and pictures into the chat | 2026-12-04 | the composer's paste key takes copied files and pictures (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), mentioned so pictures go as images |
+| [0056](0056-composer-attachments.md) | Attachments in the composer | 2026-12-04 | a draft's `@file` mentions as chips above its text (`Mentions`, `HarnessView.attached`): a picture shows its thumbnail, a file its name |
+| [0057](0057-diff-tabs.md) | Diff tabs | 2026-12-04 | a larger diff dialog with **Open in New Tab** (`GitPanel.OpenInTab`, `Pad.Diff`), and no **Open in Editor** in the editor view |

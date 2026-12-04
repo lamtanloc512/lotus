@@ -16,6 +16,7 @@ import lotus.api.Position;
 import lotus.api.Rope;
 import lotus.api.Result;
 import lotus.api.TextRange;
+import lotus.git.Patch;
 import lotus.pad.Disk.Entry;
 import lotus.pad.Disk.Eol;
 
@@ -40,7 +41,7 @@ public final class Pad {
      * tab strip, closing, pinning, renaming, reloading) takes a {@code Tab}; code that only makes sense for text
      * takes a {@code Doc}, reached through {@link Model#doc()} or {@link #asText()}.
      */
-    public sealed interface Tab permits Doc, Picture, Other, Results, Preview {
+    public sealed interface Tab permits Doc, Picture, Other, Results, Preview, Diff {
 
         /** Unique for the session: keys the tab's view, so each keeps its own state. */
         int id();
@@ -86,7 +87,7 @@ public final class Pad {
         default Optional<Doc> asText() {
             return switch (this) {
                 case Doc d -> Optional.of(d);
-                case Picture _, Other _, Results _, Preview _ -> Optional.empty();
+                case Picture _, Other _, Results _, Preview _, Diff _ -> Optional.empty();
             };
         }
     }
@@ -264,10 +265,55 @@ public final class Pad {
     }
 
     /**
+     * A file's diff on one side of the index, drawn wide in a tab of its own: the hunks the diff dialog shows, as it
+     * read them, without its actions (staging and discarding stay in the dialog and the git page).
+     *
+     * @param id      see {@link Tab#id}
+     * @param file    the file, relative to the repository's top folder
+     * @param staged  the index against HEAD; otherwise the file on disk against the index
+     * @param patch   its hunks, read when the tab opened
+     * @param preview see {@link Tab#preview}
+     * @param pinned  see {@link Tab#pinned}
+     */
+    public record Diff(int id, String file, boolean staged, Patch patch, boolean preview, boolean pinned)
+            implements Tab {
+
+        @Override
+        public Optional<Path> path() {
+            return Optional.empty(); // the tab holds a diff, not the file: nothing saves, watches or reloads it
+        }
+
+        @Override
+        public String name() {
+            var name = file.contains("/") ? file.substring(file.lastIndexOf('/') + 1) : file;
+            return name + (staged ? " (staged diff)" : " (diff)");
+        }
+
+        @Override
+        public boolean dirty() {
+            return false;
+        }
+
+        @Override
+        public Diff pinned(boolean on) {
+            return new Diff(id, file, staged, patch, false, on);
+        }
+
+        @Override
+        public Diff kept() {
+            return new Diff(id, file, staged, patch, false, pinned);
+        }
+
+        @Override
+        public Diff moved(Path p) {
+            return this;
+        }
+    }
+
+    /**
      * A tab for {@code file}, holding what it was read as: a new text document opens with its caret at the start
      * and the indent its lines use ({@code fallback} when they say nothing).
-     */
-    static Tab tab(int id, Path file, Disk.Contents contents, boolean preview, lotus.api.Indent fallback) {
+     */    static Tab tab(int id, Path file, Disk.Contents contents, boolean preview, lotus.api.Indent fallback) {
         var name = file.getFileName().toString();
         return switch (contents) {
             case Disk.Text(var text, var eol, var encoding) -> {

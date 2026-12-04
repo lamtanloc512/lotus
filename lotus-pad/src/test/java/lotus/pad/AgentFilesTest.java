@@ -182,7 +182,7 @@ class AgentFilesTest {
         assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
         assertThat(preview(app).shown()).contains("src/app/Fresh.java");
         assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
-        assertThat(texts(app)).contains("\"    int answer = 42;\"", "\"+\"");
+        assertThat(texts(app)).contains("\" answer = \"", "\"42\"", "\"+\"");
     }
 
     @Example
@@ -192,7 +192,7 @@ class AgentFilesTest {
         assertThat(app.state().harness().dialog()).isEmpty();
         assertThat(app.state().harness().layout().right()).isTrue();
         assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
-        assertThat(texts(app)).contains("\"    int answer = 42;\"");
+        assertThat(texts(app)).contains("\" answer = \"", "\"42\"");
     }
 
     @Example
@@ -213,7 +213,7 @@ class AgentFilesTest {
         app.press("Open diff").settle();
         assertThat(app.state().harness().dialog()).isEmpty();
         assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
-        assertThat(texts(app)).contains("\"    int answer = 42;\"");
+        assertThat(texts(app)).contains("\" answer = \"", "\"42\"");
     }
 
     @Example
@@ -231,7 +231,7 @@ class AgentFilesTest {
         var app = made();
         app.press("Review").settle();
         assertThat(app.state().harness().dialog()).containsInstanceOf(Review.Open.class);
-        assertThat(texts(app)).contains("\"public class Fresh {\"");
+        assertThat(texts(app)).contains("\"public\"", "\"class\"", "\"Fresh\"");
         app.press("Open").settle();
         assertThat(tabs(app)).isNotEqualTo("[]");
     }
@@ -259,7 +259,7 @@ class AgentFilesTest {
             app.press("Open diff").settle();
             assertThat(preview(app).shown()).as(style).contains("src/app/Fresh.java");
             assertThat(preview(app).current().orElseThrow().mode()).as(style).isEqualTo(FilePreview.Mode.DIFF);
-            assertThat(texts(app)).contains("\"    int answer = 42;\"");
+            assertThat(texts(app)).contains("\" answer = \"", "\"42\"");
         }
     }
 

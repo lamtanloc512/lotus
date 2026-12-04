@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.StringJoiner;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
 import lotus.agent.Json;
@@ -538,7 +539,8 @@ final class HarnessView {
                     commandRows(commands, k)).key("commands"));
         }
         var list = Harness.changes(h);
-        Node<Pad.Msg> review = list.isEmpty() ? ui.row() : quiet(k, Icons.FILE_CODE, "Review", new Review.Show());
+        Node<Pad.Msg> review = list.isEmpty() && chat.review(s.id()).isEmpty() ? ui.row()
+                : quiet(k, Icons.FILE_CODE, "Review", new Review.Show());
         // a short list of changes is as tall as it is, and the sections above take the rest; a longer one shares the
         // height with them at the divider
         boolean fits = list.size() <= FITTED_CHANGES;
@@ -1328,6 +1330,114 @@ final class HarnessView {
     /** How many lines the composer grows to before it scrolls. */
     private static final int MAX_LINES = 10;
 
+    /** The side of an attachment's chip, and of a pasted picture's preview in it. */
+    private static final float CHIP = 40;
+
+    /**
+     * The pictures the composer's chips show, read once while they are lately asked: the composer is drawn every
+     * frame, and a file pasted into it does not change under it.
+     */
+    private static final Memo<java.nio.file.Path, Optional<lotus.api.Image>> PICTURES =
+            new Memo<>(8, 24_000_000, HarnessView::bytes);
+
+    private static int bytes(java.nio.file.Path file) {
+        try {
+            return (int) Math.min(Integer.MAX_VALUE, java.nio.file.Files.size(file));
+        } catch (java.io.IOException e) {
+            return 0;
+        }
+    }
+
+    /** How much of a file its header is read from: enough for any of the formats {@link lotus.api.Image} knows. */
+    private static final int HEAD = 64 << 10;
+
+    /** The picture in {@code file} when it holds one, read through {@link #PICTURES}. */
+    private static Optional<lotus.api.Image> picture(java.nio.file.Path file) {
+        return PICTURES.get(file, f -> {
+            try {
+                byte[] head;
+                try (var in = java.nio.file.Files.newInputStream(f)) {
+                    head = in.readNBytes(HEAD);
+                }
+                if (lotus.api.Image.of(head).isEmpty() || java.nio.file.Files.size(f) > Disk.MAX_PICTURE_BYTES) {
+                    return Optional.<lotus.api.Image>empty();
+                }
+                return lotus.api.Image.of(java.nio.file.Files.readAllBytes(f));
+            } catch (java.io.IOException e) {
+                return Optional.<lotus.api.Image>empty();
+            }
+        });
+    }
+
+    /** The composer text and chips, with the image references to keep when the text is edited. */
+    private record ComposerAttachments(List<Node.Keyed<Pad.Msg>> chips, String text, String images) {
+        Harness.Draft edit(String edited) {
+            return new Harness.Draft(images.isEmpty() ? edited : edited.isEmpty() ? images : edited + " " + images);
+        }
+    }
+
+    /** Removes an image reference and its separator, including the leading space on an appended image. */
+    private static String withoutImage(String text, Mentions.Mention mention) {
+        int start = mention.start();
+        if (mention.end() == text.length() && start > 0 && text.charAt(start - 1) == ' ') {
+            return text.substring(0, start - 1);
+        }
+        return Mentions.without(text, mention);
+    }
+
+    /**
+     * The files and pictures {@code draft} mentions ({@link Mentions}), a chip each above the text: a picture shows
+     * itself and hides its reference from the editor, a file shows its name and lines. A press opens it, the X
+     * takes the mention out of the draft. Only a file that is there gets a chip.
+     */
+    private static ComposerAttachments attached(Pad.Model m, String draft, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var chips = new ArrayList<Node.Keyed<Pad.Msg>>();
+        var hidden = new ArrayList<Mentions.Mention>();
+        var images = new StringJoiner(" ");
+        for (var mention : Mentions.of(draft)) {
+            var file = mentioned(m.root(), mention.path());
+            if (file.isEmpty() || !java.nio.file.Files.isRegularFile(file.get())) {
+                continue;
+            }
+            var path = file.get();
+            var image = picture(path);
+            if (image.isPresent()) {
+                hidden.add(mention);
+                images.add(draft.substring(mention.start(), mention.end()));
+            }
+            Node<Pad.Msg> lead = image
+                    .<Node<Pad.Msg>>map(p -> ui.picture(p).fit(Node.Picture.Fit.SCALE_DOWN)
+                            .size(CHIP, CHIP).background(t.mutedForeground().withAlpha(0.25f)))
+                    .orElseGet(() -> ui.row(PadView.fileGlyph(k, mention.label(), 16))
+                            .width(CHIP).height(CHIP).align(Align.CENTER));
+            var without = image.isPresent() ? withoutImage(draft, mention) : Mentions.without(draft, mention);
+            chips.add(ui.row(lead,
+                            k.text(mention.label(), Type.XS).color(t.foreground()).maxLines(1).maxWidth(180),
+                            k.iconButton(Icons.X, new Harness.Draft(without), Kit.Size.XS))
+                    .gap(t.space(1.5f)).align(Align.CENTER).padding(t.space(1))
+                    .radius(t.radiusMd()).border(1, t.border()).background(t.card())
+                    .onPress(new Harness.OpenFile(path.toString()))
+                    .key("mention-" + mention.start()));
+        }
+        var text = draft;
+        for (var mention : hidden.reversed()) {
+            text = withoutImage(text, mention);
+        }
+        return new ComposerAttachments(chips, text, images.toString());
+    }
+
+    /** Where a mention's path leads: itself when absolute, else in the project's folder. */
+    private static Optional<java.nio.file.Path> mentioned(java.nio.file.Path root, String path) {
+        try {
+            var file = java.nio.file.Path.of(path);
+            return Optional.of(file.isAbsolute() ? file.normalize() : root.resolve(file).normalize());
+        } catch (java.nio.file.InvalidPathException e) {
+            return Optional.empty();
+        }
+    }
+
     /**
      * The composer, as in Claude's apps: a rounded box with the request (many lines; Enter sends, Shift+Enter
      * breaks the line, lists go on by themselves), and under it "+" (add files), the mode, the model and its
@@ -1338,15 +1448,16 @@ final class HarnessView {
         var t = k.theme();
         var h = m.harness();
         var s = h.session();
-        int lines = Math.clamp(h.draft().split("\n", -1).length, 1, MAX_LINES);
+        var attachments = attached(m, h.draft(), k);
+        int lines = Math.clamp(attachments.text().split("\n", -1).length, 1, MAX_LINES);
         float height = lines * TEXT * LINE + 4;
-        var editor = ui.editor(h.draft(), Harness.Draft::new).lineNumbers(false).onSubmit(new Harness.Send()).lists(true)
+        var editor = ui.editor(attachments.text(), attachments::edit).lineNumbers(false).onSubmit(new Harness.Send()).lists(true)
                 .onPasteFiles(Harness.PasteFiles::new)
                 .captures(java.util.Map.<String, Pad.Msg>of("mod-enter", new Harness.Queue())).autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground()).height(height))
                 .key("composer-text");
         // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,
         // so the editor keeps its caret and undo when the first character comes
-        var hint = !h.draft().isEmpty() ? "" : s.busy() ? "Message the agent as it works · " + queueKeys() + " to queue"
+        var hint = !attachments.text().isEmpty() ? "" : s.busy() ? "Message the agent as it works · " + queueKeys() + " to queue"
                 : "Ask the agent to do something…";
         Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground())
                 .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)), editor);
@@ -1381,7 +1492,14 @@ final class HarnessView {
                 : ui.row(plus, mode, ui.spacer(), model, ring, send)).gap(t.space(1)).align(Align.CENTER).height(cell);
         // the box's corners are concentric with the send button in its corner: radius = button + inset
         float inset = t.space(2.5f);
-        var box = ui.column(ui.column(field).padding(Insets.symmetric(0, t.space(1))), tools)
+        var inside = new ArrayList<Node.Keyed<Pad.Msg>>();
+        var chips = attachments.chips();
+        if (!chips.isEmpty()) {
+            inside.add(ui.row(chips).wraps().gap(t.space(1.5f)).key("attachments"));
+        }
+        inside.add(ui.column(field).padding(Insets.symmetric(0, t.space(1))).key("text"));
+        inside.add(tools.key("tools"));
+        var box = ui.column(inside)
                 .gap(t.space(2)).maxWidth(820).padding(Insets.of(t.space(3), inset, inset, inset))
                 .radius(k.metrics(Kit.Size.DEFAULT).radius() + inset).border(1, t.border()).background(t.card()).shadow(k.shadowXs());
         // what shows above the box comes and goes; keyed, the box (and the caret in it) stays the same node
@@ -1503,7 +1621,10 @@ final class HarnessView {
 
     // ---- dialogs -----------------------------------------------------------------------------------
 
-    /** The dialog over everything: a dimmed page that closes it, and the panel in the middle. */
+    /**
+     * The dialog over everything: a dimmed page that closes it, and the panel in the middle. A file or diff dialog
+     * opened in the editor view offers no Open in Editor, the file opening in a tab of its own there anyway.
+     */
     static Node<Pad.Msg> dialog(Pad.Model m, Harness.Dialog d, Kit<Pad.Msg> k, lotus.kit.Theme system) {
         if (d instanceof Settings.Open o) {
             return SettingsView.dialog(m, o, k, system);
@@ -1553,7 +1674,7 @@ final class HarnessView {
                         .gap(t.space(2)).align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(4)));
                 body = ui.column(summary, k.separator(),
                         change.before().equals(change.after()) ? k.muted("The text is as it is in HEAD.")
-                                : ui.column(diffView(change, Optional.empty(), k)).grow(1).scrollY()
+                                : diffView(change, Optional.empty(), m.colours(t), k).grow(1).scrollY()
                                         .key("dialog-head-" + change.path()))
                         .grow(1);
             }
@@ -1570,7 +1691,7 @@ final class HarnessView {
                         .gap(t.space(2)).align(Align.CENTER).height(t.space(8)).padding(Insets.symmetric(0, t.space(4)));
                 body = ui.column(summary, k.separator(),
                         change.before().equals(change.after()) ? k.muted("This commit did not change the file's text.")
-                                : ui.column(diffView(change, Optional.empty(), k)).grow(1).scrollY()
+                                : diffView(change, Optional.empty(), m.colours(t), k).grow(1).scrollY()
                                         .key("dialog-commit-" + commit.oid()))
                         .grow(1);
             }
@@ -1590,28 +1711,20 @@ final class HarnessView {
                 var change = s.changes().get(p);
                 if (change == null) {
                     body = ui.column(k.muted("No changes to this file in this session.")).padding(Insets.all(t.space(6)));
-                } else if (change.reviewed()) {
-                    body = ui.column(k.muted("Everything the agent changed here is reviewed.")).padding(Insets.all(t.space(6)));
                 } else {
-                    var n = Diffs.counts(change);
-                    var review = s.busy() ? ui.row() : ui.row(
-                            k.button("Reject all", new Harness.RejectHunk(s.id(), p, -1), Kit.Variant.GHOST, Kit.Size.SM),
-                            k.button("Accept all", new Harness.AcceptHunk(s.id(), p, -1), Kit.Variant.GHOST, Kit.Size.SM))
-                            .gap(t.space(1.5f));
-                    badge = ui.row(k.text("+" + n[0], Type.SM).color(t.success()), k.text("−" + n[1], Type.SM)
-                            .color(t.destructive()), review).gap(t.space(1.5f)).align(Align.CENTER);
-                    body = ui.column(diffView(change, s.busy() ? Optional.empty() : Optional.of(s.id()), k)).grow(1)
-                            .scrollY().key("dialog-diff-" + p);
+                    body = FilePreviewView.diffBody(s, change, m.colours(t), k);
                 }
             }
         }
         var name = path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : path;
+        var editor = m.harness().view() == Harness.View.EDITOR ? ui.row()
+                : k.button("Open in Editor", new Harness.OpenInEditor(path), Kit.Variant.GHOST, Kit.Size.SM);
         var header = ui.row(k.icon(PadView.fileIcon(name), 16).color(t.foreground()),
                         k.text(path, Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1).grow(1), badge,
-                        k.button("Open in Editor", new Harness.OpenInEditor(path), Kit.Variant.GHOST, Kit.Size.SM),
+                        editor,
                         k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM))
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(12)).padding(Insets.symmetric(0, t.space(4)));
-        var panel = ui.column(header, k.separator(), body).width(980).height(640).radius(t.radiusLg())
+        var panel = ui.column(header, k.separator(), body).width(1180).height(820).radius(t.radiusLg())
                 .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
                 .onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90)).onPress(new Harness.CloseDialog());
@@ -1675,35 +1788,42 @@ final class HarnessView {
         return k.modal(scrim, panel);
     }
 
-    /**
-     * A whole file's changes, hunk by hunk, as {@code git diff} shows them; with the session's id, each hunk can
-     * be accepted or rejected.
-     */
-    static List<Node.Keyed<Pad.Msg>> diffView(FileChange change, Optional<String> session, Kit<Pad.Msg> k) {
+    /** A whole file's changes, hunk by hunk, with review actions when the diff belongs to an agent session. */
+    static Node.Box<Pad.Msg> diffView(FileChange change, Optional<String> session, lotus.kit.SyntaxTheme syntax,
+                                    Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var code = DiffCode.of(change.path(), syntax);
         var out = new ArrayList<Node.Keyed<Pad.Msg>>();
-        int shown = 0;
-        int i = 0;
+        int remaining = Review.MAX_LINES;
         int index = 0;
         for (var hunk : Diffs.hunks(change)) {
             var title = k.text("@@ −" + hunk.oldStart() + " +" + hunk.newStart() + " @@", Type.XS)
-                    .fontFamily(k.theme().fonts().mono()).color(k.theme().info());
-            int at = index++;
-            var head = session.<Node<Pad.Msg>>map(id -> k.ui().row(title, k.ui().spacer(),
-                            k.button("Reject", new Harness.RejectHunk(id, change.path(), at), Kit.Variant.GHOST, Kit.Size.XS),
-                            k.button("Accept", new Harness.AcceptHunk(id, change.path(), at), Kit.Variant.GHOST,
-                                    Kit.Size.XS)).gap(k.theme().space(1)).align(Align.CENTER).grow(1))
-                    .orElse(title);
-            out.add(k.ui().row(head).padding(Insets.symmetric(k.theme().space(1), k.theme().space(3)))
-                    .background(k.theme().info().withAlpha(0.08)).key("h" + i++));
-            for (var line : hunk.lines()) {
-                if (shown++ > 4000) {
-                    out.add(k.muted("… more lines").key("more"));
-                    return out;
+                    .fontFamily(t.fonts().mono()).color(t.info());
+            Node<Pad.Msg> action = session.<Node<Pad.Msg>>map(id -> k.button("Open in Review",
+                    new Review.OpenAt(id, Review.Note.hunk(change.path(), hunk)), Kit.Variant.GHOST,
+                    Kit.Size.XS)).orElseGet(ui::row);
+            out.add(ui.row(title, ui.spacer(), action).align(Align.CENTER)
+                    .padding(Insets.symmetric(t.space(1), t.space(3))).background(t.info().withAlpha(0.10))
+                    .key("h" + index++));
+            var rendered = code.rows(hunk.lines(), remaining, k);
+            for (int i = 0; i < rendered.size(); i++) {
+                var row = rendered.get(i);
+                if (session.isPresent()) {
+                    var target = Review.Note.line(change.path(), hunk.lines().get(i));
+                    row = ui.row(row.grow(1)).onPress(new Review.OpenAt(session.get(), target))
+                            .style(Style.empty().cursor(lotus.api.Cursor.HAND))
+                            .hover(Style.empty().background(k.hover())).transition(Kit.COLORS);
                 }
-                out.add(diffLine(line, k).key("l" + i++));
+                out.add(row.key("l" + index++));
+            }
+            remaining -= rendered.size();
+            if (rendered.size() < hunk.lines().size()) {
+                out.add(k.muted("… more lines").key("more"));
+                break;
             }
         }
-        return out;
+        return ui.column(out).background(code.page(k));
     }
 
     /** A few lines of a diff, at most {@code max}, for a preview outside the conversation. */
@@ -1727,6 +1847,16 @@ final class HarnessView {
     }
 
     static Node.Box<Pad.Msg> diffLine(Diff.Line line, Kit<Pad.Msg> k) {
+        var content = k.text(line.text().replace("\t", "    "), Type.XS).fontFamily(k.theme().fonts().mono())
+                .color(k.theme().foreground()).maxLines(1).grow(1);
+        return diffLine(line, content, k);
+    }
+
+    static Node.Box<Pad.Msg> diffLine(Diff.Line line, Node<Pad.Msg> content, Kit<Pad.Msg> k) {
+        return diffLine(line, content, DiffCode.Layout.UNIFIED, k);
+    }
+
+    static Node.Box<Pad.Msg> diffLine(Diff.Line line, Node<Pad.Msg> content, DiffCode.Layout layout, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var mono = t.fonts().mono();
@@ -1745,14 +1875,20 @@ final class HarnessView {
             case REMOVED -> t.destructive();
             case SAME -> t.mutedForeground();
         };
-        return ui.row(
-                        k.text(line.oldLine() > 0 ? String.valueOf(line.oldLine()) : "", Type.XS).fontFamily(mono)
-                                .color(t.mutedForeground().withAlpha(0.7)).width(40),
-                        k.text(line.newLine() > 0 ? String.valueOf(line.newLine()) : "", Type.XS).fontFamily(mono)
-                                .color(t.mutedForeground().withAlpha(0.7)).width(40),
-                        k.text(sign, Type.XS).fontFamily(mono).color(ink).width(14),
-                        k.text(line.text().replace("\t", "    "), Type.XS).fontFamily(mono).color(t.foreground())
-                                .maxLines(1).grow(1))
+        var oldNumber = diffNumber(line.oldLine(), k);
+        var newNumber = diffNumber(line.newLine(), k);
+        var numbers = switch (layout) {
+            case UNIFIED -> ui.row(oldNumber, newNumber).gap(t.space(1));
+            case BEFORE -> oldNumber;
+            case AFTER -> newNumber;
+        };
+        return ui.row(numbers, k.text(sign, Type.XS).fontFamily(mono).color(ink).width(14), content)
                 .gap(t.space(1)).padding(Insets.symmetric(t.space(0.5f), t.space(3))).background(tint);
+    }
+
+    private static Node.Text<Pad.Msg> diffNumber(int line, Kit<Pad.Msg> k) {
+        var t = k.theme();
+        return k.text(line > 0 ? String.valueOf(line) : "", Type.XS).fontFamily(t.fonts().mono())
+                .color(t.mutedForeground().withAlpha(0.7)).width(40);
     }
 }

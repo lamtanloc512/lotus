@@ -352,6 +352,7 @@ public final class ProjectTools {
     @Tool(converter = PlainText.class, name = "todo_write", readOnly = true, description = "Set your plan for the user's request: the whole list"
             + " of steps, one per line, each starting with [ ] to do, [~] in progress (one at a time) or [x] done."
             + " Call it at the start of a task of three steps or more, and again whenever a step starts or ends."
+            + " Before your final answer, review each step and send the full updated plan, keeping unfinished steps open."
             + " The user sees the list.")
     public String todoWrite(RuntimeContext ctx,
                             @ToolParam(name = "todos", description = "The steps, one per line, such as"

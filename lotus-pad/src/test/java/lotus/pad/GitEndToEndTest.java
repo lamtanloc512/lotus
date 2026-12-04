@@ -11,8 +11,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitCli;
@@ -196,7 +199,14 @@ class GitEndToEndTest {
         assertThat(GitPanel.canCommit(app.state().projects().panel(), app.state().projects().changes().repo()))
                 .as("no message yet").isFalse();
 
-        app.clickOn("Message (⌘↩ to commit)").type("Add fresh").frame().key("mod-enter").settle();
+        var hint = "Message (⌘↩ to commit)";
+        app.clickOn(hint).frame();
+        var hintBox = find(app.measured().root(), box -> box.content() instanceof Node.Text<?> text
+                && text.content().equals(hint)).orElseThrow();
+        var caret = app.overlay().editors().values().stream().flatMap(view -> view.caret().stream())
+                .findFirst().orElseThrow();
+        assertThat(caret.right()).as("the caret fits to the left of the hint").isLessThanOrEqualTo(hintBox.bounds().x());
+        app.type("Add fresh").frame().key("mod-enter").settle();
         assertThat(gitOut("log", "-1", "--format=%s").strip()).isEqualTo("Add fresh");
         assertThat(app.state().projects().panel().message()).isEmpty();
         assertThat(lists(app).staged()).isEmpty();
@@ -241,15 +251,43 @@ class GitEndToEndTest {
         assertThat(app.state().projects().changes().repo().orElseThrow().status().head().branch()).isEqualTo("main");
     }
 
+    /** A diff opens wide in a tab of the editor from the dialog, which offers no "Open in Editor" there. */
+    @Example
+    void aDiffOpensInATabOfTheEditorFromTheDialog() throws IOException {
+        var many = new StringBuilder();
+        for (int i = 1; i <= 20; i++) {
+            many.append("line ").append(i).append('\n');
+        }
+        write("long.txt", many.toString());
+        git("add", "long.txt");
+        git("commit", "-q", "-m", "long");
+        write("long.txt", many.toString().replace("line 2\n", "line two\n"));
+        var app = pad().send(new Pad.Changed(Set.of(root))).settle(); // the editor view: the file opens in a tab there
+
+        app.send(new GitPanel.OpenDiff("long.txt", false)).settle();
+        assertThat(app.dump()).doesNotContain("text \"Open in Editor\"").contains("text \"Open in New Tab\"");
+        app.press("Open in New Tab").settle();
+
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        assertThat(app.state().docs()).hasSize(1);
+        var diff = (Pad.Diff) app.state().docs().getFirst();
+        assertThat(diff.file()).isEqualTo("long.txt");
+        assertThat(diff.patch().hunks()).isNotEmpty();
+        assertThat(app.dump()).contains("text \"line two\"");
+    }
+
     @Example
     void theGitPageShowsATreeGroupsItAndReadsTheHistory() throws IOException {
         write("src/Main.java", "class Main { }\n");
         var app = pad().send(new StatusBar.Page(Workspace.Page.GIT)).settle();
-        app.send(new GitPanel.ShowOptions(new lotus.api.Anchor(10, 10, 1200, 800))).settle();
+        var options = find(app.measured().root(), box -> box.content() instanceof Node.Graphic<?> graphic
+                && graphic.icon().equals(lotus.kit.Icons.SLIDERS_HORIZONTAL)).orElseThrow().bounds().center();
+        app.click(options.x(), options.y()).settle();
         assertThat(app.dump()).contains("text \"Tree\"").contains("text \"Staged & Unstaged\"")
                 .contains("text \"Publish Branch\"");
         app.press("Tree").settle();
-        app.send(new GitPanel.ShowOptions(new lotus.api.Anchor(10, 10, 1200, 800))).settle();
+        app.click(options.x(), options.y()).settle();
         app.press("None").settle();
         var panel = app.state().projects().panel();
         assertThat(panel.listing()).isEqualTo(GitPanel.Listing.TREE);
@@ -284,6 +322,13 @@ class GitEndToEndTest {
         assertThat(app.dump()).contains("text \"Fetch\"");
         app.press("Fetch").settle();
         assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Fetched"));
+    }
+
+    private static Optional<LayoutBox<Pad.Msg>> find(LayoutBox<Pad.Msg> box, Predicate<LayoutBox<Pad.Msg>> matches) {
+        if (matches.test(box)) {
+            return Optional.of(box);
+        }
+        return box.children().stream().flatMap(child -> find(child, matches).stream()).findFirst();
     }
 
     /** A right click on the leftmost text {@code label}: the git panel's row, not a tab with the same name. */

@@ -699,8 +699,13 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
      * and {@code panel} in the middle, coming in as {@link Motion#dialog} and leaving the same way, quicker.
      */
     public Node.Box<M> modal(Node.Box<M> scrim, Node.Box<M> panel) {
+        return modal(scrim, panel, Align.CENTER);
+    }
+
+    /** A modal with a panel aligned inside the window margins. Use {@link Align#STRETCH} to fill the available space. */
+    public Node.Box<M> modal(Node.Box<M> scrim, Node.Box<M> panel, Align align) {
         return ui.stack(scrim.enter(lotus.api.Offstage.fade(Motion.ENTER)).exit(Motion.fadeOut()),
-                ui.stack(panel.enter(Motion.dialog()).exit(Motion.leave(Motion.dialog()))).align(Align.CENTER)
+                ui.stack(panel.enter(Motion.dialog()).exit(Motion.leave(Motion.dialog()))).align(align)
                         .padding(Insets.all(theme.space(6))));
     }
 
