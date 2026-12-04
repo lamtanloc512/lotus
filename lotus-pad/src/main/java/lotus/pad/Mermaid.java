@@ -29,7 +29,8 @@ import lotus.kit.Type;
  * dotted and thick, labels, {@code &} chains and subgraphs, each with its own direction if it says one), sequence
  * diagrams (participants and actors, messages of every arrow, activations, notes, autonumbering and the
  * {@code loop}, {@code alt}, {@code opt}, {@code par}, {@code critical}, {@code break} and {@code rect} blocks), class
- * diagrams ({@link MermaidClass}) and state diagrams ({@link MermaidState}). Any other kind, or text that does not
+ * diagrams ({@link MermaidClass}), state diagrams ({@link MermaidState}), Gantt charts ({@link MermaidGantt}) and pie
+ * charts ({@link MermaidPie}). Any other kind, or text that does not
  * read, is shown as written with a line that says so. Styling statements ({@code classDef}, {@code style},
  * {@code click}) are read past. Pure: text in, a value out. Graphs are laid in layers ({@link #layout(Graph)}): each
  * group is laid out on its own, inside out, and placed as one block in the level around it, so a frame holds its
@@ -45,7 +46,8 @@ final class Mermaid {
     // ---- what a diagram says --------------------------------------------------------------------------------------
 
     /** A diagram as read. */
-    sealed interface Diagram permits Flow, Sequence, MermaidClass.Classes, MermaidState.States, Unknown {
+    sealed interface Diagram permits Flow, Sequence, MermaidClass.Classes, MermaidState.States, MermaidGantt.Gantt,
+            MermaidPie.Pie, Unknown {
     }
 
     /** Which way a flowchart's ranks run. */
@@ -181,8 +183,10 @@ final class Mermaid {
                 case "sequenceDiagram" -> sequence(lines.subList(1, lines.size()));
                 case "classDiagram", "classDiagram-v2" -> MermaidClass.parse(lines.subList(1, lines.size()));
                 case "stateDiagram", "stateDiagram-v2" -> MermaidState.parse(lines.subList(1, lines.size()));
-                default -> new Unknown("Lotuspad draws flowcharts, sequence, class and state diagrams; this is a "
-                        + head[0] + ".");
+                case "gantt" -> MermaidGantt.parse(lines.subList(1, lines.size()));
+                case "pie" -> MermaidPie.parse(lines.getFirst(), lines.subList(1, lines.size()));
+                default -> new Unknown("Lotuspad draws flowcharts, sequence, class and state diagrams, Gantt and pie "
+                        + "charts; this is a " + head[0] + ".");
             };
         } catch (RuntimeException e) {
             return new Unknown("This diagram could not be read.");
@@ -1236,15 +1240,39 @@ final class Mermaid {
 
     // ---- drawing ---------------------------------------------------------------------------------------------------
 
-    /** The colours a diagram is drawn in. */
+    /**
+     * The colours a diagram is drawn in: text, a node's fill and edge, lines, the paper, a frame's edge and fill, a
+     * note's fill and edge, what is critical, and the colours that tell a chart's series apart, in order.
+     */
     record Palette(Color text, Color fill, Color stroke, Color line, Color paper, Color frame, Color frameFill,
-                   Color note, Color noteStroke) {
+                   Color note, Color noteStroke, Color critical, List<Color> series) {
 
-        /** From the look: nodes tinted with its info colour, lines in its muted text. */
+        Palette {
+            series = List.copyOf(series);
+            if (series.isEmpty()) {
+                throw new IllegalArgumentException("a palette needs at least one series colour");
+            }
+        }
+
+        /** The colour of series {@code i}, the colours repeating past the last. */
+        Color series(int i) {
+            return series.get(Math.floorMod(i, series.size()));
+        }
+
+        /**
+         * From the look: nodes tinted with its info colour, lines in its muted text, critical in its destructive
+         * colour, series in its terminal's blue, green, yellow, magenta, cyan and red, then their bright forms.
+         */
         static Palette of(lotus.kit.Theme t) {
+            var ansi = lotus.kit.TermColors.of(t).ansi();
+            var series = new ArrayList<Color>();
+            for (int i : new int[] {4, 2, 3, 5, 6, 1, 12, 10, 11, 13, 14, 9}) {
+                series.add(ansi.get(i));
+            }
             return new Palette(t.foreground(), t.info().withAlpha(t.darkMode() ? 0.16 : 0.10), t.info().withAlpha(0.65),
                     t.mutedForeground(), t.background(), t.border(), t.muted().withAlpha(0.5),
-                    t.warning().withAlpha(t.darkMode() ? 0.16 : 0.12), t.warning().withAlpha(0.55));
+                    t.warning().withAlpha(t.darkMode() ? 0.16 : 0.12), t.warning().withAlpha(0.55), t.destructive(),
+                    series);
         }
     }
 
@@ -1906,6 +1934,8 @@ final class Mermaid {
                 case Sequence s -> new Drew(draw(s, p));
                 case MermaidClass.Classes c -> new Drew(MermaidClass.draw(c, p));
                 case MermaidState.States st -> new Drew(MermaidState.draw(st, p));
+                case MermaidGantt.Gantt g -> new Drew(MermaidGantt.draw(g, p));
+                case MermaidPie.Pie pie -> new Drew(MermaidPie.draw(pie, p));
                 case Unknown u -> new Failed(u.why());
             };
         } catch (RuntimeException e) {

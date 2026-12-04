@@ -71,7 +71,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0042 Middle button](docs/adr/0042-middle-button.md): `onMiddlePress`; every tab closes with it.
 - [0043 Folder panel and editor panes](docs/adr/0043-folder-panel-and-editor-panes.md): Zed's row picking (`Picked`, `onPressHeld`), asking the agent about rows, the Editor view's panes.
 - [0044 Closing and selections](docs/adr/0044-closing-and-selections.md): closing an edited tab asks (`Unsaved.Ask`); a selection marks its other occurrences (`Occurrences`).
-- [0045 Markdown preview and Mermaid](docs/adr/0045-markdown-preview-and-mermaid.md): `Pad.Preview` tab drawn by `MarkdownView`; Mermaid flowcharts, sequence, class and state diagrams as `Node.Drawing`, groups laid out as compound graphs.
+- [0045 Markdown preview and Mermaid](docs/adr/0045-markdown-preview-and-mermaid.md): `Pad.Preview` tab drawn by `MarkdownView`; Mermaid flowcharts, sequence, class and state diagrams, Gantt and pie charts as `Node.Drawing`, groups laid out as compound graphs.
 - [0046 Workspace restore](docs/adr/0046-workspace-restore.md): a `Workspace` value per folder: tabs, panes, carets, scroll, folds, sessions, terminals; `--fresh`.
 - [0047 History menu](docs/adr/0047-history-menu.md): sessions by day (`SessionList`); a file that cannot be read is a quiet row.
 - [0048 Status bar](docs/adr/0048-status-bar.md): Zed's quiet line (`StatusBar`): page toggles, problems, server activity, caret; give-up ranks.

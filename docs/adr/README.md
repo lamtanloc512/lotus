@@ -54,7 +54,7 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0042](0042-middle-button.md) | Middle button | 2026-12-04 | `onMiddlePress`; every tab closes with it |
 | [0043](0043-folder-panel-and-editor-panes.md) | Folder panel and editor panes | 2026-12-04 | Zed's row picking (`Picked`, `onPressHeld`), asking the agent about rows, the Editor view's panes |
 | [0044](0044-closing-and-selections.md) | Closing and selections | 2026-12-04 | closing an edited tab asks (`Unsaved.Ask`); a selection marks its other occurrences (`Occurrences`) |
-| [0045](0045-markdown-preview-and-mermaid.md) | Markdown preview and Mermaid | 2026-12-04 | `Pad.Preview` tab drawn by `MarkdownView`; Mermaid flowcharts, sequence, class and state diagrams as `Node.Drawing`, groups laid out as compound graphs |
+| [0045](0045-markdown-preview-and-mermaid.md) | Markdown preview and Mermaid | 2026-12-04 | `Pad.Preview` tab drawn by `MarkdownView`; Mermaid flowcharts, sequence, class and state diagrams, Gantt and pie charts as `Node.Drawing`, groups laid out as compound graphs |
 | [0046](0046-workspace-restore.md) | Workspace restore | 2026-12-04 | a `Workspace` value per folder: tabs, panes, carets, scroll, folds, sessions, terminals; `--fresh` |
 | [0047](0047-history-menu.md) | History menu | 2026-12-04 | sessions by day (`SessionList`); a file that cannot be read is a quiet row |
 | [0048](0048-status-bar.md) | Status bar | 2026-12-04 | Zed's quiet line (`StatusBar`): page toggles, problems, server activity, caret; give-up ranks |

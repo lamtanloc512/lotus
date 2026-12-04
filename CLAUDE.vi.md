@@ -73,7 +73,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0042 Nút giữa chuột](docs/adr/0042-middle-button.vi.md): `onMiddlePress`; mọi tab đóng bằng nút này.
 - [0043 Panel thư mục và các pane của trình soạn thảo](docs/adr/0043-folder-panel-and-editor-panes.vi.md): chọn hàng như Zed (`Picked`, `onPressHeld`), hỏi agent về các hàng, các pane của chế độ Editor.
 - [0044 Đóng tab và vùng chọn](docs/adr/0044-closing-and-selections.vi.md): đóng tab đã sửa thì hỏi (`Unsaved.Ask`); vùng chọn đánh dấu các chỗ trùng (`Occurrences`).
-- [0045 Xem trước Markdown và Mermaid](docs/adr/0045-markdown-preview-and-mermaid.vi.md): tab `Pad.Preview` vẽ bằng `MarkdownView`; flowchart, sequence, class và state diagram Mermaid thành `Node.Drawing`, nhóm xếp như đồ thị lồng.
+- [0045 Xem trước Markdown và Mermaid](docs/adr/0045-markdown-preview-and-mermaid.vi.md): tab `Pad.Preview` vẽ bằng `MarkdownView`; flowchart, sequence, class, state diagram, Gantt và pie chart Mermaid thành `Node.Drawing`, nhóm xếp như đồ thị lồng.
 - [0046 Khôi phục không gian làm việc](docs/adr/0046-workspace-restore.vi.md): giá trị `Workspace` theo thư mục: tab, pane, caret, cuộn, fold, phiên, terminal; `--fresh`.
 - [0047 Menu History](docs/adr/0047-history-menu.vi.md): phiên theo ngày (`SessionList`); file không đọc được là một hàng lặng.
 - [0048 Thanh trạng thái](docs/adr/0048-status-bar.vi.md): dòng lặng của Zed (`StatusBar`): nút trang, lỗi, hoạt động của server, caret; hạng nhường.
