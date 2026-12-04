@@ -158,7 +158,7 @@ final class Markdown {
     private static final int QUOTES = 8;
 
     /** Texts read lately and their blocks: at most 512 texts and 4 million characters. */
-    private static final Memo<String, List<Block>> READ = new Memo<>(512, 4_000_000, String::length);
+    private static final Memo<String, List<Block>> READ = new Memo<>(8192, 32_000_000, String::length);
 
     /**
      * {@link #read}, remembered for the texts read lately: a conversation draws every reply each frame, and a reply

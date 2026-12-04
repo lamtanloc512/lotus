@@ -147,7 +147,10 @@ Output của tool được giữ tối đa 64 KB, đầu và đuôi. Với một
 - **Editor không đổi được bỏ qua.** Refresh giữ nguyên trạng thái của editor khi text vẫn là cùng rope, không xin vùng chọn mới và không cuộn.
 - **`Rope.contentEquals`** so text với một string bằng độ dài và hash trước, không dựng string.
 
-Vẫn tăng theo transcript: view (52,8 ms), layout (73,8 ms), và bước đầu trên mỗi cây mới, bước dựng `Index` và dịch cây theo offset cuộn. Một bước lăn chuột cũng dựng một cây đã dịch.
+- **Cache theo cỡ phiên.** Cache của reply đã vẽ, Markdown đã đọc, diff, input và output của tool giữ 512 tới 1.024 mục. Một cuộc hội thoại vẽ mọi mục theo thứ tự mỗi frame, nên quá cỡ đó thì mọi lần tra đều trượt. Giờ chúng giữ 8.192 mục và 32 triệu ký tự. Ở 2.000 mục, view từ 60,4 ms và 153 MB cấp phát mỗi frame xuống 13,9 ms và 28 MB, heap sau GC từ 36 lên 37 MB.
+- **Không đọc đĩa mỗi frame.** View nhìn mọi file mà một request nhắc tới ở mỗi frame, và đọc lại mọi ảnh khi cuộc hội thoại có hơn 8 ảnh. Một đường dẫn chứa gì (không có, một file, một ảnh) được nhìn một lần, và giữ tới 256 ảnh và 128 MB.
+
+Vẫn tăng theo transcript: view (13,9 ms), layout (73,8 ms), và bước đầu trên mỗi cây mới, bước dựng `Index` và dịch cây theo offset cuộn. Một bước lăn chuột cũng dựng một cây đã dịch.
 
 ### Bộ nhớ
 

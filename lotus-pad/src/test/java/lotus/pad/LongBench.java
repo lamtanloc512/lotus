@@ -99,7 +99,10 @@ final class LongBench {
             time(refresh, () -> rig.feed(new Interaction.Refresh()));
             Interaction.overlay(rig.input, rig.measured, rig.text, Platform.MAC);
         }
-        System.out.printf(Locale.ROOT, "items %d, %,d layout boxes (median/p95, alloc per call)%n", items, nodes);
+        System.gc();
+        var heap = java.lang.management.ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
+        System.out.printf(Locale.ROOT, "items %d, %,d layout boxes, heap after GC %,d MB (median/p95, alloc per call)%n",
+                items, nodes, heap >> 20);
         for (var a : List.of(tick, overlay, next, move, wheel, update, view, layout, refresh)) System.out.println("  " + a.toString2());
     }
 

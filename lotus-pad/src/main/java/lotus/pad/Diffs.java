@@ -23,13 +23,13 @@ final class Diffs {
     }
 
     /** Diffs drawn lately, bounded in entries and in the characters of the texts they compare. */
-    private static final Memo<Pair, List<Diff.Line>> LINES = new Memo<>(512, 8_000_000,
+    private static final Memo<Pair, List<Diff.Line>> LINES = new Memo<>(8192, 32_000_000,
             p -> p.before().length() + p.after().length());
 
     /** Tool inputs read lately, bounded in entries and characters. */
-    private static final Memo<String, Optional<Json.Obj>> INPUTS = new Memo<>(1024, 8_000_000, String::length);
+    private static final Memo<String, Optional<Json.Obj>> INPUTS = new Memo<>(8192, 32_000_000, String::length);
 
-    private static final Memo<String, Optional<PatchCount>> PATCH_COUNTS = new Memo<>(512, 8_000_000, String::length);
+    private static final Memo<String, Optional<PatchCount>> PATCH_COUNTS = new Memo<>(8192, 32_000_000, String::length);
 
     /** The number of added and removed lines in one tool call's patch. */
     record PatchCount(int added, int removed) {

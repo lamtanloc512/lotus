@@ -793,7 +793,7 @@ final class HarnessView {
         var pictures = new ArrayList<Node.Keyed<Pad.Msg>>();
         var said = text;
         for (var mention : Mentions.of(text).reversed()) {
-            var file = mentioned(root, mention.path()).filter(java.nio.file.Files::isRegularFile);
+            var file = mentioned(root, mention.path()).filter(f -> held(f) != Held.NONE);
             var image = file.flatMap(HarnessView::picture);
             if (image.isPresent()) {
                 said = withoutImage(said, mention);
@@ -972,7 +972,7 @@ final class HarnessView {
     }
 
     /** Replies drawn lately: a long conversation builds only the reply that changes each frame. */
-    private static final Memo<Drawn, Node<Pad.Msg>> REPLIES = new Memo<>(512, 4_000_000, d -> d.text().length());
+    private static final Memo<Drawn, Node<Pad.Msg>> REPLIES = new Memo<>(8192, 32_000_000, d -> d.text().length());
 
     /** The code font's size in the conversation, and its line height. */
     private static final float CODE = 13, CODE_LINE = 1.5f;
@@ -1316,8 +1316,8 @@ final class HarnessView {
      * Tools' outputs as cards show them and their clipped text, worked out once: a card drew them from a fresh copy
      * of an output of 20,000 lines on every frame.
      */
-    private static final Memo<String, Output> OUTPUTS = new Memo<>(1024, 8_000_000, String::length);
-    private static final Memo<Clip, String> CLIPS = new Memo<>(1024, 8_000_000, c -> c.text().length());
+    private static final Memo<String, Output> OUTPUTS = new Memo<>(8192, 32_000_000, String::length);
+    private static final Memo<Clip, String> CLIPS = new Memo<>(8192, 32_000_000, c -> c.text().length());
 
     private static String clipNow(String text, boolean whole, boolean tail) {
         var lines = text.lines().toList();
@@ -1469,12 +1469,18 @@ final class HarnessView {
     private static final float SHOWN_WIDE = 320;
     private static final float SHOWN_HIGH = 200;
 
+    /** What a mentioned path holds: nothing to show, a file, or a file whose header says it is a picture. */
+    private enum Held { NONE, FILE, PICTURE }
+
     /**
-     * The pictures the composer's chips show, read once while they are lately asked: the composer is drawn every
-     * frame, and a file pasted into it does not change under it.
+     * What the paths mentioned lately hold, looked at once: the conversation and the composer are drawn every frame,
+     * and a file a request names does not change under it.
      */
+    private static final Memo<java.nio.file.Path, Held> HELD = new Memo<>(8192, 8192, f -> 1);
+
+    /** The pictures shown lately, read once: bounded in their bytes, so a long conversation of them does not read again. */
     private static final Memo<java.nio.file.Path, Optional<lotus.api.Image>> PICTURES =
-            new Memo<>(8, 24_000_000, HarnessView::bytes);
+            new Memo<>(256, 128_000_000, HarnessView::bytes);
 
     private static int bytes(java.nio.file.Path file) {
         try {
@@ -1487,17 +1493,32 @@ final class HarnessView {
     /** How much of a file its header is read from: enough for any of the formats {@link lotus.api.Image} knows. */
     private static final int HEAD = 64 << 10;
 
-    /** The picture in {@code file} when it holds one, read through {@link #PICTURES}. */
-    private static Optional<lotus.api.Image> picture(java.nio.file.Path file) {
-        return PICTURES.get(file, f -> {
+    /** What {@code file} holds, through {@link #HELD}. */
+    private static Held held(java.nio.file.Path file) {
+        return HELD.get(file, f -> {
+            if (!java.nio.file.Files.isRegularFile(f)) {
+                return Held.NONE;
+            }
             try {
                 byte[] head;
                 try (var in = java.nio.file.Files.newInputStream(f)) {
                     head = in.readNBytes(HEAD);
                 }
-                if (lotus.api.Image.of(head).isEmpty() || java.nio.file.Files.size(f) > Disk.MAX_PICTURE_BYTES) {
-                    return Optional.<lotus.api.Image>empty();
-                }
+                return lotus.api.Image.of(head).isPresent() && java.nio.file.Files.size(f) <= Disk.MAX_PICTURE_BYTES
+                        ? Held.PICTURE : Held.FILE;
+            } catch (java.io.IOException e) {
+                return Held.FILE;
+            }
+        });
+    }
+
+    /** The picture in {@code file} when it holds one, read through {@link #PICTURES}. */
+    private static Optional<lotus.api.Image> picture(java.nio.file.Path file) {
+        if (held(file) != Held.PICTURE) {
+            return Optional.empty();
+        }
+        return PICTURES.get(file, f -> {
+            try {
                 return lotus.api.Image.of(java.nio.file.Files.readAllBytes(f));
             } catch (java.io.IOException e) {
                 return Optional.<lotus.api.Image>empty();
@@ -1534,7 +1555,7 @@ final class HarnessView {
         var images = new StringJoiner(" ");
         for (var mention : Mentions.of(draft)) {
             var file = mentioned(m.root(), mention.path());
-            if (file.isEmpty() || !java.nio.file.Files.isRegularFile(file.get())) {
+            if (file.isEmpty() || held(file.get()) == Held.NONE) {
                 continue;
             }
             var path = file.get();
