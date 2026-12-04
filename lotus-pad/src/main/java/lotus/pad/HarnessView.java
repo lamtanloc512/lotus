@@ -70,7 +70,7 @@ final class HarnessView {
                     rows.add(ui.row(ui.row().width(t.space(4)),
                                     projectRow(k, indent, wname, w.label(), m.root().equals(w.path()), w.path(), false)
                                             .grow(1))
-                            .key(w.path().toString()));
+                            .key("worktree:" + w.path()));
                 }
             }
         }

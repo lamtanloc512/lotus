@@ -148,7 +148,10 @@ final class Projects {
     sealed interface Msg extends Pad.Msg permits Read, Open, Add, Remove, Toggle {
     }
 
-    /** Git's answer for {@code root}: its worktrees, or none for a plain folder. */
+    /**
+     * Git's answer for {@code root}: its worktrees, or none for a plain folder. When {@code root} is a repository's main
+     * checkout, its other worktrees that were projects of their own go under it.
+     */
     record Read(Path root, Result<Optional<Git>> git) implements Msg {
     }
 
@@ -164,7 +167,7 @@ final class Projects {
     record Remove(Path root) implements Msg {
     }
 
-    /** Show or hide {@code root}'s worktrees. */
+    /** Show or hide {@code root}'s worktrees; showing them asks git again, so a worktree made since shows. */
     record Toggle(Path root) implements Msg {
     }
 
@@ -271,7 +274,20 @@ final class Projects {
                     map.remove(root);
                     return false;
                 });
-                yield Next.of(m.projects(new State(s.roots(), map, s.expanded(), s.changes(), s.panel(), s.search(), s.picked(), s.outline())));
+                var roots = new ArrayList<>(s.roots());
+                var expanded = new HashSet<>(s.expanded());
+                var found = Optional.ofNullable(map.get(root));
+                if (found.isPresent() && found.get().worktrees().getFirst().path().equals(root)) {
+                    for (var w : found.get().worktrees()) {
+                        if (!w.path().equals(root) && roots.remove(w.path())) {
+                            expanded.remove(w.path());
+                            expanded.add(root);
+                            map.remove(w.path());
+                        }
+                    }
+                }
+                yield kept(m, new State(roots, map, expanded, s.changes(), s.panel(), s.search(), s.picked(), s.outline()),
+                        env, Cmd.none());
             }
             case Open(var folder) -> Pad.update(m, new Pad.FolderChosen(Result.ok(Optional.of(folder))), env);
             case Add() -> Next.of(m, Cmd.perform(() -> env.chooseFolder().call(),
@@ -286,10 +302,12 @@ final class Projects {
             }
             case Toggle(var root) -> {
                 var expanded = new HashSet<>(s.expanded());
-                if (!expanded.remove(root)) {
+                boolean opens = !expanded.remove(root);
+                if (opens) {
                     expanded.add(root);
                 }
-                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked(), s.outline())));
+                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked(), s.outline())),
+                        opens ? read(root, env) : Cmd.none());
             }
         };
     }

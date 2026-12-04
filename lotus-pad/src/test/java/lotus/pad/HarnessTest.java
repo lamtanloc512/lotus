@@ -974,6 +974,32 @@ class HarnessTest {
         assertThat(app.dump()).contains("What should the agent do in repo-x?");
     }
 
+    /**
+     * A worktree made after launch shows when its repository opens; one opened before the list knew it, and so made a
+     * project of its own, goes under its repository then, with no row twice.
+     */
+    @Example
+    void worktreesMadeLaterShowAndJoinTheirRepository() throws Exception {
+        var repo = Files.createDirectories(root.resolve("repo"));
+        git(repo, "init", "-q", "-b", "main");
+        Files.writeString(repo.resolve("a.txt"), "a");
+        git(repo, "add", ".");
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+        git(repo, "worktree", "add", "-q", "-b", "feature/x", "../repo-x");
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted(), p -> { });
+        var app = Headless.start(Lotuspad.program(repo, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
+        var main = app.state().projects().roots().getFirst();
+        git(repo, "worktree", "add", "-q", "-b", "feature/y", "../repo-y");
+        var later = root.resolve("repo-y").toRealPath();
+        app.send(new Projects.Open(later)).settle();
+        assertThat(app.state().projects().roots()).contains(later); // the list did not know it yet
+        app.send(new Projects.Toggle(main)).settle();
+        assertThat(app.state().projects().roots()).containsExactly(main);
+        assertThat(app.dump()).contains("text \"repo-y\"").contains("text \"feature/y\"");
+        assertThat(app.state().root()).isEqualTo(later);
+    }
+
     /** History lists every session; a closed tab comes back from it. */
     @Example
     void historyReopensAClosedSession() {
