@@ -150,6 +150,8 @@ What changed:
 - **Caches sized to the session.** The caches of drawn replies, read Markdown, diffs, tool inputs and outputs held 512 to 1,024 entries. A conversation draws every item in order each frame, so past that size every lookup missed. They now hold 8,192 entries and 32 million characters. At 2,000 items the view went from 60.4 ms and 153 MB allocated a frame to 13.9 ms and 28 MB, and the heap after GC from 36 to 37 MB.
 - **No disk reads per frame.** The view looked at every file a request mentions on every frame, and read every picture again once a conversation held more than 8. What a path holds (nothing, a file, a picture) is looked at once, and up to 256 pictures and 128 MB are kept.
 
+- **A command's output in bounded memory.** `execute` read all of a command's output into memory, and a command moved to the background went on adding to it. `Captured` keeps its first 30,000 bytes and its last megabyte, and counts the rest. `OutputTail` keeps shared chunks, so an append copies its own bytes, not the whole 64 KB tail. Codex's last text of each edited file is kept for the 256 files used last.
+
 Still growing with the transcript: the view (13.9 ms), the layout (73.8 ms), and the first step on each new tree, which builds its `Index` and shifts it by the scroll offsets. A wheel step builds a shifted tree too.
 
 ### Memory

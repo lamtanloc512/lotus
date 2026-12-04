@@ -34,7 +34,7 @@ public final class BackgroundTools implements AutoCloseable {
     private final Map<String, Adopted> adopted = new ConcurrentHashMap<>();
 
     /** A command started by {@code execute} and moved to the background, and the output it has printed so far. */
-    private record Adopted(Process process, java.io.ByteArrayOutputStream output) {
+    private record Adopted(Process process, Captured output) {
     }
 
     BackgroundTools(Path root, ProcessPort port) {
@@ -84,7 +84,7 @@ public final class BackgroundTools implements AutoCloseable {
      * Takes {@code process}, which {@code execute} started and whose output goes on into {@code output}, under a new
      * name, so {@code read_background} and {@code stop_background} reach it; returns the name.
      */
-    String adopt(Process process, java.io.ByteArrayOutputStream output) {
+    String adopt(Process process, Captured output) {
         int n = 1;
         while (states.containsKey("command-" + n) || adopted.containsKey("command-" + n)) {
             n++;
@@ -98,7 +98,7 @@ public final class BackgroundTools implements AutoCloseable {
     private static String describe(String name, Adopted a) {
         var phase = a.process().isAlive() ? "running (pid " + a.process().pid() + ")"
                 : "ended with exit code " + a.process().exitValue();
-        var text = a.output().toString(StandardCharsets.UTF_8);
+        var text = a.output().text();
         if (text.length() > 8000) {
             text = "…" + text.substring(text.length() - 8000);
         }

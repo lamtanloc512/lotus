@@ -75,7 +75,16 @@ public final class CodexServer implements AutoCloseable {
 
     private final Map<String, String> threads = new ConcurrentHashMap<>(); // session → thread, kept across processes
     private final Map<String, Turn> turns = new ConcurrentHashMap<>(); // session → its running turn
-    private final Map<Path, String> known = new ConcurrentHashMap<>(); // the last text of each file seen
+    /** How many files' last texts are kept: the files a long session edited lately. */
+    static final int KNOWN = 256;
+
+    private final Map<Path, String> known = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<Path, String>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Path, String> eldest) {
+                    return size() > KNOWN;
+                }
+            }); // the last text of each file seen lately
 
     /** One running process. */
     private static final class Proc {

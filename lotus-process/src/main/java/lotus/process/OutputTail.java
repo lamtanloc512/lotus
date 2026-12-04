@@ -1,10 +1,14 @@
 package lotus.process;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 
 /**
  * The last {@code capacity} bytes of a process's output, and the count of all the bytes it wrote. Value:
  * immutable, {@link #append} returns a new tail.
+ *
+ * <p>Kept as shared, never-changed chunks, so an append copies only its own bytes (and small chunks are joined),
+ * not the whole tail.
  *
  * <p>Laws, with {@code all} the concatenation of every array appended to {@code empty(capacity)}:
  * <ol>
@@ -18,14 +22,23 @@ import java.util.Arrays;
  */
 public final class OutputTail {
 
+    /** A chunk shorter than this takes the next small append into a new chunk, so a tail holds few chunks. */
+    private static final int SMALL = 4096;
+
+    private static final byte[][] NONE = new byte[0][];
+
     private final int capacity;
     private final long total;
-    private final byte[] kept;
+    private final byte[][] chunks;
+    private final int skip;
+    private final int length;
 
-    private OutputTail(int capacity, long total, byte[] kept) {
+    private OutputTail(int capacity, long total, byte[][] chunks, int skip, int length) {
         this.capacity = capacity;
         this.total = total;
-        this.kept = kept;
+        this.chunks = chunks;
+        this.skip = skip;
+        this.length = length;
     }
 
     /**
@@ -37,7 +50,7 @@ public final class OutputTail {
         if (capacity < 1) {
             throw new IllegalArgumentException("An output tail keeps 1 byte or more, not " + capacity);
         }
-        return new OutputTail(capacity, 0, new byte[0]);
+        return new OutputTail(capacity, 0, NONE, 0, 0);
     }
 
     /** This tail after {@code bytes} more of output. {@code bytes} is copied. */
@@ -45,13 +58,25 @@ public final class OutputTail {
         if (bytes.length == 0) {
             return this;
         }
-        int keep = (int) Math.min(capacity, (long) kept.length + bytes.length);
-        int fromBytes = Math.min(bytes.length, keep);
-        int fromKept = keep - fromBytes;
-        var next = new byte[keep];
-        System.arraycopy(kept, kept.length - fromKept, next, 0, fromKept);
-        System.arraycopy(bytes, bytes.length - fromBytes, next, fromKept, fromBytes);
-        return new OutputTail(capacity, total + bytes.length, next);
+        int take = Math.min(bytes.length, capacity);
+        var added = Arrays.copyOfRange(bytes, bytes.length - take, bytes.length);
+        var list = new ArrayList<byte[]>(chunks.length + 1);
+        list.addAll(Arrays.asList(chunks));
+        int skipped = skip;
+        if (!list.isEmpty() && list.getLast().length < SMALL && take < SMALL) {
+            var last = list.removeLast();
+            var joined = Arrays.copyOf(last, last.length + take);
+            System.arraycopy(added, 0, joined, last.length, take);
+            added = joined;
+        }
+        list.add(added);
+        long all = (long) length + take;
+        int over = (int) Math.max(0, all - capacity);
+        skipped += over;
+        while (skipped > 0 && skipped >= list.getFirst().length) {
+            skipped -= list.removeFirst().length;
+        }
+        return new OutputTail(capacity, total + bytes.length, list.toArray(NONE), skipped, (int) (all - over));
     }
 
     /** The most bytes kept. */
@@ -66,12 +91,20 @@ public final class OutputTail {
 
     /** The absolute offset of the first byte kept: {@code total() - bytes().length}. */
     public long start() {
-        return total - kept.length;
+        return total - length;
     }
 
     /** A copy of the bytes kept, oldest first. */
     public byte[] bytes() {
-        return kept.clone();
+        var out = new byte[length];
+        int at = 0;
+        for (int i = 0; i < chunks.length; i++) {
+            int from = i == 0 ? skip : 0;
+            int n = chunks[i].length - from;
+            System.arraycopy(chunks[i], from, out, at, n);
+            at += n;
+        }
+        return out;
     }
 
     /**
@@ -88,22 +121,23 @@ public final class OutputTail {
         if (from >= total) {
             return new byte[0];
         }
-        return Arrays.copyOfRange(kept, (int) (from - start()), kept.length);
+        var all = bytes();
+        return Arrays.copyOfRange(all, (int) (from - start()), all.length);
     }
 
     @Override
     public boolean equals(Object other) {
         return other instanceof OutputTail t
-                && capacity == t.capacity && total == t.total && Arrays.equals(kept, t.kept);
+                && capacity == t.capacity && total == t.total && Arrays.equals(bytes(), t.bytes());
     }
 
     @Override
     public int hashCode() {
-        return 31 * (31 * capacity + Long.hashCode(total)) + Arrays.hashCode(kept);
+        return 31 * (31 * capacity + Long.hashCode(total)) + Arrays.hashCode(bytes());
     }
 
     @Override
     public String toString() {
-        return "OutputTail[capacity=" + capacity + ", total=" + total + ", kept=" + kept.length + "]";
+        return "OutputTail[capacity=" + capacity + ", total=" + total + ", kept=" + length + "]";
     }
 }

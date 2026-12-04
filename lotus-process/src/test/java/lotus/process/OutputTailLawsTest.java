@@ -51,6 +51,23 @@ class OutputTailLawsTest {
         return Arrays.copyOfRange(all, all.length - (int) n, all.length);
     }
 
+    @Provide
+    Arbitrary<List<byte[]>> largeAppends() {
+        return Arbitraries.integers().between(0, 9000)
+                .map(n -> { var b = new byte[n]; for (int i = 0; i < n; i++) b[i] = (byte) (i * 31 + n); return b; })
+                .list().ofMaxSize(12);
+    }
+
+    @Property(tries = 200)
+    void largeChunksKeepTheSuffix(@ForAll @IntRange(min = 1, max = 20_000) int capacity,
+                                  @ForAll("largeAppends") List<byte[]> chunks) {
+        byte[] all = concat(chunks);
+        var tail = fold(capacity, chunks);
+        assertThat(tail.bytes()).isEqualTo(last(all, Math.min(capacity, all.length)));
+        assertThat(tail.since(tail.start() + 1 > tail.total() ? tail.total() : tail.start() + 1))
+                .isEqualTo(last(all, Math.max(0, Math.min(capacity, all.length) - 1)));
+    }
+
     @Property
     void bounded(@ForAll @IntRange(min = 1, max = 16) int capacity, @ForAll("appends") List<byte[]> chunks) {
         var tail = fold(capacity, chunks);

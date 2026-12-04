@@ -150,6 +150,8 @@ Output của tool được giữ tối đa 64 KB, đầu và đuôi. Với một
 - **Cache theo cỡ phiên.** Cache của reply đã vẽ, Markdown đã đọc, diff, input và output của tool giữ 512 tới 1.024 mục. Một cuộc hội thoại vẽ mọi mục theo thứ tự mỗi frame, nên quá cỡ đó thì mọi lần tra đều trượt. Giờ chúng giữ 8.192 mục và 32 triệu ký tự. Ở 2.000 mục, view từ 60,4 ms và 153 MB cấp phát mỗi frame xuống 13,9 ms và 28 MB, heap sau GC từ 36 lên 37 MB.
 - **Không đọc đĩa mỗi frame.** View nhìn mọi file mà một request nhắc tới ở mỗi frame, và đọc lại mọi ảnh khi cuộc hội thoại có hơn 8 ảnh. Một đường dẫn chứa gì (không có, một file, một ảnh) được nhìn một lần, và giữ tới 256 ảnh và 128 MB.
 
+- **Output của lệnh trong bộ nhớ có giới hạn.** `execute` đọc toàn bộ output của một lệnh vào bộ nhớ, và một lệnh chuyển xuống nền thì cứ thêm vào đó. `Captured` giữ 30.000 byte đầu và megabyte cuối, và đếm phần còn lại. `OutputTail` giữ các chunk dùng chung, nên một lần thêm chỉ chép byte của nó, không chép cả đuôi 64 KB. Text cuối của mỗi file Codex sửa được giữ cho 256 file dùng gần nhất.
+
 Vẫn tăng theo transcript: view (13,9 ms), layout (73,8 ms), và bước đầu trên mỗi cây mới, bước dựng `Index` và dịch cây theo offset cuộn. Một bước lăn chuột cũng dựng một cây đã dịch.
 
 ### Bộ nhớ

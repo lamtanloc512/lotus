@@ -42,6 +42,8 @@ public final class ProjectTools {
     static final int MAX_MATCHES = 200;
     static final int MAX_MATCH_CHARS = 20_000;
     private static final int MAX_OUTPUT = 30_000;
+    /** The bytes of a command's output kept from its end, the end of a background command's included. */
+    static final int MAX_CAPTURED = 1 << 20;
     private static final int MAX_LIST = 500;
 
     private final Path root;
@@ -483,7 +485,7 @@ public final class ProjectTools {
         var pb = new ProcessBuilder(windows ? List.of("cmd", "/c", command) : List.of("/bin/bash", "-lc", command))
                 .directory(root.toFile()).redirectErrorStream(true);
         var process = pb.start();
-        var output = new java.io.ByteArrayOutputStream();
+        var output = new Captured(MAX_OUTPUT, MAX_CAPTURED);
         var reader = Thread.ofVirtual().start(() -> {
             try (var in = process.getInputStream()) {
                 in.transferTo(output);
@@ -509,7 +511,7 @@ public final class ProjectTools {
         }
         if (!finished && detach.get()) {
             var name = background.adopt(process, output);
-            var sofar = output.toString(StandardCharsets.UTF_8);
+            var sofar = output.text();
             if (sofar.length() > MAX_OUTPUT) {
                 sofar = "…" + sofar.substring(sofar.length() - MAX_OUTPUT);
             }
@@ -521,9 +523,10 @@ public final class ProjectTools {
             process.destroyForcibly();
         }
         reader.join(2000);
-        var text = output.toString(StandardCharsets.UTF_8);
+        var text = output.text();
         if (text.length() > MAX_OUTPUT) {
-            text = text.substring(0, MAX_OUTPUT / 2) + "\n... (" + (text.length() - MAX_OUTPUT) + " characters cut) ...\n"
+            text = text.substring(0, MAX_OUTPUT / 2) + "\n... (" + (text.length() - MAX_OUTPUT) + " characters cut; "
+                    + output.size() + " bytes printed) ...\n"
                     + text.substring(text.length() - MAX_OUTPUT / 2);
         }
         var note = "";
