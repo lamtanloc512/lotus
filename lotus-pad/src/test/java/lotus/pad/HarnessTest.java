@@ -87,6 +87,25 @@ class HarnessTest {
         final List<String> summarized = new ArrayList<>();
 
         @Override
+        public lotus.agent.Context context(Path folder) throws java.io.IOException {
+            if (carries == null) {
+                throw new java.io.IOException("the agent could not start");
+            }
+            return carries;
+        }
+
+        lotus.agent.Context carries = new lotus.agent.Context(List.of(
+                new lotus.agent.Context.Part(lotus.agent.Context.Kind.SYSTEM, "Lotuspad's prompt", "Built in", 4_000,
+                        lotus.agent.Context.Sent.EVERY, "How to work"),
+                new lotus.agent.Context.Part(lotus.agent.Context.Kind.INSTRUCTIONS, "AGENTS.md", "/work/AGENTS.md",
+                        2_000, lotus.agent.Context.Sent.EVERY, "The project's"),
+                new lotus.agent.Context.Part(lotus.agent.Context.Kind.SKILL, "pdf", "skills/pdf/SKILL.md", 800,
+                        lotus.agent.Context.Sent.ON_USE, "Fill PDF forms"),
+                new lotus.agent.Context.Part(lotus.agent.Context.Kind.MCP, "git", "mcp.json", 1_200,
+                        lotus.agent.Context.Sent.EVERY, "3 tools: log, show, blame")),
+                "Marked for the prompt cache.");
+
+        @Override
         public String summarize(Path folder, String prompt) {
             summarized.add(prompt);
             return summary;
@@ -244,9 +263,35 @@ class HarnessTest {
         assertThat(id).isNotEqualTo(second);
     }
 
+    /** The table of what a request carries: the backend's parts by group, the session's own, and the whole. */
+    @Example
+    void theContextViewListsWhatARequestCarries() {
+        var agent = new Scripted();
+        var app = harness(agent);
+        app.type("Say new").key("enter").settle().press("Allow").settle();
+        app.send(new Harness.ShowContext()).settle();
+        assertThat(app.state().harness().dialog()).get().isInstanceOf(Harness.ContextView.class);
+        assertThat(app.dump()).contains("What a request carries").contains("text \"System prompt\"")
+                .contains("text \"Instructions\"").contains("text \"Skills\"").contains("text \"MCP servers\"")
+                .contains("text \"Conversation\"").contains("text \"Messages\"").contains("/work/AGENTS.md")
+                .contains("When read").contains("Every request").contains("Marked for the prompt cache.")
+                .contains("3 tools: log, show, blame");
+        var shown = ((Harness.ContextView) app.state().harness().dialog().orElseThrow()).context().orElseThrow();
+        var all = ContextTable.of(app.state(), (Harness.ContextView) app.state().harness().dialog().orElseThrow(), shown);
+        assertThat(all.chars()).isEqualTo(4_000 + 2_000 + 1_200 + all.parts().stream()
+                .filter(p -> p.kind() == lotus.agent.Context.Kind.CONVERSATION).mapToInt(lotus.agent.Context.Part::counted).sum());
+        app.key("escape").settle();
+        assertThat(app.state().harness().dialog()).isEmpty();
+
+        agent.carries = null;
+        app.send(new Harness.ShowContext()).settle();
+        assertThat(app.dump()).contains("Could not read it: the agent could not start");
+    }
+
     /**
      * Compacting sums the conversation up: the summary shows, the model forgets, and the next request carries the
-     * summary instead of what came before it. A turn that leaves the context nearly full compacts by itself.
+     * summary instead of what came before it. A turn that leaves the context at the model's share has a summary made
+     * in the background, offered in the chat: it goes in only when the user chooses it.
      */
     @Example
     void compactingSumsUpAndTheNextRequestCarriesTheSummary() {
@@ -266,11 +311,88 @@ class HarnessTest {
         assertThat(agent.requests.getLast()).contains("Summary of the conversation before: We changed the greeting")
                 .doesNotContain("User: Say new").endsWith("Now in French");
 
-        agent.context = 120_000; // of the 128,000 the model reports
+        agent.context = 110_000; // of the 128,000 the model reports: past 80%, short of 95%
+        agent.summary = "We also said it in French.";
         app.press("Allow").settle();
         assertThat(agent.summarized).hasSize(2);
-        assertThat(app.state().harness().session().items().getLast()).isInstanceOf(lotus.agent.Session.Summary.class);
+        assertThat(app.state().harness().session().items().getLast()).isNotInstanceOf(lotus.agent.Session.Summary.class);
+        assertThat(app.dump()).contains("A summary of the conversation is ready").contains("Use the summary")
+                .contains("Keep the full conversation");
+        int before = app.state().harness().session().items().size();
+        app.press("Use the summary").settle();
+        var items = app.state().harness().session().items();
+        assertThat(items).hasSize(before + 1).last().isEqualTo(new lotus.agent.Session.Summary("We also said it in French."));
         assertThat(app.state().harness().session().usage().context()).isZero();
+        assertThat(agent.forgotten).containsExactly(id, id);
+        assertThat(app.dump()).doesNotContain("A summary of the conversation is ready");
+    }
+
+    /**
+     * Keeping the full conversation leaves the summary unused, and none is offered again until the context grows by a
+     * tenth of the window; a summary that waits when the context passes 95% goes in without asking.
+     */
+    @Example
+    void keepingTheConversationWaitsForItToGrowAndAFullWindowTakesTheSummary() {
+        var agent = new Scripted();
+        agent.context = 105_000; // 82% of 128,000
+        var app = harness(agent);
+        app.type("Say new").key("enter").settle().press("Allow").settle();
+        var id = app.state().harness().session().id();
+        assertThat(agent.summarized).hasSize(1);
+        app.press("Keep the full conversation").settle();
+        assertThat(app.dump()).doesNotContain("A summary of the conversation is ready");
+        assertThat(app.state().harness().layout().summary(id)).isInstanceOfSatisfying(Compaction.Declined.class,
+                d -> assertThat(d.context()).isEqualTo(105_000));
+        assertThat(agent.forgotten).isEmpty();
+
+        agent.context = 110_000; // grew by 4%: not yet
+        app.type("More").key("enter").settle().press("Allow").settle();
+        assertThat(agent.summarized).hasSize(1);
+
+        agent.context = 123_000; // 96%: a summary is made, and goes in at once
+        app.type("Again").key("enter").settle().press("Allow").settle();
+        assertThat(agent.summarized).hasSize(2);
+        assertThat(app.state().harness().session().items().getLast()).isInstanceOf(lotus.agent.Session.Summary.class);
+        assertThat(agent.forgotten).containsExactly(id);
+    }
+
+    /**
+     * The user can change their mind both ways: a kept conversation keeps its summary at hand to use later, and a
+     * summary taken in can be taken out again, after which it is at hand once more.
+     */
+    @Example
+    void aSummaryCanBeTakenBackAndUsedAgain() {
+        var agent = new Scripted();
+        agent.context = 105_000; // 82% of 128,000
+        var app = harness(agent);
+        app.type("Say new").key("enter").settle().press("Allow").settle();
+        var id = app.state().harness().session().id();
+        int before = app.state().harness().session().items().size();
+        app.press("Keep the full conversation").settle();
+        assertThat(app.dump()).contains("The full conversation is kept").contains("Use the summary");
+
+        app.press("Use the summary").settle();
+        assertThat(app.state().harness().session().items()).hasSize(before + 1).last()
+                .isInstanceOf(lotus.agent.Session.Summary.class);
+        assertThat(agent.forgotten).containsExactly(id);
+        assertThat(app.dump()).contains("Go back to the full conversation").doesNotContain("The full conversation is kept");
+
+        app.press("Go back to the full conversation").settle();
+        assertThat(app.state().harness().session().items()).hasSize(before)
+                .noneMatch(i -> i instanceof lotus.agent.Session.Summary);
+        assertThat(agent.forgotten).containsExactly(id, id);
+        assertThat(app.dump()).contains("The full conversation is kept").doesNotContain("Go back to the full conversation");
+        app.type("More").key("enter").settle();
+        assertThat(agent.requests.getLast()).contains("User: Say new").doesNotContain("Summary of the conversation before");
+        app.press("Allow").settle();
+
+        app.press("Use the summary").settle();
+        assertThat(app.state().harness().session().items()).anyMatch(i -> i instanceof lotus.agent.Session.Summary);
+        app.press("Go back to the full conversation").settle();
+        app.send(new Harness.DropSummary(id)).settle();
+        assertThat(app.dump()).doesNotContain("The full conversation is kept");
+        assertThat(app.state().harness().layout().summary(id)).isInstanceOfSatisfying(Compaction.Declined.class,
+                d -> assertThat(d.kept()).isEmpty());
     }
 
     /**

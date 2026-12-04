@@ -639,12 +639,59 @@ class AgentsTest {
     }
 
     @Example
-    void aLongFileIsCutAt40000Characters() throws IOException {
-        Files.writeString(root.resolve("AGENTS.md"), "x".repeat(50_000));
+    void aLongFileIsCutAfterAWholeLineAndSaysWhereTheRestIs() throws IOException {
+        Files.writeString(root.resolve("AGENTS.md"), "rule\n".repeat(10_000));
         var prompt = Agents.prompt(root, userFolder, AgentOptions.DEFAULT);
-        assertThat(prompt).endsWith("x".repeat(40_000));
-        assertThat(prompt.length()).isEqualTo(Agents.basePrompt(root).length()
-                + "\nThe project's own instructions, from AGENTS.md:\n\n".length() + 40_000);
+        var rules = prompt.substring(Agents.basePrompt(root).length());
+        assertThat(rules.length()).isLessThan(Agents.MAX_RULES + 200);
+        assertThat(rules).contains("rule\n\n[Cut: lines 1-6400 of 10000 shown. Read the rest with read_file, path"
+                + " AGENTS.md, offset 6401.]");
+    }
+
+    @Example
+    void aFileWithinTheBudgetIsWholeAndSaysNothingMore() throws IOException {
+        Files.writeString(root.resolve("AGENTS.md"), "rule\n".repeat(100));
+        assertThat(Agents.prompt(root, userFolder, AgentOptions.DEFAULT)).endsWith("rule\n".repeat(100))
+                .doesNotContain("[Cut");
+    }
+
+    /** Every tool of ours sends plain text, so what the card shows is the text, even one in quotes. */
+    @Example
+    void aQuotedOutputOfOurToolsIsShownAsItIs() throws IOException {
+        assertThat(Agents.PLAIN).contains("read_file", "grep_files", "execute", "web_fetch", "skill", "task",
+                "start_background");
+        Files.writeString(root.resolve("q.txt"), "\"quoted\"");
+        var calls = new AtomicInteger();
+        Model model = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                if (calls.incrementAndGet() == 1) {
+                    return Flux.just(response(ToolUseBlock.builder().id("call_1").name("list_files")
+                            .input(Map.of("path", ".")).content("{\"path\":\".\"}").build()));
+                }
+                return Flux.just(response(TextBlock.builder().text("Listed.").build()));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+        };
+        Files.delete(root.resolve("Greeting.java"));
+        Files.move(root.resolve("q.txt"), root.resolve("\"q\""));
+        try (var agents = new Agents(root, model, AgentOptions.DEFAULT, userFolder)) {
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "List", Session.Mode.ASK, events::add);
+            assertThat(events).contains(new AgentEvent.ToolResult("call_1", "\"q\"", AgentEvent.Outcome.DONE));
+        }
+    }
+
+    /** A tool's text reaches the model as it is: no quotes around it, no escaped line breaks. */
+    @Example
+    void aToolsTextIsNotAJsonString() {
+        var block = new PlainText().convert("line \"one\"\nline two", String.class);
+        assertThat(((io.agentscope.core.message.TextBlock) block.getOutput().get(0)).getText())
+                .isEqualTo("line \"one\"\nline two");
     }
 
     @Example
@@ -676,5 +723,31 @@ class AgentsTest {
     @Property
     void withNoSectionsTheAssembledPromptIsTheBase(@ForAll String base) {
         assertThat(Agents.assemble(base, List.of())).isEqualTo(base);
+    }
+
+    /** The context view: what the agent puts in front of every request, measured from what it really sends. */
+    @net.jqwik.api.Example
+    void itListsWhatEveryRequestCarries() throws Exception {
+        Files.writeString(root.resolve("AGENTS.md"), "Use tabs.\n");
+        Files.writeString(userFolder.resolve("AGENTS.md"), "Answer briefly.\n");
+        Files.createDirectories(userFolder.resolve("skills/pdf"));
+        Files.writeString(userFolder.resolve("skills/pdf/SKILL.md"), "---\nname: pdf\ndescription: Fill PDF forms\n---\nUse pdftk.\n");
+        try (var agents = new Agents(root, scripted("Greeting.java", "old", "new"), AgentOptions.DEFAULT, userFolder)) {
+            var c = agents.carried("cached");
+            assertThat(c.caching()).isEqualTo("cached");
+            var kinds = c.groups().stream().map(lotus.agent.Context.Group::kind).toList();
+            assertThat(kinds).contains(lotus.agent.Context.Kind.SYSTEM, lotus.agent.Context.Kind.INSTRUCTIONS,
+                    lotus.agent.Context.Kind.SKILL, lotus.agent.Context.Kind.TOOL);
+            assertThat(c.parts()).filteredOn(p -> p.kind() == lotus.agent.Context.Kind.INSTRUCTIONS
+                            && p.sent() == lotus.agent.Context.Sent.EVERY)
+                    .extracting(lotus.agent.Context.Part::name).containsExactly("AGENTS.md", "AGENTS.md");
+            assertThat(c.parts()).filteredOn(p -> p.kind() == lotus.agent.Context.Kind.TOOL)
+                    .extracting(lotus.agent.Context.Part::name).contains("read_file", "edit_file", "skill", "task");
+            assertThat(c.parts()).filteredOn(p -> p.name().equals("pdf"))
+                    .singleElement().satisfies(p -> assertThat(p.sent()).isEqualTo(lotus.agent.Context.Sent.ON_USE));
+            assertThat(c.parts()).filteredOn(p -> p.sent() == lotus.agent.Context.Sent.EVERY)
+                    .allMatch(p -> p.chars() > 0);
+            assertThat(c.partial()).isFalse();
+        }
     }
 }

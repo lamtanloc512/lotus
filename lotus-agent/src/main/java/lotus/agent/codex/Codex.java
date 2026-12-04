@@ -410,4 +410,56 @@ public final class Codex {
             throw new IOException("Interrupted", e);
         }
     }
+
+    /**
+     * What Codex puts in front of a request in {@code root}, as far as files say: the user's
+     * {@code $CODEX_HOME/AGENTS.md} (default {@code ~/.codex}), the project's {@code AGENTS.md}, and the MCP servers
+     * its {@code config.toml} names; its own prompt and tools are its own and not measured.
+     */
+    public static lotus.agent.Context context(Path root) {
+        var parts = new java.util.ArrayList<lotus.agent.Context.Part>();
+        var every = lotus.agent.Context.Sent.EVERY;
+        int unmeasured = lotus.agent.Context.UNMEASURED;
+        parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.SYSTEM, "Codex's prompt", "Codex", unmeasured,
+                every, "Codex writes it and does not show it"));
+        var env = System.getenv("CODEX_HOME");
+        var home = env == null || env.isBlank() ? Path.of(System.getProperty("user.home"), ".codex") : Path.of(env);
+        var dir = root.toAbsolutePath().normalize();
+        for (var file : java.util.List.of(home.resolve("AGENTS.md"), dir.resolve("AGENTS.md"))) {
+            if (java.nio.file.Files.isRegularFile(file)) {
+                long size;
+                try {
+                    size = java.nio.file.Files.size(file);
+                } catch (java.io.IOException e) {
+                    size = unmeasured;
+                }
+                parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.INSTRUCTIONS, "AGENTS.md", file.toString(),
+                        (int) Math.min(size, Integer.MAX_VALUE), every,
+                        file.startsWith(home) ? "Yours, for every project" : "The project's"));
+            }
+        }
+        parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.TOOL, "Codex's tools", "Codex", unmeasured,
+                every, "A shell, patches, the plan, and what the settings add"));
+        try {
+            var config = java.nio.file.Files.readString(home.resolve("config.toml"));
+            for (var server : mcpServers(config)) {
+                parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.MCP, server, "config.toml", unmeasured,
+                        every, ""));
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            // no config: no servers
+        }
+        return new lotus.agent.Context(parts, "Codex keeps its thread on OpenAI's side, which caches it.");
+    }
+
+    /** The MCP servers a Codex {@code config.toml} names: its {@code [mcp_servers.NAME]} tables, once each. */
+    public static java.util.List<String> mcpServers(String config) {
+        var out = new java.util.LinkedHashSet<String>();
+        var m = java.util.regex.Pattern.compile("(?m)^\\s*\\[mcp_servers\\.(\"[^\"]+\"|[A-Za-z0-9_-]+)[\\]. ]")
+                .matcher(config);
+        while (m.find()) {
+            out.add(m.group(1).replace("\"", ""));
+        }
+        return java.util.List.copyOf(out);
+    }
 }

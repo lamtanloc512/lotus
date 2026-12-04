@@ -37,7 +37,23 @@ public final class ClaudeEvents {
     static final String SYNTHETIC = "<synthetic>";
 
     /** What a line says. */
-    public sealed interface Event permits Started, Agent, Edited, Asked, Cancelled, Request, Answered, Queued, Done, Failed {
+    public sealed interface Event permits Started, Listed, Agent, Edited, Asked, Cancelled, Request, Answered, Queued, Done, Failed {
+    }
+
+    /**
+     * What Claude Code loaded for a session, as its {@code system/init} line lists it: the names of its tools, MCP
+     * servers with their state ({@code name: connected}), slash commands, agents, skills and plugins.
+     */
+    public record Listed(List<String> tools, List<String> mcpServers, List<String> commands, List<String> agents,
+                         List<String> skills, List<String> plugins) implements Event {
+        public Listed {
+            tools = List.copyOf(tools);
+            mcpServers = List.copyOf(mcpServers);
+            commands = List.copyOf(commands);
+            agents = List.copyOf(agents);
+            skills = List.copyOf(skills);
+            plugins = List.copyOf(plugins);
+        }
     }
 
     /** Claude Code started (or resumed) session {@code session} on {@code model}: a restart resumes it. */
@@ -149,7 +165,7 @@ public final class ClaudeEvents {
         try {
             return switch (e.path("type").asText()) {
                 case "system" -> e.path("subtype").asText().equals("init")
-                        ? List.of(new Started(e.path("session_id").asText(""), e.path("model").asText("")))
+                        ? List.of(new Started(e.path("session_id").asText(""), e.path("model").asText("")), listed(e))
                         : List.of(); // hooks, compaction, status
                 case "assistant" -> within(e, assistant(e, root));
                 case "user" -> within(e, results(e, root));
@@ -169,6 +185,28 @@ public final class ClaudeEvents {
         } catch (RuntimeException ex) { // a field of an unexpected shape: the line means nothing
             return List.of();
         }
+    }
+
+    private static Listed listed(JsonNode e) {
+        var servers = new java.util.ArrayList<String>();
+        for (var server : e.path("mcp_servers")) {
+            var status = server.path("status").asText("");
+            servers.add(server.path("name").asText("") + (status.isEmpty() ? "" : ": " + status));
+        }
+        return new Listed(names(e.path("tools")), servers, names(e.path("slash_commands")), names(e.path("agents")),
+                names(e.path("skills")), names(e.path("plugins")));
+    }
+
+    /** The names in an array of strings or of objects with a {@code name}. */
+    private static List<String> names(JsonNode array) {
+        var out = new java.util.ArrayList<String>();
+        for (var n : array) {
+            var name = n.isTextual() ? n.asText() : n.path("name").asText("");
+            if (!name.isEmpty()) {
+                out.add(name);
+            }
+        }
+        return out;
     }
 
     private static List<Event> assistant(JsonNode e, Path root) {

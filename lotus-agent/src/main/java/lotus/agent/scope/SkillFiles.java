@@ -82,7 +82,7 @@ public final class SkillFiles {
         return List.copyOf(out.values());
     }
 
-    @Tool(name = "skill", readOnly = true, description = "Read one of the skills listed in your instructions: its"
+    @Tool(converter = PlainText.class, name = "skill", readOnly = true, description = "Read one of the skills listed in your instructions: its"
             + " SKILL.md, which says how to do that kind of task, or another file of its folder.")
     public String skill(@ToolParam(name = "name", description = "The skill's name") String name,
                         @ToolParam(name = "file", description = "A file of the skill's folder, relative to it;"

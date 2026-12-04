@@ -41,7 +41,7 @@ public final class BackgroundTools implements AutoCloseable {
         return windows ? List.of("cmd", "/c", command) : List.of("/bin/bash", "-lc", command);
     }
 
-    @Tool(name = "start_background", description = "Start a command that keeps running (a dev server, a watcher, a"
+    @Tool(converter = PlainText.class, name = "start_background", description = "Start a command that keeps running (a dev server, a watcher, a"
             + " long build) in the project folder, under a name, and return its first output. Read it later with"
             + " read_background and stop it with stop_background. Use execute for commands that finish.")
     public String start(@ToolParam(name = "command", description = "The command line") String command,
@@ -74,7 +74,7 @@ public final class BackgroundTools implements AutoCloseable {
         return describe(key, states.get(key));
     }
 
-    @Tool(name = "read_background", readOnly = true, description = "How a command started with start_background is"
+    @Tool(converter = PlainText.class, name = "read_background", readOnly = true, description = "How a command started with start_background is"
             + " doing, and the latest of its output.")
     public String read(@ToolParam(name = "name", description = "Its name") String name) {
         var key = name == null ? "" : name.strip();
@@ -86,7 +86,7 @@ public final class BackgroundTools implements AutoCloseable {
         return describe(key, s);
     }
 
-    @Tool(name = "stop_background", readOnly = true, description = "Stop a command started with start_background.")
+    @Tool(converter = PlainText.class, name = "stop_background", readOnly = true, description = "Stop a command started with start_background.")
     public String stop(@ToolParam(name = "name", description = "Its name") String name) throws InterruptedException {
         var key = name == null ? "" : name.strip();
         var s = states.get(key);

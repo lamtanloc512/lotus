@@ -323,6 +323,25 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public lotus.agent.Context context(Path root) throws IOException {
+        AgentSettings now;
+        synchronized (this) {
+            now = settings;
+        }
+        return switch (now.provider()) {
+            case CLAUDE_CODE -> claude().map(c -> c.context(root)).orElse(lotus.agent.Context.EMPTY);
+            case CODEX -> Codex.context(root);
+            case ANTHROPIC, OPENAI -> {
+                try {
+                    yield on(root).carried(lotus.agent.scope.Caching.of(now).why());
+                } catch (RuntimeException e) {
+                    throw new IOException(e.getMessage() == null ? e.toString() : e.getMessage(), e);
+                }
+            }
+        };
+    }
+
+    @Override
     public String summarize(Path root, String prompt) throws IOException {
         AgentSettings now;
         synchronized (this) {

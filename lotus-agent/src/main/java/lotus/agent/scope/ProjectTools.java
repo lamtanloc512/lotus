@@ -35,7 +35,11 @@ public final class ProjectTools {
     /** Folders not worth searching: build output and dependencies. */
     private static final Set<String> SKIPPED = Set.of(".git", "node_modules", "target", "build", "dist", ".gradle",
             ".idea", "out", ".venv", "__pycache__");
-    private static final int MAX_READ = 200_000;
+    /** The most characters one read_file gives, about 12,000 tokens; the result says where to read on. */
+    static final int MAX_READ = 50_000;
+    /** The most matches one grep_files gives, and the most characters they take. */
+    static final int MAX_MATCHES = 200;
+    static final int MAX_MATCH_CHARS = 20_000;
     private static final int MAX_OUTPUT = 30_000;
     private static final int MAX_LIST = 500;
 
@@ -51,8 +55,8 @@ public final class ProjectTools {
 
     /** The instruction files each session (by its model's name) has been given, by folder. */
     private final Map<String, java.util.Set<Path>> given = new ConcurrentHashMap<>();
-    /** The most characters of one nested instructions file. */
-    static final int MAX_RULES = 20_000;
+    /** The most characters of one nested instructions file, cut after a whole line with a notice. */
+    static final int MAX_RULES = 16_000;
 
     /**
      * The instructions of the folders between {@code file} and the project's top that this session has not been
@@ -78,8 +82,9 @@ public final class ProjectTools {
         for (var rules : found.reversed()) { // outer folders first
             try {
                 var text = Files.readString(rules, StandardCharsets.UTF_8);
-                if (text.length() > MAX_RULES) {
-                    text = text.substring(0, MAX_RULES);
+                var cut = Cut.of(text, MAX_RULES);
+                if (!cut.whole()) {
+                    text = cut.kept() + cut.notice(relative(rules));
                 }
                 if (!text.isBlank()) {
                     out.append("\n\nInstructions for ").append(relative(rules.getParent())).append("/ (from ")
@@ -153,7 +158,7 @@ public final class ProjectTools {
                 ? "\n... and " + (problems.size() - MAX_PROBLEMS) + " more" : "");
     }
 
-    @Tool(name = "diagnostics", readOnly = true, description = "The problems (errors, warnings) the project's"
+    @Tool(converter = PlainText.class, name = "diagnostics", readOnly = true, description = "The problems (errors, warnings) the project's"
             + " language server reports for a file, as the editor shows them. Use it after changes to check them;"
             + " the result of every edit lists them too when a server already runs for the file.")
     public String diagnostics(@ToolParam(name = "path", description = "File path, relative to the project") String path)
@@ -211,7 +216,7 @@ public final class ProjectTools {
         return Files.isRegularFile(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
     }
 
-    @Tool(name = "read_file", readOnly = true, description = "Read a text file in the project. Returns its lines"
+    @Tool(converter = PlainText.class, name = "read_file", readOnly = true, description = "Read a text file in the project. Returns its lines"
             + " numbered from 1. Use offset and limit (in lines) for long files.")
     public String readFile(RuntimeContext ctx,
                            @ToolParam(name = "path", description = "File path, relative to the project") String path,
@@ -227,16 +232,23 @@ public final class ProjectTools {
         int from = Math.max(1, offset == null ? 1 : offset);
         int to = Math.min(lines.size(), limit == null ? lines.size() : from - 1 + Math.max(0, limit));
         var out = new StringBuilder();
-        for (int i = from; i <= to && out.length() < MAX_READ; i++) {
-            out.append(String.format("%6d\t", i)).append(lines.get(i - 1)).append('\n');
+        int last = from - 1;
+        for (int i = from; i <= to; i++) {
+            var line = String.format("%6d\t", i) + lines.get(i - 1) + "\n";
+            if (out.length() + line.length() > MAX_READ && i > from) {
+                break;
+            }
+            out.append(line);
+            last = i;
         }
-        if (to < lines.size()) {
-            out.append("... (").append(lines.size() - to).append(" more lines)\n");
+        if (last < lines.size()) {
+            out.append("[Lines ").append(from).append('-').append(last).append(" of ").append(lines.size())
+                    .append(" shown. Read on with offset ").append(last + 1).append(".]\n");
         }
         return (out.isEmpty() ? "(empty file)" : out.toString()) + rules(ctx, file);
     }
 
-    @Tool(name = "list_files", readOnly = true, description = "List a folder of the project: its folders (ending"
+    @Tool(converter = PlainText.class, name = "list_files", readOnly = true, description = "List a folder of the project: its folders (ending"
             + " in /) and files.")
     public String listFiles(@ToolParam(name = "path", description = "Folder, relative to the project; . for the top",
             required = false) String path) throws IOException {
@@ -251,7 +263,7 @@ public final class ProjectTools {
         }
     }
 
-    @Tool(name = "glob_files", readOnly = true, description = "Find files in the project by a glob pattern, such"
+    @Tool(converter = PlainText.class, name = "glob_files", readOnly = true, description = "Find files in the project by a glob pattern, such"
             + " as **/*.java or src/**/Test*.kt. Skips build output and dependencies.")
     public String globFiles(@ToolParam(name = "pattern", description = "Glob pattern") String pattern)
             throws IOException {
@@ -267,7 +279,7 @@ public final class ProjectTools {
         return found.isEmpty() ? "No files match " + pattern : String.join("\n", found);
     }
 
-    @Tool(name = "grep_files", readOnly = true, description = "Search the project's text files for a regular"
+    @Tool(converter = PlainText.class, name = "grep_files", readOnly = true, description = "Search the project's text files for a regular"
             + " expression. Returns path:line: text for each match.")
     public String grepFiles(@ToolParam(name = "pattern", description = "Java regular expression") String pattern,
                             @ToolParam(name = "glob", description = "Only files matching this glob, such as *.java",
@@ -275,6 +287,7 @@ public final class ProjectTools {
         var regex = java.util.regex.Pattern.compile(pattern);
         var matcher = glob == null || glob.isBlank() ? null : FileSystems.getDefault().getPathMatcher("glob:" + glob);
         var out = new ArrayList<String>();
+        var size = new int[1];
         walk(p -> {
             var rel = root.relativize(p);
             if (matcher != null && !matcher.matches(rel) && !matcher.matches(rel.getFileName())) {
@@ -285,20 +298,27 @@ public final class ProjectTools {
                     return true;
                 }
                 var lines = Files.readAllLines(p, StandardCharsets.UTF_8);
-                for (int i = 0; i < lines.size() && out.size() < MAX_LIST; i++) {
+                for (int i = 0; i < lines.size() && size[0] < MAX_MATCH_CHARS && out.size() < MAX_MATCHES; i++) {
                     if (regex.matcher(lines.get(i)).find()) {
-                        out.add(relative(p) + ":" + (i + 1) + ": " + lines.get(i).strip());
+                        var line = relative(p) + ":" + (i + 1) + ": " + clip(lines.get(i).strip());
+                        out.add(line);
+                        size[0] += line.length() + 1;
                     }
                 }
             } catch (IOException | RuntimeException e) {
                 // binary or unreadable: skip
             }
-            return out.size() < MAX_LIST;
+            return size[0] < MAX_MATCH_CHARS && out.size() < MAX_MATCHES;
         });
-        return out.isEmpty() ? "No matches for " + pattern : String.join("\n", out);
+        if (out.isEmpty()) {
+            return "No matches for " + pattern;
+        }
+        var shown = String.join("\n", out);
+        return size[0] < MAX_MATCH_CHARS && out.size() < MAX_MATCHES ? shown : shown + "\n[Stopped at "
+                + out.size() + " matches. Narrow the pattern, or give a glob or a folder.]";
     }
 
-    @Tool(name = "todo_write", readOnly = true, description = "Set your plan for the user's request: the whole list"
+    @Tool(converter = PlainText.class, name = "todo_write", readOnly = true, description = "Set your plan for the user's request: the whole list"
             + " of steps, one per line, each starting with [ ] to do, [~] in progress (one at a time) or [x] done."
             + " Call it at the start of a task of three steps or more, and again whenever a step starts or ends."
             + " The user sees the list.")
@@ -314,7 +334,7 @@ public final class ProjectTools {
         return plan.isEmpty() ? "The plan is empty." : "Plan set: " + done + " of " + plan.size() + " steps done.";
     }
 
-    @Tool(name = "write_file", description = "Create or overwrite a file in the project with the given content,"
+    @Tool(converter = PlainText.class, name = "write_file", description = "Create or overwrite a file in the project with the given content,"
             + " creating folders as needed. Prefer edit_file or multi_edit for changes to an existing file.")
     public String writeFile(RuntimeContext ctx,
                             @ToolParam(name = "path", description = "File path, relative to the project") String path,
@@ -329,7 +349,7 @@ public final class ProjectTools {
                 + rules(ctx, file);
     }
 
-    @Tool(name = "edit_file", description = "Replace exact text in a file of the project. old_string must occur"
+    @Tool(converter = PlainText.class, name = "edit_file", description = "Replace exact text in a file of the project. old_string must occur"
             + " exactly once unless replace_all is true; include enough surrounding lines to make it unique.")
     public String editFile(RuntimeContext ctx,
                            @ToolParam(name = "path", description = "File path, relative to the project") String path,
@@ -358,7 +378,7 @@ public final class ProjectTools {
                 + afterEdit(ctx, file, after) + rules(ctx, file);
     }
 
-    @Tool(name = "multi_edit", description = "Make several exact text replacements in one file of the project, in"
+    @Tool(converter = PlainText.class, name = "multi_edit", description = "Make several exact text replacements in one file of the project, in"
             + " order: each edit applies to the text the edits before it made. All or nothing: if any edit fails, the"
             + " file is not changed and the error names the edit. Each old_string must occur exactly once unless its"
             + " replace_all is true.")
@@ -393,7 +413,7 @@ public final class ProjectTools {
     public record Edit(String old_string, String new_string, Boolean replace_all) {
     }
 
-    @Tool(name = "execute", description = "Run a shell command in the project folder (bash on macOS and Linux,"
+    @Tool(converter = PlainText.class, name = "execute", description = "Run a shell command in the project folder (bash on macOS and Linux,"
             + " cmd on Windows) and return its output and exit code. For builds, tests, git and the like.")
     public String execute(RuntimeContext ctx,
                           @ToolParam(name = "command", description = "The command line") String command,
@@ -431,6 +451,11 @@ public final class ProjectTools {
             note = changes.note().isEmpty() ? "" : "\n" + changes.note();
         }
         return (finished ? "Exit code " + process.exitValue() : "Stopped after the timeout") + "\n" + text + note;
+    }
+
+    /** A matched line cut to 300 characters, so one minified file cannot fill the result. */
+    static String clip(String line) {
+        return line.length() <= 300 ? line : line.substring(0, 300) + "…";
     }
 
     /** Visits the folder's files, skipping build output and hidden folders, while {@code visit} says go on. */

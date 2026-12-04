@@ -35,8 +35,20 @@ final class Harness {
     }
 
     /** A window over the conversation. */
-    sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, AgentView, Settings.Open,
-            GitPanel.Diff, Review.Open {
+    sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, AgentView, ContextView,
+            Settings.Open, GitPanel.Diff, Review.Open {
+    }
+
+    /**
+     * What a request of session {@code session} carries: the backend's parts once read ({@code context}), the reason
+     * they could not be ({@code error}), or neither while they are read.
+     */
+    record ContextView(String session, Optional<lotus.agent.Context> context, String error) implements Dialog {
+        public ContextView {
+            java.util.Objects.requireNonNull(session, "session");
+            java.util.Objects.requireNonNull(context, "context");
+            java.util.Objects.requireNonNull(error, "error");
+        }
     }
 
     /** What sub-agent {@code agent} of session {@code session} was asked and is doing, as it happens. */
@@ -294,9 +306,10 @@ final class Harness {
      */
     record Layout(List<String> tabs, boolean right, Chat chat, int base, Map<String, java.nio.file.Path> roots,
                   Map<String, List<String>> queued, Map<String, Integer> elapsed, Map<String, String> status,
-                  Map<String, String> sending) {
+                  Map<String, String> sending, Map<String, Compaction.State> summaries) {
         Layout {
             sending = Map.copyOf(sending);
+            summaries = Map.copyOf(summaries);
             elapsed = Map.copyOf(elapsed);
             status = Map.copyOf(status);
             tabs = List.copyOf(tabs);
@@ -313,7 +326,7 @@ final class Harness {
 
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, Chat chat, int base) {
-            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
         }
 
         /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -327,7 +340,7 @@ final class Harness {
             seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
             var was = elapsed.get(id);
             var c = seconds.isEmpty() && was != null ? chat.took(id, was) : chat;
-            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending);
+            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries);
         }
 
         private Map<String, String> withoutStatus(String id) {
@@ -350,7 +363,7 @@ final class Harness {
             if (!text.isEmpty()) {
                 map.put(id, text);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -365,7 +378,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries);
         }
 
         Layout opened(String id) {
@@ -374,25 +387,25 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending);
+            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries);
         }
 
         Layout chat(Chat c) {
-            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending);
+            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending);
+            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -404,7 +417,7 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending);
+            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries);
         }
 
         /** The steer session {@code id}'s backend is being asked to take, if one is. */
@@ -416,7 +429,23 @@ final class Harness {
         Layout sending(String id, Optional<String> steer) {
             var map = new HashMap<>(sending);
             steer.ifPresentOrElse(x -> map.put(id, x), () -> map.remove(id));
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries);
+        }
+    
+        /** Where the summary of session {@code id} stands. */
+        Compaction.State summary(String id) {
+            return summaries.getOrDefault(id, Compaction.IDLE);
+        }
+
+        /** Session {@code id}'s summary standing at {@code s}. */
+        Layout summary(String id, Compaction.State s) {
+            var map = new HashMap<>(summaries);
+            if (s instanceof Compaction.Idle) {
+                map.remove(id);
+            } else {
+                map.put(id, s);
+            }
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map);
         }
     }
 
@@ -766,18 +795,44 @@ final class Harness {
     }
 
     /**
-     * Compact the shown conversation: the model sums it up, then remembers only the summary and what follows
-     * (also done by itself when a turn ends with the context {@link #COMPACT_AT} full).
+     * Sum the shown conversation up: the model does it in the background, the session going on meanwhile, and the
+     * summary goes in when it is made (Compact Conversation, {@code /compact}). A turn that ends with the context at the
+     * model's share makes one too, offered in the chat ({@link Compaction}).
      */
     record Compact() implements Msg {
     }
 
-    /** The model's summary of session {@code session}, or why there is none. */
-    record Compacted(String session, Result<String> summary) implements Msg {
+    /** The model's summary of what {@code asked} covers in session {@code session}, or why there is none. */
+    record Compacted(String session, Compaction.Running asked, Result<String> summary) implements Msg {
     }
 
-    /** How full the context may get before a session is compacted by itself, when a turn ends. */
-    static final double COMPACT_AT = 0.8;
+    /** Let the model of session {@code session} read its waiting summary from its next request on. */
+    record UseSummary(String session) implements Msg {
+    }
+
+    /** Keep the whole conversation of session {@code session}, leaving its waiting summary unused but at hand. */
+    record KeepConversation(String session) implements Msg {
+    }
+
+    /** Take the summary at item {@code at} out of session {@code session}: the model reads the whole conversation again. */
+    record RestoreConversation(String session, int at) implements Msg {
+    }
+
+    /** Let go of the summary session {@code session}'s user kept aside. */
+    record DropSummary(String session) implements Msg {
+    }
+
+    /** Show what a request of the shown session carries. */
+    record ShowContext() implements Msg {
+    }
+
+    /** What the backend said a request of session {@code session} carries, or why it could not. */
+    record ContextRead(String session, Result<lotus.agent.Context> context) implements Msg {
+    }
+
+    /** Show or hide the text of session {@code session}'s waiting summary in its card. */
+    record ShowSummary(String session) implements Msg {
+    }
 
     /** The next editor state for harness message {@code msg}. */
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
@@ -919,13 +974,16 @@ final class Harness {
             case Event(var id, var event) -> {
                 Next<Pad.Model, Pad.Msg> next = Next.of(h.byId(id).map(s -> m.harness(event instanceof AgentEvent.Finished f
                         ? ended(h, s, f) : h.put(Session.apply(s, event)))).orElse(m));
-                if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped
-                        && h.byId(id).map(s -> ContextUse.of(s.usage(), h.model(), h.layout().chat().models().entries()).due())
-                        .orElse(false)) {
-                    var compacting = compact(next.state(), id, env); // full: sum it up before the next request
-                    yield keep(Next.of(compacting.state(), Cmd.batch(next.cmd(), compacting.cmd())), id, env);
-                }
                 if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped) {
+                    next = settle(next, id, env); // a summary chosen while the turn ran goes in now
+                    var after = next.state().harness();
+                    var s = after.byId(id);
+                    if (s.isPresent() && Compaction.wanted(after.layout().summary(id), s.get(), ContextUse.of(
+                            s.get().usage(), after.model(), after.layout().chat().models().entries()),
+                            next.state().prefs().agent().compactAt(), after.model())) {
+                        var compacting = compact(next.state(), id, Compaction.Reason.FULL, env); // made while it goes on
+                        next = Next.of(compacting.state(), Cmd.batch(next.cmd(), compacting.cmd()));
+                    }
                     next = drain(next, id, env);
                 }
                 next = AgentFiles.refresh(next, m, id, event, env); // the folder panel and quick open see what it made
@@ -1215,22 +1273,68 @@ final class Harness {
                     return true;
                 }, r -> new Done())) : Next.of(next);
             }
-            case Compact() -> compact(m, h.session().id(), env);
-            case Compacted(var id, var summary) -> {
+            case ShowContext() -> {
+                var id = h.session().id();
+                var root = h.layout().root(id, m.root());
+                yield Next.of(m.harness(h.dialog(Optional.of(new ContextView(id, Optional.empty(), "")))),
+                        Cmd.perform(() -> port.context(root), r -> new ContextRead(id, r)));
+            }
+            case ContextRead(var id, var read) -> h.dialog().filter(d -> d instanceof ContextView v
+                    && v.session().equals(id)).isEmpty() ? Next.of(m)
+                    : Next.of(m.harness(h.dialog(Optional.of(new ContextView(id,
+                            read.fold(Optional::of, e -> Optional.empty()), read.fold(c -> "", e -> e))))));
+            case Compact() -> {
+                var id = h.session().id();
+                yield switch (h.layout().summary(id)) {
+                    case Compaction.Ready r -> settle(Next.of(m.harness(h.layout(h.layout().summary(id,
+                            Compaction.chosen(r))))), id, env);
+                    case Compaction.Running r -> Next.of(m.harness(h.layout(h.layout().summary(id,
+                            new Compaction.Running(r.upTo(), r.last(), Compaction.Reason.ASKED)))));
+                    default -> compact(m, id, Compaction.Reason.ASKED, env);
+                };
+            }
+            case Compacted(var id, var asked, var summary) -> {
                 var s = h.byId(id);
-                if (s.isEmpty()) {
-                    yield Next.of(m);
+                if (s.isEmpty() || !h.layout().summary(id).equals(asked)) {
+                    yield Next.of(m); // dropped meanwhile, or another was asked for since
                 }
                 if (summary instanceof Result.Err<String>(var e)) {
-                    yield Next.of(m.harness(ended(h, s.get(), new AgentEvent.Finished("Could not compact the conversation: "
-                            + e, false))));
+                    yield Toasts.show(m.harness(h.layout(h.layout().summary(id, Compaction.IDLE))),
+                            lotus.kit.Kit.Tone.WARNING, "Could not sum up the conversation", e);
                 }
-                var text = summary.fold(x -> x, e -> "");
-                var settled = ended(h, s.get(), new AgentEvent.Finished("", false)); // what was typed meanwhile waits
-                var done = settled.byId(id).orElseThrow().compacted(text);
-                var forgot = settled.put(done).library(h.library().reopened(id, file(h, id, env.sessions())));
-                yield drain(keep(Next.of(m.harness(forgot)), id, env), id, env);
+                var made = Compaction.made(asked, summary.fold(x -> x, e -> ""), s.get());
+                yield settle(Next.of(m.harness(h.layout(h.layout().summary(id, made)))), id, env);
             }
+            case UseSummary(var id) -> h.byId(id).flatMap(s -> Compaction.waiting(h.layout().summary(id), s))
+                    .map(r -> settle(Next.of(m.harness(h.layout(h.layout().summary(id, Compaction.chosen(r))))), id, env))
+                    .orElse(Next.of(m));
+            case KeepConversation(var id) -> h.layout().summary(id) instanceof Compaction.Ready r
+                    ? Next.of(m.harness(h.layout(h.layout().summary(id, new Compaction.Declined(
+                            h.byId(id).map(s -> s.usage().context()).orElse(0), Optional.of(r))))))
+                    : Next.of(m);
+            case DropSummary(var id) -> h.layout().summary(id) instanceof Compaction.Declined(var context, var kept)
+                    ? Next.of(m.harness(h.layout(h.layout().summary(id, new Compaction.Declined(context)))))
+                    : Next.of(m);
+            case RestoreConversation(var id, var at) -> {
+                var s = h.byId(id).filter(x -> !x.busy());
+                var undone = s.flatMap(x -> Compaction.undo(x, at));
+                if (undone.isEmpty() || Compaction.busy(h.layout().summary(id))) {
+                    yield Next.of(m);
+                }
+                var use = ContextUse.of(s.get().usage(), h.model(), h.layout().chat().models().entries());
+                int share = m.prefs().agent().compactAt().percent(h.model());
+                int context = use.known() ? (int) Math.round(share / 100.0 * use.window()) : 0;
+                var back = h.put(undone.get().session()).library(h.library().reopened(id, file(h, id, env.sessions())));
+                var agent = env.agent();
+                yield keep(Next.of(m.harness(back.layout(back.layout().summary(id,
+                                new Compaction.Declined(context, Optional.of(undone.get().summary()))))),
+                        Cmd.perform(() -> {
+                            agent.forget(id); // the next request carries the whole conversation again (Replay)
+                            return true;
+                        }, x -> new Done())), id, env);
+            }
+            case ShowSummary(var id) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat()
+                    .flip(Chat.summaryKey(id))))));
         };
     }
 
@@ -1378,24 +1482,50 @@ final class Harness {
     }
 
     /**
-     * {@code m} asking the model to sum up session {@code id}, which is busy meanwhile; nothing when it is busy
-     * already or nothing was said.
+     * {@code m} asking the model, in the background, to sum up session {@code id} as it stands, for {@code reason};
+     * nothing when nothing was said since its last summary.
      */
-    static Next<Pad.Model, Pad.Msg> compact(Pad.Model m, String id, Pad.Env env) {
+    static Next<Pad.Model, Pad.Msg> compact(Pad.Model m, String id, Compaction.Reason reason, Pad.Env env) {
         var h = m.harness();
-        var s = h.byId(id).filter(x -> !x.busy() && x.items().stream().anyMatch(i -> i instanceof Session.User));
-        if (s.isEmpty()) {
+        var s = h.byId(id);
+        var running = s.flatMap(x -> Compaction.start(x, reason));
+        if (running.isEmpty()) {
             return Next.of(m);
         }
-        var prompt = lotus.agent.Replay.summaryRequest(s.get());
+        var asked = running.get();
+        var prompt = Compaction.request(s.get(), asked);
         var root = h.layout().root(id, m.root());
         var port = env.agent();
-        return Next.of(m.harness(h.put(s.get().compacting())),
-                Cmd.perform(() -> {
-                    var summary = port.summarize(root, prompt);
+        return Next.of(m.harness(h.layout(h.layout().summary(id, asked))),
+                Cmd.perform(() -> port.summarize(root, prompt), r -> new Compacted(id, asked, r)));
+    }
+
+    /**
+     * {@code next} with session {@code id}'s waiting summary taken in when it is due ({@link Compaction#due}): the
+     * summary goes into the transcript, the model forgets the conversation, and its next request carries the summary
+     * and what followed it instead; a summary whose conversation is gone is dropped.
+     */
+    static Next<Pad.Model, Pad.Msg> settle(Next<Pad.Model, Pad.Msg> next, String id, Pad.Env env) {
+        var m = next.state();
+        var h = m.harness();
+        var s = h.byId(id);
+        if (s.isEmpty() || !(h.layout().summary(id) instanceof Compaction.Ready r)) {
+            return next;
+        }
+        if (!Compaction.fits(r.upTo(), r.last(), s.get())) {
+            return Next.of(m.harness(h.layout(h.layout().summary(id, Compaction.IDLE))), next.cmd());
+        }
+        if (!Compaction.due(r, s.get(), ContextUse.of(s.get().usage(), h.model(), h.layout().chat().models().entries()))) {
+            return next;
+        }
+        var port = env.agent();
+        var taken = h.put(Compaction.take(r, s.get())).library(h.library().reopened(id, file(h, id, env.sessions())));
+        var done = Next.of(m.harness(taken.layout(taken.layout().summary(id, Compaction.IDLE))),
+                Cmd.batch(next.cmd(), Cmd.perform(() -> {
                     port.forget(id); // the next request carries the summary instead (Replay starts from it)
-                    return summary;
-                }, r -> new Compacted(id, r)));
+                    return true;
+                }, x -> new Done())));
+        return keep(done, id, env);
     }
 
     /** What a rewind did, in a sentence. */
