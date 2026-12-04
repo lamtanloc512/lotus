@@ -325,6 +325,82 @@ class HarnessAgentTest {
         assertThat(tools.readFile(null, Harness.EVICTED + "/mine", null, null)).contains("the project's own");
     }
 
+    /**
+     * A model of a 30,000-token window that reads a large file at each step until it has read {@code reads}, then
+     * answers, counting four characters a token of each request; a call without tools (the guard's summary) is
+     * answered with a summary. Keeps every call.
+     */
+    static Model filling(List<Call> calls, int reads) {
+        var n = new AtomicInteger();
+        return new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                calls.add(new Call(List.copyOf(messages), tools == null ? List.of()
+                        : tools.stream().map(ToolSchema::getName).sorted().toList()));
+                if (tools == null || tools.isEmpty()) {
+                    return Flux.just(new ChatResponse("s", List.of(TextBlock.builder().text("## SUMMARY\nRead Big.txt"
+                            + " several times (" + calls.size() + ").").build()), null, null, null));
+                }
+                var usage = new io.agentscope.core.model.ChatUsage((int) (WindowGuard.chars(messages) / 4), 10, 0);
+                if (n.get() < reads) {
+                    var read = ToolUseBlock.builder().id("call_" + n.incrementAndGet()).name("read_file")
+                            .input(Map.of("path", "Big.txt")).content("{\"path\":\"Big.txt\"}").build();
+                    return Flux.just(new ChatResponse("r", List.of(read), usage, null, null));
+                }
+                return Flux.just(new ChatResponse("r", List.of(TextBlock.builder().text("Done.").build()), usage, null,
+                        null));
+            }
+
+            @Override
+            public String getModelName() {
+                return "scripted";
+            }
+
+            @Override
+            public int getContextWindowSize() {
+                return 30_000;
+            }
+        };
+    }
+
+    /**
+     * A turn that outgrows the window is summed up before its next step, says so in the chat, and goes on; nothing of
+     * memory is written.
+     */
+    @Example
+    void aTurnThatOutgrowsTheWindowIsSummedUpAndSaysSo() throws IOException {
+        Files.writeString(root.resolve("Big.txt"), "a line of the big file\n".repeat(1_100)); // about 6,000 tokens
+        var calls = new CopyOnWriteArrayList<Call>();
+        var events = new ArrayList<AgentEvent>();
+        try (var agents = new Agents(root, filling(calls, 4), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "Read it all", Session.Mode.AUTO, events::add);
+        }
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(events).filteredOn(e -> e instanceof AgentEvent.Note).containsExactly(
+                new AgentEvent.Note(Agents.GUARDED));
+        var summary = calls.stream().filter(c -> c.tools().isEmpty()).toList();
+        assertThat(summary).hasSize(1);
+        assertThat(summary.getFirst().messages().getFirst().getTextContent()).contains("Context Extraction Assistant");
+        var after = calls.get(calls.indexOf(summary.getFirst()) + 1).messages();
+        assertThat(after).anySatisfy(m -> assertThat(m.getTextContent()).contains("Read Big.txt several times"));
+        assertThat(after.size()).isLessThan(calls.get(calls.indexOf(summary.getFirst()) - 1).messages().size());
+        assertThat(files(userFolder)).allSatisfy(f -> assertThat(f.startsWith(Path.of("agent", "state")))
+                .as(f.toString()).isTrue());
+    }
+
+    /** Below the guard, a long turn is left whole: the summary is Lotuspad's to offer when the turn ends. */
+    @Example
+    void aTurnBelowTheGuardIsLeftWhole() throws IOException {
+        Files.writeString(root.resolve("Big.txt"), "a line of the big file\n".repeat(1_800));
+        var calls = new CopyOnWriteArrayList<Call>();
+        var events = new ArrayList<AgentEvent>();
+        try (var agents = new Agents(root, filling(calls, 1), AgentOptions.DEFAULT, userFolder)) {
+            agents.run("s1", "Read it once", Session.Mode.AUTO, events::add);
+        }
+        assertThat(calls).noneMatch(c -> c.tools().isEmpty());
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Note);
+    }
+
     @Example
     void aSecondRunOfTheSameObjectCarriesTheConversation() {
         var calls = new CopyOnWriteArrayList<Call>();

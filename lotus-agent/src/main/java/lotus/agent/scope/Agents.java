@@ -231,8 +231,16 @@ public final class Agents implements AutoCloseable {
         this.store = memories.store();
         var workspace = workspace(settingsFolder, this.root);
         tools.evictedTo(workspace);
+        int window = this.model.getContextWindowSize();
+        var guard = new WindowGuard(this.model, Harness.guardAt(window,
+                options.compactAt().percent(this.model.getModelName())), window, name -> {
+                    var inbox = inboxes.get(name);
+                    if (inbox != null) {
+                        inbox.emit.accept(new AgentEvent.Note(GUARDED));
+                    }
+                });
         var parts = new Harness.Parts(system, this.model, toolkit, permissions.build(), options.maxSteps(),
-                List.of(new Steering()), workspace, this.root, store, Harness.EVICT_AT);
+                List.of(new Steering(), guard), workspace, this.root, store, Harness.EVICT_AT);
         this.build = () -> Harness.build(parts);
         this.agent = build.get();
     }
@@ -453,7 +461,8 @@ public final class Agents implements AutoCloseable {
      * @return whether {@code next} could be taken; when not, make a new agent
      */
     public boolean retune(AgentOptions next) {
-        if (next.maxSteps() != options.maxSteps() || next.readAgentsMd() != options.readAgentsMd()) {
+        if (next.maxSteps() != options.maxSteps() || next.readAgentsMd() != options.readAgentsMd()
+                || !next.compactAt().equals(options.compactAt())) {
             return false;
         }
         options = next;
@@ -638,6 +647,11 @@ public final class Agents implements AutoCloseable {
         }
         drive(sessionId, msg, mode, emit);
     }
+
+    /** What the session is told when the guard against a full window summed its conversation up in a turn. */
+    static final String GUARDED = "This turn grew close to what the model can read at once, so the conversation"
+            + " before it was summed up for the model to go on. The chat still shows all of it; the model has the"
+            + " summary and the latest steps.";
 
     /** What a call the user never answered gets as its result when a new request comes instead. */
     static final String UNANSWERED = "Not run: the user sent a new request instead of answering.";

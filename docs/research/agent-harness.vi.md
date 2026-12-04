@@ -40,10 +40,15 @@ của Alibaba; bản 2.0.5 trên Maven Central, group `io.agentscope`). Nó hợ
 - model cho Anthropic, các dịch vụ tương thích OpenAI, DashScope, Gemini và Ollama dưới dạng extension.
 
 Chúng tôi đã thử `HarnessAgent` cấp cao hơn của AgentScope trước (workspace, file system sandbox, memory,
-skill, subagent) và tạm để sang bên: file system của nó ghi vào một workspace overlay nếu không cấu hình
+skill, subagent) và lúc đó để sang bên: file system của nó ghi vào một workspace overlay nếu không cấu hình
 kỹ, nó ghi log của chính nó vào thư mục dự án, và nó gọi model thêm một lần sau mỗi lượt để giữ memory. Với
 một trình soạn thảo mà mục đích là "agent sửa file của bạn, bạn xem lại", một `ReActAgent` đơn giản với bộ
-tool riêng làm việc thẳng trong thư mục thì gọn và dễ đoán hơn.
+tool riêng làm việc thẳng trong thư mục khi đó gọn và dễ đoán hơn.
+
+Từ 2026-12-04, agent lại được dựng bằng `HarnessAgent`, cấu hình sao cho không điều nào ở trên xảy ra:
+workspace của nó nằm ngoài project và project là lớp chỉ đọc bên dưới, transcript (file log) và memory tắt,
+tool của ta giữ nguyên. Nó lấy state store, việc đưa kết quả lớn ra file, và compactor của AgentScope làm
+chốt chặn; xem `agentscope-harness.vi.md`, mục "Chạy trên HarnessAgent".
 
 ## Những gì đã làm
 

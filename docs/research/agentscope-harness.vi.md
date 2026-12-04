@@ -2,8 +2,8 @@
 
 > Bản tiếng Anh (agent đọc): [agentscope-harness.md](agentscope-harness.md). Sửa bản nào thì sửa cả bản kia trong cùng commit.
 
-Agent riêng của Lotuspad (backend AgentScope, `lotus.agent.scope`) là `ReActAgent` của AgentScope Java 2.0.5,
-chạy với các tool của ta. Ta giữ AgentScope và dùng nhiều tính năng của nó hơn. Mỗi thay đổi được đo bằng chi phí
+Agent riêng của Lotuspad (backend AgentScope, `lotus.agent.scope`) là `HarnessAgent` của AgentScope Java 2.0.5
+bọc một `ReActAgent`, chạy với các tool của ta. Ta giữ AgentScope và dùng nhiều tính năng của nó hơn. Mỗi thay đổi được đo bằng chi phí
 của từng request.
 
 ## Quyết định (2026-12-04)
@@ -105,7 +105,7 @@ sẽ đọc từng phần.
 
 ## AgentScope 2.0.5 đã có những gì
 
-`agentscope-harness` vẫn có trong dependency từ trước, nhưng chưa có code nào của ta dùng tới. `HarnessAgent` của
+`agentscope-harness` đã có trong dependency từ trước khi code của ta dùng tới. `HarnessAgent` của
 nó bọc một `ReActAgent`: cùng luồng sự kiện `stream`, cùng `RequireUserConfirmEvent` cho việc duyệt. Nó thêm các
 middleware, và mỗi phần có thể tắt riêng (`disableCompaction()`, `disableFilesystemTools()`, ...).
 
@@ -132,28 +132,85 @@ Cách AgentScope sắp xếp dữ liệu:
   - Khi đọc: tìm trong workspace trước, rồi đến project.
   - Khi ghi: ghi vào project.
 
-## Chuyển sang HarnessAgent
+## Chạy trên HarnessAgent (2026-12-04)
 
-1. Dựng `HarnessAgent` thay cho `ReActAgent`, tắt mọi middleware, dùng toolkit và middleware steering của ta.
-   Không gì được thay đổi: `TokenBench` và `AgentsTest` phải cho cùng kết quả.
-2. Đặt workspace ở `~/.lotuspad/agent/<hash của thư mục>`, không bao giờ nằm trong project.
-   - Giữ tool của ta, vì chúng mang checkpoint, hooks, kiểm tra của language server và luật quyền.
-   - Vì thế vẫn bật `disableFilesystemTools()` và `disableShellTool()`.
-3. Bật cơ chế ghi kết quả lớn ra file (eviction). Khi đó `read_file` của ta phải đọc được thư mục chứa các file
-   này, nếu không chúng sẽ bị ghi vào lớp project.
-4. Bật nén hội thoại với model rẻ hơn (`CompactionConfig.model`). Bỏ `Replay` và phần tóm tắt riêng khi nó giữ
-   được phiên qua lần khởi động lại nhờ `AgentStateStore`.
-5. Memory: bật `MemoryConfig`, để tool lưu ghi nhớ phải hỏi người dùng (qua thẻ duyệt), và hiện MEMORY.md trong
-   Settings.
-6. Chuyển skills, subagent, plan mode và MCP lần lượt từng phần, mỗi phần chạy lại test của nó trong `AgentsTest`
-   và trong Lotuspad.
+Agent của Lotuspad được dựng bằng `HarnessAgent` (`lotus.agent.scope.Harness`), lớp bọc chính `ReActAgent` cũ.
+Ta lấy ba thứ của harness; phần còn lại vẫn là của Lotuspad.
 
-Câu hỏi còn mở:
+Những gì builder cần, đọc từ mã nguồn 2.0.5:
 
-- AGENTS.md hoặc CLAUDE.md của project không phải AGENTS.md của workspace. Có hai cách: giữ `Agents.prompt` cho
-  file này, hoặc truyền nó qua `additionalContextFiles`.
-- Có nên dùng `JsonFileAgentStateStore` trong workspace để tiếp tục phiên khi mở lại, để không cần replay sau mỗi
-  lần khởi động lại nữa không.
+- Mọi phần đều tắt trừ ba thứ đó: tool file, shell và web của nó (`disableFilesystemTools`, `disableShellTool`,
+  `disableWebTools`; tool của ta mang checkpoint, hooks, kiểm tra của language server và luật quyền), memory
+  (`disableMemoryTools`, `disableMemoryHooks`), transcript, context của workspace, mở rộng `@path`, skills,
+  subagent, `tools.json`, middleware nén của nó, và tracing (`enableAgentTracingLog(false)`; mặc định bật).
+- Tool `wait_async_results` luôn được đăng ký và tốn 376 token mỗi request; ta gỡ nó sau `build()`.
+  `InboxMiddleware` không tắt được, và không có gì để đọc.
+- Luôn truyền một state store: không có thì agent ghi vào `~/.agentscope/state`
+  (`disableSessionPersistence()` không làm gì).
+- Workspace là `~/.lotuspad/agent/<Caching.key(root)>`, không bao giờ nằm trong project; project là lớp dưới chỉ
+  đọc (`LocalFilesystemSpec.project(root).projectWritable(false)`) và isolation scope là `AGENT`, nên đường dẫn của
+  harness không có tiền tố người dùng. Với `projectWritable(true)`, transcript của nó bị ghi vào thư mục project,
+  khớp với các file log thấy trong project khi thử `HarnessAgent` lần đầu.
+- `build()` chép toolkit: tool MCP được đăng ký trước đó, và `Agents.connect` dựng lại sau.
+
+Ba thứ ta lấy:
+
+1. **Model nhớ hội thoại** (`Memories`). Hội thoại của mỗi phiên là `JsonFileAgentStateStore` của AgentScope trong
+   `~/.lotuspad/agent/state`, đặt tên theo key của phiên: tên file Lotuspad lưu phiên đó, giống nhau ở mọi lần
+   mở app. Khởi động lại, đổi model hay effort, hay agent của một thư mục bị bỏ khi vượt `ScopeAgents.MAX_FOLDERS`
+   giờ đều để lại cho model đúng hội thoại cũ, kể cả kết quả tool; trước đây, khởi động lại chỉ trả về tối đa
+   40.000 ký tự văn bản, mỗi tool chỉ còn tên và kết quả, còn các trường hợp kia mất hội thoại mà không báo.
+   `AgentPort.run` nhận key và, khi Lotuspad cho rằng model đã quên, cả bản replay; agent chỉ gửi replay khi nó không
+   nhớ gì dưới key đó (`Memories.message`), nên hội thoại không bao giờ tới model hai lần. Quên (rewind, nhận hoặc bỏ
+   một bản tóm tắt, một lượt mà Stop phải cắt) chuyển key sang generation mới, ghi trong
+   `~/.lotuspad/agent/forgotten/<key>`, và xoá các generation cũ: lượt bị cắt mà ghi muộn thì ghi vào chỗ không ai
+   đọc, và hội thoại đã quên vẫn bị quên sau khi khởi động lại. Xoá một phiên xoá luôn những gì nó lưu
+   (`AgentPort.discard`). Request mới trong một phiên còn đang hỏi (Lotuspad bị thoát, hoặc Stop) sẽ từ chối các
+   lời gọi chưa được trả lời trước (`Agents.UNANSWERED`); không có bước này agent từ chối mọi request sau đó. Dòng
+   lệnh không giữ gì giữa các lần chạy. Codex và Claude Code không đổi: chúng nhận replay.
+2. **Kết quả lớn rời khỏi context** (`ToolResultEvictionMiddleware`). Kết quả tool trên `Harness.EVICT_AT`, 32.000
+   ký tự, được ghi vào `<workspace>/large_tool_results/lotus/<call>-<hash>`; model đọc 2.000 ký tự đầu, 2.000 ký tự
+   cuối và đường dẫn. Ngưỡng này cao hơn mọi thứ tool của ta trả về với tham số mặc định (`execute` 30.000,
+   `grep_files` 20.000, `web_fetch` 20.000; `read_file` không bao giờ bị evict), nên thứ rời đi là kết quả của MCP
+   server, trang lấy với `max_chars` lớn hơn, đuôi 64 K của lệnh nền, câu trả lời dài của subagent. `read_file` đọc
+   `large_tool_results/...` từ workspace khi project không có file đó, và không đọc gì khác ngoài project. Thẻ tool
+   trong chat vẫn hiện đủ output.
+3. **Chốt chặn cho một lượt vượt cửa sổ** (`WindowGuard`). Trước một bước mà request sẽ chạm `Harness.guardAt`
+   token, `ConversationCompactor` của AgentScope tóm phần hội thoại tới bước đó thành một message và giữ các bước
+   gần nhất (2.000 tới 8.000 token), không flush memory và không ghi gì; chat có báo (`Agents.GUARDED`). Ngưỡng là
+   phần của model (`CompactAt`) trong cửa sổ hoặc dưới cửa sổ 20.000, lấy số lớn hơn, và không có khi chưa biết
+   cửa sổ, nên nó không bao giờ chạy ở chỗ mà đề nghị tóm tắt lúc hết lượt của Lotuspad đã lo. Nó đếm như
+   `CompactAt` đếm: số token backend báo cho request trước, cộng phần mới thêm từ đó, 4 ký tự một token.
+   `CompactionMiddleware` của AgentScope không được dùng: nó chỉ đếm hội thoại, 2,5 ký tự một token, nên khi một
+   token là 4 ký tự thì ngưỡng mặc định (cửa sổ trừ 20.000) rơi vào khoảng 56% của cửa sổ 200.000 token, dưới mức
+   80% mà Lotuspad đề nghị tóm tắt; phần cứu khi tràn context chỉ chạy qua `call()`, không qua `streamEvents()`; và bước prune của nó viết
+   lại kết quả cũ sau vài bước.
+
+Bước prune vẫn được đo (kịch bản 28 bước gồm 18 lần `grep_files` rộng và 8 lần liệt kê, có tính cache mark): nó giảm
+input gửi đi từ 1.909.977 xuống 1.096.403 token nhưng tăng input bị tính tiền từ 310.852 lên 374.707, vì mỗi lần
+prune viết lại cache từ kết quả đầu tiên bị prune (khoảng 30.000 token ghi với giá 1,25 mỗi lần). Nó tắt.
+
+`TokenBench` (8 bước): 7.871 token system và 1.827 token tool mỗi request, trước và sau cả bốn bước
+(`wait_async_results` lẽ ra thêm 376). Input bị tính tiền là 67.655 token lúc đầu, rồi 67.690, 67.694, 67.658 và
+67.718; kịch bản đọc chính file của repo này nên tổng xê dịch chút ít theo chúng, và không kết quả nào đủ lớn để rời
+context hay chạm gần cửa sổ.
+
+Không lấy, và vì sao:
+
+- Memory (`MEMORY.md`, tool của nó, flush sau mỗi lần gọi): là tính năng mới, gọi model sau mỗi lượt; cần cách để
+  người dùng xem và duyệt những gì được giữ.
+- `WorkspaceContextMiddleware`: nó nhắc tên tool Lotuspad không có, đưa session id vào system prompt và không có
+  thông báo cắt của `Cut`; giữ `Agents.prompt`.
+- Skills, subagent, plan mode, task list và `tools.json` của AgentScope: bản của ta mang luật quyền, sự kiện mà chat
+  hiển thị và cài đặt của người dùng; mỗi thứ là một thay đổi riêng với test riêng.
+- `Replay` ở lại cho những gì store không có: phiên lưu trước thay đổi này, rewind và tóm tắt, Codex và Claude Code.
+
+Còn mở:
+
+- Phiên chuyển từ Codex hay Claude Code về agent của Lotuspad trong cùng một lần mở app không được gửi các lượt nó
+  bỏ lỡ; như trước, agent chỉ có những gì nó được kể.
+- Sau một lượt mà Stop phải cắt, model bắt đầu lại từ đầu như trước, chat có ghi chú; Lotuspad không gửi replay
+  lúc đó.
 
 ## Chưa làm
 

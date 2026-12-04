@@ -16,9 +16,10 @@ import java.util.Objects;
 /**
  * How Lotuspad's main agent is built on AgentScope's {@link HarnessAgent}: Lotuspad's prompt, tools, permission
  * rules and steering, and of the harness its state store; from {@link #EVICT_AT} characters, tool results moved out
- * of the context into files of the workspace. Every other part of it is off: its file, shell and web tools (ours
- * carry checkpoints, hooks and the permission rules), memory, the workspace's context files, {@code @path}
- * expansion, skills, subagents, {@code tools.json}, the transcript and tracing.
+ * of the context into files of the workspace. AgentScope's compaction runs from Lotuspad's own guard against a full
+ * window ({@link WindowGuard}), not from the harness's middleware. Every other part of it is off: its file, shell
+ * and web tools (ours carry checkpoints, hooks and the permission rules), memory, the workspace's context files,
+ * {@code @path} expansion, skills, subagents, {@code tools.json}, the transcript and tracing.
  *
  * <p>The harness keeps its own files under {@code workspace}, which is never inside the project: the project is
  * the read-only lower layer of its file system, and nothing of the harness writes there.
@@ -50,6 +51,27 @@ final class Harness {
      */
     static final int EVICT_AT = 32_000;
 
+    /** The room a turn keeps below the model's window for the summary and the steps after it, in tokens. */
+    static final int RESERVE = 20_000;
+
+    /**
+     * The size of a request, in the backend's tokens, from which a turn sums its conversation up before the model's
+     * next step ({@link WindowGuard}), so that a turn that outgrows the window goes on: never below the share at
+     * which Lotuspad offers a summary when a turn ends ({@code sharePercent} of {@code window},
+     * {@link lotus.agent.CompactAt}), where that offer is the way, and otherwise {@link #RESERVE} below the window. {@code 0}, no guard, when the
+     * window is not known, as Lotuspad's own compaction does then. Pure.
+     *
+     * <p>Laws ({@code HarnessLawsTest}): zero exactly when the window is not known; otherwise at least the share of the
+     * window and below the window.
+     */
+    static int guardAt(int window, int sharePercent) {
+        if (window <= 0) {
+            return 0;
+        }
+        int share = (int) Math.ceil(window * (Math.clamp(sharePercent, 0, 100) / 100.0));
+        return Math.min(window - 1, Math.max(share, window - RESERVE));
+    }
+
     /**
      * What the main agent is made of.
      *
@@ -58,7 +80,7 @@ final class Harness {
      * @param toolkit     the tools; the agent works on a copy taken now, so register tools before building
      * @param permissions the permission rules
      * @param maxSteps    the most reasoning steps of one run
-     * @param middlewares Lotuspad's middleware, outermost first: the steers
+     * @param middlewares Lotuspad's middleware, outermost first: the steers, then the guard against a full window
      * @param workspace   where the harness keeps its files, outside the project
      * @param project     the project folder
      * @param store       where each session's conversation is kept
@@ -89,7 +111,7 @@ final class Harness {
                 .permissionContext(p.permissions()).maxIters(p.maxSteps()).middlewares(p.middlewares())
                 .stateStore(p.store())
                 .workspace(p.workspace())
-                .disableCompaction()
+                .disableCompaction() // the guard against a full window is Lotuspad's own: WindowGuard
                 .filesystem(new LocalFilesystemSpec().project(p.project()).projectWritable(false)
                         .isolationScope(IsolationScope.AGENT))
                 .enableAgentTracingLog(false)
