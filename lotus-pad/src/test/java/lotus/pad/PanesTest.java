@@ -417,6 +417,84 @@ class PanesTest {
         assertThat(app.state().panes().root()).isEqualTo(p.root());
     }
 
+    /**
+     * While a tab is dragged its pill follows the pointer (the arrow, not resize arrows) and where it would land shows:
+     * over another pane's tab a bar on the side it takes that tab's place from and the pane lit, over the empty end of
+     * a strip a bar after its last tab; dropped, it lands there.
+     */
+    @Example
+    void aDraggedTabFollowsThePointerAndShowsWhereItWouldLand() throws IOException {
+        Files.writeString(root.resolve("c.txt"), "gamma\n");
+        var app = pad().doubleClick("a.txt").settle().doubleClick("b.txt").settle();
+        int leaf = app.state().panes().focusedLeaf().id();
+        int a = app.state().docs().get(0).id();
+        int b = app.state().docs().get(1).id();
+        var tabB = at(app, Panes.tabKey(leaf, b));
+        app.down(tabB.x(), tabB.y()).hover(tabB.x(), tabB.y() + 20).settle();
+        var right = at(app, Panes.zoneKey(leaf, Panes.Zone.RIGHT));
+        app.hover(right.x(), right.y()).settle().up(right.x(), right.y()).settle(); // a | b
+        int left = app.state().panes().leaves().get(0).id();
+        int other = app.state().panes().leaves().get(1).id();
+        app.send(new Panes.Focus(other)).settle().doubleClick("c.txt").settle(); // a | b c
+
+        var tabA = at(app, Panes.tabKey(left, a));
+        app.down(tabA.x(), tabA.y()).hover(tabA.x() + 30, tabA.y() + 10).settle();
+        assertThat(app.cursor()).as("a tab moves; nothing is resized").isEqualTo(lotus.api.Cursor.ARROW);
+        var onB = at(app, Panes.tabKey(other, b));
+        app.hover(onB.x(), onB.y()).settle();
+        var drop = app.state().panes().drop().orElseThrow();
+        assertThat(drop.strip()).contains(new Panes.Landing(other, java.util.Optional.of(b)));
+        assertThat(drop.x()).isEqualTo(onB.x());
+        var dump = app.dump();
+        assertThat(dump).as("the pill follows the pointer").contains("key=drag");
+        assertThat(dump).contains("key=" + Panes.tabKey(other, b));
+        var c = app.state().docs().stream().filter(d -> d.name().equals("c.txt")).findFirst().orElseThrow().id();
+        var strip = at(app, Panes.tabKey(other, c));
+        app.hover(strip.x() + 160, strip.y()).settle(); // past the last tab, on the strip
+        assertThat(app.state().panes().drop().orElseThrow().strip()).contains(new Panes.Landing(other, java.util.Optional.empty()));
+        assertThat(app.dump()).contains("key=drop-end");
+        app.hover(onB.x(), onB.y()).settle().up(onB.x(), onB.y()).settle();
+        assertThat(app.state().panes().drop()).isEmpty();
+        assertThat(app.dump()).doesNotContain("key=drag").doesNotContain("key=drop-end");
+        assertThat(app.state().panes().leaves()).hasSize(1);
+        assertThat(app.state().panes().focusedLeaf().tabs()).as("a came from before b: after it").containsExactly(b, a, c);
+    }
+
+    /** Law: the bar's side is where the move puts the tab: just after the tab it lands on, or just before it. */
+    @Property
+    void theBarIsOnTheSideTheTabLandsOn(@ForAll("orders") List<Integer> tabs, @ForAll int i, @ForAll int j) {
+        if (tabs.size() < 2) {
+            return;
+        }
+        int doc = tabs.get(Math.floorMod(i, tabs.size()));
+        int onto = tabs.get(Math.floorMod(j, tabs.size()));
+        if (doc == onto) {
+            return;
+        }
+        var out = Panes.moved(tabs, x -> x, doc, onto);
+        int at = out.indexOf(doc);
+        int there = out.indexOf(onto);
+        assertThat(at).isEqualTo(Panes.after(tabs, x -> x, doc, onto) ? there + 1 : there - 1);
+    }
+
+    /**
+     * Law: a tab lands in a tab strip when the place is another tab, or another pane; never on itself, nor on its own
+     * pane's strip with no tab named.
+     */
+    @Property
+    void aTabLandsBeforeAnotherTabOrInAnotherPane(@ForAll("steps") List<Step> steps, @ForAll int doc, @ForAll int before,
+                                                  @ForAll boolean named) {
+        var p = run(steps).panes();
+        for (var from : p.leaves()) {
+            for (var to : p.leaves()) {
+                var landing = new Panes.Landing(to.id(), named ? java.util.Optional.of(before) : java.util.Optional.empty());
+                boolean expected = !(named && before == doc) && (to.id() != from.id() || named);
+                assertThat(p.lands(from.id(), doc, landing)).isEqualTo(expected);
+            }
+        }
+        assertThat(p.lands(p.focusedLeaf().id(), doc, new Panes.Landing(-7, java.util.Optional.empty()))).isFalse();
+    }
+
     private Path root;
 
     @BeforeTry

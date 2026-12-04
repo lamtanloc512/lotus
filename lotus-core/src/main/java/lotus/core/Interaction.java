@@ -1315,7 +1315,7 @@ public final class Interaction {
      */
     public static <M> lotus.api.Cursor cursor(State<M> s, Measured<M> placed, TextMeasurer text) {
         if (s.pointer() instanceof Pointer.Dragging<M> d) {
-            return Pointer.shape(d.drag());
+            return Pointer.shape(d);
         }
         if (s.selecting() || s.sweep() instanceof Sweep.Sweeping) {
             return lotus.api.Cursor.TEXT;

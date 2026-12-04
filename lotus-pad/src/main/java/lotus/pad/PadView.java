@@ -102,6 +102,7 @@ final class PadView {
         m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, t).key("dialog")));
         Code.layer(m, k).ifPresent(l -> layers.add(l.key("code")));
         Toasts.layer(m, k).ifPresent(l -> layers.add(l.key("toasts")));
+        dragGhost(m, k).ifPresent(l -> layers.add(l.key("drag")));
         Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
         Palette.layer(m, k).ifPresent(l -> layers.add(l.key("palette")));
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
@@ -357,7 +358,9 @@ final class PadView {
         boolean focused = in.isEmpty() || in.get().id() == m.panes().focusedLeaf().id();
         java.util.function.UnaryOperator<Msg> via = msg -> focused ? msg : new Panes.In(in.get().id(), msg);
         int leaf = in.map(Panes.Leaf::id).orElse(m.panes().focusedLeaf().id());
-        return ui.row(ui.each(indices, i -> Panes.tabKey(leaf, m.docs().get(i).id()), i -> {
+        // where a dragged tab would land in this strip: a bar on the side of the tab it takes the place of, or after the last
+        var landing = m.panes().drop().flatMap(Panes.Drop::strip).filter(l -> l.leaf() == leaf);
+        var pills = new ArrayList<>(ui.each(indices, i -> Panes.tabKey(leaf, m.docs().get(i).id()), i -> {
             var d = m.docs().get(i);
             boolean shown = focused ? i == m.active() : d.id() == in.get().shown();
             Node<Msg> close = d.pinned() ? k.slot(k.icon(Icons.PIN, k.metrics(Kit.Size.XS).icon()).color(t.mutedForeground()))
@@ -377,11 +380,56 @@ final class PadView {
             if (!d.pinned()) { // the middle button closes a tab as its close button does; a pinned one has none
                 pill = pill.onMiddlePress(via.apply(new Pad.Close(i)));
             }
-            return pill
+            pill = pill
                     .onDoublePress(via.apply(new Pad.Keep(i)))
                     .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(leaf, d.id(), drag))
                     .onContextMenu(a -> via.apply(new Menus.ShowMenu(new Menus.Tab(i), a)));
-        })).gap(t.space(1)).align(Align.CENTER);
+            if (m.panes().drop().filter(x -> x.doc() == d.id() && x.from() == leaf).isPresent()) {
+                pill = pill.opacity(0.45f); // the tab being dragged, faded where it was: its pill is at the pointer
+            }
+            boolean onto = landing.flatMap(Panes.Landing::before).filter(b -> b == d.id()).isPresent();
+            if (!onto) {
+                return pill;
+            }
+            // the dragged tab takes this one's place: after it when it comes from before it, else before it
+            int dragged = m.panes().drop().map(Panes.Drop::doc).orElse(-1);
+            return Panes.after(m.docs(), Pad.Tab::id, dragged, d.id())
+                    ? ui.row(pill, dropBar(k)).gap(t.space(0.5f)).align(Align.CENTER)
+                    : ui.row(dropBar(k), pill).gap(t.space(0.5f)).align(Align.CENTER);
+        }));
+        if (landing.isPresent() && landing.get().before().isEmpty()) {
+            pills.add(dropBar(k).key("drop-end"));
+        }
+        return ui.row(pills).gap(t.space(1)).align(Align.CENTER);
+    }
+
+    /** Where a dragged tab would land in a tab strip: a short upright bar in the accent colour. */
+    private static Node.Box<Msg> dropBar(Kit<Msg> k) {
+        var t = k.theme();
+        return k.ui().row().width(2).height(k.metrics(Kit.Size.SM).height()).radius(1).background(t.primary());
+    }
+
+    /**
+     * The tab being dragged, following the pointer: its pill, raised and see-through, a little below and right of it,
+     * over everything and taking no input. Empty while no tab is dragged.
+     */
+    static Optional<Node.Box<Msg>> dragGhost(Model m, Kit<Msg> k) {
+        var drop = m.panes().drop().filter(d -> d.x() > 0 || d.y() > 0);
+        if (drop.isEmpty()) {
+            return Optional.empty();
+        }
+        var ui = k.ui();
+        var t = k.theme();
+        var tab = m.docs().stream().filter(d -> d.id() == drop.get().doc()).findFirst();
+        if (tab.isEmpty()) {
+            return Optional.empty();
+        }
+        var d = tab.get();
+        Node<Msg> lead = d instanceof Pad.Results ? k.tabIcon(Icons.SEARCH, true) : fileGlyph(k, d.name(), GLYPH);
+        var pill = k.tab(lead, d.title(), true, d.preview(), ui.row().width(0), new Pad.Remembered())
+                .border(1, t.primary().withAlpha(0.7)).shadow(k.shadowLg()).opacity(0.92f);
+        return Optional.of(ui.column(ui.row(pill)).padding(Insets.of(drop.get().y() + 10, 0, 0, drop.get().x() + 12))
+                .grow(1).passThrough(true));
     }
 
     /** The sessions open as tabs: a pill each, the shown one raised, with a close button. */
@@ -500,7 +548,9 @@ final class PadView {
                 ui.column().grow(1).height(0).key(Panes.zoneKey(leaf, Panes.Zone.BOTTOM))).grow(2).width(0);
         var zones = ui.row(ui.column().grow(1).width(0).key(Panes.zoneKey(leaf, Panes.Zone.LEFT)), middle,
                 ui.column().grow(1).width(0).key(Panes.zoneKey(leaf, Panes.Zone.RIGHT)));
-        var landing = drop.get().target().filter(z -> z.leaf() == leaf);
+        var landing = drop.get().target().filter(z -> z.leaf() == leaf)
+                .or(() -> drop.get().strip().filter(l -> l.leaf() == leaf && l.leaf() != drop.get().from())
+                        .map(l -> new Panes.Target(leaf, Panes.Zone.CENTER))); // into this pane from its tab strip
         Node<Msg> tint = ui.column();
         if (landing.isPresent()) {
             var target = landing.get();

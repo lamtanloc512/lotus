@@ -132,12 +132,19 @@ final class OutlineShots {
                 write(out, "outline" + suffix, app, text, theme);
                 int leaf = app.state().panes().focusedLeaf().id();
                 int notes = app.state().docs().get(1).id();
-                app.send(new Panes.DragTab(leaf, notes, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 0, 0, 0,
+                app.send(new Panes.DragTab(leaf, notes, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 0, 980, 420,
                         lotus.api.Drag.Room.NONE, List.of(Panes.zoneKey(leaf, Panes.Zone.RIGHT))))).settle();
                 write(out, "drag-to-split" + suffix, app, text, theme);
-                app.send(new Panes.DragTab(leaf, notes, new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, 0, 0, 0,
+                app.send(new Panes.DragTab(leaf, notes, new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, 0, 980, 420,
                         lotus.api.Drag.Room.NONE, List.of(Panes.zoneKey(leaf, Panes.Zone.RIGHT))))).settle();
                 write(out, "split" + suffix, app, text, theme);
+                // Greeter.java dragged from the left pane onto the right pane's tab strip, after notes.txt
+                int greeter = app.state().docs().get(0).id();
+                int left = app.state().panes().leaves().get(0).id();
+                int right = app.state().panes().leaves().get(1).id();
+                app.send(new Panes.DragTab(left, greeter, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 0, 760, 50,
+                        lotus.api.Drag.Room.NONE, List.of("pane-" + right)))).settle();
+                write(out, "drag-to-strip" + suffix, app, text, theme);
             }
         }
     }

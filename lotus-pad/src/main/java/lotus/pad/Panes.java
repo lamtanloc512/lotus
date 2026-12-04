@@ -284,12 +284,19 @@ record Panes(Pane root, int focused, Optional<Drop> drop) {
     }
 
     /**
-     * Tab {@code doc} is being dragged from pane {@code from}, and would land on {@code target} if dropped now (none
-     * when it is over no zone, or over one where it would change nothing).
+     * Tab {@code doc} is being dragged from pane {@code from}, the pointer at {@code x}, {@code y} in the window, and
+     * would land if dropped now on {@code target}, a zone of a pane's editor, or on {@code strip}, a place in a tab
+     * strip (none when it is over neither, or where it would change nothing).
      */
-    record Drop(int from, int doc, Optional<Target> target) {
+    record Drop(int from, int doc, Optional<Target> target, Optional<Landing> strip, float x, float y) {
         Drop {
             Objects.requireNonNull(target, "target");
+            Objects.requireNonNull(strip, "strip");
+        }
+
+        /** Over a zone or nothing, the pointer's place not known. */
+        Drop(int from, int doc, Optional<Target> target) {
+            this(from, doc, target, Optional.empty(), 0, 0);
         }
     }
 
@@ -333,6 +340,17 @@ record Panes(Pane root, int focused, Optional<Drop> drop) {
             return target.leaf() != from;
         }
         return !(target.leaf() == from && at.get().tabs().equals(List.of(doc)));
+    }
+
+    /**
+     * Whether dropping tab {@code doc} of pane {@code from} on {@code landing} in a tab strip changes anything: before
+     * another tab, or into another pane. Not onto itself, and not onto its own pane's strip with no tab named.
+     */
+    boolean lands(int from, int doc, Landing landing) {
+        if (leaf(landing.leaf()).isEmpty() || landing.before().filter(b -> b == doc).isPresent()) {
+            return false;
+        }
+        return landing.leaf() != from || landing.before().isPresent();
     }
 
     /**
@@ -586,6 +604,24 @@ record Panes(Pane root, int focused, Optional<Drop> drop) {
     }
 
     /**
+     * Whether {@link #moved} puts {@code doc} just after {@code onto} (it comes from before it) rather than just before
+     * it: the side a drop's bar is drawn on. Pure.
+     */
+    static <T> boolean after(List<T> tabs, java.util.function.ToIntFunction<T> id, int doc, int onto) {
+        int from = -1;
+        int to = -1;
+        for (int i = 0; i < tabs.size(); i++) {
+            if (id.applyAsInt(tabs.get(i)) == doc) {
+                from = i;
+            }
+            if (id.applyAsInt(tabs.get(i)) == onto) {
+                to = i;
+            }
+        }
+        return from >= 0 && to >= 0 && from < to;
+    }
+
+    /**
      * The tab list with {@code doc} moved onto {@code onto}'s place: after it when it came from before it, else
      * before it. Pure; the same tabs, in another order.
      */
@@ -629,7 +665,9 @@ record Panes(Pane root, int focused, Optional<Drop> drop) {
             case DragTab(var from, var doc, var drag) -> {
                 var zone = p.zoneAt(drag.over()).filter(z -> p.moves(from, doc, z));
                 if (drag.phase() != Drag.Phase.END) {
-                    var shown = p.dropping(Optional.of(new Drop(from, doc, zone)));
+                    var strip = zone.isPresent() ? Optional.<Landing>empty()
+                            : p.landing(drag.over()).filter(l -> p.lands(from, doc, l));
+                    var shown = p.dropping(Optional.of(new Drop(from, doc, zone, strip, drag.x(), drag.y())));
                     yield shown == p ? Next.of(m) : Next.of(m.panes(shown));
                 }
                 var clean = p.dropping(Optional.empty());
@@ -728,7 +766,9 @@ record Panes(Pane root, int focused, Optional<Drop> drop) {
         int active = m.tab().map(Pad.Tab::id).orElse(-1);
         var synced = m.panes().sync(open, active);
         var kept = synced.panes().dropping(m.panes().drop().filter(d -> open.contains(d.doc()))
-                .map(d -> new Drop(d.from(), d.doc(), d.target().filter(z -> synced.panes().leaf(z.leaf()).isPresent()))));
+                .map(d -> new Drop(d.from(), d.doc(), d.target().filter(z -> synced.panes().leaf(z.leaf()).isPresent()),
+                        d.strip().filter(l -> synced.panes().leaf(l.leaf()).isPresent()
+                                && l.before().map(open::contains).orElse(true)), d.x(), d.y())));
         var next = kept.equals(m.panes()) ? m : m.panes(kept);
         int index = indexOf(next.docs(), synced.active());
         return synced.active() >= 0 && index != next.active() ? next.docs(next.docs(), index) : next;
