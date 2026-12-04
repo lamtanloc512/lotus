@@ -47,6 +47,11 @@ class RustAnalyzerLibraryTest {
                     found = clients.definition(main, at);
                 } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException e) {
                     found = List.of();
+                } catch (org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+                    if (!busy(e)) {
+                        throw e;
+                    }
+                    found = List.of();
                 }
                 if (found.isEmpty()) {
                     Thread.sleep(2000);
@@ -57,7 +62,20 @@ class RustAnalyzerLibraryTest {
             assertThat(Library.holds(copy)).as(copy.toString()).isTrue();
             assertThat(Files.readString(copy)).contains("pub struct String");
             clients.open(root, copy, Files.readString(copy), 2);
-            assertThat(clients.documentSymbols(copy)).isNotEmpty();
+            List<Lsp.Symbol> symbols = List.of();
+            while (symbols.isEmpty() && System.nanoTime() < until) {
+                try {
+                    symbols = clients.documentSymbols(copy);
+                } catch (org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+                    if (!busy(e)) {
+                        throw e;
+                    }
+                }
+                if (symbols.isEmpty()) {
+                    Thread.sleep(500);
+                }
+            }
+            assertThat(symbols).isNotEmpty();
         } finally {
             clients.close();
             for (var dir : List.of(home, root)) {
@@ -68,5 +86,10 @@ class RustAnalyzerLibraryTest {
                 }
             }
         }
+    }
+
+    /** The server's answer while it is still reading the project: ask again (LSP's ContentModified, -32801). */
+    private static boolean busy(org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+        return e.getResponseError().getCode() == org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode.ContentModified.getValue();
     }
 }
