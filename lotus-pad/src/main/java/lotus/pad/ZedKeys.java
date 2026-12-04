@@ -99,6 +99,7 @@ final class ZedKeys {
         app(out, "terminal.new", "workspace::NewTerminal", "ctrl-shift-backquote");
         app(out, "git.files", "project_panel::ToggleFocus", "mod-shift-e");
         app(out, "git.panel", "git_panel::ToggleFocus", "ctrl-shift-g");
+        app(out, "view.outline", "outline_panel::ToggleFocus", "mod-shift-b");
         app(out, "agent.toggle", "agent::ToggleFocus", "mod-shift-slash");
         app(out, "agent.show", "", "mod-shift-a");
         app(out, "view.command-palette", "command_palette::Toggle", "mod-shift-p", "mod-shift-p|f1");

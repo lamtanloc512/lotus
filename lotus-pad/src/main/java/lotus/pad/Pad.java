@@ -723,7 +723,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
             Servers.Msg, StatusBar.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg {
+            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg, Outline.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1219,6 +1219,7 @@ public final class Pad {
             case Terminals.Msg t -> Terminals.background(t);
             case Servers.Msg s -> Servers.background(s);
             case ProjectSearch.Msg s -> ProjectSearch.background(s);
+            case Outline.Msg o -> Outline.background(o);
             case Saves.Msg s -> Saves.background(s);
             case HotExit.Msg h -> HotExit.background(h);
             case UserKeys.Msg u -> UserKeys.background(u);
@@ -1252,7 +1253,8 @@ public final class Pad {
         if (m.menu().isPresent() && !(msg instanceof Menus.ShowMenu) && !background(msg)) {
             m = m.menu(Optional.empty()); // whatever the user does next, the menu closes
         }
-        var next = Blame.follow(Changes.follow(m, msg, Code.follow(m, msg, react(m, msg, env), env), env), env);
+        var next = Outline.follow(Blame.follow(Changes.follow(m, msg, Code.follow(m, msg, react(m, msg, env), env), env), env),
+                env);
         var folders = watched(next.state());
         if (env.watcher() == Watcher.NONE || folders.equals(watched(m)) && !(msg instanceof FolderChosen)) {
             return next;
@@ -1447,6 +1449,7 @@ public final class Pad {
             case StatusBar.Msg x -> StatusBar.update(m, x, env);
             case Tasks.Msg x -> Tasks.update(m, x, env);
             case ProjectSearch.Msg x -> ProjectSearch.update(m, x, env);
+            case Outline.Msg x -> Outline.update(m, x, env);
             case Saves.Msg x -> Saves.update(m, x, env);
             case HotExit.Msg x -> HotExit.update(m, x, env);
             case UserKeys.Msg x -> UserKeys.update(m, x, env);

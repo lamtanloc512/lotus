@@ -39,7 +39,8 @@ final class PadCommands {
                     item("find.match-case"), item("find.whole-word"), item("find.regex"), item("find.in-selection"),
                     separator(), item("go.line"), item("go.symbol-in-file"), item("go.symbol-in-project"), separator(),
                     item("references.next"), item("references.previous")),
-            menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), item("view.terminal"), separator(),
+            menu("View", item("view.command-palette"), separator(), item("view.folder-panel"), item("view.outline"),
+                    item("view.terminal"), separator(),
                     item("view.next-tab"), item("view.previous-tab"), separator(), item("view.split-right"),
                     item("view.close-pane"), separator(), item("markdown.preview")),
             menu("Terminal", item("terminal.new"), separator(), item("task.run"), item("task.rerun")));
@@ -141,6 +142,7 @@ final class PadCommands {
                 Command.send("find.in-selection", "In Selection", "Find", new FindBar.Switch(FindBar.Option.IN_SELECTION)),
                 Command.send("view.folder-panel", "Folder Panel", "View", new Pad.ToggleSidebar()),
                 Command.send("view.terminal", "Terminal", "View", new Terminals.Toggle()),
+                Command.send("view.outline", "Show Outline", "View", new Outline.Show()),
                 Command.send("view.split-right", "Split Right", "View", new Panes.SplitPane(lotus.api.Axis.ROW)),
                 Command.send("view.split-down", "Split Down", "View", new Panes.SplitPane(lotus.api.Axis.COLUMN)),
                 Command.send("view.layout-single", "Single Pane", "View", new Panes.Layout(1, lotus.api.Axis.ROW)),

@@ -193,6 +193,93 @@ class PanesTest {
         assertThat(p.landing(List.of("tab-x-1", "pane-999", "tab-999-1"))).isEmpty();
     }
 
+    // ---- drag to split ------------------------------------------------------------------------------
+
+    /** Law: a zone's key reads back as that pane and zone, the innermost key winning; other keys are no zone. */
+    @Property
+    void aZonesKeyReadsBack(@ForAll("steps") List<Step> steps) {
+        var p = run(steps).panes();
+        for (var l : p.leaves()) {
+            for (var z : Panes.Zone.values()) {
+                var over = List.<Object>of(Panes.zoneKey(l.id(), z), "pane-" + l.id(), Panes.zoneKey(l.id(), Panes.Zone.CENTER));
+                assertThat(p.zoneAt(over)).contains(new Panes.Target(l.id(), z));
+            }
+        }
+        assertThat(p.zoneAt(List.of("drop-999-left", "drop-x-left", "drop-0-middle", "pane-0", 7))).isEmpty();
+    }
+
+    /**
+     * Law: a tab dropped on an edge of a pane makes one more pane, on that side of it and along that edge's axis,
+     * holding and showing the tab alone and focused; the pane split keeps its tabs and every other pane is as it was.
+     * Taking the tab out of the pane it came from and syncing keeps it open, in the new pane.
+     */
+    @Property(tries = 1000)
+    void aTabDroppedOnAnEdgeGetsAPaneOnThatSide(@ForAll("steps") List<Step> steps,
+                                                @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 9) int pick,
+                                                @ForAll Panes.Zone zone) {
+        var s = run(steps);
+        var p = s.panes();
+        var open = openOf(steps);
+        if (zone == Panes.Zone.CENTER || open.isEmpty()) {
+            return;
+        }
+        var leaves = p.leaves();
+        var at = leaves.get(pick % leaves.size());
+        var from = p.focusedLeaf();
+        if (from.tabs().isEmpty()) {
+            return;
+        }
+        int doc = from.shown();
+        var target = new Panes.Target(at.id(), zone);
+        if (!p.moves(from.id(), doc, target)) {
+            assertThat(at.id()).isEqualTo(from.id());
+            assertThat(from.tabs()).containsExactly(doc);
+            return;
+        }
+        var split = p.splitAt(at.id(), zone, doc);
+        var after = split.leaves();
+        assertThat(after).hasSize(leaves.size() + 1);
+        var fresh = split.focusedLeaf();
+        assertThat(fresh.tabs()).containsExactly(doc);
+        assertThat(fresh.shown()).isEqualTo(doc);
+        int i = after.indexOf(fresh);
+        assertThat(after.get(zone == Panes.Zone.LEFT || zone == Panes.Zone.TOP ? i + 1 : i - 1)).isEqualTo(at);
+        assertThat(after.stream().filter(l -> l != fresh).toList()).isEqualTo(leaves);
+        var parent = parentOf(split.root(), fresh.id()).orElseThrow();
+        assertThat(parent.axis()).isEqualTo(zone.axis());
+        var moved = split.dropFrom(from.id(), doc).focus(fresh.id());
+        var synced = moved.sync(open, doc);
+        assertThat(synced.panes().holding(doc)).isNotEmpty();
+        assertThat(synced.active()).isEqualTo(doc);
+        assertThat(synced.panes().focusedLeaf().id()).isEqualTo(fresh.id());
+    }
+
+    /** The split whose child is the leaf {@code id}. */
+    private static java.util.Optional<Panes.Split> parentOf(Panes.Pane p, int id) {
+        if (!(p instanceof Panes.Split s)) {
+            return java.util.Optional.empty();
+        }
+        if (s.first().id() == id || s.second().id() == id) {
+            return java.util.Optional.of(s);
+        }
+        return parentOf(s.first(), id).or(() -> parentOf(s.second(), id));
+    }
+
+    /** Law: the middle of a pane moves a tab only into another pane, and nothing happens on a pane there is not. */
+    @Property
+    void theMiddleMovesOnlyToAnotherPane(@ForAll("steps") List<Step> steps, @ForAll int doc) {
+        var p = run(steps).panes();
+        for (var l : p.leaves()) {
+            for (var other : p.leaves()) {
+                assertThat(p.moves(l.id(), doc, new Panes.Target(other.id(), Panes.Zone.CENTER)))
+                        .isEqualTo(l.id() != other.id());
+            }
+            assertThat(p.moves(l.id(), doc, new Panes.Target(-5, Panes.Zone.LEFT))).isFalse();
+            assertThat(p.splitAt(-5, Panes.Zone.LEFT, doc)).isEqualTo(p);
+            assertThat(p.splitAt(l.id(), Panes.Zone.CENTER, doc)).isEqualTo(p);
+        }
+    }
+
     // ---- in the app -------------------------------------------------------------------------------
 
     /** The middle of the node keyed {@code key}, as laid out. */
@@ -256,6 +343,60 @@ class PanesTest {
         assertThat(app.state().docs()).extracting(Pad.Tab::id).containsExactly(a, b);
     }
 
+
+    /**
+     * Drag to split: a tab dragged over the editor shows where it would land, and dropped on the right edge it gets a
+     * pane of its own there; a tab of the left pane dropped on the bottom of the right one gets a pane under it; a
+     * tab dropped back on the middle of its own pane, or on the edge of a pane it is the only tab of, changes nothing.
+     */
+    @Example
+    void draggingATabToAnEdgeSplitsThePane() {
+        var app = pad().doubleClick("a.txt").settle().doubleClick("b.txt").settle();
+        int a = app.state().docs().get(0).id();
+        int b = app.state().docs().get(1).id();
+        int leaf = app.state().panes().focusedLeaf().id();
+        var from = at(app, Panes.tabKey(leaf, b));
+        app.down(from.x(), from.y()).hover(from.x(), from.y() + 20).settle(); // past the slop: a drag
+        assertThat(app.state().panes().drop()).isPresent();
+        var right = at(app, Panes.zoneKey(leaf, Panes.Zone.RIGHT));
+        app.hover(right.x(), right.y()).settle();
+        assertThat(app.state().panes().drop().flatMap(Panes.Drop::target))
+                .contains(new Panes.Target(leaf, Panes.Zone.RIGHT));
+        assertThat(app.dump()).contains(Panes.zoneKey(leaf, Panes.Zone.LEFT));
+        app.up(right.x(), right.y()).settle();
+        var p = app.state().panes();
+        assertThat(p.drop()).isEmpty();
+        assertThat(p.leaves()).hasSize(2);
+        assertThat(p.leaves().get(0).tabs()).containsExactly(a);
+        assertThat(p.leaves().get(1).tabs()).containsExactly(b);
+        assertThat(p.focusedLeaf()).isEqualTo(p.leaves().get(1));
+        assertThat(((Panes.Split) p.root()).axis()).isEqualTo(Axis.ROW);
+        assertThat(app.state().tab().orElseThrow().id()).isEqualTo(b);
+        assertThat(app.dump()).doesNotContain("drop-");
+
+        // a, the left pane's only tab, on the bottom of the right pane: the left pane goes, b is above a
+        int left = p.leaves().get(0).id();
+        int rightPane = p.leaves().get(1).id();
+        var tab = at(app, Panes.tabKey(left, a));
+        app.down(tab.x(), tab.y()).hover(tab.x(), tab.y() + 20).settle();
+        var bottom = at(app, Panes.zoneKey(rightPane, Panes.Zone.BOTTOM));
+        app.hover(bottom.x(), bottom.y()).settle().up(bottom.x(), bottom.y()).settle();
+        p = app.state().panes();
+        assertThat(p.leaves()).hasSize(2);
+        assertThat(((Panes.Split) p.root()).axis()).isEqualTo(Axis.COLUMN);
+        assertThat(p.leaves().get(0).tabs()).containsExactly(b);
+        assertThat(p.leaves().get(1).tabs()).containsExactly(a);
+
+        // b, alone in its pane, on its own pane's edge: nothing to split, and nothing is shown as a landing
+        int top = p.leaves().get(0).id();
+        var own = at(app, Panes.tabKey(top, b));
+        app.down(own.x(), own.y()).hover(own.x(), own.y() + 20).settle();
+        var edge = at(app, Panes.zoneKey(top, Panes.Zone.LEFT));
+        app.hover(edge.x(), edge.y()).settle();
+        assertThat(app.state().panes().drop().flatMap(Panes.Drop::target)).isEmpty();
+        app.up(edge.x(), edge.y()).settle();
+        assertThat(app.state().panes().root()).isEqualTo(p.root());
+    }
 
     private Path root;
 

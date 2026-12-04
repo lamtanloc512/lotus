@@ -52,7 +52,7 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0040](0040-agent-cost.vi.md) | Chi phí agent | 2026-12-04 | `TokenBench`, cache theo nhà cung cấp (`Caching`), tool trả văn bản thuần, cắt instruction và output |
 | [0041](0041-compaction-and-context.vi.md) | Nén hội thoại và context | 2026-12-04 | tóm tắt chạy nền khi tới ngưỡng của model (`Compaction`, `CompactAt`); một request mang gì (`Context`) |
 | [0042](0042-middle-button.vi.md) | Nút giữa chuột | 2026-12-04 | `onMiddlePress`; mọi tab đóng bằng nút này |
-| [0043](0043-folder-panel-and-editor-panes.vi.md) | Panel thư mục và các pane của trình soạn thảo | 2026-12-04 | chọn hàng như Zed (`Picked`, `onPressHeld`), hỏi agent về các hàng, các pane của chế độ Editor |
+| [0043](0043-folder-panel-and-editor-panes.vi.md) | Panel thư mục và các pane của trình soạn thảo | 2026-12-04 | chọn hàng như Zed (`Picked`, `onPressHeld`), hỏi agent về các hàng, các pane của chế độ Editor, kéo để chia (`Panes.Zone`) |
 | [0044](0044-closing-and-selections.vi.md) | Đóng tab và vùng chọn | 2026-12-04 | đóng tab đã sửa thì hỏi (`Unsaved.Ask`); vùng chọn đánh dấu các chỗ trùng (`Occurrences`) |
 | [0045](0045-markdown-preview-and-mermaid.vi.md) | Xem trước Markdown và Mermaid | 2026-12-04 | tab `Pad.Preview` vẽ bằng `MarkdownView`; flowchart, sequence, class và state diagram Mermaid thành `Node.Drawing`, nhóm xếp như đồ thị lồng |
 | [0046](0046-workspace-restore.vi.md) | Khôi phục không gian làm việc | 2026-12-04 | giá trị `Workspace` theo thư mục: tab, pane, caret, cuộn, fold, phiên, terminal; `--fresh` |
@@ -60,3 +60,4 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0048](0048-status-bar.vi.md) | Thanh trạng thái | 2026-12-04 | dòng lặng của Zed (`StatusBar`): nút trang, lỗi, hoạt động của server, caret; hạng nhường |
 | [0049](0049-inline-diff-hunks.vi.md) | Hunk diff tại chỗ | 2026-12-04 | hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore |
 | [0050](0050-harness-agent.vi.md) | Chạy trên HarnessAgent | 2026-12-04 | `HarnessAgent` bọc `ReActAgent`: hội thoại giữ trên đĩa (`Memories`), kết quả lớn ra file, chốt chặn khi gần đầy cửa sổ (`WindowGuard`) |
+| [0051](0051-outline.vi.md) | Outline | 2026-12-04 | trang sidebar liệt kê symbol của file đang hiện theo dạng cây (`Outline`): tô sáng symbol của con trỏ, nhấn để nhảy tới, gập được; ⇧⌘B |

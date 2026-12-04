@@ -21,13 +21,25 @@ import lotus.api.Next;
  * (Split Right shows the same file beside itself); the runtime keeps each pane's caret and scroll apart, since
  * each pane's editor has its own key.
  *
+ * <p>A tab dragged over a pane's editor can split it (drag to split): its edges are drop zones ({@link Zone}), and
+ * dropping on one puts the tab in a new pane on that side ({@link #splitAt}); the middle moves it into the pane.
+ * While a tab is dragged, {@link #drop} says so and where it would land, so the view can lay the zones out and show
+ * the landing; it is the drag's alone and goes when the drag ends.
+ *
  * @param root    the tree
  * @param focused the id of the focused leaf
+ * @param drop    the tab being dragged, if one is, and where it would land now
  */
-record Panes(Pane root, int focused) {
+record Panes(Pane root, int focused, Optional<Drop> drop) {
 
     Panes {
         Objects.requireNonNull(root, "root");
+        Objects.requireNonNull(drop, "drop");
+    }
+
+    /** No tab being dragged. */
+    Panes(Pane root, int focused) {
+        this(root, focused, Optional.empty());
     }
 
     /** One pane, showing nothing yet. */
@@ -235,6 +247,105 @@ record Panes(Pane root, int focused) {
         return rest.isEmpty() ? next.collapse() : next;
     }
 
+    // ---- drag to split ------------------------------------------------------------------------------------
+
+    /**
+     * A part of a pane's editor a dragged tab can be dropped on: its middle, which moves the tab into the pane, or one
+     * of its edges, which splits the pane and puts the tab in a new pane on that side.
+     */
+    enum Zone {
+        CENTER, LEFT, RIGHT, TOP, BOTTOM;
+
+        /** The axis a drop on this edge splits along: side by side for the left and right, stacked otherwise. */
+        Axis axis() {
+            return this == LEFT || this == RIGHT ? Axis.ROW : Axis.COLUMN;
+        }
+
+        /** Whether the new pane comes before the pane it splits (on the left, or above). */
+        boolean before() {
+            return this == LEFT || this == TOP;
+        }
+    }
+
+    /** Zone {@code zone} of pane {@code leaf}. */
+    record Target(int leaf, Zone zone) {
+        Target {
+            Objects.requireNonNull(zone, "zone");
+        }
+    }
+
+    /**
+     * Tab {@code doc} is being dragged from pane {@code from}, and would land on {@code target} if dropped now (none
+     * when it is over no zone, or over one where it would change nothing).
+     */
+    record Drop(int from, int doc, Optional<Target> target) {
+        Drop {
+            Objects.requireNonNull(target, "target");
+        }
+    }
+
+    /** The key of zone {@code zone} of pane {@code leaf}, which the view puts on that part of the pane. */
+    static String zoneKey(int leaf, Zone zone) {
+        return "drop-" + leaf + "-" + zone.name().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** The innermost zone of a pane of these panes among the keys {@code over} (see {@link lotus.api.Drag#over}). Pure. */
+    Optional<Target> zoneAt(List<Object> over) {
+        for (var key : over) {
+            if (key instanceof String k && k.startsWith("drop-")) {
+                var parts = k.split("-");
+                if (parts.length != 3) {
+                    continue;
+                }
+                try {
+                    int leaf = Integer.parseInt(parts[1]);
+                    var zone = Zone.valueOf(parts[2].toUpperCase(java.util.Locale.ROOT));
+                    if (leaf(leaf).isPresent()) {
+                        return Optional.of(new Target(leaf, zone));
+                    }
+                } catch (IllegalArgumentException e) {
+                    // not a zone's key
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Whether dropping tab {@code doc} of pane {@code from} on {@code target} changes anything: the middle of another
+     * pane, or an edge of any pane but the tab's own when it holds that tab alone (it would only split off itself).
+     */
+    boolean moves(int from, int doc, Target target) {
+        var at = leaf(target.leaf());
+        if (at.isEmpty()) {
+            return false;
+        }
+        if (target.zone() == Zone.CENTER) {
+            return target.leaf() != from;
+        }
+        return !(target.leaf() == from && at.get().tabs().equals(List.of(doc)));
+    }
+
+    /**
+     * Pane {@code leaf} split along {@code zone}'s axis with a new pane on {@code zone}'s side that holds and shows
+     * {@code doc} alone and takes the focus; the pane split keeps its tabs and its half of the room. Pure. {@code zone}
+     * is an edge; for {@link Zone#CENTER}, or a pane there is not, the panes are as they were.
+     */
+    Panes splitAt(int leaf, Zone zone, int doc) {
+        if (zone == Zone.CENTER || leaf(leaf).isEmpty()) {
+            return this;
+        }
+        int split = nextId();
+        var fresh = new Leaf(split + 1, List.of(doc), doc);
+        return new Panes(replace(root, leaf, l -> zone.before() ? new Split(split, zone.axis(), 0.5f, fresh, l)
+                : new Split(split, zone.axis(), 0.5f, l, fresh)), fresh.id(), drop);
+    }
+
+    /** These panes with {@code d} as where a dragged tab would land. */
+    Panes dropping(Optional<Drop> d) {
+        return d.equals(drop) ? this : new Panes(root, focused, d);
+    }
+
     // ---- keeping in line with the tabs ------------------------------------------------------------------
 
     /** The panes after {@link #sync}, and the document the focused pane shows ({@code -1}: none). */
@@ -415,8 +526,9 @@ record Panes(Pane root, int focused) {
 
     /**
      * Tab {@code doc} of pane {@code leaf} dragged (task 2.8): dropped on a tab it takes that tab's place, on a pane
-     * it moves there; the keys under the pointer ({@link Drag#over}) say where: {@code tab-<leaf>-<doc>} and
-     * {@code pane-<leaf>}.
+     * it moves there, on an edge of a pane's editor it splits that pane and goes to the new one; the keys under the
+     * pointer ({@link Drag#over}) say where: {@code tab-<leaf>-<doc>}, {@code drop-<leaf>-<zone>} and
+     * {@code pane-<leaf>}. While it moves, {@link #drop} follows the zone under it.
      */
     record DragTab(int leaf, int doc, Drag drag) implements Msg {
     }
@@ -506,17 +618,25 @@ record Panes(Pane root, int focused) {
                 yield Next.of(m.panes(p.resize(split, clampRatio(drag.fraction(axis), size))));
             }
             case DragTab(var from, var doc, var drag) -> {
+                var zone = p.zoneAt(drag.over()).filter(z -> p.moves(from, doc, z));
                 if (drag.phase() != Drag.Phase.END) {
-                    yield Next.of(m);
+                    var shown = p.dropping(Optional.of(new Drop(from, doc, zone)));
+                    yield shown == p ? Next.of(m) : Next.of(m.panes(shown));
                 }
-                var landing = p.landing(drag.over()).or(() -> p.split() ? Optional.empty()
-                        : Optional.of(new Landing(p.focusedLeaf().id(), Optional.empty())));
+                var clean = p.dropping(Optional.empty());
+                if (zone.isPresent() && zone.get().zone() != Zone.CENTER) {
+                    var split = clean.splitAt(zone.get().leaf(), zone.get().zone(), doc);
+                    var after = split.dropFrom(from, doc);
+                    yield Next.of(focused(m, after.focus(split.focused())));
+                }
+                var landing = clean.landing(drag.over()).or(() -> clean.split() ? Optional.empty()
+                        : Optional.of(new Landing(clean.focusedLeaf().id(), Optional.empty())));
                 if (landing.isEmpty() || landing.get().leaf() == from && landing.get().before().isEmpty()) {
-                    yield Next.of(m);
+                    yield Next.of(m.panes(clean));
                 }
                 var to = landing.get();
                 var docs = to.before().map(onto -> moved(m.docs(), Pad.Tab::id, doc, onto)).orElse(m.docs());
-                var panes = to.leaf() == from ? p : p.show(to.leaf(), doc).dropFrom(from, doc);
+                var panes = to.leaf() == from ? clean : clean.show(to.leaf(), doc).dropFrom(from, doc);
                 var placed = m.docs(docs, indexOf(docs, doc)).panes(panes);
                 yield Next.of(focused(placed, panes.focus(to.leaf()).show(to.leaf(), doc)));
             }
@@ -598,7 +718,9 @@ record Panes(Pane root, int focused) {
         var open = m.docs().stream().map(Pad.Tab::id).toList();
         int active = m.tab().map(Pad.Tab::id).orElse(-1);
         var synced = m.panes().sync(open, active);
-        var next = synced.panes().equals(m.panes()) ? m : m.panes(synced.panes());
+        var kept = synced.panes().dropping(m.panes().drop().filter(d -> open.contains(d.doc()))
+                .map(d -> new Drop(d.from(), d.doc(), d.target().filter(z -> synced.panes().leaf(z.leaf()).isPresent()))));
+        var next = kept.equals(m.panes()) ? m : m.panes(kept);
         int index = indexOf(next.docs(), synced.active());
         return synced.active() >= 0 && index != next.active() ? next.docs(next.docs(), index) : next;
     }

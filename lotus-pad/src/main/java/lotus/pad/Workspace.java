@@ -51,7 +51,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                  List<FileTab> files, int active, Optional<Pane> panes, boolean terminal, List<Path> shells, int shell) {
 
     /** What the sidebar shows. */
-    enum Page { FILES, GIT, SEARCH }
+    enum Page { FILES, GIT, SEARCH, OUTLINE }
 
     /** A session tab: the file its conversation is kept in, empty while nothing was asked in it. */
     record SessionTab(Optional<String> file) {
@@ -550,13 +550,15 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
 
     /** The page of the sidebar the model shows. */
     static Page page(Pad.Model m) {
-        return m.projects().panel().shown() ? Page.GIT : ProjectSearch.state(m).shown() ? Page.SEARCH : Page.FILES;
+        return m.projects().panel().shown() ? Page.GIT : ProjectSearch.state(m).shown() ? Page.SEARCH
+                : Outline.state(m).shown() ? Page.OUTLINE : Page.FILES;
     }
 
     private static Pad.Model page(Pad.Model m, Page page) {
         var git = m.projects().panel().shown(page == Page.GIT);
         var search = ProjectSearch.state(m).shown(page == Page.SEARCH);
-        return ProjectSearch.with(m.projects(m.projects().panel(git)), search);
+        var outline = Outline.state(m).shown(page == Page.OUTLINE);
+        return Outline.with(ProjectSearch.with(m.projects(m.projects().panel(git)), search), outline);
     }
 
     /** The tabs: the file tabs of the workspace in their order, then what was open that it does not name. */

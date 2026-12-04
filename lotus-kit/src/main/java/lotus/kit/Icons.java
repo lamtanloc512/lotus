@@ -265,6 +265,14 @@ public final class Icons {
             "M8 12h13",
             "M8 19h13");
 
+    /** Lucide {@code list-tree}. */
+    public static final Icon LIST_TREE = Icon.lucide("list-tree",
+            "M21 12h-8",
+            "M21 6H8",
+            "M21 18h-8",
+            "M3 6v4c0 1.1.9 2 2 2h3",
+            "M3 10v6c0 1.1.9 2 2 2h3");
+
     /** Lucide {@code sun}. */
     public static final Icon SUN = Icon.lucide("sun",
             "M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0",

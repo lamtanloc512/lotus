@@ -167,6 +167,9 @@ final class PadView {
         if (m.projects().search().shown()) {
             return ui.column(header, ProjectSearch.view(m, k)).width(m.prefs().sidebar());
         }
+        if (m.projects().outline().shown()) {
+            return ui.column(header, Outline.view(m, k)).width(m.prefs().sidebar());
+        }
         var tree = ui.column(ui.each(rows, r -> r.hidden() > 0 ? r.path() + "\u2026" : r.path().toString(), r -> {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
             var guides = new ArrayList<Node.Keyed<Msg>>();
@@ -450,7 +453,45 @@ final class PadView {
     // ---- the editor ------------------------------------------------------------------------------
 
     private static Node<Msg> body(Model m, Kit<Msg> k) {
-        return m.panes().split() ? pane(m, m.panes().root(), k) : shown(m, k);
+        return m.panes().split() ? pane(m, m.panes().root(), k)
+                : droppable(m, m.panes().focusedLeaf().id(), shown(m, k), k);
+    }
+
+    /**
+     * {@code inside}, the editor of pane {@code leaf}, with the zones a dragged tab can be dropped on over it (drag to
+     * split, {@link Panes.Zone}): a quarter of its width on the left and right, a quarter of its height above and
+     * below between them, the middle the rest. They are laid out only while a tab is dragged; otherwise the layer
+     * above lets the pointer through. Where the tab would land is tinted: the half of the pane a new pane would take, or
+     * all of it for the middle.
+     */
+    private static Node<Msg> droppable(Model m, int leaf, Node<Msg> inside, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var drop = m.panes().drop();
+        if (drop.isEmpty()) {
+            return ui.stack(inside, ui.column().passThrough(true)).grow(1).height(0);
+        }
+        var middle = ui.column(ui.column().grow(1).height(0).key(Panes.zoneKey(leaf, Panes.Zone.TOP)),
+                ui.column().grow(2).height(0).key(Panes.zoneKey(leaf, Panes.Zone.CENTER)),
+                ui.column().grow(1).height(0).key(Panes.zoneKey(leaf, Panes.Zone.BOTTOM))).grow(2).width(0);
+        var zones = ui.row(ui.column().grow(1).width(0).key(Panes.zoneKey(leaf, Panes.Zone.LEFT)), middle,
+                ui.column().grow(1).width(0).key(Panes.zoneKey(leaf, Panes.Zone.RIGHT)));
+        var landing = drop.get().target().filter(z -> z.leaf() == leaf);
+        Node<Msg> tint = ui.column();
+        if (landing.isPresent()) {
+            var target = landing.get();
+            var lit = ui.column().grow(1).background(t.primary().withAlpha(0.16)).border(2, t.primary().withAlpha(0.6))
+                    .radius(t.radius());
+            var rest = ui.column().grow(1);
+            tint = switch (target.zone()) {
+                case CENTER -> ui.column(lit);
+                case LEFT -> ui.row(lit.width(0), rest.width(0));
+                case RIGHT -> ui.row(rest.width(0), lit.width(0));
+                case TOP -> ui.column(lit.height(0), rest.height(0));
+                case BOTTOM -> ui.column(rest.height(0), lit.height(0));
+            };
+        }
+        return ui.stack(inside, ui.stack(tint, zones)).grow(1).height(0);
     }
 
     /** A node of the pane tree: a split's two sides with a divider between, or a pane with its tabs above. */
@@ -484,7 +525,7 @@ final class PadView {
                     case Pad.Results r -> ReferencesView.view(m, r, k);
                     case Pad.Preview pv -> MdPreview.view(m, pv, k);
                 }).orElseGet(() -> empty(k));
-                yield ui.column(strip, k.separator(), inside).grow(1).key("pane-" + l.id());
+                yield ui.column(strip, k.separator(), droppable(m, l.id(), inside, k)).grow(1).key("pane-" + l.id());
             }
         };
     }

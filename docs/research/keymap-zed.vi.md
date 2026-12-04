@@ -106,6 +106,7 @@ giữ nguyên tiếng Anh vì là chú thích kỹ thuật ngắn.
 | `terminal.new` | New Terminal | `workspace::NewTerminal` | ⌃⇧` | Ctrl+Shift+` | Ctrl+Shift+` | ⌃⇧` | Ctrl+~ is Ctrl+Shift+` on Linux and Windows. In a terminal ⌘N (macOS, Windows) makes a new terminal, as in Zed. |
 | `git.files` | Show Folder Panel | `project_panel::ToggleFocus` | ⇧⌘E | Ctrl+Shift+E | Ctrl+Shift+E | - | Shows the folder panel (Zed focuses its project panel). Took ⇧⌘E from "Show Editor". |
 | `git.panel` | Show Git Panel | `git_panel::ToggleFocus` | ⌃⇧G | Ctrl+Shift+G | Ctrl+Shift+G | - | Control, not Command, on macOS. |
+| `view.outline` | Show Outline | `outline_panel::ToggleFocus` | ⇧⌘B | Ctrl+Shift+B | Ctrl+Shift+B | - | Shows the sidebar's outline page (Zed focuses its outline panel). |
 | `agent.toggle` | Toggle Agent and Editor | `agent::ToggleFocus` | ⇧⌘/ | Ctrl+Shift+/ | Ctrl+Shift+/ | - | Zed's `agent::ToggleFocus` (⌘?): shows the agent, or the editor when the agent is already shown. |
 | `agent.show` | Show Agent | none | ⇧⌘A | Ctrl+Shift+A | Ctrl+Shift+A | ⇧⌘A | Ours (Zed has no key); nothing of Zed's uses it. |
 | `view.command-palette` | Command Palette… | `command_palette::Toggle` | ⇧⌘P | Ctrl+Shift+P, F1 | Ctrl+Shift+P, F1 | ⇧⌘P | F1 as well on Linux and Windows. |

@@ -404,8 +404,16 @@ final class Symbols {
 
     /** Whether a server that would answer this picker is still starting or loading its project, by the states the servers reported. */
     private static boolean starting(Pad.Model m, Picker p) {
-        var language = p.scope() instanceof InFile f ? m.doc().filter(d -> d.id() == f.doc()).flatMap(Pad.Doc::path)
-                .map(path -> Languages.of(path.getFileName().toString()).name().toLowerCase(java.util.Locale.ROOT)) : Optional.<String>empty();
+        return starting(m, p.scope() instanceof InFile f ? m.doc().filter(d -> d.id() == f.doc()).flatMap(Pad.Doc::path)
+                : Optional.empty());
+    }
+
+    /**
+     * Whether a server that would answer for {@code file} (any server, with none) is still starting or loading its
+     * project, by the states the servers reported.
+     */
+    static boolean starting(Pad.Model m, Optional<Path> file) {
+        var language = file.map(path -> Languages.of(path.getFileName().toString()).name().toLowerCase(java.util.Locale.ROOT));
         return m.code().status().entrySet().stream()
                 .filter(e -> language.isEmpty() || e.getKey().equalsIgnoreCase(language.get()) || language.get().startsWith(e.getKey()))
                 .anyMatch(e -> Lsp.Status.stateOf(e.getValue()) == Lsp.ServerState.STARTING
@@ -448,7 +456,7 @@ final class Symbols {
         };
     }
 
-    private static Color color(Lsp.SymbolKind kind, Theme t) {
+    static Color color(Lsp.SymbolKind kind, Theme t) {
         return switch (kind) {
             case FUNCTION, CONSTRUCTOR -> t.info();
             case MODULE, CLASS, INTERFACE, ENUM -> t.warning();

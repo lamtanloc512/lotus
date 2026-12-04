@@ -74,9 +74,10 @@ final class Projects {
      * @param picked   the rows picked in the folder panel ({@link Picked})
      */
     record State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes,
-                 GitPanel.State panel, ProjectSearch.State search, Picked picked) {
+                 GitPanel.State panel, ProjectSearch.State search, Picked picked, Outline.State outline) {
         State {
             Objects.requireNonNull(search, "search");
+            Objects.requireNonNull(outline, "outline");
             Objects.requireNonNull(picked, "picked");
             roots = List.copyOf(roots);
             git = Map.copyOf(git);
@@ -86,7 +87,8 @@ final class Projects {
         }
 
         State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes) {
-            this(roots, git, expanded, changes, GitPanel.State.EMPTY, ProjectSearch.State.EMPTY, Picked.NONE);
+            this(roots, git, expanded, changes, GitPanel.State.EMPTY, ProjectSearch.State.EMPTY, Picked.NONE,
+                    Outline.State.EMPTY);
         }
 
         State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded) {
@@ -94,17 +96,22 @@ final class Projects {
         }
 
         State panel(GitPanel.State p) {
-            return new State(roots, git, expanded, changes, p, search, picked);
+            return new State(roots, git, expanded, changes, p, search, picked, outline);
         }
 
         /** The sidebar's search page. */
         State search(ProjectSearch.State s) {
-            return new State(roots, git, expanded, changes, panel, s, picked);
+            return new State(roots, git, expanded, changes, panel, s, picked, outline);
+        }
+
+        /** The sidebar's outline page. */
+        State outline(Outline.State o) {
+            return new State(roots, git, expanded, changes, panel, search, picked, o);
         }
 
         /** What the folder panel has picked. */
         State picked(Picked p) {
-            return new State(roots, git, expanded, changes, panel, search, p);
+            return new State(roots, git, expanded, changes, panel, search, p, outline);
         }
 
         static State of(List<Path> roots) {
@@ -112,7 +119,7 @@ final class Projects {
         }
 
         State changes(Changes.State c) {
-            return new State(roots, git, expanded, c, panel, search, picked);
+            return new State(roots, git, expanded, c, panel, search, picked, outline);
         }
 
         /** These projects with {@code root} among them (at the end, if new). */
@@ -122,7 +129,7 @@ final class Projects {
             }
             var list = new ArrayList<>(roots);
             list.add(root);
-            return new State(list, git, expanded, changes, panel, search, picked);
+            return new State(list, git, expanded, changes, panel, search, picked, outline);
         }
 
         /** The project {@code folder} belongs to: itself, or the repository it is a worktree of. */
@@ -264,7 +271,7 @@ final class Projects {
                     map.remove(root);
                     return false;
                 });
-                yield Next.of(m.projects(new State(s.roots(), map, s.expanded(), s.changes(), s.panel(), s.search(), s.picked())));
+                yield Next.of(m.projects(new State(s.roots(), map, s.expanded(), s.changes(), s.panel(), s.search(), s.picked(), s.outline())));
             }
             case Open(var folder) -> Pad.update(m, new Pad.FolderChosen(Result.ok(Optional.of(folder))), env);
             case Add() -> Next.of(m, Cmd.perform(() -> env.chooseFolder().call(),
@@ -275,14 +282,14 @@ final class Projects {
                 list.remove(root);
                 var expanded = new HashSet<>(s.expanded());
                 expanded.remove(root);
-                yield kept(m, new State(list, s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked()), env, Cmd.none());
+                yield kept(m, new State(list, s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked(), s.outline()), env, Cmd.none());
             }
             case Toggle(var root) -> {
                 var expanded = new HashSet<>(s.expanded());
                 if (!expanded.remove(root)) {
                     expanded.add(root);
                 }
-                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked())));
+                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked(), s.outline())));
             }
         };
     }

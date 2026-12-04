@@ -213,6 +213,7 @@ final class StatusBar {
                 case FILES -> GitPanel.update(m, new GitPanel.Show(false), env);
                 case GIT -> GitPanel.update(m, new GitPanel.Show(true), env);
                 case SEARCH -> ProjectSearch.update(m, new ProjectSearch.Show(), env);
+                case OUTLINE -> Outline.update(m, new Outline.Show(), env);
             };
             case ServerMenu(var at) -> Menus.update(m, new Menus.ShowMenu(new Menus.ServerStatus(), at), env);
         };
@@ -273,7 +274,8 @@ final class StatusBar {
         var shown = m.sidebar() ? page(m) : null;
         return rank(k.ui().row(toggle(k, Icons.FOLDER, shown == Workspace.Page.FILES, new Page(Workspace.Page.FILES), 0),
                 toggle(k, Icons.GIT_BRANCH, shown == Workspace.Page.GIT, new Page(Workspace.Page.GIT), 0),
-                toggle(k, Icons.SEARCH, shown == Workspace.Page.SEARCH, new Page(Workspace.Page.SEARCH), 0))
+                toggle(k, Icons.SEARCH, shown == Workspace.Page.SEARCH, new Page(Workspace.Page.SEARCH), 0),
+                toggle(k, Icons.LIST_TREE, shown == Workspace.Page.OUTLINE, new Page(Workspace.Page.OUTLINE), 0))
                 .align(Align.CENTER), LEFT_TOGGLES);
     }
 

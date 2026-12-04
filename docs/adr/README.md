@@ -52,7 +52,7 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0040](0040-agent-cost.md) | Agent cost | 2026-12-04 | `TokenBench`, provider caching (`Caching`), plain-text tools, instructions and outputs cut |
 | [0041](0041-compaction-and-context.md) | Compaction and context | 2026-12-04 | a background summary at the model's share (`Compaction`, `CompactAt`); what a request carries (`Context`) |
 | [0042](0042-middle-button.md) | Middle button | 2026-12-04 | `onMiddlePress`; every tab closes with it |
-| [0043](0043-folder-panel-and-editor-panes.md) | Folder panel and editor panes | 2026-12-04 | Zed's row picking (`Picked`, `onPressHeld`), asking the agent about rows, the Editor view's panes |
+| [0043](0043-folder-panel-and-editor-panes.md) | Folder panel and editor panes | 2026-12-04 | Zed's row picking (`Picked`, `onPressHeld`), asking the agent about rows, the Editor view's panes, drag to split (`Panes.Zone`) |
 | [0044](0044-closing-and-selections.md) | Closing and selections | 2026-12-04 | closing an edited tab asks (`Unsaved.Ask`); a selection marks its other occurrences (`Occurrences`) |
 | [0045](0045-markdown-preview-and-mermaid.md) | Markdown preview and Mermaid | 2026-12-04 | `Pad.Preview` tab drawn by `MarkdownView`; Mermaid flowcharts, sequence, class and state diagrams as `Node.Drawing`, groups laid out as compound graphs |
 | [0046](0046-workspace-restore.md) | Workspace restore | 2026-12-04 | a `Workspace` value per folder: tabs, panes, carets, scroll, folds, sessions, terminals; `--fresh` |
@@ -60,3 +60,4 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0048](0048-status-bar.md) | Status bar | 2026-12-04 | Zed's quiet line (`StatusBar`): page toggles, problems, server activity, caret; give-up ranks |
 | [0049](0049-inline-diff-hunks.md) | Inline diff hunks | 2026-12-04 | `InlineBlock` rows in the editor; a gutter bar opens its change (`Hunks`): stage, restore |
 | [0050](0050-harness-agent.md) | On HarnessAgent | 2026-12-04 | `HarnessAgent` around the `ReActAgent`: the conversation kept on disk (`Memories`), large results to files, a guard against a full window (`WindowGuard`) |
+| [0051](0051-outline.md) | Outline | 2026-12-04 | a sidebar page of the shown file's symbols as a tree (`Outline`): the caret's symbol lit, a press goes there, folds; ⇧⌘B |

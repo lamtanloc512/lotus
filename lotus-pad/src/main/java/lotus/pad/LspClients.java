@@ -1320,7 +1320,9 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             }
         }
         var name = d.getSelectionRange() != null ? d.getSelectionRange() : d.getRange();
-        return new Lsp.Outline(d.getName() == null ? "" : d.getName(), symbolKind(d.getKind()), span(name), children);
+        var whole = d.getRange() != null ? d.getRange() : name;
+        return new Lsp.Outline(d.getName() == null ? "" : d.getName(), symbolKind(d.getKind()), span(name), children,
+                span(whole));
     }
 
     /** The symbols a workspace answer holds, in either shape; those not in a file on disk are left out. */
@@ -1357,7 +1359,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     private static Optional<Lsp.Symbol> symbol(String name, org.eclipse.lsp4j.SymbolKind kind, String container,
                                                Location at) {
         return file(at.getUri()).map(f -> new Lsp.Symbol(name == null ? "" : name, symbolKind(kind),
-                container == null ? "" : container, new Lsp.Location(f, Lsp.nameSpan(span(at.getRange()))), 0));
+                container == null ? "" : container, new Lsp.Location(f, Lsp.nameSpan(span(at.getRange()))), 0,
+                span(at.getRange())));
     }
 
     /** The file a URI names, if it is one on disk (a server may also name a class inside a jar). */

@@ -104,23 +104,30 @@ class StatusBarItemsTest {
         assertThat(app.state().sidebar()).isTrue();
         assertThat(StatusBar.page(app.state())).isEqualTo(Workspace.Page.FILES);
         var pages = item(app, "pages").children();
-        assertThat(pages).hasSize(3);
-        assertThat(pages.stream().map(p -> tinted(app, p)).toList()).containsExactly(true, false, false);
+        assertThat(pages).hasSize(4);
+        assertThat(pages.stream().map(p -> tinted(app, p)).toList()).containsExactly(true, false, false, false);
 
         click(app, item(app, "pages").children().get(1)); // git
         assertThat(app.state().sidebar()).isTrue();
         assertThat(StatusBar.page(app.state())).isEqualTo(Workspace.Page.GIT);
         assertThat(item(app, "pages").children().stream().map(p -> tinted(app, p)).toList())
-                .containsExactly(false, true, false);
+                .containsExactly(false, true, false, false);
 
         click(app, item(app, "pages").children().get(2)); // search
         assertThat(StatusBar.page(app.state())).isEqualTo(Workspace.Page.SEARCH);
         assertThat(app.state().sidebar()).isTrue();
 
+        click(app, item(app, "pages").children().get(3)); // outline
+        assertThat(StatusBar.page(app.state())).isEqualTo(Workspace.Page.OUTLINE);
+        assertThat(item(app, "pages").children().stream().map(p -> tinted(app, p)).toList())
+                .containsExactly(false, false, false, true);
+        click(app, item(app, "pages").children().get(2)); // search again
+        assertThat(StatusBar.page(app.state())).isEqualTo(Workspace.Page.SEARCH);
+
         click(app, item(app, "pages").children().get(2)); // the shown page again: the sidebar closes
         assertThat(app.state().sidebar()).isFalse();
         assertThat(item(app, "pages").children().stream().map(p -> tinted(app, p)).toList())
-                .containsExactly(false, false, false);
+                .containsExactly(false, false, false, false);
 
         click(app, item(app, "pages").children().get(0)); // files, from closed: opens on files
         assertThat(app.state().sidebar()).isTrue();

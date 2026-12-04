@@ -331,7 +331,7 @@ final class ProjectSearch {
                 var p = m.projects().panel().shown(false);
                 var picked = m.doc().map(d -> Chars.substring(d.text(), d.caret().start(), d.caret().end()))
                         .filter(t -> !t.isEmpty() && t.indexOf('\n') < 0);
-                var shown = m.sidebar(true).projects(m.projects().panel(p));
+                var shown = Outline.with(m.sidebar(true).projects(m.projects().panel(p)), Outline.state(m).shown(false));
                 if (picked.isPresent() && !picked.get().equals(s.query())) {
                     yield ask(with(shown, s.shown(true)), picked.get(), s.options(), 0);
                 }

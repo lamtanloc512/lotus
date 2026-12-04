@@ -403,16 +403,23 @@ final class Lsp {
      * @param container the name of what holds it (a class, a module), or {@code ""}
      * @param at        where it is: the file, and the span of its name to select
      * @param depth     how deep it is in its document's tree (0 for a top-level symbol, and for any that came flat)
+     * @param range     all of it, its body with its name, in the same file: what the caret is in when it is inside
      */
-    record Symbol(String name, SymbolKind kind, String container, Location at, int depth) {
+    record Symbol(String name, SymbolKind kind, String container, Location at, int depth, Span range) {
         Symbol {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(container, "container");
             Objects.requireNonNull(at, "at");
+            Objects.requireNonNull(range, "range");
             if (depth < 0) {
                 throw new IllegalArgumentException("a depth is never negative: " + depth);
             }
+        }
+
+        /** A symbol whose whole is its name, as far as anyone said. */
+        Symbol(String name, SymbolKind kind, String container, Location at, int depth) {
+            this(name, kind, container, at, depth, at.span());
         }
     }
 
@@ -423,13 +430,20 @@ final class Lsp {
      * @param kind      what it is
      * @param selection the span of its name
      * @param children  what it holds, in document order
+     * @param range     all of it, its body with its name
      */
-    record Outline(String name, SymbolKind kind, Span selection, List<Outline> children) {
+    record Outline(String name, SymbolKind kind, Span selection, List<Outline> children, Span range) {
         Outline {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(selection, "selection");
+            Objects.requireNonNull(range, "range");
             children = List.copyOf(children);
+        }
+
+        /** A document symbol whose whole is its name. */
+        Outline(String name, SymbolKind kind, Span selection, List<Outline> children) {
+            this(name, kind, selection, children, selection);
         }
     }
 
@@ -446,7 +460,7 @@ final class Lsp {
 
     private static void walk(Path file, List<Outline> level, String container, int depth, List<Symbol> out) {
         for (var o : level) {
-            out.add(new Symbol(o.name(), o.kind(), container, new Location(file, o.selection()), depth));
+            out.add(new Symbol(o.name(), o.kind(), container, new Location(file, o.selection()), depth, o.range()));
             walk(file, o.children(), o.name(), depth + 1, out);
         }
     }
