@@ -1738,4 +1738,57 @@ class CodeTest {
         assertThat(app.state().code().link()).isEmpty();
         assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
     }
+
+    /** Settings ▸ Languages & Tools: completions and signatures as you type, the problems shown, their notes. */
+    @Example
+    void typingAsksForCompletionsAndSignaturesOnlyWhenTheSettingsSay() {
+        var port = new Scripted();
+        port.signature = Optional.of(new Lsp.Signature("pathsep(sep: str) -> str", "Joins the paths."));
+        var app = pad(port).doubleClick("main.py").settle();
+        app.send(new Settings.Set("show_completions_on_input", "false"))
+                .send(new Settings.Set("auto_signature_help", "false")).settle();
+        app.key("down").key("end").type("p").frame().settle();
+        assertThat(app.state().code().popup()).isEmpty();
+        app.type("(").frame().settle();
+        assertThat(app.state().code().popup()).isEmpty();
+        app.key(TestKeys.of("code.signature")).settle();
+        assertThat(app.state().code().popup()).containsInstanceOf(Code.Signature.class);
+    }
+
+    @Example
+    void theProblemsShownFollowTheLeastSeverityAndMayBeNotedAfterTheirLines() {
+        var port = new Scripted();
+        var app = pad(port).doubleClick("main.py").settle();
+        var file = root.resolve("main.py");
+        var error = new Lsp.Diagnostic(new Lsp.Span(new Lsp.Pos(1, 0), new Lsp.Pos(1, 2)), Lsp.Severity.ERROR,
+                "\"os.\" is incomplete\nmore", "Pyright");
+        var hint = new Lsp.Diagnostic(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 6)), Lsp.Severity.HINT,
+                "unused", "Pyright");
+        app.send(new Code.Event(new Lsp.Diagnostics(file, List.of(error, hint)))).settle();
+        java.util.function.Supplier<lotus.core.Interaction.EditorView> view =
+                () -> app.overlay().editors().values().iterator().next();
+        assertThat(view.get().squiggles()).hasSize(2);
+        assertThat(view.get().decorations().notes()).isEmpty();
+        app.send(new Settings.Set("diagnostics_max_severity", "warning")).settle();
+        assertThat(view.get().squiggles()).hasSize(1);
+        app.send(new Settings.Set("diagnostics.inline.enabled", "true")).settle();
+        assertThat(view.get().decorations().notes()).extracting(lotus.core.Interaction.GhostText::text)
+                .containsExactly("\"os.\" is incomplete");
+        app.send(new Settings.Set("diagnostics_max_severity", "off")).settle();
+        assertThat(view.get().squiggles()).isEmpty();
+        assertThat(view.get().decorations().notes()).isEmpty();
+    }
+
+    @Example
+    void hoverCardsCanBeTurnedOffAndWaitTheirDelay() {
+        var app = pad(new Scripted()).doubleClick("main.py").settle();
+        java.util.function.Supplier<lotus.api.Node.Editor<?>> editor = () -> (lotus.api.Node.Editor<?>) app.overlay()
+                .editors().values().iterator().next().box().content();
+        assertThat(editor.get().assist().onHover()).isPresent();
+        assertThat(editor.get().assist().options().hoverDelay()).isEqualTo(0.3);
+        app.send(new Settings.Set("hover_popover_delay", "800")).settle();
+        assertThat(editor.get().assist().options().hoverDelay()).isEqualTo(0.8);
+        app.send(new Settings.Set("hover_popover_enabled", "false")).settle();
+        assertThat(editor.get().assist().onHover()).isEmpty();
+    }
 }

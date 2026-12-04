@@ -338,6 +338,109 @@ final class Terminals {
         return platform == Platform.WINDOWS ? List.of(shell) : List.of(shell, "-l");
     }
 
+    /**
+     * The shell new terminals run: {@code setting} split into words (quotes keep spaces in one), or the user's login
+     * shell ({@link #shell(Map, Platform)}) when it is empty or {@code system}. Pure.
+     */
+    static List<String> shell(String setting, Map<String, String> env, Platform platform) {
+        var words = words(setting);
+        return words.isEmpty() || words.equals(List.of("system")) ? shell(env, platform) : words;
+    }
+
+    /** The shell {@code m}'s settings name for new terminals. */
+    static List<String> shell(Pad.Model m) {
+        return shell(m.prefs().options().text(TerminalSettings.SHELL), System.getenv(), Platform.current());
+    }
+
+    /** {@code line} split at blanks, a part in single or double quotes kept whole without its quotes. Pure. */
+    static List<String> words(String line) {
+        var out = new ArrayList<String>();
+        var word = new StringBuilder();
+        boolean any = false;
+        char quote = 0;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                } else {
+                    word.append(c);
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+                any = true;
+            } else if (Character.isWhitespace(c)) {
+                if (any) {
+                    out.add(word.toString());
+                    word.setLength(0);
+                    any = false;
+                }
+            } else {
+                word.append(c);
+                any = true;
+            }
+        }
+        if (any) {
+            out.add(word.toString());
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Where a new terminal starts as {@code m}'s settings say: the project's folder, the shown file's folder (the
+     * project's when no file is shown), or the home folder.
+     */
+    static Path startIn(Pad.Model m) {
+        return switch (m.prefs().options().choice(TerminalSettings.WORKING_DIRECTORY, TerminalSettings.Folder.class)) {
+            case CURRENT_PROJECT_DIRECTORY -> m.root();
+            case CURRENT_FILE_DIRECTORY -> m.tab().flatMap(Pad.Tab::path).map(Path::getParent).orElse(m.root());
+            case ALWAYS_HOME -> Path.of(System.getProperty("user.home"));
+        };
+    }
+
+    /** The variables of a {@code NAME=value, …} list; an item with no name or no {@code =} is left out. Pure. */
+    static Map<String, String> variables(String list) {
+        var out = new java.util.LinkedHashMap<String, String>();
+        for (var item : list.split(",")) {
+            int eq = item.indexOf('=');
+            var name = eq < 0 ? "" : item.substring(0, eq).strip();
+            if (!name.isEmpty()) {
+                out.put(name, item.substring(eq + 1).strip());
+            }
+        }
+        return out;
+    }
+
+    /** The virtual environments a shell activates, by folder name, in the order they are looked for. */
+    static final List<String> VENVS = List.of(".venv", "venv", ".env", "env");
+
+    /**
+     * The line that activates the virtual environment {@code venv} in {@code shell}'s language: {@code activate.fish}
+     * for fish, {@code activate.csh} for csh and tcsh, {@code activate.nu} for Nushell, else {@code activate}; with a
+     * line break. Pure.
+     */
+    static String activation(Path venv, List<String> shell) {
+        var name = name(shell);
+        var quoted = "'" + script(venv, shell).toString().replace("'", "'\\''") + "'";
+        return (name.equals("nu") ? "overlay use " : name.equals("sh") || name.equals("dash") ? ". " : "source ")
+                + quoted + "\r";
+    }
+
+    private static Path script(Path venv, List<String> shell) {
+        return venv.resolve("bin").resolve(switch (name(shell)) {
+            case "fish" -> "activate.fish";
+            case "csh", "tcsh" -> "activate.csh";
+            case "nu" -> "activate.nu";
+            default -> "activate";
+        });
+    }
+
+    /** The first of {@link #VENVS} in {@code folder} with an activation script for {@code shell}. Reads the disk. */
+    static Optional<String> venv(Path folder, List<String> shell) {
+        return VENVS.stream().map(folder::resolve).filter(v -> java.nio.file.Files.isRegularFile(script(v, shell)))
+                .findFirst().map(v -> activation(v, shell));
+    }
+
     /** What every terminal's program finds in its environment. */
     static final Map<String, String> ENVIRONMENT = Map.of("TERM", "xterm-256color", "COLORTERM", "truecolor",
             "TERM_PROGRAM", "Lotuspad");
@@ -354,6 +457,13 @@ final class Terminals {
         if (!locale) {
             out.put("LANG", "en_US.UTF-8");
         }
+        return Map.copyOf(out);
+    }
+
+    /** {@link #environment(Map)} with {@code extra} over it: the variables the user adds win. Pure. */
+    static Map<String, String> environment(Map<String, String> inherited, Map<String, String> extra) {
+        var out = new java.util.HashMap<>(environment(inherited));
+        out.putAll(extra);
         return Map.copyOf(out);
     }
 
@@ -408,6 +518,16 @@ final class Terminals {
         return name == null ? first : name.toString();
     }
 
+    /**
+     * What opens the panel on a window with nothing to bring back: a shell, when {@code m}'s settings say the panel
+     * starts open and there are terminals to run, and the panel has no tab yet.
+     */
+    static Cmd<Pad.Msg> startOpen(Pad.Model m, Pad.Env env) {
+        boolean open = m.prefs().options().bool(TerminalSettings.STARTS_OPEN) && m.terminals().tabs().isEmpty()
+                && env.terminals() != lotus.process.ProcessPort.NONE;
+        return open ? Cmd.perform(() -> true, r -> new NewShell(Optional.empty())) : Cmd.none();
+    }
+
     // ---- update -----------------------------------------------------------------------------------
 
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
@@ -418,15 +538,15 @@ final class Terminals {
                     yield Next.of(m.terminals(s.open(false)));
                 }
                 if (s.tabs().isEmpty()) {
-                    yield start(m, env, name(shell(System.getenv(), Platform.current())), m.root(),
-                            shell(System.getenv(), Platform.current()), true);
+                    var command = shell(m);
+                    yield start(m, env, name(command), startIn(m), command, true);
                 }
                 yield Next.of(m.terminals(s.open(true)));
             }
             case NewShell(var folder) -> { // in the shown terminal's folder when its shell says where it is
-                var command = shell(System.getenv(), Platform.current());
+                var command = shell(m);
                 var here = folder.or(() -> s.shown().flatMap(t -> folder(t.term().screen().cwd())));
-                yield start(m, env, name(command), here.orElse(m.root()), command, true);
+                yield start(m, env, name(command), here.orElseGet(() -> startIn(m)), command, true);
             }
             case Run(var title, var folder, var command) -> start(m, env, title, folder, command, false);
             case Pick(var id) -> s.tab(id).isEmpty() ? Next.of(m)
@@ -523,12 +643,9 @@ final class Terminals {
                 if (tab.isEmpty()) {
                     yield Next.of(m);
                 }
-                var text = TermCells.text(tab.get().term().screen(), tab.get().selection().get());
-                var shell = env.shell();
-                yield Next.of(m, Cmd.perform(() -> {
-                    shell.copy(text);
-                    return true;
-                }, Copied::new));
+                var kept = m.prefs().options().bool(TerminalSettings.KEEP_SELECTION_ON_COPY) ? m
+                        : m.terminals(s.with(tab.get().selection(Optional.empty())));
+                yield Next.of(kept, copy(env, tab.get()));
             }
             case Copied _ -> Next.of(m);
             case Wrote(var id, var result) -> {
@@ -577,12 +694,19 @@ final class Terminals {
         var tabs = new ArrayList<>(s.tabs());
         tabs.add(tab);
         var consoles = env.consoles();
+        var options = m.prefs().options();
         var launch = Launch.terminal(command, folder, new WindowSize(COLUMNS, ROWS))
-                .withEnvironment(environment(System.getenv()));
+                .withEnvironment(environment(System.getenv(), variables(options.text(TerminalSettings.ENV))));
         int scrollback = m.prefs().terminal().scrollback();
         Cmd<Pad.Msg> run = Cmd.stream(emit -> consoles.run(Tab.pid(id), launch, scrollback,
                 e -> emit.accept(new Event(id, e)), f -> emit.accept(new Shown(id, f))), r -> new Gone(id, r));
-        return Next.of(m.terminals(new State(true, tabs, id, id + 1, s.height(), s.grab(), s.tasks(), s.last())), run);
+        if (shell && options.text(TerminalSettings.DETECT_VENV).equals("on")
+                && Platform.current() != Platform.WINDOWS) {
+            run = run.combine(Cmd.perform(() -> venv(folder, command).orElse(""),
+                    r -> new Input(id, r.fold(line -> line, e -> ""))));
+        }
+        float height = s.tabs().isEmpty() ? options.integer(TerminalSettings.DEFAULT_HEIGHT) : s.height();
+        return Next.of(m.terminals(new State(true, tabs, id, id + 1, height, s.grab(), s.tasks(), s.last())), run);
     }
 
     /** Resizes tab {@code id}'s screen in its feed and its pseudo-terminal. */
@@ -595,7 +719,8 @@ final class Terminals {
     }
 
     /**
-     * The program's screen now: shown, the terminal's replies written back, the title followed. A view scrolled
+     * The program's screen now: shown, the terminal's replies written back, the title followed, its clipboard writes
+     * and bell heard as Settings allow. A view scrolled
      * back stays on the rows it shows while output goes on below (until the scrollback drops them).
      */
     private static Next<Pad.Model, Pad.Msg> shown(Pad.Model m, Pad.Env env, Tab tab, lotus.core.vt.TermFeed.Frame frame) {
@@ -613,19 +738,27 @@ final class Terminals {
             next = next.scrolled(0, tab.wheel());
         }
         var model = m.terminals(m.terminals().with(next));
-        Cmd<Pad.Msg> copy = Cmd.none();
+        Cmd<Pad.Msg> asked = Cmd.none();
         if (m.prefs().terminal().clipboard()
                 && term.screen().clipboardWrites() > tab.term().screen().clipboardWrites()) {
             var text = term.screen().clipboard(); // OSC 52, allowed in Settings: what tmux and vim copy over ssh
             var shell = env.shell();
-            copy = Cmd.perform(() -> {
+            asked = Cmd.perform(() -> {
                 shell.copy(text);
                 return true;
             }, Copied::new);
         }
+        if (term.screen().bells() > tab.term().screen().bells()
+                && m.prefs().options().text(TerminalSettings.BELL).equals("system")) {
+            var shell = env.shell();
+            asked = asked.combine(Cmd.perform(() -> {
+                shell.beep();
+                return true;
+            }, r -> new Wrote(-1, r)));
+        }
         var replied = frame.replies().isEmpty() ? Next.<Pad.Model, Pad.Msg>of(model)
                 : send(model, env, tab.id(), frame.replies(), false);
-        return Next.of(replied.state(), replied.cmd().combine(copy));
+        return Next.of(replied.state(), replied.cmd().combine(asked));
     }
 
     /**
@@ -670,11 +803,27 @@ final class Terminals {
         }, r -> new Wrote(id, r)));
     }
 
-    /** The mouse: the program's when it asked for it (Shift keeps it the panel's), else selecting and scrolling. */
+    /** Puts {@code tab}'s selection on the clipboard. */
+    private static Cmd<Pad.Msg> copy(Pad.Env env, Tab tab) {
+        var text = TermCells.text(tab.term().screen(), tab.selection().orElseThrow());
+        var shell = env.shell();
+        return Cmd.perform(() -> {
+            shell.copy(text);
+            return true;
+        }, Copied::new);
+    }
+
+    /**
+     * The mouse: the program's when it asked for it (Shift keeps it the panel's), else selecting and scrolling; a
+     * selection goes to the clipboard as the button comes up when Settings say so.
+     */
     private static Next<Pad.Model, Pad.Msg> mouse(Pad.Model m, Pad.Env env, Tab tab, Cells.Mouse mouse) {
         var s = m.terminals();
         var screen = tab.term().screen();
-        if (mouse instanceof Cells.Mouse.Press p && p.clicks() == 1 && p.modifiers().contains(COMMAND)) {
+        var options = m.prefs().options();
+        boolean links = options.bool(TerminalSettings.OPEN_LINKS_IN_MOUSE_MODE)
+                || !TermKeys.mouseWanted(screen.modes());
+        if (links && mouse instanceof Cells.Mouse.Press p && p.clicks() == 1 && p.modifiers().contains(COMMAND)) {
             var at = new TermCells.Spot(TermCells.absolute(screen, tab.scroll(), p.row()), p.column());
             var link = TermCells.linkAt(screen, at);
             if (link.isPresent()) { // ⌘-click: an address in the browser, a file at its line in the editor
@@ -685,11 +834,17 @@ final class Terminals {
         var modes = screen.modes();
         boolean shift = mouse instanceof Cells.Mouse.Press p && p.modifiers().contains(Modifier.SHIFT);
         if (mouse instanceof Cells.Mouse.Wheel w) {
-            float total = tab.wheel() + w.lines();
+            float total = tab.wheel() + w.lines() * options.number(TerminalSettings.SCROLL_MULTIPLIER);
             int lines = (int) total;
             float rest = total - lines;
+            var scrolling = modes;
+            if (options.text(TerminalSettings.ALTERNATE_SCROLL).equals("on")) {
+                var more = java.util.EnumSet.of(Mode.ALTERNATE_SCROLL);
+                more.addAll(modes);
+                scrolling = more;
+            }
             var report = TermKeys.mouseWanted(modes) ? TermKeys.mouse(w, modes, lines)
-                    : TermKeys.wheelAsKeys(modes, screen.altScreen(), lines);
+                    : TermKeys.wheelAsKeys(scrolling, screen.altScreen(), lines);
             if (TermKeys.mouseWanted(modes) || report.isPresent()) {
                 var kept = m.terminals(s.with(tab.scrolled(tab.scroll(), rest)));
                 return report.map(r -> send(kept, env, tab.id(), r, false)).orElseGet(() -> Next.of(kept));
@@ -715,7 +870,9 @@ final class Terminals {
                 var to = at.compareTo(from) >= 0 ? new TermCells.Spot(at.row(), at.column() + 1) : at;
                 yield Next.of(m.terminals(s.with(tab.selection(Optional.of(new TermCells.Selection(from, to))))));
             }
-            case Cells.Mouse.Release _, Cells.Mouse.Wheel _ -> Next.of(m);
+            case Cells.Mouse.Release _ -> options.bool(TerminalSettings.COPY_ON_SELECT)
+                    && tab.selection().filter(x -> !x.empty()).isPresent() ? Next.of(m, copy(env, tab)) : Next.of(m);
+            case Cells.Mouse.Wheel _ -> Next.of(m);
         };
     }
 
@@ -774,18 +931,27 @@ final class Terminals {
             case Ended(var exit) -> k.text(ended(exit), Type.XS).color(exit.success() ? t.mutedForeground()
                     : t.destructive());
         };
+        Node<Pad.Msg> crumbs = m.prefs().options().bool(TerminalSettings.BREADCRUMBS)
+                ? k.text(tab.title(), Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(1) : ui.row();
         var bar = ui.row(ui.row(pills).gap(t.space(1)).align(Align.CENTER),
-                        k.iconButton(Icons.PLUS, new NewShell(Optional.empty()), Kit.Size.XS), ui.spacer(), note,
-                        k.iconButton(Icons.X, new Toggle(), Kit.Size.XS))
+                        k.iconButton(Icons.PLUS, new NewShell(Optional.empty()), Kit.Size.XS), crumbs, ui.spacer(),
+                        note, k.iconButton(Icons.X, new Toggle(), Kit.Size.XS))
                 .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
-        var palette = palette(colours);
+        var options = m.prefs().options();
+        var palette = palette(colours).contrast(options.integer(TerminalSettings.MINIMUM_CONTRAST),
+                TermCells.Measure.APCA);
+        var shape = switch (options.choice(TerminalSettings.CURSOR_SHAPE, TerminalSettings.CursorShape.class)) {
+            case BLOCK -> Cells.Cursor.Shape.BLOCK;
+            case BAR -> Cells.Cursor.Shape.BAR;
+            case UNDERLINE -> Cells.Cursor.Shape.UNDERLINE;
+            case HOLLOW -> Cells.Cursor.Shape.HOLLOW;
+        };
         var cells = TermCells.composing(TermCells.of(tab.term().screen(), palette, tab.scroll(), tab.selection(),
-                tab.focused()), tab.preedit(), palette);
+                tab.focused(), shape), tab.preedit(), palette);
         int id = tab.id();
         var platform = Platform.current();
         var grid = ui.grid(cells)
-                .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.3f)
-                        .background(colours.background()).padding(Insets.symmetric(t.space(1), t.space(3))))
+                .style(font(m, t).background(colours.background()).padding(Insets.symmetric(t.space(1), t.space(3))))
                 .onKey(key -> key(tab, key, platform, m.prefs().terminal().optionAsMeta()))
                 .onText(text -> new Typed(id, text))
                 .onPaste(text -> new Pasted(id, text))
@@ -798,6 +964,22 @@ final class Terminals {
         var panel = ui.column(edge, k.separator(), bar, grid).height(s.height()).shrinkTo(MIN)
                 .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
         return Optional.of(panel);
+    }
+
+    /**
+     * The font terminals are drawn in as {@code m}'s settings say: their family or the theme's monospace face, their
+     * size or the code size, their weight to the nearest hundred, their line height.
+     */
+    static Style font(Pad.Model m, Theme t) {
+        var o = m.prefs().options();
+        var family = o.text(TerminalSettings.FONT_FAMILY);
+        int size = o.integer(TerminalSettings.FONT_SIZE);
+        var weights = lotus.api.FontWeight.values();
+        var weight = weights[Math.clamp(Math.round(o.integer(TerminalSettings.FONT_WEIGHT) / 100f) - 1, 0,
+                weights.length - 1)];
+        return Style.empty().fontFamily(family.isBlank() ? t.fonts().mono() : family)
+                .fontSize(size > 0 ? size : m.prefs().codeSize()).fontWeight(weight)
+                .lineHeight(o.choice(TerminalSettings.LINE_HEIGHT, TerminalSettings.LineHeight.class).factor);
     }
 
     /** How a program ended, for the tab's bar. */

@@ -92,9 +92,24 @@ final class Saves {
     private static Next<Pad.Model, Pad.Msg> write(Pad.Model m, Pad.Doc d, Path file, Map<String, String> config) {
         var fixed = SaveFixes.of(m.prefs(), config).apply(d.text().toString());
         var ready = fixed.contentEquals(d.text()) ? d : d.text(fixed);
+        ready = enforcedEol(m.prefs()).map(ready::eol).orElse(ready);
         ready = EditorConfig.eol(config).map(ready::eol).orElse(ready);
         ready = EditorConfig.charset(config).map(ready::encoding).orElse(ready);
         return Next.of(replace(m, ready), Pad.write(ready, file));
+    }
+
+    /** The line end a new file gets: CRLF when {@code line_ending} prefers or enforces it, else LF. */
+    static Disk.Eol newEol(Prefs p) {
+        return p.options().text("line_ending").endsWith("crlf") ? Disk.Eol.CRLF : Disk.Eol.LF;
+    }
+
+    /** The line end every save makes, when {@code line_ending} enforces one. */
+    static Optional<Disk.Eol> enforcedEol(Prefs p) {
+        return switch (p.options().text("line_ending")) {
+            case "enforce_lf" -> Optional.of(Disk.Eol.LF);
+            case "enforce_crlf" -> Optional.of(Disk.Eol.CRLF);
+            default -> Optional.empty();
+        };
     }
 
     private static Optional<Pad.Doc> doc(Pad.Model m, int id) {

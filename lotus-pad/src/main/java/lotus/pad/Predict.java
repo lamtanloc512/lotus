@@ -90,6 +90,98 @@ final class Predict {
         return Chars.substring(text, at, end).isBlank() && !Chars.substring(text, start, at).isBlank();
     }
 
+    /** Where on a line the caret can be, as {@link GitAiSettings#PREDICT_SCOPES} names it. */
+    enum Scope { CODE, COMMENT, STRING }
+
+    /**
+     * Where the end of the text before {@code at} on its line is: in a string (a quote of {@code syntax} opened and not
+     * closed, a backslash escaping the next character), after the line's comment token outside a string, in a block
+     * comment opened on the line and not closed, or in code. A string or comment that began on an earlier line is not
+     * seen. Pure.
+     */
+    static Scope scope(CharSequence text, int at, lotus.api.Syntax syntax) {
+        int end = Math.clamp(at, 0, text.length());
+        int start = Chars.lastIndexOf(text, '\n', end - 1) + 1;
+        var line = Chars.substring(text, start, end);
+        var comment = syntax.comment();
+        char quote = 0;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (quote != 0) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (comment instanceof lotus.api.Syntax.Comment.Line(var token) && line.startsWith(token, i)) {
+                return Scope.COMMENT;
+            }
+            if (comment instanceof lotus.api.Syntax.Comment.Block(var open, var close) && line.startsWith(open, i)) {
+                int closed = line.indexOf(close, i + open.length());
+                if (closed < 0) {
+                    return Scope.COMMENT;
+                }
+                i = closed + close.length() - 1;
+                continue;
+            }
+            if (syntax.isQuote(c)) {
+                quote = c;
+            }
+        }
+        return quote != 0 ? Scope.STRING : Scope.CODE;
+    }
+
+    /**
+     * Whether the settings let {@code file} under {@code root} have a prediction at {@code at} of {@code text}: its
+     * path matches none of {@link GitAiSettings#PREDICT_GLOBS}, and the caret is in none of the scopes
+     * {@link GitAiSettings#PREDICT_SCOPES} names.
+     */
+    static boolean allowed(Options o, java.nio.file.Path root, java.nio.file.Path file, CharSequence text, int at) {
+        if (matches(o.text(GitAiSettings.PREDICT_GLOBS), root, file)) {
+            return false;
+        }
+        var off = java.util.Arrays.stream(o.text(GitAiSettings.PREDICT_SCOPES).split(",")).map(String::strip)
+                .map(x -> x.toLowerCase(java.util.Locale.ROOT)).toList();
+        if (off.isEmpty() || off.equals(java.util.List.of(""))) {
+            return true;
+        }
+        var where = scope(text, at, Languages.of(file.getFileName().toString()).syntax(true));
+        return !off.contains(where.name().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /**
+     * Whether {@code file} matches one of {@code globs} (a list written with commas): by its path under {@code root}
+     * with {@code /} between names, or by its whole path; {@code **}{@code /} also matches no folder at all.
+     */
+    static boolean matches(String globs, java.nio.file.Path root, java.nio.file.Path file) {
+        var rel = (file.startsWith(root) ? root.relativize(file) : file).toString().replace('\\', '/');
+        var whole = file.toString().replace('\\', '/');
+        for (var g : globs.split(",")) {
+            var glob = g.strip();
+            if (glob.isEmpty()) {
+                continue;
+            }
+            var fs = java.nio.file.FileSystems.getDefault();
+            java.nio.file.PathMatcher plain;
+            java.nio.file.PathMatcher top;
+            try {
+                plain = fs.getPathMatcher("glob:" + glob);
+                top = glob.startsWith("**/") ? fs.getPathMatcher("glob:" + glob.substring(3)) : plain;
+            } catch (IllegalArgumentException e) {
+                continue; // a glob that does not parse matches nothing
+            }
+            for (var p : java.util.List.of(rel, whole)) {
+                var path = java.nio.file.Path.of(p);
+                if (plain.matches(path) || top.matches(path)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** What the model is asked: the file around the caret, and to answer with the rest of the line only. Pure. */
     static String prompt(String path, String text, int at) {
         var before = text.substring(Math.max(0, at - BEFORE), at);
@@ -146,7 +238,8 @@ final class Predict {
             case Due(var file, var text) -> {
                 var d = m.doc().filter(x -> x.path().equals(Optional.of(file)) && x.text().equals(text)
                         && x.caret().selected() == 0);
-                if (!m.prefs().predict() || d.isEmpty() || !wanted(text, d.get().caret().index())) {
+                if (!m.prefs().predict() || d.isEmpty() || !wanted(text, d.get().caret().index())
+                        || !allowed(m.prefs().options(), m.root(), file, text, d.get().caret().index())) {
                     yield Next.of(m);
                 }
                 int at = d.get().caret().index();

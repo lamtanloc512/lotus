@@ -67,3 +67,4 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0055](0055-paste-into-chat.md) | Pasting files and pictures into the chat | 2026-12-04 | the composer's paste key takes copied files and pictures (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), mentioned so pictures go as images |
 | [0056](0056-composer-attachments.md) | Attachments in the composer | 2026-12-04 | a draft's `@file` mentions as chips above its text (`Mentions`, `HarnessView.attached`): a picture shows its thumbnail, a file its name |
 | [0057](0057-diff-tabs.md) | Diff tabs | 2026-12-04 | a larger diff dialog with **Open in New Tab** (`GitPanel.OpenInTab`, `Pad.Diff`), and no **Open in Editor** in the editor view |
+| [0058](0058-settings.md) | Settings | 2026-12-04 | settings as data (`Setting`, `SettingsCatalog`, `Options`) on Zed's pages with a search; `settings.json` with Zed's keys, a project's over the user's; what was taken from Zed and what was not |

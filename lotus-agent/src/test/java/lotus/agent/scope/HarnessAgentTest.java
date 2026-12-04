@@ -479,6 +479,19 @@ class HarnessAgentTest {
         assertThat(reminders(calls)).isEqualTo(2);
     }
 
+    /** Options that turn the reminder off leave the open steps alone; turned on again on the same agent, it comes back. */
+    @Example
+    void optionsTurnTheReminderOff() {
+        var calls = new CopyOnWriteArrayList<Call>();
+        try (var agents = new Agents(root, planning(calls, false), AgentOptions.DEFAULT.planReminder(false), userFolder)) {
+            agents.run("s1", "Change the greeting", Session.Mode.AUTO, e -> { });
+            assertThat(reminders(calls)).isZero();
+            assertThat(agents.retune(AgentOptions.DEFAULT)).isTrue();
+            agents.run("s1", "Again", Session.Mode.AUTO, e -> { });
+        }
+        assertThat(reminders(calls)).isEqualTo(1);
+    }
+
     /** In plan mode the open steps are the answer: no reminder. */
     @Example
     void planModeIsNotReminded() {

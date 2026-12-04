@@ -24,13 +24,14 @@ public final class TermCells {
      * @param ansi       black, red, green, yellow, blue, magenta, cyan, white, then their bright forms
      * @param cursor     the cursor's colour
      * @param selection  a selected cell's background
-     * @param contrast   the least contrast ratio text keeps with its cell (1 changes no colour; VS Code's
-     *                   {@code minimumContrastRatio}, 4.5 by default, the WCAG AA level): a program's colours that
-     *                   do not reach it are moved toward black or white until they do, so a light theme's white text
-     *                   on its yellow still reads
+     * @param contrast   the least contrast text keeps with its cell, in {@code measure}'s scale (1 for a WCAG ratio,
+     *                   or 0 for APCA, changes no colour; VS Code's {@code minimumContrastRatio}, 4.5 by default, the
+     *                   WCAG AA level): a program's colours that do not reach it are moved toward black or white
+     *                   until they do, so a light theme's white text on its yellow still reads
+     * @param measure    how contrast is measured
      */
     public record Palette(lotus.api.Color foreground, lotus.api.Color background, List<lotus.api.Color> ansi,
-                          lotus.api.Color cursor, lotus.api.Color selection, double contrast) {
+                          lotus.api.Color cursor, lotus.api.Color selection, double contrast, Measure measure) {
 
         /** The ratio VS Code keeps by default. */
         public static final double CONTRAST = 4.5;
@@ -41,6 +42,12 @@ public final class TermCells {
             this(foreground, background, ansi, cursor, selection, CONTRAST);
         }
 
+        /** A palette that keeps the WCAG ratio {@code contrast}. */
+        public Palette(lotus.api.Color foreground, lotus.api.Color background, List<lotus.api.Color> ansi,
+                       lotus.api.Color cursor, lotus.api.Color selection, double contrast) {
+            this(foreground, background, ansi, cursor, selection, contrast, Measure.WCAG);
+        }
+
         /**
          * @throws IllegalArgumentException unless there are 16 ANSI colours
          */
@@ -49,10 +56,16 @@ public final class TermCells {
             Objects.requireNonNull(background, "background");
             Objects.requireNonNull(cursor, "cursor");
             Objects.requireNonNull(selection, "selection");
+            Objects.requireNonNull(measure, "measure");
             ansi = List.copyOf(ansi);
             if (ansi.size() != 16) {
                 throw new IllegalArgumentException("A palette has 16 ANSI colours, not " + ansi.size());
             }
+        }
+
+        /** This palette keeping {@code least} in {@code by}'s scale. */
+        public Palette contrast(double least, Measure by) {
+            return new Palette(foreground, background, ansi, cursor, selection, least, by);
         }
 
         /** The colour of palette entry {@code index}, 0 to 255. */
@@ -168,6 +181,15 @@ public final class TermCells {
      */
     public static Cells of(Screen screen, Palette palette, int scroll, Optional<Selection> selection,
                            boolean focused) {
+        return of(screen, palette, scroll, selection, focused, Cells.Cursor.Shape.BLOCK);
+    }
+
+    /**
+     * {@link #of(Screen, Palette, int, Optional, boolean)} with the cursor drawn as {@code shape} until the program
+     * sets a shape of its own (DECSCUSR; its 0 gives {@code shape} back).
+     */
+    public static Cells of(Screen screen, Palette palette, int scroll, Optional<Selection> selection,
+                           boolean focused, Cells.Cursor.Shape shape) {
         int back = clamp(screen, scroll);
         boolean reverse = screen.mode(Mode.REVERSE_VIDEO);
         var lines = new ArrayList<Cells.Line>(screen.rows());
@@ -197,12 +219,12 @@ public final class TermCells {
         var c = screen.cursor();
         Optional<Cells.Cursor> cursor = Optional.empty();
         if (back == 0 && c.visible() && screen.mode(Mode.CURSOR_VISIBLE) && c.row() < screen.rows()) {
-            var shape = !focused ? Cells.Cursor.Shape.HOLLOW : switch (c.shape()) {
+            var drawn = !focused ? Cells.Cursor.Shape.HOLLOW : screen.cursorStyle == 0 ? shape : switch (c.shape()) {
                 case BLOCK -> Cells.Cursor.Shape.BLOCK;
                 case BAR -> Cells.Cursor.Shape.BAR;
                 case UNDERLINE -> Cells.Cursor.Shape.UNDERLINE;
             };
-            cursor = Optional.of(new Cells.Cursor(c.row(), Math.min(c.col(), screen.cols() - 1), shape,
+            cursor = Optional.of(new Cells.Cursor(c.row(), Math.min(c.col(), screen.cols() - 1), drawn,
                     palette.cursor()));
         }
         return new Cells(screen.cols(), screen.rows(), lines, cursor);
@@ -347,7 +369,7 @@ public final class TermCells {
             bg = Optional.of(palette.selection());
         }
         var ground = over(bg.orElse(palette.background()), palette.background());
-        fg = readable(fg, ground, palette.contrast());
+        fg = readable(fg, ground, palette.contrast(), palette.measure());
         if (a.faint()) {
             fg = fg.withAlpha(0.6);
         }
@@ -452,12 +474,58 @@ public final class TermCells {
         return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
     }
 
+    /** How the contrast of text with its ground is measured. */
+    public enum Measure {
+        /** The WCAG 2 ratio, 1 to 21. */
+        WCAG,
+        /** APCA's lightness contrast as a magnitude, 0 to about 106, dark text on light and light on dark alike. */
+        APCA
+    }
+
+    /**
+     * APCA's lightness contrast Lc of opaque {@code text} on opaque {@code ground} (version 0.0.98G): positive for
+     * dark text on a light ground, negative for light on dark, 0 when they are too close to tell.
+     */
+    static double apca(lotus.api.Color text, lotus.api.Color ground) {
+        double t = clampBlack(screenY(text));
+        double g = clampBlack(screenY(ground));
+        if (Math.abs(g - t) < 0.0005) {
+            return 0;
+        }
+        if (g > t) {
+            double sapc = (Math.pow(g, 0.56) - Math.pow(t, 0.57)) * 1.14;
+            return sapc < 0.1 ? 0 : (sapc - 0.027) * 100;
+        }
+        double sapc = (Math.pow(g, 0.65) - Math.pow(t, 0.62)) * 1.14;
+        return sapc > -0.1 ? 0 : (sapc + 0.027) * 100;
+    }
+
+    private static double screenY(lotus.api.Color c) {
+        return 0.2126729 * Math.pow(c.red() / 255.0, 2.4) + 0.7151522 * Math.pow(c.green() / 255.0, 2.4)
+                + 0.0721750 * Math.pow(c.blue() / 255.0, 2.4);
+    }
+
+    private static double clampBlack(double y) {
+        return y < 0.022 ? y + Math.pow(0.022 - y, 1.414) : y;
+    }
+
+    /** The contrast of opaque {@code text} on opaque {@code ground} as {@code by} measures it. */
+    static double contrast(lotus.api.Color text, lotus.api.Color ground, Measure by) {
+        return by == Measure.WCAG ? contrast(text, ground) : Math.abs(apca(text, ground));
+    }
+
+    /** {@link #readable(lotus.api.Color, lotus.api.Color, double, Measure)} by the WCAG ratio. */
+    static lotus.api.Color readable(lotus.api.Color fg, lotus.api.Color ground, double ratio) {
+        return readable(fg, ground, ratio, Measure.WCAG);
+    }
+
     /**
      * {@code fg} moved toward black or white, whichever the ground leaves more room for, just far enough to keep
-     * {@code ratio} with {@code ground} (as far as it can). A colour that already reads is returned as it is.
+     * {@code least} with {@code ground} as {@code by} measures it (as far as it can). A colour that already reads is
+     * returned as it is.
      */
-    static lotus.api.Color readable(lotus.api.Color fg, lotus.api.Color ground, double ratio) {
-        if (ratio <= 1 || contrast(over(fg, ground), ground) >= ratio) {
+    static lotus.api.Color readable(lotus.api.Color fg, lotus.api.Color ground, double least, Measure by) {
+        if (least <= (by == Measure.WCAG ? 1 : 0) || contrast(over(fg, ground), ground, by) >= least) {
             return fg;
         }
         var solid = over(fg, ground);
@@ -466,7 +534,7 @@ public final class TermCells {
         double hi = 1;
         for (int i = 0; i < 12; i++) {
             double mid = (lo + hi) / 2;
-            if (contrast(mix(solid, toward, mid), ground) >= ratio) {
+            if (contrast(mix(solid, toward, mid), ground, by) >= least) {
                 hi = mid;
             } else {
                 lo = mid;

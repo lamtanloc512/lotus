@@ -80,7 +80,7 @@ record UserKeys(Optional<Path> file, Keymap keys, List<String> problems, List<lo
 
     // ---- in Lotuspad --------------------------------------------------------------------------------------------
 
-    sealed interface Msg extends Pad.Msg permits Edit, Ready, Waiting {
+    sealed interface Msg extends Pad.Msg permits Edit, ShowDefaults, Ready, Waiting {
     }
 
     /** The strokes of a key sequence the window now waits for the rest of; none when it stopped waiting. */
@@ -92,6 +92,10 @@ record UserKeys(Optional<Path> file, Keymap keys, List<String> problems, List<lo
 
     /** Open the key map file, writing the template first when there is none. */
     record Edit() implements Msg {
+    }
+
+    /** Open Lotuspad's own key bindings, written out again to read. */
+    record ShowDefaults() implements Msg {
     }
 
     /** The key map file is there to open, or could not be made. */
@@ -114,7 +118,19 @@ record UserKeys(Optional<Path> file, Keymap keys, List<String> problems, List<lo
                         return f;
                     }, Ready::new))).orElseGet(() -> Toasts.show(m, lotus.kit.Kit.Tone.WARNING,
                     "No key map file here", "This Lotuspad was started without one."));
-            case Ready(var file) -> file.fold(f -> Pad.update(m, new Pad.Open(f, true), env),
+            case ShowDefaults() -> {
+                var file = home().resolveSibling("default-keymap");
+                var text = "# Lotuspad's default key bindings, for reading: copy a line into your key map file"
+                        + " (Settings \u25b8 Keymap) to change it.\n# This file is written again each time it is opened.\n"
+                        + render(PadCommands.KEYS);
+                yield lotus.api.Next.of(m, lotus.api.Cmd.<java.nio.file.Path, Pad.Msg>perform(() -> {
+                    java.nio.file.Files.createDirectories(file.getParent());
+                    java.nio.file.Files.writeString(file, text);
+                    return file;
+                }, Ready::new));
+            }
+            case Ready(var file) -> file.fold(f -> Pad.update(m.harness(m.harness().dialog(Optional.empty())),
+                    new Pad.Open(f, true), env),
                     err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not make the key map file", err));
         };
     }

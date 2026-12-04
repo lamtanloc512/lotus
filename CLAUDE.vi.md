@@ -86,6 +86,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0055 Dán file và hình vào khung chat](docs/adr/0055-paste-into-chat.vi.md): phím dán trong khung soạn tin nhận file và hình đã copy (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), được nhắc tới để hình đi dưới dạng ảnh.
 - [0056 File đính kèm trong khung soạn tin](docs/adr/0056-composer-attachments.vi.md): các mention `@file` của draft thành chip trên chữ (`Mentions`, `HarnessView.attached`). Hình hiện thumbnail và giữ đường dẫn trong yêu cầu gửi cho agent. Nhấn chip để mở file hoặc nhấn X để bỏ.
 - [0057 Tab cho diff](docs/adr/0057-diff-tabs.vi.md): dialog diff to hơn với **Open in New Tab** (`GitPanel.OpenInTab` mở một `Pad.Diff` chỉ đọc), và không có **Open in Editor** trong editor view.
+- [0058 Cài đặt](docs/adr/0058-settings.vi.md): cài đặt là dữ liệu (`Setting`, `SettingsCatalog`, `Options`) trên các trang của Zed, có tìm kiếm; `settings.json` dùng key của Zed, của project đè của người dùng.
 
 ## Module
 

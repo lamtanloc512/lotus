@@ -179,6 +179,14 @@ final class ProjectSearch {
                 .orElse(true)).toList();
     }
 
+    /**
+     * The files a search in {@code m} reads: the index less what {@code file_scan_exclusions} leaves out, and less
+     * what {@code repo} ignores unless {@code search.include_ignored} is on. Pure.
+     */
+    static List<Path> searched(Pad.Model m, Optional<Changes.Repo> repo) {
+        return Workbench.on(m, "search.include_ignored") ? Workbench.index(m) : files(Workbench.index(m), repo);
+    }
+
     // ---- state ------------------------------------------------------------------------------------
 
     /** Where a search is. */
@@ -327,17 +335,19 @@ final class ProjectSearch {
         var s = state(m);
         return switch (msg) {
             case Show() -> {
-                // the sidebar shows this page and not git's; a selection on one line is the query, as in VS Code
+                // the sidebar shows this page and not git's; the text at the caret is the query, as the settings say
                 var p = m.projects().panel().shown(false);
-                var picked = m.doc().map(d -> Chars.substring(d.text(), d.caret().start(), d.caret().end()))
-                        .filter(t -> !t.isEmpty() && t.indexOf('\n') < 0);
+                var picked = Workbench.seed(m);
                 var shown = Outline.with(m.sidebar(true).projects(m.projects().panel(p)), Outline.state(m).shown(false));
+                var options = s.query().isEmpty() ? Workbench.searchDefaults(m) : s.options(); // a fresh search starts as the settings say
                 if (picked.isPresent() && !picked.get().equals(s.query())) {
-                    yield ask(with(shown, s.shown(true)), picked.get(), s.options(), 0);
+                    yield ask(with(shown, s.shown(true)), picked.get(), options, 0);
                 }
-                yield Next.of(with(shown, s.shown(true)));
+                var fresh = options.equals(s.options()) ? s : s.asked("", options);
+                yield Next.of(with(shown, fresh.shown(true)));
             }
-            case Query(var text) -> ask(m, text, s.options(), REST_MS);
+            case Query(var text) -> Workbench.on(m, "search.search_on_type") ? ask(m, text, s.options(), REST_MS)
+                    : Next.of(with(m, s.asked(text, s.options())));
             case Replace(var text) -> Next.of(with(m, new State(s.shown(), s.query(), text, s.options(),
                     s.generation(), s.results(), s.phase(), s.folded())));
             case Toggle(var option) -> {
@@ -380,7 +390,7 @@ final class ProjectSearch {
                 }
                 var asked = Code.snapshot(m);
                 var files = s.results().stream().map(FileHits::file).toList();
-                var find = s.find();
+                var find = Workbench.effective(m, s.find());
                 var with = s.replace();
                 yield Next.of(m, Cmd.perform(() -> replaceAll(files, asked, find, with),
                         r -> new Replacing(asked, r.flatMap(x -> x))));
@@ -413,7 +423,7 @@ final class ProjectSearch {
     }
 
     private static Next<Pad.Model, Pad.Msg> start(Pad.Model m, State s) {
-        var find = s.find();
+        var find = Workbench.effective(m, s.find());
         var bad = Search.pattern(find);
         if (bad instanceof Result.Err<?>(var why)) {
             return Next.of(with(m, new State(s.shown(), s.query(), s.replace(), s.options(), s.generation(),
@@ -421,7 +431,7 @@ final class ProjectSearch {
         }
         int gen = s.generation();
         LATEST.set(gen);
-        var files = files(m.index(), m.projects().changes().repo());
+        var files = searched(m, m.projects().changes().repo());
         var open = Code.snapshot(m);
         var searching = with(m, new State(s.shown(), s.query(), s.replace(), s.options(), gen, List.of(),
                 new Searching(), s.folded()));

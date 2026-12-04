@@ -39,6 +39,11 @@ import lotus.kit.Theme;
  * untracked) shows every line as added, as the status says it is new, and nothing when it is ignored or the
  * repository has no commit yet. A file outside any repository, a binary or oversized file, or one git failed
  * on shows nothing.
+ *
+ * <p><b>Settings.</b> With git turned off ({@link GitAiSettings#DISABLE_GIT}) nothing is known and git is not asked.
+ * A fetch can run by itself every so often ({@link GitAiSettings#AUTO_FETCH}): one timer at a time, counted
+ * ({@link AutoFetch}), so a timer left from before a change of the settings stops at its next tick; a fetch that
+ * fails says nothing, and one that ends reads the status again.
  */
 final class Changes {
 
@@ -122,6 +127,23 @@ final class Changes {
         }
     }
 
+    /**
+     * The fetch that runs by itself: the timer {@code chain} (0 for none; each new timer counts on, so an old one's
+     * tick is told from the live one's), and what it runs for ({@code key}: the repository and the interval).
+     */
+    record AutoFetch(int chain, String key) {
+        static final AutoFetch NONE = new AutoFetch(0, "");
+
+        AutoFetch {
+            Objects.requireNonNull(key, "key");
+        }
+
+        /** No timer, keeping the count. */
+        AutoFetch stopped() {
+            return new AutoFetch(chain, "");
+        }
+    }
+
     /** Whether a status is being read, and whether another is wanted when it ends. */
     enum Run {
         IDLE, RUNNING,
@@ -163,41 +185,53 @@ final class Changes {
      * @param files the open files with a path, by path
      * @param blame the commit of each line of the files whose blame was asked for ({@link Blame}), by path
      * @param open  the changes shown inline ({@link Hunks}), by path: each by the first base line of its mark
+     * @param fetch the fetch that runs by itself ({@link GitAiSettings#AUTO_FETCH}), if one does
+     * @param pause where the caret rests, or rested, for the blame's delay ({@link GitAiSettings#BLAME_DELAY})
      */
     record State(Optional<Repo> repo, Run run, Map<Path, File> files, Map<Path, Blame.Entry> blame,
-                 Map<Path, java.util.Set<Integer>> open) {
+                 Map<Path, java.util.Set<Integer>> open, AutoFetch fetch, Optional<Blame.Pause> pause) {
         State {
             Objects.requireNonNull(repo, "repo");
             Objects.requireNonNull(run, "run");
             files = Map.copyOf(files);
             blame = Map.copyOf(blame);
             open = Hunks.carry(open, files);
+            Objects.requireNonNull(fetch, "fetch");
+            Objects.requireNonNull(pause, "pause");
         }
 
         State(Optional<Repo> repo, Run run, Map<Path, File> files) {
-            this(repo, run, files, Map.of(), Map.of());
+            this(repo, run, files, Map.of(), Map.of(), AutoFetch.NONE, Optional.empty());
         }
 
         static final State EMPTY = new State(Optional.empty(), Run.IDLE, Map.of());
 
         State repo(Optional<Repo> r) {
-            return new State(r, run, files, blame, open);
+            return new State(r, run, files, blame, open, fetch, pause);
         }
 
         State run(Run r) {
-            return new State(repo, r, files, blame, open);
+            return new State(repo, r, files, blame, open, fetch, pause);
         }
 
         State files(Map<Path, File> f) {
-            return new State(repo, run, f, blame, open);
+            return new State(repo, run, f, blame, open, fetch, pause);
         }
 
         State blame(Map<Path, Blame.Entry> b) {
-            return new State(repo, run, files, b, open);
+            return new State(repo, run, files, b, open, fetch, pause);
         }
 
         State open(Map<Path, java.util.Set<Integer>> o) {
-            return new State(repo, run, files, blame, o);
+            return new State(repo, run, files, blame, o, fetch, pause);
+        }
+
+        State fetch(AutoFetch f) {
+            return new State(repo, run, files, blame, open, f, pause);
+        }
+
+        State pause(Optional<Blame.Pause> p) {
+            return new State(repo, run, files, blame, open, fetch, p);
         }
 
         /** The git folders to follow beside the folders the panel shows. */
@@ -209,7 +243,7 @@ final class Changes {
     // ---- messages -------------------------------------------------------------------------------
 
     /** Messages of the git commands. */
-    sealed interface Msg extends Pad.Msg permits StatusRead, Fetched, Settled, Compared {
+    sealed interface Msg extends Pad.Msg permits StatusRead, Fetched, Settled, Compared, FetchDue, AutoFetched {
     }
 
     /** {@code git status} of {@code folder} ended: the repository it is in, or nothing outside one. */
@@ -240,6 +274,14 @@ final class Changes {
     record Settled(Path file, lotus.api.Rope text) implements Msg {
     }
 
+    /** Time for timer {@code chain}'s fetch. */
+    record FetchDue(int chain) implements Msg {
+    }
+
+    /** Timer {@code chain}'s fetch ended. */
+    record AutoFetched(int chain, Result<Boolean> result) implements Msg {
+    }
+
     /** The exact marks of {@code text}. */
     record Compared(Path file, lotus.api.Rope text, List<Gutter.Mark> marks) implements Msg {
     }
@@ -248,12 +290,47 @@ final class Changes {
 
     /** {@code m} with the first status asked for, at launch. */
     static Next<Pad.Model, Pad.Msg> started(Pad.Model m, Pad.Env env) {
-        if (env.git() == GitPort.NONE) {
+        if (off(m, env)) {
             return Next.of(m);
         }
         var s = m.projects().changes();
         var asked = refresh(s, m.root(), env);
         return Next.of(m.projects(m.projects().changes(asked.state())), asked.cmd());
+    }
+
+    /** Whether git is off: there is none, or the settings turn it off ({@link GitAiSettings#DISABLE_GIT}). */
+    static boolean off(Pad.Model m, Pad.Env env) {
+        return env.git() == GitPort.NONE || m.prefs().options().bool(GitAiSettings.DISABLE_GIT);
+    }
+
+    /**
+     * What the fetch that runs by itself is for in {@code m}: the repository's top and the interval, when the
+     * settings ask for it and the repository has a remote; {@code ""} when none should run.
+     */
+    static String fetchKey(Pad.Model m) {
+        var o = m.prefs().options();
+        return m.projects().changes().repo().filter(r -> r.origin().isPresent() && o.bool(GitAiSettings.AUTO_FETCH))
+                .map(r -> r.top() + "|" + o.integer(GitAiSettings.FETCH_EVERY)).orElse("");
+    }
+
+    /** {@code next} with the fetch timer following the settings and the repository: started, stopped, or kept. */
+    private static Next<Pad.Model, Pad.Msg> fetching(Next<Pad.Model, Pad.Msg> next) {
+        var m = next.state();
+        var s = m.projects().changes();
+        var key = fetchKey(m);
+        if (key.equals(s.fetch().key())) {
+            return next;
+        }
+        if (key.isEmpty()) {
+            return Next.of(m.projects(m.projects().changes(s.fetch(s.fetch().stopped()))), next.cmd());
+        }
+        var timer = new AutoFetch(s.fetch().chain() + 1, key);
+        return Next.of(m.projects(m.projects().changes(s.fetch(timer))), next.cmd().combine(tick(m, timer)));
+    }
+
+    private static Cmd<Pad.Msg> tick(Pad.Model m, AutoFetch timer) {
+        return Cmd.after(Duration.ofSeconds(m.prefs().options().integer(GitAiSettings.FETCH_EVERY)),
+                new FetchDue(timer.chain()));
     }
 
     // ---- the status machine ---------------------------------------------------------------------
@@ -342,9 +419,20 @@ final class Changes {
             return next;
         }
         var m = next.state();
+        var was = m.projects().changes();
+        if (off(m, env)) {
+            var none = State.EMPTY.fetch(was.fetch().stopped());
+            return was.equals(none) ? next : Next.of(m.projects(m.projects().changes(none)), next.cmd());
+        }
+        return fetching(files(before, msg, next, env));
+    }
+
+    private static Next<Pad.Model, Pad.Msg> files(Pad.Model before, Pad.Msg msg, Next<Pad.Model, Pad.Msg> next,
+                                                  Pad.Env env) {
+        var m = next.state();
         Cmd<Pad.Msg> cmd = next.cmd();
-        boolean elsewhere = !before.root().equals(m.root());
-        var s = elsewhere ? State.EMPTY : m.projects().changes();
+        boolean elsewhere = !before.root().equals(m.root()) || off(before, env);
+        var s = elsewhere ? State.EMPTY.fetch(m.projects().changes().fetch()) : m.projects().changes();
         boolean wanted = elsewhere || msg instanceof Pad.Changed
                 || msg instanceof Pad.Saved(var _, var _, var _, var done) && done.fold(_ -> true, _ -> false);
         if (wanted) {
@@ -525,6 +613,22 @@ final class Changes {
                 yield current && base instanceof Based b ? Next.of(m, Cmd.perform(() -> marks(b.base().toString(), text),
                         r -> new Compared(file, text, r.fold(marks -> marks, err -> b.marks())))) : Next.of(m);
             }
+            case FetchDue(var chain) when chain == s.fetch().chain() && !s.fetch().key().isEmpty()
+                    && s.repo().isPresent() -> {
+                var git = env.git();
+                var top = s.repo().get().top();
+                yield Next.of(m, Cmd.perform(() -> {
+                    git.fetch(top);
+                    return true;
+                }, r -> new AutoFetched(chain, r)));
+            }
+            case FetchDue _ -> Next.of(m); // an old timer's, or git went off
+            case AutoFetched(var chain, var result) when chain == s.fetch().chain() && !s.fetch().key().isEmpty() -> {
+                var asked = refresh(s, m.root(), env); // what the remote has shows as ahead and behind
+                yield Next.of(m.projects(m.projects().changes(asked.state())),
+                        asked.cmd().combine(tick(m, s.fetch())));
+            }
+            case AutoFetched _ -> Next.of(m);
             case Compared(var file, var text, var marks) -> {
                 var base = s.files().get(file);
                 var current = m.texts().stream().filter(d -> d.path().equals(Optional.of(file)))
@@ -572,6 +676,18 @@ final class Changes {
             }));
         }
         return out;
+    }
+
+    /** {@link #bars(State, Pad.Doc, Theme)} of {@code m}, none when the settings hide them ({@link GitAiSettings#GIT_GUTTER}). */
+    static List<GutterMark> bars(Pad.Model m, Pad.Doc d, Theme t) {
+        return m.prefs().options().text(GitAiSettings.GIT_GUTTER).equals("hide") ? List.of()
+                : bars(m.projects().changes(), d, t);
+    }
+
+    /** {@link #tint(State, Path, boolean)} of {@code m}, none when the settings turn tints off ({@link GitAiSettings#GIT_STATUS}). */
+    static Optional<Git.Tint> tint(Pad.Model m, Path path, boolean folder) {
+        return m.prefs().options().bool(GitAiSettings.GIT_STATUS) ? tint(m.projects().changes(), path, folder)
+                : Optional.empty();
     }
 
     /** The tint of the file or folder at {@code path} in the panel, if git has something to say of it. */

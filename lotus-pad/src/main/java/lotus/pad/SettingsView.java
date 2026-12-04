@@ -27,47 +27,208 @@ final class SettingsView {
     static Node<Pad.Msg> dialog(Pad.Model m, Settings.Open o, Kit<Pad.Msg> k, Theme system) {
         var ui = k.ui();
         var t = k.theme();
+        boolean searching = !o.query().isBlank();
         var nav = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var s : Settings.Section.values()) {
-            nav.add(k.sidebarItem(k.icon(icon(s), 15), s.title, "", s == o.section(), new Settings.Pick(s)).key(s.name()));
+            nav.add(k.sidebarItem(k.icon(icon(s), 15), s.title, "", !searching && s == o.section(), new Settings.Pick(s))
+                    .key(s.name()));
         }
+        var search = k.input(o.query(), "Search settings…", Settings.Search::new, Kit.Size.SM)
+                .onKey("escape", new Settings.Search(""));
         var side = ui.column(ui.row(k.text("Settings", Type.SM).fontWeight(FontWeight.SEMI_BOLD).color(t.foreground()))
                         .height(t.space(12)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(3))),
-                ui.column(nav).gap(t.space(0.5f)).padding(Insets.symmetric(0, t.space(2))))
-                .width(190).background(t.muted().withAlpha(0.5));
-        var content = switch (o.section()) {
-            case MODEL -> model(o, k);
-            case AGENT -> agentSection(m, o, k);
-            case APPEARANCE -> appearance(m, k, system);
-            case EDITOR -> editor(m, k);
-            case SERVERS -> servers(m, k);
-        };
-        var header = ui.row(k.text(o.section().title, Type.LG).fontWeight(FontWeight.SEMI_BOLD).color(t.foreground()).grow(1),
+                ui.column(search).padding(Insets.of(0, t.space(2), t.space(2), t.space(2))),
+                ui.column(nav).gap(t.space(0.5f)).padding(Insets.symmetric(0, t.space(2))).grow(1).height(0).scrollY())
+                .width(210).background(t.muted().withAlpha(0.5));
+        var content = searching ? found(m, o, k) : page(m, o, k, system);
+        var title = searching ? "Search" : o.section().title;
+        var header = ui.row(k.text(title, Type.LG).fontWeight(FontWeight.SEMI_BOLD).color(t.foreground()).grow(1),
+                        k.button("Edit in settings.json", new SettingsFile.EditUser(), Kit.Variant.GHOST, Kit.Size.SM),
                         k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM))
-                .align(Align.CENTER).height(t.space(12)).padding(Insets.of(0, t.space(3), 0, t.space(6)));
+                .gap(t.space(1)).align(Align.CENTER).height(t.space(12)).padding(Insets.of(0, t.space(3), 0, t.space(6)));
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (int i = 0; i < content.size(); i++) {
             rows.add(content.get(i).key(i));
         }
         var page = ui.column(rows).gap(t.space(1)).padding(Insets.of(0, t.space(6), t.space(6), t.space(6))).grow(1)
-                .scrollY().key("settings-" + o.section());
+                .scrollY().key("settings-" + (searching ? "search" : o.section()));
         // the model's fields are saved together: their bar stays under the page, in view however far it scrolls
-        var right = (o.section() == Settings.Section.MODEL ? ui.column(header, page, k.separator(), saveBar(o, k))
+        var right = (!searching && o.section() == Settings.Section.MODEL ? ui.column(header, page, k.separator(), saveBar(o, k))
                 : ui.column(header, page)).grow(1);
-        var panel = ui.row(side, k.separatorVertical(), right).width(820).height(560).radius(t.radiusLg())
+        var panel = ui.row(side, k.separatorVertical(), right).width(900).height(620).radius(t.radiusLg())
                 .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
                 .onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(new Harness.CloseDialog());
         return k.modal(scrim, panel);
     }
 
+    /** A page: what is set some other way (the theme, the providers, the servers) first, then its settings by group. */
+    private static List<Node<Pad.Msg>> page(Pad.Model m, Settings.Open o, Kit<Pad.Msg> k, Theme system) {
+        var out = new ArrayList<Node<Pad.Msg>>(switch (o.section()) {
+            case MODEL -> model(o, k);
+            case AGENT -> agentSection(m, o, k);
+            case APPEARANCE -> appearance(m, k, system);
+            case KEYMAP -> keymap(m, k);
+            case SERVERS -> servers(m, k);
+            case GENERAL -> general(m, k);
+            case EDITOR, SEARCH, WINDOW, PANELS, TERMINAL, GIT -> List.<Node<Pad.Msg>>of();
+        });
+        out.addAll(grouped(m, o, SettingsCatalog.on(o.section()), k, false));
+        if (out.isEmpty()) {
+            out.add(k.text("Nothing to set here yet.", Type.SM).color(k.theme().mutedForeground()));
+        }
+        return out;
+    }
+
+    /** What the search finds, under its page's name, or a line saying it found nothing. */
+    private static List<Node<Pad.Msg>> found(Pad.Model m, Settings.Open o, Kit<Pad.Msg> k) {
+        var list = SettingsCatalog.search(o.query());
+        if (list.isEmpty()) {
+            return List.of(k.text("No setting matches \u201c" + o.query().strip() + "\u201d.", Type.SM)
+                    .color(k.theme().mutedForeground()));
+        }
+        return grouped(m, o, list, k, true);
+    }
+
+    /** {@code settings} under a heading for each group (with its page, when {@code pages}), in their order. */
+    private static List<Node<Pad.Msg>> grouped(Pad.Model m, Settings.Open o, List<Setting> settings, Kit<Pad.Msg> k,
+                                                boolean pages) {
+        var t = k.theme();
+        var out = new ArrayList<Node<Pad.Msg>>();
+        String last = null;
+        for (var s : settings) {
+            var heading = (pages ? s.page().title + " \u203a " : "") + s.group();
+            if (!heading.equals(last)) {
+                out.add(k.ui().column(k.text(heading, Type.XS).fontWeight(FontWeight.SEMI_BOLD).color(t.mutedForeground()))
+                        .padding(Insets.of(last == null ? t.space(1) : t.space(5), 0, t.space(1), 0)));
+                last = heading;
+            }
+            out.add(setting(m, s, o.drafts().get(s.key()), k));
+        }
+        return out;
+    }
+
+    /** One setting as a row: its name and line, a note when the project sets it, and its control ({@code typed}: a draft). */
+    static Node<Pad.Msg> setting(Pad.Model m, Setting s, String typed, Kit<Pad.Msg> k) {
+        var value = s.value(m.prefs());
+        boolean project = !s.typed() && m.prefs().options().fromProject(s.key());
+        var about = project ? s.about() + " This project's settings set it." : s.about();
+        var control = control(s, value, typed, k);
+        if (s.control() instanceof Setting.Text) {
+            return block(k, s.title(), about, control);
+        }
+        return row(k, s.title(), about, control);
+    }
+
+    /**
+     * The control for {@code s} showing {@code value}: a switch, segments, arrows through many choices, a number with
+     * steppers, a field. A field shows {@code typed} while there is one, and Return sets it.
+     */
+    static Node<Pad.Msg> control(Setting s, String value, String typed, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        return switch (s.control()) {
+            case Setting.Toggle x -> k.toggle(Boolean.parseBoolean(value), new Settings.Set(s.key(),
+                    String.valueOf(!Boolean.parseBoolean(value))));
+            case Setting.Choice c when c.options().size() <= 4 -> k.segmented(c.options().stream()
+                    .map(o -> k.segment(o.label(), o.value().equals(value), new Settings.Set(s.key(), o.value()), Kit.Size.SM))
+                    .toList());
+            case Setting.Choice c -> {
+                int i = Math.max(0, c.options().stream().map(Setting.Option::value).toList().indexOf(value));
+                var prev = c.options().get((i + c.options().size() - 1) % c.options().size());
+                var next = c.options().get((i + 1) % c.options().size());
+                yield ui.row(k.iconButton(Icons.ARROW_LEFT, new Settings.Set(s.key(), prev.value()), Kit.Size.SM),
+                                ui.row(k.text(c.options().get(i).label(), Type.SM).color(t.foreground()).noWrap())
+                                        .width(150).align(Align.CENTER),
+                                k.iconButton(Icons.ARROW_RIGHT, new Settings.Set(s.key(), next.value()), Kit.Size.SM))
+                        .gap(t.space(1)).align(Align.CENTER);
+            }
+            case Setting.Number n -> stepper(s, value, typed, String.valueOf(Integer.parseInt(value) - n.step()),
+                    String.valueOf(Integer.parseInt(value) + n.step()), k);
+            case Setting.Decimal d -> stepper(s, value, typed, String.valueOf(Double.parseDouble(value) - d.step()),
+                    String.valueOf(Double.parseDouble(value) + d.step()), k);
+            case Setting.Text x -> field(s, value, typed, x.hint(), Kit.Size.DEFAULT, k);
+        };
+    }
+
+    private static Node.Box<Pad.Msg> field(Setting s, String value, String typed, String hint, Kit.Size size,
+                                           Kit<Pad.Msg> k) {
+        return k.input(typed == null ? value : typed, hint, v -> new Settings.Typed(s.key(), v), size)
+                .onKey("enter", new Settings.Commit(s.key()));
+    }
+
+    private static Node<Pad.Msg> stepper(Setting s, String value, String typed, String less, String more, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        return ui.row(k.iconButton(Icons.MINUS, new Settings.Set(s.key(), less), Kit.Size.SM),
+                        field(s, value, typed, s.fallback(), Kit.Size.SM, k).width(76),
+                        k.iconButton(Icons.PLUS, new Settings.Set(s.key(), more), Kit.Size.SM))
+                .gap(t.space(1)).align(Align.CENTER);
+    }
+
+    /** The General page's own rows: the settings files and resetting everything. */
+    private static List<Node<Pad.Msg>> general(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        return List.of(row(k, "Settings files", "Your settings.json holds what differs from the defaults; a project's"
+                        + " .lotuspad/settings.json sets its own over yours. Saving either in an editor applies it.",
+                ui.row(k.button("Open", new SettingsFile.EditUser(), Kit.Variant.SECONDARY, Kit.Size.SM),
+                        k.button("Project", new SettingsFile.EditProject(), Kit.Variant.GHOST, Kit.Size.SM),
+                        k.button("Defaults", new SettingsFile.ShowDefaults(), Kit.Variant.GHOST, Kit.Size.SM))
+                        .gap(t.space(1))),
+                row(k, "Reset all settings", "Every setting here goes back to its default. Your models, keys and"
+                        + " project list stay.", k.button("Reset", new Settings.ResetAll(), Kit.Variant.OUTLINE, Kit.Size.SM)));
+    }
+
+    /**
+     * The Keymap page: the key map file, its problems, and every command with the keys that run it, narrowed by the
+     * search above.
+     */
+    private static List<Node<Pad.Msg>> keymap(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var keys = m.keys();
+        int rules = keys.keys().rules().size();
+        var about = keys.file().isEmpty() ? "This Lotuspad was started without a key map file."
+                : (rules == 0 ? "Your keys over the defaults" : rules == 1 ? "1 rule over the defaults"
+                : rules + " rules over the defaults") + ", in " + UserKeys.shown(keys.file().get())
+                + ". Saving it applies them; the menu bar shows them after a restart.";
+        var out = new ArrayList<Node<Pad.Msg>>();
+        out.add(row(k, "Key map", about, ui.row(k.button("Open Keymap File", new UserKeys.Edit(), Kit.Variant.SECONDARY,
+                        Kit.Size.SM), k.button("Default Key Bindings", new UserKeys.ShowDefaults(), Kit.Variant.GHOST,
+                        Kit.Size.SM)).gap(t.space(1))));
+        for (var problem : keys.problems()) {
+            out.add(k.text(problem, Type.XS).color(t.destructive()));
+        }
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (var c : PadCommands.REGISTRY.palette("")) {
+            var label = PadCommands.keyLabel(c.id().value(), m.keymap(), lotus.api.Platform.current()).orElse("");
+            rows.add(ui.row(k.text(c.category() + ": " + c.title(), Type.SM).color(t.foreground()).maxLines(1).grow(1),
+                            k.text(c.id().value(), Type.XS).fontFamily(t.fonts().mono()).color(t.mutedForeground()).noWrap(),
+                            ui.row(label.isEmpty() ? k.text("\u2014", Type.XS).color(t.mutedForeground())
+                                    : k.kbd(label)).width(110).align(Align.CENTER))
+                    .gap(t.space(3)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(2)))
+                    .key(c.id().value()));
+        }
+        out.add(block(k, "Key bindings", "Every command and the keys that run it. Change them in the key map file.",
+                ui.column(rows).radius(t.radiusLg()).border(1, t.border())));
+        return out;
+    }
+
     private static Icon icon(Settings.Section s) {
         return switch (s) {
-            case MODEL -> Icons.BRACES;
-            case AGENT -> Icons.TERMINAL;
+            case GENERAL -> Icons.SETTINGS;
             case APPEARANCE -> Icons.SUN;
+            case KEYMAP -> Icons.TYPE;
             case EDITOR -> Icons.FILE_CODE;
             case SERVERS -> Icons.SERVER;
+            case SEARCH -> Icons.SEARCH;
+            case WINDOW -> Icons.COLUMNS_2;
+            case PANELS -> Icons.PANEL_LEFT;
+            case TERMINAL -> Icons.TERMINAL;
+            case GIT -> Icons.GIT_BRANCH;
+            case MODEL -> Icons.SPARKLES;
+            case AGENT -> Icons.BOT;
         };
     }
 
@@ -385,11 +546,6 @@ final class SettingsView {
         var t = k.theme();
         var p = m.prefs();
         var a = p.agent();
-        var mode = p.defaultMode();
-        var modes = k.segmented(k.segment("Ask", mode == Session.Mode.ASK, new Settings.SetDefaultMode(Session.Mode.ASK)),
-                k.segment("Edits", mode == Session.Mode.ACCEPT_EDITS, new Settings.SetDefaultMode(Session.Mode.ACCEPT_EDITS)),
-                k.segment("Plan", mode == Session.Mode.PLAN, new Settings.SetDefaultMode(Session.Mode.PLAN)),
-                k.segment("Auto", mode == Session.Mode.AUTO, new Settings.SetDefaultMode(Session.Mode.AUTO)));
         var patterns = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var pattern : a.allowedCommands()) {
             patterns.add(k.framed(ui.row(k.icon(Icons.TERMINAL, 14), k.text(pattern, Type.SM).fontFamily(t.fonts().mono())
@@ -401,16 +557,11 @@ final class SettingsView {
                         .onKey("enter", new Settings.AddPattern()),
                 k.button("Add", new Settings.AddPattern(), Kit.Variant.SECONDARY, Kit.Size.DEFAULT)).gap(t.space(2)).align(Align.CENTER);
         var out = new ArrayList<Node<Pad.Msg>>();
-        out.add(row(k, "New sessions start in", "What the agent may do without asking.", modes));
         out.add(block(k, "Allowed without asking",
                 "Commands: exact, or a beginning followed by *; chained commands (&&, ;, |) run only if every part is"
                         + " listed. Files: edit:src/** or edit:README.md. Sites: fetch:docs.python.org or fetch:*.mozilla.org."
                         + " \"Always allow\" on a request adds these.",
                 ui.column(ui.column(patterns).gap(t.space(1.5f)), add).gap(t.space(2))));
-        out.add(row(k, "Read instructions", "Give the agent your ~/.lotuspad/AGENTS.md, then the folder's AGENTS.md (or its CLAUDE.md when there is none).",
-                k.toggle(a.readAgentsMd(), new Settings.ToggleAgentsMd())));
-        out.add(row(k, "Steps per request", "The most tool calls and replies one request may take.",
-                k.input(o.steps(), "60", Settings.StepsDraft::new, Kit.Size.DEFAULT).width(90)));
         var at = a.compactAt();
         var model = m.harness().model();
         out.add(row(k, "Sum up strong models at", "Opus, GPT-5, a Pro model and the like read a long context well, but"
@@ -438,24 +589,9 @@ final class SettingsView {
     }
 
     private static List<Node<Pad.Msg>> appearance(Pad.Model m, Kit<Pad.Msg> k, Theme system) {
-        var p = m.prefs();
-        var sizes = new ArrayList<Node<Pad.Msg>>();
-        for (int size : Prefs.CODE_SIZES) {
-            sizes.add(k.segment(String.valueOf(size), size == p.codeSize(), new Settings.SetCodeSize(size)));
-        }
         var syntax = m.syntax().map(s -> s.name()).orElse("The theme's own");
-        var uiSizes = new ArrayList<Node<Pad.Msg>>();
-        for (int size : Prefs.UI_SIZES) {
-            uiSizes.add(k.segment(String.valueOf(size), size == p.uiSize(), new Settings.SetUiSize(size)));
-        }
-        var fonts = k.segmented(k.segment("System", p.uiFont() == Prefs.UiFont.SYSTEM, new Settings.SetUiFont(Prefs.UiFont.SYSTEM)),
-                k.segment("Auvyx", p.uiFont() == Prefs.UiFont.AUVYX, new Settings.SetUiFont(Prefs.UiFont.AUVYX)));
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(block(k, "Theme", "Window and editor colours.", themes(m, k, system)));
-        out.add(row(k, "Workbench font", "The font of everything but code: the system's, or the bundled Auvyx faces.",
-                fonts));
-        out.add(row(k, "Workbench font size", "The size of lists, tabs, menus and the conversation.", segments(k, uiSizes)));
-        out.add(row(k, "Code size", "The size of code in editors and diffs.", segments(k, sizes)));
         out.add(row(k, "Syntax colours", "The theme's own, or open a TextMate .tmTheme or VS Code theme .json and press "
                 + PadCommands.keyLabel("view.syntax-from-theme", m.keymap(), lotus.api.Platform.current()).orElse("Use Tab's Theme") + " to use it.",
                 k.text(syntax, Type.SM).color(k.theme().mutedForeground())));
@@ -589,72 +725,5 @@ final class SettingsView {
             case 4 -> k.segmented(parts.get(0), parts.get(1), parts.get(2), parts.get(3));
             default -> k.segmented(parts.getFirst());
         };
-    }
-
-    private static List<Node<Pad.Msg>> editor(Pad.Model m, Kit<Pad.Msg> k) {
-        var p = m.prefs();
-        var i = p.indent();
-        var indents = k.segmented(k.segment("2 spaces", !i.tabs() && i.unit().length() == 2, new Settings.SetIndent(Indent.spaces(2))),
-                k.segment("4 spaces", !i.tabs() && i.unit().length() == 4, new Settings.SetIndent(Indent.spaces(4))),
-                k.segment("8 spaces", !i.tabs() && i.unit().length() == 8, new Settings.SetIndent(Indent.spaces(8))),
-                k.segment("Tabs", i.tabs(), new Settings.SetIndent(Indent.TABS)));
-        var out = new ArrayList<Node<Pad.Msg>>();
-        out.add(row(k, "Indent for new files", "Files you open keep the indent they use.", indents));
-        out.add(row(k, "Line numbers", "Numbers in the gutter of editors.", k.toggle(p.lineNumbers(),
-                new Settings.ToggleLineNumbers())));
-        out.add(row(k, "Indent guides", "A faint line at each level of indent.", k.toggle(p.guides(),
-                new Settings.ToggleGuides())));
-        out.add(row(k, "Minimap", "A miniature of the file at the editor's right, to see and drag through it.",
-                k.toggle(p.minimap(), new Settings.ToggleMinimap())));
-        out.add(row(k, "Wrap lines", "Long lines go on in rows below at the editor's width, instead of to the right.",
-                k.toggle(p.wrap(), new Settings.ToggleWrap())));
-        var term = p.terminal();
-        var sizes = new ArrayList<Node<Pad.Msg>>();
-        for (int rows : TermPrefs.SCROLLBACKS) {
-            sizes.add(k.segment(String.format(java.util.Locale.ROOT, "%,d", rows), term.scrollback() == rows,
-                    new Settings.SetTerminal(term.scrollback(rows))));
-        }
-        out.add(row(k, "Terminal scrollback", "The lines a new terminal keeps after they scroll off the top.",
-                k.segmented(sizes.get(0), sizes.get(1), sizes.get(2))));
-        out.add(row(k, "Option as Meta in terminals", "Option with a key sends Escape and the key, for Emacs and "
-                + "the shell's word keys. Off, Option types characters, as in Terminal.", k.toggle(term.optionAsMeta(),
-                new Settings.SetTerminal(term.optionAsMeta(!term.optionAsMeta())))));
-        out.add(row(k, "Let terminal programs copy", "A program in a terminal may put text on the clipboard (OSC "
-                + "52), as tmux and vim do over ssh.", k.toggle(term.clipboard(),
-                new Settings.SetTerminal(term.clipboard(!term.clipboard())))));
-        out.add(row(k, "Close brackets and quotes", "Typing ( [ { or a quote adds the closing one.",
-                k.toggle(p.autoClose(), new Settings.ToggleAutoClose())));
-        out.add(row(k, "Predict the rest of the line", "As you type, the model suggests how the line goes on; Tab "
-                + "takes it. Each suggestion is a request to the model.", k.toggle(p.predict(), new Settings.TogglePredict())));
-        out.add(row(k, "Blame the caret's line", "Who last changed the line and when, faintly after it, in a git "
-                + "repository.", k.toggle(p.blame(), new Settings.ToggleBlame())));
-        var s = p.saving();
-        out.add(row(k, "Format on save", "The file's language server formats it as it is saved.",
-                k.toggle(s.format(), new Settings.SetSaving(s.format(!s.format())))));
-        out.add(row(k, "Trim trailing whitespace", "A save takes the spaces and tabs off the ends of lines. A "
-                + "file's .editorconfig has the last word.",
-                k.toggle(s.trim(), new Settings.SetSaving(s.trim(!s.trim())))));
-        out.add(row(k, "End with a line break", "A save ends the file with a line break. A file's .editorconfig "
-                + "has the last word.",
-                k.toggle(s.finalNewline(), new Settings.SetSaving(s.finalNewline(!s.finalNewline())))));
-        out.add(row(k, "Save as you type", "A file is saved a second after typing rests in it, as it is.",
-                k.toggle(s.autosave(), new Settings.SetSaving(s.autosave(!s.autosave())))));
-        out.add(row(k, "Keep unsaved files on quit", "Quitting keeps them, untitled ones too, and opens them again "
-                + "next time instead of asking first.",
-                k.toggle(s.hotExit(), new Settings.SetSaving(s.hotExit(!s.hotExit())))));
-        out.add(row(k, "Restore the previous session at launch", "Opening a folder brings back its session tabs, "
-                + "open files with their carets and scroll, split panes, panels and terminals as you left them.",
-                k.toggle(s.restore(), new Settings.SetSaving(s.restore(!s.restore())))));
-        var keys = m.keys();
-        int rules = keys.keys().rules().size();
-        var about = keys.file().isEmpty() ? "This Lotuspad was started without a key map file."
-                : (rules == 0 ? "Your keys over the defaults" : rules == 1 ? "1 rule over the defaults"
-                : rules + " rules over the defaults") + ", in " + UserKeys.shown(keys.file().get())
-                + ". Saving it applies them; the menu bar shows them after a restart.";
-        out.add(row(k, "Key map", about, k.button("Open", new UserKeys.Edit(), Kit.Variant.SECONDARY, Kit.Size.SM)));
-        for (var problem : keys.problems()) {
-            out.add(k.text(problem, Type.XS).color(k.theme().destructive()));
-        }
-        return out;
     }
 }

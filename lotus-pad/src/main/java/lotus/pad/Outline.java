@@ -367,16 +367,13 @@ final class Outline {
         var rows = rows(symbols, s.collapsed());
         var list = ui.column(ui.each(rows, r -> r.key() + "@" + r.symbol().at().span().start().line(), r -> {
             var sym = r.symbol();
-            var guides = new ArrayList<Node.Keyed<Pad.Msg>>();
-            for (int level = 0; level < sym.depth(); level++) {
-                guides.add(ui.row(ui.row().width(1).height(k.metrics(Kit.Size.DEFAULT).height()).background(t.border()))
-                        .width(t.space(3.5f)).padding(Insets.of(0, 0, 0, 7)).key(level));
-            }
+            var guides = PadView.guides(k, sym.depth(), m.prefs().options().integer("outline_panel.indent_size"),
+                    m.prefs().options().text("outline_panel.indent_guides.show").equals("always"));
             Node<Pad.Msg> mark = r.parent()
                     ? k.iconButton(r.open() ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, new Fold(r.key()), Kit.Size.XS)
                     : ui.row().width(k.metrics(Kit.Size.XS).height());
             var icon = k.icon(Symbols.icon(sym.kind()), 14).color(Symbols.color(sym.kind(), t));
-            var item = k.sidebarItem(ui.row(ui.row(guides), mark, icon).gap(t.space(1.5f)).align(Align.CENTER),
+            var item = k.sidebarItem(ui.row(guides, mark, icon).gap(t.space(1.5f)).align(Align.CENTER),
                     sym.name(), "", sym == here, new Go(sym));
             return r.parent() ? item.onDoublePress(new Fold(r.key())) : item;
         })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY();

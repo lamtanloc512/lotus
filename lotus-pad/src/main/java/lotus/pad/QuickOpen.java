@@ -27,7 +27,7 @@ final class QuickOpen {
 
     /** The files Go to File lists for {@code m}: what matches its query, best first. */
     static List<Path> hits(Pad.Model m) {
-        var found = Search.files(m.root(), m.index(), m.query(), MAX);
+        var found = Search.files(m.root(), Workbench.index(m), m.query(), MAX);
         if (!m.query().isBlank()) {
             return found;
         }

@@ -9,7 +9,8 @@ import lotus.api.Platform;
 /**
  * The desktop's file manager, Trash and clipboard through its own commands: {@code open -R}, the Finder and
  * {@code pbcopy} on macOS; {@code xdg-open}, {@code gio trash} and {@code wl-copy} or {@code xclip} on Linux;
- * Explorer on Windows. Stateless; each call runs a process and waits for it.
+ * Explorer on Windows; the alert sound through {@code osascript}, PowerShell or {@code canberra-gtk-play}.
+ * Stateless; each call runs a process and waits for it.
  */
 final class DesktopShell implements Pad.Shell {
 
@@ -64,6 +65,15 @@ final class DesktopShell implements Pad.Shell {
             case MAC -> List.of("open", "-a", "Terminal", folder.toString());
             case WINDOWS -> List.of("cmd", "/c", "start", "cmd", "/k", "cd /d " + folder);
             default -> List.of("x-terminal-emulator", "--working-directory=" + folder);
+        }, null);
+    }
+
+    @Override
+    public void beep() throws IOException, InterruptedException {
+        run(switch (platform) {
+            case MAC -> List.of("osascript", "-e", "beep");
+            case WINDOWS -> List.of("powershell", "-NoProfile", "-Command", "[System.Media.SystemSounds]::Beep.Play()");
+            default -> List.of("canberra-gtk-play", "-i", "bell");
         }, null);
     }
 

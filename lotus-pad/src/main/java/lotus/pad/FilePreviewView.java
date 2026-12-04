@@ -161,7 +161,7 @@ final class FilePreviewView {
         var open = m.docs().stream().flatMap(tab0 -> tab0.asText().stream()).filter(d -> d.path().map(p -> p.toAbsolutePath().normalize().equals(file)).orElse(false))
                 .findFirst();
         var rope = open.map(Pad.Doc::text).orElse(text.text());
-        var style = Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f).color(ink);
+        var style = EditorLook.font(m.prefs(), t).color(ink);
         var gutter = Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground());
         if (syntax.background().isPresent()) {
             var page = syntax.background().get();
@@ -181,9 +181,11 @@ final class FilePreviewView {
         var name = tab.name();
         var editor = ui.editor(rope, c -> (Pad.Msg) new Harness.Done()).grow(1).style(style).gutter(gutter)
                 .lineNumbers(m.prefs().lineNumbers())
-                .highlight(Languages.highlighter(Languages.of(name), syntax))
+                .highlight(EditorLook.highlighter(Languages.highlighter(Languages.of(name), syntax),
+                        Languages.of(name).syntax(true), m.prefs(), t))
                 .readOnly(true).wrap(m.prefs().wrap()).minimap(false).folding(true).gutterMarks(bars)
                 .onView(v -> new Harness.PreviewViewed(tab.path(), v));
+        editor = EditorLook.apply(editor, m.prefs(), t, syntax, ink);
         if (tab.line().isPresent() && rope.lineCount() > 0) {
             int at = Math.clamp(tab.line().get() - 1, 0, rope.lineCount() - 1);
             var from = rope.lineStart(at);

@@ -177,11 +177,13 @@ public final class Disk {
         }
     }
 
-    /** The folder's entries: folders first, then files, each by name; hidden entries left out. */
+    /**
+     * The folder's entries, hidden ones too: folders first, then files, each by name. The folder panel leaves out and
+     * orders what its settings say ({@link Workbench#shown}).
+     */
     static List<Entry> list(Path folder) throws IOException {
         try (var stream = Files.list(folder)) {
-            return stream.filter(p -> !p.getFileName().toString().startsWith("."))
-                    .map(p -> new Entry(p, Files.isDirectory(p)))
+            return stream.map(p -> new Entry(p, Files.isDirectory(p)))
                     .sorted(Comparator.comparing((Entry e) -> !e.folder())
                             .thenComparing(e -> e.name().toLowerCase(java.util.Locale.ROOT)))
                     .toList();

@@ -25,7 +25,9 @@ import lotus.kit.Theme;
  * <p>The blame of a file is asked for once its text rests ({@link #REST}) and again when HEAD moves; it is the
  * buffer's blame ({@link GitPort#blame} reads the text from its input), so unsaved lines are "not committed yet"
  * and the lines never drift from the text. State ({@link Entry}, in {@link Changes.State#blame}) and update are pure;
- * git runs in commands. Off when Settings turns off "Blame the caret's line".
+ * git runs in commands. Off when Settings turns off "Blame the caret's line"; the Version Control page also sets
+ * the commit's subject, the date as a day or as time ago, the space before it, the column it starts at, and how long
+ * the caret rests on a line before it shows ({@link GitAiSettings}).
  */
 final class Blame {
 
@@ -58,12 +60,21 @@ final class Blame {
         }
     }
 
-    /** The commit of each line of {@code text}. */
-    record Known(lotus.api.Rope text, String head, List<Git.Commit> lines) implements Entry {
+    /** The commit of each line of {@code text}, as git said {@code at}: the time ago a line shows counts from then. */
+    record Known(lotus.api.Rope text, String head, List<Git.Commit> lines, java.time.Instant at) implements Entry {
         Known {
             Objects.requireNonNull(text, "text");
             Objects.requireNonNull(head, "head");
             lines = List.copyOf(lines);
+            Objects.requireNonNull(at, "at");
+        }
+    }
+
+    /** Git's blame of a text, and when it gave it. */
+    record Read(List<Git.Commit> lines, java.time.Instant at) {
+        Read {
+            lines = List.copyOf(lines);
+            Objects.requireNonNull(at, "at");
         }
     }
 
@@ -76,7 +87,25 @@ final class Blame {
     }
 
     /** Messages of blame and the diff against HEAD. */
-    sealed interface Msg extends Pad.Msg permits Due, Blamed, ShowLineCommit, CompareWithHead {
+    sealed interface Msg extends Pad.Msg permits Due, Blamed, Rested, ShowLineCommit, CompareWithHead {
+    }
+
+    /**
+     * The caret on line {@code line} (from 0) of {@code file}, and whether it rested there for the blame's delay
+     * ({@link GitAiSettings#BLAME_DELAY}).
+     */
+    record Pause(Path file, int line, boolean rested) {
+        Pause {
+            Objects.requireNonNull(file, "file");
+        }
+
+        boolean at(Path f, int l) {
+            return file.equals(f) && line == l;
+        }
+    }
+
+    /** The caret stayed on {@code line} of {@code file} for the delay. */
+    record Rested(Path file, int line) implements Msg {
     }
 
     /** {@code file}'s text rested on {@code text}: ask, if nothing changed since. */
@@ -84,7 +113,7 @@ final class Blame {
     }
 
     /** Git's blame of {@code text}, asked at {@code head}. */
-    record Blamed(Path file, lotus.api.Rope text, String head, Result<List<Git.Commit>> lines) implements Msg {
+    record Blamed(Path file, lotus.api.Rope text, String head, Result<Read> lines) implements Msg {
     }
 
     /** Open the commit that last changed the caret's line. */
@@ -102,11 +131,45 @@ final class Blame {
      * not committed yet says so. Pure; never holds a line break.
      */
     static String label(Git.Commit c) {
+        return label(c, true, Optional.empty());
+    }
+
+    /**
+     * What the line shows for {@code c}: the author and the date, its date as time ago from {@code now} when there is
+     * one, else as a day, then the subject cut at {@link #SUBJECT} when {@code summary}. Pure; never holds a line
+     * break.
+     */
+    static String label(Git.Commit c, boolean summary, Optional<java.time.Instant> now) {
         if (c.uncommitted()) {
             return "You, not committed yet";
         }
-        var subject = c.summary().length() > SUBJECT ? c.summary().substring(0, SUBJECT - 1) + "…" : c.summary();
-        return c.author() + ", " + FileGit.date(c.time()) + (subject.isEmpty() ? "" : " · " + subject);
+        var subject = !summary ? "" : c.summary().length() > SUBJECT ? c.summary().substring(0, SUBJECT - 1) + "…"
+                : c.summary();
+        var date = now.map(n -> ago(c.time(), n)).orElseGet(() -> FileGit.date(c.time()));
+        return c.author() + ", " + date + (subject.isEmpty() ? "" : " · " + subject);
+    }
+
+    /** How long before {@code now} {@code time} was, in its largest whole unit: "just now", "5 minutes ago", "2 years ago". Pure. */
+    static String ago(java.time.Instant time, java.time.Instant now) {
+        long s = Math.max(0, Duration.between(time, now).toSeconds());
+        record Unit(String name, long seconds) {
+        }
+        for (var u : List.of(new Unit("year", 365L * 86_400), new Unit("month", 30L * 86_400),
+                new Unit("week", 7L * 86_400), new Unit("day", 86_400), new Unit("hour", 3_600), new Unit("minute", 60))) {
+            long n = s / u.seconds();
+            if (n >= 1) {
+                return n + " " + u.name() + (n == 1 ? "" : "s") + " ago";
+            }
+        }
+        return "just now";
+    }
+
+    /**
+     * The spaces between a line of {@code width} columns and its blame: at least {@code padding}, and enough to start
+     * it at column {@code least}. Pure.
+     */
+    static int gap(int width, int padding, int least) {
+        return Math.max(padding, least - width);
     }
 
     /** The line (from 0) that index {@code at} of {@code text} is on. Pure. */
@@ -152,6 +215,31 @@ final class Blame {
      * text rests. Nothing when blame is off, without git, or for a file git does not have.
      */
     static Next<Pad.Model, Pad.Msg> follow(Next<Pad.Model, Pad.Msg> next, Pad.Env env) {
+        return paused(asked(next, env));
+    }
+
+    /**
+     * {@code next} with the caret's pause followed when the blame waits ({@link GitAiSettings#BLAME_DELAY}): a caret on
+     * another line starts the wait again.
+     */
+    private static Next<Pad.Model, Pad.Msg> paused(Next<Pad.Model, Pad.Msg> next) {
+        var m = next.state();
+        int delay = m.prefs().options().integer(GitAiSettings.BLAME_DELAY);
+        var c = m.projects().changes();
+        var d = m.doc().filter(x -> x.path().isPresent());
+        if (delay == 0 || !m.prefs().blame() || d.isEmpty()) {
+            return next;
+        }
+        var file = d.get().path().get();
+        int line = lineOf(d.get().text(), d.get().caret().index());
+        if (c.pause().filter(p -> p.at(file, line)).isPresent()) {
+            return next;
+        }
+        return Next.of(m.projects(m.projects().changes(c.pause(Optional.of(new Pause(file, line, false))))),
+                next.cmd().combine(Cmd.after(Duration.ofMillis(delay), new Rested(file, line))));
+    }
+
+    private static Next<Pad.Model, Pad.Msg> asked(Next<Pad.Model, Pad.Msg> next, Pad.Env env) {
         var m = next.state();
         if (env.git() == GitPort.NONE || !m.prefs().blame()) {
             return next;
@@ -189,7 +277,8 @@ final class Blame {
                 var top = at.get().top();
                 var path = at.get().path();
                 var head = at.get().head();
-                yield Next.of(m, Cmd.perform(() -> git.blame(top, path, text.toString()), r -> new Blamed(file, text, head, r)));
+                yield Next.of(m, Cmd.perform(() -> new Read(git.blame(top, path, text.toString()),
+                        java.time.Instant.now()), r -> new Blamed(file, text, head, r)));
             }
             case Blamed(var file, var text, var head, var lines) -> {
                 var entry = entries.get(file);
@@ -197,8 +286,13 @@ final class Blame {
                     yield Next.of(m);
                 }
                 var blame = new HashMap<>(entries);
-                blame.put(file, lines.fold(l -> (Entry) new Known(text, head, l), e -> new Failed(text, head)));
+                blame.put(file, lines.fold(l -> (Entry) new Known(text, head, l.lines(), l.at()), e -> new Failed(text, head)));
                 yield Next.of(with(m, blame));
+            }
+            case Rested(var file, var line) -> {
+                var c = m.projects().changes();
+                yield c.pause().filter(p -> p.at(file, line) && !p.rested()).isEmpty() ? Next.of(m)
+                        : Next.of(m.projects(m.projects().changes(c.pause(Optional.of(new Pause(file, line, true))))));
             }
             case ShowLineCommit() -> {
                 var d = m.doc();
@@ -260,10 +354,39 @@ final class Blame {
      * is selected and nothing else is shown there (a predicted rest of the line comes first).
      */
     static Node.Editor<Pad.Msg> decorate(Node.Editor<Pad.Msg> editor, Pad.Model m, Pad.Doc d, Theme t) {
-        if (!m.prefs().blame() || editor.assist().ghost().isPresent() || d.caret().selected() != 0) {
+        if (!m.prefs().blame() || editor.assist().ghost().isPresent() || d.caret().selected() != 0 || !rested(m, d)) {
             return editor;
         }
-        return lineCommit(m, d).map(c -> editor.ghost(Optional.of(new Ghost(endOfLine(d.text(), d.caret().index()),
-                "      " + label(c), t.mutedForeground().withAlpha(0.75))))).orElse(editor);
+        var o = m.prefs().options();
+        var known = d.path().map(m.projects().changes().blame()::get).orElse(null);
+        var now = known instanceof Known k && o.choice(GitAiSettings.BLAME_DATE, GitAiSettings.DateStyle.class)
+                == GitAiSettings.DateStyle.RELATIVE ? Optional.of(k.at()) : Optional.<java.time.Instant>empty();
+        int end = endOfLine(d.text(), d.caret().index());
+        int start = Chars.lastIndexOf(d.text(), '\n', end - 1) + 1;
+        int spaces = gap(columns(Chars.substring(d.text(), start, end), d.indent()), o.integer(GitAiSettings.BLAME_PADDING),
+                o.integer(GitAiSettings.BLAME_COLUMN));
+        return lineCommit(m, d).map(c -> editor.ghost(Optional.of(new Ghost(end, " ".repeat(spaces)
+                + label(c, o.bool(GitAiSettings.BLAME_SUMMARY), now), t.mutedForeground().withAlpha(0.75)))))
+                .orElse(editor);
+    }
+
+    /** Whether the caret rested on its line long enough for the blame to show: always when there is no delay. */
+    static boolean rested(Pad.Model m, Pad.Doc d) {
+        if (m.prefs().options().integer(GitAiSettings.BLAME_DELAY) == 0) {
+            return true;
+        }
+        int line = lineOf(d.text(), d.caret().index());
+        return d.path().flatMap(f -> m.projects().changes().pause().filter(p -> p.at(f, line))).filter(Pause::rested)
+                .isPresent();
+    }
+
+    /** How many columns {@code line} takes, a tab reaching the next stop of {@code indent}'s width. Pure. */
+    static int columns(String line, lotus.api.Indent indent) {
+        int tab = Math.max(1, indent.tabs() ? 4 : indent.unit().length());
+        int col = 0;
+        for (int i = 0; i < line.length(); i++) {
+            col = line.charAt(i) == '\t' ? (col / tab + 1) * tab : col + 1;
+        }
+        return col;
     }
 }

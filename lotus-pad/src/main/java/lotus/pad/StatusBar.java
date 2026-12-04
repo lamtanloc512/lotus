@@ -167,6 +167,15 @@ final class StatusBar {
                 .filter(s -> s == Lsp.ServerState.READY || s == Lsp.ServerState.LOADING).isPresent();
     }
 
+    /** {@link #selection(Pad.Doc)}, or as {@code line_indicator_format} {@code short} says: "3, 120" and "120". */
+    static String selection(Pad.Model m, Pad.Doc d) {
+        var full = selection(d);
+        if (full.isEmpty() || !m.prefs().options().text("line_indicator_format").equals("short")) {
+            return full;
+        }
+        return full.replace(" lines", "").replace(" chars", "").replace(" char", "");
+    }
+
     /** "3 lines, 120 chars" for a selection over lines, "120 chars" within one, {@code ""} for a bare caret. */
     static String selection(Pad.Doc d) {
         var c = d.caret();
@@ -258,7 +267,7 @@ final class StatusBar {
         if (agent) { // the Editor view's pages are on its activity bar
             left.add(toggle(k, Icons.FOLDER, m.sidebar(), new Pad.ToggleSidebar(), LEFT_TOGGLES).key("pages"));
         }
-        if (!agent) {
+        if (!agent && Workbench.on(m, "diagnostics.button")) {
             problems(m, k, left);
         }
         m.doc().filter(_ -> !agent).flatMap(d -> atCaret(m, d)).ifPresent(p -> left.add(message(k, p).key("message")));
@@ -278,8 +287,11 @@ final class StatusBar {
         m.keys().waitingLabel(lotus.api.Platform.current())
                 .ifPresent(label -> right.add(text(k, label, t.foreground(), 0).key("chord")));
         m.tab().filter(_ -> !agent).ifPresent(tab -> facts(m, k, tab, right));
-        right.add(toggle(k, Icons.TERMINAL, m.terminals().open() && !m.terminals().shown().isEmpty(), new Terminals.Toggle(),
-                RIGHT_TOGGLES).key("terminal"));
+        if (Workbench.on(m, "terminal.button")) {
+            int count = m.prefs().options().bool(TerminalSettings.COUNT_BADGE) ? m.terminals().tabs().size() : 0;
+            right.add(toggle(k, Icons.TERMINAL, m.terminals().open() && !m.terminals().shown().isEmpty(),
+                    new Terminals.Toggle(), RIGHT_TOGGLES, count).key("terminal"));
+        }
         right.add(toggle(k, Icons.PANEL_RIGHT, m.harness().layout().right(), new Harness.ToggleRight(), RIGHT_TOGGLES)
                 .key("right"));
         var row = new ArrayList<Node.Keyed<Pad.Msg>>(left);
@@ -291,10 +303,20 @@ final class StatusBar {
 
     /** An icon toggle: dim until the pointer comes, tinted while its panel shows. */
     private static Node.Box<Pad.Msg> toggle(Kit<Pad.Msg> k, Icon icon, boolean on, Pad.Msg press, int rank) {
+        return toggle(k, icon, on, press, rank, 0);
+    }
+
+    /** {@link #toggle(Kit, Icon, boolean, Pad.Msg, int)} with {@code count} after the icon, when above 0. */
+    private static Node.Box<Pad.Msg> toggle(Kit<Pad.Msg> k, Icon icon, boolean on, Pad.Msg press, int rank,
+                                            int count) {
         var t = k.theme();
-        var button = k.item(Kit.Size.XS, on, List.<Node<Pad.Msg>>of(
-                k.icon(icon, k.metrics(Kit.Size.SM).icon()).color(on ? t.selectedForeground() : t.mutedForeground())))
-                .onPress(press);
+        var tint = on ? t.selectedForeground() : t.mutedForeground();
+        var parts = new ArrayList<Node<Pad.Msg>>();
+        parts.add(k.icon(icon, k.metrics(Kit.Size.SM).icon()).color(tint));
+        if (count > 0) {
+            parts.add(k.text(String.valueOf(count), Type.XS).color(tint));
+        }
+        var button = k.item(Kit.Size.XS, on, parts).onPress(press);
         return rank > 0 ? rank(button, rank) : button;
     }
 
@@ -410,23 +432,37 @@ final class StatusBar {
                 .onPressAt(ServerMenu::new);
     }
 
+    /** Whether the bar names {@code d}'s encoding, as {@code status_bar.active_encoding_button} says. */
+    static boolean encoding(Pad.Model m, Pad.Doc d) {
+        return switch (m.prefs().options().choice("status_bar.active_encoding_button", Workbench.Encoding.class)) {
+            case ALWAYS -> true;
+            case NEVER -> false;
+            case NON_UTF8 -> !d.encoding().equalsIgnoreCase("UTF-8");
+        };
+    }
+
     /** What the shown tab says of itself, in the order the bar draws it. */
     private static void facts(Pad.Model m, Kit<Pad.Msg> k, Pad.Tab tab, List<Node.Keyed<Pad.Msg>> out) {
         var t = k.theme();
         switch (tab) {
             case Pad.Doc d -> {
-                var selected = selection(d);
-                if (!selected.isEmpty()) {
+                var selected = selection(m, d);
+                boolean position = Workbench.on(m, "status_bar.cursor_position_button");
+                if (!selected.isEmpty() && position) {
                     out.add(text(k, selected, t.mutedForeground(), SELECTION).key("selection"));
                 }
-                out.add(pressText(k, caret(d), t.mutedForeground(), new Pad.GoToLineShow(), 0).key("caret"));
-                out.add(text(k, PadView.language(d), t.mutedForeground(), LANGUAGE).key("language"));
-                if (!d.encoding().equalsIgnoreCase("UTF-8")) {
+                if (position) {
+                    out.add(pressText(k, caret(d), t.mutedForeground(), new Pad.GoToLineShow(), 0).key("caret"));
+                }
+                if (Workbench.on(m, "status_bar.active_language_button")) {
+                    out.add(text(k, PadView.language(d), t.mutedForeground(), LANGUAGE).key("language"));
+                }
+                if (encoding(m, d)) {
                     out.add(pressText(k, Disk.shortLabel(d.encoding()), t.mutedForeground(), new Encodings.Show(
                             d.dirty() || d.path().isEmpty() ? Pad.Panel.SAVE_ENCODING : Pad.Panel.REOPEN_ENCODING),
                             ENCODING).key("encoding"));
                 }
-                if (d.eol() != Disk.Eol.LF) {
+                if (d.eol() != Disk.Eol.LF || Workbench.on(m, "status_bar.line_endings_button")) {
                     out.add(text(k, d.eol().label(), t.mutedForeground(), ENDS).key("ends"));
                 }
                 out.add(pressText(k, d.indent().label(), t.mutedForeground(), new Pad.CycleIndent(), INDENT).key("indent"));

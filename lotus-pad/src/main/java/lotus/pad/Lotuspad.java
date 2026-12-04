@@ -102,6 +102,8 @@ public final class Lotuspad {
         }
         if (restoring) {
             begin = begin.combine(Workspace.restore(env, dir));
+        } else {
+            begin = begin.combine(Terminals.startOpen(start, env));
         }
         return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
                 (m, msg) -> Workspace.follow(Panes.step(m, msg, env), env)).withFaults(Diagnostics.Faulted::new);
@@ -168,7 +170,7 @@ public final class Lotuspad {
             System.err.println("lotuspad: cannot follow changes on disk: " + e.getMessage());
             watcher = Pad.Watcher.NONE;
         }
-        var agents = new ScopeAgents(prefs.agent(), ConsoleLogin.find(path).map(ConsoleLogin::new),
+        var agents = new ScopeAgents(GitAiSettings.agent(prefs), ConsoleLogin.find(path).map(ConsoleLogin::new),
                 () -> lotus.agent.codex.Codex.find(path).map(c -> new lotus.agent.codex.Codex(c, path)),
                 () -> lotus.agent.claude.ClaudeCode.find(path).map(c -> new lotus.agent.claude.ClaudeCode(c, path)));
         agents.languages(languages); // the agent hears the servers' problems after its edits
@@ -267,18 +269,36 @@ public final class Lotuspad {
         return Path.of(System.getProperty("user.home"), ".lotuspad", "settings.properties");
     }
 
+    /** The settings as kept, with the user's {@code settings.json} over them when there is one. */
     static Prefs loadPrefs() {
+        Prefs prefs;
         try {
-            return Prefs.parse(Files.readString(prefsFile()));
+            prefs = Prefs.parse(Files.readString(prefsFile()));
         } catch (java.io.IOException e) {
-            return Prefs.DEFAULT;
+            prefs = Prefs.DEFAULT;
+        }
+        var json = SettingsFile.user(Path.of(System.getProperty("user.home")));
+        try {
+            return Files.exists(json) ? SettingsFile.apply(prefs, SettingsFile.read(Files.readString(json))) : prefs;
+        } catch (java.io.IOException e) {
+            return prefs;
         }
     }
 
+    /**
+     * Keeps {@code prefs}, and writes the user's {@code settings.json} unless it already says what they say (so a file
+     * the user saved keeps its comments and layout).
+     */
     private static void savePrefs(Prefs prefs) {
         try {
             Files.createDirectories(prefsFile().getParent());
             Files.writeString(prefsFile(), prefs.print());
+            var json = SettingsFile.user(Path.of(System.getProperty("user.home")));
+            var text = SettingsFile.print(prefs);
+            if (!Files.exists(json) || !SettingsFile.read(Files.readString(json)).values()
+                    .equals(SettingsFile.read(text).values())) {
+                Files.writeString(json, text);
+            }
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
         }

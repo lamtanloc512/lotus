@@ -425,6 +425,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                     }
                 }
                 case Interaction.TextInputEnabled<M>(var on) -> window.setTextInputEnabled(on);
+                case Interaction.HidePointer<M> _ -> window.hideMouseCursorUntilMoved(true);
                 case Interaction.MoveWindow<M>(var clicks) -> {
                     try {
                         MacApp.titlebarPress(clicks);

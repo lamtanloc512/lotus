@@ -769,7 +769,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
             Servers.Msg, StatusBar.Msg,
-            Settings.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg {
+            Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1014,7 +1014,8 @@ public final class Pad {
 
     /** List the root and index it. */
     static Cmd<Msg> start(Path root) {
-        return Cmd.batch(list(root), Cmd.perform(() -> Disk.index(root, INDEX_LIMIT), Indexed::new));
+        return Cmd.batch(list(root), Cmd.perform(() -> Disk.index(root, INDEX_LIMIT), Indexed::new),
+                SettingsFile.readProject(root));
     }
 
     static Cmd<Msg> list(Path folder) {
@@ -1212,6 +1213,10 @@ public final class Pad {
         default void terminal(Path folder) throws Exception {
         }
 
+        /** Plays the system's alert sound. */
+        default void beep() throws Exception {
+        }
+
         /**
          * What {@code git args} prints in {@code folder}, or nothing when git fails there (not a repository, or no
          * git). Runs git for real; ten seconds at most.
@@ -1268,7 +1273,7 @@ public final class Pad {
                  Harness.Done _, Harness.Configured _, Harness.Kept _, Harness.StoredListed _, Harness.ModelsListed _, Harness.Second _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.LinkOver _, Code.LinkDue _, Code.LinkProbed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
                  Code.Highlighted _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
-                 Code.EditWritten _, Code.Commanded _, Code.Recheck _, Code.Restarted _, Code.ServerSettingsReady _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Tasks.Found _, Hunks.Staged _ -> true;
+                 Code.EditWritten _, Code.Commanded _, Code.Recheck _, Code.Restarted _, Code.ServerSettingsReady _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Blame.Rested _, Tasks.Found _, Hunks.Staged _ -> true;
             case ModelMenu.Msg x -> ModelMenu.background(x);
             case Terminals.Msg t -> Terminals.background(t);
             case Servers.Msg s -> Servers.background(s);
@@ -1308,8 +1313,8 @@ public final class Pad {
         if (m.menu().isPresent() && !(msg instanceof Menus.ShowMenu) && !background(msg)) {
             m = m.menu(Optional.empty()); // whatever the user does next, the menu closes
         }
-        var next = Outline.follow(Blame.follow(Changes.follow(m, msg, Code.follow(m, msg, react(m, msg, env), env), env), env),
-                env);
+        var next = Workbench.reveal(m, Outline.follow(Blame.follow(Changes.follow(m, msg, Code.follow(m, msg,
+                react(m, msg, env), env), env), env), env));
         var folders = watched(next.state());
         if (env.watcher() == Watcher.NONE || folders.equals(watched(m)) && !(msg instanceof FolderChosen)) {
             return next;
@@ -1328,6 +1333,9 @@ public final class Pad {
         }
         var model = m;
         return switch (msg) {
+            case Quit() when !model.quitArmed() && Workbench.on(model, "confirm_quit")
+                    && model.docs().stream().noneMatch(Tab::dirty) ->
+                    Next.of(model.quit(true).notice("\u2318Q again to quit"));
             case Quit() -> {
                 long unsaved = model.docs().stream().filter(Tab::dirty).count();
                 if (!model.quitArmed() && env.backups() != HotExit.Backups.NONE && HotExit.keeps(model)) {
@@ -1362,6 +1370,7 @@ public final class Pad {
             case Quit _, Quitting _ -> throw new IllegalStateException("handled in update");
             case Harness.Msg h -> Harness.update(m, h, env);
             case Settings.Msg x -> Settings.update(m, x, env);
+            case SettingsFile.Msg x -> SettingsFile.update(m, x, env);
             case InlineEdit.Msg x -> InlineEdit.update(m, x, env);
             case Predict.Msg x -> Predict.update(m, x, env);
             case Symbols.Msg x -> Symbols.update(m, x, env);
@@ -1416,7 +1425,8 @@ public final class Pad {
                         : Next.of(next);
             }
             case Indexed(var files) -> Next.of(files.fold(m::index, err -> m.notice("Cannot index the folder: " + err)));
-            case Open(var file, var keep) -> {
+            case Open(var file, var asked) -> {
+                boolean keep = Workbench.keeps(m, asked);
                 for (int i = 0; i < m.docs().size(); i++) {
                     if (m.docs().get(i).path().equals(Optional.of(file))) {
                         var shown = m.docs(m.docs(), i).panel(Panel.NONE).notice("");
@@ -1429,8 +1439,18 @@ public final class Pad {
             case Opened(var file, var loaded, var keep) when m.docs().stream()
                     .anyMatch(d -> d.path().equals(Optional.of(file))) -> step(m, new Open(file, keep), env); // a double click overtook the read
             case Opened(var file, var loaded, var keep) -> loaded.fold(
-                    contents -> Next.of(opened(m.notice(""), tab(m.nextId(), file, contents, !keep, m.prefs().indent())),
-                            contents instanceof Disk.Text ? Saves.configure(m.nextId(), file) : Cmd.none()),
+                    contents -> {
+                        int id = m.nextId();
+                        var shown = Next.<Model, Msg>of(opened(m.notice(""), tab(id, file, contents, !keep, m.prefs().indent())),
+                                contents instanceof Disk.Text ? Saves.configure(id, file) : Cmd.none());
+                        if (!(contents instanceof Disk.Text) || !m.prefs().options().bool(
+                                "markdown_preview.open_markdown_files_in_preview")
+                                || !Languages.of(file.getFileName().toString()).name().equals("Markdown")) {
+                            return shown;
+                        }
+                        var preview = MdPreview.update(shown.state(), new MdPreview.OpenHere(id), env);
+                        return Next.of(preview.state(), shown.cmd().combine(preview.cmd()));
+                    },
                     err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Could not open " + file.getFileName(), err));
             case ResizeSidebar(var drag, var lead) -> { // narrower than the least width it closes; the same drag can open it again
                 float others = lead + PadView.CONTENT_BASIS + SPLITTER
@@ -1465,6 +1485,7 @@ public final class Pad {
                 if (!cmds.isEmpty()) {
                     cmds.add(Cmd.perform(() -> Disk.index(m.root(), INDEX_LIMIT), Indexed::new));
                 }
+                cmds.add(Workbench.askGone(m, folders));
                 Cmd<Msg> all = Cmd.none();
                 for (var c : cmds) {
                     all = all.combine(c);
@@ -1520,6 +1541,7 @@ public final class Pad {
             case Toasts.Msg t -> Toasts.update(m, t);
             case Unsaved.Msg u -> Unsaved.update(m, u, env);
             case MdPreview.Msg u -> MdPreview.update(m, u, env);
+            case Workbench.Msg u -> Workbench.update(m, u);
             case Edit(var change) -> {
                 var edited = m.doc().map(d -> m.doc(d.text(change.after()))).orElse(m);
                 yield Next.of(edited, Predict.typed(edited).combine(HotExit.typed(edited)));
@@ -1529,7 +1551,9 @@ public final class Pad {
             case Cycle(var delta) -> Next.of(m.docs().isEmpty() ? m
                     : m.docs(m.docs(), Math.floorMod(m.active() + delta, m.docs().size())));
             case Close(var i) -> close(m, i);
-            case CloseActive() -> m.active() < 0 ? Next.of(m) : close(m, m.active());
+            case CloseActive() -> m.active() >= 0 ? close(m, m.active())
+                    : m.docs().isEmpty() && m.harness().view() == Harness.View.EDITOR
+                    && Workbench.closesWindow(m, lotus.api.Platform.current()) ? react(m, new Quit(), env) : Next.of(m);
             case NewDoc() -> {
                 int n = 1;
                 for (var d : m.docs()) {
@@ -1537,7 +1561,7 @@ public final class Pad {
                         n++;
                     }
                 }
-                yield Next.of(m.added(new Doc(m.nextId(), Optional.empty(), "Untitled " + n, "", "", Eol.LF,
+                yield Next.of(m.added(new Doc(m.nextId(), Optional.empty(), "Untitled " + n, "", "", Saves.newEol(m.prefs()),
                         new Position(1, 1, 0, 0), m.prefs().indent())));
             }
             case Save() when readOnly(m) -> refuse(m);
@@ -1554,8 +1578,8 @@ public final class Pad {
                 for (var d : m.docs()) {
                     docs.add(d.id() == id ? d.asText().<Tab>map(x -> x.savedAs(file, text)).orElse(d) : d);
                 }
-                return Code.saved(UserKeys.saved(m.docs(docs, m.active()).panel(m.panel() == Panel.SAVE_AS ? Panel.NONE : m.panel())
-                        .notice("Saved " + m.root().relativize(file.toAbsolutePath()).toString()), file, text), file, env);
+                return SettingsFile.saved(Code.saved(UserKeys.saved(m.docs(docs, m.active()).panel(m.panel() == Panel.SAVE_AS ? Panel.NONE : m.panel())
+                        .notice("Saved " + m.root().relativize(file.toAbsolutePath()).toString()), file, text), file, env), file, text, env);
             }, err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Could not save", err));
             case SaveAsShow() -> m.doc().map(d -> saveAsShow(m, d)).orElse(Next.of(m));
             case SaveAsPath(var p) -> Next.of(m.texts(m.find(), m.replace(), m.query(), p));
@@ -1568,7 +1592,7 @@ public final class Pad {
                 yield Saves.save(m, m.doc().get(), file);
             }
             case FindShow() -> m.tab().orElse(null) instanceof Results r ? References.update(m, new References.FocusFilter(r.id()), env)
-                    : Next.of(m.textless() ? m : m.panel(Panel.FIND).notice(""));
+                    : Next.of(m.textless() ? m : FindBar.opened(m));
             case FindText(var t) -> Next.of(FindBar.text(m, t));
             case ReplaceText(var t) -> Next.of(m.texts(m.find(), t, m.query(), m.saveAs()));
             case FindNext() -> Next.of(FindBar.next(m));
@@ -1593,14 +1617,15 @@ public final class Pad {
                         : Next.of(m.panel(Panel.NONE).found(Optional.of(new TextRange(at.get().index(), at.get().index()))));
             }
             case Query(var q) -> Next.of(m.texts(m.find(), m.replace(), q, m.saveAs()).quick(0));
-            case QuickPick(var file) -> step(m, new Open(file, true), env);
+            case QuickPick(var file) -> step(m, new Open(file, Workbench.keepsFromFinder(m)), env);
             case QuickMove(var delta) -> {
                 int n = QuickOpen.hits(m).size();
                 yield Next.of(n == 0 ? m : m.quick(Math.floorMod(m.quick() + delta, n)));
             }
             case QuickFirst() -> {
                 var hits = QuickOpen.hits(m);
-                yield hits.isEmpty() ? Next.of(m) : step(m, new Open(hits.get(Math.clamp(m.quick(), 0, hits.size() - 1)), true), env);
+                yield hits.isEmpty() ? Next.of(m) : step(m, new Open(hits.get(Math.clamp(m.quick(), 0, hits.size() - 1)),
+                        Workbench.keepsFromFinder(m)), env);
             }
             case ToggleSidebar() -> Next.of(m.sidebar(!m.sidebar()));
         };
@@ -1630,7 +1655,7 @@ public final class Pad {
                 }
             }
         }
-        return m.added(d);
+        return Workbench.limited(m.added(d));
     }
 
     /** Tab {@code i} kept. */
@@ -1677,7 +1702,7 @@ public final class Pad {
         } else if (i < m.active()) {
             active = m.active() - 1; // a tab on the left went: the shown one moves left
         } else if (i == m.active()) {
-            active = Math.min(i, docs.size() - 1); // the shown one went: show its neighbour
+            active = Workbench.afterClose(m, i, docs.size()); // the shown one went: show its neighbour
         } else {
             active = m.active();
         }

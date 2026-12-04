@@ -64,13 +64,32 @@ final class FindBar {
                 .filter(r -> !Optional.of(r).equals(m.found()));
     }
 
-    /** The find text became {@code text}: select the first match from the selection's start, so typing refines in place. */
+    /**
+     * The bar opened: from closed, with the options the settings start find with and the text at the caret as they
+     * say ({@link Workbench#seed}), its first match selected.
+     */
+    static Model opened(Model m) {
+        if (m.panel() == Panel.FIND) {
+            return m.notice("");
+        }
+        var find = m.find().options(Workbench.searchDefaults(m));
+        var seed = Workbench.seed(m);
+        var next = m.panel(Panel.FIND).notice("").texts(seed.map(find::text).orElse(find), m.replace(), m.query(),
+                m.saveAs());
+        return seed.isPresent() ? search(next) : next;
+    }
+
+    /**
+     * The find text became {@code text}: select the first match from the selection's start, so typing refines in
+     * place; with {@code search.search_on_type} off, only Enter searches.
+     */
     static Model text(Model m, String text) {
-        return search(m.texts(m.find().text(text), m.replace(), m.query(), m.saveAs()));
+        var typed = m.texts(m.find().text(text), m.replace(), m.query(), m.saveAs());
+        return Workbench.on(m, "search.search_on_type") ? search(typed) : typed.found(Optional.empty());
     }
 
     private static Model search(Model m) {
-        return m.doc().map(d -> Search.next(d.text(), m.find(), start(d)).fold(
+        return m.doc().map(d -> Search.next(d.text(), find(m), start(d)).fold(
                 r -> m.found(r), err -> m.found(Optional.empty()))).orElse(m.found(Optional.empty()));
     }
 
@@ -78,15 +97,24 @@ final class FindBar {
         return d.caret().start();
     }
 
-    /** Select the next match after the caret. */
+    /** What the find runs as: {@link Workbench#effective}. */
+    static Search.Find find(Model m) {
+        return Workbench.effective(m, m.find());
+    }
+
+    /** Select the next match after the caret; past the last, the first unless {@code search_wrap} is off. */
     static Model next(Model m) {
-        return m.doc().map(d -> Search.next(d.text(), m.find(), d.caret().end())
+        boolean wrap = Workbench.on(m, "search_wrap");
+        return m.doc().map(d -> Search.next(d.text(), find(m), d.caret().end())
+                .map(r -> r.filter(x -> wrap || x.start() >= d.caret().end()))
                 .fold(r -> found(m, r), err -> m)).orElse(m);
     }
 
-    /** Select the match before the selection. */
+    /** Select the match before the selection; before the first, the last unless {@code search_wrap} is off. */
     static Model previous(Model m) {
-        return m.doc().map(d -> Search.previous(d.text(), m.find(), d.caret().start() - 1)
+        boolean wrap = Workbench.on(m, "search_wrap");
+        return m.doc().map(d -> Search.previous(d.text(), find(m), d.caret().start() - 1)
+                .map(r -> r.filter(x -> wrap || x.start() < d.caret().start()))
                 .fold(r -> found(m, r), err -> m)).orElse(m);
     }
 
@@ -101,11 +129,11 @@ final class FindBar {
         }
         var d = m.doc().get();
         var r = m.found().get();
-        return Search.replaceOne(d.text().toString(), m.find(), r, m.replace()).fold(replaced -> replaced.map(text -> {
+        return Search.replaceOne(d.text().toString(), find(m), r, m.replace()).fold(replaced -> replaced.map(text -> {
             int delta = text.length() - d.text().length();
             var after = m.doc(d.text(text)).texts(m.find().options(shift(m.find().options(), delta)), m.replace(),
                     m.query(), m.saveAs());
-            return Search.next(text, after.find(), r.start() + r.length() + delta)
+            return Search.next(text, find(after), r.start() + r.length() + delta)
                     .fold(n -> after.found(n), err -> after.found(Optional.empty()));
         }).orElseGet(() -> next(m)), err -> m.notice("Cannot replace: " + err));
     }
@@ -116,7 +144,7 @@ final class FindBar {
             return m;
         }
         var d = m.doc().get();
-        return Search.replaceAll(d.text().toString(), m.find(), m.replace()).fold(done -> {
+        return Search.replaceAll(d.text().toString(), find(m), m.replace()).fold(done -> {
             int delta = done.text().length() - d.text().length();
             return m.doc(d.text(done.text())).texts(m.find().options(shift(m.find().options(), delta)), m.replace(),
                             m.query(), m.saveAs()).found(Optional.empty())
@@ -135,7 +163,7 @@ final class FindBar {
         var ui = k.ui();
         var t = k.theme();
         var o = m.find().options();
-        var found = m.doc().map(d -> Search.all(d.text(), m.find(), COUNTED))
+        var found = m.doc().map(d -> Search.all(d.text(), find(m), COUNTED))
                 .orElse(lotus.api.Result.ok(java.util.List.of()));
         var error = found instanceof lotus.api.Result.Err<java.util.List<TextRange>>(var message) ? message : null;
         int count = found instanceof lotus.api.Result.Ok<java.util.List<TextRange>>(var list) ? list.size() : 0;

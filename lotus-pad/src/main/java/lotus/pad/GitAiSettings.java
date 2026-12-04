@@ -1,0 +1,114 @@
+package lotus.pad;
+
+import static lotus.pad.SettingsCatalog.choice;
+import static lotus.pad.SettingsCatalog.list;
+import static lotus.pad.SettingsCatalog.number;
+import static lotus.pad.SettingsCatalog.toggle;
+
+import java.util.List;
+import lotus.agent.scope.AgentOptions;
+
+/**
+ * The settings of the Version Control, AI and Agent pages kept in {@link Options}, as {@link SettingsCatalog} lists
+ * them, and the readings of them the views and updates share. Pure data.
+ */
+final class GitAiSettings {
+
+    private GitAiSettings() {
+    }
+
+    static final String DISABLE_GIT = "git.disable_git";
+    static final String GIT_STATUS = "git.enable_status";
+    static final String GIT_GUTTER = "git.git_gutter";
+    static final String STAGE_RESTORE = "git.show_stage_restore_buttons";
+    static final String BLAME_SUMMARY = "git.inline_blame.show_commit_summary";
+    static final String BLAME_DATE = "git.inline_blame.date_style";
+    static final String BLAME_DELAY = "git.inline_blame.delay_ms";
+    static final String BLAME_PADDING = "git.inline_blame.padding";
+    static final String BLAME_COLUMN = "git.inline_blame.min_column";
+    static final String AUTO_FETCH = "git.auto_fetch.enabled";
+    static final String FETCH_EVERY = "git.auto_fetch.interval_secs";
+    static final String PREDICT_GLOBS = "edit_predictions.disabled_globs";
+    static final String PREDICT_SCOPES = "edit_predictions_disabled_in";
+    static final String EXPAND_EDITS = "agent.expand_edit_card";
+    static final String EXPAND_COMMANDS = "agent.expand_terminal_card";
+    static final String THINKING = "agent.thinking_display";
+    static final String TURN_STATS = "agent.show_turn_stats";
+    static final String MODIFIER_SENDS = "agent.use_modifier_to_send";
+    static final String MIN_LINES = "agent.message_editor_min_lines";
+    static final String AUTO_COMPACT = "agent.auto_compact.enabled";
+    static final String PLAN_REMINDER = "agent.plan_reminder";
+    static final String NOTIFY = "agent.notify_when_agent_waiting";
+
+    /** The files edit prediction leaves alone by default: secrets. */
+    static final String SECRETS = "**/.env*, **/*.pem, **/*.key, **/*.cert, **/*.crt, **/.dev.vars, **/secrets.yml";
+
+    /** How a thinking block shows until the user opens or closes it. */
+    enum Thinking {
+        /** Open while it is the newest thing a working agent did, then closed. */
+        AUTO,
+        /** Always open. */
+        EXPANDED,
+        /** Always closed. */
+        COLLAPSED
+    }
+
+    /** How the blame's date is written. */
+    enum DateStyle { RELATIVE, ABSOLUTE }
+
+    static List<Setting> all() {
+        var v = Settings.Section.GIT;
+        var ai = Settings.Section.MODEL;
+        var a = Settings.Section.AGENT;
+        return List.of(
+                toggle(BLAME_SUMMARY, v, "Inline blame", "Commit message", "The blame ends with the subject of the"
+                        + " commit.", true),
+                choice(BLAME_DATE, v, "Inline blame", "Date", "When the line was last changed.", "absolute",
+                        "absolute", "Date (2026-11-30)", "relative", "Time ago (3 days ago)"),
+                number(BLAME_DELAY, v, "Inline blame", "Delay", "Milliseconds the caret rests on a line before its"
+                        + " blame shows.", 0, 0, 5_000, 100),
+                number(BLAME_PADDING, v, "Inline blame", "Space before", "Columns between the line's text and its"
+                        + " blame.", 6, 1, 40, 1),
+                number(BLAME_COLUMN, v, "Inline blame", "Least column", "The blame starts at this column at the"
+                        + " earliest, so short lines line theirs up.", 0, 0, 240, 10),
+                toggle(DISABLE_GIT, v, "Git", "Turn git off", "No diff bars, tints, blame or changes on the Git"
+                        + " page, even in a repository.", false),
+                toggle(GIT_STATUS, v, "Git", "Tint changed files", "Names in the folder panel take the colour of"
+                        + " their state in git: added, changed, deleted, ignored.", true),
+                choice(GIT_GUTTER, v, "Git", "Diff bars", "Bars in the editor's gutter where lines differ from"
+                        + " HEAD; a press shows the change.", "tracked_files", "tracked_files", "Show", "hide", "Hide"),
+                toggle(STAGE_RESTORE, v, "Git", "Stage and Restore buttons", "An open change in the editor has"
+                        + " buttons to stage it or put HEAD's lines back.", true),
+                toggle(AUTO_FETCH, v, "Fetch", "Fetch by itself", "Ask the remotes what they have every so often,"
+                        + " so the Git page knows what to pull.", false),
+                number(FETCH_EVERY, v, "Fetch", "Every", "Seconds between fetches.", 60, 15, 3_600, 15),
+                list(PREDICT_GLOBS, ai, "Edit predictions", "Not in these files", "Files whose text is never sent to"
+                        + " predict a line, as globs.", SECRETS, "**/.env*, **/*.pem"),
+                list(PREDICT_SCOPES, ai, "Edit predictions", "Not inside", "Where on a line no prediction is asked:"
+                        + " comment, string.", "", "comment, string"),
+                toggle(AUTO_COMPACT, a, "Sessions", "Offer a summary when full", "When the context reaches its"
+                        + " share, sum the conversation up in the background to go on from.", true),
+                toggle(PLAN_REMINDER, a, "Sessions", "Remind of the plan", "When the agent answers with steps of"
+                        + " its plan not done, it is asked once to review them.", true),
+                choice(NOTIFY, a, "Sessions", "Tell me when a session waits", "A notification when a session you"
+                        + " are not looking at finishes or needs an answer.", "always", "always", "Always", "never",
+                        "Never"),
+                toggle(EXPAND_EDITS, a, "Conversation", "Show edits open", "A finished edit shows its change without"
+                        + " a press.", false),
+                toggle(EXPAND_COMMANDS, a, "Conversation", "Show commands open", "A finished command shows what it"
+                        + " printed without a press.", false),
+                choice(THINKING, a, "Conversation", "Thinking", "How the model's thinking shows until you open or"
+                        + " close it.", "auto", "auto", "Open while new", "expanded", "Open", "collapsed", "Closed"),
+                toggle(TURN_STATS, a, "Conversation", "Time each turn", "Under the newest answer, how long its turn"
+                        + " took.", false),
+                toggle(MODIFIER_SENDS, a, "Composer", "Send with \u2318\u21a9", "Return breaks the line and"
+                        + " \u2318\u21a9 sends; \u2318\u21e7\u21a9 queues while the agent works.", false),
+                number(MIN_LINES, a, "Composer", "Least lines", "The height of the empty message box, in lines.", 1,
+                        1, 10, 1));
+    }
+
+    /** {@code p}'s agent options with what the agent settings of {@link Options} say. */
+    static AgentOptions agent(Prefs p) {
+        return p.agent().planReminder(p.options().bool(PLAN_REMINDER));
+    }
+}

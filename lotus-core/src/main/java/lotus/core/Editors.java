@@ -29,9 +29,11 @@ final class Editors {
      * @param folding    whether lines fold, and the gutter has room for the fold markers
      * @param minimap    whether the editor asks for a minimap
      * @param blocks     its {@link lotus.api.InlineBlock}s
+     * @param options    its {@link lotus.api.EditorOptions}
      */
     record Metrics(TextSpec spec, float lineHeight, float advance, float textLeft, float gutter, boolean wrap,
-                   boolean folding, boolean minimap, List<? extends lotus.api.InlineBlock<?>> blocks) {
+                   boolean folding, boolean minimap, List<? extends lotus.api.InlineBlock<?>> blocks,
+                   lotus.api.EditorOptions options) {
         /** The rows the blocks take above their lines, in the order given, their lines wrapped at {@code wrap}. */
         List<DisplayMap.Space> spaces(int wrap) {
             if (blocks.isEmpty()) {
@@ -49,7 +51,7 @@ final class Editors {
         }
         /** The width of the fold column, between the numbers and the text; 0 when lines do not fold. */
         float foldColumn() {
-            return folding && gutter > 0 ? FOLD_COLUMN * advance : 0;
+            return folding && options.foldMarkers() && gutter > 0 ? FOLD_COLUMN * advance : 0;
         }
 
         /** Where the line numbers end, from the editor's left edge: right-aligned, the fold column after them. */
@@ -69,13 +71,15 @@ final class Editors {
         float lineHeight = Math.max(1, text.measure("X", spec, Float.POSITIVE_INFINITY).height());
         float advance = Math.max(1, text.measure("0000000000", spec, Float.POSITIVE_INFINITY).width() / 10);
         boolean folding = ed.assist().folding() && ed.lineNumbers();
+        var options = ed.assist().options();
         float gutter = 0;
         if (ed.lineNumbers()) {
-            int digits = Math.max(3, String.valueOf(lineCount).length());
-            gutter = (digits + NUMBERS_BEFORE + NUMBERS_AFTER + (folding ? FOLD_COLUMN : 0)) * advance;
+            int digits = Math.max(options.minDigits(), String.valueOf(lineCount).length());
+            gutter = (digits + NUMBERS_BEFORE + NUMBERS_AFTER + (folding && options.foldMarkers() ? FOLD_COLUMN : 0))
+                    * advance;
         }
         return new Metrics(spec, lineHeight, advance, gutter + advance, gutter, ed.assist().wrap(), folding,
-                ed.assist().minimap(), ed.assist().inline().blocks());
+                ed.assist().minimap(), ed.assist().inline().blocks(), options);
     }
 
     /** The display columns a row holds when lines wrap in box {@code b}; 0 when they do not. */
@@ -83,6 +87,16 @@ final class Editors {
         if (!m.wrap()) {
             return 0;
         }
+        int fits = fits(m, b);
+        int column = m.options().wrapColumn();
+        if (column <= 0) {
+            return fits;
+        }
+        return Math.max(8, m.options().bounded() ? Math.min(fits, column) : column);
+    }
+
+    /** The display columns that fit in box {@code b}'s text area. */
+    private static int fits(Metrics m, Rect b) {
         float right = m.minimap() && b.width() >= MINI_WIDTH * 4 ? MINI_WIDTH : 0;
         return Math.max(8, (int) ((b.width() - m.textLeft() - right - m.advance()) / m.advance()));
     }
@@ -94,15 +108,25 @@ final class Editors {
                 m.spaces(wrap));
     }
 
-    /** How far the text can scroll up: until its last row sits at the bottom. */
+    /**
+     * How far the text can scroll up: until its last row sits at the bottom, or as far past it as
+     * {@link lotus.api.EditorOptions#beyond} says: the last row at the top, or a margin's rows past the bottom.
+     */
     static float maxY(DisplayMap map, Metrics m, Rect box) {
-        return Math.max(0, map.screenRows() * m.lineHeight() - box.height());
+        float rows = map.screenRows() * m.lineHeight();
+        float far = switch (m.options().beyond()) {
+            case OFF -> rows - box.height();
+            case ONE_PAGE -> rows - m.lineHeight();
+            case MARGIN -> rows - box.height() + m.options().verticalMargin() * m.lineHeight();
+        };
+        return Math.max(0, far);
     }
 
     /** How far the text can scroll left: until its longest line's end shows, with a little room; not when wrapping. */
     static float maxX(DisplayMap map, Metrics m, Rect box) {
-        if (map.wrap() > 0) {
-            return 0;
+        if (map.wrap() > 0) { // wider than the editor only when lines wrap at a column past its width
+            return map.wrap() <= fits(m, box) ? 0
+                    : Math.max(0, (map.wrap() + 2) * m.advance() + m.textLeft() - box.width());
         }
         return Math.max(0, (longest(map.lines()) + 2) * m.advance() + m.textLeft() - box.width());
     }
@@ -348,27 +372,38 @@ final class Editors {
         return java.util.OptionalInt.of(before);
     }
 
-    /** {@code area} scrolled just enough to show its caret, and kept in range. */
+    /**
+     * {@code area} scrolled just enough to show its caret with {@link lotus.api.EditorOptions#verticalMargin} rows
+     * above and below it (fewer when the editor is too short for them), and kept in range.
+     */
     static Interaction.Area reveal(Interaction.Area area, Metrics m, Rect box, TextMeasurer text) {
         var map = map(area, m, box);
         int caret = area.edit().shownCaret();
         int row = map.rowOf(caret);
         float top = top(map, row, m);
+        float margin = margin(m, box) * m.lineHeight();
         float y = area.scrollY();
-        if (top < y) {
-            y = top;
-        } else if (top + m.lineHeight() > y + box.height()) {
-            y = top + m.lineHeight() - box.height();
+        if (top - margin < y) {
+            y = top - margin;
+        } else if (top + m.lineHeight() + margin > y + box.height()) {
+            y = top + m.lineHeight() + margin - box.height();
         }
         float cx = x(map, row, caret, m, text);
         float width = box.width() - m.textLeft() - m.advance();
         float x = area.scrollX();
+        float side = m.options().horizontalMargin() * m.advance();
         if (cx < x) {
-            x = Math.max(0, cx - 4 * m.advance());
+            x = Math.max(0, cx - side);
         } else if (cx > x + width) {
-            x = cx - width + 4 * m.advance();
+            x = cx - width + side;
         }
         return area.scrolled(scrollX(x, map, m, box), Math.clamp(y, 0, maxY(map, m, box)));
+    }
+
+    /** The rows kept above and below the caret: the margin asked for, at most what leaves the caret's row room. */
+    static int margin(Metrics m, Rect box) {
+        int fits = (int) (box.height() / m.lineHeight());
+        return Math.clamp(m.options().verticalMargin(), 0, Math.max(0, (fits - 1) / 2));
     }
 
     /**
@@ -433,6 +468,8 @@ final class Editors {
         var edit = area.edit();
         var lines = Lines.of(edit.shown());
         var m = metrics(ed, lines.count(), text);
+        var options = m.options();
+        caretOn = caretOn || !options.blink();
         var b = box.bounds();
         var map = map(area, m, b);
         float left = b.x() + m.textLeft() - area.scrollX();
@@ -494,8 +531,7 @@ final class Editors {
             } else if (focused && caretOn) {
                 int row = map.rowOf(r.head());
                 if (row >= first && row <= last) {
-                    carets.add(new Rect(left + x(map, row, r.head(), m, text),
-                            b.y() + top(map, row, m) - area.scrollY(), Interaction.CARET_WIDTH, m.lineHeight()));
+                    carets.add(shaped(map, row, r.head(), m, b, area, text));
                 }
             }
         }
@@ -515,9 +551,7 @@ final class Editors {
         Optional<Rect> caret = Optional.empty();
         if (focused && caretOn && !edit.hasSelection()) {
             int at = edit.shownCaret();
-            int row = map.rowOf(at);
-            caret = Optional.of(new Rect(left + x(map, row, at, m, text), b.y() + top(map, row, m) - area.scrollY(),
-                    Interaction.CARET_WIDTH, m.lineHeight()));
+            caret = Optional.of(shaped(map, map.rowOf(at), at, m, b, area, text));
         }
         Optional<Rect> composition = edit.composition().map(c -> {
             int start = c.start();
@@ -566,7 +600,130 @@ final class Editors {
                 brackets, caret, carets, composition, guides, waves, links, minimap(id, ed, map, area, m, b),
                 bars(ed, map, first, last, m, b, area, pointer), ghost(ed, edit, map, first, last, m, b, left, area, text),
                 ellipses, gutterView(m, b, rows, pointer), tints, bands(ed, map, first, last, m, b, area),
-                blockRows(ed, map, m, b, area, left, bars), bars);
+                blockRows(ed, map, m, b, area, left, bars), bars,
+                decorations(ed, area, map, first, last, m, b, left, text));
+    }
+
+    /**
+     * The caret at offset {@code at} on row {@code row} in the shape the options ask for: a bar, or the cell of the
+     * character after it (half the font's advance wide at a line's end), whole or as a line under it.
+     */
+    private static Rect shaped(DisplayMap map, int row, int at, Metrics m, Rect b, Interaction.Area area,
+                               TextMeasurer text) {
+        float x = b.x() + m.textLeft() - area.scrollX() + x(map, row, at, m, text);
+        float y = b.y() + top(map, row, m) - area.scrollY();
+        var shape = m.options().caret();
+        if (shape == lotus.api.EditorOptions.Caret.BAR) {
+            return new Rect(x, y, Interaction.CARET_WIDTH, m.lineHeight());
+        }
+        var r = map.row(row);
+        int next = at < r.end() ? Graphemes.next(map.lines().text(), at) : at;
+        float width = next > at && next <= r.end() ? x(map, row, next, m, text) - x(map, row, at, m, text) : 0;
+        if (width <= 0) {
+            width = m.advance();
+        }
+        float under = Math.max(2, m.lineHeight() / 12);
+        return shape == lotus.api.EditorOptions.Caret.UNDERLINE
+                ? new Rect(x, y + m.lineHeight() - under, width, under)
+                : new Rect(x, y, width, m.lineHeight());
+    }
+
+    /** What the editor's options add to the rows on screen: the caret's line, the labels, white space, rulers. */
+    private static Interaction.Decorations decorations(Node.Editor<?> ed, Interaction.Area area, DisplayMap map,
+                                                       int first, int last, Metrics m, Rect b, float left,
+                                                       TextMeasurer text) {
+        var options = m.options();
+        var edit = area.edit();
+        boolean single = !edit.hasSelection() && area.extra().isEmpty();
+        int caretRow = map.rowOf(edit.shownCaret());
+        Optional<Rect> line = Optional.empty();
+        Optional<Rect> gutterLine = Optional.empty();
+        int active = -1;
+        if (caretRow >= first && caretRow <= last) {
+            active = caretRow - first;
+            float y = b.y() + top(map, caretRow, m) - area.scrollY();
+            var how = options.currentLine();
+            if (single && (how == lotus.api.EditorOptions.LineHighlight.LINE
+                    || how == lotus.api.EditorOptions.LineHighlight.ALL)) {
+                line = Optional.of(new Rect(b.x() + m.gutter(), y, Math.max(0, textRight(ed, b) - b.x() - m.gutter()),
+                        m.lineHeight()));
+            }
+            if (single && m.gutter() > 0 && (how == lotus.api.EditorOptions.LineHighlight.GUTTER
+                    || how == lotus.api.EditorOptions.LineHighlight.ALL)) {
+                gutterLine = Optional.of(new Rect(b.x(), y, m.gutter(), m.lineHeight()));
+            }
+        }
+        var labels = m.gutter() > 0 && options.numbers() != lotus.api.EditorOptions.Numbers.ABSOLUTE
+                ? Decor.labels(map, first, last, edit.shownCaret(), options.numbers()) : List.<String>of();
+        var spaces = new ArrayList<Rect>();
+        var tabs = new ArrayList<Rect>();
+        if (options.whitespace() != lotus.api.EditorOptions.Whitespace.NONE) {
+            var selected = new ArrayList<lotus.api.TextRange>();
+            if (edit.hasSelection() && !edit.composing()) {
+                selected.add(new lotus.api.TextRange(edit.selectionStart(), edit.selectionEnd()));
+            }
+            for (var r : area.extra()) {
+                if (!r.empty() && r.end() <= edit.shown().length()) {
+                    selected.add(new lotus.api.TextRange(r.start(), r.end()));
+                }
+            }
+            var lines = map.lines();
+            var shown = lines.text();
+            for (int i = first; i <= last; i++) {
+                var r = map.row(i);
+                if (r.end() - r.start() > LONG_ROW) {
+                    continue;
+                }
+                float y = b.y() + top(map, i, m) - area.scrollY();
+                for (int k : Decor.whitespace(shown, lines.start(r.line()), lines.end(r.line()), options.whitespace(),
+                        selected)) {
+                    if (k < r.start() || k >= r.end()) {
+                        continue;
+                    }
+                    float x0 = x(map, i, k, m, text);
+                    float x1 = x(map, i, k + 1, m, text);
+                    var cell = new Rect(left + x0, y, Math.max(0, x1 - x0), m.lineHeight());
+                    (shown.charAt(k) == '\t' ? tabs : spaces).add(cell);
+                }
+            }
+        }
+        var rulers = new ArrayList<Rect>();
+        for (int column : options.rulers()) {
+            float x = left + column * cell(m, text);
+            if (x >= b.x() + m.gutter() && x < textRight(ed, b)) {
+                rulers.add(new Rect(x, b.y(), 1, b.height()));
+            }
+        }
+        return new Interaction.Decorations(line, gutterLine, active, labels, spaces, tabs, rulers, options.caret(),
+                notes(ed, map, first, last, m, b, left, area, text));
+    }
+
+    /** The notes of the lines whose last row shows, after their text; the first note of a line wins. */
+    private static List<Interaction.GhostText> notes(Node.Editor<?> ed, DisplayMap map, int first, int last, Metrics m,
+                                                     Rect b, float left, Interaction.Area area, TextMeasurer text) {
+        var notes = ed.assist().notes();
+        if (notes.isEmpty()) {
+            return List.of();
+        }
+        var lines = map.lines();
+        int length = lines.text().length();
+        var byLine = new java.util.HashMap<Integer, lotus.api.Ghost>();
+        for (var n : notes) {
+            if (n.at() <= length && !n.text().isEmpty()) {
+                byLine.putIfAbsent(lines.lineOf(n.at()), n);
+            }
+        }
+        var out = new ArrayList<Interaction.GhostText>();
+        for (int i = first; i <= last; i++) {
+            var r = map.row(i);
+            var note = byLine.get(r.line());
+            if (note == null || r.end() != lines.end(r.line()) || r.end() - r.start() > LONG_ROW) {
+                continue;
+            }
+            float x = left + x(map, i, r.end(), m, text) + 3 * m.advance();
+            out.add(new Interaction.GhostText(x, b.y() + top(map, i, m) - area.scrollY(), note.text(), note.color()));
+        }
+        return out;
     }
 
     // ---- inline blocks and tinted lines ------------------------------------------------------------
@@ -1010,7 +1167,7 @@ final class Editors {
 
     /** The fold marker's place in the gutter of row {@code row}, when the editor folds. */
     static Optional<Rect> foldMarker(DisplayMap map, Metrics m, Rect b, Interaction.Area area, int row) {
-        if (!m.folding() || m.gutter() <= 0) {
+        if (m.foldColumn() <= 0) {
             return Optional.empty();
         }
         return Optional.of(new Rect(b.x() + m.gutter() - m.foldColumn(), b.y() + top(map, row, m) - area.scrollY(),

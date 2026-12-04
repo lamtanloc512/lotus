@@ -186,12 +186,8 @@ final class PadView {
         var header = header(k, name);
         var tree = ui.column(ui.each(rows, r -> r.hidden() > 0 ? r.path() + "\u2026" : r.path().toString(), r -> {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
-            var guides = new ArrayList<Node.Keyed<Msg>>();
-            for (int level = 0; level < r.depth(); level++) {
-                guides.add(ui.row(ui.row().width(1).height(k.metrics(Kit.Size.DEFAULT).height()).background(t.border()))
-                        .width(t.space(3.5f)).padding(Insets.of(0, 0, 0, 7)).key(level));
-            }
-            var indent = ui.row(guides);
+            var indent = guides(k, r.depth(), m.prefs().options().integer("project_panel.indent_size"),
+                    m.prefs().options().text("project_panel.indent_guides.show").equals("always"));
             if (r.hidden() > 0) {
                 return ui.row(indent, k.text(String.format(Locale.ROOT, "%,d more, find them with quick open", r.hidden()),
                         Type.XS).color(t.mutedForeground()).maxLines(1)).gap(t.space(1.5f)).align(Align.CENTER)
@@ -201,14 +197,22 @@ final class PadView {
             Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
                     : ui.row().width(14);
             var label = r.path().getFileName().toString();
-            var kind = r.folder() ? folderGlyph(k, label, open, GLYPH) : fileGlyph(k, label, GLYPH);
+            boolean pictured = Workbench.on(m, r.folder() ? "project_panel.folder_icons" : "project_panel.file_icons");
+            Node<Msg> kind = !pictured ? ui.row().width(0)
+                    : r.folder() ? folderGlyph(k, label, open, GLYPH) : fileGlyph(k, label, GLYPH);
             // one click shows a file in the preview tab; a double click keeps it open
             // a plain click picks the row alone; the command key adds or takes it away, Shift picks a range, as Zed
             Msg press = new Menus.PickOne(r.path(), r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false));
             Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
             boolean lit = picked.several() ? picked.holds(r.path()) : r.path().equals(current);
-            var item = tinted(k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(1.5f)).align(Align.CENTER), label, "",
-                    lit, press), Changes.tint(m.projects().changes(), r.path(), r.folder()), t)
+            var row = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER),
+                    label, "", lit, press);
+            if (r.folder() && Workbench.on(m, "project_panel.bold_folder_labels")) {
+                row = named(row, Style.empty().fontWeight(FontWeight.BOLD));
+            }
+            var tint = Workbench.on(m, "project_panel.git_status")
+                    ? Changes.tint(m, r.path(), r.folder()) : java.util.Optional.<lotus.git.Git.Tint>empty();
+            var item = tinted(row, tint, t)
                     .onPressHeld("mod", new Menus.PickMore(r.path()))
                     .onPressHeld("shift", new Menus.PickRange(r.path()))
                     .onContextMenu(a -> new Menus.ShowMenu(target, a));
@@ -226,16 +230,34 @@ final class PadView {
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
     }
 
-    /** {@code item} with its name in the colour git's {@code tint} has in the theme; unchanged when there is none. */
-    private static Node.Box<Msg> tinted(Node.Box<Msg> item, java.util.Optional<lotus.git.Git.Tint> tint, Theme t) {
-        if (tint.isEmpty()) {
-            return item;
+    /**
+     * The indent of a row {@code depth} levels in, {@code step} pixels a level, with a hairline under each level's
+     * chevron when {@code lines}: the folder panel's and the outline's.
+     */
+    static Node.Box<Msg> guides(Kit<Msg> k, int depth, float step, boolean lines) {
+        var ui = k.ui();
+        var t = k.theme();
+        var out = new ArrayList<Node.Keyed<Msg>>();
+        for (int level = 0; level < depth; level++) {
+            var line = lines ? ui.row().width(1).height(k.metrics(Kit.Size.DEFAULT).height()).background(t.border())
+                    : ui.row();
+            out.add(ui.row(line).width(step).padding(Insets.of(0, 0, 0, 7)).key(level));
         }
+        return ui.row(out);
+    }
+
+    /** {@code item} with its name in the colour git's {@code tint} has in the theme; unchanged when there is none. */
+    static Node.Box<Msg> tinted(Node.Box<Msg> item, java.util.Optional<lotus.git.Git.Tint> tint, Theme t) {
+        return tint.isEmpty() ? item : named(item, Style.empty().color(Changes.color(tint.get(), t)));
+    }
+
+    /** {@code item} with {@code style} on its name: its first text, the icons being boxes. */
+    private static Node.Box<Msg> named(Node.Box<Msg> item, Style style) {
         var children = new ArrayList<Node<Msg>>();
         boolean named = false;
         for (var c : item.children()) {
-            if (!named && c instanceof Node.Text<Msg> name) { // the first text is the name; the icons are boxes
-                children.add(name.style(Style.empty().color(Changes.color(tint.get(), t))));
+            if (!named && c instanceof Node.Text<Msg> name) {
+                children.add(name.style(style));
                 named = true;
             } else {
                 children.add(c);
@@ -283,7 +305,10 @@ final class PadView {
         };
     }
 
-    /** The rows of the panel: the root's entries, each open folder's below it, no folder showing more than {@link #FOLDER_ROWS}. */
+    /**
+     * The rows of the panel: the root's entries, each open folder's below it, as the panel's settings leave and order
+     * them ({@link Workbench#shown}), no folder showing more than {@link #FOLDER_ROWS}.
+     */
     static List<Row> rows(Model m) {
         var out = new ArrayList<Row>();
         walk(m, m.root(), 0, out);
@@ -291,7 +316,7 @@ final class PadView {
     }
 
     private static void walk(Model m, Path folder, int depth, List<Row> out) {
-        var entries = m.listings().getOrDefault(folder, List.of());
+        var entries = Workbench.shown(m, m.listings().getOrDefault(folder, List.of()));
         for (var e : entries.subList(0, Math.min(entries.size(), FOLDER_ROWS))) {
             out.add(new Row(e.path(), e.folder(), depth, 0));
             if (e.folder() && m.expanded().contains(e.path())) {
@@ -321,7 +346,8 @@ final class PadView {
                         k.iconButton(Icons.FOLDER_OPEN, new Pad.OpenFolder(), Kit.Size.SM));
         var views = k.segmented(k.segment("Agent", agent, new Harness.ShowView(Harness.View.AGENT)),
                 k.segment("Editor", !agent, new Harness.ShowView(Harness.View.EDITOR)));
-        Node<Msg> middle = agent ? sessionTabs(m, k) : m.panes().split() ? ui.row() : tabs; // panes have their own
+        Node<Msg> middle = agent ? sessionTabs(m, k) : m.panes().split() || !Workbench.on(m, "tab_bar.show") ? ui.row()
+                : tabs; // panes have their own
         // the changes live in the right panel: shut, its button counts them, quietly
         int changes = agent && !m.harness().layout().right() ? Harness.changes(m.harness()).size() : 0;
         Node.Box<Msg> right = changes == 0 ? k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM)
@@ -360,23 +386,32 @@ final class PadView {
         int leaf = in.map(Panes.Leaf::id).orElse(m.panes().focusedLeaf().id());
         // where a dragged tab would land in this strip: a bar on the side of the tab it takes the place of, or after the last
         var landing = m.panes().drop().flatMap(Panes.Drop::strip).filter(l -> l.leaf() == leaf);
+        boolean icons = Workbench.on(m, "tabs.file_icons");
+        boolean gitStatus = Workbench.on(m, "tabs.git_status");
+        boolean closeButtons = m.prefs().options().text("tabs.show_close_button").equals("always");
+        boolean closeLeft = m.prefs().options().text("tabs.close_position").equals("left");
         var pills = new ArrayList<>(ui.each(indices, i -> Panes.tabKey(leaf, m.docs().get(i).id()), i -> {
             var d = m.docs().get(i);
             boolean shown = focused ? i == m.active() : d.id() == in.get().shown();
             Node<Msg> close = d.pinned() ? k.slot(k.icon(Icons.PIN, k.metrics(Kit.Size.XS).icon()).color(t.mutedForeground()))
                     : d.dirty()
                     ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(via.apply(new Pad.Close(i)))
-                    : k.iconButton(Icons.X, via.apply(new Pad.Close(i)), Kit.Size.XS);
+                    : closeButtons ? k.iconButton(Icons.X, via.apply(new Pad.Close(i)), Kit.Size.XS) : ui.row();
             // the preview tab, in italics: the next file opened with one click takes its place
             Msg show = focused ? new Pad.Show(i) : new Panes.ShowIn(in.get().id(), d.id());
             boolean problems = d instanceof Pad.Results r && r.view().query().kind() == References.Kind.PROBLEMS;
             Node<Msg> lead = problems ? ReferencesView.problemsLead(m, k)
                     : d instanceof Pad.Results ? k.tabIcon(Icons.SEARCH, shown)
                     : d instanceof Pad.Preview ? k.tabIcon(Icons.EYE, shown)
-                    : d.readOnly() ? ui.row(fileGlyph(k, d.name(), GLYPH),
+                    : d.readOnly() ? ui.row(icons ? fileGlyph(k, d.name(), GLYPH) : ui.row(),
                     k.icon(Icons.LOCK, 11).color(t.mutedForeground())).gap(t.space(0.5f)).align(Align.CENTER)
-                    : fileGlyph(k, d.name(), GLYPH);
-            var pill = k.tab(lead, problems ? ReferencesView.problemsTitle(m) : d.title(), shown, d.preview(), close, show);
+                    : icons ? fileGlyph(k, d.name(), GLYPH) : ui.row();
+            var title = problems ? ReferencesView.problemsTitle(m) : d.title();
+            var pill = closeLeft ? k.tab(ui.row(close, lead).gap(t.space(1)).align(Align.CENTER), title, shown, d.preview(),
+                    ui.row(), show) : k.tab(lead, title, shown, d.preview(), close, show);
+            if (gitStatus && d.path().isPresent()) {
+                pill = tinted(pill, Changes.tint(m.projects().changes(), d.path().get(), false), t);
+            }
             if (!d.pinned()) { // the middle button closes a tab as its close button does; a pinned one has none
                 pill = pill.onMiddlePress(via.apply(new Pad.Close(i)));
             }
@@ -587,7 +622,7 @@ final class PadView {
             }
             case Panes.Leaf l -> {
                 boolean focused = l.id() == m.panes().focusedLeaf().id();
-                var strip = ui.row(tabStrip(m, k, Optional.of(l)), ui.spacer(),
+                var strip = ui.row(Workbench.on(m, "tab_bar.show") ? tabStrip(m, k, Optional.of(l)) : ui.row(), ui.spacer(),
                                 k.iconButton(Icons.X, new Panes.In(l.id(), new Panes.ClosePane()), Kit.Size.XS))
                         .gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)))
                         .background(focused ? t.background() : t.muted().withAlpha(0.5));
@@ -600,7 +635,17 @@ final class PadView {
                     case Pad.Preview pv -> MdPreview.view(m, pv, k);
                     case Pad.Diff diff -> GitPanel.tab(diff, m.colours(k.theme()), k);
                 }).orElseGet(() -> empty(k));
-                yield ui.column(strip, k.separator(), droppable(m, l.id(), inside, k)).grow(1).key("pane-" + l.id());
+                var body = droppable(m, l.id(), inside, k);
+                float opacity = m.prefs().options().number("active_pane_modifiers.inactive_opacity");
+                if (!focused && opacity < 1 && body instanceof Node.Box<Msg> b) {
+                    body = b.opacity(opacity);
+                }
+                var leafBox = ui.column(strip, k.separator(), body).grow(1);
+                int border = m.prefs().options().integer("active_pane_modifiers.border_size");
+                if (focused && border > 0) {
+                    leafBox = leafBox.border(border, t.primary());
+                }
+                yield leafBox.key("pane-" + l.id());
             }
         };
     }
@@ -687,8 +732,7 @@ final class PadView {
         var t = k.theme();
         var syntax = m.colours(t);
         var ink = syntax.foreground().orElse(t.foreground());
-        var editorStyle = Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f)
-                .color(ink);
+        var editorStyle = EditorLook.font(m.prefs(), t).color(ink);
         var gutter = Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground());
         if (syntax.background().isPresent()) { // an imported theme brings its own page
             var page = syntax.background().get();
@@ -701,18 +745,20 @@ final class PadView {
         }
         var editor = ui.editor(d.text(), Pad.Edit::new).onCaret(Pad.Caret::new).autofocus(true).grow(1)
                 .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
-                .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
+                .highlight(highlighter(m, d, syntax, t))
                 .indent(indent).syntax(Languages.of(d.name()).syntax(m.prefs().autoClose()))
+                .lists(lists(m, d))
                 .matchStyle(Style.empty().background(
                         syntax.background().isPresent() ? ink.withAlpha(0.22) : t.primary().withAlpha(0.28)))
                 .readOnly(d.readOnly());
         if (m.panel() == Panel.FIND) { // Find's marks win while its panel is open: no other uses then
             if (!m.find().isEmpty()) {
                 editor = editor.marks(
-                        Search.all(d.text(), m.find(), 2_000).fold(hits -> hits, err -> List.<TextRange>of()),
+                        Search.all(d.text(), FindBar.find(m), 2_000).fold(hits -> hits, err -> List.<TextRange>of()),
                         Style.empty().background(t.warning().withAlpha(0.25)));
             }
-        } else if (!Occurrences.cached(d.text(), d.caret().start(), d.caret().end()).isEmpty()) { // the selection's text elsewhere
+        } else if (m.prefs().options().bool("selection_highlight")
+                && !Occurrences.cached(d.text(), d.caret().start(), d.caret().end()).isEmpty()) { // the selection's text elsewhere
             editor = editor.marks(Occurrences.cached(d.text(), d.caret().start(), d.caret().end()),
                     Style.empty().background(t.info().withAlpha(t.darkMode() ? 0.22 : 0.16)));
         } else if (!Code.highlightMarks(m, d).isEmpty()) { // the other uses of the symbol at the caret, quieter
@@ -728,9 +774,21 @@ final class PadView {
         }
         editor = Hunks.decorate(Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
                 .minimap(m.prefs().minimap()).wrap(m.prefs().wrap()).folding(true)
-                .gutterMarks(Changes.bars(m.projects().changes(), d, t)), m, d, t);
+                .gutterMarks(Changes.bars(m, d, t)), m, d, t);
+        editor = EditorLook.apply(editor, m.prefs(), t, syntax, ink);
         return ui.column(editor.key(editorKey(m, m.panes().focusedLeaf().id(), d))).grow(1)
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
+    }
+
+    /** The document's highlighter, its brackets coloured by depth when the settings say so. */
+    private static lotus.api.Highlighter highlighter(Model m, Pad.Doc d, lotus.kit.SyntaxTheme syntax, lotus.kit.Theme t) {
+        var language = Languages.of(d.name());
+        return EditorLook.highlighter(Languages.highlighter(language, syntax), language.syntax(true), m.prefs(), t);
+    }
+
+    /** Whether Enter continues a list item: in a Markdown file, when the settings say so. */
+    private static boolean lists(Model m, Pad.Doc d) {
+        return m.prefs().options().bool("extend_list_on_newline") && Languages.of(d.name()).name().equals("Markdown");
     }
 
     /** An editor's key: by document, and by pane too when the editor is split, so each pane keeps its caret. */
@@ -747,8 +805,7 @@ final class PadView {
         var t = k.theme();
         var syntax = m.colours(t);
         var ink = syntax.foreground().orElse(t.foreground());
-        var editorStyle = Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f)
-                .color(ink);
+        var editorStyle = EditorLook.font(m.prefs(), t).color(ink);
         var gutter = Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground());
         if (syntax.background().isPresent()) {
             var page = syntax.background().get();
@@ -765,12 +822,13 @@ final class PadView {
                         ? (Msg) new Pad.Remembered() // the place a click in the results asked for: no reason to take the focus
                         : new Panes.In(leaf, new Pad.Caret(at))).grow(1)
                 .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
-                .highlight(Languages.highlighter(Languages.of(d.name()), syntax))
+                .highlight(highlighter(m, d, syntax, t))
                 .indent(indent).syntax(Languages.of(d.name()).syntax(m.prefs().autoClose()))
+                .lists(lists(m, d))
                 .minimap(m.prefs().minimap()).wrap(m.prefs().wrap()).folding(true).readOnly(d.readOnly())
-                .gutterMarks(Changes.bars(m.projects().changes(), d, t))
+                .gutterMarks(Changes.bars(m, d, t))
                 .onView(v -> new Workspace.Viewed(d.id(), v));
-        editor = Hunks.decorate(editor, m, d, t);
+        editor = EditorLook.apply(Hunks.decorate(editor, m, d, t), m.prefs(), t, syntax, ink);
         var back = m.live().pending().get(d.id());
         if (back != null && peek.isEmpty()) { // a place the user just asked for beats the one the last run left
             editor = editor.restore(back.range(), back.backwards(), back.view(), "restore-" + d.id());

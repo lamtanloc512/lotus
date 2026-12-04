@@ -154,7 +154,12 @@ final class Palette {
     /** The rows the open palette shows now. */
     static List<Command<Pad.Model, Pad.Msg>> rows(Pad.Model m) {
         var p = m.code().palette();
-        return listed(PadCommands.REGISTRY, m, p.recent(), p.bar().map(Bar::typed).orElse(""));
+        return listed(PadCommands.REGISTRY, m, recent(m), p.bar().map(Bar::typed).orElse(""));
+    }
+
+    /** The commands run lately, as the list puts them first: none with {@code command_palette.use_command_history} off. */
+    static List<Command.Id> recent(Pad.Model m) {
+        return Workbench.on(m, "command_palette.use_command_history") ? m.code().palette().recent() : List.of();
     }
 
     /** The keys of {@code command}'s first one-stroke binding in {@code keymap}, as {@code platform} writes them. */
@@ -219,7 +224,7 @@ final class Palette {
                 Map.<String, Pad.Msg>of("up", new Move(-1), "down", new Move(1), "enter", new Confirm(),
                         "escape", new Close()), "palette-text");
         var platform = Platform.current();
-        var recent = bar.typed().isBlank() ? m.code().palette().recent() : List.<Command.Id>of();
+        var recent = bar.typed().isBlank() ? recent(m) : List.<Command.Id>of();
         Node<Pad.Msg> body = rows.isEmpty() ? k.muted("No command matches")
                 : Picking.list(k, rows.size(), bar.selected(),
                         (i, chosen) -> row(rows.get(i), chosen, recent.contains(rows.get(i).id()), platform, m.keymap(), k));

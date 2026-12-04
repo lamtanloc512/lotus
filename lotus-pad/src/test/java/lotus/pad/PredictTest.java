@@ -148,6 +148,20 @@ class PredictTest {
     }
 
     @Example
+    void theSettingsKeepFilesAndCommentsFromTheModel() {
+        var model = new Guess("x");
+        var app = pad(model, true).send(new Settings.Set(GitAiSettings.PREDICT_GLOBS, "*.py")).settle();
+        rest(app.type("def greet("));
+        assertThat(model.asked).as("a file the globs name").isEmpty();
+        app.send(new Settings.Set(GitAiSettings.PREDICT_GLOBS, "")).send(new Settings.Set(GitAiSettings.PREDICT_SCOPES,
+                "comment")).settle();
+        rest(app.type(" # why"));
+        assertThat(model.asked).as("in a comment").isEmpty();
+        rest(app.key("enter").type("x = 1"));
+        assertThat(model.asked).hasSize(1);
+    }
+
+    @Example
     void inTheMiddleOfALineNothingIsAsked() {
         var model = new Guess("x");
         rest(pad(model, true).type("()").key("left"));

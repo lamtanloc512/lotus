@@ -67,3 +67,4 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0055](0055-paste-into-chat.vi.md) | Dán file và hình vào khung chat | 2026-12-04 | phím dán trong khung soạn tin nhận file và hình đã copy (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), được nhắc tới để hình đi dưới dạng ảnh |
 | [0056](0056-composer-attachments.vi.md) | File đính kèm trong khung soạn tin | 2026-12-04 | các mention `@file` của draft thành chip trên chữ (`Mentions`, `HarnessView.attached`): hình hiện thumbnail, file hiện tên |
 | [0057](0057-diff-tabs.vi.md) | Tab cho diff | 2026-12-04 | dialog diff to hơn với **Open in New Tab** (`GitPanel.OpenInTab`, `Pad.Diff`), và không có **Open in Editor** trong editor view |
+| [0058](0058-settings.vi.md) | Cài đặt | 2026-12-04 | cài đặt là dữ liệu (`Setting`, `SettingsCatalog`, `Options`) trên các trang của Zed, có tìm kiếm; `settings.json` dùng key của Zed, của project đè của người dùng; những gì lấy từ Zed và những gì không |

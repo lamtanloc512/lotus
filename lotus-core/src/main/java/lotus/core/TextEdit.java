@@ -412,6 +412,108 @@ public record TextEdit(Rope text, int anchor, int caret, Optional<Composition> c
         return with(t, at, at, Optional.empty());
     }
 
+    /**
+     * Enter as {@code options} say: the line's indent and a level more after an opener ({@link #newline(lotus.api.Indent)}),
+     * only the line's indent, or none; in a line comment of {@code syntax} with the caret after its token, the new
+     * line starts with the token too, when the options extend comments.
+     */
+    public TextEdit newline(lotus.api.Indent indent, lotus.api.Syntax syntax, lotus.api.EditorOptions options) {
+        if (options.extendComments() && syntax.comment() instanceof lotus.api.Syntax.Comment.Line(var token)) {
+            int from = selectionStart();
+            int start = lineStart(from);
+            int end = start;
+            while (end < from && (text.charAt(end) == ' ' || text.charAt(end) == '\t')) {
+                end++;
+            }
+            int after = end + token.length();
+            if (after <= from && sub(end, after).equals(token)) {
+                var leading = options.autoIndent() == lotus.api.EditorOptions.AutoIndent.NONE ? "" : sub(start, end);
+                boolean spaced = after < lineEnd(from) && text.charAt(after) == ' ';
+                return insert("\n" + leading + token + (spaced ? " " : ""));
+            }
+        }
+        return switch (options.autoIndent()) {
+            case SYNTAX_AWARE -> newline(indent);
+            case PRESERVE -> newline(indent.opens(""));
+            case NONE -> insert("\n");
+        };
+    }
+
+    /**
+     * Typing {@code typed} as {@link #type(String, lotus.api.Indent, lotus.api.Syntax)}, as {@code options} say: a
+     * typed opener or quote does not wrap the selection unless they surround, and a closer keeps its line's indent
+     * unless they indent by syntax.
+     */
+    public TextEdit type(String typed, lotus.api.Indent indent, lotus.api.Syntax syntax,
+                         lotus.api.EditorOptions options) {
+        boolean surrounds = options.surround() || !hasSelection();
+        if (options.autoIndent() == lotus.api.EditorOptions.AutoIndent.SYNTAX_AWARE && surrounds) {
+            return type(typed, indent, syntax);
+        }
+        if (syntax.autoClose() && typed.length() == 1 && composition.isEmpty()) {
+            char c = typed.charAt(0);
+            var paired = overtype(c, syntax).or(() -> surrounds ? wrap(c, syntax) : Optional.empty())
+                    .or(() -> pair(c, syntax));
+            if (paired.isPresent()) {
+                return paired.get();
+            }
+        }
+        return options.autoIndent() == lotus.api.EditorOptions.AutoIndent.SYNTAX_AWARE ? type(typed, indent)
+                : insert(typed);
+    }
+
+    /**
+     * Pasting {@code pasted} where only indent precedes the caret on its line: the lines keep their shape, their common
+     * indent replaced by the caret's; blank lines lose theirs. A first line that starts without indent (copied from
+     * after it) does not count toward the common indent. Elsewhere, and for one line, as {@link #insert}.
+     */
+    public TextEdit pasteIndented(String pasted) {
+        var s = normalize(pasted);
+        int from = selectionStart();
+        var before = sub(lineStart(from), from);
+        if (s.indexOf('\n') < 0 || !before.isBlank()) {
+            return insert(pasted);
+        }
+        var lines = s.split("\n", -1);
+        String common = null;
+        for (int i = 0; i < lines.length; i++) {
+            var lead = leading(lines[i]);
+            if (lines[i].isBlank() || i == 0 && lead.isEmpty()) {
+                continue;
+            }
+            common = common == null ? lead : shared(common, lead);
+        }
+        if (common == null) {
+            return insert(pasted);
+        }
+        var out = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            var body = line.isBlank() ? "" : line.startsWith(common) ? line.substring(common.length()) : line.strip();
+            if (i > 0) {
+                out.append('\n').append(body.isEmpty() ? "" : before);
+            }
+            out.append(body);
+        }
+        return insert(out.toString());
+    }
+
+    private static String leading(String line) {
+        int n = 0;
+        while (n < line.length() && (line.charAt(n) == ' ' || line.charAt(n) == '\t')) {
+            n++;
+        }
+        return line.substring(0, n);
+    }
+
+    private static String shared(String a, String b) {
+        int n = 0;
+        while (n < a.length() && n < b.length() && a.charAt(n) == b.charAt(n)) {
+            n++;
+        }
+        return a.substring(0, n);
+    }
+
     private static final java.util.regex.Pattern ITEM =
             java.util.regex.Pattern.compile("^(\\s*)([-*•]|(\\d+)([.)]))(\\s+)(.*)$");
 

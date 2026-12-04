@@ -108,6 +108,7 @@ final class ZedKeys {
         app(out, "view.close-panel", "menu::Cancel", "escape");
         app(out, "app.settings", "zed::OpenSettings", "mod-comma");
         app(out, "app.keymap", "zed::OpenKeymap", "mod-k mod-s");
+        app(out, "app.settings-file", "zed::OpenSettingsFile", "mod-alt-comma");
         app(out, "app.quit", "zed::Quit", "mod-q");
         // ---- finding and going ------------------------------------------------------------------------------
         app(out, "find.show", "buffer_search::Deploy", "mod-f");

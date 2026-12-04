@@ -252,12 +252,13 @@ final class HarnessView {
         var syntax = m.colours(k.theme());
         var items = s.items();
         var parts = Steps.parts(items);
+        var shows = Chat.Shows.of(m.prefs().options());
         for (int p = 0; p < parts.size(); p++) {
             var part = parts.get(p);
             var shown = switch (part) {
-                case Steps.One(var at, var item) -> one(item, at, s, chat, syntax, k);
+                case Steps.One(var at, var item) -> one(item, at, s, chat, shows, syntax, k);
                 case Steps.Group g -> Optional.of(group(g, s.phase() == Session.Phase.RUNNING && p == parts.size() - 1,
-                        elapsed, status, s, chat, k));
+                        elapsed, status, s, chat, shows, k));
                 case Steps.Agents a -> Optional.of(SubAgentsView.card(s, a.agents(), k));
             };
             var key = part instanceof Steps.Group g ? Chat.steps(s.id(), g.key()) : s.id() + ":" + part.first();
@@ -267,8 +268,23 @@ final class HarnessView {
             if (ends) {
                 turnEnd(s, last, k).ifPresent(end -> keyed.add(entering(end, k).key(s.id() + ":end:" + last)));
             }
+            if (ends && last == items.size() - 1) {
+                turnStats(m, s, k).ifPresent(line -> keyed.add(entering(line, k).key(s.id() + ":took:" + last)));
+            }
         }
         return keyed;
+    }
+
+    /** How long the newest turn of {@code s} took, a quiet line under it, when the settings ask for it ({@link GitAiSettings#TURN_STATS}). */
+    static Optional<Node<Pad.Msg>> turnStats(Pad.Model m, Session s, Kit<Pad.Msg> k) {
+        var took = m.harness().layout().chat().took().get(s.id());
+        if (took == null || s.busy() || !m.prefs().options().bool(GitAiSettings.TURN_STATS)) {
+            return Optional.empty();
+        }
+        var t = k.theme();
+        return Optional.of(k.ui().row(k.icon(Icons.HISTORY, 12).color(t.mutedForeground()),
+                        k.text("Took " + clock(took), Type.XS).color(t.mutedForeground()).noWrap())
+                .gap(t.space(1.5f)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(1.5f))));
     }
 
     /** Whether the newest part of {@code s} is a group of steps the agent is working in: its line is the live one. */
@@ -278,7 +294,7 @@ final class HarnessView {
     }
 
     /** An item that stands alone, as drawn; nothing for what is kept and never shown (a checkpoint, the plan's tool). */
-    private static Optional<Node<Pad.Msg>> one(Session.Item item, int at, Session s, Chat chat,
+    private static Optional<Node<Pad.Msg>> one(Session.Item item, int at, Session s, Chat chat, Chat.Shows shows,
                                               lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
@@ -287,9 +303,9 @@ final class HarnessView {
             case Session.Steer steer -> SteerView.steer(steer, k);
             case Session.Reply(var _, var text) -> reply(text, syntax, k);
             case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), at),
-                    chat.open(Chat.thought(s.id(), at), s.busy() && at == s.items().size() - 1), k);
+                    chat.open(Chat.thought(s.id(), at), shows.thought(s.busy() && at == s.items().size() - 1)), k);
             case Session.Tool tool when Steps.role(tool) == Steps.Role.SILENT -> null;
-            case Session.Tool tool -> toolCard(tool, s, chat, k);
+            case Session.Tool tool -> toolCard(tool, s, chat, shows, k);
             case Session.Notice(var text, var error) -> k.text(text, Type.SM)
                     .color(error ? t.destructive() : t.mutedForeground());
             case Session.Checkpoint _ -> null;
@@ -319,11 +335,11 @@ final class HarnessView {
      * detail. Open while a call waits for an answer or failed, until the user says otherwise ({@link Chat#open}).
      */
     private static Node<Pad.Msg> group(Steps.Group g, boolean live, Optional<Integer> elapsed, Optional<String> status,
-                                       Session s, Chat chat, Kit<Pad.Msg> k) {
+                                       Session s, Chat chat, Chat.Shows shows, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var key = Chat.steps(s.id(), g.key());
-        boolean open = chat.open(key, Steps.openByDefault(g));
+        boolean open = chat.open(key, shows.group(g.items(), Steps.openByDefault(g)));
         var chevron = k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground());
         var line = new ArrayList<Node<Pad.Msg>>();
         if (live) {
@@ -347,10 +363,10 @@ final class HarnessView {
         for (int j = 0; j < g.items().size(); j++) {
             switch (g.items().get(j)) {
                 case Session.Tool tool when Steps.role(tool) == Steps.Role.CALL ->
-                        rows.add(step(tool, s, chat, k).key(tool.call()));
+                        rows.add(step(tool, s, chat, shows, k).key(tool.call()));
                 case Session.Thought(var _, var text) -> {
                     var at = Chat.thought(s.id(), g.first() + j);
-                    rows.add(thought(text, at, chat.open(at, false), k).key("thought-" + j));
+                    rows.add(thought(text, at, chat.open(at, shows.thought(false)), k).key("thought-" + j));
                 }
                 default -> {
                 }
@@ -1069,11 +1085,11 @@ final class HarnessView {
      * what it worked on and what it gave back, in the code font, long output clipped to {@link #CLIP} lines with
      * Show more, with quiet buttons to copy it and to open the file or its diff.
      */
-    private static Node<Pad.Msg> toolCard(Session.Tool tool, Session s, Chat chat, Kit<Pad.Msg> k) {
+    private static Node<Pad.Msg> toolCard(Session.Tool tool, Session s, Chat chat, Chat.Shows shows, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var key = Chat.card(s.id(), tool.call());
-        boolean open = chat.open(key, Chat.openByDefault(tool));
+        boolean open = chat.open(key, shows.tool(tool, Chat.openByDefault(tool)));
         var head = toolHead(tool, s, open, key, false, k);
         var card = ui.column(head).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
         if (!open) {
@@ -1090,11 +1106,11 @@ final class HarnessView {
      * One call of an open group of steps: a flat row (chevron, icon, what it did, its state) that a press opens to the
      * call's detail, the card's body, under it in a bordered box; a failed call shows it until the user says otherwise.
      */
-    private static Node<Pad.Msg> step(Session.Tool tool, Session s, Chat chat, Kit<Pad.Msg> k) {
+    private static Node<Pad.Msg> step(Session.Tool tool, Session s, Chat chat, Chat.Shows shows, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var key = Chat.card(s.id(), tool.call());
-        boolean open = chat.open(key, Steps.rowOpenByDefault(tool));
+        boolean open = chat.open(key, shows.tool(tool, Steps.rowOpenByDefault(tool)));
         var head = toolHead(tool, s, open, key, true, k).radius(t.radiusMd());
         if (!open) {
             return head;
@@ -1449,18 +1465,27 @@ final class HarnessView {
         var h = m.harness();
         var s = h.session();
         var attachments = attached(m, h.draft(), k);
-        int lines = Math.clamp(attachments.text().split("\n", -1).length, 1, MAX_LINES);
+        var options = m.prefs().options();
+        int least = Math.min(options.integer(GitAiSettings.MIN_LINES), MAX_LINES);
+        int lines = Math.clamp(attachments.text().split("\n", -1).length, least, MAX_LINES);
         float height = lines * TEXT * LINE + 4;
-        var editor = ui.editor(attachments.text(), attachments::edit).lineNumbers(false).onSubmit(new Harness.Send()).lists(true)
-                .onPasteFiles(Harness.PasteFiles::new)
-                .captures(java.util.Map.<String, Pad.Msg>of("mod-enter", new Harness.Queue())).autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground()).height(height))
-                .key("composer-text");
+        boolean modifierSends = options.bool(GitAiSettings.MODIFIER_SENDS);
+        var editor = ui.editor(attachments.text(), attachments::edit).lineNumbers(false).lists(true)
+                .onPasteFiles(Harness.PasteFiles::new);
+        editor = modifierSends // Return breaks the line, the command key sends
+                ? editor.captures(java.util.Map.<String, Pad.Msg>of("mod-enter", new Harness.Send(),
+                        "mod-shift-enter", new Harness.Queue()))
+                : editor.onSubmit(new Harness.Send()).captures(java.util.Map.<String, Pad.Msg>of("mod-enter",
+                        new Harness.Queue()));
+        editor = editor.autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground())
+                .height(height));
         // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,
         // so the editor keeps its caret and undo when the first character comes
-        var hint = !attachments.text().isEmpty() ? "" : s.busy() ? "Message the agent as it works · " + queueKeys() + " to queue"
+        var hint = !attachments.text().isEmpty() ? "" : s.busy() ? "Message the agent as it works · "
+                + queueKeys(modifierSends) + " to queue"
                 : "Ask the agent to do something…";
         Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground())
-                .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)), editor);
+                .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)), editor.key("composer-text"));
         var plus = k.iconMenuButton(Icons.PLUS, a -> new Menus.ShowMenu(new Menus.Plus(), a), Kit.Size.DEFAULT);
         var mode = k.item(Kit.Size.DEFAULT, false, List.of(k.icon(modeIcon(s.mode()), 14),
                         k.text(modeName(s.mode()), Type.XS).color(t.foreground()).maxLines(1),
@@ -1536,8 +1561,14 @@ final class HarnessView {
 
     /** The keys that queue a request instead of steering with it, as this platform writes them ({@code ⌘↩}). */
     static String queueKeys() {
+        return queueKeys(false);
+    }
+
+    /** {@link #queueKeys()}, or {@code ⌘⇧↩} when the command key sends ({@link GitAiSettings#MODIFIER_SENDS}). */
+    static String queueKeys(boolean modifierSends) {
         var platform = lotus.api.Platform.current();
-        return Keymap.Keys.parse("mod-enter").resolve(platform).getFirst().label(platform);
+        return Keymap.Keys.parse(modifierSends ? "mod-shift-enter" : "mod-enter").resolve(platform).getFirst()
+                .label(platform);
     }
 
     /** The commands a draft of {@code /} and a name so far could mean: built-in, then the user's and the project's. */
@@ -1698,8 +1729,7 @@ final class HarnessView {
             case Harness.FileView(var p, var text) -> {
                 path = p;
                 body = ui.editor(text, x -> new Harness.Done()).grow(1)
-                        .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.6f)
-                                .color(t.foreground())).lineNumbers(m.prefs().lineNumbers())
+                        .style(EditorLook.font(m.prefs(), t).color(t.foreground())).lineNumbers(m.prefs().lineNumbers())
                         .gutter(Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground()))
                         .highlight(Languages.highlighter(Languages.of(p), m.colours(t)))
                         .indent(lotus.api.Indent.detect(text, lotus.api.Indent.spaces(4)).guides(t.border()))

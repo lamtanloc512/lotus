@@ -472,7 +472,7 @@ public final class Agents implements AutoCloseable {
 
     /**
      * Works with {@code next} from the next pause on, keeping the conversations: only what may run without asking
-     * can change on a running agent; the steps and the instructions are fixed when it is made.
+     * and the plan's reminder can change on a running agent; the steps and the instructions are fixed when it is made.
      *
      * @return whether {@code next} could be taken; when not, make a new agent
      */
@@ -847,11 +847,12 @@ public final class Agents implements AutoCloseable {
 
     /**
      * The message that has the agent review its plan, once a request, when it answered while the plan it made for
-     * the request has steps not done; nothing in plan mode, where open steps are the answer.
+     * the request has steps not done; nothing in plan mode, where open steps are the answer, or when the options say
+     * not to remind.
      */
     private Optional<Msg> remind(String sessionId, Session.Mode mode) {
         var planned = plans.get(sessionId);
-        if (mode == Session.Mode.PLAN || planned == null || planned.reminded()) {
+        if (mode == Session.Mode.PLAN || planned == null || planned.reminded() || !options.planReminder()) {
             return Optional.empty();
         }
         return PlanReview.reminder(planned.plan()).map(text -> {

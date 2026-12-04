@@ -440,8 +440,7 @@ final class ReferencesView {
         int id = tab.id();
         var syntax = m.colours(t);
         var ink = ink(t, syntax.foreground().orElse(t.foreground()));
-        var code = Style.empty().fontFamily(t.fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.45f)
-                .color(ink.text());
+        var code = EditorLook.face(m.prefs(), t).lineHeight(1.45f).color(ink.text());
         boolean compact = v.context() == 0;
         var chosen = References.current(v);
 

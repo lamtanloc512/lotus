@@ -1806,6 +1806,7 @@ final class Code {
                             new HighlightDue(d.get().id(), d.get().caret().index())));
                 }
                 if (d.isPresent() && typed && at.index() > 0 && at.index() <= d.get().text().length()
+                        && m.prefs().options().bool("show_completions_on_input")
                         && Lsp.triggers(d.get().text().charAt(at.index() - 1)) && served(d.get(), env)) {
                     var asked = complete(m, d.get(), env);
                     return Next.of(asked.state(), cmd.combine(asked.cmd()));
@@ -1823,6 +1824,7 @@ final class Code {
                     m = m.code(m.code().popup(Optional.empty())); // the caret moved on its own: close
                 }
                 if (d.isPresent() && typed && (prev == '(' || prev == ',') && served(d.get(), env)
+                        && m.prefs().options().bool("auto_signature_help")
                         && !(m.code().popup().orElse(null) instanceof Completions)) {
                     var asked = askSignature(m, d.get(), false, env);
                     return Next.of(asked.state(), cmd.combine(asked.cmd()));
@@ -1989,13 +1991,20 @@ final class Code {
     static lotus.api.Node.Editor<Pad.Msg> decorate(lotus.api.Node.Editor<Pad.Msg> editor, Pad.Model m, Pad.Doc d,
                                                     lotus.kit.Theme t) {
         var squiggles = new ArrayList<lotus.api.Squiggle>();
-        for (var p : m.code().of(d.path())) {
+        var shown = shownProblems(m.code().of(d.path()), m.prefs());
+        for (var p : shown) {
             int from = Lsp.index(d.text(), p.span().start());
             int to = Math.max(from, Lsp.index(d.text(), p.span().end()));
             squiggles.add(new lotus.api.Squiggle(new TextRange(from, to), color(p.severity(), t)));
         }
-        editor = editor.squiggles(squiggles).onCaretAt(CaretAt::new).onHover(Hovered::new)
-                .onHoverMove(HoverMoved::new).onCommandClick(CommandClicked::new).onCommandOver(LinkOver::new)
+        editor = editor.squiggles(squiggles).onCaretAt(CaretAt::new);
+        if (m.prefs().options().bool("diagnostics.inline.enabled")) {
+            editor = editor.notes(notes(shown, d.text(), t));
+        }
+        if (m.prefs().options().bool("hover_popover_enabled")) {
+            editor = editor.onHover(Hovered::new).onHoverMove(HoverMoved::new);
+        }
+        editor = editor.onCommandClick(CommandClicked::new).onCommandOver(LinkOver::new)
                 .link(m.code().link().filter(l -> l.doc() == d.id()).map(Link::range),
                         lotus.api.Style.empty().color(t.info()))
                 .tint(m.code().popup().filter(p -> p instanceof Hover).map(p -> (Hover) p)
@@ -2015,6 +2024,35 @@ final class Code {
         }
         return editor.captures(keys);
     }
+
+    /** The problems the editor shows: those at least as serious as {@code diagnostics_max_severity}. */
+    static List<Lsp.Diagnostic> shownProblems(List<Lsp.Diagnostic> all, Prefs p) {
+        var most = p.options().text("diagnostics_max_severity");
+        if (most.equals("all")) {
+            return all;
+        }
+        if (most.equals("off")) {
+            return List.of();
+        }
+        var least = Lsp.Severity.valueOf(most.toUpperCase(java.util.Locale.ROOT));
+        return all.stream().filter(x -> x.severity().ordinal() <= least.ordinal()).toList();
+    }
+
+    /** Each line's most serious problem, its message's first line, to write after the line. */
+    static List<lotus.api.Ghost> notes(List<Lsp.Diagnostic> problems, lotus.api.Rope text, lotus.kit.Theme t) {
+        return problems.stream().sorted(java.util.Comparator.comparingInt(x -> x.severity().ordinal()))
+                .map(x -> {
+                    var message = x.message().strip().lines().findFirst().orElse("");
+                    if (message.length() > NOTE_LENGTH) {
+                        message = message.substring(0, NOTE_LENGTH - 1) + "\u2026";
+                    }
+                    return new lotus.api.Ghost(Math.min(Lsp.index(text, x.span().start()), text.length()), message,
+                            color(x.severity(), t).withAlpha(0.8));
+                }).filter(g -> !g.text().isEmpty()).toList();
+    }
+
+    /** The most characters of a problem's message written after its line. */
+    static final int NOTE_LENGTH = 120;
 
     /**
      * The key map's Option-letter bindings (Shift-Option-F, Shift-Option-H) with their messages. Option-letters type
@@ -2131,7 +2169,7 @@ final class Code {
      * signature or a line of documentation reads as the code it is about does.
      */
     static lotus.api.Style codeFont(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
-        return lotus.api.Style.empty().fontFamily(k.theme().fonts().mono()).fontSize(m.prefs().codeSize()).lineHeight(1.5f);
+        return EditorLook.face(m.prefs(), k.theme()).lineHeight(1.5f);
     }
 
     /**

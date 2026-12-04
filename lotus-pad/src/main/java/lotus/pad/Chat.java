@@ -89,6 +89,50 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         };
     }
 
+    /**
+     * What the settings open by default beyond what a part is about: finished edits ({@code edits}), finished
+     * commands ({@code commands}), and how thinking shows. Value type.
+     */
+    record Shows(boolean edits, boolean commands, GitAiSettings.Thinking thinking) {
+        static final Shows DEFAULT = new Shows(false, false, GitAiSettings.Thinking.AUTO);
+
+        Shows {
+            java.util.Objects.requireNonNull(thinking, "thinking");
+        }
+
+        static Shows of(Options o) {
+            return new Shows(o.bool(GitAiSettings.EXPAND_EDITS), o.bool(GitAiSettings.EXPAND_COMMANDS),
+                    o.choice(GitAiSettings.THINKING, GitAiSettings.Thinking.class));
+        }
+
+        /** Whether a call shows its detail untouched: {@code byDefault}, or a finished edit or command these open. */
+        boolean tool(Session.Tool tool, boolean byDefault) {
+            return byDefault || tool.state() == Session.ToolState.DONE && wanted(tool);
+        }
+
+        /** Whether a group of steps opens untouched: {@code byDefault}, or it holds a finished call these open. */
+        boolean group(List<Session.Item> items, boolean byDefault) {
+            return byDefault || items.stream().anyMatch(i -> i instanceof Session.Tool t && tool(t, false));
+        }
+
+        /** Whether a thinking block is open untouched, {@code newest} when it is the newest thing a working agent did. */
+        boolean thought(boolean newest) {
+            return switch (thinking) {
+                case AUTO -> newest;
+                case EXPANDED -> true;
+                case COLLAPSED -> false;
+            };
+        }
+
+        private boolean wanted(Session.Tool tool) {
+            return switch (Steps.kind(tool)) {
+                case "edit", "write" -> edits;
+                case "command" -> commands;
+                default -> false;
+            };
+        }
+    }
+
     /** Whether part {@code key}, shown {@code byDefault} when untouched, is open. */
     boolean open(String key, boolean byDefault) {
         return byDefault != flipped.contains(key);

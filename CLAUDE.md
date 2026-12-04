@@ -84,6 +84,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0055 Pasting files and pictures into the chat](docs/adr/0055-paste-into-chat.md): the composer's paste key takes copied files and pictures (`Editor.onPasteFiles`, `lotus.desktop.Pasteboard`), mentioned so pictures go as images.
 - [0056 Attachments in the composer](docs/adr/0056-composer-attachments.md): a draft's `@file` mentions as chips above its text (`Mentions`, `HarnessView.attached`). A picture shows its thumbnail and keeps its path in the request sent to the agent. A press opens the file and the X removes it.
 - [0057 Diff tabs](docs/adr/0057-diff-tabs.md): a larger diff dialog with **Open in New Tab** (`GitPanel.OpenInTab` opens a read-only `Pad.Diff`), and no **Open in Editor** in the editor view.
+- [0058 Settings](docs/adr/0058-settings.md): settings as data (`Setting`, `SettingsCatalog`, `Options`) on Zed's pages with a search; `settings.json` with Zed's keys, a project's over the user's.
 
 ## Modules
 

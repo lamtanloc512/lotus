@@ -260,14 +260,25 @@ public final class Painter {
             canvas.restoreToCount(save);
             return;
         }
+        var decor = view.decorations();
+        var opts = ed.assist().options();
+        var inkColor = new lotus.api.Color(ink);
+        int lineBand = opts.colors().line().orElse(inkColor.withAlpha(0.05)).argb();
         if (view.gutter() > 0) {
             ed.gutter().background().ifPresent(c -> {
                 fill.setColor(c.argb());
                 canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(r.x(), r.y(), view.gutter(), r.height()), fill);
             });
+            decor.gutterLine().ifPresent(g -> {
+                fill.setColor(lineBand);
+                canvas.drawRect(rect(g), fill);
+            });
             int numbers = ed.gutter().color().orElse(options.text().withAlpha(0.45)).argb();
+            int active = opts.colors().activeNumber().orElse(inkColor).argb();
+            boolean lit = opts.currentLine() != lotus.api.EditorOptions.LineHighlight.NONE;
             var columns = view.gutterView();
-            for (var row : view.rows()) {
+            for (int i = 0; i < view.rows().size(); i++) {
+                var row = view.rows().get(i);
                 if (row.fold() == Interaction.FoldMark.FOLDED || row.fold() == Interaction.FoldMark.OPEN && columns.hovered()) {
                     var cell = io.github.humbleui.types.Rect.makeXYWH(columns.folds().x(), row.y(), columns.folds().width(),
                             view.lineHeight());
@@ -275,12 +286,14 @@ public final class Painter {
                     chevron(canvas, cell, row.fold() == Interaction.FoldMark.FOLDED, hot,
                             new lotus.api.Color(ed.gutter().color().orElse(options.text()).argb()), fill);
                 }
-                if (row.continued()) { // a wrapped line's later rows carry no number
+                var label = decor.labels().isEmpty() ? row.continued() ? "" : String.valueOf(row.number())
+                        : decor.labels().get(i);
+                if (label.isEmpty()) { // a wrapped line's later rows carry no number
                     continue;
                 }
-                var label = String.valueOf(row.number());
                 float w = text.measure(label, view.spec(), UNBOUNDED).width();
-                text.draw(canvas, label, view.spec(), numbers, columns.numbersRight() - w, row.y(), UNBOUNDED);
+                text.draw(canvas, label, view.spec(), lit && i == decor.activeRow() ? active : numbers,
+                        columns.numbersRight() - w, row.y(), UNBOUNDED);
             }
             for (var bar : view.bars()) {
                 bar(canvas, bar, fill);
@@ -291,9 +304,17 @@ public final class Painter {
         view.minimap().ifPresent(mm -> minimap(canvas, mm, ink, fill));
         canvas.clipRect(io.github.humbleui.types.Rect.makeXYWH(r.x() + view.gutter(), r.y(),
                 Math.max(0, r.width() - view.gutter() - mini), r.height()));
+        decor.line().ifPresent(l -> {
+            fill.setColor(lineBand);
+            canvas.drawRect(rect(l), fill);
+        });
         for (var band : view.bands()) {
             fill.setColor(band.color().argb());
             canvas.drawRect(rect(band.rect()), fill);
+        }
+        fill.setColor(opts.colors().ruler().orElse(inkColor.withAlpha(0.12)).argb());
+        for (var ruler : decor.rulers()) {
+            canvas.drawRect(rect(ruler), fill);
         }
         fill.setColor(ed.markStyle().background().orElse(options.accent().withAlpha(0.25)).argb());
         for (var m : view.marks()) {
@@ -312,7 +333,12 @@ public final class Painter {
         }
         fill.setColor(options.accent().withAlpha(0.35).argb());
         for (var sel : view.selection()) {
-            canvas.drawRect(rect(sel), fill);
+            if (opts.roundedSelection()) {
+                canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(sel.x(), sel.y(), sel.width(), sel.height(),
+                        Math.min(3, sel.height() / 4)), fill);
+            } else {
+                canvas.drawRect(rect(sel), fill);
+            }
         }
         ed.indent().guides().ifPresent(c -> fill.setColor(c.argb()));
         for (var g : view.guides()) {
@@ -340,6 +366,11 @@ public final class Painter {
                 canvas.drawCircle(e.x() + e.width() / 2 + i * dot * 3.2f, e.y() + e.height() / 2, dot, fill);
             }
         }
+        whitespace(canvas, decor, opts.colors().whitespace().orElse(inkColor.withAlpha(0.3)), fill);
+        for (var note : decor.notes()) {
+            text.draw(canvas, lotus.core.Lines.expand(note.text()), view.spec(), note.color().argb(), note.x(), note.y(),
+                    UNBOUNDED);
+        }
         view.ghost().ifPresent(g -> text.draw(canvas, lotus.core.Lines.expand(g.text()), view.spec(), g.color().argb(),
                 g.x(), g.y(), UNBOUNDED));
         for (var w : view.squiggles()) {
@@ -351,12 +382,65 @@ public final class Painter {
         }
         fill.setColor(ink);
         view.composition().ifPresent(u -> canvas.drawRect(rect(u), fill));
-        view.caret().ifPresent(c -> canvas.drawRect(rect(c), fill));
-        view.carets().forEach(c -> canvas.drawRect(rect(c), fill));
+        int page = ed.style().background().orElse(options.background()).argb();
+        view.caret().ifPresent(c -> caret(canvas, view, c, text, ink, page, fill));
+        view.carets().forEach(c -> caret(canvas, view, c, text, ink, page, fill));
         for (var bar : view.toolbars()) {
             toolbar(canvas, bar, text, ink, fill);
         }
         canvas.restoreToCount(save);
+    }
+
+    /**
+     * A caret in its shape: a bar or a line under the character filled, a cell outlined, or a cell filled with the
+     * character drawn again on it in the page's colour.
+     */
+    private static void caret(Canvas canvas, Interaction.EditorView view, Rect c, SkiaText text, int ink, int page,
+                              Paint fill) {
+        switch (view.decorations().caret()) {
+            case BAR, UNDERLINE -> canvas.drawRect(rect(c), fill);
+            case HOLLOW -> {
+                try (var edge = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(1).setColor(ink)) {
+                    canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(c.x() + 0.5f, c.y() + 0.5f,
+                            Math.max(0, c.width() - 1), Math.max(0, c.height() - 1)), edge);
+                }
+            }
+            case BLOCK -> {
+                canvas.drawRect(rect(c), fill);
+                for (var row : view.rows()) {
+                    if (Math.abs(row.y() - c.y()) < 0.5f) {
+                        int clip = canvas.save();
+                        canvas.clipRect(rect(c));
+                        text.draw(canvas, row.text(), view.spec(), page, view.left() + row.x(), row.y(), UNBOUNDED);
+                        canvas.restoreToCount(clip);
+                    }
+                }
+            }
+        }
+    }
+
+    /** White space shown: a dot in the middle of a space's cell, an arrow across a tab's. */
+    private static void whitespace(Canvas canvas, Interaction.Decorations decor, lotus.api.Color color, Paint fill) {
+        if (decor.spaces().isEmpty() && decor.tabs().isEmpty()) {
+            return;
+        }
+        fill.setColor(color.argb());
+        for (var c : decor.spaces()) {
+            float dot = Math.max(0.9f, Math.min(c.width(), c.height()) / 10);
+            canvas.drawCircle(c.x() + c.width() / 2, c.y() + c.height() / 2, dot, fill);
+        }
+        try (var line = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(1)
+                .setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND).setColor(color.argb())) {
+            for (var c : decor.tabs()) {
+                float y = c.y() + c.height() / 2;
+                float x0 = c.x() + Math.min(2, c.width() / 6);
+                float x1 = c.x() + c.width() - Math.min(2, c.width() / 6);
+                float head = Math.min(3, c.height() / 6);
+                canvas.drawLine(x0, y, x1, y, line);
+                canvas.drawLine(x1 - head, y - head, x1, y, line);
+                canvas.drawLine(x1 - head, y + head, x1, y, line);
+            }
+        }
     }
 
     /**

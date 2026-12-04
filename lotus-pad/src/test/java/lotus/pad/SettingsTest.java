@@ -234,7 +234,7 @@ class SettingsTest {
         var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
 
-        app.key("mod-comma").settle();
+        app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.MODEL)).settle();
         assertThat(app.dump()).contains("text \"Settings\"").contains("text \"Provider\"").contains("No key saved for Anthropic yet.");
 
         app.press("Appearance").settle().press("Dark Modern").settle();
@@ -265,9 +265,13 @@ class SettingsTest {
         assertThat(app.state().harness().ready()).isTrue();
         assertThat(app.dump()).contains("sk-ant-…9876").doesNotContain("secret-key");
 
-        app.send(new Settings.Pick(Settings.Section.EDITOR)).settle().press("Tabs").settle();
+        app.send(new Settings.Pick(Settings.Section.EDITOR)).settle();
+        assertThat(app.dump()).contains("text \"Indent with tabs\"");
+        app.send(new Settings.Set("hard_tabs", "true")).settle();
         assertThat(app.state().prefs().indent()).isEqualTo(Indent.TABS);
-        app.press("Appearance").settle().press("16").settle();
+        app.press("Appearance").settle();
+        assertThat(app.dump()).contains("text \"Code size\"");
+        app.send(new Settings.Set("buffer_font_size", "16")).settle();
         app.key("escape").settle();
         assertThat(app.state().harness().dialog()).isEmpty();
         app.send(new Harness.ShowView(Harness.View.EDITOR)).settle().press("A.java").settle();
@@ -304,7 +308,7 @@ class SettingsTest {
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, port);
         var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
-        app.key("mod-comma").settle();
+        app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.MODEL)).settle();
         app.send(new Settings.SetService(lotus.agent.scope.Services.OPENROUTER)).settle(); // a row of the list
         assertThat(port.asked).containsExactly("openrouter.ai ");
         assertThat(app.dump()).contains("text \"z-ai/glm-5.4\"").contains("text \"2 models.\"")
@@ -356,7 +360,7 @@ class SettingsTest {
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, port);
         var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
-        app.key("mod-comma").settle().press("Codex").settle();
+        app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.MODEL)).settle().press("Codex").settle();
         assertThat(app.dump()).contains("Signed in with ChatGPT").contains("text \"Sign in again\"");
         app.send(new Settings.LoadModels()).settle();
         app.press("gpt-6.2-sol").settle().send(new Settings.SaveModel()).settle();
@@ -390,7 +394,7 @@ class SettingsTest {
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, port);
         var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
-        app.key("mod-comma").settle().press("Claude Code").settle();
+        app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.MODEL)).settle().press("Claude Code").settle();
         assertThat(app.dump()).contains("Signed in as a@b.c");
         app.press("Sign out").settle();
         assertThat(asked).containsExactly(AgentSettings.Provider.CLAUDE_CODE);

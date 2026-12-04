@@ -54,6 +54,7 @@ public final class Headless<S, M> {
     private String clipboard = "";
     private List<java.nio.file.Path> clipboardFiles = List.of();
     private lotus.api.Cursor cursor = lotus.api.Cursor.ARROW;
+    private boolean pointerHidden;
     private boolean lenient;
     private FaultLog faultLog = FaultLog.EMPTY;
     private final java.util.List<Fault> faults = new java.util.ArrayList<>();
@@ -270,6 +271,11 @@ public final class Headless<S, M> {
     public Headless<S, M> hover(float x, float y) {
         feed(new Interaction.PointerInput(new Pointer.Move(Point.of(x, y))));
         return this;
+    }
+
+    /** Whether the pointer is hidden, as a {@link Interaction.HidePointer} hides it, until it next moves. */
+    public boolean pointerHidden() {
+        return pointerHidden;
     }
 
     /** The pointer's shape as the last cursor effect set it: what a window would show now. */
@@ -534,6 +540,9 @@ public final class Headless<S, M> {
     }
 
     private void feed(Interaction.Event event) {
+        if (event instanceof Interaction.PointerInput(Pointer.Move _)) {
+            pointerHidden = false;
+        }
         Interaction.Step<M> step;
         try {
             step = Interaction.step(input, event, loop.measured(), text, platform);
@@ -554,6 +563,7 @@ public final class Headless<S, M> {
                 }
                 case Interaction.RequestPaste<M>(var files) -> feed(new Interaction.Paste(clipboard, files ? clipboardFiles : List.of()));
                 case Interaction.SetCursor<M>(var shape) -> cursor = shape;
+                case Interaction.HidePointer<M> _ -> pointerHidden = true;
                 case Interaction.TextInputEnabled<M> _, Interaction.MoveWindow<M> _ -> {
                 }
             }

@@ -439,6 +439,7 @@ final class Hunks {
                 .color(t.cardForeground()).fontFamily(t.fonts().sans()).fontSize(Type.XS.size() * t.textScale())
                 .hover(Style.empty().background(Kit.<Pad.Msg>of(t).hover()));
         int line = Math.max(0, d.caret().line() - 1);
+        boolean stageRestore = m.prefs().options().bool(GitAiSettings.STAGE_RESTORE);
         var blocks = new ArrayList<InlineBlock<Pad.Msg>>();
         var tints = new ArrayList<LineTint>();
         for (var mark : marks) {
@@ -446,8 +447,10 @@ final class Hunks {
                 continue;
             }
             var actions = new ArrayList<InlineBlock.Action<Pad.Msg>>();
-            actions.add(InlineBlock.Action.of("Stage", new Stage(file, mark.baseFrom())));
-            if (based.isPresent()) {
+            if (stageRestore) {
+                actions.add(InlineBlock.Action.of("Stage", new Stage(file, mark.baseFrom())));
+            }
+            if (stageRestore && based.isPresent()) {
                 actions.add(InlineBlock.Action.of("Restore", new Restore(file, mark.baseFrom())));
             }
             if (marks.size() > 1) {

@@ -25,7 +25,9 @@ final class Settings {
 
     /** The dialog's sections. */
     enum Section {
-        MODEL("Model"), AGENT("Agent"), APPEARANCE("Appearance"), EDITOR("Editor"), SERVERS("Language servers");
+        GENERAL("General"), APPEARANCE("Appearance"), KEYMAP("Keymap"), EDITOR("Editor"),
+        SERVERS("Languages & Tools"), SEARCH("Search & Files"), WINDOW("Window & Layout"), PANELS("Panels"),
+        TERMINAL("Terminal"), GIT("Version Control"), MODEL("AI"), AGENT("Agent");
 
         final String title;
 
@@ -136,10 +138,14 @@ final class Settings {
      * @param saved   the model settings as saved, whose keys the dialog shows masked
      * @param models  the models of the draft's service, once asked for
      * @param account what the draft's command line (Codex, Claude Code) says of its sign-in; {@code ""} until asked
+     * @param query   what the search field holds: while not blank, the dialog lists the settings it finds
+     * @param drafts  what is typed in settings' fields and not set yet (Return sets it), by key
      */
     record Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models,
-                String account) implements Harness.Dialog {
+                String account, String query, java.util.Map<String, String> drafts) implements Harness.Dialog {
         Open {
+            Objects.requireNonNull(query, "query");
+            drafts = java.util.Map.copyOf(drafts);
             Objects.requireNonNull(section, "section");
             Objects.requireNonNull(draft, "draft");
             Objects.requireNonNull(pattern, "pattern");
@@ -150,7 +156,28 @@ final class Settings {
         }
 
         Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models) {
-            this(section, draft, pattern, steps, saved, models, "");
+            this(section, draft, pattern, steps, saved, models, "", "", java.util.Map.of());
+        }
+
+        Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models,
+             String account) {
+            this(section, draft, pattern, steps, saved, models, account, "", java.util.Map.of());
+        }
+
+        /** With {@code text} typed in setting {@code key}'s field, not set yet; {@code null} forgets it. */
+        Open typed(String key, String text) {
+            var next = new java.util.HashMap<>(drafts);
+            if (text == null) {
+                next.remove(key);
+            } else {
+                next.put(key, text);
+            }
+            return new Open(section, draft, pattern, steps, saved, models, account, query, next);
+        }
+
+        /** With {@code q} as what the search field holds. */
+        Open query(String q) {
+            return new Open(section, draft, pattern, steps, saved, models, account, q, drafts);
         }
 
         /**
@@ -163,7 +190,7 @@ final class Settings {
 
         /** With the command line's sign-in said to be {@code status}. */
         Open account(String status) {
-            return new Open(section, draft, pattern, steps, saved, models, status);
+            return new Open(section, draft, pattern, steps, saved, models, status, query, drafts);
         }
 
         /** The saved key for the draft's service, masked ({@code sk-ant-…abcd}), or {@code ""} when there is none. */
@@ -172,28 +199,28 @@ final class Settings {
         }
 
         Open section(Section s) {
-            return new Open(s, draft, pattern, steps, saved, models, account);
+            return new Open(s, draft, pattern, steps, saved, models, account, query, drafts);
         }
 
         /** With {@code d}; the list of models goes when {@code d} is another service. */
         Open draft(ModelDraft d) {
-            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, account);
+            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, account, query, drafts);
         }
 
         Open pattern(String p) {
-            return new Open(section, draft, p, steps, saved, models, account);
+            return new Open(section, draft, p, steps, saved, models, account, query, drafts);
         }
 
         Open steps(String s) {
-            return new Open(section, draft, pattern, s, saved, models, account);
+            return new Open(section, draft, pattern, s, saved, models, account, query, drafts);
         }
 
         Open saved(AgentSettings s) {
-            return new Open(section, draft, pattern, steps, s, models, account);
+            return new Open(section, draft, pattern, steps, s, models, account, query, drafts);
         }
 
         Open models(Models m) {
-            return new Open(section, draft, pattern, steps, saved, m, account);
+            return new Open(section, draft, pattern, steps, saved, m, account, query, drafts);
         }
     }
 
@@ -211,6 +238,26 @@ final class Settings {
 
     /** Open the dialog (⌘,), at {@code section}. */
     record Show(Section section) implements Msg {
+    }
+
+    /** Set the setting {@code key} to {@code value} ({@link SettingsCatalog}). Also a command, with the dialog closed. */
+    record Set(String key, String value) implements Msg {
+    }
+
+    /** {@code text} is typed in setting {@code key}'s field; Return sets it ({@link Commit}). */
+    record Typed(String key, String text) implements Msg {
+    }
+
+    /** Set setting {@code key} to what is typed in its field. */
+    record Commit(String key) implements Msg {
+    }
+
+    /** The search field holds {@code text}. */
+    record Search(String text) implements Msg {
+    }
+
+    /** Put every setting the dialog lists back to its default; the project's settings file is left alone. */
+    record ResetAll() implements Msg {
     }
 
     /** Show another section. */
@@ -405,6 +452,11 @@ final class Settings {
             var shown = Next.of(with(m, o), account(env, saved.provider()));
             return section == Section.SERVERS ? looked(shown, env) : shown;
         }
+        if (msg instanceof Set(var key, var value)) { // also a command, with the dialog closed
+            var here = open(m).map(o -> with(m, o.typed(key, null))).orElse(m);
+            return SettingsCatalog.find(key).map(setting -> keep(here, setting.set(m.prefs(), value), env,
+                    setting.key().startsWith("agent."))).orElseGet(() -> Next.of(here));
+        }
         if (msg instanceof ToggleBlame()) { // also a command in the palette, with the dialog closed
             return keep(m, m.prefs().blame(!m.prefs().blame()), env, false);
         }
@@ -433,7 +485,21 @@ final class Settings {
         var p = m.prefs();
         var agent = p.agent();
         return switch (msg) {
-            case Show _, Saved _, ToggleBlame _ -> Next.of(m); // handled above
+            case Show _, Saved _, ToggleBlame _, Set _ -> Next.of(m); // handled above
+            case Search(var text) -> Next.of(with(m, o.query(text)));
+            case Typed(var key, var text) -> Next.of(with(m, o.typed(key, text)));
+            case Commit(var key) -> {
+                var text = o.drafts().get(key);
+                var cleared = with(m, o.typed(key, null));
+                yield text == null ? Next.of(cleared) : update(cleared, new Set(key, text), env);
+            }
+            case ResetAll() -> {
+                var next = p;
+                for (var setting : SettingsCatalog.ALL) {
+                    next = setting.set(next, setting.fallback());
+                }
+                yield keep(m, next, env, true);
+            }
             case AccountStatus(var provider, var status) -> provider != o.draft().provider() ? Next.of(m) // gone on
                     : Next.of(with(m, o.account(status.fold(x -> x, e -> "Could not ask " + name(provider) + ": " + e))));
             case CheckAccount() -> Next.of(with(m, o.account("")), account(env, o.draft().provider()));
@@ -476,8 +542,8 @@ final class Settings {
                 yield Next.of(with(m, o.draft(new ModelDraft(run.provider(), d.key(), run.model(), run.baseUrl(),
                         d.auth())).models(models)));
             }
-            case Pick(var section) -> section == Section.SERVERS ? looked(Next.of(with(m, o.section(section))), env)
-                    : Next.of(with(m, o.section(section)));
+            case Pick(var section) -> section == Section.SERVERS ? looked(Next.of(with(m, o.section(section).query(""))), env)
+                    : Next.of(with(m, o.section(section).query("")));
             case SetTheme(var choice) -> {
                 var prefs = choice instanceof ThemeChoice.Auto ? p.appearance(Prefs.Appearance.SYSTEM) : p;
                 yield keep(m.syntax(Optional.empty()), prefs.theme(choice), env, false);
@@ -627,7 +693,7 @@ final class Settings {
         return Next.of(m.prefs(prefs), Cmd.perform(() -> {
             env.savePrefs().accept(prefs);
             if (agentChanged) {
-                port.configure(port.settings(), prefs.agent());
+                port.configure(port.settings(), GitAiSettings.agent(prefs));
             }
             return "";
         }, Saved::new));

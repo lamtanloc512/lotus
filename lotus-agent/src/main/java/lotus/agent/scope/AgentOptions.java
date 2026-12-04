@@ -10,9 +10,11 @@ import lotus.agent.CompactAt;
  * {@link lotus.agent.Permissions}), and
  * whether it reads instructions: the user's own {@code ~/.lotuspad/AGENTS.md}, then the project's
  * {@code AGENTS.md} (or {@code CLAUDE.md} when there is none), and how full the context may get before the
- * conversation is summed up ({@link CompactAt}). Value type.
+ * conversation is summed up ({@link CompactAt}), and whether an answer given with steps of the plan still open
+ * has the agent review them once ({@link lotus.agent.PlanReview}). Value type.
  */
-public record AgentOptions(int maxSteps, List<String> allowedCommands, boolean readAgentsMd, CompactAt compactAt) {
+public record AgentOptions(int maxSteps, List<String> allowedCommands, boolean readAgentsMd, CompactAt compactAt,
+                           boolean planReminder) {
 
     /** 60 steps, no command allowed without asking, instructions read, summed up at the default shares. */
     public static final AgentOptions DEFAULT = new AgentOptions(60, List.of(), true);
@@ -20,6 +22,11 @@ public record AgentOptions(int maxSteps, List<String> allowedCommands, boolean r
     /** These options summing the conversation up at the default shares. */
     public AgentOptions(int maxSteps, List<String> allowedCommands, boolean readAgentsMd) {
         this(maxSteps, allowedCommands, readAgentsMd, CompactAt.DEFAULT);
+    }
+
+    /** These options reminding the agent of its plan. */
+    public AgentOptions(int maxSteps, List<String> allowedCommands, boolean readAgentsMd, CompactAt compactAt) {
+        this(maxSteps, allowedCommands, readAgentsMd, compactAt, true);
     }
 
     public AgentOptions {
@@ -33,13 +40,18 @@ public record AgentOptions(int maxSteps, List<String> allowedCommands, boolean r
 
     /** These options summing the conversation up at {@code at}. */
     public AgentOptions compactAt(CompactAt at) {
-        return new AgentOptions(maxSteps, allowedCommands, readAgentsMd, at);
+        return new AgentOptions(maxSteps, allowedCommands, readAgentsMd, at, planReminder);
+    }
+
+    /** These options reminding the agent of its plan's open steps, or not. */
+    public AgentOptions planReminder(boolean on) {
+        return new AgentOptions(maxSteps, allowedCommands, readAgentsMd, compactAt, on);
     }
 
     /** These options allowing {@code rules} too. */
     public AgentOptions allow(List<String> rules) {
         var list = new java.util.ArrayList<>(allowedCommands);
         list.addAll(rules);
-        return new AgentOptions(maxSteps, list, readAgentsMd, compactAt);
+        return new AgentOptions(maxSteps, list, readAgentsMd, compactAt, planReminder);
     }
 }

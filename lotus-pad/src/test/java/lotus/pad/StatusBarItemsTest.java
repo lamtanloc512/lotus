@@ -366,7 +366,7 @@ class StatusBarItemsTest {
                 .contains("Java server");
         app.press("Language Servers\u2026").settle();
         assertThat(app.state().menu()).isEmpty();
-        assertThat(app.dump()).contains("Language servers");
+        assertThat(app.dump()).contains("Languages & Tools");
     }
 
     /** A server that is well has a bolt in the bar; it opens the servers' menu, whose Restart restarts them. */

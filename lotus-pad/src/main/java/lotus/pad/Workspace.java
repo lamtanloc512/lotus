@@ -836,7 +836,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             case Restored(var found) -> found.fold(f -> {
                 var done = m.live(live.restoring(false));
                 if (f.isEmpty()) {
-                    return Next.<Pad.Model, Pad.Msg>of(done);
+                    return Next.<Pad.Model, Pad.Msg>of(done, Terminals.startOpen(done, env));
                 }
                 var applied = apply(done, f.get(), env);
                 var model = applied.state();

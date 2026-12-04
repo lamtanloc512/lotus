@@ -115,6 +115,7 @@ giữ nguyên tiếng Anh vì là chú thích kỹ thuật ngắn.
 | `view.close-panel` | Close Panel | `menu::Cancel` | ⎋ | Esc | Esc | ⎋ | Escape closes the open panel or menu. |
 | `app.settings` | Settings… | `zed::OpenSettings` | ⌘, | Ctrl+, | Ctrl+, | ⌘, | Zed's ⌘, (Ctrl+,). |
 | `app.keymap` | Open Key Map | `zed::OpenKeymap` | ⌘K ⌘S | Ctrl+K Ctrl+S | Ctrl+K Ctrl+S | - | Opens `~/.lotuspad/keymap`. |
+| `app.settings-file` | Open Settings File | `zed::OpenSettingsFile` | ⌥⌘, | Ctrl+Alt+, | Ctrl+Alt+, | - | Mở `~/.lotuspad/settings.json`. |
 | `app.quit` | Quit | `zed::Quit` | ⌘Q | Ctrl+Q | Ctrl+Q | ⌘Q |  |
 | `find.show` | Find and Replace… | `buffer_search::Deploy` | ⌘F | Ctrl+F | Ctrl+F | ⌘F, ⌥⌘F | The old ⌥⌘F alias is gone: Zed binds it to its text finder. |
 | `find.next` | Find Next | `search::SelectNextMatch` | ⌘G | F3, Ctrl+Alt+G | F3 | ⌘G | F3 on Linux and Windows; ⌃⌥G as well on Linux. |

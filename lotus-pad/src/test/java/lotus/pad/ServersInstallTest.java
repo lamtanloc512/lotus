@@ -369,7 +369,7 @@ class ServersInstallTest {
         assertThat(manager.log).contains("latest kotlin");
 
         var dump = app.dump();
-        assertThat(dump).contains("Language servers").contains("Install built-in servers automatically")
+        assertThat(dump).contains("Languages & Tools").contains("Install built-in servers automatically")
                 .contains("Using the one on PATH, /opt/homebrew/bin/jdtls").contains("Update").contains("Remove");
     }
 

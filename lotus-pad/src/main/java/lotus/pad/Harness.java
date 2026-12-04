@@ -988,7 +988,7 @@ final class Harness {
                 var allowed = update(m.prefs(prefs), new Answer(true), env);
                 yield Next.of(allowed.state(), Cmd.batch(Cmd.perform(() -> {
                     env.savePrefs().accept(prefs);
-                    port.configure(port.settings(), options);
+                    port.configure(port.settings(), GitAiSettings.agent(prefs));
                     return true;
                 }, r -> new Done()), allowed.cmd()));
             }
@@ -1002,7 +1002,8 @@ final class Harness {
                     next = settle(next, id, env); // a summary chosen while the turn ran goes in now
                     var after = next.state().harness();
                     var s = after.byId(id);
-                    if (s.isPresent() && Compaction.wanted(after.layout().summary(id), s.get(), ContextUse.of(
+                    if (s.isPresent() && next.state().prefs().options().bool(GitAiSettings.AUTO_COMPACT)
+                            && Compaction.wanted(after.layout().summary(id), s.get(), ContextUse.of(
                             s.get().usage(), after.model(), after.layout().chat().models().entries()),
                             next.state().prefs().agent().compactAt(), after.model())) {
                         var compacting = compact(next.state(), id, Compaction.Reason.FULL, env); // made while it goes on
@@ -1012,6 +1013,7 @@ final class Harness {
                 }
                 next = AgentFiles.refresh(next, m, id, event, env); // the folder panel and quick open see what it made
                 next = Previews.refresh(next, m, id, event); // and the files the panel shows
+                next = told(next, id, event);
                 // a turn that ended or paused is worth keeping; the text streaming in is not
                 yield event instanceof AgentEvent.Finished || event instanceof AgentEvent.Approval
                         ? keep(next, id, env) : next;
@@ -1731,8 +1733,32 @@ final class Harness {
         return draft.isEmpty() || draft.endsWith(" ") || draft.endsWith("\n") ? draft + at : draft + " " + at;
     }
 
+    /**
+     * {@code next} with a notification when session {@code id}, not the one shown, ended its turn or stopped to ask
+     * ({@code event}), unless the settings say never ({@link GitAiSettings#NOTIFY}); its button shows the session.
+     */
+    static Next<Pad.Model, Pad.Msg> told(Next<Pad.Model, Pad.Msg> next, String id, AgentEvent event) {
+        var m = next.state();
+        var h = m.harness();
+        var s = h.byId(id);
+        if (s.isEmpty() || h.session().id().equals(id) || m.prefs().options().text(GitAiSettings.NOTIFY).equals("never")) {
+            return next;
+        }
+        var name = s.get().title().isBlank() ? "A session" : "\u201c" + s.get().title().strip() + "\u201d";
+        var show = Optional.of(new Toasts.Action("Show", (Pad.Msg) new PickSession(h.sessions().indexOf(s.get()))));
+        var told = switch (event) {
+            case AgentEvent.Finished(var error, var stopped) when !stopped -> error.isEmpty()
+                    ? Toasts.show(m, lotus.kit.Kit.Tone.SUCCESS, "Session finished", name + " is done.", show)
+                    : Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Session stopped", name + ": " + error, show);
+            case AgentEvent.Approval _ when s.get().phase() == Session.Phase.ASKING ->
+                    Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "A session needs an answer", name + " waits for you.", show);
+            default -> null;
+        };
+        return told == null ? next : Next.of(told.state(), Cmd.batch(next.cmd(), told.cmd()));
+    }
+
     static Next<Pad.Model, Pad.Msg> configure(Pad.Model m, AgentPort port, lotus.agent.scope.AgentSettings next) {
-        var options = m.prefs().agent();
+        var options = GitAiSettings.agent(m.prefs());
         return Next.of(m.harness(m.harness().model(next.model(), next.effort())), Cmd.perform(() -> {
             port.configure(next, options);
             return next;
