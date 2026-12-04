@@ -366,6 +366,9 @@ class SettingsTest {
         app.press("gpt-6.2-sol").settle().send(new Settings.SaveModel()).settle();
         assertThat(port.settings.provider()).isEqualTo(AgentSettings.Provider.CODEX);
         assertThat(port.settings.model()).isEqualTo("gpt-6.2-sol");
+        assertThat(app.state().harness().layout().chat().backend()).as("the panel's Runs on").isEqualTo("Codex");
+        app.send(new Settings.SetProvider(AgentSettings.Provider.CLAUDE_CODE)).settle().send(new Settings.SaveModel()).settle();
+        assertThat(app.state().harness().layout().chat().backend()).isEqualTo("Claude Code");
     }
 
     /** Sign out signs the command line out here, and the account line says what it says now, not what it said. */
