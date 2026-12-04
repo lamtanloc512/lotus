@@ -306,6 +306,54 @@ class HarnessAgentTest {
         assertThat(files(root)).containsExactly(Path.of("Greeting.java"));
     }
 
+    /**
+     * A subagent is built as the main agent is: a large result it fetches reaches its model as the two ends and a
+     * path, so many of them cannot fill its window, while the session's card keeps the whole output.
+     */
+    @Example
+    void aSubagentsLargeResultLeavesItsContext() throws IOException {
+        Files.createDirectories(userFolder.resolve("agents"));
+        Files.writeString(userFolder.resolve("agents/fetcher.md"),
+                "---\ndescription: Fetches pages\n---\nFetch what you are told.\n");
+        var sub = new CopyOnWriteArrayList<Call>();
+        var main = new java.util.concurrent.atomic.AtomicInteger();
+        var events = new ArrayList<AgentEvent>();
+        serving(4_000, url -> {
+            var inner = fetching(url, sub);
+            Model model = new Model() {
+                @Override
+                public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                    if (messages.stream().anyMatch(m -> m.getTextContent() != null
+                            && m.getTextContent().contains("You are fetcher"))) {
+                        return inner.stream(messages, tools, options);
+                    }
+                    var block = main.incrementAndGet() == 1
+                            ? ToolUseBlock.builder().id("t1").name("task")
+                                    .input(Map.of("agent", "fetcher", "prompt", "Fetch " + url))
+                                    .content("{\"agent\":\"fetcher\",\"prompt\":\"Fetch " + url + "\"}").build()
+                            : TextBlock.builder().text("Done.").build();
+                    return Flux.just(new ChatResponse("r", List.of(block), null, null, null));
+                }
+
+                @Override
+                public String getModelName() {
+                    return "scripted";
+                }
+            };
+            try (var agents = new Agents(root, model, AgentOptions.DEFAULT, userFolder)) {
+                agents.run("s1", "Have it fetched", Session.Mode.AUTO, events::add);
+            }
+        });
+        assertThat(sub).hasSize(3);
+        var evicted = toolText(sub.get(1).messages().getLast());
+        assertThat(evicted.length()).isLessThan(Harness.EVICT_AT / 4);
+        assertThat(evicted).contains(Harness.EVICTED + "/").contains("page line 1\n").contains("page line 4000");
+        assertThat(toolText(sub.get(2).messages().getLast())).contains("page line 2000").doesNotStartWith("Error");
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolResult r && r.output().contains("page line 2000")
+                && r.output().length() > Harness.EVICT_AT);
+        assertThat(files(root)).containsExactly(Path.of("Greeting.java"));
+    }
+
     /** read_file reaches the evicted results and nothing else outside the project. */
     @Example
     void readFileReachesTheEvictedResultsAlone() throws IOException {

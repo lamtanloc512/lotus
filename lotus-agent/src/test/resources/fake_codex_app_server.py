@@ -5,7 +5,9 @@ sub-agent on thread th2 that speaks before its spawn ends, runs `mvn test` (with
 `make clean`), and finishes after the turn's own thread did (with "silent", never says it finished); "die" ends the whole process
 abruptly with a line on stderr; "stall" says one thing and then nothing, and ignores an interrupt; "hang" never answers
 `turn/start`; "steer" runs `sleep 1` and waits for a `turn/steer` (with "compact", refusing it as a compact turn), then
-answers what it heard; anything else answers "hello". A `turn/steer` naming another turn, or none running, is refused. With FAKE_CODEX_STATE set to a folder, every method it gets is appended
+answers what it heard; "script [..]" runs the JSON list's steps in order ({"text": t}, {"think": t}, a command
+{"tool": id, "ok": b, "ask": b} asked of the client when "ask" and failing when not "ok", {"hang": true} waiting for an
+interrupt); anything else answers "hello". A `turn/steer` naming another turn, or none running, is refused. With FAKE_CODEX_STATE set to a folder, every method it gets is appended
 to `fake.log` there and threads are kept in `threads` there, so a process started again can resume them. The approvals it asks
 for are answered by the client on the same input.
 """
@@ -99,6 +101,41 @@ def finish(turn, status="completed"):
     note("turn/completed", turn={"id": turn, "status": status, "items": []})
 
 
+def scripted(turn, cwd, steps):
+    for n, step in enumerate(steps):
+        if "text" in step:
+            note("item/agentMessage/delta", turnId=turn, itemId="m%d" % n, delta=step["text"])
+        elif "think" in step:
+            note("item/reasoning/textDelta", turnId=turn, itemId="r%d" % n, delta=step["think"])
+        elif "tool" in step:
+            item = {"id": step["tool"], "type": "commandExecution", "command": "echo " + step["tool"], "cwd": cwd,
+                    "status": "inProgress", "commandActions": []}
+            note("item/started", turnId=turn, item=item)
+            decision = "accept"
+            if step.get("ask"):
+                decision = ask("item/commandExecution/requestApproval", turn, itemId=step["tool"],
+                               command=item["command"], cwd=cwd)
+            if decision == "interrupted":
+                finish(turn, "interrupted")
+                return
+            if decision == "accept":
+                item.update(status="completed" if step.get("ok") else "failed", exitCode=0 if step.get("ok") else 1,
+                            aggregatedOutput="ran")
+            else:
+                item.update(status="declined")
+            note("item/completed", turnId=turn, item=item)
+        elif "hang" in step:
+            while True:
+                other = read()
+                if other.get("method") == "turn/interrupt":
+                    send({"jsonrpc": "2.0", "id": other["id"], "result": {}})
+                    finish(turn, "interrupted")
+                    return
+                if other.get("method") == "thread/read":
+                    described(other)
+    finish(turn)
+
+
 while True:
     msg = read()
     method = msg.get("method")
@@ -129,11 +166,14 @@ while True:
         params = msg["params"]
         cwd = params.get("cwd", ".")
         text = params["input"][0]["text"]
-        if "hang" in text:
+        if "hang" in text and not text.startswith("script "):
             while True:
                 read()  # never answers turn/start
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {"turn": {"id": turn, "status": "inProgress", "items": []}}})
         note("turn/started", turn={"id": turn})
+        if text.startswith("script "):
+            scripted(turn, cwd, json.loads(text[len("script "):]))
+            continue
         if "noise" in text:
             sys.stdout.write("this is not json\n")
             sys.stdout.write("{\"method\": 5, \"params\": [1, 2]}\n")

@@ -92,8 +92,13 @@ public final class Agents implements AutoCloseable {
     private final java.util.function.Supplier<io.agentscope.harness.agent.HarnessAgent> build;
     /** Where the agent keeps each session's conversation; one for every agent this object makes. */
     private final io.agentscope.core.state.AgentStateStore store;
+    /** The main agent's middleware and workspace, which its subagents share. */
+    private List<io.agentscope.core.middleware.MiddlewareBase> middlewares = List.of();
+    private Path workspace;
     private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
     private final Set<String> stopping = ConcurrentHashMap.newKeySet();
+    /** The calls each session's request has made and not reported a result for, across its pauses for approval. */
+    private final Map<String, Set<String>> unresolved = new ConcurrentHashMap<>();
     /** What each running session's turn is read through; Stop cuts it when the agent does not end by itself. */
     private final Map<String, reactor.core.publisher.Sinks.One<Boolean>> cuts = new ConcurrentHashMap<>();
     /** Where each running session's events go, for what the model's retries say. */
@@ -255,8 +260,10 @@ public final class Agents implements AutoCloseable {
                         inbox.emit.accept(new AgentEvent.Note(GUARDED));
                     }
                 });
+        this.middlewares = List.of(new Steering(), guard);
+        this.workspace = workspace;
         var parts = new Harness.Parts(system, this.model, toolkit, permissions.build(), options.maxSteps(),
-                List.of(new Steering(), guard), workspace, this.root, store, Harness.EVICT_AT);
+                middlewares, workspace, this.root, store, Harness.EVICT_AT);
         this.build = () -> Harness.build(parts);
         this.agent = build.get();
     }
@@ -658,6 +665,7 @@ public final class Agents implements AutoCloseable {
         }
         var msg = Msg.builder().role(MsgRole.USER).content(content).build();
         paused.remove(sessionId);
+        unresolved.remove(sessionId);
         plans.put(sessionId, new Planned(List.of(), false));
         refuseUnanswered(memory(sessionId));
         var inbox = new Inbox(emit);
@@ -735,7 +743,7 @@ public final class Agents implements AutoCloseable {
         var waiting = paused.remove(sessionId);
         if (waiting == null || waiting.isEmpty()) {
             over(memory(sessionId));
-            emit.accept(new AgentEvent.Finished("", false));
+            settled(sessionId, emit).accept(new AgentEvent.Finished("", false));
             return;
         }
         drive(sessionId, confirmations(waiting, allowed), mode, emit);
@@ -781,13 +789,46 @@ public final class Agents implements AutoCloseable {
         }
     }
 
+    /**
+     * {@code out}, keeping count of the calls of session {@code sessionId}'s request without a result: when the run
+     * ends with some (stopped, or cut, after the model asked for them and before they ran), each is reported as not
+     * run first, so every call has its result before the end.
+     */
+    private Consumer<AgentEvent> settled(String sessionId, Consumer<AgentEvent> out) {
+        return e -> {
+            switch (e) {
+                case AgentEvent.ToolCall c -> unresolved.computeIfAbsent(sessionId, k -> ConcurrentHashMap.newKeySet())
+                        .add(c.call());
+                case AgentEvent.ToolResult r -> {
+                    var open = unresolved.get(sessionId);
+                    if (open != null) {
+                        open.remove(r.call());
+                    }
+                }
+                case AgentEvent.Finished(var error, var stopped) -> {
+                    var open = unresolved.remove(sessionId);
+                    if (open != null) {
+                        for (var call : List.copyOf(open)) {
+                            out.accept(new AgentEvent.ToolResult(call, stopped ? "Stopped" : error.isEmpty() ? "Not run" : "Not run: " + error,
+                                    stopped ? AgentEvent.Outcome.DENIED : AgentEvent.Outcome.FAILED));
+                        }
+                    }
+                }
+                default -> {
+                }
+            }
+            out.accept(e);
+        };
+    }
+
     /** Runs one turn, then keeps going on its own while the mode allows the calls it pauses on. */
     private void drive(String sessionId, Msg msg, Session.Mode mode, Consumer<AgentEvent> out) {
+        var settled = settled(sessionId, out);
         Consumer<AgentEvent> emit = e -> {
             if (e instanceof AgentEvent.Todos(var todos)) {
                 plans.compute(sessionId, (k, p) -> new Planned(todos, p != null && p.reminded()));
             }
-            out.accept(e);
+            settled.accept(e);
         };
         var ctx = context(sessionId);
         var key = ctx.getSessionId(); // the tools see the model's name for the session
@@ -1000,8 +1041,12 @@ public final class Agents implements AutoCloseable {
         }
     }
 
-    /** A ReActAgent for {@code def}, allowed what {@code mode} lets it do unasked and its definition names. */
-    private ReActAgent subagent(lotus.agent.Skills.AgentDef def, Session.Mode mode) {
+    /**
+     * An agent for {@code def}, allowed what {@code mode} lets it do unasked and its definition names; built as the
+     * main agent is ({@link Harness}), with its middleware (the guard against a full window) and its eviction of
+     * large tool results, but a conversation of its own kept only in memory.
+     */
+    private io.agentscope.harness.agent.HarnessAgent subagent(lotus.agent.Skills.AgentDef def, Session.Mode mode) {
         var kit = new Toolkit();
         kit.registerTool(tools);
         kit.registerTool(new WebTools());
@@ -1031,9 +1076,14 @@ public final class Agents implements AutoCloseable {
         var system = "You are " + def.name() + ", a subagent working in the project folder " + root
                 + ". Paths are relative to it. Do the work you are given with the tools you have, then answer with"
                 + " the result in a short report: what you found or changed, with paths and lines.\n\n" + def.prompt();
-        return ReActAgent.builder().name(def.name()).sysPrompt(system).model(model).toolkit(kit)
-                .modelExecutionConfig(io.agentscope.core.model.ExecutionConfig.builder().maxAttempts(1).build())
-                .permissionContext(permissions.build()).maxIters(Math.min(options.maxSteps(), 40)).build();
+        return Harness.build(subagentParts(system, kit, permissions.build()));
+    }
+
+    /** The parts of a subagent: the main agent's middleware, workspace and eviction, a store in memory. */
+    Harness.Parts subagentParts(String system, Toolkit kit, PermissionContextState permissions) {
+        return new Harness.Parts(system, model, kit, permissions, Math.min(options.maxSteps(), 40), middlewares,
+                workspace == null ? workspace(settingsFolder, root) : workspace, root,
+                new io.agentscope.core.state.InMemoryAgentStateStore(), Harness.EVICT_AT);
     }
 
     /** A picture a request mentions: its media type and its bytes in base 64. */

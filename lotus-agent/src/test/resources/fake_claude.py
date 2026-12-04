@@ -13,6 +13,8 @@ stream-json and control protocol from a script chosen by the request's words, in
   steer    Bash `sleep 1`, then waits for a user line with a uuid (a steer): it is `queued`, `started` after the
            tool's result, and the reply says what it heard
   steer late  a reply, then waits for a steer, ends the turn, and runs the steer as a turn of its own
+  script [..]  the JSON list's steps in order: {"text": t}, {"think": t}, a Bash call {"tool": id, "ok": b, "ask": b}
+           (asked of the host when "ask"; failed when not "ok"), {"hang": true} (nothing more until an interrupt)
   steer stop  Bash `sleep 1`, a steer, then answers cancel_async_message (`cancelled`) until an interrupt
 
 With `--log FILE`, every line it reads is also appended to FILE.input.
@@ -156,9 +158,30 @@ def tool_result(tool_use, text, error=False, extra=None, parent=None):
     out(o)
 
 
+def scripted(steps):
+    for n, step in enumerate(steps, 1):
+        if "text" in step:
+            assistant([{"type": "text", "text": step["text"]}], n)
+        elif "think" in step:
+            assistant([{"type": "thinking", "thinking": step["think"]}], n)
+        elif "tool" in step:
+            inp = {"command": "echo " + step["tool"]}
+            assistant([{"type": "tool_use", "id": step["tool"], "name": "Bash", "input": inp}], n)
+            if step.get("ask") and ask("Bash", step["tool"], inp).get("behavior") != "allow":
+                tool_result(step["tool"], "denied", True)
+            else:
+                tool_result(step["tool"], "ran" if step.get("ok") else "failed", not step.get("ok"))
+        elif "hang" in step:
+            steered(until_interrupt=True)
+            return
+    result()
+
+
 def turn(text):
     init()
-    if "hello" in text:
+    if text.startswith("script "):
+        scripted(json.loads(text[len("script "):]))
+    elif "hello" in text:
         assistant([{"type": "text", "text": "Hi there"}])
         result()
     elif "run it" in text:
