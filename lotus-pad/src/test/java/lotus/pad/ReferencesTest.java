@@ -54,6 +54,22 @@ class ReferencesTest {
         return app.state().docs().stream().filter(t -> t instanceof Pad.Results).map(t -> (Pad.Results) t).toList();
     }
 
+    /** The pane that does not hold the newest results: where their places show. */
+    private static Panes.Leaf codePane(Headless<Pad.Model, Pad.Msg> app) {
+        int id = results(app).id();
+        return app.state().panes().leaves().stream().filter(l -> !l.tabs().contains(id)).findFirst().orElseThrow();
+    }
+
+    /** The pane that holds the newest results. */
+    private static Panes.Leaf resultsPane(Headless<Pad.Model, Pad.Msg> app) {
+        int id = results(app).id();
+        return app.state().panes().leaves().stream().filter(l -> l.tabs().contains(id)).findFirst().orElseThrow();
+    }
+
+    private static Pad.Tab shownIn(Headless<Pad.Model, Pad.Msg> app, Panes.Leaf leaf) {
+        return app.state().docs().stream().filter(d -> d.id() == leaf.shown()).findFirst().orElseThrow();
+    }
+
     private static List<String> tabs(Headless<Pad.Model, Pad.Msg> app) {
         return app.state().docs().stream().map(t -> t.name() + (t.preview() ? "*" : "")).toList();
     }
@@ -99,22 +115,25 @@ class ReferencesTest {
     }
 
     @Example
-    void aClickShowsThePlaceBesideTheResultsInThePreviewTabAndTheResultsStay() {
+    void aClickSplitsTheResultsOffToTheRightAndShowsThePlaceWhereTheyWere() {
         var app = searched();
         var tab = results(app);
+        int first = app.state().panes().focusedLeaf().id();
         var before = tabs(app);
         ReferencesFixture.clickRow(app, "handle1(EzyPacket");
-        assertThat(app.state().panes().split()).as("a pane beside the results").isTrue();
+        assertThat(app.state().panes().split()).as("a pane for the results").isTrue();
         assertThat(app.state().tab()).as("the results stay the shown tab").contains(results(app));
         assertThat(tabs(app)).hasSize(before.size() + 1).contains("EzyAbstractResponseApi1.java*");
-        var beside = app.state().panes().leaves().get(1);
-        var shown = app.state().docs().stream().filter(d -> d.id() == beside.shown()).findFirst().orElseThrow();
+        var code = codePane(app);
+        assertThat(code.id()).as("the file shows where the results were").isEqualTo(first);
+        var shown = shownIn(app, code);
         assertThat(shown.name()).isEqualTo("EzyAbstractResponseApi1.java");
         assertThat(shown.preview()).isTrue();
-        assertThat(results(app).view().selected()).isPresent();
+        assertThat(resultsPane(app).tabs()).as("the results' pane holds them alone").containsExactly(tab.id());
+        assertThat(app.state().panes().leaves().getLast()).as("on the right").isEqualTo(resultsPane(app));
+        assertThat(app.state().panes().focusedLeaf()).isEqualTo(resultsPane(app));
         assertThat(results(app).view().selected().get().line()).isEqualTo(17);
         assertThat(results(app).id()).isEqualTo(tab.id());
-        assertThat(beside.tabs()).as("the pane split off holds the file, not a copy of the results").doesNotContain(tab.id());
     }
 
     @Example
@@ -129,14 +148,52 @@ class ReferencesTest {
     }
 
     @Example
-    void aClickOnAPlaceInAFileAlreadyOpenShowsThatTabBeside() {
-        var app = searched();
+    void aClickOnAPlaceInAFileOpenBesideTheResultsShowsThatTabNotASecondOne() {
+        var app = searched(); // EzyPacket.java and the results share the one pane
+        var file = app.state().docs().stream().filter(d -> d.name().equals("EzyPacket.java")).findFirst().orElseThrow();
         ReferencesFixture.clickRow(app, "public interface EzyPacket");
         assertThat(app.state().panes().split()).isTrue();
-        var beside = app.state().panes().leaves().get(1);
-        assertThat(app.state().docs().stream().filter(d -> d.id() == beside.shown()).findFirst().orElseThrow().name())
-                .isEqualTo("EzyPacket.java");
+        assertThat(app.state().panes().holding(file.id())).as("the file in one pane only").hasSize(1);
+        assertThat(shownIn(app, codePane(app)).id()).isEqualTo(file.id());
+        assertThat(resultsPane(app).tabs()).containsExactly(results(app).id());
         assertThat(app.state().docs().stream().filter(d -> d.name().equals("EzyPacket.java"))).hasSize(1);
+        var peek = References.peeked(app.state(), (Pad.Doc) file).orElseThrow();
+        assertThat(covered(app, file.id(), peek.range())).isEqualTo(ReferencesFixture.SYMBOL);
+        // the next place in another file opens beside the results too, and the results' pane stays theirs
+        ReferencesFixture.clickRow(app, "handle1(EzyPacket");
+        assertThat(app.state().panes().leaves()).hasSize(2);
+        assertThat(shownIn(app, codePane(app)).name()).isEqualTo("EzyAbstractResponseApi1.java");
+        assertThat(resultsPane(app).tabs()).containsExactly(results(app).id());
+    }
+
+    @Example
+    void theNextSearchGoesToTheResultsOwnPane() {
+        var app = searched();
+        ReferencesFixture.clickRow(app, "public interface EzyPacket");
+        int own = resultsPane(app).id();
+        var code = codePane(app);
+        app.send(new Panes.Focus(code.id())).settle();
+        app.send(new Code.FindReferences()).settle();
+        assertThat(resultsPane(app).id()).as("reused").isEqualTo(own);
+        assertThat(resultsPane(app).tabs()).containsExactly(results(app).id());
+        assertThat(app.state().panes().focusedLeaf().id()).isEqualTo(own);
+        assertThat(app.state().tab()).contains(results(app));
+        assertThat(app.state().panes().leaf(code.id()).orElseThrow().tabs()).isEqualTo(code.tabs());
+    }
+
+    @Example
+    void aDoubleClickFromTheResultsOwnPaneOpensThePlaceInThePaneBeside() {
+        var app = searched();
+        ReferencesFixture.clickRow(app, "public interface EzyPacket");
+        int own = resultsPane(app).id();
+        var at = ReferencesFixture.spot(app, "handle2(EzyPacket");
+        app.doubleClick(at[0], at[1]).settle();
+        var d = app.state().doc().orElseThrow();
+        assertThat(d.name()).isEqualTo("EzyAbstractResponseApi1.java");
+        assertThat(app.state().panes().focusedLeaf().id()).isNotEqualTo(own);
+        assertThat(app.state().panes().leaf(own).orElseThrow().tabs()).as("the results' pane stays theirs")
+                .allMatch(id -> app.state().docs().stream().anyMatch(t -> t.id() == id && t instanceof Pad.Results));
+        assertThat(covered(app, d.id(), app.state().found().orElseThrow())).isEqualTo(ReferencesFixture.SYMBOL);
     }
 
     private Path core(String name) {
@@ -317,9 +374,7 @@ class ReferencesTest {
         app.settle();
         var chosen = results(app).view().selected().get();
         assertThat(app.state().tab()).as("the results stay shown").contains(results(app));
-        var beside = app.state().panes().leaves().get(1);
-        var shown = app.state().docs().stream().filter(d -> d.id() == beside.shown()).findFirst().orElseThrow();
-        assertThat(shown.path()).contains(chosen.file());
+        assertThat(shownIn(app, codePane(app)).path()).contains(chosen.file());
         assertThat(app.dump()).contains("focus ").contains("references-filter");
     }
 
@@ -332,7 +387,8 @@ class ReferencesTest {
         var d = app.state().doc().orElseThrow();
         assertThat(d.preview()).isFalse();
         assertThat(d.name()).isEqualTo("EzyPacket.java");
-        assertThat(app.state().panes().focusedLeaf().id()).as("the editor beside has the keyboard").isNotEqualTo(0);
+        assertThat(app.state().panes().focusedLeaf()).as("the editor beside has the keyboard").isEqualTo(codePane(app));
+        assertThat(resultsPane(app).tabs()).containsExactly(results(app).id());
     }
 
     @Example

@@ -859,13 +859,19 @@ final class References {
                     new Choice(query, ordered, loaded.texts(), m.root(), "", 0))))));
         }
         var view = View.of(query, loaded, m.root(), origin);
+        var tab = new Pad.Results(m.nextId(), view, true, false);
         // the tab that is not pinned and not kept is replaced, in its place: the next search reuses it
-        for (int i = 0; i < m.docs().size(); i++) {
+        int replaced = -1;
+        Pad.Model next = null;
+        for (int i = 0; i < m.docs().size() && next == null; i++) {
             if (m.docs().get(i) instanceof Pad.Results old && !old.pinned() && old.preview()) {
-                return Next.of(m.notice("").replaced(i, new Pad.Results(m.nextId(), view, true, false)));
+                replaced = old.id();
+                next = m.notice("").replaced(i, tab);
             }
         }
-        return Next.of(m.notice("").added(new Pad.Results(m.nextId(), view, true, false)));
+        next = next == null ? m.notice("").added(tab) : next;
+        var pane = resultsPane(m, replaced);
+        return Next.of(pane.isEmpty() ? next : next.panes(next.panes().show(pane.get(), tab.id()).focus(pane.get())));
     }
 
     /** The leaf the results tab {@code tab} is in: the focused one when it holds it. */
@@ -889,16 +895,16 @@ final class References {
             case OPEN -> {
                 var kept = remembering(with(m, r.view(r.view().selected(Optional.of(hit)).pending(Optional.empty())).kept()), r);
                 var go = new Code.GoTo(hit.file(), hit.span());
-                var home = home(kept, results, hit.file());
-                return home.isPresent() ? Panes.update(kept, new Panes.In(home.get(), go), env) : Code.update(kept, go, env);
+                var into = home(kept, results, hit.file()).or(() -> codePane(kept, results, hit.file()));
+                return into.isPresent() ? Panes.update(kept, new Panes.In(into.get(), go), env) : Code.update(kept, go, env);
             }
             case SIDE -> {
                 var kept = remembering(with(m, r.view(r.view().selected(Optional.of(hit)).pending(Optional.empty())).kept()), r);
-                var beside = beside(kept, results, hit.file());
+                var beside = beside(kept, results, tab, hit.file());
                 return Panes.update(kept.panes(beside.panes()), new Panes.In(beside.leaf(), new Code.GoTo(hit.file(), hit.span())), env);
             }
             case PEEK -> {
-                var beside = beside(m, results, hit.file());
+                var beside = beside(m, results, tab, hit.file());
                 var view = r.view().peeked(hit).pending(Optional.of(new Pending(hit.file(), beside.leaf())));
                 var next = with(m, r.view(view)).panes(beside.panes());
                 for (var t : next.docs()) { // the peek wins over a restore still waiting for that file's editor
@@ -921,14 +927,75 @@ final class References {
      * a place in it goes there, not to a second tab of the same file.
      */
     static Optional<Integer> home(Pad.Model m, int results, Path file) {
-        var docs = m.docs().stream().filter(t -> t.path().filter(file::equals).isPresent()).map(Pad.Tab::id).toList();
-        return m.panes().holder(docs, results).map(Panes.Leaf::id);
+        return m.panes().holder(docsOf(m, file), results).map(Panes.Leaf::id);
     }
 
-    /** The pane to show {@code file} in beside the results' leaf {@code results}: its {@link #home}, else {@link Panes#beside}. */
-    static Panes.Beside beside(Pad.Model m, int results, Path file) {
-        return home(m, results, file).map(l -> new Panes.Beside(m.panes().focus(results), l))
-                .orElseGet(() -> m.panes().beside(results));
+    /**
+     * The pane to show {@code file} in beside the results tab {@code tab} in leaf {@code results}, and the panes with the
+     * focus on the results: the file's {@link #home}; else, when the results share their pane with other tabs and the
+     * file is one of them or there is no other pane, the results move out (to the first other pane, or a new one split
+     * off to the right) and the file shows where they were, so a file is never open in a second pane for a peek; else
+     * {@link Panes#beside}.
+     */
+    static Panes.Beside beside(Pad.Model m, int results, int tab, Path file) {
+        var p = m.panes();
+        var home = home(m, results, file);
+        if (home.isPresent()) {
+            return new Panes.Beside(p.focus(results), home.get());
+        }
+        var leaf = p.leaf(results);
+        var other = p.leaves().stream().filter(l -> l.id() != results).findFirst();
+        boolean shared = leaf.filter(l -> l.tabs().size() > 1 && l.tabs().contains(tab)).isPresent();
+        boolean here = leaf.filter(l -> l.tabs().stream().anyMatch(docsOf(m, file)::contains)).isPresent();
+        if (!shared || (other.isPresent() && !here)) {
+            return p.beside(results);
+        }
+        if (other.isPresent()) {
+            int to = other.get().id();
+            return new Panes.Beside(p.show(to, tab).dropFrom(results, tab).focus(to), results);
+        }
+        var split = p.splitAt(results, Panes.Zone.RIGHT, tab);
+        int to = split.focusedLeaf().id();
+        return new Panes.Beside(split.dropFrom(results, tab).focus(to), results);
+    }
+
+    /**
+     * Where a place opens when no other pane holds its file and the results have a pane of their own (it holds
+     * results only, and there are others): the first other pane, so the results' pane stays theirs. Empty otherwise.
+     */
+    static Optional<Integer> codePane(Pad.Model m, int results, Path file) {
+        var p = m.panes();
+        var leaf = p.leaf(results);
+        if (leaf.isEmpty() || !resultsOnly(m, leaf.get()) || leaf.get().tabs().stream().anyMatch(docsOf(m, file)::contains)) {
+            return Optional.empty();
+        }
+        return p.leaves().stream().filter(l -> l.id() != results).findFirst().map(Panes.Leaf::id);
+    }
+
+    /** The ids of the tabs of {@code file}. */
+    private static List<Integer> docsOf(Pad.Model m, Path file) {
+        return m.docs().stream().filter(t -> t.path().filter(file::equals).isPresent()).map(Pad.Tab::id).toList();
+    }
+
+    /** Whether leaf {@code l} holds results tabs and nothing else. */
+    private static boolean resultsOnly(Pad.Model m, Panes.Leaf l) {
+        return !l.tabs().isEmpty() && l.tabs().stream().allMatch(id -> m.docs().stream()
+                .anyMatch(t -> t.id() == id && t instanceof Pad.Results));
+    }
+
+    /**
+     * The pane a new results tab goes to: one of several that holds results and nothing else, the one with the tab
+     * {@code replaced} first; so results asked for from a file go to the pane the earlier ones were shown in. Empty
+     * when there is none, and the tab joins the focused pane as any new tab does.
+     */
+    static Optional<Integer> resultsPane(Pad.Model m, int replaced) {
+        var p = m.panes();
+        if (!p.split()) {
+            return Optional.empty();
+        }
+        var own = p.leaves().stream().filter(l -> resultsOnly(m, l)).toList();
+        return own.stream().filter(l -> l.tabs().contains(replaced)).findFirst().or(() -> own.stream().findFirst())
+                .map(Panes.Leaf::id);
     }
 
     /**

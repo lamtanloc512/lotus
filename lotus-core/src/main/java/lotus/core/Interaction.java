@@ -349,6 +349,14 @@ public final class Interaction {
     }
 
     /**
+     * A press held on an editor's minimap: the pointer's {@code y} in the strip at the press, and the top of the band
+     * drawn after it. Held on the band, the pointer keeps its place on it; held off it, the band may be away from the
+     * pointer (see {@code MiniScale.drag}).
+     */
+    public record Hold(float y, float top) {
+    }
+
+    /**
      * One editor's state, which the runtime owns and the program never sees.
      *
      * @param edit     text, selection and IME composition
@@ -367,7 +375,7 @@ public final class Interaction {
      *                 caret the layout moved (a panel opened beside the editor) is told again
      */
     public record Area(TextEdit edit, History history, int goal,
-                       float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<MiniScale.Hold> grab,
+                       float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Hold> grab,
                        List<Selections.Range> extra, Optional<Integer> box, List<DisplayMap.Fold> folds,
                        Optional<lotus.api.Anchor> told) {
         public Area {
@@ -383,7 +391,7 @@ public final class Interaction {
 
         /** An area whose caret was never told. */
         Area(TextEdit edit, History history, int goal,
-             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<MiniScale.Hold> grab,
+             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Hold> grab,
              List<Selections.Range> extra, Optional<Integer> box, List<DisplayMap.Fold> folds) {
             this(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, Optional.empty());
         }
@@ -395,14 +403,14 @@ public final class Interaction {
 
         /** An area with nothing folded. */
         Area(TextEdit edit, History history, int goal,
-             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<MiniScale.Hold> grab,
+             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Hold> grab,
              List<Selections.Range> extra, Optional<Integer> box) {
             this(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, List.of());
         }
 
         /** An area with one selection. */
         Area(TextEdit edit, History history, int goal,
-             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<MiniScale.Hold> grab) {
+             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<Hold> grab) {
             this(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, List.of(), Optional.empty());
         }
 
@@ -446,7 +454,7 @@ public final class Interaction {
             return new Area(edit, history, goal, x, y, applied, usedAt, grab, extra, box, folds, told);
         }
 
-        Area grabbing(Optional<MiniScale.Hold> grab) {
+        Area grabbing(Optional<Hold> grab) {
             return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
         }
     }
