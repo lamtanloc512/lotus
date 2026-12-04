@@ -346,7 +346,7 @@ final class Outline {
                         k.text(name, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1),
                         k.iconButton(Icons.CHEVRONS_DOWN_UP, new FoldAll(true), Kit.Size.XS),
                         k.iconButton(Icons.CHEVRONS_UP_DOWN, new FoldAll(false), Kit.Size.XS))
-                .gap(t.space(1.5f)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(3))).height(t.space(8));
+                .gap(t.space(1.5f)).align(Align.CENTER).padding(Insets.symmetric(0, t.space(3))).height(t.space(9)); // as PadView.header
         if (doc.isEmpty()) {
             return ui.column(header, said(k, "Open a file to see its outline."));
         }

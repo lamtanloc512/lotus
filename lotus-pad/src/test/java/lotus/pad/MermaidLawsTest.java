@@ -19,7 +19,8 @@ class MermaidLawsTest {
 
     private static final Mermaid.Palette PALETTE = new Mermaid.Palette(Color.rgb(0, 0, 0), Color.rgb(200, 220, 255),
             Color.rgb(40, 80, 200), Color.rgb(90, 90, 90), Color.rgb(255, 255, 255), Color.rgb(200, 200, 200),
-            Color.rgb(240, 240, 240), Color.rgb(255, 240, 200), Color.rgb(200, 150, 0));
+            Color.rgb(240, 240, 240), Color.rgb(255, 240, 200), Color.rgb(200, 150, 0), Color.rgb(200, 30, 30),
+            List.of(Color.rgb(40, 80, 200), Color.rgb(30, 160, 60), Color.rgb(200, 160, 0)));
 
     /** A flowchart as written: nodes with a shape each, links between them by index. */
     record Chart(String dir, List<String> shapes, List<int[]> links, List<String> heads) {
@@ -478,8 +479,8 @@ class MermaidLawsTest {
 
     @Example
     void otherKindsAreShownAsWrittenWithAReason() {
-        assertThat(Mermaid.drawn("pie title Pets\n  \"Dogs\" : 3", PALETTE))
-                .isInstanceOfSatisfying(Mermaid.Failed.class, f -> assertThat(f.why()).contains("pie"));
+        assertThat(Mermaid.drawn("erDiagram\n  A ||--o{ B : has", PALETTE))
+                .isInstanceOfSatisfying(Mermaid.Failed.class, f -> assertThat(f.why()).contains("erDiagram"));
         assertThat(Mermaid.drawn("", PALETTE)).isInstanceOf(Mermaid.Failed.class);
     }
 

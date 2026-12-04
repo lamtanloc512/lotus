@@ -792,8 +792,16 @@ public final class Pad {
     public record Opened(Path file, Result<Disk.Contents> loaded, boolean keep) implements Msg {
     }
 
-    /** The splitter beside the sidebar is dragged: the sidebar's edge follows the pointer. */
-    public record ResizeSidebar(lotus.api.Drag drag) implements Msg {
+    /**
+     * The splitter beside the sidebar is dragged: the sidebar's edge follows the pointer.
+     *
+     * @param lead the room left of the sidebar in its row: the activity bar, or the margin from the window's edge
+     */
+    public record ResizeSidebar(lotus.api.Drag drag, float lead) implements Msg {
+        /** A sidebar at the row's left edge. */
+        public ResizeSidebar(lotus.api.Drag drag) {
+            this(drag, 0);
+        }
     }
 
     /** Keep tab {@code index}: it stops being the preview tab (a double click on it). */
@@ -1377,11 +1385,11 @@ public final class Pad {
                     contents -> Next.of(opened(m.notice(""), tab(m.nextId(), file, contents, !keep, m.prefs().indent())),
                             contents instanceof Disk.Text ? Saves.configure(m.nextId(), file) : Cmd.none()),
                     err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Could not open " + file.getFileName(), err));
-            case ResizeSidebar(var drag) -> { // narrower than the least width it closes; the same drag can open it again
-                float others = PadView.CONTENT_BASIS + SPLITTER
+            case ResizeSidebar(var drag, var lead) -> { // narrower than the least width it closes; the same drag can open it again
+                float others = lead + PadView.CONTENT_BASIS + SPLITTER
                         + (m.harness().layout().right() ? Prefs.PANEL_MIN + SPLITTER : 0); // the text and the right panel's least
                 int most = Prefs.most(Prefs.SIDEBAR_MAX, Prefs.SIDEBAR_MIN, drag.within().width(), others);
-                var fit = Prefs.fit(drag.x() - SPLITTER / 2f, Prefs.SIDEBAR_MIN, most);
+                var fit = Prefs.fit(drag.x() - lead - SPLITTER / 2f, Prefs.SIDEBAR_MIN, most);
                 var next = fit.isPresent() ? m.prefs(m.prefs().sidebar(fit.getAsInt())).sidebar(true) : m.sidebar(false);
                 var prefs = next.prefs();
                 yield drag.phase() != lotus.api.Drag.Phase.END ? Next.of(next)

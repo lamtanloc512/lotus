@@ -39,41 +39,138 @@ final class GitPanel {
     private GitPanel() {
     }
 
+    /** How the changes are listed: a row per file, or the tree of their folders. */
+    enum Listing { LIST, TREE }
+
+    /** How the changes are grouped; conflicts are always a group of their own. */
+    enum Grouping {
+        /** One group of every change. */
+        NONE("None"),
+        /** The files git tracks, then the untracked ones. */
+        TRACKED("Tracked & Untracked"),
+        /** What is staged, then what is not: a file changed on both sides is in both. */
+        STAGED("Staged & Unstaged");
+
+        final String label;
+
+        Grouping(String label) {
+            this.label = label;
+        }
+    }
+
+    /** The panel's two pages: the changes not committed, and the commits of HEAD. */
+    enum Tab { CHANGES, HISTORY }
+
+    /** What talks to the remote: the sync button's action. */
+    enum Sync {
+        /** Ask the remotes what they have. */
+        FETCH("Fetch", "Fetched", "Could not fetch"),
+        /** Bring the upstream's commits in. */
+        PULL("Pull", "Pulled", "Could not pull"),
+        /** Send the branch's commits to its upstream. */
+        PUSH("Push", "Pushed", "Could not push"),
+        /** Send a branch that has no upstream to the remote, and track it there. */
+        PUBLISH("Publish", "Published", "Could not publish");
+
+        final String label;
+        final String done;
+        final String failed;
+
+        Sync(String label, String done, String failed) {
+            this.label = label;
+            this.done = done;
+            this.failed = failed;
+        }
+    }
+
     /**
      * The panel's own state.
      *
-     * @param shown   the sidebar shows this panel, not the folder tree
-     * @param message the commit message being written
-     * @param amend   the next commit rewrites the last one
-     * @param busy    a commit is running: Commit waits for it
-     * @param branch  the name of a new branch being typed, while its field is open
+     * @param shown    the sidebar shows this panel, not the folder tree
+     * @param message  the commit message being written
+     * @param amend    the next commit rewrites the last one
+     * @param busy     a commit is running: Commit waits for it
+     * @param branch   the name of a new branch being typed, while its field is open
+     * @param listing  a list or a tree
+     * @param grouping how the changes are grouped
+     * @param folded   the folders closed in the tree, as {@link #foldKey} names them
+     * @param tab      the page shown
+     * @param log      the commits of HEAD, once read for the History page
+     * @param expanded the commit of the History page whose files are shown, and those files once read
+     * @param syncing  what talks to the remote now
      */
-    record State(boolean shown, String message, boolean amend, boolean busy, Optional<String> branch) {
+    record State(boolean shown, String message, boolean amend, boolean busy, Optional<String> branch, Listing listing,
+                 Grouping grouping, java.util.Set<String> folded, Tab tab, Optional<List<Git.Commit>> log,
+                 Optional<Expanded> expanded, Optional<Sync> syncing) {
         State {
             Objects.requireNonNull(message, "message");
             Objects.requireNonNull(branch, "branch");
+            Objects.requireNonNull(listing, "listing");
+            Objects.requireNonNull(grouping, "grouping");
+            folded = java.util.Set.copyOf(folded);
+            Objects.requireNonNull(tab, "tab");
+            log = log.map(List::copyOf);
+            Objects.requireNonNull(expanded, "expanded");
+            Objects.requireNonNull(syncing, "syncing");
         }
 
-        static final State EMPTY = new State(false, "", false, false, Optional.empty());
+        static final State EMPTY = new State(false, "", false, false, Optional.empty(), Listing.LIST, Grouping.STAGED,
+                java.util.Set.of(), Tab.CHANGES, Optional.empty(), Optional.empty(), Optional.empty());
 
         State shown(boolean s) {
-            return new State(s, message, amend, busy, branch);
+            return new State(s, message, amend, busy, branch, listing, grouping, folded, tab, log, expanded, syncing);
         }
 
         State message(String text) {
-            return new State(shown, text, amend, busy, branch);
+            return new State(shown, text, amend, busy, branch, listing, grouping, folded, tab, log, expanded, syncing);
         }
 
         State amend(boolean a) {
-            return new State(shown, message, a, busy, branch);
+            return new State(shown, message, a, busy, branch, listing, grouping, folded, tab, log, expanded, syncing);
         }
 
         State busy(boolean b) {
-            return new State(shown, message, amend, b, branch);
+            return new State(shown, message, amend, b, branch, listing, grouping, folded, tab, log, expanded, syncing);
         }
 
         State branch(Optional<String> b) {
-            return new State(shown, message, amend, busy, b);
+            return new State(shown, message, amend, busy, b, listing, grouping, folded, tab, log, expanded, syncing);
+        }
+
+        State listing(Listing l) {
+            return new State(shown, message, amend, busy, branch, l, grouping, folded, tab, log, expanded, syncing);
+        }
+
+        State grouping(Grouping g) {
+            return new State(shown, message, amend, busy, branch, listing, g, folded, tab, log, expanded, syncing);
+        }
+
+        State folded(java.util.Set<String> f) {
+            return new State(shown, message, amend, busy, branch, listing, grouping, f, tab, log, expanded, syncing);
+        }
+
+        State tab(Tab t) {
+            return new State(shown, message, amend, busy, branch, listing, grouping, folded, t, log, expanded, syncing);
+        }
+
+        State log(Optional<List<Git.Commit>> l) {
+            return new State(shown, message, amend, busy, branch, listing, grouping, folded, tab, l, expanded, syncing);
+        }
+
+        State expanded(Optional<Expanded> e) {
+            return new State(shown, message, amend, busy, branch, listing, grouping, folded, tab, log, e, syncing);
+        }
+
+        State syncing(Optional<Sync> s) {
+            return new State(shown, message, amend, busy, branch, listing, grouping, folded, tab, log, expanded, s);
+        }
+    }
+
+    /** The commit whose files the History page shows, and those files: empty while they are read. */
+    record Expanded(String oid, Optional<List<Git.Touched>> files) {
+        Expanded {
+            Objects.requireNonNull(oid, "oid");
+            files = files.map(List::copyOf);
         }
     }
 
@@ -127,6 +224,103 @@ final class GitPanel {
             }
         }
         return new Lists(conflicts, staged, unstaged);
+    }
+
+    /** Which side of the index a group's rows act on. */
+    enum Side {
+        /** What is staged: a row unstages. */
+        STAGED,
+        /** What is not staged: a row stages or discards. */
+        UNSTAGED,
+        /** Either: a row's box stages the file, or unstages it when all of it is staged. */
+        BOTH,
+        /** Conflicts: a row opens the file, and staging it marks it resolved. */
+        CONFLICT
+    }
+
+    /** A group of changes as the panel shows it: its key, its title, the side its rows act on, and its files. */
+    record Section(String key, String title, Side side, List<Git.Entry> entries) {
+        Section {
+            Objects.requireNonNull(key, "key");
+            Objects.requireNonNull(title, "title");
+            Objects.requireNonNull(side, "side");
+            entries = List.copyOf(entries);
+        }
+    }
+
+    /**
+     * {@code status} grouped as {@code grouping} says, empty groups left out: conflicts first, always alone; then,
+     * staged and unstaged (a file changed on both sides in both), tracked and untracked, or all in one. Ignored files
+     * are in none. Pure.
+     */
+    static List<Section> sections(Git.Status status, Grouping grouping) {
+        var lists = lists(status);
+        var out = new ArrayList<Section>();
+        var rest = status.entries().stream().filter(e -> !(e instanceof Git.Unmerged) && !(e instanceof Git.Ignored))
+                .toList();
+        section(out, "conflicts", "Merge conflicts", Side.CONFLICT, lists.conflicts());
+        switch (grouping) {
+            case STAGED -> {
+                section(out, "staged", "Staged changes", Side.STAGED, lists.staged());
+                section(out, "unstaged", "Changes", Side.UNSTAGED, lists.unstaged());
+            }
+            case TRACKED -> {
+                section(out, "tracked", "Tracked", Side.BOTH, rest.stream().filter(e -> !(e instanceof Git.Untracked))
+                        .toList());
+                section(out, "untracked", "Untracked", Side.BOTH, rest.stream()
+                        .filter(e -> e instanceof Git.Untracked).toList());
+            }
+            case NONE -> section(out, "changes", "Changes", Side.BOTH, rest);
+        }
+        return List.copyOf(out);
+    }
+
+    private static void section(List<Section> out, String key, String title, Side side, List<Git.Entry> entries) {
+        if (!entries.isEmpty()) {
+            out.add(new Section(key, title, side, entries));
+        }
+    }
+
+    /** How much of a set of files is staged: a box's three states. */
+    enum Check { NONE, SOME, ALL }
+
+    /** How much of {@code entries} is staged: all of each, none of any, or some. Pure. */
+    static Check check(List<Git.Entry> entries) {
+        boolean all = !entries.isEmpty() && entries.stream().allMatch(e -> e.staged() && !e.unstaged());
+        boolean none = entries.stream().noneMatch(Git.Entry::staged);
+        return all ? Check.ALL : none ? Check.NONE : Check.SOME;
+    }
+
+    /** What pressing the box of {@code entries} does: unstage them when all of them is staged, else stage them. */
+    static Msg toggle(List<Git.Entry> entries) {
+        var paths = entries.stream().map(GitPanel::pathOf).toList();
+        return check(entries) == Check.ALL ? new Unstage(paths) : new Stage(paths);
+    }
+
+    /** The name of the folder {@code path} of group {@code section} in {@link State#folded}. */
+    static String foldKey(String section, String path) {
+        return section + ":" + path;
+    }
+
+    /**
+     * The sync button's action: none on a detached HEAD; Publish for a branch without an upstream when there is a
+     * remote; Pull when the upstream has commits the branch lacks, Push when the branch has commits it lacks, else
+     * Fetch. Pure.
+     */
+    static Optional<Sync> sync(Git.Head head, Optional<Git.Remote> origin) {
+        if (head.branch().isEmpty() || head.oid().isEmpty()) {
+            return Optional.empty();
+        }
+        if (head.upstream().isEmpty()) {
+            return origin.map(o -> Sync.PUBLISH);
+        }
+        return Optional.of(head.behind() > 0 ? Sync.PULL : head.ahead() > 0 ? Sync.PUSH : Sync.FETCH);
+    }
+
+    /** The remote a push or a publish sends the branch to: its upstream's, else {@code origin}. */
+    static Optional<String> remoteOf(Git.Head head, Optional<Git.Remote> origin) {
+        int slash = head.upstream().indexOf('/');
+        return slash > 0 ? Optional.of(head.upstream().substring(0, slash)) : origin.map(Git.Remote::name);
     }
 
     /** The letter shown beside an entry on one side: git's own, {@code U} for untracked, {@code !} for a conflict. */
@@ -206,7 +400,8 @@ final class GitPanel {
     /** Messages of the git panel. */
     sealed interface Msg extends Pad.Msg permits Show, Message, Amend, Stage, Unstage, Commit, Committed, Wrote,
             ShowBranches, BranchesRead, SwitchTo, NewBranch, BranchName, CreateBranch, CancelBranch, OpenDiff,
-            DiffRead, Hunk, ArmDiscard, OpenFile, DiscardAsk, Discard, Discarded {
+            DiffRead, Hunk, ArmDiscard, OpenFile, DiscardAsk, Discard, Discarded, ShowOptions, SetListing,
+            SetGrouping, Fold, ShowTab, LogRead, Expand, TouchedRead, OpenTouched, TouchedFileRead, SyncNow, Synced {
     }
 
     /** Show the git panel ({@code true}) or the folder tree in the sidebar. */
@@ -319,6 +514,54 @@ final class GitPanel {
         }
     }
 
+    /** Open the menu of how the changes are shown, at {@code at}. */
+    record ShowOptions(Anchor at) implements Msg {
+    }
+
+    /** List the changes as {@code listing} says. */
+    record SetListing(Listing listing) implements Msg {
+    }
+
+    /** Group the changes as {@code grouping} says. */
+    record SetGrouping(Grouping grouping) implements Msg {
+    }
+
+    /** Open or close a folder of the tree, by {@link #foldKey}. */
+    record Fold(String key) implements Msg {
+    }
+
+    /** Show a page; History reads the commits again. */
+    record ShowTab(Tab tab) implements Msg {
+    }
+
+    /** The commits of HEAD were read. */
+    record LogRead(Result<List<Git.Commit>> result) implements Msg {
+    }
+
+    /** Show the files of commit {@code oid}, or hide them when they are shown. */
+    record Expand(String oid) implements Msg {
+    }
+
+    /** The files of commit {@code oid} were read. */
+    record TouchedRead(String oid, Result<List<Git.Touched>> result) implements Msg {
+    }
+
+    /** Open what {@code commit} did to {@code file}. */
+    record OpenTouched(Git.Commit commit, Git.Touched file) implements Msg {
+    }
+
+    /** The file was read as it was before and after the commit. */
+    record TouchedFileRead(Git.Commit commit, Result<lotus.agent.FileChange> result) implements Msg {
+    }
+
+    /** Talk to the remote as {@code sync} says. */
+    record SyncNow(Sync sync) implements Msg {
+    }
+
+    /** It ended. */
+    record Synced(Sync sync, String detail, Result<Boolean> result) implements Msg {
+    }
+
     // ---- update ---------------------------------------------------------------------------------
 
     private static State state(Pad.Model m) {
@@ -382,7 +625,8 @@ final class GitPanel {
             }
             case Committed(var text, var result) -> {
                 var cleared = with(m, result.fold(oid -> s.busy(false).message("").amend(false), e -> s.busy(false)));
-                var next = reread(cleared, env);
+                var reread = reread(cleared, env);
+                var next = s.log().isPresent() && top.isPresent() ? also(reread, readLog(git, top.get())) : reread;
                 yield result.fold(oid -> Toasts.also(next, Kit.Tone.SUCCESS, "Committed " + FileGit.shortId(oid),
                                 summary(text)),
                         e -> Toasts.also(next, Kit.Tone.ERROR, "Could not commit", e));
@@ -510,7 +754,89 @@ final class GitPanel {
                 yield Next.of(m.harness(m.harness().dialog(Optional.of(shown))),
                         write(what, Optional.of(shown), () -> git.apply(root, d.path(), one, how)));
             }
+            case ShowOptions(var at) -> Next.of(m.menu(Optional.of(new Menus.Menu(at, new Menus.GitOptions()))));
+            case SetListing(var listing) -> Next.of(with(m.menu(Optional.empty()), s.listing(listing)));
+            case SetGrouping(var grouping) -> Next.of(with(m.menu(Optional.empty()), s.grouping(grouping)));
+            case Fold(var key) -> {
+                var folded = new java.util.HashSet<>(s.folded());
+                if (!folded.remove(key)) {
+                    folded.add(key);
+                }
+                yield Next.of(with(m, s.folded(folded)));
+            }
+            case ShowTab(var tab) when tab == Tab.HISTORY && top.isPresent() ->
+                    Next.of(with(m, s.tab(tab)), readLog(git, top.get()));
+            case ShowTab(var tab) -> Next.of(with(m, s.tab(tab)));
+            case LogRead(var result) -> result.fold(list -> Next.<Pad.Model, Pad.Msg>of(with(m, s.log(Optional.of(list)))),
+                    e -> Toasts.show(with(m, s.log(Optional.of(List.of()))), Kit.Tone.ERROR,
+                            "Could not read the history", e));
+            case Expand(var oid) when s.expanded().filter(x -> x.oid().equals(oid)).isPresent() ->
+                    Next.of(with(m, s.expanded(Optional.empty())));
+            case Expand(var oid) when top.isPresent() -> {
+                var root = top.get();
+                yield Next.of(with(m, s.expanded(Optional.of(new Expanded(oid, Optional.empty())))),
+                        Cmd.perform(() -> git.touched(root, oid), r -> new TouchedRead(oid, r)));
+            }
+            case Expand _ -> Next.of(m);
+            case TouchedRead(var oid, var result) -> {
+                if (s.expanded().filter(x -> x.oid().equals(oid)).isEmpty()) {
+                    yield Next.of(m);
+                }
+                yield result.fold(files -> Next.<Pad.Model, Pad.Msg>of(with(m, s.expanded(Optional.of(
+                                new Expanded(oid, Optional.of(files)))))),
+                        e -> Toasts.show(with(m, s.expanded(Optional.empty())), Kit.Tone.ERROR,
+                                "Could not read the commit", e));
+            }
+            case OpenTouched(var commit, var file) when top.isPresent() -> {
+                var root = top.get();
+                yield Next.of(m, Cmd.perform(() -> {
+                    var before = file.code() == 'A' || file.code() == 'C' ? ""
+                            : git.show(root, new Git.Ref(commit.oid() + "^"), file.from()).orElse("");
+                    var after = file.code() == 'D' ? "" : git.show(root, new Git.Ref(commit.oid()), file.path()).orElse("");
+                    return new lotus.agent.FileChange(file.path(), before, after);
+                }, r -> new TouchedFileRead(commit, r)));
+            }
+            case OpenTouched _ -> Next.of(m);
+            case TouchedFileRead(var commit, var result) -> result.fold(
+                    c -> Next.<Pad.Model, Pad.Msg>of(m.harness(m.harness().dialog(Optional.of(
+                            new Harness.CommitView(commit, c))))),
+                    e -> Toasts.show(m, Kit.Tone.ERROR, "Could not read " + FileGit.shortId(commit.oid()), e));
+            case SyncNow(var sync) when top.isPresent() && s.syncing().isEmpty() -> {
+                var r = repo(m).orElseThrow();
+                var head = r.status().head();
+                var root = top.get();
+                var remote = remoteOf(head, r.origin());
+                boolean sends = sync == Sync.PUSH || sync == Sync.PUBLISH;
+                if (sends && (remote.isEmpty() || head.branch().isEmpty())) {
+                    yield Next.of(m);
+                }
+                var done = switch (sync) {
+                    case FETCH -> "Every remote was asked.";
+                    case PULL -> head.branch() + " has " + head.upstream() + "'s commits.";
+                    case PUSH, PUBLISH -> head.branch() + " is on " + remote.orElseThrow() + ".";
+                };
+                Work job = switch (sync) {
+                    case FETCH -> () -> git.fetch(root);
+                    case PULL -> () -> git.pull(root);
+                    case PUSH, PUBLISH -> () -> git.push(root, remote.orElseThrow(), head.branch());
+                };
+                yield Next.of(with(m, s.syncing(Optional.of(sync))), Cmd.perform(() -> {
+                    job.run();
+                    return true;
+                }, x -> new Synced(sync, done, x)));
+            }
+            case SyncNow _ -> Next.of(m);
+            case Synced(var sync, var detail, var result) -> {
+                var after = reread(with(m, s.syncing(Optional.empty())), env);
+                var next = s.log().isPresent() && top.isPresent() ? also(after, readLog(git, top.get())) : after;
+                yield result.fold(ok -> Toasts.also(next, Kit.Tone.SUCCESS, sync.done, detail),
+                        e -> Toasts.also(next, Kit.Tone.ERROR, sync.failed, e));
+            }
         };
+    }
+
+    private static Cmd<Pad.Msg> readLog(GitPort git, Path root) {
+        return Cmd.perform(() -> git.log(root), LogRead::new);
     }
 
     private static Cmd<Pad.Msg> readDiff(GitPort git, Path root, String path, boolean staged) {
@@ -559,23 +885,10 @@ final class GitPanel {
 
     // ---- view -----------------------------------------------------------------------------------
 
-    /** The header's two pages: the folder tree and git, with how many changes git lists. */
-    static Node<Pad.Msg> switcher(Pad.Model m, Kit<Pad.Msg> k) {
-        var ui = k.ui();
-        var t = k.theme();
-        boolean git = state(m).shown();
-        boolean search = ProjectSearch.state(m).shown();
-        boolean outline = Outline.state(m).shown();
-        var count = repo(m).map(r -> lists(r.status()).size()).orElse(0);
-        var files = k.segment("Files", !git && !search && !outline, new Show(false), Kit.Size.XS);
-        // a no-break space: the label stays on one line when the folder's name takes the room
-        var changes = k.segment(count == 0 ? "Git" : "Git\u00a0" + count, git, new Show(true), Kit.Size.XS);
-        var find = k.segment("Search", search, new ProjectSearch.Show(), Kit.Size.XS);
-        var symbols = k.segment("Outline", outline, new Outline.Show(), Kit.Size.XS);
-        return ui.row(files, changes, find, symbols).gap(t.space(0.5f)).align(Align.CENTER);
-    }
-
-    /** The panel: the branch, the message and Commit, then the groups of changes. */
+    /**
+     * The panel: its pages and options, the branch with the sync button, then either the message, Commit and the
+     * groups of changes, or the commits of HEAD.
+     */
     static Node<Pad.Msg> view(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
@@ -584,46 +897,160 @@ final class GitPanel {
         if (repo.isEmpty()) {
             var why = m.projects().changes().run() == Changes.Run.IDLE ? "This folder is not in a git repository."
                     : "Reading git…";
-            return ui.column(k.text(why, Type.SM).color(t.mutedForeground())).padding(Insets.all(t.space(4))).grow(1);
+            return ui.column(PadView.header(k, "Git"), ui.column(k.text(why, Type.SM).color(t.mutedForeground()))
+                    .padding(Insets.all(t.space(4)))).grow(1);
         }
         var status = repo.get().status();
         var head = status.head();
-        var name = head.branch().isEmpty() ? "detached at " + FileGit.shortId(head.oid()) : head.branch();
-        var sync = head.upstream().isEmpty() ? "" : (head.ahead() > 0 ? "↑" + head.ahead() + " " : "")
-                + (head.behind() > 0 ? "↓" + head.behind() : "");
-        var branch = k.item(Kit.Size.SM, false, List.of(k.icon(Icons.GIT_BRANCH, 14).color(t.mutedForeground()),
-                        k.text(name, Type.SM).color(t.foreground()).maxLines(1).grow(1),
-                        k.text(sync.strip(), Type.XS).color(t.mutedForeground()),
-                        k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
-                .onPressAt(ShowBranches::new).grow(1);
+        var sections = sections(status, s.grouping());
+        int files = (int) status.entries().stream().filter(e -> !(e instanceof Git.Ignored)).count();
+        var tabs = ui.row(k.segment(files == 0 ? "Changes" : "Changes\u00a0" + files, s.tab() == Tab.CHANGES,
+                                new ShowTab(Tab.CHANGES), Kit.Size.XS),
+                        k.segment("History", s.tab() == Tab.HISTORY, new ShowTab(Tab.HISTORY), Kit.Size.XS),
+                        ui.spacer(),
+                        k.iconButton(Icons.SLIDERS_HORIZONTAL, new ShowOptions(new Anchor(0, 0, 0, 0)), Kit.Size.XS)
+                                .onPressAt(ShowOptions::new))
+                .gap(t.space(0.5f)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(2)));
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
-        parts.add(ui.row(branch).key("branch"));
+        parts.add(branchRow(m, s, repo.get(), k).key("branch"));
         s.branch().ifPresent(draft -> parts.add(ui.row(
                         k.input(draft, "New branch name", BranchName::new, true, Kit.Size.SM)
                                 .onKey("enter", new CreateBranch()).onKey("escape", new CancelBranch()).grow(1),
                         k.button("Create", new CreateBranch(), validBranch(draft.strip()) ? Kit.Variant.PRIMARY
                                 : Kit.Variant.SECONDARY, Kit.Size.SM))
                 .gap(t.space(1)).align(Align.CENTER).key("new-branch")));
+        if (s.tab() == Tab.HISTORY) {
+            var top = ui.column(parts).gap(t.space(2)).padding(Insets.of(0, t.space(3), t.space(2), t.space(3)));
+            return ui.column(tabs, top, history(s, k).grow(1)).grow(1);
+        }
         parts.add(message(m, s, k).key("message"));
-        var lists = lists(status);
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
-        if (!lists.conflicts().isEmpty()) {
-            rows.add(group(k, "Merge conflicts", lists.conflicts(), false, true).key("conflicts"));
+        var bulk = bulk(sections, k);
+        bulk.ifPresent(b -> rows.add(b.key("bulk")));
+        for (var section : sections) {
+            rows.add(group(k, s, section).key(section.key()));
         }
-        if (!lists.staged().isEmpty()) {
-            rows.add(group(k, "Staged changes", lists.staged(), true, false).key("staged"));
-        }
-        if (!lists.unstaged().isEmpty()) {
-            rows.add(group(k, "Changes", lists.unstaged(), false, false).key("unstaged"));
-        }
-        if (rows.isEmpty()) {
+        if (sections.isEmpty()) {
             rows.add(k.text("Nothing to commit: the working tree matches " + (head.oid().isEmpty() ? "the empty repository"
                     : "HEAD") + ".", Type.SM).color(t.mutedForeground()).key("clean"));
         }
-        var top = ui.column(parts).gap(t.space(2)).padding(Insets.symmetric(t.space(2), t.space(3)));
+        var top = ui.column(parts).gap(t.space(2)).padding(Insets.of(0, t.space(3), t.space(2), t.space(3)));
         var list = ui.column(rows).gap(t.space(3)).padding(Insets.of(t.space(1), t.space(3), t.space(4), t.space(3)))
                 .grow(1).scrollY();
-        return ui.column(top, list).grow(1);
+        return ui.column(tabs, top, list).grow(1);
+    }
+
+    /** The branch and its menu, and the button that talks to the remote. */
+    private static Node<Pad.Msg> branchRow(Pad.Model m, State s, Changes.Repo repo, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var head = repo.status().head();
+        var name = head.branch().isEmpty() ? "detached at " + FileGit.shortId(head.oid()) : head.branch();
+        var branch = k.item(Kit.Size.SM, false, List.of(k.icon(Icons.GIT_BRANCH, 14).color(t.mutedForeground()),
+                        k.text(name, Type.SM).color(t.foreground()).maxLines(1).grow(1),
+                        k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
+                .onPressAt(ShowBranches::new).grow(1);
+        var sync = sync(head, repo.origin());
+        if (sync.isEmpty()) {
+            return ui.row(branch);
+        }
+        var what = sync.get();
+        var label = switch (what) {
+            case FETCH -> "Fetch";
+            case PULL -> "Pull\u00a0↓" + head.behind() + (head.ahead() > 0 ? "\u00a0↑" + head.ahead() : "");
+            case PUSH -> "Push\u00a0↑" + head.ahead();
+            case PUBLISH -> "Publish";
+        };
+        var icon = switch (what) {
+            case FETCH -> Icons.REFRESH;
+            case PULL -> Icons.ARROW_DOWN;
+            case PUSH, PUBLISH -> Icons.ARROW_UP;
+        };
+        var running = s.syncing();
+        var text = running.map(r -> r.label + "ing…").orElse(label);
+        var button = k.item(Kit.Size.SM, false, List.of(k.icon(running.isPresent() ? Icons.LOADER_CIRCLE : icon, 13)
+                        .color(t.mutedForeground()), k.text(text, Type.XS).color(t.foreground()).maxLines(1)))
+                .border(1, t.border());
+        return ui.row(branch, running.isPresent() ? button : button.onPress(new SyncNow(what))).gap(t.space(1))
+                .align(Align.CENTER);
+    }
+
+    /** Stage All or Unstage All, over the groups: what is not staged first. */
+    private static Optional<Node<Pad.Msg>> bulk(List<Section> sections, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var entries = sections.stream().filter(x -> x.side() != Side.CONFLICT).flatMap(x -> x.entries().stream())
+                .distinct().toList();
+        if (entries.isEmpty()) {
+            return Optional.empty();
+        }
+        var unstaged = entries.stream().filter(Git.Entry::unstaged).map(GitPanel::pathOf).distinct().toList();
+        var staged = entries.stream().filter(Git.Entry::staged).map(GitPanel::pathOf).distinct().toList();
+        var count = k.text(entries.size() == 1 ? "1 change" : entries.size() + " changes", Type.XS)
+                .color(t.mutedForeground()).maxLines(1).grow(1).giveUp(1);
+        Node<Pad.Msg> button = unstaged.isEmpty()
+                ? k.button("Unstage All", new Unstage(staged), Kit.Variant.GHOST, Kit.Size.XS)
+                : k.button("Stage All", new Stage(unstaged), Kit.Variant.GHOST, Kit.Size.XS);
+        Node<Pad.Msg> discard = unstaged.isEmpty() ? ui.row()
+                : k.button("Discard All…", new DiscardAsk(unstaged), Kit.Variant.GHOST, Kit.Size.XS);
+        return Optional.of(ui.row(count, discard, button).gap(t.space(1)).align(Align.CENTER));
+    }
+
+    /** The History page: the commits of HEAD, newest first; a commit opens to its files. */
+    private static Node.Box<Pad.Msg> history(State s, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        if (s.log().isEmpty()) {
+            rows.add(k.text("Reading the history…", Type.SM).color(t.mutedForeground()).key("reading"));
+        } else if (s.log().get().isEmpty()) {
+            rows.add(k.text("No commits yet.", Type.SM).color(t.mutedForeground()).key("none"));
+        }
+        for (var c : s.log().orElse(List.of())) {
+            boolean open = s.expanded().filter(x -> x.oid().equals(c.oid())).isPresent();
+            var summary = k.text(c.summary().isEmpty() ? "(no message)" : c.summary(), Type.SM).color(t.foreground())
+                    .maxLines(1);
+            var line = ui.row(k.text(c.author() + " · " + FileGit.date(c.time()), Type.XS).color(t.mutedForeground())
+                            .maxLines(1).grow(1).giveUp(1),
+                    k.text(FileGit.shortId(c.oid()), Type.XS).fontFamily(t.fonts().mono()).color(t.mutedForeground()))
+                    .gap(t.space(2)).align(Align.CENTER);
+            var item = k.item(Kit.Size.SM, open, List.of(k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12)
+                            .color(t.mutedForeground()), ui.column(summary, line).gap(t.space(0.5f)).grow(1)))
+                    .height(t.space(12)).onPress(new Expand(c.oid()));
+            rows.add(item.key(c.oid()));
+            if (open) {
+                var files = s.expanded().orElseThrow().files();
+                if (files.isEmpty()) {
+                    rows.add(ui.row(k.text("Reading…", Type.XS).color(t.mutedForeground()))
+                            .padding(Insets.of(0, 0, 0, t.space(8))).key(c.oid() + "-reading"));
+                }
+                for (var f : files.orElse(List.of())) {
+                    rows.add(touchedRow(k, c, f).key(c.oid() + ":" + f.path()));
+                }
+            }
+        }
+        return ui.column(rows).padding(Insets.of(t.space(1), t.space(3), t.space(4), t.space(3))).scrollY();
+    }
+
+    /** A file a commit changed: its icon, name, folder and letter; it opens what the commit did to it. */
+    private static Node.Box<Pad.Msg> touchedRow(Kit<Pad.Msg> k, Git.Commit c, Git.Touched f) {
+        var t = k.theme();
+        var path = f.path();
+        int slash = path.lastIndexOf('/');
+        var name = slash < 0 ? path : path.substring(slash + 1);
+        var folder = slash < 0 ? "" : path.substring(0, slash);
+        var tint = switch (f.code()) {
+            case 'A', 'C' -> t.success();
+            case 'D' -> t.destructive();
+            case 'R' -> t.info();
+            default -> t.warning();
+        };
+        var where = f.code() == 'R' ? f.from() + " →" : folder;
+        return k.item(Kit.Size.SM, false, List.of(k.ui().row().width(t.space(4)), PadView.fileGlyph(k, name, PadView.GLYPH),
+                        k.text(name, Type.SM).color(t.foreground()).maxLines(1),
+                        k.text(where, Type.XS).color(t.mutedForeground()).maxLines(1).keepEnd().grow(1).giveUp(1),
+                        k.text(String.valueOf(f.code()), Type.XS).fontFamily(t.fonts().mono()).color(tint).width(10)))
+                .onPress(new OpenTouched(c, f));
     }
 
     private static Node<Pad.Msg> message(Pad.Model m, State s, Kit<Pad.Msg> k) {
@@ -650,52 +1077,118 @@ final class GitPanel {
         return ui.column(box, ui.row(commit, amend).gap(t.space(2)).align(Align.CENTER)).gap(t.space(1.5f));
     }
 
-    /** A group's title with its count and a button for all of it, then one row per file. */
-    private static Node<Pad.Msg> group(Kit<Pad.Msg> k, String title, List<Git.Entry> entries, boolean staged,
-                                       boolean conflicts) {
+    /** A group's title with its count and buttons for all of it, then its files as a list or a tree. */
+    private static Node<Pad.Msg> group(Kit<Pad.Msg> k, State s, Section section) {
         var ui = k.ui();
         var t = k.theme();
-        var paths = entries.stream().map(GitPanel::pathOf).toList();
-        Pad.Msg all = staged ? new Unstage(paths) : new Stage(paths);
-        Node<Pad.Msg> discardAll = staged || conflicts ? ui.row()
-                : k.iconButton(Icons.UNDO, new DiscardAsk(paths), Kit.Size.XS);
-        var head = ui.row(k.text(title.toUpperCase(java.util.Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
-                        .color(t.mutedForeground()).grow(1),
-                k.badge(String.valueOf(entries.size()), Kit.Variant.SECONDARY), discardAll,
-                k.iconButton(staged ? Icons.MINUS : Icons.PLUS, all, Kit.Size.XS))
+        var entries = section.entries();
+        var head = ui.row(k.text(section.title().toUpperCase(java.util.Locale.ROOT), Type.XS)
+                        .fontWeight(FontWeight.SEMI_BOLD).color(t.mutedForeground()).grow(1),
+                k.badge(String.valueOf(entries.size()), Kit.Variant.SECONDARY), actions(k, section.side(), entries))
                 .gap(t.space(1)).align(Align.CENTER).height(t.space(7));
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
-        for (var e : entries) {
-            rows.add(row(k, e, staged, conflicts).key(e.path()));
+        if (s.listing() == Listing.LIST) {
+            for (var e : entries) {
+                rows.add(row(k, e, section.side(), 0, true).key(e.path()));
+            }
+        } else {
+            var folded = new java.util.HashSet<String>();
+            for (var f : s.folded()) {
+                if (f.startsWith(section.key() + ":")) {
+                    folded.add(f.substring(section.key().length() + 1));
+                }
+            }
+            for (var r : GitTree.rows(entries, GitPanel::pathOf, folded)) {
+                rows.add(switch (r) {
+                    case GitTree.Folder<Git.Entry> f -> folder(k, section, f).key("folder:" + f.path());
+                    case GitTree.Leaf<Git.Entry> l -> row(k, l.item(), section.side(), l.depth() + 1, false)
+                            .key(l.item().path());
+                });
+            }
         }
         return ui.column(head, ui.column(rows));
     }
 
+    /** The buttons that act on {@code entries} at once: discard what is not staged, and stage or unstage. */
+    private static Node<Pad.Msg> actions(Kit<Pad.Msg> k, Side side, List<Git.Entry> entries) {
+        var ui = k.ui();
+        var t = k.theme();
+        var paths = entries.stream().map(GitPanel::pathOf).toList();
+        var unstaged = entries.stream().filter(Git.Entry::unstaged).map(GitPanel::pathOf).toList();
+        // an empty place where there is nothing to discard, so the letters and boxes of the rows stay in line
+        Node<Pad.Msg> discard = side == Side.STAGED || side == Side.CONFLICT ? ui.row()
+                : unstaged.isEmpty() ? ui.row().width(k.metrics(Kit.Size.XS).height())
+                : k.iconButton(Icons.UNDO, new DiscardAsk(unstaged), Kit.Size.XS);
+        Node<Pad.Msg> move = switch (side) {
+            case STAGED -> k.iconButton(Icons.MINUS, new Unstage(paths), Kit.Size.XS);
+            case UNSTAGED, CONFLICT -> k.iconButton(Icons.PLUS, new Stage(paths), Kit.Size.XS);
+            case BOTH -> box(k, check(entries), toggle(entries));
+        };
+        return ui.row(discard, move).gap(t.space(1)).align(Align.CENTER);
+    }
+
+    /** A box of three states, as a checkbox draws them: empty, a dash for some, a tick for all. */
+    private static Node<Pad.Msg> box(Kit<Pad.Msg> k, Check check, Pad.Msg onPress) {
+        var ui = k.ui();
+        var t = k.theme();
+        float size = 14;
+        var mark = switch (check) {
+            case NONE -> ui.row();
+            case SOME -> k.icon(Icons.MINUS, 11).color(t.primaryForeground());
+            case ALL -> k.icon(Icons.CHECK, 11).color(t.primaryForeground());
+        };
+        var shape = ui.row(ui.spacer(), mark, ui.spacer()).width(size).height(size).radius(3).align(Align.CENTER);
+        var drawn = check == Check.NONE ? shape.border(1, t.fieldBorder()).background(t.fieldBackground())
+                : shape.background(t.primary());
+        return ui.row(ui.spacer(), drawn, ui.spacer()).width(22).height(22).align(Align.CENTER).onPress(onPress);
+    }
+
+    /** A folder of the tree: its chevron, icon and name; a press folds it. */
+    private static Node.Box<Pad.Msg> folder(Kit<Pad.Msg> k, Section section, GitTree.Folder<Git.Entry> f) {
+        var t = k.theme();
+        return k.item(Kit.Size.SM, false, List.of(k.ui().row().width(f.depth() * t.space(4)),
+                        k.icon(f.open() ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground()),
+                        k.icon(f.open() ? Icons.FOLDER_OPEN : Icons.FOLDER, 14).color(t.mutedForeground()),
+                        k.text(f.name(), Type.SM).color(t.foreground()).maxLines(1).keepEnd().grow(1).giveUp(1),
+                        actions(k, section.side(), f.items())))
+                .onPress(new Fold(foldKey(section.key(), f.path())));
+    }
+
     /**
-     * A file's row: its icon, name and folder, its status letter, Discard (for a change not staged) and the button
-     * that moves it across; a right click opens its menu.
+     * A file's row, indented {@code depth} steps: its icon, name (and folder in a list), its status letter, Discard
+     * (for a change not staged) and the button or box that moves it across; a right click opens its menu.
      */
-    private static Node.Box<Pad.Msg> row(Kit<Pad.Msg> k, Git.Entry e, boolean staged, boolean conflict) {
+    private static Node.Box<Pad.Msg> row(Kit<Pad.Msg> k, Git.Entry e, Side side, int depth, boolean withFolder) {
         var ui = k.ui();
         var t = k.theme();
         var path = pathOf(e);
         int slash = path.lastIndexOf('/');
         var name = slash < 0 ? path : path.substring(slash + 1);
-        var folder = slash < 0 ? "" : path.substring(0, slash);
+        var folder = slash < 0 || !withFolder ? "" : path.substring(0, slash);
+        boolean conflict = side == Side.CONFLICT;
+        boolean staged = switch (side) {
+            case STAGED -> true;
+            case UNSTAGED, CONFLICT -> false;
+            case BOTH -> !e.unstaged();
+        };
         var tint = Changes.color(Git.Tint.of(e), t);
         Pad.Msg open = e instanceof Git.Untracked || conflict ? new OpenFile(path) : new OpenDiff(path, staged);
-        var button = k.iconButton(staged ? Icons.MINUS : Icons.PLUS,
-                staged ? new Unstage(List.of(path)) : new Stage(List.of(path)), Kit.Size.XS);
-        Node<Pad.Msg> discard = staged || conflict ? ui.row()
-                : k.iconButton(Icons.UNDO, new DiscardAsk(List.of(path)), Kit.Size.XS);
         var target = new Menus.GitFile(path, staged, e instanceof Git.Untracked, conflict);
-        return k.item(Kit.Size.SM, false, List.of(PadView.fileGlyph(k, name, PadView.GLYPH),
-                        // the folder gives its room up first, then a long name ends in an ellipsis: the buttons stay
-                        k.text(name, Type.SM).color(t.foreground()).maxLines(1),
-                        k.text(folder, Type.XS).color(t.mutedForeground()).maxLines(1).keepEnd().grow(1).giveUp(1),
-                        k.text(letter(e, staged), Type.XS).fontFamily(t.fonts().mono()).color(tint).width(10),
-                        discard, button))
-                .onPress(open).onContextMenu(a -> new Menus.ShowMenu(target, a));
+        var content = new ArrayList<Node<Pad.Msg>>();
+        if (depth > 0) {
+            content.add(ui.row().width(depth * t.space(4)));
+        }
+        content.add(PadView.fileGlyph(k, name, PadView.GLYPH));
+        // the folder gives its room up first, then a long name ends in an ellipsis: the buttons stay
+        if (withFolder) {
+            content.add(k.text(name, Type.SM).color(t.foreground()).maxLines(1));
+            content.add(k.text(folder, Type.XS).color(t.mutedForeground()).maxLines(1).keepEnd().grow(1).giveUp(1));
+        } else {
+            content.add(k.text(name, Type.SM).color(t.foreground()).maxLines(1).grow(1));
+        }
+        content.add(k.text(letter(e, staged), Type.XS).fontFamily(t.fonts().mono()).color(tint).width(10));
+        content.add(actions(k, side, List.of(e)));
+        return k.item(Kit.Size.SM, false, content).onPress(open).onContextMenu(a -> new Menus.ShowMenu(target, a));
     }
 
     /** The path an entry's actions name: a renamed file's new name, an untracked folder without its slash. */

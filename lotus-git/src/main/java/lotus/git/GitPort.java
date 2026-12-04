@@ -70,6 +70,15 @@ public interface GitPort {
      */
     List<Git.Commit> history(Path root, String path) throws IOException;
 
+    /**
+     * The last commits of HEAD, newest first, at most {@link Git#HISTORY_LIMIT} of them ({@link Git.Args#LOG}); none
+     * before the first commit.
+     */
+    List<Git.Commit> log(Path root) throws IOException;
+
+    /** The files commit {@code oid} changed against its first parent ({@link Git.Args#touched}). */
+    List<Git.Touched> touched(Path root, String oid) throws IOException;
+
     /** Stages {@code paths} as they are on disk, deletions included ({@code git add -A}). */
     void stage(Path root, List<String> paths) throws IOException;
 
@@ -115,6 +124,12 @@ public interface GitPort {
      * or a passphrase typed fails with git's message.
      */
     void push(Path root, String remote, String branch) throws IOException;
+
+    /** Asks every remote for what it has ({@code git fetch --all --prune}), never asking for a password. */
+    void fetch(Path root) throws IOException;
+
+    /** Brings the upstream's commits in when no merge is needed ({@code git pull --ff-only}); fails otherwise. */
+    void pull(Path root) throws IOException;
 
     /**
      * Adds a worktree at {@code at} on a new branch {@code branch} started from {@code base}
@@ -178,6 +193,26 @@ public interface GitPort {
 
         @Override
         public List<Git.Commit> history(Path root, String path) throws IOException {
+            throw missing();
+        }
+
+        @Override
+        public List<Git.Commit> log(Path root) throws IOException {
+            throw missing();
+        }
+
+        @Override
+        public List<Git.Touched> touched(Path root, String oid) throws IOException {
+            throw missing();
+        }
+
+        @Override
+        public void fetch(Path root) throws IOException {
+            throw missing();
+        }
+
+        @Override
+        public void pull(Path root) throws IOException {
             throw missing();
         }
 

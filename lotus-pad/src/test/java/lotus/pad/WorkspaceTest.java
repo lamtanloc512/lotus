@@ -384,7 +384,7 @@ class WorkspaceTest {
             // the other folder had its own window the last time
             var seeded = new Workspace(false, true, Workspace.Page.FILES, false, List.of(), -1,
                     List.of(new Workspace.FileTab(other.resolve("o.txt"), false, false, 2, 2, lotus.api.Viewport.START)), 0,
-                    Optional.empty(), false, List.of(), -1);
+                    Optional.empty(), false, List.of(), -1, Workspace.GitLook.DEFAULT);
             store.kept.put(other, Workspace.encode(seeded));
             app.key("mod-o").settle();
             assertThat(app.state().root()).isEqualTo(other);
@@ -429,7 +429,7 @@ class WorkspaceTest {
     void aWorkspaceOfManyEmptyTabsBringsBackOne() {
         var blanks = java.util.Collections.nCopies(20, new Workspace.SessionTab(Optional.empty()));
         store.kept.put(root, Workspace.encode(new Workspace(true, true, Workspace.Page.FILES, false, blanks, 7, List.of(),
-                -1, Optional.empty(), false, List.of(), -1)));
+                -1, Optional.empty(), false, List.of(), -1, Workspace.GitLook.DEFAULT)));
         var app = launch();
         assertThat(app.state().harness().sessions()).hasSize(1);
         assertThat(app.state().harness().layout().tabs()).hasSize(1);

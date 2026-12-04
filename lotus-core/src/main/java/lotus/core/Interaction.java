@@ -363,11 +363,15 @@ public final class Interaction {
      *                 ⌥⌘↑ ⌥⌘↓, an Option-click or a column drag; empty for one selection
      * @param box      while a column selection is dragged (Shift and Option held at the press): where it began
      * @param folds    the folds closed (task 1.9), by header line; they move with the text
+     * @param told     where the caret stood in the window when the program was last told ({@code onCaretAt}), so a
+     *                 caret the layout moved (a panel opened beside the editor) is told again
      */
     public record Area(TextEdit edit, History history, int goal,
                        float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<MiniScale.Hold> grab,
-                       List<Selections.Range> extra, Optional<Integer> box, List<DisplayMap.Fold> folds) {
+                       List<Selections.Range> extra, Optional<Integer> box, List<DisplayMap.Fold> folds,
+                       Optional<lotus.api.Anchor> told) {
         public Area {
+            Objects.requireNonNull(told, "told");
             folds = List.copyOf(folds);
             Objects.requireNonNull(edit, "edit");
             Objects.requireNonNull(history, "history");
@@ -375,6 +379,18 @@ public final class Interaction {
             Objects.requireNonNull(grab, "grab");
             extra = List.copyOf(extra);
             Objects.requireNonNull(box, "box");
+        }
+
+        /** An area whose caret was never told. */
+        Area(TextEdit edit, History history, int goal,
+             float scrollX, float scrollY, Optional<Object> applied, double usedAt, Optional<MiniScale.Hold> grab,
+             List<Selections.Range> extra, Optional<Integer> box, List<DisplayMap.Fold> folds) {
+            this(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, Optional.empty());
+        }
+
+        /** With the caret told at {@code told}. */
+        Area told(Optional<lotus.api.Anchor> told) {
+            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
         }
 
         /** An area with nothing folded. */
@@ -392,7 +408,7 @@ public final class Interaction {
 
         /** With {@code folds} closed. */
         Area folded(List<DisplayMap.Fold> folds) {
-            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
+            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
         }
 
         /** An area with one selection that holds nothing on the minimap. */
@@ -403,17 +419,17 @@ public final class Interaction {
 
         /** These selections: {@code edit}'s own, the primary, and {@code extra}. */
         Area selections(TextEdit edit, List<Selections.Range> extra) {
-            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
+            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
         }
 
         /** One selection again: the primary. */
         Area single() {
             return extra.isEmpty() && box.isEmpty() ? this
-                    : new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, List.of(), Optional.empty(), folds);
+                    : new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, List.of(), Optional.empty(), folds, told);
         }
 
         Area boxFrom(Optional<Integer> box) {
-            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
+            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
         }
 
         /** A fresh editor on {@code text}: caret at the start, nothing to undo. */
@@ -423,15 +439,15 @@ public final class Interaction {
         }
 
         Area with(TextEdit edit) {
-            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
+            return new Area(edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
         }
 
         Area scrolled(float x, float y) {
-            return new Area(edit, history, goal, x, y, applied, usedAt, grab, extra, box, folds);
+            return new Area(edit, history, goal, x, y, applied, usedAt, grab, extra, box, folds, told);
         }
 
         Area grabbing(Optional<MiniScale.Hold> grab) {
-            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds);
+            return new Area(edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
         }
     }
 
@@ -676,7 +692,7 @@ public final class Interaction {
         next = sync(next, state, laidOut);
         next = chordKept(next);
         chordTold(state, next, laidOut, out);
-        caret(state, next, placed(next, laidOut), text, out);
+        next = caret(state, next, placed(next, laidOut), text, out);
         viewed(state, next, placed(next, laidOut), text, out);
         next = links(next, placed(next, laidOut), text, platform, out);
         next = showCursor(next, placed(next, laidOut), text, out);
@@ -1802,7 +1818,8 @@ public final class Interaction {
                 }
                 var next = new Area(undone.get().edit(), undone.get().history(), -1, area.scrollX(), area.scrollY(),
                         area.applied(), area.usedAt()).folded(revealed(Folds.map(area.folds(), edit.text(),
-                        undone.get().change().delta(), undone.get().edit().text()), undone.get().edit(), List.of()));
+                        undone.get().change().delta(), undone.get().edit().text()), undone.get().edit(), List.of()))
+                        .told(area.told());
                 out.add(new Send<>(ed.change(undone.get().change())));
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
@@ -1813,7 +1830,8 @@ public final class Interaction {
                 }
                 var next = new Area(redone.get().edit(), redone.get().history(), -1, area.scrollX(), area.scrollY(),
                         area.applied(), area.usedAt()).folded(revealed(Folds.map(area.folds(), edit.text(),
-                        redone.get().change().delta(), redone.get().edit().text()), redone.get().edit(), List.of()));
+                        redone.get().change().delta(), redone.get().edit().text()), redone.get().edit(), List.of()))
+                        .told(area.told());
                 out.add(new Send<>(ed.change(redone.get().change())));
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
@@ -1826,7 +1844,7 @@ public final class Interaction {
                         : edit.placeCaret(Editors.moveRows(map, edit.caret(), k, goal), extend);
                 var next = area.with(moved);
                 next = new Area(next.edit(), next.history(), goal, next.scrollX(),
-                        next.scrollY(), next.applied(), next.usedAt()).folded(next.folds());
+                        next.scrollY(), next.applied(), next.usedAt()).folded(next.folds()).told(next.told());
                 return put(s, target.id(), Editors.reveal(next, m, box, text));
             }
             case EditKeys.Copy() -> {
@@ -2049,7 +2067,7 @@ public final class Interaction {
             folds = Folds.map(folds, before.edit().text(), change.delta(), next.text());
         }
         var area = new Area(next, history, -1, before.scrollX(), before.scrollY(), before.applied(),
-                before.usedAt(), Optional.empty(), extra, Optional.empty(), revealed(folds, next, extra));
+                before.usedAt(), Optional.empty(), extra, Optional.empty(), revealed(folds, next, extra), before.told());
         var m = Editors.metrics(ed, Lines.of(next.shown()).count(), text);
         return put(s, target.id(), Editors.reveal(area, m, target.box().bounds(), text));
     }
@@ -2062,11 +2080,13 @@ public final class Interaction {
 
     /**
      * Tells the program where an editor's caret is whenever it moved: the focused one as the user types,
-     * and any other when the program moved it (find selecting a match while the find field has focus).
+     * and any other when the program moved it (find selecting a match while the find field has focus). The focused
+     * editor's place in the window is told again when the layout moved it.
      */
-    private static <M> void caret(State<M> before, State<M> after, Measured<M> placed, TextMeasurer text,
-                                  List<Effect<M>> out) {
+    private static <M> State<M> caret(State<M> before, State<M> after, Measured<M> placed, TextMeasurer text,
+                                      List<Effect<M>> out) {
         var focusedBefore = before.focus().map(Focus::id);
+        var told = new HashMap<NodeId, Area>();
         for (var t : FocusTree.focusables(placed)) {
             if (t.editor().isEmpty() || t.editor().get().onCaret().isEmpty()
                     && t.editor().get().assist().onCaretAt().isEmpty()) {
@@ -2082,18 +2102,35 @@ public final class Interaction {
             // an editor that appears tells its caret only when it has the focus: one beside it says nothing yet
             boolean moved = then == null ? focused : !then.edit().text().equals(now.edit().text())
                     || then.edit().caret() != now.edit().caret() || then.edit().anchor() != now.edit().anchor();
+            var ed = t.editor().get();
+            boolean shifted = focused && now.told().isPresent() && ed.assist().onCaretAt().isPresent();
+            if (!(moved || gotFocus || shifted)) {
+                continue;
+            }
+            Optional<lotus.api.Anchor> at = ed.assist().onCaretAt().map(f -> {
+                var r = Editors.caretRect(t.box(), ed, now, text);
+                var window = placed.root().bounds();
+                return new lotus.api.Anchor(r.x(), r.y(), window.width(), window.height(), 0, r.height());
+            });
+            if (!(moved || gotFocus) && at.equals(now.told())) {
+                continue;
+            }
             if (moved || gotFocus) {
-                var ed = t.editor().get();
                 ed.onCaret().ifPresent(f -> out.add(new Send<>(Objects.requireNonNull(f.apply(Editors.position(now.edit())),
                         "onCaret returned null"))));
-                ed.assist().onCaretAt().ifPresent(f -> {
-                    var r = Editors.caretRect(t.box(), ed, now, text);
-                    var window = placed.root().bounds();
-                    out.add(new Send<>(Objects.requireNonNull(f.apply(new lotus.api.Anchor(r.x(), r.y(), window.width(),
-                            window.height(), 0, r.height())), "onCaretAt returned null")));
-                });
+            }
+            ed.assist().onCaretAt().ifPresent(f -> out.add(new Send<>(Objects.requireNonNull(f.apply(at.get()),
+                    "onCaretAt returned null"))));
+            if (!at.equals(now.told())) {
+                told.put(t.id(), now.told(at));
             }
         }
+        if (told.isEmpty()) {
+            return after;
+        }
+        var areas = new HashMap<>(after.areas());
+        areas.putAll(told);
+        return after.withAreas(areas);
     }
 
     // ---- frames -----------------------------------------------------------------------------
@@ -2136,13 +2173,14 @@ public final class Interaction {
                         lotus.api.Delta.diff(area.edit().text(), adopted.text()), adopted, false, s.now());
                 area = new Area(adopted, history, -1, area.scrollX(),
                         area.scrollY(), area.applied(), area.usedAt()).folded(Folds.map(area.folds(),
-                        area.edit().text(), lotus.api.Delta.diff(area.edit().text(), adopted.text()), adopted.text()));
+                        area.edit().text(), lotus.api.Delta.diff(area.edit().text(), adopted.text()), adopted.text()))
+                        .told(area.told());
             } else {
                 area = area.with(adopted);
             }
             area = new Area(area.edit(), area.history(), s.areas().containsKey(t.id())
                     ? s.areas().get(t.id()).goal() : -1, area.scrollX(), area.scrollY(), area.applied(), s.now(),
-                    Optional.empty(), area.extra(), area.box(), area.folds());
+                    Optional.empty(), area.extra(), area.box(), area.folds(), area.told());
             var lines = Lines.of(area.edit().shown());
             var m = Editors.metrics(ed, lines.count(), text);
             var box = t.box().bounds();
@@ -2160,7 +2198,8 @@ public final class Interaction {
                     area = Editors.centre(opened.folded(revealed(opened.folds(), selected, List.of())), m, box, text);
                 }
                 area = new Area(area.edit(), area.history(), -1, area.scrollX(),
-                        area.scrollY(), Optional.of(request.get().token()), area.usedAt()).folded(area.folds());
+                        area.scrollY(), Optional.of(request.get().token()), area.usedAt()).folded(area.folds())
+                        .told(area.told());
             }
             areas.put(t.id(), Editors.clamp(area.grabbing(grab), m, box));
         }

@@ -110,6 +110,35 @@ final class ScriptedGit implements GitPort {
         return history.getOrDefault(path, List.of());
     }
 
+    /** What {@code log} lists for the whole repository, and the files each commit touched by its object id. */
+    List<Git.Commit> log = List.of();
+    final Map<String, List<Git.Touched>> touched = new HashMap<>();
+
+    @Override
+    public synchronized List<Git.Commit> log(Path r) throws IOException {
+        asked.add("log");
+        if (failing) {
+            throw new GitException(List.of("log"), 1, "scripted failure", null);
+        }
+        return log;
+    }
+
+    @Override
+    public synchronized List<Git.Touched> touched(Path r, String oid) {
+        asked.add("touched " + oid);
+        return touched.getOrDefault(oid, List.of());
+    }
+
+    @Override
+    public synchronized void fetch(Path r) {
+        asked.add("fetch");
+    }
+
+    @Override
+    public synchronized void pull(Path r) {
+        asked.add("pull");
+    }
+
     private static UnsupportedOperationException nope() {
         return new UnsupportedOperationException("not scripted");
     }
@@ -187,8 +216,8 @@ final class ScriptedGit implements GitPort {
     }
 
     @Override
-    public void push(Path r, String remote, String branch) {
-        throw nope();
+    public synchronized void push(Path r, String remote, String branch) {
+        asked.add("push " + remote + " " + branch);
     }
 
     @Override

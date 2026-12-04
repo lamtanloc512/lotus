@@ -66,6 +66,38 @@ class AssistTest {
         assertThat(last.width()).isEqualTo(400);
     }
 
+    /**
+     * The focused editor's caret is told again, once, when the layout moves the editor (a panel beside it opens),
+     * though the caret itself did not move; a frame that moves nothing tells nothing.
+     */
+    @Property(tries = 30)
+    void aCaretTheLayoutMovesIsToldAgainOnce(@ForAll @IntRange(min = 0, max = 200) int from,
+                                             @ForAll @IntRange(min = 0, max = 200) int to) {
+        Program<List<Object>, Object> program = Program.of(List.of(), lotus.api.Cmd.none(), (log, ui) -> {
+            int side = log.stream().filter(m -> m instanceof Integer).map(m -> (Integer) m).reduce(from, (a, b) -> b);
+            var ed = UI.editor("one two", t -> "edit:" + t).lineNumbers(false).autofocus(true).onCaretAt(a -> a);
+            return UI.row(UI.row().width(side).key("side"), ed.grow(1).key("editor")).grow(1);
+        }, (log, msg) -> {
+            var next = new ArrayList<>(log);
+            next.add(msg);
+            return Next.of(next);
+        });
+        var app = Headless.start(program, Size.of(600, 200), Trees.TEXT, Platform.MAC).settle();
+        var first = anchors(app);
+        assertThat(first).isNotEmpty();
+        float x = first.getLast().x();
+        app.send(to).settle().frame().settle();
+        var after = anchors(app);
+        assertThat(after.getLast().x()).isCloseTo(x + (to - from), org.assertj.core.data.Offset.offset(0.01f));
+        assertThat(after).hasSize(first.size() + (to == from ? 0 : 1));
+        app.frame().settle();
+        assertThat(anchors(app)).hasSameSizeAs(after);
+    }
+
+    private static List<Anchor> anchors(Headless<List<Object>, Object> app) {
+        return app.state().stream().filter(m -> m instanceof Anchor).map(m -> (Anchor) m).toList();
+    }
+
     /** Resting the pointer half a second over text reports a hover once; moving starts the wait again. */
     @Property(tries = 50)
     void aRestingPointerHoversOnce(@ForAll @IntRange(min = 0, max = 12) int column) {

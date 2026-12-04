@@ -238,7 +238,9 @@ final class StatusBar {
         boolean agent = m.harness().view() == Harness.View.AGENT;
         var left = new ArrayList<Node.Keyed<Pad.Msg>>();
         var right = new ArrayList<Node.Keyed<Pad.Msg>>();
-        left.add(pages(m, k, agent).key("pages"));
+        if (agent) { // the Editor view's pages are on its activity bar
+            left.add(toggle(k, Icons.FOLDER, m.sidebar(), new Pad.ToggleSidebar(), LEFT_TOGGLES).key("pages"));
+        }
         if (!agent) {
             problems(m, k, left);
         }
@@ -264,19 +266,6 @@ final class StatusBar {
         row.addAll(right);
         return ui.column(k.separator(), ui.row(row).align(Align.CENTER).height(t.space(7))
                 .padding(Insets.symmetric(0, t.space(1))).background(t.statusBar()));
-    }
-
-    /** The sidebar's toggles: its pages in the editor view, the projects in the agent view. */
-    private static Node<Pad.Msg> pages(Pad.Model m, Kit<Pad.Msg> k, boolean agent) {
-        if (agent) {
-            return toggle(k, Icons.FOLDER, m.sidebar(), new Pad.ToggleSidebar(), LEFT_TOGGLES);
-        }
-        var shown = m.sidebar() ? page(m) : null;
-        return rank(k.ui().row(toggle(k, Icons.FOLDER, shown == Workspace.Page.FILES, new Page(Workspace.Page.FILES), 0),
-                toggle(k, Icons.GIT_BRANCH, shown == Workspace.Page.GIT, new Page(Workspace.Page.GIT), 0),
-                toggle(k, Icons.SEARCH, shown == Workspace.Page.SEARCH, new Page(Workspace.Page.SEARCH), 0),
-                toggle(k, Icons.LIST_TREE, shown == Workspace.Page.OUTLINE, new Page(Workspace.Page.OUTLINE), 0))
-                .align(Align.CENTER), LEFT_TOGGLES);
     }
 
     /** An icon toggle: dim until the pointer comes, tinted while its panel shows. */
