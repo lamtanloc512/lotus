@@ -11,7 +11,7 @@ import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
 
-/** Pictures of a Markdown preview beside its file, with a flowchart and a sequence diagram. {@code main(dir)}. */
+/** Pictures of a Markdown preview beside its file, with a flowchart, a sequence, a class and a state diagram. {@code main(dir)}. */
 final class PreviewShots {
 
     private PreviewShots() {
@@ -51,6 +51,60 @@ final class PreviewShots {
                 P-)U: shows problems
             ```
 
+            ```mermaid
+            classDiagram
+                class Shape {
+                    <<interface>>
+                    +area() double
+                    +name() String
+                }
+                class Circle {
+                    -double radius
+                    +area() double
+                }
+                class Canvas {
+                    +List~Shape~ shapes
+                    +draw()
+                }
+                Shape <|.. Circle
+                Shape <|.. Square
+                Canvas "1" o-- "*" Shape : holds
+                Canvas ..> Renderer : uses
+                note for Renderer "Skia or headless"
+            ```
+
+            ```mermaid
+            stateDiagram-v2
+                [*] --> Idle
+                Idle --> Working : request
+                state Working {
+                    [*] --> Thinking
+                    Thinking --> Tool : call
+                    Tool --> Thinking : result
+                    Thinking --> [*]
+                }
+                Working --> Asking : needs approval
+                state Asking <<choice>>
+                Asking --> Working : allowed
+                Asking --> Idle : refused
+                Working --> Idle : done
+                note right of Idle : waits for the user
+                Idle --> [*]
+            ```
+
+            ```mermaid
+            flowchart LR
+                subgraph Client
+                    direction TB
+                    UI --> Store
+                end
+                subgraph Server
+                    API --> DB[(Database)]
+                end
+                Store --> API
+                Cron --> Server
+            ```
+
             > A quote with *emphasis*.
 
             | Step | Time |
@@ -67,7 +121,7 @@ final class PreviewShots {
         for (var theme : new Theme[] {Theme.light(), Theme.dark()}) {
             var suffix = theme.darkMode() ? "-dark" : "";
             try (var text = SkiaText.of(theme.fonts().sans())) {
-                var app = Headless.start(Lotuspad.program(root, theme), Size.of(1400, 1900), text, Platform.MAC, true)
+                var app = Headless.start(Lotuspad.program(root, theme), Size.of(1400, 3400), text, Platform.MAC, true)
                         .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
                 app.send(new Pad.Open(root.resolve("README.md"), true)).settle();
                 app.send(new MdPreview.Open(true)).settle();

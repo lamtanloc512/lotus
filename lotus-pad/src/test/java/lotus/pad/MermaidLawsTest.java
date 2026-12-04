@@ -56,6 +56,8 @@ class MermaidLawsTest {
         assertThat(Mermaid.drawn(text, PALETTE)).isNotNull();
         assertThat(Mermaid.drawn("flowchart LR\n" + text, PALETTE)).isNotNull();
         assertThat(Mermaid.drawn("sequenceDiagram\n" + text, PALETTE)).isNotNull();
+        assertThat(Mermaid.drawn("classDiagram\n" + text, PALETTE)).isNotNull();
+        assertThat(Mermaid.drawn("stateDiagram-v2\n" + text, PALETTE)).isNotNull();
     }
 
     @Property
@@ -175,6 +177,305 @@ class MermaidLawsTest {
         assertThat(rows.centres()[rows.centres().length - 1]).isLessThan(rows.width());
     }
 
+    /** A graph to lay out: nodes, groups nested by parent, links between any of them, notes kept beside. */
+    @Provide
+    Arbitrary<Mermaid.Graph> graphs() {
+        return Arbitraries.integers().between(1, 12).flatMap(n -> Arbitraries.integers().between(0, 5).flatMap(g ->
+                Combinators.combine(
+                        Arbitraries.of(Mermaid.Dir.values()),
+                        Combinators.combine(Arbitraries.integers().between(16, 160), Arbitraries.integers().between(14, 80))
+                                .as((w, h) -> new Mermaid.Box(0, 0, w, h)).list().ofSize(n),
+                        Arbitraries.integers().between(-1, g - 1).list().ofSize(n),
+                        Combinators.combine(Arbitraries.integers().between(-1, 4), Arbitraries.of("", "Group", "A wide group title"),
+                                Arbitraries.of(Mermaid.Dir.values()).optional()).as((parent, title, dir) ->
+                                new Object[] {parent, title, dir}).list().ofSize(g),
+                        Combinators.combine(Arbitraries.integers().between(0, n + g - 1),
+                                Arbitraries.integers().between(0, n + g - 1), Arbitraries.of("", "go", "two\nlines"))
+                                .as((a, b, l) -> new Object[] {a, b, l}).list().ofMaxSize(16),
+                        Combinators.combine(Arbitraries.integers().between(0, n - 1), Arbitraries.integers().between(0, n + g - 1),
+                                Arbitraries.of(true, false)).as((a, b, left) -> new Object[] {a, b, left}).list().ofMaxSize(3))
+                        .as((dir, sizes, member, groupSpecs, links, besides) -> {
+                            var ids = new ArrayList<String>();
+                            var sizeMap = new java.util.LinkedHashMap<String, Mermaid.Box>();
+                            for (int i = 0; i < n; i++) {
+                                sizeMap.put("n" + i, sizes.get(i));
+                                ids.add("n" + i);
+                            }
+                            var groups = new ArrayList<Mermaid.Group>();
+                            for (int i = 0; i < g; i++) {
+                                int parent = (Integer) groupSpecs.get(i)[0];
+                                var members = new ArrayList<String>();
+                                for (int k = 0; k < n; k++) {
+                                    if (member.get(k) == i) {
+                                        members.add("n" + k);
+                                    }
+                                }
+                                @SuppressWarnings("unchecked")
+                                var d = (java.util.Optional<Mermaid.Dir>) groupSpecs.get(i)[2];
+                                groups.add(new Mermaid.Group("g" + i, (String) groupSpecs.get(i)[1],
+                                        parent >= 0 && parent < i ? "g" + parent : "", d, members));
+                                ids.add("g" + i);
+                            }
+                            var ls = links.stream().map(l -> new Mermaid.Link(ids.get((Integer) l[0]), ids.get((Integer) l[1]),
+                                    (String) l[2])).toList();
+                            var bs = besides.stream().map(b -> new Mermaid.Beside("n" + b[0], ids.get((Integer) b[1]),
+                                    (Boolean) b[2])).toList();
+                            return new Mermaid.Graph(dir, sizeMap, ls, groups, bs);
+                        })));
+    }
+
+    /** The group directly holding each node and each group ({@code ""} at the top). */
+    private static java.util.Map<String, String> parents(Mermaid.Graph g) {
+        var out = new java.util.HashMap<String, String>();
+        g.sizes().keySet().forEach(id -> out.put(id, ""));
+        for (var c : g.groups()) {
+            out.put(c.id(), c.parent());
+            c.members().forEach(m -> out.put(m, c.id()));
+        }
+        return out;
+    }
+
+    private static boolean holds(String group, String id, java.util.Map<String, String> parents) {
+        for (var x = parents.get(id); x != null && !x.isEmpty(); x = parents.get(x)) {
+            if (x.equals(group)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean inside(Mermaid.Box in, Mermaid.Box out) {
+        return in.x() >= out.x() - 0.01f && in.y() >= out.y() - 0.01f && in.x() + in.w() <= out.x() + out.w() + 0.01f
+                && in.y() + in.h() <= out.y() + out.h() + 0.01f;
+    }
+
+    @Property
+    void aGroupsFrameHoldsItsMembersAndNothingElse(@ForAll("graphs") Mermaid.Graph g) {
+        var laid = Mermaid.layout(g);
+        var parents = parents(g);
+        assertThat(laid.boxes().keySet()).containsExactlyElementsOf(g.sizes().keySet());
+        var boxes = new ArrayList<>(laid.boxes().entrySet());
+        for (var e : boxes) {
+            var b = e.getValue();
+            assertThat(b.w()).isEqualTo(g.sizes().get(e.getKey()).w());
+            assertThat(b.x()).isGreaterThanOrEqualTo(-0.01f);
+            assertThat(b.y()).isGreaterThanOrEqualTo(-0.01f);
+            assertThat(b.x() + b.w()).isLessThanOrEqualTo(laid.width() + 0.01f);
+            assertThat(b.y() + b.h()).isLessThanOrEqualTo(laid.height() + 0.01f);
+        }
+        for (int i = 0; i < boxes.size(); i++) {
+            for (int j = i + 1; j < boxes.size(); j++) {
+                assertThat(boxes.get(i).getValue().overlaps(boxes.get(j).getValue()))
+                        .as("%s and %s", boxes.get(i), boxes.get(j)).isFalse();
+            }
+        }
+        assertThat(laid.frames().keySet()).containsExactlyInAnyOrderElementsOf(g.groups().stream().map(Mermaid.Group::id).toList());
+        laid.frames().forEach((group, frame) -> {
+            for (var e : boxes) {
+                if (holds(group, e.getKey(), parents)) {
+                    assertThat(inside(e.getValue(), frame)).as("%s in %s", e.getKey(), group).isTrue();
+                } else {
+                    assertThat(e.getValue().overlaps(frame)).as("%s apart from %s", e.getKey(), group).isFalse();
+                }
+            }
+            laid.frames().forEach((other, f2) -> {
+                if (other.equals(group)) {
+                    return;
+                }
+                if (holds(group, other, parents)) {
+                    assertThat(inside(f2, frame)).as("%s in %s", other, group).isTrue();
+                } else if (!holds(other, group, parents)) {
+                    assertThat(f2.overlaps(frame)).as("%s apart from %s", other, group).isFalse();
+                }
+            });
+        });
+    }
+
+    @Property
+    void aLinkRunsFromTheCentreOfOneEndToTheCentreOfTheOther(@ForAll("graphs") Mermaid.Graph g) {
+        var laid = Mermaid.layout(g);
+        for (int i = 0; i < g.links().size(); i++) {
+            var link = g.links().get(i);
+            var route = laid.routes().get(i);
+            var a = laid.at(link.from()).orElseThrow();
+            var b = laid.at(link.to()).orElseThrow();
+            if (link.from().equals(link.to())) {
+                continue;
+            }
+            assertThat(route.size()).isGreaterThanOrEqualTo(2);
+            assertThat(route.getFirst().x()).isCloseTo(a.cx(), within(0.01f));
+            assertThat(route.getFirst().y()).isCloseTo(a.cy(), within(0.01f));
+            assertThat(route.getLast().x()).isCloseTo(b.cx(), within(0.01f));
+            assertThat(route.getLast().y()).isCloseTo(b.cy(), within(0.01f));
+        }
+    }
+
+    @Property
+    void aNoteKeptBesideANodeStandsLevelWithItOnItsSide(@ForAll("graphs") Mermaid.Graph g) {
+        var laid = Mermaid.layout(g);
+        var parents = parents(g);
+        var linked = new java.util.HashSet<String>();
+        g.links().forEach(l -> {
+            linked.add(l.from());
+            linked.add(l.to());
+        });
+        var notes = g.besides().stream().map(Mermaid.Beside::node).collect(java.util.stream.Collectors.toSet());
+        var seen = new java.util.HashSet<String>();
+        for (var b : g.besides()) {
+            boolean first = seen.add(b.node());
+            if (!first || linked.contains(b.node()) || notes.contains(b.target()) || b.node().equals(b.target())
+                    || !g.sizes().containsKey(b.target()) || !parents.get(b.node()).equals(parents.get(b.target()))) {
+                continue;
+            }
+            var note = laid.boxes().get(b.node());
+            var target = laid.boxes().get(b.target());
+            var dir = g.groups().stream().filter(c -> c.id().equals(parents.get(b.node()))).findFirst()
+                    .map(c -> along(g, c)).orElse(g.dir());
+            boolean vertical = dir == Mermaid.Dir.TB || dir == Mermaid.Dir.BT;
+            float level = vertical ? note.cy() - target.cy() : note.cx() - target.cx();
+            float cross = vertical ? note.cx() - target.cx() : note.cy() - target.cy();
+            assertThat(level).isCloseTo(0, within(0.01f));
+            assertThat(b.left() ? cross < 0 : cross > 0).as("%s beside %s", b, target).isTrue();
+        }
+    }
+
+    private static Mermaid.Dir along(Mermaid.Graph g, Mermaid.Group c) {
+        var byId = new java.util.HashMap<String, Mermaid.Group>();
+        g.groups().forEach(x -> byId.put(x.id(), x));
+        for (var x = c; x != null; x = byId.get(x.parent())) {
+            if (x.dir().isPresent()) {
+                return x.dir().get();
+            }
+        }
+        return g.dir();
+    }
+
+    /** A class diagram as written: classes with members, relations between them by index with a marker pair. */
+    record Model(List<List<String>> attributes, List<List<String>> methods, List<int[]> relations, List<String> arrows) {
+        String text() {
+            var out = new StringBuilder("classDiagram\n");
+            for (int i = 0; i < attributes.size(); i++) {
+                out.append("  class C").append(i).append(" {\n");
+                for (var a : attributes.get(i)) {
+                    out.append("    ").append(a).append('\n');
+                }
+                for (var m : methods.get(i)) {
+                    out.append("    ").append(m).append('\n');
+                }
+                out.append("  }\n");
+            }
+            for (int i = 0; i < relations.size(); i++) {
+                out.append("  C").append(relations.get(i)[0]).append(' ').append(arrows.get(i)).append(" C")
+                        .append(relations.get(i)[1]).append(" : r").append(i).append('\n');
+            }
+            return out.toString();
+        }
+    }
+
+    @Provide
+    Arbitrary<Model> models() {
+        var attribute = Combinators.combine(Arbitraries.of("+", "-", "#", "~", ""), Arbitraries.of("int", "String", "List~Long~"),
+                Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(10)).as((v, t, name) -> v + t + " " + name);
+        var method = Combinators.combine(Arbitraries.of("+", "-", ""), Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(10),
+                Arbitraries.of("", " int", " bool")).as((v, name, ret) -> v + name + "()" + ret);
+        var arrows = Arbitraries.of("<|--", "*--", "o--", "-->", "--", "..>", "..|>", "..", "<|--|>", "()--", "--*");
+        return Arbitraries.integers().between(1, 7).flatMap(n -> Combinators.combine(
+                attribute.list().ofMaxSize(4).list().ofSize(n),
+                method.list().ofMaxSize(4).list().ofSize(n),
+                Combinators.combine(Arbitraries.integers().between(0, n - 1), Arbitraries.integers().between(0, n - 1))
+                        .as((a, b) -> new int[] {a, b}).list().ofMaxSize(10),
+                arrows.list().ofSize(10)).as(Model::new));
+    }
+
+    @Property
+    void aWrittenClassDiagramReadsBackItsClassesMembersAndRelations(@ForAll("models") Model model) {
+        var c = (MermaidClass.Classes) Mermaid.parse(model.text());
+        assertThat(c.classes()).extracting(MermaidClass.ClassNode::id)
+                .containsExactlyElementsOf(java.util.stream.IntStream.range(0, model.attributes().size()).mapToObj(i -> "C" + i).toList());
+        for (int i = 0; i < model.attributes().size(); i++) {
+            var k = c.classes().get(i);
+            assertThat(k.attributes()).containsExactlyElementsOf(model.attributes().get(i).stream().map(MermaidClass::generic).toList());
+            assertThat(k.methods()).containsExactlyElementsOf(model.methods().get(i));
+        }
+        assertThat(c.relations()).hasSize(model.relations().size());
+        for (int i = 0; i < model.relations().size(); i++) {
+            var r = c.relations().get(i);
+            var arrow = model.arrows().get(i);
+            assertThat(r.from()).isEqualTo("C" + model.relations().get(i)[0]);
+            assertThat(r.to()).isEqualTo("C" + model.relations().get(i)[1]);
+            assertThat(r.label()).isEqualTo("r" + i);
+            assertThat(r.dashed()).isEqualTo(arrow.contains(".."));
+            assertThat(r.fromEnd()).isEqualTo(arrow.startsWith("<|") ? Mermaid.Head.TRIANGLE : arrow.startsWith("*")
+                    ? Mermaid.Head.DIAMOND_FILLED : arrow.startsWith("o") ? Mermaid.Head.DIAMOND : arrow.startsWith("()")
+                    ? Mermaid.Head.LOLLIPOP : Mermaid.Head.NONE);
+            assertThat(r.toEnd()).isEqualTo(arrow.endsWith("|>") ? Mermaid.Head.TRIANGLE : arrow.endsWith("*")
+                    ? Mermaid.Head.DIAMOND_FILLED : arrow.endsWith(">") ? Mermaid.Head.OPEN : Mermaid.Head.NONE);
+        }
+    }
+
+    @Property
+    void aClassBoxHoldsEveryLineOfIt(@ForAll("models") Model model) {
+        var c = (MermaidClass.Classes) Mermaid.parse(model.text());
+        for (var k : c.classes()) {
+            var box = MermaidClass.size(k);
+            for (var line : java.util.stream.Stream.concat(k.attributes().stream(), k.methods().stream()).toList()) {
+                assertThat(Mermaid.width(line, MermaidClass.MEMBER_TEXT) + 24).isLessThanOrEqualTo(box.w() + 0.01f);
+            }
+            float lines = (k.attributes().size() + k.methods().size()) * MermaidClass.MEMBER_TEXT * Mermaid.LINE;
+            assertThat(box.h()).isGreaterThan(lines + MermaidClass.NAME * Mermaid.LINE);
+        }
+        assertThat(Mermaid.drawn(model.text(), PALETTE)).isInstanceOf(Mermaid.Drew.class);
+    }
+
+    /** A state diagram as written: transitions between states by index, some inside a composite. */
+    record Machine(int states, List<int[]> moves, int inner) {
+        String text() {
+            var out = new StringBuilder("stateDiagram-v2\n  [*] --> S0\n");
+            out.append("  state Box {\n    [*] --> I0\n");
+            for (int i = 1; i < inner; i++) {
+                out.append("    I").append(i - 1).append(" --> I").append(i).append(" : step ").append(i).append('\n');
+            }
+            out.append("    I").append(inner - 1).append(" --> [*]\n  }\n");
+            for (var m : moves) {
+                out.append("  S").append(m[0]).append(" --> ").append(m[1] < 0 ? "Box" : "S" + m[1]).append('\n');
+            }
+            return out.toString();
+        }
+    }
+
+    @Provide
+    Arbitrary<Machine> machines() {
+        return Arbitraries.integers().between(1, 8).flatMap(n -> Combinators.combine(
+                Arbitraries.just(n),
+                Combinators.combine(Arbitraries.integers().between(0, n - 1), Arbitraries.integers().between(-1, n - 1))
+                        .as((a, b) -> new int[] {a, b}).list().ofMaxSize(12),
+                Arbitraries.integers().between(1, 5)).as(Machine::new));
+    }
+
+    @Property
+    void aWrittenStateDiagramReadsBackItsStatesAndTransitionsWithAStartAndEndInEachComposite(@ForAll("machines") Machine m) {
+        var s = (MermaidState.States) Mermaid.parse(m.text());
+        int starts = 1 + 1;
+        assertThat(s.transitions()).hasSize(1 + 1 + (m.inner() - 1) + 1 + m.moves().size());
+        assertThat(s.states().stream().filter(x -> x.kind() == MermaidState.Kind.START).count()).isEqualTo(starts);
+        assertThat(s.states().stream().filter(x -> x.kind() == MermaidState.Kind.END).count()).isEqualTo(1);
+        var box = s.composites().stream().filter(g -> g.id().equals("Box")).findFirst().orElseThrow();
+        assertThat(box.members()).filteredOn(id -> id.startsWith("I")).hasSize(m.inner());
+        assertThat(box.members()).anyMatch(id -> id.startsWith("[*] start"));
+        assertThat(s.states()).noneMatch(x -> x.id().equals("Box"));
+        for (int i = 0; i < m.moves().size(); i++) {
+            var t = s.transitions().get(s.transitions().size() - m.moves().size() + i);
+            assertThat(t.from()).isEqualTo("S" + m.moves().get(i)[0]);
+            assertThat(t.to()).isEqualTo(m.moves().get(i)[1] < 0 ? "Box" : "S" + m.moves().get(i)[1]);
+        }
+        var laid = MermaidState.layout(s);
+        var frame = laid.frames().get("Box");
+        for (var id : box.members()) {
+            assertThat(inside(laid.boxes().get(id), frame)).isTrue();
+        }
+        assertThat(Mermaid.drawn(m.text(), PALETTE)).isInstanceOf(Mermaid.Drew.class);
+    }
+
     @Example
     void otherKindsAreShownAsWrittenWithAReason() {
         assertThat(Mermaid.drawn("pie title Pets\n  \"Dogs\" : 3", PALETTE))
@@ -218,5 +519,94 @@ class MermaidLawsTest {
         assertThat(seq.steps()).hasSize(7);
         assertThat(seq.steps().get(0)).isEqualTo(new Mermaid.Message("A", "B", "Hi", false, Mermaid.Tip.ARROW, 1));
         assertThat(seq.steps().get(3)).isEqualTo(new Mermaid.Else("not"));
+    }
+
+    @Example
+    void classDiagramsReadEveryPartMermaidWrites() {
+        var c = (MermaidClass.Classes) Mermaid.parse("""
+                classDiagram
+                  direction LR
+                  class Animal {
+                    <<interface>>
+                    +String name
+                    +makeSound()$ void
+                  }
+                  class Duck~T~
+                  Animal <|-- Duck : is a
+                  Zoo "1" *-- "many" Animal : holds
+                  Duck : +swim()
+                  Duck : +int feathers
+                  <<abstract>> Zoo
+                  note for Duck "can fly"
+                  note "all animals"
+                  namespace Birds {
+                    class Goose
+                  }
+                  classDef hot fill:#f00
+                """);
+        assertThat(c.dir()).isEqualTo(Mermaid.Dir.LR);
+        assertThat(c.classes()).extracting(MermaidClass.ClassNode::id).containsExactly("Animal", "Duck", "Zoo", "Goose");
+        var animal = c.classes().getFirst();
+        assertThat(animal.annotations()).containsExactly("interface");
+        assertThat(animal.attributes()).containsExactly("+String name");
+        assertThat(animal.methods()).containsExactly("+makeSound()$ void");
+        assertThat(c.classes().get(1).label()).isEqualTo("Duck<T>");
+        assertThat(c.classes().get(1).methods()).containsExactly("+swim()");
+        assertThat(c.classes().get(1).attributes()).containsExactly("+int feathers");
+        assertThat(c.classes().get(2).annotations()).containsExactly("abstract");
+        assertThat(c.relations()).containsExactly(
+                new MermaidClass.Relation("Animal", "Duck", Mermaid.Head.TRIANGLE, Mermaid.Head.NONE, false, "", "", "is a"),
+                new MermaidClass.Relation("Zoo", "Animal", Mermaid.Head.DIAMOND_FILLED, Mermaid.Head.NONE, false, "1", "many",
+                        "holds"));
+        assertThat(c.notes()).extracting(MermaidClass.ClassNote::target).containsExactly("Duck", "");
+        assertThat(c.namespaces()).singleElement().satisfies(g -> assertThat(g.members()).containsExactly("Goose"));
+    }
+
+    @Example
+    void stateDiagramsReadEveryPartMermaidWrites() {
+        var s = (MermaidState.States) Mermaid.parse("""
+                stateDiagram-v2
+                  direction LR
+                  state "Waiting for input" as Wait
+                  Wait : the prompt shows
+                  [*] --> Wait
+                  Wait --> Check : typed
+                  state Check <<choice>>
+                  Check --> Run : valid
+                  Check --> Wait : invalid
+                  state Run {
+                    direction TB
+                    [*] --> Fork
+                    state Fork <<fork>>
+                    Fork --> A
+                    --
+                    [*] --> B
+                  }
+                  note right of Wait : waits here
+                  note left of Run
+                    two lines
+                    of note
+                  end note
+                  Run --> [*]
+                """);
+        assertThat(s.dir()).isEqualTo(Mermaid.Dir.LR);
+        var wait = s.states().stream().filter(x -> x.id().equals("Wait")).findFirst().orElseThrow();
+        assertThat(wait.label()).isEqualTo("Waiting for input");
+        assertThat(wait.description()).containsExactly("the prompt shows");
+        assertThat(s.states()).filteredOn(x -> x.id().equals("Check")).singleElement()
+                .satisfies(x -> assertThat(x.kind()).isEqualTo(MermaidState.Kind.CHOICE));
+        assertThat(s.states()).filteredOn(x -> x.id().equals("Fork")).singleElement()
+                .satisfies(x -> assertThat(x.kind()).isEqualTo(MermaidState.Kind.FORK));
+        var run = s.composites().stream().filter(g -> g.id().equals("Run")).findFirst().orElseThrow();
+        assertThat(run.dir()).contains(Mermaid.Dir.TB);
+        var regions = s.composites().stream().filter(g -> g.parent().equals("Run")).toList();
+        assertThat(regions).hasSize(2).allMatch(g -> g.title().isEmpty());
+        assertThat(regions.get(0).members()).contains("Fork", "A");
+        assertThat(regions.get(1).members()).contains("B");
+        assertThat(s.states()).filteredOn(x -> x.kind() == MermaidState.Kind.START).hasSize(3);
+        assertThat(s.states()).filteredOn(x -> x.kind() == MermaidState.Kind.NOTE).extracting(MermaidState.State::label)
+                .containsExactly("waits here", "two lines\nof note");
+        assertThat(s.asides()).extracting(Mermaid.Beside::left).containsExactly(false, true);
+        assertThat(s.transitions()).contains(new MermaidState.Transition("Run", "[*] end in ", ""));
     }
 }

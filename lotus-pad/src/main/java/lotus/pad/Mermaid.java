@@ -26,13 +26,16 @@ import lotus.kit.Type;
 /**
  * Mermaid diagrams in a Markdown preview, drawn by Lotuspad itself as a {@link Drawing}: flowcharts ({@code graph}
  * and {@code flowchart}, in any of the four directions, with Mermaid's node shapes, links with and without arrows,
- * dotted and thick, labels, {@code &} chains and subgraphs) and sequence diagrams (participants and actors,
- * messages of every arrow, activations, notes, autonumbering and the {@code loop}, {@code alt}, {@code opt},
- * {@code par}, {@code critical}, {@code break} and {@code rect} blocks). Any other kind, or text that does not read,
- * is shown as written with a line that says so. Styling statements ({@code classDef}, {@code style}, {@code click})
- * are read past. Pure: text in, a value out; the layout is laid in layers (cycles broken by a depth-first search,
- * ranks by the longest path, long links through placeholders, order by barycentres, places by the neighbours'
- * mean), with text measured by an estimate of the sans face, never by the renderer.
+ * dotted and thick, labels, {@code &} chains and subgraphs, each with its own direction if it says one), sequence
+ * diagrams (participants and actors, messages of every arrow, activations, notes, autonumbering and the
+ * {@code loop}, {@code alt}, {@code opt}, {@code par}, {@code critical}, {@code break} and {@code rect} blocks), class
+ * diagrams ({@link MermaidClass}) and state diagrams ({@link MermaidState}). Any other kind, or text that does not
+ * read, is shown as written with a line that says so. Styling statements ({@code classDef}, {@code style},
+ * {@code click}) are read past. Pure: text in, a value out. Graphs are laid in layers ({@link #layout(Graph)}): each
+ * group is laid out on its own, inside out, and placed as one block in the level around it, so a frame holds its
+ * members and nothing else; in a level, cycles are broken by a depth-first search, ranks are the longest path, long
+ * links pass through placeholders, the order is by barycentres and the places by the neighbours' mean. Text is
+ * measured by an estimate of the sans face, never by the renderer.
  */
 final class Mermaid {
 
@@ -42,7 +45,7 @@ final class Mermaid {
     // ---- what a diagram says --------------------------------------------------------------------------------------
 
     /** A diagram as read. */
-    sealed interface Diagram permits Flow, Sequence, Unknown {
+    sealed interface Diagram permits Flow, Sequence, MermaidClass.Classes, MermaidState.States, Unknown {
     }
 
     /** Which way a flowchart's ranks run. */
@@ -60,9 +63,12 @@ final class Mermaid {
         SOLID, DOTTED, THICK
     }
 
-    /** What ends a link. */
+    /**
+     * What ends a link: a filled arrow, a dot or a cross (flowcharts), a hollow triangle (inheritance), a hollow or
+     * filled diamond (aggregation, composition), an open arrow of two strokes, or a hollow circle (an interface).
+     */
     enum Head {
-        NONE, ARROW, CIRCLE, CROSS
+        NONE, ARROW, CIRCLE, CROSS, TRIANGLE, DIAMOND, DIAMOND_FILLED, OPEN, LOLLIPOP
     }
 
     /** A flowchart node: its id, the text it shows and its outline. */
@@ -73,10 +79,21 @@ final class Mermaid {
     record Edge(String from, String to, String label, Line line, Head head, boolean both) {
     }
 
-    /** A subgraph: the nodes first named inside it, drawn in a frame titled {@code title}. */
-    record Group(String id, String title, List<String> members) {
+    /**
+     * A group of nodes drawn in a frame titled {@code title} (dashed when the title is empty): the nodes first named
+     * inside it, inside the group {@code parent} ({@code ""} for none), laid out along {@code dir} when it says one.
+     */
+    record Group(String id, String title, String parent, Optional<Dir> dir, List<String> members) {
         Group {
             members = List.copyOf(members);
+        }
+
+        Group withMembers(List<String> m) {
+            return new Group(id, title, parent, dir, m);
+        }
+
+        Group withDir(Dir d) {
+            return new Group(id, title, parent, Optional.of(d), members);
         }
     }
 
@@ -162,7 +179,10 @@ final class Mermaid {
             return switch (head[0]) {
                 case "graph", "flowchart" -> flow(head.length > 1 ? head[1] : "TB", lines.subList(1, lines.size()));
                 case "sequenceDiagram" -> sequence(lines.subList(1, lines.size()));
-                default -> new Unknown("Lotuspad draws flowcharts and sequence diagrams; this is a " + head[0] + ".");
+                case "classDiagram", "classDiagram-v2" -> MermaidClass.parse(lines.subList(1, lines.size()));
+                case "stateDiagram", "stateDiagram-v2" -> MermaidState.parse(lines.subList(1, lines.size()));
+                default -> new Unknown("Lotuspad draws flowcharts, sequence, class and state diagrams; this is a "
+                        + head[0] + ".");
             };
         } catch (RuntimeException e) {
             return new Unknown("This diagram could not be read.");
@@ -197,13 +217,18 @@ final class Mermaid {
             {"[\\", "\\]", "PARALLELOGRAM"}, {"[/", "\\]", "TRAPEZOID"}, {"[\\", "/]", "TRAPEZOID"},
             {">", "]", "ASYMMETRIC"}, {"[", "]", "RECT"}, {"(", ")", "ROUND"}, {"{", "}", "DIAMOND"}};
 
-    private static Diagram flow(String direction, List<String> lines) {
-        var dir = switch (direction.toUpperCase(Locale.ROOT).replace(";", "")) {
+    /** A direction as Mermaid writes it ({@code TD} and anything else is top to bottom). */
+    static Dir dir(String word) {
+        return switch (word.strip().toUpperCase(Locale.ROOT).replace(";", "")) {
             case "BT" -> Dir.BT;
             case "LR" -> Dir.LR;
             case "RL" -> Dir.RL;
             default -> Dir.TB;
         };
+    }
+
+    private static Diagram flow(String direction, List<String> lines) {
+        var dir = dir(direction);
         var nodes = new LinkedHashMap<String, FlowNode>();
         var edges = new ArrayList<Edge>();
         var groups = new ArrayList<Group>();
@@ -226,7 +251,13 @@ final class Mermaid {
                         title = unquote(rest);
                         id = rest.isEmpty() ? "subgraph" + groups.size() : rest;
                     }
-                    open.push(new Group(id, title, List.of()));
+                    open.push(new Group(id, title, open.isEmpty() ? "" : open.peek().id(), Optional.empty(), List.of()));
+                    continue;
+                }
+                if (line.startsWith("direction ")) {
+                    if (!open.isEmpty()) {
+                        open.push(open.pop().withDir(dir(line.substring("direction ".length()))));
+                    }
                     continue;
                 }
                 if (line.equals("end")) {
@@ -241,20 +272,26 @@ final class Mermaid {
                     var g = open.pop();
                     var members = new ArrayList<>(g.members());
                     members.addAll(new ArrayList<>(nodes.keySet()).subList(before, nodes.size()));
-                    open.push(new Group(g.id(), g.title(), members));
+                    open.push(g.withMembers(members));
                 }
             }
         }
         while (!open.isEmpty()) {
             groups.add(open.pop());
         }
+        var ids = new java.util.HashSet<String>();
+        for (var g : groups) {
+            ids.add(g.id());
+        }
+        nodes.values().removeIf(n -> ids.contains(n.id()) && n.label().equals(n.id()) && n.shape() == Shape.RECT);
+        groups.replaceAll(g -> g.withMembers(g.members().stream().filter(nodes::containsKey).toList()));
         if (nodes.isEmpty()) {
             return new Unknown("The flowchart has no nodes.");
         }
         return new Flow(dir, List.copyOf(nodes.values()), edges, groups);
     }
 
-    private static boolean skipped(String line) {
+    static boolean skipped(String line) {
         for (var word : List.of("classDef ", "class ", "style ", "linkStyle ", "click ", "direction ", "accTitle",
                 "accDescr", "title ")) {
             if (line.startsWith(word)) {
@@ -473,11 +510,11 @@ final class Mermaid {
         return w * size;
     }
 
-    private static float widest(String text, float size) {
+    static float widest(String text, float size) {
         return (float) text.lines().mapToDouble(l -> width(l, size)).max().orElse(0);
     }
 
-    private static int lineCount(String text) {
+    static int lineCount(String text) {
         return Math.max(1, (int) text.lines().count());
     }
 
@@ -489,7 +526,7 @@ final class Mermaid {
     /** Space around a drawing, between nodes in a rank, and between ranks. */
     static final float MARGIN = 12, NODE_GAP = 36, RANK_GAP = 48;
 
-    private static final float LINE = 1.3f, PAD_X = 16, PAD_Y = 10;
+    static final float LINE = 1.3f, PAD_X = 16, PAD_Y = 10;
 
     /** A box: its top left corner and size. */
     record Box(float x, float y, float w, float h) {
@@ -511,10 +548,38 @@ final class Mermaid {
     }
 
     /**
-     * A laid-out flowchart: each node's box by id, each link's route (the points it passes, from its start to its
-     * end, first and last on the nodes' outlines), the frames of the subgraphs, and the drawing's size.
+     * A laid-out graph: each node's box by id, in the graph's order; each link's route (the points it passes, from the
+     * centre of its start to the centre of its end, a node's or a group's) and the direction it was routed along;
+     * each group's frame, outer frames before the frames inside them; and the drawing's size.
      */
-    record Laid(Map<String, Box> boxes, List<List<Point>> routes, Map<String, Box> frames, float width, float height) {
+    record Laid(Map<String, Box> boxes, List<List<Point>> routes, List<Dir> along, Map<String, Box> frames, float width,
+                float height) {
+
+        /** The box of node {@code id}, else the frame of group {@code id}. */
+        Optional<Box> at(String id) {
+            return Optional.ofNullable(boxes.get(id)).or(() -> Optional.ofNullable(frames.get(id)));
+        }
+    }
+
+    /** A link to lay out, between nodes or groups, with the label it carries. */
+    record Link(String from, String to, String label) {
+    }
+
+    /** A node kept level with {@code target}, on its left or its right, as a note beside it is. */
+    record Beside(String node, String target, boolean left) {
+    }
+
+    /**
+     * What a layered layout places: the nodes with their sizes (in the order given), the links, the groups nested by
+     * their parents, and the nodes kept beside another. A link may end on a group, and a group's members are nodes.
+     */
+    record Graph(Dir dir, Map<String, Box> sizes, List<Link> links, List<Group> groups, List<Beside> besides) {
+        Graph {
+            sizes = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(sizes));
+            links = List.copyOf(links);
+            groups = List.copyOf(groups);
+            besides = List.copyOf(besides);
+        }
     }
 
     /** A node's size for its text and outline. */
@@ -545,25 +610,239 @@ final class Mermaid {
 
     /** {@code f} laid out in ranks along its direction. */
     static Laid layout(Flow f) {
-        var nodes = f.nodes();
-        int n = nodes.size();
-        var index = new HashMap<String, Integer>();
-        for (int i = 0; i < n; i++) {
-            index.put(nodes.get(i).id(), i);
+        var sizes = new LinkedHashMap<String, Box>();
+        for (var n : f.nodes()) {
+            sizes.put(n.id(), size(n));
         }
-        boolean vertical = f.dir() == Dir.TB || f.dir() == Dir.BT;
-        var sizes = nodes.stream().map(Mermaid::size).toList();
-        // the edges as indices; a self loop is left out of the ranking
-        int e = f.edges().size();
-        int[] from = new int[e];
-        int[] to = new int[e];
+        var links = f.edges().stream().map(e -> new Link(e.from(), e.to(), e.label())).toList();
+        return layout(new Graph(f.dir(), sizes, links, f.groups(), List.of()));
+    }
+
+    /** The room a group's frame keeps above its members for its title. */
+    static float titleRoom(Group g) {
+        return g.title().isEmpty() ? 4 : EDGE_TEXT * LINE + 10;
+    }
+
+    /** One level laid out: what it holds, placed in its own coordinates. */
+    private record Local(Map<String, Box> boxes, Map<String, Box> frames, Map<Integer, List<Point>> routes,
+                         Map<Integer, Dir> along, float width, float height) {
+    }
+
+    /**
+     * {@code g} laid out in ranks: every group inside out, each placed as one block in the level around it, and every
+     * link routed in the level of the innermost group holding both its ends, then carried to the node it ends on.
+     */
+    static Laid layout(Graph g) {
+        var groups = new LinkedHashMap<String, Group>();
+        for (var c : g.groups()) {
+            if (!g.sizes().containsKey(c.id()) && !c.id().isEmpty()) {
+                groups.putIfAbsent(c.id(), c);
+            }
+        }
+        var parent = new HashMap<String, String>();
+        for (var c : groups.values()) {
+            parent.put(c.id(), groups.containsKey(c.parent()) && !c.parent().equals(c.id()) ? c.parent() : "");
+        }
+        for (var id : groups.keySet()) {
+            var seen = new java.util.HashSet<String>();
+            var x = id;
+            while (!x.isEmpty() && seen.add(x)) {
+                x = parent.get(x);
+            }
+            if (!x.isEmpty()) {
+                parent.put(id, "");
+            }
+        }
+        for (var id : g.sizes().keySet()) {
+            parent.put(id, "");
+        }
+        for (var c : groups.values()) {
+            for (var m : c.members()) {
+                if (g.sizes().containsKey(m)) {
+                    parent.put(m, c.id());
+                }
+            }
+        }
+        var top = lay("", g.dir(), g, groups, parent, 0);
+        var boxes = new LinkedHashMap<String, Box>();
+        for (var id : g.sizes().keySet()) {
+            boxes.put(id, top.boxes().get(id));
+        }
+        var routes = new ArrayList<List<Point>>();
+        var along = new ArrayList<Dir>();
+        for (int i = 0; i < g.links().size(); i++) {
+            var link = g.links().get(i);
+            var route = top.routes().get(i);
+            if (route == null) {
+                var a = Optional.ofNullable(boxes.get(link.from())).or(() -> Optional.ofNullable(top.frames().get(link.from())));
+                var b = Optional.ofNullable(boxes.get(link.to())).or(() -> Optional.ofNullable(top.frames().get(link.to())));
+                route = a.isEmpty() || b.isEmpty() ? List.of()
+                        : link.from().equals(link.to()) ? List.of(new Point(a.get().cx(), a.get().cy()))
+                        : List.of(new Point(a.get().cx(), a.get().cy()), new Point(b.get().cx(), b.get().cy()));
+            }
+            routes.add(route);
+            along.add(top.along().getOrDefault(i, g.dir()));
+        }
+        return new Laid(boxes, routes, along, top.frames(), top.width(), top.height());
+    }
+
+    /** The item in group {@code c} that holds {@code id} (itself when it is directly in {@code c}), if any. */
+    private static String held(String id, String c, Map<String, String> parent) {
+        var x = id;
+        for (int guard = 0; guard <= parent.size(); guard++) {
+            var p = parent.get(x);
+            if (p == null) {
+                return null;
+            }
+            if (p.equals(c)) {
+                return x;
+            }
+            if (p.isEmpty()) {
+                return null;
+            }
+            x = p;
+        }
+        return null;
+    }
+
+    private static Local lay(String c, Dir dir, Graph g, Map<String, Group> groups, Map<String, String> parent, int depth) {
+        var items = new ArrayList<String>();
+        for (var id : g.sizes().keySet()) {
+            if (parent.get(id).equals(c)) {
+                items.add(id);
+            }
+        }
+        for (var id : groups.keySet()) {
+            if (parent.get(id).equals(c)) {
+                items.add(id);
+            }
+        }
+        var subs = new HashMap<String, Local>();
+        var sizes = new ArrayList<Box>();
+        var index = new HashMap<String, Integer>();
+        for (var id : items) {
+            index.put(id, sizes.size());
+            var group = groups.get(id);
+            if (group == null) {
+                sizes.add(g.sizes().get(id));
+            } else {
+                var sub = lay(id, group.dir().orElse(dir), g, groups, parent, depth + 1);
+                subs.put(id, sub);
+                sizes.add(new Box(0, 0, Math.max(sub.width(), widest(group.title(), EDGE_TEXT) + 24),
+                        sub.height() + titleRoom(group)));
+            }
+        }
+        var here = new ArrayList<Integer>();
+        var from = new ArrayList<Integer>();
+        var to = new ArrayList<Integer>();
+        var labels = new ArrayList<String>();
+        for (int i = 0; i < g.links().size(); i++) {
+            var link = g.links().get(i);
+            var a = held(link.from(), c, parent);
+            var b = held(link.to(), c, parent);
+            if (a == null || b == null || a.equals(b) && groups.containsKey(a)) {
+                continue;
+            }
+            here.add(i);
+            from.add(index.get(a));
+            to.add(index.get(b));
+            labels.add(link.label());
+        }
+        var besides = new ArrayList<int[]>();
+        for (var b : g.besides()) {
+            var target = held(b.target(), c, parent);
+            if (g.sizes().containsKey(b.node()) && c.equals(parent.get(b.node())) && target != null
+                    && !target.equals(b.node())) {
+                besides.add(new int[] {index.get(b.node()), index.get(target), b.left() ? 1 : 0});
+            }
+        }
+        var flat = flat(dir, sizes, from.stream().mapToInt(Integer::intValue).toArray(),
+                to.stream().mapToInt(Integer::intValue).toArray(), labels, besides);
+        var boxes = new LinkedHashMap<String, Box>();
+        var frames = new LinkedHashMap<String, Box>();
+        var routes = new HashMap<Integer, List<Point>>();
+        var along = new HashMap<Integer, Dir>();
+        for (int k = 0; k < items.size(); k++) {
+            var id = items.get(k);
+            var s = sizes.get(k);
+            var centre = flat.centres()[k];
+            var box = new Box(centre.x() - s.w() / 2, centre.y() - s.h() / 2, s.w(), s.h());
+            var sub = subs.get(id);
+            if (sub == null) {
+                boxes.put(id, box);
+                continue;
+            }
+            frames.put(id, box);
+            float dx = box.x() + (box.w() - sub.width()) / 2;
+            float dy = box.y() + titleRoom(groups.get(id));
+            sub.frames().forEach((key, b) -> frames.put(key, moved(b, dx, dy)));
+            sub.boxes().forEach((key, b) -> boxes.put(key, moved(b, dx, dy)));
+            sub.routes().forEach((key, r) -> routes.put(key, r.stream().map(p -> new Point(p.x() + dx, p.y() + dy)).toList()));
+            along.putAll(sub.along());
+        }
+        for (int j = 0; j < here.size(); j++) {
+            int i = here.get(j);
+            var link = g.links().get(i);
+            var pts = new ArrayList<>(flat.routes().get(j));
+            if (!pts.isEmpty() && !index.containsKey(link.from())) {
+                pts.set(0, centre(link.from(), boxes, frames));
+            }
+            if (!pts.isEmpty() && !index.containsKey(link.to())) {
+                pts.set(pts.size() - 1, centre(link.to(), boxes, frames));
+            }
+            routes.put(i, List.copyOf(pts));
+            along.put(i, dir);
+        }
+        return new Local(boxes, frames, routes, along, flat.width(), flat.height());
+    }
+
+    private static Box moved(Box b, float dx, float dy) {
+        return new Box(b.x() + dx, b.y() + dy, b.w(), b.h());
+    }
+
+    private static Point centre(String id, Map<String, Box> boxes, Map<String, Box> frames) {
+        var b = boxes.containsKey(id) ? boxes.get(id) : frames.get(id);
+        return new Point(b.cx(), b.cy());
+    }
+
+    /** One level laid out: each item's centre, each link's route through its placeholders, and the level's size. */
+    private record Flat(Point[] centres, List<List<Point>> routes, float width, float height) {
+    }
+
+    /**
+     * Items of {@code sizes} in ranks along {@code dir}, linked {@code from[i]} to {@code to[i]}; each of
+     * {@code besides} ({@code {node, target, left}}) a node with no link, kept in its target's rank beside it.
+     */
+    private static Flat flat(Dir dir, List<Box> sizes, int[] from, int[] to, List<String> labels, List<int[]> besides) {
+        int n = sizes.size();
+        int e = from.length;
+        boolean vertical = dir == Dir.TB || dir == Dir.BT;
+        boolean[] linked = new boolean[n];
         for (int i = 0; i < e; i++) {
-            from[i] = index.get(f.edges().get(i).from());
-            to[i] = index.get(f.edges().get(i).to());
+            linked[from[i]] = true;
+            linked[to[i]] = true;
+        }
+        int[] anchor = new int[n];
+        int[] side = new int[n];
+        Arrays.fill(anchor, -1);
+        for (var b : besides) {
+            if (!linked[b[0]] && anchor[b[0]] < 0) {
+                anchor[b[0]] = b[1];
+                side[b[0]] = b[2] == 1 ? -1 : 1;
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (anchor[i] >= 0 && anchor[anchor[i]] >= 0) {
+                anchor[i] = -1;
+            }
         }
         boolean[] reversed = backEdges(n, from, to);
         int[] rank = ranks(n, from, to, reversed);
-        // long edges pass through placeholders, one a rank
+        for (int i = 0; i < n; i++) {
+            if (anchor[i] >= 0) {
+                rank[i] = rank[anchor[i]];
+            }
+        }
         var vRank = new ArrayList<Integer>();
         for (int r : rank) {
             vRank.add(r);
@@ -608,7 +887,14 @@ final class Mermaid {
             layers.get(vRank.get(i)).add(i);
         }
         order(layers, up, down);
-        // across the ranks: each node at the mean of its neighbours, never overlapping the one before it
+        for (int i = 0; i < n; i++) {
+            if (anchor[i] >= 0) {
+                var layer = layers.get(rank[i]);
+                layer.remove((Integer) i);
+                int t = layer.indexOf(anchor[i]);
+                layer.add(side[i] > 0 ? t + 1 : t, i);
+            }
+        }
         float[] cross = new float[v];
         float[] extent = new float[v];
         for (int i = 0; i < v; i++) {
@@ -625,7 +911,34 @@ final class Mermaid {
             boolean downward = pass % 2 == 0;
             for (int k = 0; k < ranks; k++) {
                 int r = downward ? k : ranks - 1 - k;
-                place(layers.get(r), downward ? up : down, cross, extent, n);
+                place(layers.get(r), downward ? up : down, cross, extent, n, anchor, side);
+            }
+        }
+        var pairs = new LinkedHashMap<Long, List<Integer>>();
+        for (int i = 0; i < e; i++) {
+            var chain = chains.get(i);
+            if (chain.size() == 2) {
+                long key = (long) Math.min(chain.get(0), chain.get(1)) * v + Math.max(chain.get(0), chain.get(1));
+                pairs.computeIfAbsent(key, k -> new ArrayList<>()).add(i);
+            }
+        }
+        var bend = new HashMap<Integer, Float>();
+        var half = new HashMap<Integer, Float>();
+        for (var same : pairs.values()) {
+            if (same.size() < 2) {
+                continue;
+            }
+            float step = 24;
+            for (int i : same) {
+                var label = labels.get(i);
+                float room = vertical ? widest(label, EDGE_TEXT) + 20 : lineCount(label) * EDGE_TEXT * LINE + 14;
+                step = Math.max(step, label.isEmpty() ? 24 : room);
+            }
+            for (int j = 0; j < same.size(); j++) {
+                int i = same.get(j);
+                var chain = chains.get(i);
+                bend.put(i, (cross[chain.get(0)] + cross[chain.get(1)]) / 2 + (j - (same.size() - 1) / 2f) * step);
+                half.put(i, step / 2);
             }
         }
         float least = Float.MAX_VALUE;
@@ -633,18 +946,25 @@ final class Mermaid {
         for (int i = 0; i < v; i++) {
             least = Math.min(least, cross[i] - extent[i] / 2);
         }
+        for (var b : bend.entrySet()) {
+            least = Math.min(least, b.getValue() - half.get(b.getKey()));
+        }
+        float shift = MARGIN - least;
         for (int i = 0; i < v; i++) {
-            cross[i] += MARGIN - least;
+            cross[i] += shift;
             most = Math.max(most, cross[i] + extent[i] / 2);
         }
-        // along the ranks: each rank as deep as its deepest node, with room for the labels of links that cross after it
+        for (var b : bend.entrySet()) {
+            b.setValue(b.getValue() + shift);
+            most = Math.max(most, b.getValue() + half.get(b.getKey()));
+        }
         float[] depth = new float[ranks];
         float[] after = new float[ranks];
         for (int i = 0; i < n; i++) {
             depth[rank[i]] = Math.max(depth[rank[i]], vertical ? sizes.get(i).h() : sizes.get(i).w());
         }
         for (int i = 0; i < e; i++) {
-            var label = f.edges().get(i).label();
+            var label = labels.get(i);
             if (!label.isEmpty() && chains.get(i).size() > 1) {
                 int r = vRank.get(chains.get(i).getFirst());
                 float room = vertical ? lineCount(label) * EDGE_TEXT * LINE + 8 : widest(label, EDGE_TEXT) + 16;
@@ -657,69 +977,64 @@ final class Mermaid {
             main[r] = at + depth[r] / 2;
             at += depth[r] + RANK_GAP + after[r];
         }
-        float length = at - RANK_GAP - (ranks > 0 ? after[ranks - 1] : 0) + MARGIN;
-        float breadth = most + MARGIN;
+        float length = n == 0 ? 2 * MARGIN : at - RANK_GAP - (ranks > 0 ? after[ranks - 1] : 0) + MARGIN;
+        float breadth = n == 0 ? 2 * MARGIN : most + MARGIN;
         float width = vertical ? breadth : length;
         float height = vertical ? length : breadth;
         var centres = new Point[v];
         for (int i = 0; i < v; i++) {
-            float c = cross[i];
-            float m = main[vRank.get(i)];
-            centres[i] = switch (f.dir()) {
-                case TB -> new Point(c, m);
-                case BT -> new Point(c, height - m);
-                case LR -> new Point(m, c);
-                case RL -> new Point(width - m, c);
-            };
-        }
-        var boxes = new LinkedHashMap<String, Box>();
-        for (int i = 0; i < n; i++) {
-            var s = sizes.get(i);
-            boxes.put(nodes.get(i).id(), new Box(centres[i].x() - s.w() / 2, centres[i].y() - s.h() / 2, s.w(), s.h()));
+            centres[i] = at(dir, cross[i], main[vRank.get(i)], width, height);
         }
         var routes = new ArrayList<List<Point>>();
         for (int i = 0; i < e; i++) {
-            var chain = chains.get(i);
             var points = new ArrayList<Point>();
+            var chain = chains.get(i);
             for (int x : chain) {
-                points.add(centres[x]);
+                if (x < n) {
+                    points.add(centres[x]);
+                } else {
+                    float m = main[vRank.get(x)];
+                    float d = depth[vRank.get(x)] / 2;
+                    points.add(at(dir, cross[x], m - d, width, height));
+                    points.add(at(dir, cross[x], m + d, width, height));
+                }
+            }
+            if (chain.size() > 1) {
+                int a = chain.getFirst();
+                int b = chain.getLast();
+                float leave = main[vRank.get(a)] + depth[vRank.get(a)] / 2;
+                float reach = main[vRank.get(b)] - depth[vRank.get(b)] / 2;
+                boolean exits = along(sizes, a, vertical) < depth[vRank.get(a)] - 1;
+                if (exits) {
+                    points.add(1, at(dir, cross[a], leave, width, height));
+                }
+                if (along(sizes, b, vertical) < depth[vRank.get(b)] - 1) {
+                    points.add(points.size() - 1, at(dir, cross[b], reach, width, height));
+                }
+                if (bend.containsKey(i)) {
+                    points.add(exits ? 2 : 1, at(dir, bend.get(i), (leave + reach) / 2, width, height));
+                }
             }
             if (reversed[i]) {
                 java.util.Collections.reverse(points);
             }
             routes.add(points);
         }
-        var frames = new LinkedHashMap<String, Box>();
-        float right = width;
-        float bottom = height;
-        float left = 0;
-        float top = 0;
-        for (var g : f.groups()) {
-            var members = g.members().stream().map(boxes::get).filter(java.util.Objects::nonNull).toList();
-            if (members.isEmpty()) {
-                continue;
-            }
-            float x0 = (float) members.stream().mapToDouble(Box::x).min().orElse(0) - 14;
-            float y0 = (float) members.stream().mapToDouble(Box::y).min().orElse(0) - 14 - EDGE_TEXT * LINE - 6;
-            float x1 = (float) members.stream().mapToDouble(b -> b.x() + b.w()).max().orElse(0) + 14;
-            float y1 = (float) members.stream().mapToDouble(b -> b.y() + b.h()).max().orElse(0) + 14;
-            x1 = Math.max(x1, x0 + widest(g.title(), EDGE_TEXT) + 24);
-            frames.put(g.id(), new Box(x0, y0, x1 - x0, y1 - y0));
-            left = Math.min(left, x0 - MARGIN);
-            top = Math.min(top, y0 - MARGIN);
-            right = Math.max(right, x1 + MARGIN);
-            bottom = Math.max(bottom, y1 + MARGIN);
-        }
-        if (left < 0 || top < 0) { // frames reach past the edge: move everything in
-            float dx = -left;
-            float dy = -top;
-            boxes.replaceAll((k, b) -> new Box(b.x() + dx, b.y() + dy, b.w(), b.h()));
-            frames.replaceAll((k, b) -> new Box(b.x() + dx, b.y() + dy, b.w(), b.h()));
-            routes.replaceAll(r -> r.stream().map(p -> new Point(p.x() + dx, p.y() + dy)).toList());
-            right += dx;
-            bottom += dy;
-        }
-        return new Laid(boxes, routes, frames, right, bottom);
+        return new Flat(Arrays.copyOf(centres, n), routes, width, height);
+    }
+
+    private static float along(List<Box> sizes, int x, boolean vertical) {
+        return x < sizes.size() ? (vertical ? sizes.get(x).h() : sizes.get(x).w()) : 0;
+    }
+
+    /** The point {@code cross} across the ranks and {@code main} along them, for {@code dir}. */
+    private static Point at(Dir dir, float cross, float main, float width, float height) {
+        return switch (dir) {
+            case TB -> new Point(cross, main);
+            case BT -> new Point(cross, height - main);
+            case LR -> new Point(main, cross);
+            case RL -> new Point(width - main, cross);
+        };
     }
 
     private static float gap(int vertex, int real) {
@@ -872,8 +1187,12 @@ final class Mermaid {
         return count;
     }
 
-    /** One layer's places: each where its neighbours' mean puts it, then pushed apart in order, then centred. */
-    private static void place(List<Integer> layer, List<List<Integer>> near, float[] cross, float[] extent, int real) {
+    /**
+     * One layer's places: each where its neighbours' mean puts it (a node kept beside another, beside it), then
+     * pushed apart in order, then centred.
+     */
+    private static void place(List<Integer> layer, List<List<Integer>> near, float[] cross, float[] extent, int real,
+                              int[] anchor, int[] side) {
         if (layer.isEmpty()) {
             return;
         }
@@ -881,6 +1200,11 @@ final class Mermaid {
         for (int i = 0; i < layer.size(); i++) {
             int x = layer.get(i);
             var ns = near.get(x);
+            if (x < real && anchor[x] >= 0) {
+                int t = anchor[x];
+                want[i] = cross[t] + side[x] * (extent[t] / 2 + NODE_GAP / 2 + extent[x] / 2);
+                continue;
+            }
             want[i] = ns.isEmpty() ? cross[x] : (float) ns.stream().mapToDouble(y -> cross[y]).average().orElse(cross[x]);
         }
         float[] left = new float[layer.size()];
@@ -924,7 +1248,7 @@ final class Mermaid {
         }
     }
 
-    private static String f(float x) {
+    static String f(float x) {
         return String.format(Locale.ROOT, "%.1f", x);
     }
 
@@ -932,74 +1256,20 @@ final class Mermaid {
     static Drawing draw(Flow flow, Palette p) {
         var laid = layout(flow);
         var shapes = new ArrayList<Drawing.Shape>();
-        for (var g : flow.groups()) {
-            var b = laid.frames().get(g.id());
-            if (b == null) {
-                continue;
-            }
-            shapes.add(new Path(rounded(b, 6), Optional.of(p.frameFill()), Optional.of(p.frame()), 1, 0));
-            shapes.add(new Label(b.x() + 10, b.y() + 8 + EDGE_TEXT * LINE / 2, g.title(), EDGE_TEXT, p.text(),
-                    FontWeight.MEDIUM, Anchor.START));
-        }
-        boolean vertical = flow.dir() == Dir.TB || flow.dir() == Dir.BT;
+        frames(shapes, laid, flow.groups(), p);
         var labels = new ArrayList<Drawing.Shape>();
         for (int i = 0; i < flow.edges().size(); i++) {
             var edge = flow.edges().get(i);
+            var a = laid.at(edge.from());
+            var b = laid.at(edge.to());
             var route = laid.routes().get(i);
-            var a = laid.boxes().get(edge.from());
-            var b = laid.boxes().get(edge.to());
-            var shapeA = shapeOf(flow, edge.from());
-            var shapeB = shapeOf(flow, edge.to());
-            float width = edge.line() == Line.THICK ? 3 : 1.5f;
-            float dash = edge.line() == Line.DOTTED ? 4 : 0;
-            Point mid;
-            if (route.size() < 2) { // a node linked to itself: a loop off its side
-                float x = a.x() + a.w();
-                float y = a.cy();
-                var d = "M " + f(x) + " " + f(y - 8) + " C " + f(x + 34) + " " + f(y - 30) + " " + f(x + 34) + " "
-                        + f(y + 30) + " " + f(x + 2) + " " + f(y + 8);
-                shapes.add(new Path(d, Optional.empty(), Optional.of(p.line()), width, dash));
-                shapes.add(head(new Point(x + 30, y + 22), new Point(x, y + 8), edge.head(), p.line()));
-                mid = new Point(x + 34, y);
-            } else {
-                var start = clip(a, shapeA, route.get(1));
-                var end = clip(b, shapeB, route.get(route.size() - 2));
-                var pts = new ArrayList<>(route);
-                pts.set(0, start);
-                pts.set(pts.size() - 1, end);
-                var d = new StringBuilder();
-                Point lastControl = start;
-                Point firstControl = null;
-                float shorten = edge.head() == Head.NONE ? 0 : 5;
-                for (int k = 0; k + 1 < pts.size(); k++) {
-                    var s = pts.get(k);
-                    var t = pts.get(k + 1);
-                    float half = vertical ? (t.y() - s.y()) / 2 : (t.x() - s.x()) / 2;
-                    var c1 = vertical ? new Point(s.x(), s.y() + half) : new Point(s.x() + half, s.y());
-                    var c2 = vertical ? new Point(t.x(), t.y() - half) : new Point(t.x() - half, t.y());
-                    if (k == 0) {
-                        firstControl = c1;
-                        var begin = edge.both() && edge.head() != Head.NONE ? toward(s, c1, shorten) : s;
-                        d.append("M ").append(f(begin.x())).append(' ').append(f(begin.y()));
-                    }
-                    var finish = k + 2 == pts.size() ? toward(t, c2, shorten) : t;
-                    d.append(" C ").append(f(c1.x())).append(' ').append(f(c1.y())).append(' ').append(f(c2.x()))
-                            .append(' ').append(f(c2.y())).append(' ').append(f(finish.x())).append(' ').append(f(finish.y()));
-                    lastControl = c2;
-                }
-                shapes.add(new Path(d.toString(), Optional.empty(), Optional.of(p.line()), width, dash));
-                shapes.add(head(lastControl, end, edge.head(), p.line()));
-                if (edge.both()) {
-                    shapes.add(head(firstControl, start, edge.head(), p.line()));
-                }
-                mid = middle(pts, vertical);
+            if (a.isEmpty() || b.isEmpty() || route.isEmpty()) {
+                continue;
             }
-            if (!edge.label().isEmpty()) {
-                float w = widest(edge.label(), EDGE_TEXT) + 10;
-                float h = lineCount(edge.label()) * EDGE_TEXT * LINE + 4;
-                labels.add(Path.filled(rounded(new Box(mid.x() - w / 2, mid.y() - h / 2, w, h), 4), p.paper()));
-                lines(labels, edge.label(), mid.x(), mid.y(), EDGE_TEXT, p.line(), FontWeight.REGULAR);
-            }
+            var ends = link(shapes, route, laid.along().get(i), a.get(), shapeOf(flow, edge.from()), b.get(),
+                    shapeOf(flow, edge.to()), edge.both() ? edge.head() : Head.NONE, edge.head(),
+                    edge.line() == Line.THICK ? 3 : 1.5f, edge.line() == Line.DOTTED ? 4 : 0, p.line(), p);
+            label(labels, edge.label(), ends.middle(), p);
         }
         shapes.addAll(labels);
         for (var node : flow.nodes()) {
@@ -1021,22 +1291,121 @@ final class Mermaid {
         return new Drawing(Math.max(1, laid.width()), Math.max(1, laid.height()), shapes);
     }
 
-    private static Shape shapeOf(Flow flow, String id) {
+    /** The groups' frames, outer ones first, each titled at its top left; an untitled one dashed. */
+    static void frames(List<Drawing.Shape> out, Laid laid, List<Group> groups, Palette p) {
+        var byId = new HashMap<String, Group>();
+        for (var g : groups) {
+            byId.putIfAbsent(g.id(), g);
+        }
+        laid.frames().forEach((id, b) -> {
+            var g = byId.get(id);
+            if (g == null) {
+                return;
+            }
+            if (g.title().isEmpty()) {
+                out.add(new Path(rounded(b, 6), Optional.empty(), Optional.of(p.frame()), 1, 5));
+                return;
+            }
+            out.add(new Path(rounded(b, 6), Optional.of(p.frameFill()), Optional.of(p.frame()), 1, 0));
+            out.add(new Label(b.x() + 10, b.y() + 8 + EDGE_TEXT * LINE / 2, g.title(), EDGE_TEXT, p.text(),
+                    FontWeight.MEDIUM, Anchor.START));
+        });
+    }
+
+    /** A link's label on the paper's colour at {@code at}; nothing for an empty one. */
+    static void label(List<Drawing.Shape> out, String text, Point at, Palette p) {
+        if (text.isEmpty()) {
+            return;
+        }
+        float w = widest(text, EDGE_TEXT) + 10;
+        float h = lineCount(text) * EDGE_TEXT * LINE + 4;
+        out.add(Path.filled(rounded(new Box(at.x() - w / 2, at.y() - h / 2, w, h), 4), p.paper()));
+        lines(out, text, at.x(), at.y(), EDGE_TEXT, p.line(), FontWeight.REGULAR);
+    }
+
+    /**
+     * Where a drawn link meets its two ends ({@code start}, {@code end}), the points it comes from toward each, so a
+     * text set beside an end can stand back along the line, and where its label goes.
+     */
+    record Ends(Point start, Point startFrom, Point end, Point endFrom, Point middle) {
+    }
+
+    /**
+     * The link along {@code route} from box {@code a} to box {@code b}: curves that leave and reach each rank along
+     * {@code along}, clipped to the outlines, with {@code startHead} and {@code endHead}; a route of one point is a
+     * loop off the box's side.
+     */
+    static Ends link(List<Drawing.Shape> out, List<Point> route, Dir along, Box a, Shape shapeA, Box b, Shape shapeB,
+                     Head startHead, Head endHead, float width, float dash, Color c, Palette p) {
+        boolean vertical = along == Dir.TB || along == Dir.BT;
+        if (route.size() < 2) {
+            float x = a.x() + a.w();
+            float y = a.cy();
+            var d = "M " + f(x) + " " + f(y - 8) + " C " + f(x + 34) + " " + f(y - 30) + " " + f(x + 34) + " "
+                    + f(y + 30) + " " + f(x + 2) + " " + f(y + 8);
+            out.add(new Path(d, Optional.empty(), Optional.of(c), width, dash));
+            var tail = new Point(x + 30, y + 22);
+            var tip = new Point(x, y + 8);
+            out.add(head(tail, tip, endHead, c, p.paper()));
+            return new Ends(new Point(x, y - 8), new Point(x + 30, y - 22), tip, tail, new Point(x + 34, y));
+        }
+        var start = clip(a, shapeA, route.get(1));
+        var end = clip(b, shapeB, route.get(route.size() - 2));
+        var pts = new ArrayList<>(route);
+        pts.set(0, start);
+        pts.set(pts.size() - 1, end);
+        var d = new StringBuilder();
+        Point lastControl = start;
+        Point firstControl = start;
+        for (int k = 0; k + 1 < pts.size(); k++) {
+            var s = pts.get(k);
+            var t = pts.get(k + 1);
+            float half = vertical ? (t.y() - s.y()) / 2 : (t.x() - s.x()) / 2;
+            var c1 = vertical ? new Point(s.x(), s.y() + half) : new Point(s.x() + half, s.y());
+            var c2 = vertical ? new Point(t.x(), t.y() - half) : new Point(t.x() - half, t.y());
+            if (k == 0) {
+                firstControl = c1;
+                var begin = toward(s, c1, inset(startHead));
+                d.append("M ").append(f(begin.x())).append(' ').append(f(begin.y()));
+            }
+            var finish = k + 2 == pts.size() ? toward(t, c2, inset(endHead)) : t;
+            d.append(" C ").append(f(c1.x())).append(' ').append(f(c1.y())).append(' ').append(f(c2.x()))
+                    .append(' ').append(f(c2.y())).append(' ').append(f(finish.x())).append(' ').append(f(finish.y()));
+            lastControl = c2;
+        }
+        out.add(new Path(d.toString(), Optional.empty(), Optional.of(c), width, dash));
+        out.add(head(lastControl, end, endHead, c, p.paper()));
+        out.add(head(firstControl, start, startHead, c, p.paper()));
+        return new Ends(start, firstControl, end, lastControl, middle(pts));
+    }
+
+    /** How far a line stops short of its end so that {@code head} meets it. */
+    private static float inset(Head head) {
+        return switch (head) {
+            case NONE, OPEN -> 0;
+            case ARROW, CIRCLE, CROSS -> 5;
+            case TRIANGLE -> 12;
+            case DIAMOND, DIAMOND_FILLED -> 14;
+            case LOLLIPOP -> 10;
+        };
+    }
+
+    static Shape shapeOf(Flow flow, String id) {
         return flow.nodes().stream().filter(n -> n.id().equals(id)).findFirst().map(FlowNode::shape).orElse(Shape.RECT);
     }
 
-    /** Where a route is labelled: its middle placeholder, or the middle of its one curve. */
-    private static Point middle(List<Point> pts, boolean vertical) {
-        if (pts.size() > 2) {
+    /** Where a route is labelled: its middle point, or halfway between its two middle points. */
+    private static Point middle(List<Point> pts) {
+        if (pts.size() % 2 == 1) {
             return pts.get(pts.size() / 2);
         }
-        var s = pts.getFirst();
-        var t = pts.getLast();
+        var s = pts.get(pts.size() / 2 - 1);
+        var t = pts.get(pts.size() / 2);
         return new Point((s.x() + t.x()) / 2, (s.y() + t.y()) / 2);
     }
 
     /** {@code p} moved {@code by} toward {@code q}. */
-    private static Point toward(Point p, Point q, float by) {
+    static Point toward(Point p, Point q, float by) {
         float dx = q.x() - p.x();
         float dy = q.y() - p.y();
         float len = (float) Math.hypot(dx, dy);
@@ -1062,8 +1431,8 @@ final class Mermaid {
         return new Point(b.cx() + dx * t, b.cy() + dy * t);
     }
 
-    /** A link's head at {@code at}, pointing away from {@code from}. */
-    private static Drawing.Shape head(Point from, Point at, Head head, Color c) {
+    /** A link's head at {@code at}, pointing away from {@code from}; hollow ones filled with {@code paper}. */
+    static Drawing.Shape head(Point from, Point at, Head head, Color c, Color paper) {
         float dx = at.x() - from.x();
         float dy = at.y() - from.y();
         float len = (float) Math.hypot(dx, dy);
@@ -1082,26 +1451,43 @@ final class Mermaid {
                 yield Path.filled("M " + f(at.x()) + " " + f(at.y()) + " L " + f(bx - uy * 4.5f) + " "
                         + f(by + ux * 4.5f) + " L " + f(bx + uy * 4.5f) + " " + f(by - ux * 4.5f) + " Z", c);
             }
-            case CIRCLE -> {
-                float cx = at.x() - ux * 4;
-                float cy = at.y() - uy * 4;
-                yield Path.filled(circle(cx, cy, 4), c);
-            }
+            case CIRCLE -> Path.filled(circle(at.x() - ux * 4, at.y() - uy * 4, 4), c);
             case CROSS -> {
                 float cx = at.x() - ux * 5;
                 float cy = at.y() - uy * 5;
                 yield Path.line("M " + f(cx - 4) + " " + f(cy - 4) + " L " + f(cx + 4) + " " + f(cy + 4) + " M "
                         + f(cx - 4) + " " + f(cy + 4) + " L " + f(cx + 4) + " " + f(cy - 4), c, 1.8f);
             }
+            case TRIANGLE -> {
+                float bx = at.x() - ux * 12;
+                float by = at.y() - uy * 12;
+                yield new Path(polygon(at.x(), at.y(), bx - uy * 6, by + ux * 6, bx + uy * 6, by - ux * 6),
+                        Optional.of(paper), Optional.of(c), 1.3f, 0);
+            }
+            case DIAMOND, DIAMOND_FILLED -> {
+                float mx = at.x() - ux * 7;
+                float my = at.y() - uy * 7;
+                var d = polygon(at.x(), at.y(), mx - uy * 5, my + ux * 5, at.x() - ux * 14, at.y() - uy * 14,
+                        mx + uy * 5, my - ux * 5);
+                yield new Path(d, Optional.of(head == Head.DIAMOND ? paper : c), Optional.of(c), 1.3f, 0);
+            }
+            case OPEN -> {
+                float bx = at.x() - ux * 10;
+                float by = at.y() - uy * 10;
+                yield Path.line("M " + f(bx - uy * 5) + " " + f(by + ux * 5) + " L " + f(at.x()) + " " + f(at.y())
+                        + " L " + f(bx + uy * 5) + " " + f(by - ux * 5), c, 1.5f);
+            }
+            case LOLLIPOP -> new Path(circle(at.x() - ux * 5, at.y() - uy * 5, 5), Optional.of(paper), Optional.of(c),
+                    1.3f, 0);
         };
     }
 
-    private static String circle(float cx, float cy, float r) {
+    static String circle(float cx, float cy, float r) {
         return "M " + f(cx - r) + " " + f(cy) + " A " + f(r) + " " + f(r) + " 0 1 0 " + f(cx + r) + " " + f(cy)
                 + " A " + f(r) + " " + f(r) + " 0 1 0 " + f(cx - r) + " " + f(cy) + " Z";
     }
 
-    private static String rounded(Box b, float r) {
+    static String rounded(Box b, float r) {
         float x = b.x();
         float y = b.y();
         float w = b.w();
@@ -1113,7 +1499,7 @@ final class Mermaid {
                 + " V " + f(y + r) + " A " + f(r) + " " + f(r) + " 0 0 1 " + f(x + r) + " " + f(y) + " Z";
     }
 
-    private static String polygon(float... xy) {
+    static String polygon(float... xy) {
         var d = new StringBuilder("M ").append(f(xy[0])).append(' ').append(f(xy[1]));
         for (int i = 2; i < xy.length; i += 2) {
             d.append(" L ").append(f(xy[i])).append(' ').append(f(xy[i + 1]));
@@ -1148,7 +1534,7 @@ final class Mermaid {
     }
 
     /** {@code text}'s lines centred on {@code (x, y)}. */
-    private static void lines(List<Drawing.Shape> out, String text, float x, float y, float size, Color c, FontWeight w) {
+    static void lines(List<Drawing.Shape> out, String text, float x, float y, float size, Color c, FontWeight w) {
         var ls = text.lines().toList();
         if (ls.isEmpty()) {
             return;
@@ -1486,8 +1872,8 @@ final class Mermaid {
     /** A message's tip at {@code at}, coming from {@code from}. */
     private static Drawing.Shape tip(Point from, Point at, Tip tip, Color c) {
         return switch (tip) {
-            case ARROW -> head(from, at, Head.ARROW, c);
-            case CROSS -> head(from, at, Head.CROSS, c);
+            case ARROW -> head(from, at, Head.ARROW, c, c);
+            case CROSS -> head(from, at, Head.CROSS, c, c);
             case NONE -> Path.line("M " + f(at.x()) + " " + f(at.y()), c, 0);
             case OPEN -> {
                 float dir = Math.signum(at.x() - from.x());
@@ -1518,6 +1904,8 @@ final class Mermaid {
             return switch (parse(source)) {
                 case Flow f -> new Drew(draw(f, p));
                 case Sequence s -> new Drew(draw(s, p));
+                case MermaidClass.Classes c -> new Drew(MermaidClass.draw(c, p));
+                case MermaidState.States st -> new Drew(MermaidState.draw(st, p));
                 case Unknown u -> new Failed(u.why());
             };
         } catch (RuntimeException e) {
