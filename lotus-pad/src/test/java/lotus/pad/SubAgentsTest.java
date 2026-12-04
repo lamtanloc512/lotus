@@ -63,6 +63,7 @@ class SubAgentsTest {
                     "", Session.AgentState.RUNNING, ""));
             emit.accept(in("a2", new AgentEvent.Thinking("t1", "Where are the tests?")));
             emit.accept(in("a2", new AgentEvent.ToolCall("c2", "execute", "{\"command\":\"mvn test\"}", "")));
+            emit.accept(in("a1", new AgentEvent.Usage(12_400, 0, 1_200, 0)));
             emit.accept(in("a1", new AgentEvent.ToolCall("c3", "execute", "{\"command\":\"make clean\"}", "")));
             emit.accept(new AgentEvent.Approval(session, List.of("c3")));
         }
@@ -178,6 +179,18 @@ class SubAgentsTest {
         assertThat(rows).isEqualTo(2); // the card and the panel
         app.send(new Harness.OpenAgent("s1", "a1")).settle();
         assertThat(app.dump()).contains("text \"Write HealthCheckExample.java\"").contains("$ make clean");
+    }
+
+    /** The panel's row and the dialog's header say the model a sub-agent runs on and what its own calls used. */
+    @Example
+    void theModelAndUsageOfASubAgentShow() {
+        var app = started(new Port());
+        app.send(new Harness.ShowRight()).settle();
+        var model = HarnessView.modelName("gpt-6.2-sol");
+        assertThat(app.dump()).contains("text \"" + model + " · 12.4K context · 1.2K out\"");
+        assertThat(app.state().harness().session().usage().output()).isZero(); // the session's own is untouched
+        app.send(new Harness.OpenAgent("s1", "a1")).settle();
+        assertThat(app.dump()).contains("text \"" + model + "\"").contains("text \"12.4K context · 1.2K out\"");
     }
 
     @Example

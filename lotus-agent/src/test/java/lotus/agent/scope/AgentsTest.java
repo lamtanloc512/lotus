@@ -248,8 +248,8 @@ class AgentsTest {
     }
 
     /**
-     * A subagent does a piece of work in its own conversation and answers; its tool calls show in the session under
-     * its name, and in Ask mode it may read but not edit.
+     * A subagent does a piece of work in its own conversation and answers; the session hears it as a sub-agent on
+     * the session's model, its tool calls inside it, and in Ask mode it may read but not edit.
      */
     @Example
     void aSubagentWorksAndAnswers() throws Exception {
@@ -291,11 +291,87 @@ class AgentsTest {
         try (var agents = new Agents(root, model, AgentOptions.DEFAULT, userFolder)) {
             var events = new ArrayList<AgentEvent>();
             agents.run("s1", "Have it reviewed", Session.Mode.ASK, events::add);
-            assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolCall c && c.name().equals("reviewer \u203a read_file"));
-            assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolResult r && r.output().contains("Found \"old\""));
+            assertThat(events).contains(new AgentEvent.SubAgent("task-1", "reviewer", "reviewer", "Review Greeting.java",
+                    "scripted", Session.AgentState.RUNNING, ""));
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.Within(var id, AgentEvent.ToolCall c)
+                    && id.equals("task-1") && c.name().equals("read_file"));
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.Within(var id, AgentEvent.Text t)
+                    && t.delta().contains("Found \"old\""));
+            assertThat(events).contains(AgentEvent.SubAgent.state("task-1", Session.AgentState.DONE));
+            assertThat(events).noneMatch(e -> e instanceof AgentEvent.ToolCall c && c.name().equals("task"));
+            var session = Session.start("s1", Session.Mode.ASK);
+            for (var e : events) {
+                session = Session.apply(session, e);
+            }
+            assertThat(session.agents()).singleElement().satisfies(a -> {
+                assertThat(a.model()).isEqualTo("scripted");
+                assertThat(a.state()).isEqualTo(Session.AgentState.DONE);
+            });
             assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval); // the subagent never stops to ask
             assertThat(Files.readString(root.resolve("Greeting.java"))).contains("old"); // no edits in Ask mode
             assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        }
+    }
+
+    /**
+     * A subagent whose definition names a model runs on the model of that name the factory makes, and the session
+     * hears that name; one the factory cannot make fails as the tool's answer, the session going on.
+     */
+    @Example
+    void aSubagentRunsOnItsOwnModel() throws Exception {
+        Files.createDirectories(userFolder.resolve("agents"));
+        Files.writeString(userFolder.resolve("agents/scout.md"), "---\ndescription: Looks around\nmodel: small-1\n---\nLook.\n");
+        Files.writeString(userFolder.resolve("agents/ghost.md"), "---\ndescription: Haunts\nmodel: no-such\n---\nBoo.\n");
+        var asked = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        var mainCalls = new AtomicInteger();
+        Model main = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                return switch (mainCalls.incrementAndGet()) {
+                    case 1 -> Flux.just(response(ToolUseBlock.builder().id("t1").name("task")
+                            .input(Map.of("agent", "scout", "prompt", "Look")).content("{\"agent\":\"scout\",\"prompt\":\"Look\"}")
+                            .build()));
+                    case 2 -> Flux.just(response(ToolUseBlock.builder().id("t2").name("task")
+                            .input(Map.of("agent", "ghost", "prompt", "Boo")).content("{\"agent\":\"ghost\",\"prompt\":\"Boo\"}")
+                            .build()));
+                    default -> Flux.just(response(TextBlock.builder().text("All done.").build()));
+                };
+            }
+
+            @Override
+            public String getModelName() {
+                return "big-1";
+            }
+        };
+        java.util.function.Function<String, Model> models = name -> {
+            asked.add(name);
+            if (!name.equals("small-1")) {
+                throw new IllegalArgumentException("unknown model " + name);
+            }
+            return new Model() {
+                @Override
+                public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                    return Flux.just(response(TextBlock.builder().text("Seen by " + name).build()));
+                }
+
+                @Override
+                public String getModelName() {
+                    return name;
+                }
+            };
+        };
+        try (var agents = new Agents(root, main, models, AgentOptions.DEFAULT, userFolder)) {
+            var events = new ArrayList<AgentEvent>();
+            agents.run("s1", "Send them", Session.Mode.ASK, events::add);
+            assertThat(asked).containsExactly("small-1", "no-such");
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.SubAgent a && a.name().equals("scout")
+                    && a.model().equals("small-1") && a.state() == Session.AgentState.RUNNING);
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.Within(var id, AgentEvent.Text t)
+                    && t.delta().equals("Seen by small-1"));
+            assertThat(events).anyMatch(e -> e instanceof AgentEvent.SubAgent a && a.name().equals("ghost")
+                    && a.state() == Session.AgentState.FAILED && a.error().contains("no-such"));
+            assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+            assertThat(lotus.agent.EventOrder.violations(events)).isEmpty();
         }
     }
 

@@ -349,8 +349,8 @@ class HarnessAgentTest {
         assertThat(evicted.length()).isLessThan(Harness.EVICT_AT / 4);
         assertThat(evicted).contains(Harness.EVICTED + "/").contains("page line 1\n").contains("page line 4000");
         assertThat(toolText(sub.get(2).messages().getLast())).contains("page line 2000").doesNotStartWith("Error");
-        assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolResult r && r.output().contains("page line 2000")
-                && r.output().length() > Harness.EVICT_AT);
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.Within(var _, AgentEvent.ToolResult r)
+                && r.output().contains("page line 2000") && r.output().length() > Harness.EVICT_AT);
         assertThat(files(root)).containsExactly(Path.of("Greeting.java"));
     }
 

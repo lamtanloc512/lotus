@@ -83,6 +83,13 @@ public final class Agents implements AutoCloseable {
     /** The subagents the agent may hand work to. */
     private final List<lotus.agent.Skills.AgentDef> subagents;
     private final Model model;
+    /**
+     * The model a subagent's definition names, by its name, on the session's provider and settings; it throws for a
+     * name it cannot make. {@code null}: none can be made, so every subagent runs on the session's model.
+     */
+    private final java.util.function.Function<String, Model> models;
+    private final Resilient.Backoff backoff;
+    private final java.time.Duration silence;
     private final SkillFiles skills;
     private final Path settingsFolder;
     private final Map<String, List<String>> mcpTools = new java.util.concurrent.ConcurrentSkipListMap<>();
@@ -212,6 +219,25 @@ public final class Agents implements AutoCloseable {
     /** As above, retrying the model as {@code backoff} says and cutting a run that does not stop within {@code grace}. */
     Agents(Path root, Model model, AgentOptions options, Path settingsFolder, Resilient.Backoff backoff,
            java.time.Duration silence, java.time.Duration grace) {
+        this(root, model, null, options, settingsFolder, backoff, silence, grace);
+    }
+
+    /**
+     * An agent on {@code root} answering with {@code model}, whose subagents that name a model of their own run on
+     * {@code models}' model of that name (same provider and settings, another model).
+     */
+    public Agents(Path root, Model model, java.util.function.Function<String, Model> models, AgentOptions options,
+                  Path settingsFolder) {
+        this(root, model, Objects.requireNonNull(models, "models"), options, settingsFolder, Resilient.Backoff.DEFAULT,
+                MODEL_SILENCE, STOP_GRACE);
+    }
+
+    /** As above, retrying the model as {@code backoff} says and cutting a run that does not stop within {@code grace}. */
+    Agents(Path root, Model model, java.util.function.Function<String, Model> models, AgentOptions options,
+           Path settingsFolder, Resilient.Backoff backoff, java.time.Duration silence, java.time.Duration grace) {
+        this.models = models;
+        this.backoff = Objects.requireNonNull(backoff, "backoff");
+        this.silence = Objects.requireNonNull(silence, "silence");
         this.stopGrace = Objects.requireNonNull(grace, "grace");
         this.options = Objects.requireNonNull(options, "options");
         this.root = root.toAbsolutePath().normalize();
@@ -275,7 +301,7 @@ public final class Agents implements AutoCloseable {
 
     /** An agent on {@code root} with the model {@code settings} name, working as {@code options} say. */
     public static Agents of(Path root, AgentSettings settings, AgentOptions options) {
-        return new Agents(root, Models.of(settings, Models.NO_TOKENS, Caching.key(root)), options);
+        return of(root, settings, options, Models.NO_TOKENS, settingsFolder());
     }
 
     /**
@@ -284,13 +310,20 @@ public final class Agents implements AutoCloseable {
      */
     public static Agents of(Path root, AgentSettings settings, AgentOptions options,
                             java.util.function.Supplier<String> tokens) {
-        return new Agents(root, Models.of(settings, tokens, Caching.key(root)), options);
+        return of(root, settings, options, tokens, settingsFolder());
     }
 
     /** As above, with the user's instructions read from, and the agent's memories kept in, {@code settingsFolder}. */
     public static Agents of(Path root, AgentSettings settings, AgentOptions options,
                             java.util.function.Supplier<String> tokens, Path settingsFolder) {
-        return new Agents(root, Models.of(settings, tokens, Caching.key(root)), options, settingsFolder);
+        return new Agents(root, Models.of(settings, tokens, Caching.key(root)), named(root, settings, tokens), options,
+                settingsFolder);
+    }
+
+    /** The models of {@code settings}' provider, by name: {@code settings} with only the model changed. */
+    static java.util.function.Function<String, Model> named(Path root, AgentSettings settings,
+                                                            java.util.function.Supplier<String> tokens) {
+        return name -> Models.of(settings.withModel(name), tokens, Caching.key(root));
     }
 
     /**
@@ -955,12 +988,15 @@ public final class Agents implements AutoCloseable {
                     inputs.computeIfAbsent(t.getToolCallId(), k -> new StringBuilder()).append(
                             t.getDelta() == null ? "" : t.getDelta());
                 }
+                case ToolCallEndEvent t when TASK.equals(t.getToolCallName()) -> names.put(t.getToolCallId(), TASK);
                 case ToolCallEndEvent t -> {
                     var input = inputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString();
                     emit.accept(new AgentEvent.ToolCall(t.getToolCallId(), t.getToolCallName(), input, pathOf(input)));
                 }
                 case ToolResultTextDeltaEvent t -> outputs.computeIfAbsent(t.getToolCallId(), k -> new StringBuilder())
                         .append(t.getDelta() == null ? "" : t.getDelta());
+                case ToolResultEndEvent t when TASK.equals(names.get(t.getToolCallId())) -> {
+                }
                 case ToolResultEndEvent t -> {
                     var output = outputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString();
                     emit.accept(new AgentEvent.ToolResult(t.getToolCallId(),
@@ -980,14 +1016,18 @@ public final class Agents implements AutoCloseable {
      * The {@code task} tool: a subagent does a piece of work in a conversation of its own and answers with its
      * result. It may only do what the session's mode lets it do without asking (reading always, editing in the
      * Edits and Auto modes, commands and the web in Auto), as it cannot stop to ask; and only the tools its
-     * definition names. Its tool calls show in the session as the parent's, named after it.
+     * definition names. It runs on the model its definition names, or the session's. The session hears it as a
+     * sub-agent ({@link AgentEvent.SubAgent}, id {@code task-n}): started with the model it runs on, what it does as
+     * {@link AgentEvent.Within} (its edits count as the session's changes too), and its end as a state; the
+     * {@code task} call itself is not shown ({@link #TASK}). The user never talks to it: the session's steers go to
+     * the main agent.
      */
     public final class Tasks {
 
         Tasks() {
         }
 
-        @Tool(converter = PlainText.class, name = "task", readOnly = true, description = "Hand a focused piece of work to a subagent (one of those"
+        @Tool(converter = PlainText.class, name = TASK, readOnly = true, description = "Hand a focused piece of work to a subagent (one of those"
                 + " listed in your instructions): it works on its own, then answers with its result. It does not"
                 + " know this conversation: give it everything it needs in the prompt.")
         public String task(RuntimeContext ctx,
@@ -996,57 +1036,92 @@ public final class Agents implements AutoCloseable {
             var def = subagents.stream().filter(a -> a.name().equals(name == null ? "" : name.strip())).findFirst()
                     .orElse(null);
             if (def == null) {
-                return "No subagent " + name + ". There are: " + String.join(", ",
+                var known = "No subagent " + name + ". There are: " + String.join(", ",
                         subagents.stream().map(lotus.agent.Skills.AgentDef::name).toList());
+                var parent = ctx == null || ctx.getSessionId() == null ? "" : ctx.getSessionId();
+                tools.listener(parent).ifPresent(out -> out.accept(new AgentEvent.SubAgent("task-" + tasks.incrementAndGet(),
+                        name == null ? "" : name.strip(), "", prompt == null ? "" : prompt, "", Session.AgentState.FAILED,
+                        known)));
+                return known;
             }
             var parent = ctx == null || ctx.getSessionId() == null ? "" : ctx.getSessionId();
             Consumer<AgentEvent> out = tools.listener(parent).orElse(e -> { });
             var mode = modes.getOrDefault(parent, Session.Mode.ASK);
             int n = tasks.incrementAndGet();
-            var key = parent + "/task-" + n;
-            var calls = new HashMap<String, String>();
-            var replies = new java.util.LinkedHashMap<String, StringBuilder>();
-            Consumer<AgentEvent> shown = e -> {
-                switch (e) {
-                    case AgentEvent.ToolCall(var call, var tool, var input, var path) -> {
-                        calls.put(call, "task-" + n + "-" + call);
-                        out.accept(new AgentEvent.ToolCall(calls.get(call), def.name() + " \u203a " + tool, input, path));
-                    }
-                    case AgentEvent.ToolResult(var call, var output, var outcome) ->
-                            out.accept(new AgentEvent.ToolResult(calls.getOrDefault(call, "task-" + n + "-" + call),
-                                    output, outcome));
-                    case AgentEvent.Text(var block, var delta) ->
-                            replies.computeIfAbsent(block, b -> new StringBuilder()).append(delta);
-                    default -> {
-                    }
-                }
-            };
-            tools.listen(key, out); // its edits are the session's changes
+            var id = "task-" + n;
+            var key = parent + "/" + id;
+            var task = prompt == null ? "" : prompt;
+            Model runs;
             try {
-                var sub = subagent(def, mode);
+                runs = modelFor(def);
+            } catch (RuntimeException e) {
+                var why = "Its model " + def.model() + " could not be made: " + message(e);
+                out.accept(new AgentEvent.SubAgent(id, def.name(), def.name(), task, def.model(),
+                        Session.AgentState.FAILED, why));
+                return "The subagent " + def.name() + " did not start. " + why;
+            }
+            out.accept(new AgentEvent.SubAgent(id, def.name(), def.name(), task, runs.getModelName(),
+                    Session.AgentState.RUNNING, ""));
+            var replies = new java.util.LinkedHashMap<String, StringBuilder>();
+            Consumer<AgentEvent> within = e -> out.accept(new AgentEvent.Within(id, e));
+            Consumer<AgentEvent> shown = e -> {
+                if (e instanceof AgentEvent.Text(var block, var delta)) {
+                    replies.computeIfAbsent(block, b -> new StringBuilder()).append(delta);
+                }
+                within.accept(e);
+            };
+            var stopped = reactor.core.publisher.Flux.interval(java.time.Duration.ofMillis(100))
+                    .filter(x -> stopping.contains(parent)).next().map(x -> true);
+            tools.listen(key, within); // its edits are its own and the session's changes
+            try {
+                var sub = subagent(def, mode, runs);
                 var subCtx = RuntimeContext.builder().userId(USER).sessionId(key).build();
-                Msg next = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(prompt).build()).build();
-                for (int round = 0; next != null && round < 20; round++) {
-                    var asked = turn(sub::streamEvents, next, subCtx, shown, reactor.core.publisher.Mono.never());
+                Msg next = Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(task).build()).build();
+                for (int round = 0; next != null && round < 20 && !stopping.contains(parent); round++) {
+                    var asked = turn(sub::streamEvents, next, subCtx, shown, stopped);
                     // what it may not do unasked is refused: a subagent cannot stop to ask
                     next = asked == null ? null : confirmations(asked.getToolCalls(), Map.of());
                 }
             } catch (RuntimeException e) {
-                return "The subagent failed: " + message(e);
+                var why = message(e);
+                out.accept(new AgentEvent.SubAgent(id, "", "", "", "", Session.AgentState.FAILED, why));
+                return "The subagent failed (model " + runs.getModelName() + "): " + why;
             } finally {
                 tools.unlisten(key);
             }
+            if (stopping.contains(parent)) {
+                out.accept(AgentEvent.SubAgent.state(id, Session.AgentState.STOPPED));
+                return "The subagent was stopped.";
+            }
+            out.accept(AgentEvent.SubAgent.state(id, Session.AgentState.DONE));
             var last = replies.values().stream().reduce((a, b) -> b).map(StringBuilder::toString).orElse("").strip();
             return last.isEmpty() ? "The subagent gave no answer." : last;
         }
     }
 
+    /** The tool that runs a subagent; its call and result are told as the sub-agent's own events instead. */
+    static final String TASK = "task";
+
     /**
-     * An agent for {@code def}, allowed what {@code mode} lets it do unasked and its definition names; built as the
-     * main agent is ({@link Harness}), with its middleware (the guard against a full window) and its eviction of
-     * large tool results, but a conversation of its own kept only in memory.
+     * The model {@code def} runs on: the one it names, made by {@link #models} on the session's provider and retried
+     * as the session's is; the session's own when it names none, it is the session's, or none can be made.
+     *
+     * @throws RuntimeException when the name cannot be made into a model
      */
-    private io.agentscope.harness.agent.HarnessAgent subagent(lotus.agent.Skills.AgentDef def, Session.Mode mode) {
+    private Model modelFor(lotus.agent.Skills.AgentDef def) {
+        if (def.model().isBlank() || models == null || def.model().equals(model.getModelName())) {
+            return model;
+        }
+        return new Resilient(Objects.requireNonNull(models.apply(def.model()), "model"), e -> { }, backoff, silence);
+    }
+
+    /**
+     * An agent for {@code def} answering with {@code runs}, allowed what {@code mode} lets it do unasked and its
+     * definition names; built as the main agent is ({@link Harness}), with its middleware (the guard against a full
+     * window) and its eviction of large tool results, but a conversation of its own kept only in memory.
+     */
+    private io.agentscope.harness.agent.HarnessAgent subagent(lotus.agent.Skills.AgentDef def, Session.Mode mode,
+                                                              Model runs) {
         var kit = new Toolkit();
         kit.registerTool(tools);
         kit.registerTool(new WebTools());
@@ -1076,12 +1151,12 @@ public final class Agents implements AutoCloseable {
         var system = "You are " + def.name() + ", a subagent working in the project folder " + root
                 + ". Paths are relative to it. Do the work you are given with the tools you have, then answer with"
                 + " the result in a short report: what you found or changed, with paths and lines.\n\n" + def.prompt();
-        return Harness.build(subagentParts(system, kit, permissions.build()));
+        return Harness.build(subagentParts(system, runs, kit, permissions.build()));
     }
 
-    /** The parts of a subagent: the main agent's middleware, workspace and eviction, a store in memory. */
-    Harness.Parts subagentParts(String system, Toolkit kit, PermissionContextState permissions) {
-        return new Harness.Parts(system, model, kit, permissions, Math.min(options.maxSteps(), 40), middlewares,
+    /** The parts of a subagent on {@code runs}: the main agent's middleware, workspace and eviction, a store in memory. */
+    Harness.Parts subagentParts(String system, Model runs, Toolkit kit, PermissionContextState permissions) {
+        return new Harness.Parts(system, runs, kit, permissions, Math.min(options.maxSteps(), 40), middlewares,
                 workspace == null ? workspace(settingsFolder, root) : workspace, root,
                 new io.agentscope.core.state.InMemoryAgentStateStore(), Harness.EVICT_AT);
     }

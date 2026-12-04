@@ -56,4 +56,19 @@ class SkillsLawsTest {
         assertThat(Skills.command("fix", "# Fix the failing test\nRun it, then fix it.").description())
                 .isEqualTo("Fix the failing test");
     }
+
+    /** An agent file's {@code model:} is the model its subagent runs on; none, or a blank one, is the session's. */
+    @Property(tries = 300)
+    void anAgentsModelReadsFromItsFrontMatter(@ForAll("models") String model, @ForAll("words") String body) {
+        var named = Skills.agent("scout", "---\ndescription: Looks\nmodel: " + model + "\n---\n" + body);
+        assertThat(named.model()).isEqualTo(model.strip());
+        assertThat(Skills.agent("scout", "---\ndescription: Looks\n---\n" + body).model()).isEmpty();
+        assertThat(Skills.agent("scout", body).model()).isEmpty();
+        assertThat(named.prompt()).isEqualTo(body.strip());
+    }
+
+    @Provide
+    Arbitrary<String> models() {
+        return Arbitraries.strings().withCharRange('a', 'z').withChars('-', '.', '/', ' ').ofMaxLength(24);
+    }
 }

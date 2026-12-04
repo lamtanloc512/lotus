@@ -107,4 +107,34 @@ class SubAgentsViewLawsTest {
                 .isEqualTo("I found 3 tests in HealthCheckTest.java:");
         assertThat(SubAgentsView.firstLine("## Done: see [the file](a.txt) and *this*")).isEqualTo("Done: see the file and this");
     }
+
+    /** A sub-agent's usage line counts its own calls alone: the session's calls never reach it, nor its the session's. */
+    @Property(tries = 300)
+    void aSubAgentsUsageIsItsOwn(@ForAll("outputs") List<Integer> own, @ForAll("outputs") List<Integer> session) {
+        var s = Session.start("s", Session.Mode.ASK).ask("go");
+        s = Session.apply(s, AgentEvent.SubAgent.state("a", Session.AgentState.RUNNING));
+        for (int i = 0; i < Math.max(own.size(), session.size()); i++) {
+            if (i < own.size()) {
+                s = Session.apply(s, new AgentEvent.Within("a", new AgentEvent.Usage(100, 0, own.get(i), 0)));
+            }
+            if (i < session.size()) {
+                s = Session.apply(s, new AgentEvent.Usage(200, 0, session.get(i), 0));
+            }
+        }
+        int ownSum = own.stream().mapToInt(Integer::intValue).sum();
+        var a = s.agent("a").orElseThrow();
+        assertThat(a.session().usage().output()).isEqualTo(ownSum);
+        assertThat(s.usage().output()).isEqualTo(session.stream().mapToInt(Integer::intValue).sum());
+        var spent = SubAgentsView.spent(a);
+        if (own.isEmpty()) {
+            assertThat(spent).isEmpty();
+        } else {
+            assertThat(spent).startsWith("100 context").endsWith(ownSum == 0 ? "context" : HarnessView.tokens(ownSum) + " out");
+        }
+    }
+
+    @Provide
+    Arbitrary<List<Integer>> outputs() {
+        return Arbitraries.integers().between(0, 5_000).list().ofMaxSize(5);
+    }
 }

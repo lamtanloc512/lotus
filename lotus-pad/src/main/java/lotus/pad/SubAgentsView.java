@@ -17,7 +17,9 @@ import lotus.kit.Type;
 /**
  * The sub-agents of a session, drawn: the card in the conversation where the agent started them (a row each, with
  * what it is doing now and for how long), the dialog that follows one of them as it works (its task and its own
- * conversation, drawn as the session's is), and the rows of the right-hand panel. Pure views.
+ * conversation, drawn as the session's is), and the rows of the right-hand panel, each with the model it runs on
+ * and what its own calls used ({@link #spent}). Pure views. Read-only: nothing here sends the user's words to a
+ * sub-agent; the user talks to the main agent alone.
  */
 final class SubAgentsView {
 
@@ -205,6 +207,23 @@ final class SubAgentsView {
         };
     }
 
+    /**
+     * What a sub-agent's own model calls used, as its backend reported them ({@link Session.Usage}): its context after
+     * its last call and the tokens it wrote, "12.4K context · 1.2K out"; {@code ""} before it reported any. Its usage
+     * is its own: the session's is not in it, nor it in the session's. Pure.
+     */
+    static String spent(Session.SubAgent a) {
+        var u = a.session().usage();
+        var parts = new ArrayList<String>();
+        if (u.context() > 0) {
+            parts.add(HarnessView.tokens(u.context()) + " context");
+        }
+        if (u.output() > 0) {
+            parts.add(HarnessView.tokens(u.output()) + " out");
+        }
+        return String.join(" · ", parts);
+    }
+
     // ---- the dialog ---------------------------------------------------------------------------------
 
     /**
@@ -234,6 +253,10 @@ final class SubAgentsView {
             if (!a.model().isBlank()) {
                 facts.add(k.text(HarnessView.modelName(a.model()), Type.XS).color(t.mutedForeground()).maxLines(1)
                         .key("model"));
+            }
+            if (!spent(a).isEmpty()) {
+                facts.add(k.text(spent(a), Type.XS).fontFamily(t.fonts().mono()).color(t.mutedForeground()).noWrap()
+                        .key("spent"));
             }
             // a sub-agent that asks says so in its mark alone; the status would say it again
             boolean asking = a.state() == Session.AgentState.RUNNING && a.session().phase() == Session.Phase.ASKING;
@@ -287,9 +310,15 @@ final class SubAgentsView {
             var key = keys.add(e.path()) ? e.path() : e.path() + "#" + rows.size();
             keys.add(key);
             var a = e.agent();
-            rows.add(ui.row(mark(a, k, true), ui.column(k.text(a.label(), Type.XS).color(t.foreground()).maxLines(1),
-                                    k.text(latest(a), Type.XS).color(t.mutedForeground()).maxLines(1))
-                                    .gap(t.space(0.25f)).grow(1).width(0),
+            var lines = new ArrayList<Node.Keyed<Pad.Msg>>();
+            lines.add(k.text(a.label(), Type.XS).color(t.foreground()).maxLines(1).key("name"));
+            lines.add(k.text(latest(a), Type.XS).color(t.mutedForeground()).maxLines(1).key("now"));
+            var about = java.util.stream.Stream.of(a.model().isBlank() ? "" : HarnessView.modelName(a.model()), spent(a))
+                    .filter(x -> !x.isEmpty()).collect(java.util.stream.Collectors.joining(" · "));
+            if (!about.isEmpty()) {
+                lines.add(k.text(about, Type.XS).color(t.mutedForeground()).maxLines(1).key("about"));
+            }
+            rows.add(ui.row(mark(a, k, true), ui.column(lines).gap(t.space(0.25f)).grow(1).width(0),
                             a.seconds() == 0 ? ui.row() : k.text(HarnessView.clock(a.seconds()), Type.XS)
                                     .fontFamily(t.fonts().mono()).color(t.mutedForeground()).noWrap())
                     .gap(t.space(2)).align(Align.CENTER)

@@ -50,20 +50,27 @@ public final class Skills {
 
     /**
      * A subagent the agent may hand work to ({@code agents/<name>.md}): what it is for, the tools it may use (none
-     * named: all it is allowed), and its instructions.
+     * named: all it is allowed), its instructions, and the model it runs on ({@code ""}: the session's own; its front
+     * matter's {@code model:}, stripped).
      */
-    public record AgentDef(String name, String description, java.util.Set<String> tools, String prompt) {
+    public record AgentDef(String name, String description, java.util.Set<String> tools, String prompt, String model) {
         public AgentDef {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(description, "description");
             tools = java.util.Set.copyOf(tools);
             Objects.requireNonNull(prompt, "prompt");
+            model = Objects.requireNonNull(model, "model").strip();
+        }
+
+        /** A subagent on the session's own model. */
+        public AgentDef(String name, String description, java.util.Set<String> tools, String prompt) {
+            this(name, description, tools, prompt, "");
         }
     }
 
     /** The subagent there is when none is defined, or besides those defined. */
     public static final AgentDef GENERAL = new AgentDef("general", "A helper for a focused search, a review or a"
-            + " self-contained change", java.util.Set.of(), "");
+            + " self-contained change", java.util.Set.of(), "", "");
 
     /** The subagent {@code text} (a file {@code name.md}) describes. */
     public static AgentDef agent(String name, String text) {
@@ -75,7 +82,7 @@ public final class Skills {
             }
         }
         return new AgentDef(doc.field("name").orElse(name), doc.field("description").orElseGet(() -> firstLine(doc.body())),
-                tools, doc.body().strip());
+                tools, doc.body().strip(), doc.field("model").orElse(""));
     }
 
     /** The subagents as the prompt lists them: one line each. */
