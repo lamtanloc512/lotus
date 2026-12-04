@@ -77,6 +77,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0048 Status bar](docs/adr/0048-status-bar.md): Zed's quiet line (`StatusBar`): the Projects toggle, problems, server activity, caret; give-up ranks.
 - [0049 Inline diff hunks](docs/adr/0049-inline-diff-hunks.md): `InlineBlock` rows in the editor; a gutter bar opens its change (`Hunks`): stage, restore.
 - [0050 Activity bar](docs/adr/0050-activity-bar.md): the Editor view's column of sidebar pages (`ActivityBar`); every new page gets its icon there.
+- [0051 Startup](docs/adr/0051-startup.md): `Startup` marks (`-Dlotus.startup=report|exit`) time a launch; the JDK's AOT cache first; no build-time generation for now.
 
 ## Modules
 

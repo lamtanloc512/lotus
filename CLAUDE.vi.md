@@ -79,6 +79,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0048 Thanh trạng thái](docs/adr/0048-status-bar.vi.md): dòng lặng của Zed (`StatusBar`): nút Projects, lỗi, hoạt động của server, caret; hạng nhường.
 - [0049 Hunk diff tại chỗ](docs/adr/0049-inline-diff-hunks.vi.md): hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore.
 - [0050 Thanh hoạt động](docs/adr/0050-activity-bar.vi.md): cột trang sidebar của màn hình Editor (`ActivityBar`); mọi trang mới có icon ở đó.
+- [0051 Khởi động](docs/adr/0051-startup.vi.md): các mốc `Startup` (`-Dlotus.startup=report|exit`) đo thời gian mở app; AOT cache của JDK trước tiên; chưa sinh code lúc build.
 
 ## Module
 

@@ -60,3 +60,4 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0048](0048-status-bar.md) | Status bar | 2026-12-04 | Zed's quiet line (`StatusBar`): the Projects toggle, problems, server activity, caret; give-up ranks |
 | [0049](0049-inline-diff-hunks.md) | Inline diff hunks | 2026-12-04 | `InlineBlock` rows in the editor; a gutter bar opens its change (`Hunks`): stage, restore |
 | [0050](0050-activity-bar.md) | Activity bar | 2026-12-04 | the Editor view's column of sidebar pages (`ActivityBar`); every new page gets its icon there |
+| [0051](0051-startup.md) | Startup | 2026-12-04 | `Startup` marks time a launch; the JDK's AOT cache first; no build-time generation for now |

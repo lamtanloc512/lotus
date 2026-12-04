@@ -60,3 +60,4 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0048](0048-status-bar.vi.md) | Thanh trạng thái | 2026-12-04 | dòng lặng của Zed (`StatusBar`): nút Projects, lỗi, hoạt động của server, caret; hạng nhường |
 | [0049](0049-inline-diff-hunks.vi.md) | Hunk diff tại chỗ | 2026-12-04 | hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore |
 | [0050](0050-activity-bar.vi.md) | Thanh hoạt động | 2026-12-04 | cột trang sidebar của màn hình Editor (`ActivityBar`); mọi trang mới có icon ở đó |
+| [0051](0051-startup.vi.md) | Khởi động | 2026-12-04 | các mốc `Startup` đo thời gian mở app; AOT cache của JDK trước tiên; chưa sinh code lúc build |
