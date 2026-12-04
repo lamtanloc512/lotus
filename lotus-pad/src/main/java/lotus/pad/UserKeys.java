@@ -151,6 +151,9 @@ record UserKeys(Optional<Path> file, Keymap keys, List<String> problems, List<lo
 
     /** What reads but cannot work in {@code user}, laid over the defaults, on {@code platform}. */
     static List<String> problems(Keymap user, Platform platform) {
+        if (user.rules().isEmpty()) {
+            return List.of();
+        }
         var before = new java.util.HashSet<>(
                 PadCommands.REGISTRY.problems(PadCommands.KEYS, PadCommands.MENU_BAR, platform));
         return PadCommands.REGISTRY.problems(PadCommands.KEYS.then(user), PadCommands.MENU_BAR, platform).stream()

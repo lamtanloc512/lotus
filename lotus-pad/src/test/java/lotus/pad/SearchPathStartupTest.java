@@ -60,11 +60,31 @@ class SearchPathStartupTest {
     }
 
     @Example
-    void aShellThatAnswersInTimeIsWhatThisLaunchUses() throws Exception {
+    void withNothingKeptAShellThatAnswersInTimeIsWhatThisLaunchUses() throws Exception {
         var cache = Files.createTempDirectory("path").resolve("search-path");
-        Files.writeString(cache, "/kept/one\n");
         var now = SearchPath.startup(cache, () -> Optional.of("/fresh/bin"), java.time.Duration.ofSeconds(10));
         assertThat(now).startsWith(Path.of("/fresh/bin"));
+        assertThat(SearchPath.parse(Files.readString(cache))).startsWith(Path.of("/fresh/bin"));
+    }
+
+    @Example
+    void withSomethingKeptTheLaunchDoesNotWaitAndTheShellsAnswerIsKeptForTheNext() throws Exception {
+        var cache = Files.createTempDirectory("path").resolve("search-path");
+        Files.writeString(cache, "/kept/one\n");
+        var release = new CountDownLatch(1);
+        var now = SearchPath.startup(cache, () -> {
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return Optional.of("/fresh/bin");
+        }, java.time.Duration.ofSeconds(10));
+        assertThat(now).containsExactly(Path.of("/kept/one"));
+        release.countDown();
+        for (int i = 0; i < 200 && !Files.readString(cache).startsWith("/fresh/bin"); i++) {
+            Thread.sleep(50);
+        }
         assertThat(SearchPath.parse(Files.readString(cache))).startsWith(Path.of("/fresh/bin"));
     }
 

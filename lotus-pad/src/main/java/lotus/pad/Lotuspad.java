@@ -149,6 +149,7 @@ public final class Lotuspad {
             theme = theme.withFonts(Fonts.auvyx());
         }
         boolean mac = lotus.api.Platform.current() == lotus.api.Platform.MAC;
+        var fonts = warmText(theme.fonts());
         var prefs = loadPrefs();
         var launch = prefs.look(theme, launchImport(prefs)).theme(); // what the window is first drawn in
         var keys = loadKeys();
@@ -182,7 +183,7 @@ public final class Lotuspad {
                 .colors(launch.background(), launch.foreground(), launch.ring())
                 .titlebar(WindowOptions.Titlebar.DRAWN)
                 .menus(PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, keys.merged()));
-        try (var text = SkiaText.of(theme.fonts().sans())) {
+        try (var text = fonts.join()) {
             lotus.core.Startup.mark("fonts open");
             Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN, prefs, keys, fresh),
                     options,
@@ -223,6 +224,28 @@ public final class Lotuspad {
             }
         }
         return java.util.Optional.empty();
+    }
+
+    /**
+     * The text system for {@code fonts}, opened on another thread while the launch reads its settings and starts its
+     * services: finding the faces and shaping the first words is most of the first layout's time.
+     */
+    private static java.util.concurrent.CompletableFuture<SkiaText> warmText(lotus.kit.Fonts fonts) {
+        var ready = new java.util.concurrent.CompletableFuture<SkiaText>();
+        Thread.ofPlatform().daemon().name("lotuspad-fonts").start(() -> {
+            try {
+                var text = SkiaText.of(fonts.sans());
+                for (var family : List.of(fonts.sans(), fonts.mono())) {
+                    for (var weight : List.of(lotus.api.FontWeight.REGULAR, lotus.api.FontWeight.SEMI_BOLD)) {
+                        text.measure("Lotuspad 0123456789", new lotus.core.TextSpec(13, weight, 0, 0, 0, family, false), 200);
+                    }
+                }
+                ready.complete(text);
+            } catch (RuntimeException | Error e) {
+                ready.completeExceptionally(e);
+            }
+        });
+        return ready;
     }
 
     /** The user's key map, read once at launch; a file that does not read leaves the defaults alone. */

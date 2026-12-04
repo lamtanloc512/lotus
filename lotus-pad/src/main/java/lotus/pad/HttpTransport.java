@@ -19,8 +19,11 @@ import java.time.Duration;
  */
 final class HttpTransport implements ManagedServers.Transport {
 
-    private final HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.ofSeconds(20)).build();
+    /** The one client, built at its first request: building it sets up TLS, which a launch should not wait for. */
+    private static final class Shared {
+        static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
+                .connectTimeout(Duration.ofSeconds(20)).build();
+    }
 
     private HttpRequest.Builder request(URI uri) throws IOException {
         if (!"https".equalsIgnoreCase(uri.getScheme())) {
@@ -32,7 +35,7 @@ final class HttpTransport implements ManagedServers.Transport {
     @Override
     public String text(URI uri) throws IOException {
         try {
-            var response = client.send(request(uri).timeout(Duration.ofSeconds(30)).build(),
+            var response = Shared.CLIENT.send(request(uri).timeout(Duration.ofSeconds(30)).build(),
                     HttpResponse.BodyHandlers.ofByteArray());
             if (response.statusCode() != 200) {
                 throw new IOException(uri.getHost() + " answered " + response.statusCode() + " for " + uri.getPath());
@@ -47,7 +50,7 @@ final class HttpTransport implements ManagedServers.Transport {
     @Override
     public void download(URI uri, Path to, Archive.Progress progress) throws IOException {
         try {
-            var response = client.send(request(uri).timeout(Duration.ofMinutes(30)).build(),
+            var response = Shared.CLIENT.send(request(uri).timeout(Duration.ofMinutes(30)).build(),
                     HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream in = response.body()) {
                 if (response.statusCode() != 200) {

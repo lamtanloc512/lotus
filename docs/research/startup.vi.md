@@ -46,12 +46,25 @@ Các mốc `Startup` (xem [ADR 0051](../adr/0051-startup.vi.md)) cho thời gian
    - layout đầu tiên: 40 ms;
    - khung hình đầu tiên: khoảng 65 ms.
 
+## App đã đóng gói
+
+Image jpackage cho Linux, mở bằng chính launcher của nó, từ một thư mục khác với nơi nó được làm ra (như khi AppImage được mount), bảy lần, lấy trung vị:
+
+| Image | main | first frame |
+|---|---|---|
+| runtime của jpackage như cũ (không có archive class data) | 227 | 1167 |
+| có archive class data của JDK (`--generate-cds-archive`) | 186 | 1071 |
+| có AOT cache của Lotuspad, đã chuyển chỗ | 246 | 650 |
+| AppDir có AOT cache, đã chuyển chỗ | 247 | 594 |
+
+Khi có cache, 4.775 class được nạp từ cache và khoảng 90 class thì không (các class của switch theo pattern, sinh ra lúc chạy). Chuyển thư mục không làm cache mất hiệu lực. Tạo cache làm việc đóng gói lâu thêm vài giây và image nặng thêm 39 MB.
+
 ## Các phương án đã cân nhắc
 
-- **Đóng gói kèm AOT cache.** Đây là khoản tiết kiệm lớn nhất với ít thay đổi nhất.
-  - Script đóng gói chạy một lần mở huấn luyện trên máy build, rồi thêm `-XX:AOTCache` vào launcher. Lần huấn luyện cần màn hình: runner của bản phát hành có sẵn, trên Linux thì dùng Xvfb.
-  - Cache gắn với bản build JDK và với class path, nên được dựng sau khi jpackage đã sắp xếp runtime và các jar.
-  - Cache không khớp thì bị bỏ qua kèm một cảnh báo, và app vẫn mở được.
+- **Đóng gói kèm AOT cache (đã làm).** Đây là khoản tiết kiệm lớn nhất với ít thay đổi nhất.
+  - Script đóng gói chạy một lần mở huấn luyện của app đã đóng xong trên máy build (`train-aot.sh`), rồi thêm `-XX:AOTCache` vào launcher. Lần huấn luyện cần màn hình: runner của bản phát hành có sẵn, trên Linux thì dùng Xvfb.
+  - Cache gắn với bản build JDK và với class path, nên được tạo sau khi jpackage đã sắp xếp runtime và các jar.
+  - Cache không đọc được thì JVM báo lỗi ra standard error, và app vẫn mở được mà không có nó.
 - **Sinh bảng lệnh, keymap và menu lúc build.**
   - Các framework làm việc lúc build lợi nhiều nhất nhờ bỏ được reflection, quét class path và proxy lúc khởi động. Lotuspad không có thứ nào như vậy: các registry của nó vốn đã là code thường.
   - Code được sinh ra vẫn chạy lúc mở app. Dữ liệu đọc từ file thì bớt được phần parse nhưng lại thêm một bộ đọc.
@@ -61,4 +74,25 @@ Các mốc `Startup` (xem [ADR 0051](../adr/0051-startup.vi.md)) cho thời gian
   - reflection trong các thư viện JSON và LSP;
   - language server được quản lý cần `java.home/bin/java`;
   - không nạp class lúc chạy được, mà hệ plugin thì cần.
-- **Đưa việc ra khỏi đường găng.** Các mục tiêu tiếp theo là khoảng 95 ms trước khi đọc xong preferences, pha dịch vụ, và `view` cùng layout đầu tiên. Đây là các thay đổi trong chính Lotuspad, mỗi thay đổi đều đo bằng các mốc.
+- **Đưa việc ra khỏi đường găng (đã làm).** Xem dưới đây.
+
+## Ra khỏi đường găng
+
+Các mốc chi tiết hơn (không giữ lại trong code) chia nhỏ các pha sau `main`, khi có AOT cache, bảy lần, lấy trung vị:
+
+| Việc | Trước | Sau | Thay đổi |
+|---|---|---|---|
+| Đọc keymap của người dùng (`loadKeys`) | 49 ms | dưới 1 ms | file không có luật nào thì không so với bộ mặc định: phép so cũ duyệt cả registry hai lần |
+| Dựng các language client (`new LspClients`) | 37 ms | dưới 1 ms | HTTPS client, vốn phải dựng TLS, được dựng ở request đầu tiên |
+| `PATH` của login shell | 24 ms ở đây, 1,3 s đo trên một máy Mac | 2 ms | `PATH` đã lưu được dùng ngay; câu trả lời của shell được lưu cho lần mở sau |
+| Layout đầu tiên | 59–72 ms | khoảng 28 ms | font được mở và vài chữ được shape trên thread khác, trong lúc đọc cài đặt và dựng dịch vụ |
+| **Khung hình đầu tiên** | **507 ms** | **450 ms** | |
+
+Thời gian của login shell tùy vào cách người dùng cấu hình shell: trên máy đã đo, nó mất 1,3 s và lần mở phải chờ. Giờ thì chỉ lần mở đầu tiên còn phải chờ.
+
+Phần còn lại:
+- JVM và cache trước `main`: khoảng 170 ms;
+- cài đặt agent: khoảng 20 ms, vì view đầu tiên cần hiện chúng;
+- bộ công cụ cửa sổ: khoảng 35 ms;
+- `view` và layout đầu tiên: khoảng 50 ms;
+- lần vẽ đầu tiên: khoảng 40 ms.

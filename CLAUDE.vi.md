@@ -79,7 +79,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0048 Thanh trạng thái](docs/adr/0048-status-bar.vi.md): dòng lặng của Zed (`StatusBar`): nút Projects, lỗi, hoạt động của server, caret; hạng nhường.
 - [0049 Hunk diff tại chỗ](docs/adr/0049-inline-diff-hunks.vi.md): hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore.
 - [0050 Thanh hoạt động](docs/adr/0050-activity-bar.vi.md): cột trang sidebar của màn hình Editor (`ActivityBar`); mọi trang mới có icon ở đó.
-- [0051 Khởi động](docs/adr/0051-startup.vi.md): các mốc `Startup` (`-Dlotus.startup=report|exit`) đo thời gian mở app; AOT cache của JDK trước tiên; chưa sinh code lúc build.
+- [0051 Khởi động](docs/adr/0051-startup.vi.md): các mốc `Startup` (`-Dlotus.startup=report|exit`) đo thời gian mở app; mỗi gói kèm một AOT cache tạo từ một lần mở (`train-aot.sh`); dùng ngay `PATH` đã lưu, font được làm ấm trên thread riêng; chưa sinh code lúc build.
 - [0052 Chạy trên HarnessAgent](docs/adr/0052-harness-agent.vi.md): `HarnessAgent` bọc `ReActAgent`: hội thoại giữ trên đĩa (`Memories`), kết quả lớn ra file, chốt chặn khi gần đầy cửa sổ (`WindowGuard`).
 - [0053 Outline](docs/adr/0053-outline.vi.md): trang sidebar liệt kê symbol của file đang hiện theo dạng cây (`Outline`): tô sáng symbol của con trỏ, nhấn để nhảy tới, gập được; ⇧⌘B.
 - [0054 Tab Problems](docs/adr/0054-problems-tab.vi.md): các lỗi là một tab kết quả như project diagnostics của Zed (`Problems`): tiêu đề là số đếm, thông báo dưới dòng, theo các server.
@@ -132,7 +132,7 @@ Mở một ví dụ trong cửa sổ thật (JWM; Metal trên macOS, Direct3D 12
 
 Khi không có màn hình (container cloud), chạy dưới Xvfb: `xvfb-run -a -s "-screen 0 1280x800x24"`, click bằng `xdotool mousemove X Y click 1` (cửa sổ nằm ở 0,0, toạ độ lấy từ tree dump) và chụp màn hình bằng `import -window root`. Trên Linux, cửa sổ cần `libgl1 libglx-mesa0 libgl1-mesa-dri libopengl0`; Xvfb, xdotool và ImageMagick chỉ dùng cho bước kiểm tra này.
 
-Build `Lotuspad.app` cho macOS (kèm runtime Temurin 25 và icon riêng; chưa ký) sau `mvn -q install -DskipTests`: `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (hoặc `x64`).
+Build `Lotuspad.app` cho macOS (kèm runtime Temurin 25 và icon riêng; chưa ký) sau `mvn -q install -DskipTests`: `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (hoặc `x64`). Mỗi gói đều mở app đã đóng xong một lần để tạo AOT cache (`lotus-pad/packaging/train-aot.sh`, cần màn hình, trên Linux dùng `xvfb-run`; app Mac chỉ tạo được trên Mac cùng CPU; `NO_AOT=1` bỏ bước này), và launcher đọc cache bằng `-XX:AOTCache`.
 Bản Linux và Windows làm từ cùng một app image của jpackage (`lotus-pad/packaging/app-image.sh`: hai launcher `Lotuspad` và `lotus-agent`, runtime của jpackage giữ `bin/java` cho các language server được quản lý): `lotus-pad/packaging/linux/build-appimage.sh target/dist` tạo AppImage (`AppRun` mở Lotuspad, hoặc agent khi gọi `agent …` hay qua link tên `lotus-agent`; không có `appimagetool` thì để lại AppDir), `lotus-pad/packaging/windows/build-windows.sh target/dist` tạo file zip cho Windows (Git Bash). jpackage chỉ build cho chính máy nó chạy, nên `.github/workflows/release.yml` build mỗi bản trên runner riêng và phát hành chúng khi có tag `v*`; `.github/workflows/ci.yml` chạy `mvn verify`. Khi không có `--dark` hay `--light`, Lotuspad đọc chế độ sáng tối của desktop lúc mở (`Appearance`: `defaults`, `reg query`, `gsettings`).
 
 Chạy Lotuspad trên một thư mục (build trước; trên macOS JWM có thể cần `-XstartOnFirstThread`):

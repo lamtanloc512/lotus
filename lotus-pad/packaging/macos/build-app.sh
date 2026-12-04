@@ -1,7 +1,9 @@
 #!/bin/bash
 # Builds Lotuspad.app for macOS (arm64 or x64) with its own Java 25 runtime, from the built jars.
 #   mvn -q install -DskipTests && lotus-pad/packaging/macos/build-app.sh arm64 target/dist
-# Runs on macOS or Linux (curl, tar, zip). The app is not signed: on first launch run
+# Runs on macOS or Linux (curl, tar, zip). On a Mac of the same CPU it also launches the app once to make its AOT cache
+# (../train-aot.sh), which halves the time to the first window; elsewhere, or with NO_AOT=1, the app has none.
+# The app is not signed: on first launch run
 #   xattr -dr com.apple.quarantine Lotuspad.app
 set -euo pipefail
 ARCH=${1:?arm64 or x64}
@@ -41,6 +43,7 @@ cp "$REPO/lotus-pad/target/lotus-pad-$VERSION-SNAPSHOT.jar" "$APP/Resources/lib/
 rm -f -- "$APP/Resources/lib/"skija-linux-*.jar "$APP/Resources/lib/"skija-windows-*.jar "$APP/Resources/lib/"skija-macos-*.jar
 cp "$M2/skija-macos-$ARCH/$SKIJA/skija-macos-$ARCH-$SKIJA.jar" "$APP/Resources/lib/"
 cp "$HERE/Lotuspad.icns" "$APP/Resources/"
+JARS=$(cd "$APP/Resources/lib" && LC_ALL=C ls -- *.jar | tr '\n' ' ')
 
 cat > "$APP/MacOS/lotuspad-launch" <<'EOF'
 #!/bin/bash
@@ -58,9 +61,15 @@ fi
 if [ ! -t 2 ]; then # started from Finder: keep messages for when something goes wrong
   mkdir -p "$HOME/Library/Logs" && exec >>"$HOME/Library/Logs/Lotuspad.log" 2>&1
 fi
-exec "$CONTENTS/MacOS/Lotuspad" -XstartOnFirstThread --enable-native-access=ALL-UNNAMED \
-  -cp "$CONTENTS/Resources/lib/*" lotus.pad.Lotuspad "${ARGS[@]+"${ARGS[@]}"}"
+# the class path is spelled out in one order, the order the AOT cache was made with
+CP=""
+for j in @JARS@; do CP="$CP${CP:+:}$CONTENTS/Resources/lib/$j"; done
+AOT=()
+[ -f "$CONTENTS/Resources/Lotuspad.aot" ] && AOT=("-XX:AOTCache=$CONTENTS/Resources/Lotuspad.aot")
+exec "$CONTENTS/MacOS/Lotuspad" -XstartOnFirstThread --enable-native-access=ALL-UNNAMED "${AOT[@]+"${AOT[@]}"}" \
+  -cp "$CP" lotus.pad.Lotuspad "${ARGS[@]+"${ARGS[@]}"}"
 EOF
+sed -i.bak "s|@JARS@|$JARS|" "$APP/MacOS/lotuspad-launch" && rm -f -- "$APP/MacOS/lotuspad-launch.bak"
 cat > "$APP/MacOS/lotus-agent" <<'EOF'
 #!/bin/bash
 # The agent from a terminal, on the bundled runtime: lotus-agent [-C folder] [--mode m] [--yes] [--json]
@@ -75,6 +84,12 @@ EOF
 chmod +x "$APP/MacOS/lotuspad-launch" "$APP/MacOS/Lotuspad" "$APP/MacOS/lotus-agent"
 
 PLIST_ARCH=$([ "$ARCH" = arm64 ] && echo arm64 || echo x86_64)
+if [ "${NO_AOT-}" != 1 ] && [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = "$PLIST_ARCH" ]; then
+  CP=""
+  for j in $JARS; do CP="$CP${CP:+:}$APP/Resources/lib/$j"; done
+  "$HERE/../train-aot.sh" "$APP/Resources/Lotuspad.aot" "$REPO" "$APP/MacOS/Lotuspad" -XstartOnFirstThread \
+    --enable-native-access=ALL-UNNAMED -cp "$CP" lotus.pad.Lotuspad || true
+fi
 cat > "$APP/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

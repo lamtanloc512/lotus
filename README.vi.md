@@ -86,7 +86,7 @@ java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/classes:$(cat lotu
 Để tự đóng gói, chạy một trong các lệnh sau sau khi `mvn -q install -DskipTests`:
 
 ```bash
-lotus-pad/packaging/macos/build-app.sh arm64 target/dist      # hoặc x64; chạy trên macOS hay Linux đều được
+lotus-pad/packaging/macos/build-app.sh arm64 target/dist      # hoặc x64; trên Mac cùng CPU thì có cả AOT cache
 ```
 
 ```bash
