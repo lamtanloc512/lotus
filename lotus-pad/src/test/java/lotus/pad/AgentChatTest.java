@@ -256,7 +256,7 @@ class AgentChatTest {
         port.catalog = List.of(new Catalog.Entry("gpt-a", "GPT A", 400_000, Catalog.Api.CHAT, ""),
                 new Catalog.Entry("gpt-b", "GPT B", 200_000, Catalog.Api.CHAT, ""));
         var app = chat(port);
-        app.clickOn("gpt-a").settle();
+        app.clickOn(HarnessView.shownModel(app.state().harness())).settle();
         assertThat(app.dump()).contains("text \"GPT B\"").contains("text \"Manage providers and keys…\"");
         app.clickOn("GPT B").settle();
         assertThat(port.configured).extracting(AgentSettings::model).containsExactly("gpt-b");
@@ -269,7 +269,7 @@ class AgentChatTest {
     @Example
     void theModelMenuSaysWhenTheServiceCannotList() {
         var app = chat(new Port());
-        app.clickOn("gpt-a").settle();
+        app.clickOn(HarnessView.shownModel(app.state().harness())).settle();
         assertThat(app.dump()).contains("Could not list its models").contains("text \"Manage providers and keys…\"");
     }
 

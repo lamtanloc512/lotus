@@ -170,6 +170,16 @@ public interface AgentPort {
         });
     }
 
+    /** The model lists kept from earlier launches, by host ({@link ModelLists}); none by default. */
+    default java.util.Map<String, java.util.List<lotus.agent.scope.Catalog.Entry>> keptModels() throws IOException {
+        return java.util.Map.of();
+    }
+
+    /** Keeps {@code lists} for the next launch; by default nothing is kept. */
+    default void keepModels(java.util.Map<String, java.util.List<lotus.agent.scope.Catalog.Entry>> lists)
+            throws IOException {
+    }
+
     /** No agent: never ready. */
     AgentPort NONE = new AgentPort() {
         @Override
@@ -185,6 +195,12 @@ public interface AgentPort {
 
         @Override
         public void stop(String session) {
+        }
+
+        @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings settings)
+                throws IOException {
+            throw new IOException("No agent");
         }
 
         @Override

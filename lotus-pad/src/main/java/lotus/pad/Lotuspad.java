@@ -93,6 +93,8 @@ public final class Lotuspad {
         var status = Changes.started(start, env);
         start = status.state();
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
+        var agent = env.agent();
+        begin = begin.combine(lotus.api.Cmd.perform(agent::keptModels, Harness.ModelsKept::new));
         begin = begin.combine(Settings.loadTheme(prefs)).combine(Projects.readAll(projects, env)).combine(Harness.listStored(env)).combine(status.cmd());
         if (env.languages() != LanguagePort.NONE) {
             begin = begin.combine(Code.events(env));

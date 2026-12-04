@@ -64,6 +64,25 @@ class GutterMarksTest {
         assertThat(v.rows().get(2).y()).isEqualTo(bar.rect().y()); // beside line 3's number
     }
 
+    /**
+     * Without a minimap the whole file's marks show in a lane at the editor's right edge, scaled to its height: a change
+     * far below shows before it is scrolled to. With a minimap, or no gutter, there is no lane.
+     */
+    @Example
+    void withoutAMinimapTheMarksShowInALaneAtTheRightEdge() {
+        var marks = List.of(new GutterMark(2, 5, GREEN), new GutterMark(80, 81, BLUE));
+        var v = view(editor(lines(100), true, false, marks));
+        var b = v.box().bounds();
+        assertThat(v.lane()).hasSize(2).allSatisfy(t -> {
+            assertThat(t.rect().right()).isLessThanOrEqualTo(b.right());
+            assertThat(t.rect().width()).isEqualTo(Editors.TICK);
+            assertThat(t.rect().bottom()).isLessThanOrEqualTo(b.bottom());
+        });
+        assertThat(v.lane().get(1).rect().y()).isGreaterThan(b.y() + b.height() * 0.7f); // line 81 of 100
+        assertThat(v.lane().get(1).color()).isEqualTo(BLUE);
+        assertThat(view(editor(lines(100), false, false, marks)).lane()).isEmpty();
+    }
+
     @Example
     void aRemovalIsAPointOnTheBoundaryBetweenTwoLines() {
         var app = editor(lines(10), true, false, List.of(new GutterMark(4, 4, RED)));

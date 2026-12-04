@@ -107,6 +107,9 @@ final class ZedKeys {
         app(out, "view.wrap", "editor::ToggleSoftWrap", "mod-k z", "mod-k mod-z|mod-k z");
         app(out, "view.close-panel", "menu::Cancel", "escape");
         app(out, "app.settings", "zed::OpenSettings", "mod-comma");
+        app(out, "view.zoom-in", "zed::IncreaseBufferFontSize", "mod-equal|mod-shift-equal");
+        app(out, "view.zoom-out", "zed::DecreaseBufferFontSize", "mod-minus");
+        app(out, "view.zoom-reset", "zed::ResetBufferFontSize", "mod-0");
         app(out, "app.keymap", "zed::OpenKeymap", "mod-k mod-s");
         app(out, "app.settings-file", "zed::OpenSettingsFile", "mod-alt-comma");
         app(out, "app.quit", "zed::Quit", "mod-q");

@@ -310,7 +310,7 @@ class SettingsTest {
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
         app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.MODEL)).settle();
         app.send(new Settings.SetService(lotus.agent.scope.Services.OPENROUTER)).settle(); // a row of the list
-        assertThat(port.asked).containsExactly("openrouter.ai ");
+        assertThat(port.asked).endsWith("openrouter.ai "); // the one in use was listed at launch
         assertThat(app.dump()).contains("text \"z-ai/glm-5.4\"").contains("text \"2 models.\"")
                 .contains("No key saved for OpenRouter yet.");
         app.send(new Settings.ModelName("qwen")).settle();
@@ -351,8 +351,10 @@ class SettingsTest {
             }
 
             @Override
-            public List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s) {
-                assertThat(s.provider()).isEqualTo(AgentSettings.Provider.CODEX);
+            public List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s) throws java.io.IOException {
+                if (s.provider() != AgentSettings.Provider.CODEX) { // the provider in use, listed at launch
+                    throw new java.io.IOException("offline");
+                }
                 return List.of(new lotus.agent.scope.Catalog.Entry("gpt-6.2-sol", "GPT-6.2-Sol", 0,
                         lotus.agent.scope.Catalog.Api.CHAT, ""));
             }
@@ -491,5 +493,22 @@ class SettingsTest {
         int first = Prefs.fit(a, Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX).orElse(0);
         int second = Prefs.fit(a + more, Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX).orElse(0);
         assertThat(second).isGreaterThanOrEqualTo(first);
+    }
+
+    /** ⌘= and ⌘- step the code size and keep it; ⌘0 puts the default back. */
+    @Example
+    void theZoomKeysStepTheCodeSize() {
+        var saved = new ArrayList<Prefs>();
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, AgentPort.NONE, saved::add);
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
+        int start = app.state().prefs().codeSize();
+        app.key("mod-equal").settle().key("mod-equal").settle();
+        assertThat(app.state().prefs().codeSize()).isEqualTo(start + 2);
+        app.key("mod-minus").settle();
+        assertThat(app.state().prefs().codeSize()).isEqualTo(start + 1);
+        assertThat(saved.getLast().codeSize()).isEqualTo(start + 1);
+        app.key("mod-0").settle();
+        assertThat(app.state().prefs().codeSize()).isEqualTo(Prefs.DEFAULT.codeSize());
     }
 }

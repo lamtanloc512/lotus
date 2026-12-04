@@ -191,6 +191,17 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         return new Chat(flipped, unclipped, folded, split, map, running, took, previews, reviews, overview);
     }
 
+    /** The lists that came, by host, without those still asked for or failed: what is kept for the next launch. */
+    Map<String, List<lotus.agent.scope.Catalog.Entry>> listed() {
+        var out = new java.util.TreeMap<String, List<lotus.agent.scope.Catalog.Entry>>();
+        catalogs.forEach((host, m) -> {
+            if (!host.isEmpty() && !m.entries().isEmpty()) {
+                out.put(host, m.entries());
+            }
+        });
+        return out;
+    }
+
     /** These with {@code b} as what runs the model. */
     Chat running(ModelMenu.Backend b) {
         return new Chat(flipped, unclipped, folded, split, catalogs, b, took, previews, reviews, overview);

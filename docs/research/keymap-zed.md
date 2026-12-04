@@ -115,6 +115,9 @@ editor key (Zed's ⌘K ⌘0, fold all) is not supported: a sequence runs a comma
 | `view.wrap` | Toggle Word Wrap | `editor::ToggleSoftWrap` | ⌘K Z | Ctrl+K Ctrl+Z, Ctrl+K Z | Ctrl+K Ctrl+Z, Ctrl+K Z | - | Ctrl+K Ctrl+Z as well on Linux and Windows. |
 | `view.close-panel` | Close Panel | `menu::Cancel` | ⎋ | Esc | Esc | ⎋ | Escape closes the open panel or menu. |
 | `app.settings` | Settings… | `zed::OpenSettings` | ⌘, | Ctrl+, | Ctrl+, | ⌘, | Zed's ⌘, (Ctrl+,). |
+| `view.zoom-in` | Zoom In | `zed::IncreaseBufferFontSize` | ⌘=, ⇧⌘= | Ctrl+=, Ctrl+Shift+= | Ctrl+=, Ctrl+Shift+= | - | The code size a point larger, kept as the setting. |
+| `view.zoom-out` | Zoom Out | `zed::DecreaseBufferFontSize` | ⌘- | Ctrl+- | Ctrl+- | - | The code size a point smaller. |
+| `view.zoom-reset` | Reset Zoom | `zed::ResetBufferFontSize` | ⌘0 | Ctrl+0 | Ctrl+0 | - | The default code size. |
 | `app.keymap` | Open Key Map | `zed::OpenKeymap` | ⌘K ⌘S | Ctrl+K Ctrl+S | Ctrl+K Ctrl+S | - | Opens `~/.lotuspad/keymap`. |
 | `app.settings-file` | Open Settings File | `zed::OpenSettingsFile` | ⌥⌘, | Ctrl+Alt+, | Ctrl+Alt+, | - | Opens `~/.lotuspad/settings.json`. |
 | `app.quit` | Quit | `zed::Quit` | ⌘Q | Ctrl+Q | Ctrl+Q | ⌘Q |  |

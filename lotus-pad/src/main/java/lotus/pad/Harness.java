@@ -709,8 +709,16 @@ final class Harness {
     record SplitPanel(lotus.api.Drag drag) implements Msg {
     }
 
-    /** Open the composer's model menu at {@code at}, asking the service for its models when they are not known. */
+    /** Open the composer's model menu at {@code at}; it lists what was asked for before ({@link ModelMenu#open}). */
     record ShowModels(lotus.api.Anchor at) implements Msg {
+    }
+
+    /** The model lists kept from earlier launches were read: they are shown, and the providers never listed asked. */
+    record ModelsKept(Result<java.util.Map<String, List<lotus.agent.scope.Catalog.Entry>>> lists) implements Msg {
+    }
+
+    /** Ask the providers for their models again: every one with {@code again}, else those not listed yet. */
+    record FetchModels(boolean again) implements Msg {
     }
 
     /** The models {@code host} lists, or why not. */
@@ -1213,9 +1221,9 @@ final class Harness {
                         "Choose the organization and workspace whose API usage the agent bills to.");
                 yield Next.of(waiting.state(), waiting.cmd().combine(Cmd.perform(port::signIn, SignedIn::new)));
             }
-            case SignedIn(var model) -> model.fold(name -> Toasts.show(Settings.console(m.harness(h.setUp(name)),
-                                    lotus.agent.scope.AgentSettings.Auth.CONSOLE), lotus.kit.Kit.Tone.SUCCESS,
-                            "Signed in", "The agent uses your Anthropic Console account."),
+            case SignedIn(var model) -> model.fold(name -> listAfterSignIn(Toasts.show(Settings.console(
+                                    m.harness(h.setUp(name)), lotus.agent.scope.AgentSettings.Auth.CONSOLE),
+                            lotus.kit.Kit.Tone.SUCCESS, "Signed in", "The agent uses your Anthropic Console account."), port),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign in", e));
             case SignInCodex() -> {
                 if (!port.canUseCodex()) {
@@ -1246,7 +1254,8 @@ final class Harness {
                         port.ready() ? "The agent uses your API key again." : "Paste a key or sign in again.");
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign out", e));
             case KeySaved(var model) -> model.fold(
-                    name -> Toasts.show(m.harness(h.setUp(name)), lotus.kit.Kit.Tone.SUCCESS, "Model ready", name),
+                    name -> listAfterSignIn(Toasts.show(m.harness(h.setUp(name)), lotus.kit.Kit.Tone.SUCCESS,
+                            "Model ready", name), port),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not save the key", e));
             case Done() -> Next.of(m);
             case PickModel(var model) -> configure(m, port, port.settings().withModel(model).withEffort(h.effort()));
@@ -1320,10 +1329,35 @@ final class Harness {
             case ShowModels(var at) -> ModelMenu.open(m, at, env);
             case ModelsListed(var host, var models) -> {
                 var chat = h.layout().chat();
+                var known = chat.models(host);
                 var listed = models.fold(list -> new Settings.Models(host, false, list, ""),
-                        e -> new Settings.Models(host, false, List.of(), e));
-                yield Next.of(m.harness(h.layout(h.layout().chat(chat.models(listed)))));
+                        // a failed ask leaves a list it had: a provider offline still shows its models
+                        e -> new Settings.Models(host, false, known.entries(), known.entries().isEmpty() ? e : ""));
+                var next = chat.models(listed);
+                var shown = Settings.listed(m.harness(h.layout(h.layout().chat(next))), listed);
+                if (models instanceof Result.Err<?>) {
+                    yield Next.of(shown);
+                }
+                var kept = next.listed();
+                yield Next.of(shown, Cmd.perform(() -> {
+                    port.keepModels(kept);
+                    return true;
+                }, r -> new Done()));
             }
+            case ModelsKept(var lists) -> {
+                var chat = h.layout().chat();
+                for (var e : lists.fold(x -> x, err -> java.util.Map.<String, List<lotus.agent.scope.Catalog.Entry>>of())
+                        .entrySet()) {
+                    if (chat.models(e.getKey()).entries().isEmpty()) {
+                        chat = chat.models(new Settings.Models(e.getKey(), false, e.getValue(), ""));
+                    }
+                }
+                var shown = Next.<Pad.Model, Pad.Msg>of(m.harness(h.layout(h.layout().chat(chat))));
+                yield port.ready() ? ModelMenu.fetch(shown, port, port.settings(), ModelMenu.backends(port), false)
+                        : shown; // nothing set up: nothing to ask until a sign-in or a key
+            }
+            case FetchModels(var again) -> ModelMenu.fetch(Next.of(m), port, port.settings(), ModelMenu.backends(port),
+                    again);
             case OpenChatLink(var target, var label, var editor) when !editor && h.view() == View.AGENT
                     && Previews.place(h.layout().root(h.session().id(), m.root()), target).isPresent() -> {
                 var place = Previews.place(h.layout().root(h.session().id(), m.root()), target).orElseThrow();
@@ -1812,6 +1846,15 @@ final class Harness {
             port.configure(next, options);
             return next;
         }, Configured::new));
+    }
+
+    /**
+     * {@code next} after a sign-in or a saved key, asking the provider the settings send to now for its models again:
+     * the account may list others than the one before.
+     */
+    static Next<Pad.Model, Pad.Msg> listAfterSignIn(Next<Pad.Model, Pad.Msg> next, AgentPort port) {
+        var s = port.settings();
+        return ModelMenu.fetch(next, port, s, List.of(ModelMenu.Backend.of(s)), true);
     }
 
     /** What runs the model of {@code s}, as the panel names it: the service's name, Codex, Claude Code, or the host. */

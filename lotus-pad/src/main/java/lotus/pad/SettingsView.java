@@ -55,12 +55,18 @@ final class SettingsView {
         // the model's fields are saved together: their bar stays under the page, in view however far it scrolls
         var right = (!searching && o.section() == Settings.Section.MODEL ? ui.column(header, page, k.separator(), saveBar(o, k))
                 : ui.column(header, page)).grow(1);
-        var panel = ui.row(side, k.separatorVertical(), right).width(900).height(620).radius(t.radiusLg())
+        var panel = ui.row(side, k.separatorVertical(), right).height(HEIGHT).shrinkTo(360).radius(t.radiusLg())
                 .border(1, t.border()).background(t.background()).shadow(k.shadowLg()).clip()
                 .onKey("escape", new Harness.CloseDialog());
         var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(new Harness.CloseDialog());
-        return k.modal(scrim, panel);
+        var middle = ui.column(ui.spacer().key("above"), panel.key("panel"), ui.spacer().key("below"))
+                .maxWidth(WIDTH).grow(1).align(Align.STRETCH);
+        return k.modal(scrim, ui.row(ui.spacer().key("left"), middle.key("middle"), ui.spacer().key("right")),
+                Align.STRETCH);
     }
+
+    /** The dialog's largest size; a smaller window gives it all its room but the margins. */
+    static final float WIDTH = 1240, HEIGHT = 880;
 
     /** A page: what is set some other way (the theme, the providers, the servers) first, then its settings by group. */
     private static List<Node<Pad.Msg>> page(Pad.Model m, Settings.Open o, Kit<Pad.Msg> k, Theme system) {

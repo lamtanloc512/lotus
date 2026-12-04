@@ -601,7 +601,7 @@ final class Editors {
                 bars(ed, map, first, last, m, b, area, pointer), ghost(ed, edit, map, first, last, m, b, left, area, text),
                 ellipses, gutterView(m, b, rows, pointer), tints, bands(ed, map, first, last, m, b, area),
                 blockRows(ed, map, m, b, area, left, bars), bars,
-                decorations(ed, area, map, first, last, m, b, left, text));
+                decorations(ed, area, map, first, last, m, b, left, text), m.gutter() > 0 ? lane(ed, map, b) : List.of());
     }
 
     /**
@@ -974,7 +974,7 @@ final class Editors {
      * How wide a diff bar is and how far it sits from the gutter's left edge, and how wide and tall a removal's
      * triangle is.
      */
-    static final float BAR_WIDTH = 3, BAR_INSET = 1, POINT_WIDTH = 5, POINT_HEIGHT = 8;
+    static final float BAR_WIDTH = 4, BAR_INSET = 1, POINT_WIDTH = 6, POINT_HEIGHT = 9;
 
     /** Whether {@code mark} lies beyond the text: a removal may sit just below the last line, a bar may not. */
     private static boolean past(lotus.api.GutterMark mark, Lines lines) {
@@ -1036,6 +1036,35 @@ final class Editors {
                 out.add(new PlacedMark(k, new Rect(x, top, BAR_WIDTH, height), new Rect(b.x(), top, reach, height),
                         false));
             }
+        }
+        return out;
+    }
+
+    /** The width of a mark in the minimap and in the lane at the editor's right edge. */
+    static final float TICK = 4;
+
+    /**
+     * Without a minimap, the marks of the whole file in a lane at the editor's right edge, each where its lines are in
+     * the file scaled to the editor's height, at least {@link #TICK} high: a change shows before it is scrolled to.
+     */
+    static List<Interaction.Bar> lane(Node.Editor<?> ed, DisplayMap map, Rect b) {
+        var marks = ed.assist().gutterMarks();
+        if (marks.isEmpty() || miniArea(ed, b).isPresent() || map.screenRows() <= 0 || b.height() <= 0) {
+            return List.of();
+        }
+        var lines = map.lines();
+        float scale = b.height() / Math.max(map.screenRows(), 1);
+        var out = new ArrayList<Interaction.Bar>();
+        for (var mark : marks) {
+            if (past(mark, lines)) {
+                continue;
+            }
+            int from = rowAbove(map, mark.from());
+            int to = Math.max(from + 1, rowAbove(map, Math.min(mark.to(), lines.count())));
+            float y = b.y() + map.top(from) * scale;
+            float height = mark.point() ? TICK / 2 : Math.max(TICK, (map.top(to - 1) + 1 - map.top(from)) * scale);
+            out.add(new Interaction.Bar(new Rect(b.right() - TICK - 1, Math.min(y, b.bottom() - height), TICK, height),
+                    mark.color(), false, false));
         }
         return out;
     }
@@ -1147,7 +1176,7 @@ final class Editors {
             int to = Math.max(from + 1, rowAbove(map, Math.min(mark.to(), lines.count())));
             float y = a.y() + map.top(from) * MINI_LINE - scroll;
             float height = mark.point() ? 1.5f : (map.top(to - 1) + 1 - map.top(from)) * MINI_LINE;
-            ticks.add(new Interaction.Bar(new Rect(a.x() + 1, y, 2, height), mark.color(), mark.point(), false));
+            ticks.add(new Interaction.Bar(new Rect(a.x() + 1, y, TICK, Math.max(height, 2)), mark.color(), mark.point(), false));
         }
         return Optional.of(new Interaction.Minimap(a, blocks,
                 new Rect(a.x(), a.y() + scale.bandTop(area.scrollY()), a.width(), scale.bandHeight()), ticks));

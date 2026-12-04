@@ -385,6 +385,11 @@ class ModelMenuTest {
         final java.util.Set<String> failing = new java.util.HashSet<>();
         final Map<String, List<Catalog.Entry>> hosts = new java.util.HashMap<>();
         AgentSettings settings = new AgentSettings(AgentSettings.Provider.OPENAI, "k", "gpt-a", "https://opencode.ai/zen/v1");
+        Map<String, List<Catalog.Entry>> kept = Map.of();
+        Map<String, List<Catalog.Entry>> keptNow = Map.of();
+
+        @Override public Map<String, List<Catalog.Entry>> keptModels() { return kept; }
+        @Override public void keepModels(Map<String, List<Catalog.Entry>> lists) { keptNow = lists; }
 
         @Override public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) { emit.accept(new AgentEvent.Finished("", false)); }
         @Override public void answer(Path folder, String session, Map<String, Boolean> allowed, Session.Mode mode, Consumer<AgentEvent> emit) { }
@@ -492,8 +497,13 @@ class ModelMenuTest {
 
     private Headless<Pad.Model, Pad.Msg> opened(Fake port) {
         var app = app(port, Theme.light(), 1300, 900);
-        app.clickOn("gpt-a").settle();
+        app.clickOn(chip(app)).settle();
         return app;
+    }
+
+    /** What the composer's model chip says: the model's name, once its provider's list is known. */
+    private static String chip(Headless<Pad.Model, Pad.Msg> app) {
+        return HarnessView.shownModel(app.state().harness());
     }
 
     private static List<Rect> find(LayoutBox<?> box, String label, List<Rect> found) {
@@ -577,6 +587,31 @@ class ModelMenuTest {
         return keyed(app.measured().root(), "settings").orElseThrow(() -> new AssertionError(app.dump()))[1].bounds();
     }
 
+    /** The lists are asked for once, at launch; the menu reads them, and opening it again asks for nothing. */
+    @Example
+    void theMenuReadsTheListsAndAsksForNothing() {
+        var port = multi();
+        var app = opened(port);
+        int asked = port.asked.size();
+        app.key("escape").settle();
+        app.send(new Harness.ShowModels(new lotus.api.Anchor(0, 0, 10, 10)))
+                .settle();
+        assertThat(port.asked).hasSize(asked);
+        assertThat(shows(app, "Opus")).isTrue();
+    }
+
+    /** Lists kept from an earlier launch show at once; only the providers never listed are asked. */
+    @Example
+    void keptListsShowAndOnlyTheOthersAreAsked() {
+        var port = multi();
+        port.kept = Map.of("claude.ai", List.of(new Catalog.Entry("claude-fable-5-2", "Fable 5.2", 200_000,
+                Catalog.Api.MESSAGES, "")));
+        var app = opened(port);
+        assertThat(port.asked).doesNotContain("claude.ai");
+        assertThat(shows(app, "Fable 5.2")).isTrue();
+        assertThat(port.keptNow).containsKey("claude.ai").containsKey("openrouter.ai");
+    }
+
     @Example
     void everyProviderIsListedAtOnceUnderItsOwnHeader() {
         var port = multi();
@@ -623,7 +658,7 @@ class ModelMenuTest {
         for (int height : new int[] {900, 600, 400}) {
             var port = multi();
             var app = app(port, Theme.light(), 1300, height);
-            app.clickOn("gpt-a").settle();
+            app.clickOn(chip(app)).settle();
             var panel = panelOf(app);
             var t = Theme.light();
             float cap = Math.max(ModelMenu.MIN_HEIGHT, Math.min(ModelMenu.MAX_HEIGHT, height * ModelMenu.WINDOW_SHARE));
@@ -833,7 +868,7 @@ class ModelMenuTest {
     void noRoomBesideTheMenuMeansNoDetails() {
         var port = multi();
         var app = app(port, Theme.light(), 560, 900);
-        app.clickOn("gpt-a").settle();
+        app.clickOn(chip(app)).settle();
         assertThat(shows(app, "400,000 tokens")).isFalse();
         assertThat(app.state().menu()).isPresent();
     }
@@ -843,7 +878,7 @@ class ModelMenuTest {
         var port = multi();
         var app = app(port, Theme.light(), 1300, 900);
         assertThat(shows(app, "Medium")).isTrue(); // beside the model's chip, not in the list
-        app.clickOn("gpt-a").settle();
+        app.clickOn(chip(app)).settle();
         assertThat(shows(app, "Low")).isFalse();
         app.send(new ModelMenu.Close()).send(new Menus.CloseMenu()).settle();
         app.clickOn("Medium").settle();

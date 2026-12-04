@@ -561,6 +561,20 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public java.util.Map<String, java.util.List<lotus.agent.scope.Catalog.Entry>> keptModels() throws IOException {
+        var file = settingsFolder.resolve(ModelLists.FILE);
+        return java.nio.file.Files.exists(file) ? ModelLists.parse(java.nio.file.Files.readString(file))
+                : java.util.Map.of();
+    }
+
+    @Override
+    public void keepModels(java.util.Map<String, java.util.List<lotus.agent.scope.Catalog.Entry>> lists)
+            throws IOException {
+        java.nio.file.Files.createDirectories(settingsFolder);
+        java.nio.file.Files.writeString(settingsFolder.resolve(ModelLists.FILE), ModelLists.print(lists));
+    }
+
+    @Override
     public boolean canUseClaudeCode() {
         return claude().isPresent();
     }

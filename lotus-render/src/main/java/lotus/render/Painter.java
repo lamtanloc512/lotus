@@ -298,6 +298,9 @@ public final class Painter {
             for (var bar : view.bars()) {
                 bar(canvas, bar, fill);
             }
+            for (var tick : view.lane()) {
+                bar(canvas, tick, fill);
+            }
         }
         // the minimap, at the right, then the text area between the gutter and it
         float mini = view.minimap().map(mm -> mm.area().width()).orElse(0f);
@@ -488,8 +491,7 @@ public final class Painter {
         var r = bar.hot() && bar.point() ? new Rect(bar.rect().x(), bar.rect().y() - 1, bar.rect().width() + 2,
                 bar.rect().height() + 2) : bar.rect();
         if (!bar.point()) {
-            canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(),
-                    Math.min(1f, r.width() / 2)), fill);
+            canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(r.x(), r.y(), r.width(), r.height()), fill);
             return;
         }
         try (var path = new io.github.humbleui.skija.PathBuilder()) {

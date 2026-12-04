@@ -157,7 +157,7 @@ class HoverLawTest {
             var prefs = Prefs.DEFAULT.theme(new ThemeChoice.Bundled(look.id()));
             var app = Headless.start(Lotuspad.program(root, Theme.light(), java.util.Optional.empty(), env,
                     PadView.Chrome.PLAIN, prefs), WINDOW, TextMeasurer.monospace(), Platform.MAC).settle();
-            app.clickOn("gpt-a").settle();
+            app.clickOn(HarnessView.shownModel(app.state().harness())).settle();
             assertNoBare(look.name() + ": model menu open", app);
             var star = ModelMenu.key("opencode.ai", "gpt-5");
             app.send(new ModelMenu.ToggleFavourite(star)).send(new ModelMenu.Fold("api.anthropic.com")).settle();

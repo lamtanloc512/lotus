@@ -252,6 +252,13 @@ final class Settings {
     record Commit(String key) implements Msg {
     }
 
+    /**
+     * The code size a step larger ({@code 1}), smaller ({@code -1}) or back to its default ({@code 0}), kept as the
+     * setting is. Also a command, with the dialog closed.
+     */
+    record Zoom(int step) implements Msg {
+    }
+
     /** The search field holds {@code text}. */
     record Search(String text) implements Msg {
     }
@@ -384,10 +391,6 @@ final class Settings {
     record SetEffort(AgentSettings.Effort effort) implements Msg {
     }
 
-    /** The models {@code host} listed, or why not. */
-    record ModelsLoaded(String host, Result<java.util.List<Catalog.Entry>> models) implements Msg {
-    }
-
     /** Use a model from the list, on the API that serves it. */
     record UseModel(Catalog.Entry entry) implements Msg {
     }
@@ -449,13 +452,18 @@ final class Settings {
             var saved = env.agent().settings();
             var o = new Open(section, ModelDraft.of(saved), "", String.valueOf(m.prefs().agent().maxSteps()), saved,
                     Models.NONE);
-            var shown = Next.of(with(m, o), account(env, saved.provider()));
+            var shown = listing(Next.of(with(m, o), account(env, saved.provider())), env);
             return section == Section.SERVERS ? looked(shown, env) : shown;
         }
         if (msg instanceof Set(var key, var value)) { // also a command, with the dialog closed
             var here = open(m).map(o -> with(m, o.typed(key, null))).orElse(m);
             return SettingsCatalog.find(key).map(setting -> keep(here, setting.set(m.prefs(), value), env,
                     setting.key().startsWith("agent."))).orElseGet(() -> Next.of(here));
+        }
+        if (msg instanceof Zoom(var step)) {
+            var size = step == 0 ? Prefs.DEFAULT.codeSize() : m.prefs().codeSize() + Integer.signum(step);
+            var next = keep(m, m.prefs().codeSize(size), env, false);
+            return Next.of(next.state().notice("Code size " + next.state().prefs().codeSize()), next.cmd());
         }
         if (msg instanceof ToggleBlame()) { // also a command in the palette, with the dialog closed
             return keep(m, m.prefs().blame(!m.prefs().blame()), env, false);
@@ -485,7 +493,7 @@ final class Settings {
         var p = m.prefs();
         var agent = p.agent();
         return switch (msg) {
-            case Show _, Saved _, ToggleBlame _, Set _ -> Next.of(m); // handled above
+            case Show _, Saved _, ToggleBlame _, Set _, Zoom _ -> Next.of(m); // handled above
             case Search(var text) -> Next.of(with(m, o.query(text)));
             case Typed(var key, var text) -> Next.of(with(m, o.typed(key, text)));
             case Commit(var key) -> {
@@ -500,8 +508,20 @@ final class Settings {
                 }
                 yield keep(m, next, env, true);
             }
-            case AccountStatus(var provider, var status) -> provider != o.draft().provider() ? Next.of(m) // gone on
-                    : Next.of(with(m, o.account(status.fold(x -> x, e -> "Could not ask " + name(provider) + ": " + e))));
+            case AccountStatus(var provider, var status) -> {
+                if (provider != o.draft().provider()) {
+                    yield Next.of(m); // gone on
+                }
+                var said = status.fold(x -> x, e -> "Could not ask " + name(provider) + ": " + e);
+                var next = Next.<Pad.Model, Pad.Msg>of(with(m, o.account(said)));
+                if (!said.startsWith("Signed in")) {
+                    yield next;
+                }
+                // signed in now, or another account: its list may differ from the one kept
+                boolean changed = !o.account().isEmpty() && !o.account().equals(said);
+                var settings = o.draft().apply(o.saved());
+                yield ModelMenu.fetch(next, env.agent(), settings, java.util.List.of(ModelMenu.Backend.of(settings)), changed);
+            }
             case CheckAccount() -> Next.of(with(m, o.account("")), account(env, o.draft().provider()));
             case SignOut() -> {
                 var provider = o.draft().provider();
@@ -519,16 +539,9 @@ final class Settings {
                 // a model's name belongs to its service: another service starts with none, and its list
                 var model = service.host().equals(d.host()) ? d.model() : "";
                 var draft = new ModelDraft(service.provider(), "", model, service.address(), AgentSettings.Auth.KEY);
-                yield load(with(m, o.draft(draft)), env);
+                yield listing(Next.<Pad.Model, Pad.Msg>of(with(m, o.draft(draft))), env);
             }
             case LoadModels() -> load(m, env);
-            case ModelsLoaded(var host, var models) -> {
-                if (!host.equals(o.draft().host())) {
-                    yield Next.of(m); // the user went on to another service
-                }
-                yield Next.of(with(m, o.models(models.fold(list -> new Models(host, false, list, ""),
-                        e -> new Models(host, false, java.util.List.of(), e)))));
-            }
             case UseModel(var entry) -> {
                 if (!entry.usable()) {
                     yield Next.of(m);
@@ -608,7 +621,7 @@ final class Settings {
                 // a named service's address belongs to it: Anthropic or OpenAI's own then, else keep the proxy
                 var address = Services.of(d.provider(), d.baseUrl()).isPresent() ? "" : d.baseUrl();
                 var next = with(m, o.draft(new ModelDraft(provider, d.key(), name, address, d.auth())).account(""));
-                yield Next.of(next, account(env, provider));
+                yield listing(Next.of(next, account(env, provider)), env);
             }
             case KeyDraft(var text) -> Next.of(with(m, o.draft(new ModelDraft(o.draft().provider(), text, o.draft().model(),
                     o.draft().baseUrl(), o.draft().auth()))));
@@ -629,10 +642,12 @@ final class Settings {
                 var ready = settings.ready() ? h : new Harness.State(h.view(), h.sessions(), h.current(), h.draft(),
                         h.dialog(), false, h.keyDraft(), settings.model(), h.made(), h.effort(), h.layout(), h.library());
                 var next = m.harness(ready.dialog(Optional.of(o.draft(ModelDraft.of(settings)).saved(settings))));
-                yield Next.of(next, Cmd.perform(() -> {
+                var listed = ModelMenu.fetch(Next.of(next), port, settings,
+                        java.util.List.of(ModelMenu.Backend.of(settings)), true); // a new key may list other models
+                yield Next.of(listed.state(), listed.cmd().combine(Cmd.perform(() -> {
                     port.configure(settings, options);
                     return "Model: " + settings.model();
-                }, Saved::new));
+                }, Saved::new)));
             }
         };
     }
@@ -663,15 +678,33 @@ final class Settings {
         };
     }
 
-    /** {@code m} asking the draft's service for its models, with the key typed or kept for it. */
+    /** Load models: the draft's provider asked for its list again, whatever is kept of it. */
     private static Next<Pad.Model, Pad.Msg> load(Pad.Model m, Pad.Env env) {
-        var o = open(m).orElseThrow();
-        var d = o.draft();
-        var settings = d.apply(o.saved());
-        var host = d.host();
-        var port = env.agent();
-        return Next.of(with(m, o.models(new Models(host, true, o.models().entries(), ""))),
-                Cmd.perform(() -> port.models(settings), r -> new ModelsLoaded(host, r)));
+        return listing(Next.of(m), env, true);
+    }
+
+    /** {@code next} with the dialog showing the list kept for its draft's provider, asked for when there is none. */
+    private static Next<Pad.Model, Pad.Msg> listing(Next<Pad.Model, Pad.Msg> next, Pad.Env env) {
+        return listing(next, env, false);
+    }
+
+    private static Next<Pad.Model, Pad.Msg> listing(Next<Pad.Model, Pad.Msg> next, Pad.Env env, boolean again) {
+        var m = next.state();
+        var o = open(m);
+        if (o.isEmpty()) {
+            return next;
+        }
+        var d = o.get().draft();
+        var settings = d.apply(o.get().saved());
+        var shown = with(m, o.get().models(m.harness().layout().chat().models(d.host())));
+        var asked = ModelMenu.fetch(Next.of(shown, next.cmd()), env.agent(), settings,
+                java.util.List.of(ModelMenu.Backend.of(settings)), again);
+        return Next.of(listed(asked.state(), asked.state().harness().layout().chat().models(d.host())), asked.cmd());
+    }
+
+    /** {@code m} with an open dialog showing {@code list} when it is the list of its draft's provider. */
+    static Pad.Model listed(Pad.Model m, Models list) {
+        return open(m).filter(o -> o.draft().host().equals(list.host())).map(o -> with(m, o.models(list))).orElse(m);
     }
 
     /** The look read from {@code file}, now the user's choice: kept, with the syntax colours it brings. */

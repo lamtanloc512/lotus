@@ -615,26 +615,36 @@ final class ModelMenu {
                 && !(msg instanceof SetEffort) && !(msg instanceof CycleEffort);
     }
 
-    /** The menu for the composer's chip at {@code at}, asking each provider for its models when they are not known. */
+    /**
+     * The menu for the composer's chip at {@code at}. It reads the lists already asked for (at launch, at a sign-in,
+     * when a key is saved, from Settings) and asks for none: a provider not listed yet shows what runs now.
+     */
     static Next<Pad.Model, Pad.Msg> open(Pad.Model m, lotus.api.Anchor at, Pad.Env env) {
         var port = env.agent();
         var settings = port.settings();
         var all = backends(settings, port.canUseCodex(), port.canUseClaudeCode());
         var current = current(all, settings);
         var open = new Open("", key(current.host(), m.harness().model()), all, current, Set.of(), false);
-        var shown = Menus.update(m, new Menus.ShowMenu(new Menus.ModelPick(open), at), env);
-        return ensure(shown, port, settings, all);
+        return Menus.update(m, new Menus.ShowMenu(new Menus.ModelPick(open), at), env);
     }
 
-    /** {@code next} asking for the models of each of {@code all} that are not known, failed or on their way. */
-    private static Next<Pad.Model, Pad.Msg> ensure(Next<Pad.Model, Pad.Msg> next, AgentPort port, AgentSettings settings,
-                                                   List<Backend> all) {
+    /** Every provider {@code port} can send to now, as the menu lists them. */
+    static List<Backend> backends(AgentPort port) {
+        return backends(port.settings(), port.canUseCodex(), port.canUseClaudeCode());
+    }
+
+    /**
+     * {@code next} asking for the models of each of {@code all}: always when {@code again}, else only those not listed,
+     * failed or on their way. The answers come as {@link Harness.ModelsListed}, which keeps them for the next launch.
+     */
+    static Next<Pad.Model, Pad.Msg> fetch(Next<Pad.Model, Pad.Msg> next, AgentPort port, AgentSettings settings,
+                                          List<Backend> all, boolean again) {
         var m = next.state();
         var chat = m.harness().layout().chat();
         var cmd = next.cmd();
         for (var b : all) {
             var known = chat.models(b.host());
-            if (known.loading() || known.error().isEmpty() && !known.entries().isEmpty()) {
+            if (known.loading() || !again && known.error().isEmpty() && !known.entries().isEmpty()) {
                 continue;
             }
             var host = b.host();

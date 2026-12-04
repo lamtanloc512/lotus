@@ -2675,6 +2675,8 @@ public final class Interaction {
      *                    edge to the text area's right edge
      * @param blockRows   the visible rows of the blocks, their text from {@code left} as a row's
      * @param toolbars    the blocks' buttons, at the right end of each block's first row, when it shows
+     * @param lane        without a minimap, the file's diff marks in a lane at the editor's right edge, scaled to
+     *                    its height, so a change shows before it is scrolled to
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
                              List<Row> rows, List<Rect> selection, List<Rect> marks, List<Rect> brackets,
@@ -2682,8 +2684,10 @@ public final class Interaction {
                              Optional<Rect> composition, List<Rect> guides, List<Wave> squiggles,
                              List<Rect> links, Optional<Minimap> minimap, List<Bar> bars, Optional<GhostText> ghost,
                              List<Rect> ellipses, GutterView gutterView, List<Rect> tints, List<Band> bands,
-                             List<BlockRow> blockRows, List<Toolbar> toolbars, Decorations decorations) {
+                             List<BlockRow> blockRows, List<Toolbar> toolbars, Decorations decorations,
+                             List<Bar> lane) {
         public EditorView {
+            lane = List.copyOf(lane);
             Objects.requireNonNull(decorations, "decorations");
             bands = List.copyOf(bands);
             blockRows = List.copyOf(blockRows);
