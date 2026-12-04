@@ -243,6 +243,26 @@ class WorkspaceTest {
         assertThat(again.state().tab()).isPresent();
     }
 
+    /** A file in the bottom panel comes back there, the panel showing it, and the editor area keeps its own tabs. */
+    @Example
+    void aFileInTheBottomPanelComesBackThere() {
+        var app = worked();
+        int c = app.state().docs().stream().filter(d -> d.name().equals("c.txt")).findFirst().orElseThrow().id();
+        app.send(new Panes.ToDock(c)).settle();
+        app.send(new Pad.Quit()).settle();
+
+        var again = launch();
+        var m = again.state();
+        var dock = m.panes().dock();
+        assertThat(dock.tabs()).hasSize(1);
+        int back = dock.tabs().getFirst();
+        assertThat(m.docs().stream().filter(d -> d.id() == back).map(Pad.Tab::name)).containsExactly("c.txt");
+        assertThat(dock.shown()).isEqualTo(back);
+        assertThat(m.panes().holding(back)).isEmpty();
+        assertThat(m.terminals().open()).isTrue();
+        assertThat(m.panes().leaves()).as("the editor area's panes come back too").hasSize(2);
+    }
+
     @Example
     void sessionTabsComeBackInOrderWithTheShownOne() {
         var app = worked();

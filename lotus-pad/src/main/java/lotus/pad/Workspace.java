@@ -47,10 +47,20 @@ import lotus.api.Viewport;
  * @param shells   the folders of the terminals' shells, in order
  * @param shell    the shown shell's place in {@code shells}, or -1
  * @param git      how the git page lists and groups the changes
+ * @param docked   the files in the panel under the editor area, as places in {@code files}, in order
+ * @param dockShown the one the panel shows, a place in {@code files}, or -1 (its terminal)
  */
 record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<SessionTab> sessions, int session,
                  List<FileTab> files, int active, Optional<Pane> panes, boolean terminal, List<Path> shells, int shell,
-                 GitLook git) {
+                 GitLook git, List<Integer> docked, int dockShown) {
+
+    /** Nothing in the panel under the editor area. */
+    Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<SessionTab> sessions, int session,
+              List<FileTab> files, int active, Optional<Pane> panes, boolean terminal, List<Path> shells, int shell,
+              GitLook git) {
+        this(agent, sidebar, page, right, sessions, session, files, active, panes, terminal, shells, shell, git,
+                List.of(), -1);
+    }
 
     /** What the sidebar shows. */
     enum Page { FILES, GIT, SEARCH, OUTLINE }
@@ -133,6 +143,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         shell = Math.clamp(shell, shells.isEmpty() ? -1 : 0, shells.size() - 1);
         int count = files.size();
         panes.ifPresent(p -> inside(p, count));
+        docked = docked.stream().filter(i -> i >= 0 && i < count).distinct().toList();
+        dockShown = docked.contains(dockShown) ? dockShown : -1;
     }
 
     /** Nothing open: the editor and the sidebar's files, as a window starts. */
@@ -210,10 +222,12 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             }
         }
         var page = page(m);
+        var dock = m.panes().dock();
+        var docked = dock.tabs().stream().filter(places::containsKey).map(places::get).toList();
         return new Workspace(h.view() == Harness.View.AGENT, m.sidebar(), page, h.layout().right(), sessions, shown,
                 files, active, m.panes().split() ? panes(m.panes().root(), places, m.panes().focused()) : Optional.empty(),
                 terminals.open(), shells, shellShown, new GitLook(m.projects().panel().listing(),
-                m.projects().panel().grouping()));
+                m.projects().panel().grouping()), docked, places.getOrDefault(dock.shown(), -1));
     }
 
     /** {@code p} for the tabs {@code places} names; leaves with none of them go, a split with one side left is that side. */
@@ -271,6 +285,10 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         for (var s : w.shells()) {
             out.append("shell ").append(s).append('\n');
         }
+        if (!w.docked().isEmpty()) {
+            out.append("dock ").append(w.dockShown()).append(' ')
+                    .append(String.join(",", w.docked().stream().map(String::valueOf).toList())).append('\n');
+        }
         return out.toString();
     }
 
@@ -314,6 +332,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var files = new ArrayList<FileTab>();
         var shells = new ArrayList<Path>();
         var panes = new ArrayList<String>();
+        var docked = new ArrayList<Integer>();
+        int dockShown = -1;
         int number = 1;
         try {
             for (var line : lines.subList(1, lines.size())) {
@@ -343,6 +363,13 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                     case "terminal" -> terminal = rest.strip().equals("1");
                     case "shell-shown" -> shell = Integer.parseInt(rest.strip());
                     case "shell" -> shells.add(Path.of(rest));
+                    case "dock" -> {
+                        var words = rest.strip().split(" +");
+                        dockShown = Integer.parseInt(words[0]);
+                        for (var place : words[1].split(",")) {
+                            docked.add(Integer.parseInt(place));
+                        }
+                    }
                     default -> { // a line a newer Lotuspad wrote
                     }
                 }
@@ -350,7 +377,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             number = -1;
             var tree = panes.isEmpty() ? Optional.<Pane>empty() : Optional.of(tree(panes, new int[] {0}));
             return Result.ok(new Workspace(agent, sidebar, page, right, sessions, session, files, active, tree, terminal,
-                    shells, shell, git));
+                    shells, shell, git, docked, dockShown));
         } catch (RuntimeException e) { // a number, a path or a pane that does not read
             return Result.err(number < 0 ? "the panes do not read: " + e.getMessage()
                     : "line " + number + " does not read: " + e.getMessage());
@@ -577,6 +604,10 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         if (env.terminals() != lotus.process.ProcessPort.NONE) {
             next = shells(next, f, env);
         }
+        var placed = next.state();
+        if (!placed.panes().dock().tabs().isEmpty() && w.terminal() && !placed.terminals().open()) {
+            next = Next.of(placed.terminals(placed.terminals().open(true)), next.cmd()); // the panel holds its files
+        }
         return next;
     }
 
@@ -656,7 +687,22 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         }
         var live = m.live().views(views).pending(pending);
         var model = m.docs(order, shown).nextId(next).live(live);
-        return w.panes().isPresent() ? model.panes(panes(w.panes().get(), ids, model)) : model;
+        var placed = w.panes().isPresent() ? model.panes(panes(w.panes().get(), ids, model)) : model;
+        var docked = w.docked().stream().map(ids::get).filter(Objects::nonNull).toList();
+        if (docked.isEmpty()) {
+            return placed;
+        }
+        var dockShown = ids.get(w.dockShown());
+        var panes = placed.panes();
+        for (int doc : docked) {
+            panes = panes.toDock(doc);
+        }
+        // the panel shows what it showed; the editor area keeps its own tab active
+        var kept = placed.panes(panes.dock(new Panes.Dock(docked, dockShown == null ? -1 : dockShown)));
+        boolean working = dockShown != null && w.active() == w.dockShown(); // the panel's file had the keyboard
+        int index = kept.docs().stream().map(Pad.Tab::id).toList()
+                .indexOf(working ? dockShown : kept.panes().focusedLeaf().shown());
+        return index >= 0 ? kept.docs(kept.docs(), index) : kept;
     }
 
     private static Panes panes(Pane tree, Map<Integer, Integer> ids, Pad.Model m) {
@@ -784,8 +830,11 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             return in;
         }
         int shown = w.shell() >= 0 && w.shell() < w.shells().size() ? f.shells().indexOf(w.shells().get(w.shell())) : -1;
-        var picked = shown >= 0 ? Terminals.update(state, new Terminals.Pick(ids.get(shown)), env).state() : state;
-        return Next.of(picked.terminals(picked.terminals().open(w.terminal())), cmd);
+        var picked = shown >= 0 && w.dockShown() < 0
+                ? Terminals.update(state, new Terminals.Pick(ids.get(shown)), env).state() : state;
+        // the panel shows the file it showed, and the tab that had the keyboard keeps it
+        var kept = picked.panes(picked.panes().dock(in.state().panes().dock())).docs(picked.docs(), in.state().active());
+        return Next.of(kept.terminals(kept.terminals().open(w.terminal())), cmd);
     }
 
     // ---- keeping it ----------------------------------------------------------------------------------------

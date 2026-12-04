@@ -60,7 +60,8 @@ class WorkspaceLawsTest {
                 session.list().ofMaxSize(4), Arbitraries.integers().between(-1, 4), Arbitraries.integers().between(-1, 5),
                 files.isEmpty() ? Arbitraries.just(Optional.<Workspace.Pane>empty()) : pane(files.size(), 2).optional(0.5))
                 .as((f, sh, sessions, shown, active, panes) -> new Workspace(f.get1(), f.get2(), f.get3(), f.get4(),
-                        sessions, shown, files, active, panes, sh.get1(), sh.get2(), sh.get3(), sh.get4())));
+                        sessions, shown, files, active, panes, sh.get1(), sh.get2(), sh.get3(), sh.get4(),
+                        files.isEmpty() ? List.of() : List.of(files.size() - 1), files.size() > 1 ? files.size() - 1 : -1)));
     }
 
     /** Law: decoding a workspace gives back what was encoded. */
