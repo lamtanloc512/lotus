@@ -211,6 +211,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().cursor(value));
         }
 
+        /** This box with {@code text} as its tooltip; see {@link Style#tooltip(String)}. */
+        public Box<M> tooltip(String text) {
+            return style(Style.empty().tooltip(text));
+        }
+
         /** The text in this box selectable by dragging over it, and copied with ⌘C; see {@link Style#selectable}. */
         public Box<M> selectable() {
             return style(Style.empty().selectable(true));

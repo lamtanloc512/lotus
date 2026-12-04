@@ -49,7 +49,7 @@ final class PadView {
     static Node<Msg> view(Model m, Ui<Msg> ui, Theme system, Chrome chrome) {
         var look = m.look(system);
         var t = look.theme(); // VS Code's Modern as the system is, unless the user chose a look
-        var k = new Kit<>(ui, t);
+        var k = new Kit<>(ui, t).tips(msg -> Tips.of(m, msg));
         boolean agent = m.harness().view() == Harness.View.AGENT;
         // the inline assist's bar is always there, empty when unused, so the editor below keeps its place
         var assist = InlineEdit.view(m, k).orElse(ui.row());
@@ -353,17 +353,18 @@ final class PadView {
         Node.Box<Msg> right = changes == 0 ? k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM)
                 : k.item(Kit.Size.SM, false, List.of(k.icon(Icons.PANEL_RIGHT, 14),
                         k.text(String.valueOf(changes), Type.XS).color(t.mutedForeground()).noWrap()))
-                        .onPress(new Harness.ToggleRight());
+                        .onPress(new Harness.ToggleRight()).style(k.tips().apply(new Harness.ToggleRight())
+                                .map(Style.empty()::tooltip).orElse(Style.empty()));
         var row = ui.row(left.gap(t.space(0.5f)).align(Align.CENTER), ui.row().width(t.space(2)), views,
                         ui.row().width(t.space(2)), middle,
                         k.iconButton(Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
                         agent ? k.iconMenuButton(Icons.HISTORY, at -> new Menus.ShowMenu(new Menus.History(), at),
-                                Kit.Size.SM) : ui.row(),
+                                Kit.Size.SM, "History") : ui.row(),
                         ui.spacer(),
                         !agent && m.tab().filter(MdPreview::markdown).isPresent()
                                 ? k.iconButton(Icons.EYE, new MdPreview.Open(true), Kit.Size.SM).key("md-preview") : ui.row(),
                         agent ? ui.row() : k.iconMenuButton(Icons.COLUMNS_2, at -> new Menus.ShowMenu(new Menus.Layout(), at),
-                                Kit.Size.SM),
+                                Kit.Size.SM, "Editor Layout"),
                         m.harness().layout().right()
                                 ? right.background(t.selected()).hover(Style.empty().background(k.hoverShown())) : right,
                         ui.row().width(t.space(1)))

@@ -70,6 +70,7 @@ final class ActivityBar {
             face = ui.stack(glyph, ui.column(ui.spacer(), ui.row(ui.spacer(), badge)).width(side).height(side)
                     .padding(Insets.of(0, 1, 2, 0)).passThrough(true));
         }
-        return k.item(Kit.Size.SM, on, List.of(face)).width(side).height(side).padding(Insets.all(0)).onPress(press);
+        var item = k.item(Kit.Size.SM, on, List.of(face)).width(side).height(side).padding(Insets.all(0)).onPress(press);
+        return k.tips().apply(press).map(item::tooltip).orElse(item);
     }
 }

@@ -2571,9 +2571,10 @@ public final class Interaction {
     public record Overlay(Measured<?> placed, Optional<Ring> ring, Optional<Field> field, List<Scrollbar> scrollbars,
                           Map<LayoutBox<?>, Style> styles, Map<LayoutBox<?>, EditorView> editors,
                           Map<LayoutBox<?>, Stage.Layer> layers, Map<LayoutBox<?>, List<Stage.Shade>> shades,
-                          Map<LayoutBox<?>, List<Rect>> selected) {
+                          Map<LayoutBox<?>, List<Rect>> selected, Optional<Tip> tip) {
 
         public Overlay {
+            Objects.requireNonNull(tip, "tip");
             Objects.requireNonNull(placed, "placed");
             Objects.requireNonNull(ring, "ring");
             Objects.requireNonNull(field, "field");
@@ -2591,6 +2592,14 @@ public final class Interaction {
             } else {
                 selected = Map.of();
             }
+        }
+
+        /** A frame with no tooltip. */
+        public Overlay(Measured<?> placed, Optional<Ring> ring, Optional<Field> field, List<Scrollbar> scrollbars,
+                       Map<LayoutBox<?>, Style> styles, Map<LayoutBox<?>, EditorView> editors,
+                       Map<LayoutBox<?>, Stage.Layer> layers, Map<LayoutBox<?>, List<Stage.Shade>> shades,
+                       Map<LayoutBox<?>, List<Rect>> selected) {
+            this(placed, ring, field, scrollbars, styles, editors, layers, shades, selected, Optional.empty());
         }
 
         /** A frame with no text selected. */
@@ -2986,7 +2995,7 @@ public final class Interaction {
         var target = state.focus().flatMap(f -> FocusTree.find(measured, f.id()));
         if (target.isEmpty()) {
             return new Overlay(measured, Optional.empty(), Optional.empty(), bars, styles, editors, layers, shades,
-                    selected);
+                    selected, tip(state, measured));
         }
         var focus = state.focus().get();
         // editors draw no ring; nor does a node a layer covers (a dialog over the page)
@@ -2995,7 +3004,55 @@ public final class Interaction {
         boolean caretOn = Math.floorMod((long) Math.floor((now - state.motion().caretSince()) / BLINK), 2L) == 0;
         var field = target.get().input().flatMap(in -> focus.edit()
                 .map(e -> field(target.get().box(), in, e, text, caretOn)));
-        return new Overlay(measured, ring, field, bars, styles, editors, layers, shades, selected);
+        return new Overlay(measured, ring, field, bars, styles, editors, layers, shades, selected, tip(state, measured));
+    }
+
+    /** How long the pointer rests on a box before its tooltip shows, in seconds. */
+    public static final double TOOLTIP_REST = 0.5;
+
+    /**
+     * A tooltip to draw: its text, the box it is about (it goes under the box, or over it when there is no room under
+     * it) and the window's bounds, which it stays inside.
+     */
+    public record Tip(String text, Rect box, Rect window) {
+        public Tip {
+            Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(box, "box");
+            Objects.requireNonNull(window, "window");
+        }
+    }
+
+    /**
+     * The tooltip of the deepest box under the resting pointer that has one ({@link Style#tooltip()}), once the pointer
+     * has rested {@link #TOOLTIP_REST} and no press came since it stopped; none while a button is held. Pure.
+     */
+    static <M> Optional<Tip> tip(State<M> s, Measured<M> placed) {
+        var rest = s.rest();
+        if (rest.at().isEmpty() || s.now() - rest.since() < TOOLTIP_REST || s.clicks().at() >= rest.since()
+                || !(s.pointer() instanceof Pointer.Idle<M>)) {
+            return Optional.empty();
+        }
+        return tipped(placed, rest.at().get()).map(box -> new Tip(styleOf(box.content()).tooltip().orElseThrow(),
+                box.bounds(), placed.root().bounds()));
+    }
+
+    /** The deepest box under {@code at} with a tooltip. */
+    private static <M> Optional<LayoutBox<M>> tipped(Measured<M> placed, Point at) {
+        var path = HitTest.path(placed, at);
+        for (int i = path.size() - 1; i >= 0; i--) {
+            if (styleOf(path.get(i).content()).tooltip().isPresent()) {
+                return Optional.of(path.get(i));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Style styleOf(Node<?> node) {
+        return switch (node) {
+            case Node.Box<?> b -> b.style();
+            case Node.Keyed<?>(var k, var inner) -> styleOf(inner);
+            default -> Style.empty();
+        };
     }
 
     /** The editors inside a box that is leaving, drawn from their kept state, unfocused. */
@@ -3053,6 +3110,11 @@ public final class Interaction {
         }
         if (state.reach().chord().isPresent()) {
             next = Math.min(next, state.reach().chord().get().since() + Chords.REST);
+        }
+        var rest = state.rest();
+        if (rest.at().isPresent() && now < rest.since() + TOOLTIP_REST && state.clicks().at() < rest.since()
+                && tipped(placed(state, laidOut), rest.at().get()).isPresent()) {
+            next = Math.min(next, rest.since() + TOOLTIP_REST);
         }
         if (state.editing()) {
             double since = now - state.motion().caretSince();

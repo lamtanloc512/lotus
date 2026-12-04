@@ -74,7 +74,43 @@ public final class Painter {
                 canvas.drawRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), r.width() / 2), fill);
             }
             overlay.ring().ifPresent(ring -> ring(ring, canvas, options));
+            overlay.tip().ifPresent(tip -> tip(tip, canvas, text, options));
         }
+    }
+
+    /** A tooltip's text size, padding, gap from its box and corner radius, in logical pixels. */
+    static final float TIP_SIZE = 12, TIP_PAD_X = 8, TIP_PAD_Y = 4, TIP_GAP = 6, TIP_RADIUS = 6;
+
+    /** Where a tooltip of {@code size} goes: under its box, centred on it, kept in the window; over it when no room. */
+    static Rect tipAt(Interaction.Tip tip, float width, float height) {
+        var b = tip.box();
+        var w = tip.window();
+        float x = Math.clamp(b.x() + (b.width() - width) / 2, w.x() + 4, Math.max(w.x() + 4, w.right() - width - 4));
+        float below = b.bottom() + TIP_GAP;
+        float y = below + height <= w.bottom() - 4 ? below : Math.max(w.y() + 4, b.y() - TIP_GAP - height);
+        return new Rect(x, y, width, height);
+    }
+
+    /** A tooltip: the text on a raised card of the page's colour, a hairline and a soft shadow around it. */
+    private static void tip(Interaction.Tip tip, Canvas canvas, SkiaText text, RenderOptions options) {
+        var spec = TextSpec.of(TIP_SIZE).singleLine();
+        var size = text.measure(tip.text(), spec, 480);
+        var r = tipAt(tip, size.width() + 2 * TIP_PAD_X, size.height() + 2 * TIP_PAD_Y);
+        var shape = RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), TIP_RADIUS);
+        try (var paint = new Paint().setAntiAlias(true)) {
+            paint.setColor(lotus.api.Color.rgba(0, 0, 0, 60).argb());
+            try (var blur = MaskFilter.makeBlur(FilterBlurMode.NORMAL, 4)) {
+                paint.setMaskFilter(blur);
+                canvas.drawRRect(RRect.makeXYWH(r.x(), r.y() + 2, r.width(), r.height(), TIP_RADIUS), paint);
+            }
+            paint.setMaskFilter(null);
+            paint.setColor(options.background().argb());
+            canvas.drawRRect(shape, paint);
+            paint.setColor(options.text().withAlpha(0.16).argb());
+            paint.setMode(PaintMode.STROKE).setStrokeWidth(1);
+            canvas.drawRRect(RRect.makeXYWH(r.x() + 0.5f, r.y() + 0.5f, r.width() - 1, r.height() - 1, TIP_RADIUS - 0.5f), paint);
+        }
+        text.draw(canvas, tip.text(), spec, options.text().argb(), r.x() + TIP_PAD_X, r.y() + TIP_PAD_Y, 480);
     }
 
     /** No clip yet: the whole plane. */

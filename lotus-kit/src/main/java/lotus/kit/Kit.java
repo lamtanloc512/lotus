@@ -3,6 +3,7 @@ package lotus.kit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 import lotus.api.Align;
 import lotus.api.Axis;
@@ -31,7 +32,7 @@ import lotus.motion.Spring;
  * @param theme the tokens every component reads
  * @param <M>   the message type
  */
-public record Kit<M>(Ui<M> ui, Theme theme) {
+public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>> tips) {
 
     /** How strongly a control asks for attention. */
     public enum Variant {
@@ -76,6 +77,25 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
     public Kit {
         Objects.requireNonNull(ui, "ui");
         Objects.requireNonNull(theme, "theme");
+        Objects.requireNonNull(tips, "tips");
+    }
+
+    /** A kit whose controls have no tooltips of their own. */
+    public Kit(Ui<M> ui, Theme theme) {
+        this(ui, theme, m -> Optional.empty());
+    }
+
+    /**
+     * This kit with {@code tips} saying what a control sending a message does: an icon button gets it as its tooltip
+     * ({@link Style#tooltip}), unless it is given one. A program names its commands and their keys this way, once.
+     */
+    public Kit<M> tips(Function<? super M, Optional<String>> tips) {
+        return new Kit<>(ui, theme, tips);
+    }
+
+    /** {@code box}, which sends {@code message}, with what {@link #tips} says of it as its tooltip, if anything. */
+    private Node.Box<M> tipped(Node.Box<M> box, M message) {
+        return tips.apply(message).map(box::tooltip).orElse(box);
     }
 
     /**
@@ -213,7 +233,12 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
 
     /** A square ghost button holding {@code icon}: {@code size}'s height on each side, its icon size, muted until hovered. */
     public Node.Box<M> iconButton(lotus.api.Icon icon, M onPress, Size size) {
-        return iconBox(icon, size).onPress(onPress);
+        return tipped(iconBox(icon, size).onPress(onPress), onPress);
+    }
+
+    /** {@link #iconButton(lotus.api.Icon, Object, Size)} with {@code tooltip} saying what it does. */
+    public Node.Box<M> iconButton(lotus.api.Icon icon, M onPress, Size size, String tooltip) {
+        return iconBox(icon, size).onPress(onPress).tooltip(tooltip);
     }
 
     /**
@@ -230,13 +255,20 @@ public record Kit<M>(Ui<M> ui, Theme theme) {
         return raised(ui.row(ui.spacer(), ui.icon(icon).size(m.icon()).color(look.ink), ui.spacer())
                 .align(Align.CENTER).width(m.height()).height(m.height()).radius(m.radius()).background(look.fill)
                 .hover(Style.empty().background(look.hover)).active(Style.empty().background(look.pressed))
-                .transition(COLORS).onPress(onPress), variant);
+                .transition(COLORS).onPress(onPress).style(tips.apply(onPress).map(Style.empty()::tooltip)
+                        .orElse(Style.empty())), variant);
     }
 
     /** An icon button that opens a menu or popover beside itself: {@code open} gets the button's place. */
     public Node.Box<M> iconMenuButton(lotus.api.Icon icon, java.util.function.Function<lotus.api.Anchor, ? extends M> open,
                                       Size size) {
         return iconBox(icon, size).onPressAt(open);
+    }
+
+    /** {@link #iconMenuButton(lotus.api.Icon, java.util.function.Function, Size)} with {@code tooltip} saying what it opens. */
+    public Node.Box<M> iconMenuButton(lotus.api.Icon icon, java.util.function.Function<lotus.api.Anchor, ? extends M> open,
+                                      Size size, String tooltip) {
+        return iconBox(icon, size).onPressAt(open).tooltip(tooltip);
     }
 
     private Node.Box<M> iconBox(lotus.api.Icon icon, Size size) {

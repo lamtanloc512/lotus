@@ -317,6 +317,7 @@ final class StatusBar {
             parts.add(k.text(String.valueOf(count), Type.XS).color(tint));
         }
         var button = k.item(Kit.Size.XS, on, parts).onPress(press);
+        button = k.tips().apply(press).map(button::tooltip).orElse(button);
         return rank > 0 ? rank(button, rank) : button;
     }
 
@@ -421,7 +422,8 @@ final class StatusBar {
                 .anyMatch(x -> x == Lsp.ServerState.STARTING || x == Lsp.ServerState.LOADING);
         Node<Pad.Msg> glyph = starting ? k.spinner(k.metrics(Kit.Size.XS).icon(), t.mutedForeground())
                 : k.icon(Icons.ZAP, k.metrics(Kit.Size.SM).icon()).color(t.mutedForeground());
-        return rank(k.item(Kit.Size.XS, false, List.of(glyph)).onPressAt(ServerMenu::new), TROUBLE);
+        return rank(k.item(Kit.Size.XS, false, List.of(glyph)).onPressAt(ServerMenu::new).tooltip("Language Servers"),
+                TROUBLE);
     }
 
     /** A server in trouble: a dot, its name; a press opens the ways out. */

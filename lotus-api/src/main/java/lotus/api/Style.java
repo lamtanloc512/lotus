@@ -62,6 +62,7 @@ public final class Style {
     private final Offstage exit;
     private final Cycle cycle;
     private final Cursor cursor;
+    private final String tooltip;
     private final Boolean selectable;
 
     private Style(Builder b) {
@@ -103,6 +104,7 @@ public final class Style {
         exit = b.exit;
         cycle = b.cycle;
         cursor = b.cursor;
+        tooltip = b.tooltip;
         selectable = b.selectable;
     }
 
@@ -156,6 +158,7 @@ public final class Style {
             if (other.exit != null) b.exit = other.exit;
             if (other.cycle != null) b.cycle = other.cycle;
             if (other.cursor != null) b.cursor = other.cursor;
+            if (other.tooltip != null) b.tooltip = other.tooltip;
             if (other.selectable != null) b.selectable = other.selectable;
         });
     }
@@ -583,6 +586,20 @@ public final class Style {
         return with(b -> b.cursor = value);
     }
 
+    /**
+     * What a tooltip says when the pointer rests on the box a moment: a short label, one line, drawn near the box by
+     * the runtime. Not inherited: the deepest box under the pointer that sets one shows it. Blank text sets none.
+     */
+    public Style tooltip(String text) {
+        Objects.requireNonNull(text, "tooltip");
+        return text.isBlank() ? this : with(b -> b.tooltip = text.strip());
+    }
+
+    /** The tooltip's text, if set. */
+    public Optional<String> tooltip() {
+        return Optional.ofNullable(tooltip);
+    }
+
     /** The pointer shape, if set. */
     public Optional<Cursor> cursor() {
         return Optional.ofNullable(cursor);
@@ -774,6 +791,7 @@ public final class Style {
                 && Objects.equals(exit, s.exit)
                 && Objects.equals(cycle, s.cycle)
                 && Objects.equals(cursor, s.cursor)
+                && Objects.equals(tooltip, s.tooltip)
                 && Objects.equals(selectable, s.selectable);
     }
 
@@ -782,7 +800,7 @@ public final class Style {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, hover, active,
                 transition, clip, passThrough, reveal, noWrap, wraps, giveUp, shrinkTo, keepEnd, sheen, opacity, enter, exit, cycle, cursor,
-                selectable);
+                tooltip, selectable);
     }
 
     @Override
@@ -826,6 +844,7 @@ public final class Style {
         append(b, "exit", exit);
         append(b, "cycle", cycle);
         append(b, "cursor", cursor);
+        append(b, "tooltip", tooltip);
         append(b, "selectable", selectable);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
@@ -897,6 +916,7 @@ public final class Style {
         Offstage exit;
         Cycle cycle;
         Cursor cursor;
+        String tooltip;
         Boolean selectable;
 
         Builder() {
@@ -941,6 +961,7 @@ public final class Style {
             exit = s.exit;
             cycle = s.cycle;
             cursor = s.cursor;
+            tooltip = s.tooltip;
             selectable = s.selectable;
         }
 

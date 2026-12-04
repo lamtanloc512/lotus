@@ -1486,7 +1486,8 @@ final class HarnessView {
                 : "Ask the agent to do something…";
         Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground())
                 .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)), editor.key("composer-text"));
-        var plus = k.iconMenuButton(Icons.PLUS, a -> new Menus.ShowMenu(new Menus.Plus(), a), Kit.Size.DEFAULT);
+        var plus = k.iconMenuButton(Icons.PLUS, a -> new Menus.ShowMenu(new Menus.Plus(), a), Kit.Size.DEFAULT,
+                "Add Files, Commands and More");
         var mode = k.item(Kit.Size.DEFAULT, false, List.of(k.icon(modeIcon(s.mode()), 14),
                         k.text(modeName(s.mode()), Type.XS).color(t.foreground()).maxLines(1),
                         k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground())))
@@ -1504,7 +1505,7 @@ final class HarnessView {
         var ring = k.quiet(ui.row(ui.spacer(), ui.stack(k.icon(Icons.ring(1), 16).color(t.border()),
                         k.icon(Icons.ring(use.fraction()), 16).color(Menus.levelColor(use.level(), t))), ui.spacer())
                 .align(Align.CENTER).width(cell).height(cell).radius(k.metrics(Kit.Size.DEFAULT).radius()))
-                .onPressAt(a -> new Menus.ShowMenu(new Menus.Usage(), a));
+                .onPressAt(a -> new Menus.ShowMenu(new Menus.Usage(), a)).tooltip("Context: " + Menus.usedLine(use));
         boolean empty = h.draft().isBlank();
         var button = s.busy()
                 ? k.iconButton(Icons.SQUARE, new Harness.Stop(), Kit.Size.DEFAULT, Kit.Variant.PRIMARY)
