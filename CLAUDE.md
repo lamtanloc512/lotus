@@ -77,7 +77,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0048 Status bar](docs/adr/0048-status-bar.md): Zed's quiet line (`StatusBar`): the Projects toggle, problems, server activity, caret; give-up ranks.
 - [0049 Inline diff hunks](docs/adr/0049-inline-diff-hunks.md): `InlineBlock` rows in the editor; a gutter bar opens its change (`Hunks`): stage, restore.
 - [0050 Activity bar](docs/adr/0050-activity-bar.md): the Editor view's column of sidebar pages (`ActivityBar`); every new page gets its icon there.
-- [0051 Startup](docs/adr/0051-startup.md): `Startup` marks (`-Dlotus.startup=report|exit`) time a launch; every package ships an AOT cache made by one launch (`train-aot.sh`); no build-time generation for now.
+- [0051 Startup](docs/adr/0051-startup.md): `Startup` marks (`-Dlotus.startup=report|exit`) time a launch; every package ships an AOT cache made by one launch (`train-aot.sh`); the kept `PATH` at once, fonts warmed on a thread; no build-time generation for now.
 - [0052 On HarnessAgent](docs/adr/0052-harness-agent.md): `HarnessAgent` around the `ReActAgent`: the conversation kept on disk (`Memories`), large results to files, a guard against a full window (`WindowGuard`).
 - [0053 Outline](docs/adr/0053-outline.md): a sidebar page of the shown file's symbols as a tree (`Outline`): the caret's symbol lit, a press goes there, folds; ⇧⌘B.
 - [0054 Problems tab](docs/adr/0054-problems-tab.md): the problems as a results tab like Zed's project diagnostics (`Problems`): titled by the counts, messages under their lines, following the servers.

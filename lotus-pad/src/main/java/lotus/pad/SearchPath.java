@@ -159,10 +159,10 @@ final class SearchPath {
     }
 
     /**
-     * The folders to search at launch: what the login shell prints if it prints it within {@code wait}, else what
-     * the last launch kept in {@code cache}, else {@link #immediate}. The shell took 1.3 s here and can take 20 s
-     * when its setup hangs, and the window waited for it; now it waits at most {@code wait}, and an answer that
-     * comes later is kept for the next launch (a changed {@code PATH} is then seen one launch late).
+     * The folders to search at launch: what the last launch kept in {@code cache}, at once; with nothing kept, what
+     * the login shell prints if it prints it within {@code wait}, else {@link #immediate}. The shell took 1.3 s here
+     * and can take 20 s when its setup hangs, and the window waited for it. The shell is still asked every launch,
+     * and its answer is kept for the next one, so a changed {@code PATH} is seen one launch late.
      *
      * @param cache  where the last answer is kept
      * @param asking asks the login shell for its {@code PATH}; runs on another thread
@@ -183,6 +183,9 @@ final class SearchPath {
             fresh.filter(f -> !before.equals(Optional.of(f))).ifPresent(f -> keep(cache, f));
             answer.complete(fresh);
         });
+        if (kept.isPresent()) {
+            return kept.get();
+        }
         try {
             var fresh = answer.get(wait.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
             if (fresh.isPresent()) {
@@ -190,7 +193,7 @@ final class SearchPath {
             }
         } catch (java.util.concurrent.TimeoutException e) {
             lotus.core.Report.line("the login shell did not print its PATH within " + wait.toMillis()
-                    + " ms; starting with " + (before.isPresent() ? "the one kept last time" : "the usual places"));
+                    + " ms; starting with the usual places");
         } catch (java.util.concurrent.ExecutionException e) {
             lotus.core.Report.line("could not read the login shell's PATH: " + e.getCause());
         } catch (InterruptedException e) {

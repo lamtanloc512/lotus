@@ -64,6 +64,14 @@ class UserKeysTest {
         assertThat(kept.problems()).hasSize(1);
     }
 
+    /** Laying no rules over the defaults causes no problem, so a launch without a key map file checks nothing. */
+    @Property(tries = 10)
+    void noRulesCauseNoProblems(@ForAll Platform platform) {
+        assertThat(PadCommands.REGISTRY.problems(PadCommands.KEYS.then(Keymap.empty()), PadCommands.MENU_BAR, platform))
+                .isEqualTo(PadCommands.REGISTRY.problems(PadCommands.KEYS, PadCommands.MENU_BAR, platform));
+        assertThat(UserKeys.read(Optional.empty(), "", platform).problems()).isEmpty();
+    }
+
     @Example
     void problemsAreOnlyTheOnesTheUsersRulesCause() {
         assertThat(UserKeys.problems(Keymap.empty(), Platform.MAC)).isEmpty();
