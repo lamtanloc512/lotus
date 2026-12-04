@@ -1,7 +1,5 @@
 package lotus.desktop;
 
-import io.github.humbleui.jwm.Clipboard;
-import io.github.humbleui.jwm.ClipboardFormat;
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.nio.file.Files;
@@ -18,6 +16,7 @@ import java.util.Optional;
  * screenshot, an image copied from a page) written to a PNG file of its own in the temporary folder. macOS only;
  * elsewhere it holds nothing. Engine (OOP): reads the system pasteboard, from the AppKit main thread.
  */
+@SuppressWarnings("restricted") // reading AppKit's bytes is the point; hosts run with --enable-native-access
 final class Pasteboard {
 
     private Pasteboard() {
@@ -74,19 +73,25 @@ final class Pasteboard {
         return out;
     }
 
-    /** The clipboard's picture written to a new PNG file: PNG as it is, TIFF converted by {@code sips}. */
+    /**
+     * The clipboard's picture written to a new PNG file: PNG as it is, TIFF (what a screenshot or an image copied in
+     * an app often is) converted by {@code sips}. Read through AppKit itself ({@code dataForType:}): JWM's clipboard
+     * reads strings only.
+     */
     private static Optional<Path> picture() throws IOException {
-        var png = Clipboard.get(ClipboardFormat.MAC_PNG);
-        Files.createDirectories(folder());
+        var board = Objc.send(Objc.cls("NSPasteboard"), "generalPasteboard");
+        var png = data(board, "public.png");
         var stamp = "Pasted " + STAMP.format(LocalDateTime.now());
-        if (png != null && png.getData() != null && png.getData().length > 0) {
-            return Optional.of(Files.write(folder().resolve(stamp + ".png"), png.getData()));
+        if (png.isPresent()) {
+            Files.createDirectories(folder());
+            return Optional.of(Files.write(folder().resolve(stamp + ".png"), png.get()));
         }
-        var tiff = Clipboard.get(Clipboard.registerFormat("public.tiff"));
-        if (tiff == null || tiff.getData() == null || tiff.getData().length == 0) {
+        var tiff = data(board, "public.tiff");
+        if (tiff.isEmpty()) {
             return Optional.empty();
         }
-        var from = Files.write(folder().resolve(stamp + ".tiff"), tiff.getData());
+        Files.createDirectories(folder());
+        var from = Files.write(folder().resolve(stamp + ".tiff"), tiff.get());
         var to = folder().resolve(stamp + ".png");
         try {
             var p = new ProcessBuilder("sips", "-s", "format", "png", from.toString(), "--out", to.toString())
@@ -99,5 +104,19 @@ final class Pasteboard {
             Thread.currentThread().interrupt();
         }
         return Optional.empty();
+    }
+
+    /** The bytes the pasteboard {@code board} holds as {@code type}, if any. */
+    private static Optional<byte[]> data(MemorySegment board, String type) {
+        var data = Objc.send(board, "dataForType:", Objc.string(type));
+        if (data.equals(MemorySegment.NULL)) {
+            return Optional.empty();
+        }
+        long length = Objc.sendForLong(data, "length");
+        if (length <= 0) {
+            return Optional.empty();
+        }
+        var bytes = Objc.send(data, "bytes").reinterpret(length);
+        return Optional.of(bytes.toArray(java.lang.foreign.ValueLayout.JAVA_BYTE));
     }
 }

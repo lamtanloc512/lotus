@@ -38,33 +38,56 @@ final class Models {
     /** As above, cached as {@code caching} says whatever the host. */
     static Model of(AgentSettings s, Supplier<String> tokens, String cacheKey, Caching caching) {
         return switch (s.provider()) {
-            case ANTHROPIC -> s.console() ? new Signed(s, tokens) : claude(s, b -> b.apiKey(s.apiKey()));
+            case ANTHROPIC -> s.console() ? new Signed(s, tokens)
+                    : claude(s, b -> b.apiKey(s.apiKey()), headers(s, cacheKey));
             case CODEX, CLAUDE_CODE -> throw new IllegalArgumentException(s.provider()
                     + " runs the agent itself; see lotus.agent.codex.Codex and lotus.agent.claude.ClaudeCode");
-            case OPENAI -> {
-                var b = OpenAIChatModel.builder().apiKey(s.apiKey().isBlank() ? "none" : s.apiKey()).modelName(s.model())
-                        .stream(true);
-                var options = GenerateOptions.builder();
-                if (s.effort() != AgentSettings.Effort.LOW) {
-                    options.reasoningEffort(s.effort().reasoning);
-                }
-                switch (caching.kind()) {
-                    case MARKS -> options.cacheControl(true);
-                    case KEYED -> {
-                        if (!cacheKey.isBlank()) {
-                            options.additionalBodyParam("prompt_cache_key", cacheKey);
-                        }
-                    }
-                    case AUTOMATIC -> { }
-                }
-                b.generateOptions(options.build());
-                if (!s.baseUrl().isBlank()) {
-                    b.baseUrl(s.baseUrl());
-                }
-                yield b.build();
-            }
+            case OPENAI -> openai(s, cacheKey, caching, headers(s, cacheKey));
         };
     }
+
+    /** An OpenAI-compatible model for {@code s}, cached as {@code caching} says, each request carrying {@code headers}. */
+    static Model openai(AgentSettings s, String cacheKey, Caching caching, Map<String, String> headers) {
+        var b = OpenAIChatModel.builder().apiKey(s.apiKey().isBlank() ? "none" : s.apiKey()).modelName(s.model())
+                .stream(true);
+        var options = GenerateOptions.builder();
+        if (s.effort() != AgentSettings.Effort.LOW) {
+            options.reasoningEffort(s.effort().reasoning);
+        }
+        switch (caching.kind()) {
+            case MARKS -> options.cacheControl(true);
+            case KEYED -> {
+                if (!cacheKey.isBlank()) {
+                    options.additionalBodyParam("prompt_cache_key", cacheKey);
+                }
+            }
+            case AUTOMATIC -> { }
+        }
+        headers.forEach(options::additionalHeader);
+        b.generateOptions(options.build());
+        if (!s.baseUrl().isBlank()) {
+            b.baseUrl(s.baseUrl());
+        }
+        return b.build();
+    }
+
+    /** What every request carries for OpenCode (Zen and Go) to route it: the session it is of. */
+    static final String OPENCODE_SESSION = "x-opencode-session";
+
+    /**
+     * The headers {@code s}'s service wants on every request: for OpenCode, {@code x-opencode-session} (Go refuses a
+     * request without it), the folder's own key {@code session} or, without one, a key made once per process; for any
+     * other service none. Pure but for that one key.
+     */
+    static Map<String, String> headers(AgentSettings s, String session) {
+        var host = s.host();
+        if (!host.equals(Services.ZEN.host()) && !host.equals(Services.GO.host())) {
+            return Map.of();
+        }
+        return Map.of(OPENCODE_SESSION, session.isBlank() ? PROCESS : session);
+    }
+
+    private static final String PROCESS = "lotus-" + java.util.UUID.randomUUID();
 
     /** The tokens of settings that use a key, not the Console account: there are none. */
     static final Supplier<String> NO_TOKENS = () -> {
@@ -84,11 +107,20 @@ final class Models {
      */
     static AnthropicChatModel claude(AgentSettings s,
                                      java.util.function.UnaryOperator<AnthropicChatModel.Builder> auth) {
+        return claude(s, auth, Map.of());
+    }
+
+    /** As above, every request carrying {@code headers}. */
+    static AnthropicChatModel claude(AgentSettings s,
+                                     java.util.function.UnaryOperator<AnthropicChatModel.Builder> auth,
+                                     Map<String, String> headers) {
+        var options = GenerateOptions.builder().maxTokens(MAX_TOKENS).cacheControl(true)
+                .additionalBodyParam("thinking", Map.of("type", "adaptive"))
+                .additionalBodyParam("output_config", Map.of("effort", s.effort().claude));
+        headers.forEach(options::additionalHeader);
         var b = auth.apply(AnthropicChatModel.builder()).modelName(s.model()).stream(true)
                 .contextWindowSize(s.contextWindow())
-                .defaultOptions(GenerateOptions.builder().maxTokens(MAX_TOKENS).cacheControl(true)
-                        .additionalBodyParam("thinking", Map.of("type", "adaptive"))
-                        .additionalBodyParam("output_config", Map.of("effort", s.effort().claude)).build());
+                .defaultOptions(options.build());
         if (!s.baseUrl().isBlank()) {
             b.baseUrl(s.baseUrl());
         }
