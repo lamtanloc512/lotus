@@ -156,6 +156,8 @@ What changed:
 
 - **A new tree costs less to step into.** Shifting a tree by its scroll offsets keeps every box that does not move (outside all scrolled boxes) as it is, without boxing an offset per box. Each node's path in the `Index` shares its parent's, instead of a copy per focusable node. The `Index` also lists the terminal grids told their size, which the refresh walked the whole tree to find. The refresh allocates 18 MB instead of 23 MB at 2,000 items.
 
+- **Sessions saved by blocks** ([ADR 0060](../adr/0060-sessions-saved-by-blocks.md)). Each text of a session file is written once, and a file's later versions as their line edits; a later save adds a block of what changed. At 2,000 items with 100 files edited in 5 turns, the file went from 14,338 KB to 879 KB, encoding from 41.2 to 3.4 ms, reading it back from 66.0 to 4.2 ms, and a turn's save from 14 MB written to a 4 KB block.
+
 Still growing with the transcript: the view (6.2 ms of building and comparing parts), the layout (2.3 ms), and the first step on each new tree, which builds its `Index` and shifts the scrolled conversation by its offset, every box in it. A wheel step builds a shifted tree too.
 
 ### Memory

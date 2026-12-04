@@ -16,7 +16,7 @@ import net.jqwik.api.Property;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
-/** Sessions as files: written whole, listed from their heads, and read back or refused with a reason. */
+/** Sessions as files: written whole, then added to, listed from their heads and ends, and read back or refused with a reason. */
 class SessionFilesTest {
 
     private Path dir;
@@ -60,9 +60,9 @@ class SessionFilesTest {
         assertThat(back.root()).isEqualTo("/work/app");
     }
 
-    /** Saving again replaces the file; no temporary file is left behind. */
+    /** Saving again keeps one file, read as the last save; no temporary file is left behind. */
     @Example
-    void savingAgainReplacesTheFileWholeAndLeavesNoTemporaryFile() throws IOException {
+    void savingAgainKeepsOneFileAndLeavesNoTemporaryFile() throws IOException {
         var store = files();
         var name = store.name("s1");
         store.save(name, asked("first"), Path.of("/p"));
@@ -102,8 +102,9 @@ class SessionFilesTest {
         var target = dir.resolve(name + ".session");
         var saved = Files.readString(target);
         Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+        var nextRun = files(); // writes the whole file, as the first save of a run does
         try {
-            assertThatThrownBy(() -> store.save(name, asked("lost"), Path.of("/p"))).isInstanceOf(IOException.class);
+            assertThatThrownBy(() -> nextRun.save(name, asked("lost"), Path.of("/p"))).isInstanceOf(IOException.class);
         } finally {
             Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
         }
@@ -111,6 +112,57 @@ class SessionFilesTest {
         try (var names = Files.list(dir)) {
             assertThat(names.count()).isEqualTo(1);
         }
+    }
+
+    /**
+     * A session saved turn after turn: each later save adds a block of what changed, the list names the last title,
+     * and the file is written whole again once its blocks outgrow it, or when something else changed it.
+     */
+    @Example
+    void laterSavesAddBlocksUntilTheyOutgrowTheFile() throws IOException {
+        var store = files();
+        var name = store.name("s1");
+        var target = dir.resolve(name + ".session");
+        var file = "a line of the file\n".repeat(400);
+        var s = asked("start");
+        store.save(name, s, Path.of("/p"));
+        long whole = Files.size(target);
+        long before = whole;
+        for (int turn = 0; turn < 3; turn++) {
+            s = Session.apply(s.ask("turn " + turn), new AgentEvent.FileChanged("b.txt", file + turn, file + (turn + 1)));
+            s = Session.apply(s, new AgentEvent.Finished("", false));
+            store.save(name, s.titled("Title " + turn), Path.of("/p"));
+            long size = Files.size(target);
+            assertThat(size - before).isLessThan(file.length() / 4 + (turn == 0 ? file.length() : 0));
+            assertThat(Files.readString(target)).startsWith(Files.readString(target).substring(0, (int) whole));
+            before = size;
+        }
+        var last = s.titled("Title 2");
+        assertThat(((Result.Ok<lotus.agent.SavedSession>) store.load(name)).value().session()).isEqualTo(last);
+        assertThat(store.list().getFirst().summary()).isInstanceOfSatisfying(Result.Ok.class, ok ->
+                assertThat(((lotus.agent.SessionCodec.Summary) ok.value()).title()).isEqualTo("Title 2"));
+
+        Files.writeString(target, "\n", java.nio.file.StandardOpenOption.APPEND); // another hand on the file
+        store.save(name, last.titled("Rewritten"), Path.of("/p"));
+        assertThat(Files.readString(target)).doesNotContain("\nblock\t");
+        assertThat(((Result.Ok<lotus.agent.SavedSession>) store.load(name)).value().session().title()).isEqualTo("Rewritten");
+
+        var grown = last;
+        for (int i = 0; i < 400 && !Files.readString(target).contains("\nblock\t"); i++) {
+            grown = Session.apply(grown.ask("more " + i), new AgentEvent.Finished("", false));
+            store.save(name, grown, Path.of("/p"));
+        }
+        long wholeAgain = 0;
+        for (int i = 0; i < 4000; i++) {
+            grown = Session.apply(grown.ask("x".repeat(200) + i), new AgentEvent.Finished("", false));
+            store.save(name, grown, Path.of("/p"));
+            if (!Files.readString(target).contains("\nblock\t")) {
+                wholeAgain = i;
+                break;
+            }
+        }
+        assertThat(wholeAgain).isPositive();
+        assertThat(((Result.Ok<lotus.agent.SavedSession>) store.load(name)).value().session()).isEqualTo(grown);
     }
 
     @Example

@@ -145,6 +145,72 @@ class SessionCodecLawsTest {
         assertThat(SessionCodec.summary(text)).isEqualTo(Result.ok(s.summary()));
     }
 
+    /** {@code a} going on as {@code b} does: {@code a}'s first {@code keep} items, then {@code b}'s, and {@code b}'s fields. */
+    private static SavedSession later(SavedSession a, SavedSession b, int keep) {
+        var items = new ArrayList<>(a.session().items().subList(0, Math.floorMod(keep, a.session().items().size() + 1)));
+        items.addAll(b.session().items());
+        var s = b.session();
+        return new SavedSession(new Session(a.session().id(), s.title(), items, s.phase(), s.reply(), s.changes(), s.mode(),
+                s.usage()), b.root(), b.saved());
+    }
+
+    /** A file with blocks added reads as the whole file of the session they bring it to. */
+    @Property(tries = 500)
+    void blocksReadAsTheWholeFile(@ForAll("saved") SavedSession a, @ForAll("saved") SavedSession b,
+                                  @ForAll("saved") SavedSession c, @ForAll int keep) {
+        var first = SessionCodec.write(a);
+        var second = later(a, b, keep);
+        var block = SessionCodec.append(first.written(), second);
+        var third = later(second, c, keep / 2);
+        var next = SessionCodec.append(block.written(), third);
+        assertThat(SessionCodec.decode(first.text() + block.text())).isEqualTo(SessionCodec.decode(SessionCodec.encode(second)));
+        assertThat(SessionCodec.decode(first.text() + block.text() + next.text()))
+                .isEqualTo(SessionCodec.decode(SessionCodec.encode(third)));
+    }
+
+    /** A block cut short, as a write stopped part way leaves it, is passed over: the file reads as it was before it. */
+    @Property(tries = 500)
+    void aCutBlockIsPassedOver(@ForAll("saved") SavedSession a, @ForAll("saved") SavedSession b, @ForAll int keep,
+                               @ForAll long seed) {
+        var first = SessionCodec.write(a);
+        var block = SessionCodec.append(first.written(), later(a, b, keep)).text();
+        int cut = (int) Math.floorMod(seed, (long) block.length() - 1);
+        assertThat(SessionCodec.decode(first.text() + block.substring(0, cut))).isEqualTo(SessionCodec.decode(first.text()));
+    }
+
+    /** The list reads a file's first lines and its last: they name the session as of its last block. */
+    @Property(tries = 300)
+    void theSummaryIsTheHeadAndTheLastLine(@ForAll("saved") SavedSession a, @ForAll("saved") SavedSession b,
+                                           @ForAll int keep) {
+        var first = SessionCodec.write(a);
+        var second = later(a, b, keep);
+        var text = first.text() + SessionCodec.append(first.written(), second).text();
+        var lines = text.split("\n", -1);
+        var head = String.join("\n", List.of(lines).subList(0, 11)) + "\n";
+        var expected = second.summary();
+        assertThat(SessionCodec.summary(head, lines[lines.length - 2]))
+                .isEqualTo(Result.ok(new SessionCodec.Summary(expected.id(), expected.title(), a.root(), expected.saved(),
+                        expected.items(), expected.changes())));
+    }
+
+    /** A block writes only what is new: the items from the first one changed, and the texts not written before. */
+    @Example
+    void aBlockHoldsWhatIsNew() {
+        var file = "line of the file\n".repeat(500);
+        var s = Session.start("s", Session.Mode.ASK).ask("one");
+        s = Session.apply(s, new AgentEvent.FileChanged("a.txt", file, file + "y\n"));
+        s = Session.apply(s, new AgentEvent.Finished("", false));
+        var first = SessionCodec.write(new SavedSession(s, "/p", 1));
+        var t = Session.apply(s.ask("two"), new AgentEvent.FileChanged("a.txt", file + "y\n", file + "y\nz\n"));
+        t = Session.apply(t, new AgentEvent.Finished("", false));
+        var block = SessionCodec.append(first.written(), new SavedSession(t, "/p", 2)).text();
+        assertThat(block).startsWith("block\t" + s.items().size() + "\t" + t.items().size() + "\t1\n");
+        assertThat(block).doesNotContain("item\tuser\tone").contains("item\tuser\ttwo");
+        assertThat(block.length()).isLessThan(file.length() / 20);
+        assertThat(SessionCodec.decode(first.text() + block).fold(SavedSession::session, e -> (Session) null))
+                .isEqualTo(t.interrupted());
+    }
+
     /** A field never holds a tab or a line break, so the file's lines are its records. */
     @Property(tries = 500)
     void everyLineStartsWithAKnownKey(@ForAll("saved") SavedSession s) {
@@ -152,7 +218,7 @@ class SessionCodecLawsTest {
         assertThat(lines[lines.length - 1]).isEmpty();
         for (int i = 0; i < lines.length - 1; i++) {
             assertThat(lines[i].split("\t", -1)[0]).isIn("lotus-session", "id", "title", "root", "saved", "phase",
-                    "reply", "mode", "usage", "items", "changes", "item", "change", "end");
+                    "reply", "mode", "usage", "items", "changes", "item", "text", "change", "end");
         }
     }
 
@@ -210,8 +276,8 @@ class SessionCodecLawsTest {
 
     /** A newer format is refused by name, whatever follows. */
     @Property(tries = 200)
-    void aNewerVersionIsRefused(@ForAll("saved") SavedSession s, @ForAll @net.jqwik.api.constraints.IntRange(min = 6, max = 99) int v) {
-        var text = SessionCodec.encode(s).replaceFirst("^lotus-session\t5\n", "lotus-session\t" + v + "\nsomething new\n");
+    void aNewerVersionIsRefused(@ForAll("saved") SavedSession s, @ForAll @net.jqwik.api.constraints.IntRange(min = 7, max = 99) int v) {
+        var text = SessionCodec.encode(s).replaceFirst("^lotus-session\t6\n", "lotus-session\t" + v + "\nsomething new\n");
         assertThat(SessionCodec.decode(text)).isInstanceOfSatisfying(Result.Err.class,
                 e -> assertThat(e.message()).contains("newer Lotuspad").contains("format " + v));
         assertThat(SessionCodec.summary(text)).isInstanceOf(Result.Err.class);
@@ -226,11 +292,9 @@ class SessionCodecLawsTest {
             "a.txt", new FileChange("a.txt", "old\n", "new\n")), Session.Mode.ACCEPT_EDITS, new Session.Usage(10, 4, 2, 258400)),
             "/work/app", 1700000000000L);
 
-    /** The version 4 file, as it was written before steers: it reads as the session it was. */
-    @Example
-    void versionFourStillReads() {
-        assertThat(SessionCodec.decode("""
-                lotus-session\t4
+    /** The version 5 file of {@link #SAMPLE}: versions 2 to 5 wrote it alike, but for their usage line. */
+    private static final String SAMPLE_V5 = """
+                lotus-session\t5
                 id\ts1
                 title\tFix "it"
                 root\t/work/app
@@ -248,7 +312,50 @@ class SessionCodecLawsTest {
                 item\tnotice\tStopped\tfalse
                 change\ta.txt\ta.txt\told\\n\tnew\\n\told\\n
                 end
-                """)).isEqualTo(Result.ok(SAMPLE));
+                """;
+
+    /** The version 4 file, as it was written before steers: it reads as the session it was. */
+    @Example
+    void versionFourStillReads() {
+        assertThat(SessionCodec.decode(SAMPLE_V5.replace("lotus-session\t5", "lotus-session\t4")))
+                .isEqualTo(Result.ok(SAMPLE));
+    }
+
+    /** The version 5 file, each text written whole in its line. */
+    @Example
+    void versionFiveStillReads() {
+        assertThat(SessionCodec.decode(SAMPLE_V5)).isEqualTo(Result.ok(SAMPLE));
+    }
+
+    /**
+     * The format as the version 6 file: a text is a line of its own, numbered, and named by its number; the end
+     * repeats when the file was saved, the title and the counts. A change here is a change of format and needs a new
+     * version.
+     */
+    @Example
+    void versionSixLooksLikeThis() {
+        assertThat(SessionCodec.encode(SAMPLE)).isEqualTo("""
+                lotus-session\t6
+                id\ts1
+                title\tFix "it"
+                root\t/work/app
+                saved\t1700000000000
+                phase\tIDLE
+                reply\t
+                mode\tACCEPT_EDITS
+                usage\t10\t4\t2\t258400
+                items\t5
+                changes\t1
+                item\tuser\tFix it\\nplease
+                item\treply\tb1\tOk.
+                item\ttool\tc1\tedit_file\t{"path":"a.txt"}\ta.txt\tDONE\tEdited
+                text\t0\t\told\\n
+                item\tcheckpoint\ta.txt\t0
+                item\tnotice\tStopped\tfalse
+                text\t1\t\tnew\\n
+                change\ta.txt\ta.txt\t0\t1\t0
+                end\t1700000000000\tFix "it"\t5\t1
+                """);
     }
 
     /** A session that was steered: the steer the model read is a line of its own; the one it never read is not kept. */
@@ -260,10 +367,10 @@ class SessionCodecLawsTest {
             new Session.Steer("steer-4", "And the docs", false)), Session.Phase.RUNNING, "", java.util.Map.of(),
             Session.Mode.AUTO, Session.Usage.NONE), "/work/app", 1700000000000L);
 
-    /** The format as the version 5 file: a change here is a change of format and needs a new version. */
+    /** A steer the model read is a line of its own in version 5; the one it never read was not kept. */
     @Example
-    void versionFiveLooksLikeThis() {
-        assertThat(SessionCodec.encode(STEERED)).isEqualTo("""
+    void aVersionFiveSteerStillReads() {
+        assertThat(SessionCodec.decode("""
                 lotus-session\t5
                 id\ts1
                 title\tFix it
@@ -280,7 +387,7 @@ class SessionCodecLawsTest {
                 item\tsteer\tsteer-2\tAlso add a test
                 item\treply\tb1\tAdding it.
                 end
-                """);
+                """).fold(SavedSession::session, e -> null)).isEqualTo(STEERED.session().interrupted());
         var back = SessionCodec.decode(SessionCodec.encode(STEERED)).fold(SavedSession::session, e -> null);
         assertThat(back).isEqualTo(STEERED.session().interrupted());
         assertThat(back.items()).contains(new Session.Steer("steer-2", "Also add a test", true));
@@ -291,19 +398,23 @@ class SessionCodecLawsTest {
     void errorsNameTheLine() {
         var text = SessionCodec.encode(SAMPLE);
         assertMessage(text.replace("phase\tIDLE", "phase\tSLEEPING"), "line 6", "unknown phase");
-        assertMessage(text.replace("items\t5", "items\t9"), "line 17", "expected item");
+        assertMessage(text.replace("items\t5", "items\t9"), "line 19", "expected item");
         assertMessage(text.replace("item\tuser\t", "item\twizard\t"), "line 12", "unknown item");
         assertMessage(text.replace("usage\t10\t4", "usage\tten\t4"), "line 9", "not a number");
         assertMessage("", "line 1", "expected lotus-session");
         assertMessage("hello", "line 1", "expected lotus-session");
-        assertMessage(text + "more\n", "text after end");
-        assertMessage(text.replace("lotus-session\t5", "lotus-session\t0"), "not a session file");
+        assertMessage(SAMPLE_V5 + "more\n", "text after end");
+        assertThat(SessionCodec.decode(text + "more\n")).isEqualTo(SessionCodec.decode(text)); // a cut block
+        assertMessage(text.replace("lotus-session\t6", "lotus-session\t0"), "not a session file");
+        assertMessage(text.replace("\t5\t1\n", "\t4\t1\n"), "line 20", "does not match");
+        assertMessage(text.replace("text\t1\t", "text\t7\t"), "line 18", "out of order");
+        assertMessage(text.replace("\t0\t1\t0\n", "\t0\t9\t0\n"), "line 19", "no text");
     }
 
     /** A file of version 1, which had no checkpoints, still reads. */
     @Example
     void versionOneStillReads() {
-        var one = SessionCodec.encode(SAMPLE).replace("lotus-session\t5", "lotus-session\t1")
+        var one = SAMPLE_V5.replace("lotus-session\t5", "lotus-session\t1")
                 .replace("usage\t10\t4\t2\t258400", "usage\t10\t2")
                 .replace("item\tcheckpoint\ta.txt\told\\n\n", "").replace("items\t5", "items\t4")
                 .replace("\tnew\\n\told\\n\n", "\tnew\\n\n");
@@ -315,7 +426,7 @@ class SessionCodecLawsTest {
     /** A file of version 2 had two numbers for the usage, the tokens read and written; it reads with no cache or window. */
     @Example
     void versionTwoStillReads() {
-        var two = SessionCodec.encode(SAMPLE).replace("lotus-session\t5", "lotus-session\t2")
+        var two = SAMPLE_V5.replace("lotus-session\t5", "lotus-session\t2")
                 .replace("usage\t10\t4\t2\t258400", "usage\t10\t2");
         Session.Usage usage = SessionCodec.decode(two).fold(x -> x.session().usage(), e -> null);
         assertThat(usage).isEqualTo(new Session.Usage(10, 0, 2, 0));
@@ -324,7 +435,7 @@ class SessionCodecLawsTest {
     /** A file of version 3, which had no subagents, reads as it was written. */
     @Example
     void versionThreeStillReads() {
-        var three = SessionCodec.encode(SAMPLE).replace("lotus-session\t5", "lotus-session\t3");
+        var three = SAMPLE_V5.replace("lotus-session\t5", "lotus-session\t3");
         assertThat(SessionCodec.decode(three)).isEqualTo(Result.ok(SAMPLE));
     }
 
@@ -345,8 +456,10 @@ class SessionCodecLawsTest {
                 item\tuser\tgo
                 item\tsubagent\tt1\tScout\texplorer\tFind the tests\tgpt\tDONE\t42\tt1\tNew session\tIDLE\t\tASK\t5\t0\t1\t0\t1\t1
                 item\treply\tb\tFound 3.
-                change\tt.txt\tt.txt\t\tx\\n\t
-                end
+                text\t0\t\t
+                text\t1\t\tx\\n
+                change\tt.txt\tt.txt\t0\t1\t0
+                end\t1\tt\t2\t0
                 """);
         assertThat(SessionCodec.decode(text)).isEqualTo(Result.ok(saved));
     }

@@ -161,9 +161,19 @@ final class LongBench {
                 long by = (alloc() - b0) / 5;
                 long t1 = System.nanoTime();
                 SessionCodec.decode(text);
-                System.out.printf(Locale.ROOT, "codec: %d items, %d files x5 turns: file %,d KB, encode %.1f ms (%,d KB allocated), decode %.1f ms%n",
+                double decode = (System.nanoTime() - t1) / 1e6;
+                var written = SessionCodec.write(saved).written();
+                var next = Session.apply(s.ask("one more"), new AgentEvent.FileChanged("src/F0.java", file + 5, file + 6));
+                next = Session.apply(next, new AgentEvent.Finished("", false));
+                var after = new SavedSession(next, "/tmp/x", 1);
+                for (int i = 0; i < 5; i++) SessionCodec.append(written, after);
+                long t2 = System.nanoTime();
+                String block = "";
+                for (int i = 0; i < 20; i++) block = SessionCodec.append(written, after).text();
+                double append = (System.nanoTime() - t2) / 1e6 / 20;
+                System.out.printf(Locale.ROOT, "codec: %d items, %d files x5 turns: file %,d KB, encode %.1f ms (%,d KB allocated), decode %.1f ms; a turn's block %,d bytes in %.2f ms%n",
                         s.items().size(), files, text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length / 1024, ms, by / 1024,
-                        (System.nanoTime() - t1) / 1e6);
+                        decode, block.length(), append);
             }
         }
     }

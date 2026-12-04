@@ -65,6 +65,14 @@ public final class Diff {
     public static List<Line> lines(String before, String after) {
         var a = split(Objects.requireNonNull(before, "before"));
         var b = split(Objects.requireNonNull(after, "after"));
+        return lines(a, b, Integer.MAX_VALUE);
+    }
+
+    /**
+     * The diff from lines {@code a} to lines {@code b}, or {@code null} when it takes more than {@code limit} added
+     * or removed lines (past the common head and tail): the search then stops, so its cost stays bounded.
+     */
+    static List<Line> lines(List<String> a, List<String> b, int limit) {
         // common head and tail first: cheap, and keeps the search small for typical edits
         int head = 0;
         while (head < a.size() && head < b.size() && a.get(head).equals(b.get(head))) {
@@ -79,7 +87,9 @@ public final class Diff {
         for (int i = 0; i < head; i++) {
             out.add(new Line(Kind.SAME, i + 1, i + 1, a.get(i)));
         }
-        myers(a.subList(head, a.size() - tail), b.subList(head, b.size() - tail), head, head, out);
+        if (!myers(a.subList(head, a.size() - tail), b.subList(head, b.size() - tail), head, head, out, limit)) {
+            return null;
+        }
         for (int i = tail; i > 0; i--) {
             int ai = a.size() - i;
             int bi = b.size() - i;
@@ -89,18 +99,24 @@ public final class Diff {
     }
 
     /** Myers' O(ND) greedy search with a recorded trace, then a walk back to the edit script. */
-    private static void myers(List<String> a, List<String> b, int aOff, int bOff, List<Line> out) {
+    private static boolean myers(List<String> a, List<String> b, int aOff, int bOff, List<Line> out, int limit) {
         int n = a.size();
         int m = b.size();
         int max = n + m;
         if (max == 0) {
-            return;
+            return true;
+        }
+        if (Math.abs(n - m) > limit) {
+            return false;
         }
         int[] v = new int[2 * max + 2];
         var trace = new ArrayList<int[]>();
         int found = -1;
         search:
         for (int d = 0; d <= max; d++) {
+            if (d > limit) {
+                return false;
+            }
             trace.add(v.clone());
             for (int k = -d; k <= d; k += 2) {
                 int x = k == -d || (k != d && v[max + k - 1] < v[max + k + 1]) ? v[max + k + 1] : v[max + k - 1] + 1;
@@ -144,6 +160,7 @@ public final class Diff {
         for (int i = reversed.size() - 1; i >= 0; i--) {
             out.add(reversed.get(i));
         }
+        return true;
     }
 
     /** The changes of {@code lines} grouped into hunks with {@code context} kept lines around each. */

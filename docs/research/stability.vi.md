@@ -156,6 +156,8 @@ Output của tool được giữ tối đa 64 KB, đầu và đuôi. Với một
 
 - **Bước vào một cây mới rẻ hơn.** Khi dịch cây theo offset cuộn, mọi box không di chuyển (nằm ngoài mọi box đang cuộn) được giữ nguyên, và không còn box hoá một offset cho mỗi box. Đường dẫn của mỗi node trong `Index` dùng chung đường dẫn của node cha, thay vì một bản sao cho mỗi node nhận focus. `Index` cũng liệt kê các lưới terminal cần được báo kích thước, thứ mà bước refresh trước đây phải duyệt cả cây để tìm. Ở 2.000 mục, refresh cấp phát 18 MB thay vì 23 MB.
 
+- **Phiên lưu theo khối** ([ADR 0060](../adr/0060-sessions-saved-by-blocks.vi.md)). Mỗi text của một file phiên được ghi một lần, và các phiên bản sau của một file được ghi thành các chỉnh sửa theo dòng; một lần lưu sau thêm một khối những gì đã đổi. Ở 2.000 mục với 100 file được sửa trong 5 lượt, file giảm từ 14.338 KB xuống 879 KB, mã hoá từ 41,2 xuống 3,4 ms, đọc lại từ 66,0 xuống 4,2 ms, và một lần lưu của một lượt từ ghi 14 MB xuống một khối 4 KB.
+
 Vẫn tăng theo transcript: view (6,2 ms dựng và so các phần), layout (2,3 ms), và bước đầu trên mỗi cây mới, bước dựng `Index` và dịch cuộc hội thoại đang cuộn theo offset của nó, từng box một. Một bước lăn chuột cũng dựng một cây đã dịch.
 
 ### Bộ nhớ

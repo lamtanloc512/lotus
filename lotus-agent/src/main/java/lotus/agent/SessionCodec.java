@@ -1,8 +1,10 @@
 package lotus.agent;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import lotus.api.Result;
 
@@ -15,15 +17,30 @@ import lotus.api.Result;
  * {@code \}{@code uXXXX}, so a field never holds a tab or a line break and every string survives. Layout:
  *
  * <pre>
- * lotus-session  1
+ * lotus-session  6
  * id  title  root  saved  phase  reply  mode  usage(context, cached, output, window; version 3, before it context, output)  items(n)  changes(n)   one line each, key first
  * item  user|reply|thought|tool|notice|checkpoint|summary|plan|subagent|steer  fields...  (checkpoint, summary,
  *       plan: version 2; subagent: version 4, its fields, its session's id, title, phase, reply, mode, usage and
  *       counts, followed by its session's own item and change lines, nested no deeper than 32; steer: version 5,
  *       its id and text, a request the model read inside a running turn)
  * change  key  path  before  after  accepted   (accepted: version 2; before it, the same as before) n lines
- * end
+ * end  saved  title  items  changes   (version 6; before it, end alone)
  * </pre>
+ *
+ * <p>From version 6 a file's texts (a checkpoint's text, a change's before, after and accepted) are lines of their
+ * own, {@code text  n  base  content}, each before the first line that names it by its number {@code n}. A text is
+ * written once however many lines name it; with a {@code base} it is a {@link TextDelta} patch from that earlier
+ * text, the last version written of the same file, else it is whole.
+ *
+ * <p>Version 6 files may go on after their end with blocks, each what a later save changed ({@link #append}):
+ * <pre>
+ * block  from  items(n)  changes(m)     the items from index from on are replaced by the n - from that follow
+ * head  title  root  phase  reply  mode  context  cached  output  window
+ * item ... and text ... lines, then m change lines (every change)
+ * end  saved  title  items  changes
+ * </pre>
+ * A block that does not read to its end, as a write cut short leaves it, is passed over with all after it, and the
+ * file reads as it was before it. So the last line of a file names its title, time and counts as of its last block.
  *
  * <p>A steer the model has not read yet is not written: it is the user's words in flight, like the queue, and a
  * session read back is {@linkplain Session#interrupted() interrupted}, which drops it anyway.
@@ -32,7 +49,10 @@ import lotus.api.Result;
  * <ul>
  *   <li>round trip: {@code decode(encode(s))} is {@code s} with its session {@linkplain Session#interrupted()
  *       interrupted}: the same when it was idle, idle with a notice when it was working or waiting</li>
- *   <li>{@code summary(encode(s))} is {@code s.summary()}, reading only the lines before the first item</li>
+ *   <li>blocks: {@code decode(write(a).text() + append(write(a).written(), b).text())} is {@code decode(encode(b))},
+ *       and the same block cut short anywhere reads as {@code decode(write(a).text())}</li>
+ *   <li>{@code summary(encode(s))} is {@code s.summary()}, reading only the lines before the first item; with the
+ *       file's last line, {@code summary(head, last)} is the summary as of its last block</li>
  *   <li>decoding never throws: text that is cut, edited or from a newer version gives an error naming the line
  *       or the version</li>
  * </ul>
@@ -43,7 +63,7 @@ public final class SessionCodec {
     }
 
     /** The format this code writes and the newest it reads. */
-    public static final int VERSION = 5;
+    public static final int VERSION = 6;
 
     private static final String MAGIC = "lotus-session";
     private static final String END = "end";
@@ -66,11 +86,47 @@ public final class SessionCodec {
         }
     }
 
+    /**
+     * What a file holds once written, for the next {@link #append}: the session as written, each text the file names
+     * with its number, and the last text written for each path, which the next version of that file is a patch from.
+     * Value type.
+     *
+     * @param session the session as written
+     * @param texts   each text the file holds, by its number (from 0, in the order written)
+     * @param last    the last text written per path
+     */
+    public record Written(Session session, Map<String, Integer> texts, Map<String, String> last) {
+        public Written {
+            Objects.requireNonNull(session, "session");
+            texts = Map.copyOf(texts);
+            last = Map.copyOf(last);
+        }
+    }
+
+    /**
+     * Text to write and what the file then holds.
+     *
+     * @param text    the lines to write: a whole file from {@link #write}, a block to add at its end from {@link #append}
+     * @param written what the file holds after them
+     */
+    public record Encoded(String text, Written written) {
+        public Encoded {
+            Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(written, "written");
+        }
+    }
+
     /** The text of {@code saved}, ending in a line break. */
     public static String encode(SavedSession saved) {
+        return write(saved).text();
+    }
+
+    /** The whole file of {@code saved}, ending in a line break, and what it holds. */
+    public static Encoded write(SavedSession saved) {
         Objects.requireNonNull(saved, "saved");
         var s = saved.session();
         var out = new StringBuilder();
+        var pool = new Pool(Map.of(), Map.of());
         row(out, MAGIC, String.valueOf(VERSION));
         row(out, "id", s.id());
         row(out, "title", s.title());
@@ -83,19 +139,113 @@ public final class SessionCodec {
                 String.valueOf(s.usage().output()), String.valueOf(s.usage().window()));
         row(out, "items", String.valueOf(kept(s.items())));
         row(out, "changes", String.valueOf(s.changes().size()));
-        body(out, s);
-        row(out, END);
-        return out.toString();
+        body(out, s, pool);
+        end(out, saved);
+        return new Encoded(out.toString(), pool.written(s));
+    }
+
+    /**
+     * A block to add at the end of a file that holds {@code before}, after which the file reads as {@code saved}:
+     * the session's fields, the items from the first that is not the same instance as the one written there, every
+     * change (naming texts already written by number), and the texts that are new, each a patch from the last version
+     * of its file when that is shorter. Ends in a line break.
+     */
+    public static Encoded append(Written before, SavedSession saved) {
+        Objects.requireNonNull(before, "before");
+        Objects.requireNonNull(saved, "saved");
+        var s = saved.session();
+        var was = keptItems(before.session().items());
+        var now = keptItems(s.items());
+        int from = 0;
+        while (from < was.size() && from < now.size() && was.get(from) == now.get(from)) {
+            from++;
+        }
+        var out = new StringBuilder();
+        var pool = new Pool(before.texts(), before.last());
+        row(out, "block", String.valueOf(from), String.valueOf(now.size()), String.valueOf(s.changes().size()));
+        var u = s.usage();
+        row(out, "head", s.title(), saved.root(), s.phase().name(), s.reply(), s.mode().name(),
+                String.valueOf(u.context()), String.valueOf(u.cached()), String.valueOf(u.output()),
+                String.valueOf(u.window()));
+        items(out, now.subList(from, now.size()), pool);
+        changes(out, s, pool);
+        end(out, saved);
+        return new Encoded(out.toString(), pool.written(s));
+    }
+
+    private static void end(StringBuilder out, SavedSession saved) {
+        var s = saved.session();
+        row(out, END, String.valueOf(saved.saved()), s.title(), String.valueOf(kept(s.items())),
+                String.valueOf(s.changes().size()));
+    }
+
+    /**
+     * The texts written so far while encoding: local mutation inside one encode, never seen from outside. A new
+     * text is written once, as a patch from its path's last text when that is shorter, else whole.
+     */
+    private static final class Pool {
+        private final HashMap<String, Integer> texts;
+        private final HashMap<String, String> last;
+
+        Pool(Map<String, Integer> texts, Map<String, String> last) {
+            this.texts = new HashMap<>(texts);
+            this.last = new HashMap<>(last);
+        }
+
+        String ref(StringBuilder out, String path, String text) {
+            var id = texts.get(text);
+            if (id == null) {
+                id = texts.size();
+                var base = last.get(path);
+                var patch = base == null ? null : TextDelta.patch(base, text);
+                if (patch == null) {
+                    row(out, "text", String.valueOf(id), "", text);
+                } else {
+                    row(out, "text", String.valueOf(id), String.valueOf(texts.get(base)), patch);
+                }
+                texts.put(text, id);
+            }
+            last.put(path, text);
+            return String.valueOf(id);
+        }
+
+        Written written(Session session) {
+            return new Written(session, texts, last);
+        }
     }
 
     /** How many of {@code items} are written: all but the steers still waiting. */
     private static int kept(List<Session.Item> items) {
-        return (int) items.stream().filter(i -> !(i instanceof Session.Steer st && !st.delivered())).count();
+        return keptItems(items).size();
+    }
+
+    private static List<Session.Item> keptItems(List<Session.Item> items) {
+        var out = new ArrayList<Session.Item>(items.size());
+        for (var i : items) {
+            if (!(i instanceof Session.Steer st && !st.delivered())) {
+                out.add(i);
+            }
+        }
+        return out;
     }
 
     /** {@code s}'s items, each sub-agent followed by its own, then its changes. */
-    private static void body(StringBuilder out, Session s) {
-        for (var item : s.items()) {
+    private static void body(StringBuilder out, Session s, Pool pool) {
+        items(out, s.items(), pool);
+        changes(out, s, pool);
+    }
+
+    private static void changes(StringBuilder out, Session s, Pool pool) {
+        s.changes().forEach((key, c) -> {
+            var before = pool.ref(out, c.path(), c.before());
+            var after = pool.ref(out, c.path(), c.after());
+            var accepted = pool.ref(out, c.path(), c.accepted());
+            row(out, "change", key, c.path(), before, after, accepted);
+        });
+    }
+
+    private static void items(StringBuilder out, List<Session.Item> items, Pool pool) {
+        for (var item : items) {
             switch (item) {
                 case Session.User(var text) -> row(out, "item", "user", text);
                 case Session.Steer(var id, var text, var delivered) -> {
@@ -108,7 +258,8 @@ public final class SessionCodec {
                 case Session.Tool(var call, var name, var input, var path, var state, var output) ->
                         row(out, "item", "tool", call, name, input, path, state.name(), output);
                 case Session.Notice(var text, var error) -> row(out, "item", "notice", text, String.valueOf(error));
-                case Session.Checkpoint(var path, var before) -> row(out, "item", "checkpoint", path, before);
+                case Session.Checkpoint(var path, var before) ->
+                        row(out, "item", "checkpoint", path, pool.ref(out, path, before));
                 case Session.Summary(var text) -> row(out, "item", "summary", text);
                 case Session.Plan(var todos) -> row(out, "item", "plan", Todo.render(todos));
                 case Session.SubAgent a -> {
@@ -118,11 +269,10 @@ public final class SessionCodec {
                             String.valueOf(a.seconds()), c.id(), c.title(), c.phase().name(), c.reply(), c.mode().name(),
                             String.valueOf(u.context()), String.valueOf(u.cached()), String.valueOf(u.output()),
                             String.valueOf(u.window()), String.valueOf(kept(c.items())), String.valueOf(c.changes().size()));
-                    body(out, c);
+                    body(out, c, pool);
                 }
             }
         }
-        s.changes().forEach((key, c) -> row(out, "change", key, c.path(), c.before(), c.after(), c.accepted()));
     }
 
     /**
@@ -136,14 +286,50 @@ public final class SessionCodec {
         var head = in.header();
         var items = in.items(head.items(), 0);
         var changes = in.changes(head.changes());
-        in.fields(END, 0);
+        var session = new Session(head.summary().id(), head.summary().title(), items, head.phase(), head.reply(),
+                changes, head.mode(), head.usage());
+        long saved = in.end(head.summary().saved(), session);
+        if (!in.ok()) {
+            return Result.err(in.error());
+        }
+        var at = new SavedSession(session, head.summary().root(), saved);
+        if (in.version() >= 6) {
+            while (in.more()) {
+                var mark = in.mark();
+                var next = in.block(at);
+                if (!in.ok()) {
+                    in.drop(mark);
+                    break;
+                }
+                at = next;
+            }
+        }
         in.finish();
         if (!in.ok()) {
             return Result.err(in.error());
         }
-        var session = new Session(head.summary().id(), head.summary().title(), items, head.phase(), head.reply(),
-                changes, head.mode(), head.usage());
-        return Result.ok(new SavedSession(session.interrupted(), head.summary().root(), head.summary().saved()));
+        return Result.ok(new SavedSession(at.session().interrupted(), at.root(), at.saved()));
+    }
+
+    /**
+     * What a list shows of a file from its first lines ({@code head}) and its last line ({@code last}), which names
+     * the title, the time and the counts as of the block written last. A last line that does not say them (a file
+     * of an older format, or one cut short) leaves what the head says.
+     */
+    public static Result<Summary> summary(String head, String last) {
+        Objects.requireNonNull(last, "last");
+        return summary(head).map(h -> {
+            var cols = last.split("\t", -1);
+            if (cols.length != 5 || !cols[0].equals(END)) {
+                return h;
+            }
+            try {
+                return new Summary(h.id(), unescape(cols[2]), h.root(), Long.parseLong(cols[1]),
+                        Integer.parseInt(cols[3]), Integer.parseInt(cols[4]));
+            } catch (NumberFormatException e) {
+                return h;
+            }
+        });
     }
 
     /** What the file's first lines say, without reading its transcript. */
@@ -164,9 +350,104 @@ public final class SessionCodec {
      */
     private static final class Reader {
         private final String[] lines;
+        private final List<String> texts = new ArrayList<>();
         private int at;
         private String error;
         private int version;
+
+        /** Where a block starts, to drop it and all after it when it does not read. */
+        record Mark(int at, int texts) {
+        }
+
+        Mark mark() {
+            return new Mark(at, texts.size());
+        }
+
+        /** Forgets the fault and everything read from {@code mark} on, and stops reading. */
+        void drop(Mark mark) {
+            error = null;
+            texts.subList(mark.texts(), texts.size()).clear();
+            at = lines.length;
+        }
+
+        /** Whether lines other than a last empty one are left. */
+        boolean more() {
+            return ok() && at < lines.length && !(at == lines.length - 1 && lines[at].isEmpty());
+        }
+
+        /**
+         * The end line after {@code s}; from version 6 it names when the file was saved and repeats the title and the
+         * counts, which must be {@code s}'s, else {@code saved} stands.
+         */
+        long end(long saved, Session s) {
+            if (version < 6) {
+                fields(END, 0);
+                return saved;
+            }
+            var f = fields(END, 4);
+            long at = longValue(f[0]);
+            if (ok() && (!f[1].equals(s.title()) || integer(f[2]) != s.items().size()
+                    || integer(f[3]) != s.changes().size())) {
+                fail("the end does not match what it ends");
+            }
+            return at;
+        }
+
+        /** {@code before} with the next block read over it. */
+        SavedSession block(SavedSession before) {
+            var b = fields("block", 3);
+            int from = count(b[0]);
+            int n = count(b[1]);
+            int m = count(b[2]);
+            var h = fields("head", 9);
+            var phase = choice(Session.Phase.class, h[2]);
+            var mode = choice(Session.Mode.class, h[4]);
+            var usage = new Session.Usage(integer(h[5]), integer(h[6]), integer(h[7]), integer(h[8]));
+            var was = before.session();
+            if (ok() && (from > was.items().size() || from > n)) {
+                fail("a block starts past the items it follows");
+            }
+            if (!ok()) {
+                return before;
+            }
+            var items = new ArrayList<>(was.items().subList(0, from));
+            items.addAll(items(n - from, 0));
+            var changes = changes(m);
+            var session = new Session(was.id(), h[0], items, phase, h[3], changes, mode, usage);
+            return new SavedSession(session, h[1], end(before.saved(), session));
+        }
+
+        /** The text numbered {@code ref}, read earlier in the file. */
+        private String text(String ref) {
+            int n = integer(ref);
+            if (ok() && (n < 0 || n >= texts.size())) {
+                fail("no text " + shown(ref) + " before this line");
+            }
+            return ok() ? texts.get(n) : "";
+        }
+
+        /** Reads a text line: a whole text, or a patch from one read before. */
+        private void textLine(String[] cols) {
+            if (cols.length != 4) {
+                fail("text has " + (cols.length - 1) + " fields, expected 3");
+                return;
+            }
+            if (integer(cols[1]) != texts.size()) {
+                fail("text " + shown(cols[1]) + " is out of order");
+                return;
+            }
+            if (cols[2].isEmpty()) {
+                texts.add(cols[3]);
+                return;
+            }
+            var base = text(cols[2]);
+            var text = ok() ? TextDelta.apply(base, cols[3]) : null;
+            if (text == null) {
+                fail("text " + shown(cols[1]) + " does not fit the text it patches");
+                return;
+            }
+            texts.add(text);
+        }
 
         int version() {
             return version;
@@ -219,20 +500,23 @@ public final class SessionCodec {
         }
 
         private String[] next() {
-            if (!ok()) {
-                return new String[0];
+            while (ok()) {
+                if (at >= lines.length) {
+                    at = lines.length;
+                    fail("the text ends too soon");
+                    break;
+                }
+                var parts = lines[at++].split("\t", -1);
+                var cols = new String[parts.length];
+                for (int i = 0; i < parts.length; i++) {
+                    cols[i] = unescape(parts[i]);
+                }
+                if (version < 6 || !cols[0].equals("text")) {
+                    return cols;
+                }
+                textLine(cols);
             }
-            if (at >= lines.length) {
-                at = lines.length;
-                fail("the text ends too soon");
-                return new String[0];
-            }
-            var parts = lines[at++].split("\t", -1);
-            var cols = new String[parts.length];
-            for (int i = 0; i < parts.length; i++) {
-                cols[i] = unescape(parts[i]);
-            }
-            return cols;
+            return new String[0];
         }
 
         /** Only an empty last line may follow the end. */
@@ -286,7 +570,10 @@ public final class SessionCodec {
         LinkedHashMap<String, FileChange> changes(int n) {
             var changes = new LinkedHashMap<String, FileChange>();
             for (int i = 0; i < n && ok(); i++) {
-                if (version >= 2) {
+                if (version >= 6) {
+                    var f = fields("change", 5);
+                    changes.put(f[0], new FileChange(f[1], text(f[2]), text(f[3]), text(f[4])));
+                } else if (version >= 2) {
                     var f = fields("change", 5);
                     changes.put(f[0], new FileChange(f[1], f[2], f[3], f[4]));
                 } else {
@@ -335,7 +622,8 @@ public final class SessionCodec {
                 case "tool" -> sized(cols, 8) ? new Session.Tool(cols[2], cols[3], cols[4], cols[5],
                         choice(Session.ToolState.class, cols[6]), cols[7]) : bad();
                 case "notice" -> sized(cols, 4) ? new Session.Notice(cols[2], bool(cols[3])) : bad();
-                case "checkpoint" -> sized(cols, 4) ? new Session.Checkpoint(cols[2], cols[3]) : bad();
+                case "checkpoint" -> sized(cols, 4)
+                        ? new Session.Checkpoint(cols[2], version >= 6 ? text(cols[3]) : cols[3]) : bad();
                 case "summary" -> sized(cols, 3) ? new Session.Summary(cols[2]) : bad();
                 case "plan" -> sized(cols, 3) ? new Session.Plan(Todo.parse(cols[2])) : bad();
                 case "subagent" -> subAgent(cols, depth);
