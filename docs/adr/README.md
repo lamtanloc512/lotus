@@ -1,0 +1,61 @@
+# Architecture decision records
+
+> Vietnamese reader copy: [README.vi.md](README.vi.md). Keep both in sync in the same commit.
+
+An ADR is one decision: its date, its status, what led to it and the decision itself, in full. A new decision is
+a new ADR with the next number; a decision that changes an earlier one is a new ADR whose context names the ADR it
+replaces, and the older one's status becomes `Superseded by NNNN`. Small additions to a decision (a law, a test, a
+measurement) go into its ADR. Write each in English with its Vietnamese copy beside it (`NNNN-name.vi.md`), and add its
+line to this index and to the Decisions list in `CLAUDE.md`, all in the same commit.
+
+| ADR | Decision | Date | In short |
+|---|---|---|---|
+| [0001](0001-runtime-model.md) | Runtime model | 2026-12-02 | both handler styles (`Program.simple`, `Program.of`), our own flexbox in `lotus.core`, Skia behind `lotus.render` |
+| [0002](0002-animation.md) | Animation | 2026-12-02 | `lotus.motion` springs; the runtime animates `transition`, `enter`/`exit` (ghosts) and `cycle` (spin, pulse, shimmer); every duration in `lotus.kit.Motion` |
+| [0003](0003-design-system.md) | Design system | 2026-12-02 | views use `lotus.kit` tokens and components only; fonts belong to the theme |
+| [0004](0004-controls.md) | Controls | 2026-12-02 | one pill shape; `Kit.Size` names a row of `Metrics`; one size, one height, radius and baseline |
+| [0005](0005-rows-shrink.md) | Rows shrink | 2026-12-02 | `flex-shrink: 1`, never below min-content; `giveUp(n)` and `keepEnd()` |
+| [0006](0006-text.md) | Text | 2026-12-02 | unhinted glyphs at sub-pixel positions; Skia paragraphs break lines, `SkiaText` draws them |
+| [0007](0007-window-chrome.md) | Window chrome | 2026-12-02 | vector icons (`Icons`, Lucide), a drawn title bar, the macOS menu bar as data (`MacApp`) |
+| [0008](0008-agent-harness.md) | Agent harness | 2026-12-02 | AgentScope's `ReActAgent` with our tools in `lotus-agent`; a pure session model behind `AgentPort` |
+| [0009](0009-sessions-on-disk.md) | Sessions on disk | 2026-12-02 | `SessionCodec`, replay, checkpoints and rewind, review, compaction, queue, plan, permissions, MCP, hooks, skills, subagents, inline assist, prediction, CLI and ACP, worktrees; the Codex and Claude Code backends |
+| [0010](0010-editors.md) | Editors | 2026-12-02 | `Indent` and `Syntax` data (pairs, brackets, comments), TextMate scopes, several selections (`Multi`), wrap and folds (`DisplayMap`, `Folds`) |
+| [0011](0011-editor-menu.md) | Editor menu | 2026-12-02 | Zed's four groups; items that cannot work stay disabled; keys from `PadCommands.keyLabel` |
+| [0012](0012-command-click.md) | Command-click | 2026-12-02 | `Assist.Links` and `Interaction.Held`; `Code.click` decides a jump, the references or a popup |
+| [0013](0013-minimap.md) | Minimap | 2026-12-02 | grab or centre the band and drag past the strip; `MiniScale` |
+| [0014](0014-pictures.md) | Pictures | 2026-12-02 | `Node.Picture` of an `Image` read from its header; decoded once by the renderer |
+| [0015](0015-windows.md) | Windows | 2026-12-02 | JWM and Skia on the GPU in `lotus.desktop`; headless and windowed hosts share `Loop` |
+| [0016](0016-scrolling.md) | Scrolling | 2026-12-02 | offsets are runtime state by `NodeId`; `END` follows new content |
+| [0017](0017-keyboard.md) | Keyboard | 2026-12-02 | bindings as data on boxes, focus in the runtime, controlled text inputs |
+| [0018](0018-git.md) | Git | 2026-12-02 | the git command line with porcelain v2 behind `GitPort`; gutter bars, tints, the Git page, blame, review |
+| [0019](0019-processes.md) | Processes | 2026-12-02 | ptys through the FFM API (`PtyProcesses`), `TermFeed` off the UI thread, `Node.Grid`, `Terminals`, `Tasks` |
+| [0020](0020-commands.md) | Commands | 2026-12-02 | `Command` data, a `Keymap` the user's `~/.lotuspad/keymap` overlays, one `CommandRegistry`, the palette |
+| [0021](0021-looks.md) | Looks | 2026-12-03 | VS Code's Light and Dark Modern by default; `VsTheme` maps any VS Code theme onto the tokens; views name no colour |
+| [0022](0022-pointer-shapes.md) | Pointer shapes | 2026-12-03 | `lotus.api.Cursor` through `Style.cursor`; `Cursors.at`; `SetCursor` only when it changes |
+| [0023](0023-library-sources.md) | Library sources | 2026-12-03 | definitions outside the project open as read-only copies in `~/.lotuspad/sources` (`Library`, jdtls `classFileContents`) |
+| [0024](0024-hover-and-press.md) | Hover and press | 2026-12-03 | `Kit.hover()` and `pressed()` veils; every pressable hovers (`HoverLawTest`) |
+| [0025](0025-buttons.md) | Buttons | 2026-12-03 | flat buttons: PRIMARY, SECONDARY (tonal), OUTLINE, GHOST; Settings rows and the save bar |
+| [0026](0026-links-with-the-command-key.md) | Links with the command key | 2026-12-03 | the lexer picks names, the server confirms a definition (`Code.Answers`) before an underline shows |
+| [0027](0027-panel-widths.md) | Panel widths | 2026-12-03 | the content keeps `CONTENT_BASIS`; side panels are fixed widths with `shrinkTo`; splitters drag 1:1 |
+| [0028](0028-language-servers.md) | Language servers | 2026-12-03 | found on `PATH` or managed in `~/.lotuspad/servers` (`ManagedServers`, `ServerSources`, `Archive`); `servers.json` |
+| [0029](0029-agent-chat.md) | Agent chat | 2026-12-03 | `Style.selectable`, Markdown replies, what folds (`Chat`), one searchable model menu (`ModelMenu`), the right panel's sections |
+| [0030](0030-agent-files.md) | Agent files | 2026-12-03 | the right panel holds the session's changes; every way to a file the agent made opens it |
+| [0031](0031-context-usage.md) | Context usage | 2026-12-03 | `AgentEvent.Usage` as each backend reports it, never made up; `ContextUse`; the effort chip |
+| [0032](0032-gutter-and-hover.md) | Gutter and hover | 2026-12-03 | diff bars, numbers, a fold column; the hover tint after 300 ms; answers cached per text |
+| [0033](0033-sub-agents.md) | Sub-agents | 2026-12-03 | `AgentEvent.SubAgent` and `Within`, a nested `Session.SubAgent`; Codex threads, Claude Code's Task; `SubAgentsView` |
+| [0034](0034-steering.md) | Steering | 2026-12-03 | Enter steers a busy session, ⌘↩ queues; `Session.Steer`; how each backend takes it |
+| [0035](0035-keys.md) | Keys | 2026-12-03 | Zed's shortcuts per platform (`ZedKeys`), sequences (`Chords`), contexts as boxes |
+| [0036](0036-context-menus.md) | Context menus | 2026-12-03 | `Anchor.placement`: at the pointer as macOS does, flipped only when it must |
+| [0037](0037-agent-file-viewer.md) | Agent file viewer | 2026-12-04 | in the Agent view a file opens as a tab of the right panel (`FilePreview`, `Previews`) |
+| [0038](0038-references.md) | References | 2026-12-04 | a results tab of excerpts (`References`, `ReferencesView`), peeked beside; a popup for a short choice |
+| [0039](0039-stability.md) | Stability | 2026-12-04 | a `Fault` per phase, the last good tree stays; `Report` and `Watchdog`; language server and backend time limits; heavy cases bounded |
+| [0040](0040-agent-cost.md) | Agent cost | 2026-12-04 | `TokenBench`, provider caching (`Caching`), plain-text tools, instructions and outputs cut |
+| [0041](0041-compaction-and-context.md) | Compaction and context | 2026-12-04 | a background summary at the model's share (`Compaction`, `CompactAt`); what a request carries (`Context`) |
+| [0042](0042-middle-button.md) | Middle button | 2026-12-04 | `onMiddlePress`; every tab closes with it |
+| [0043](0043-folder-panel-and-editor-panes.md) | Folder panel and editor panes | 2026-12-04 | Zed's row picking (`Picked`, `onPressHeld`), asking the agent about rows, the Editor view's panes |
+| [0044](0044-closing-and-selections.md) | Closing and selections | 2026-12-04 | closing an edited tab asks (`Unsaved.Ask`); a selection marks its other occurrences (`Occurrences`) |
+| [0045](0045-markdown-preview-and-mermaid.md) | Markdown preview and Mermaid | 2026-12-04 | `Pad.Preview` tab drawn by `MarkdownView`; Mermaid flowcharts, sequence, class and state diagrams as `Node.Drawing`, groups laid out as compound graphs |
+| [0046](0046-workspace-restore.md) | Workspace restore | 2026-12-04 | a `Workspace` value per folder: tabs, panes, carets, scroll, folds, sessions, terminals; `--fresh` |
+| [0047](0047-history-menu.md) | History menu | 2026-12-04 | sessions by day (`SessionList`); a file that cannot be read is a quiet row |
+| [0048](0048-status-bar.md) | Status bar | 2026-12-04 | Zed's quiet line (`StatusBar`): page toggles, problems, server activity, caret; give-up ranks |
+| [0049](0049-inline-diff-hunks.md) | Inline diff hunks | 2026-12-04 | `InlineBlock` rows in the editor; a gutter bar opens its change (`Hunks`): stage, restore |

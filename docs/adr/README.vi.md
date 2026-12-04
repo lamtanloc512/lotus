@@ -1,0 +1,61 @@
+# Các quyết định kiến trúc (ADR)
+
+> Bản tiếng Anh cho agent: [README.md](README.md).
+
+Một ADR là một quyết định: ngày, trạng thái, điều dẫn tới nó và toàn bộ quyết định. Quyết định mới là một ADR mới
+với số tiếp theo; quyết định thay đổi một quyết định trước là một ADR mới có phần bối cảnh nêu ADR nó thay thế, và trạng
+thái của ADR cũ thành `Superseded by NNNN`. Bổ sung nhỏ cho một quyết định (một luật, một test, một số đo) thì ghi vào
+ADR của nó. Viết bằng tiếng Anh với bản tiếng Việt bên cạnh (`NNNN-ten.vi.md`), và thêm dòng của nó vào mục lục này và
+vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit.
+
+| ADR | Quyết định | Ngày | Tóm tắt |
+|---|---|---|---|
+| [0001](0001-runtime-model.vi.md) | Mô hình runtime | 2026-12-02 | cả hai kiểu handler (`Program.simple`, `Program.of`), flexbox tự viết trong `lotus.core`, Skia sau `lotus.render` |
+| [0002](0002-animation.vi.md) | Animation | 2026-12-02 | spring của `lotus.motion`; runtime animate `transition`, `enter`/`exit` (bóng ma) và `cycle` (spin, pulse, shimmer); mọi thời lượng trong `lotus.kit.Motion` |
+| [0003](0003-design-system.vi.md) | Design system | 2026-12-02 | view chỉ dùng token và component của `lotus.kit`; font thuộc về theme |
+| [0004](0004-controls.vi.md) | Control | 2026-12-02 | một hình viên thuốc; `Kit.Size` đặt tên một hàng `Metrics`; cùng cỡ thì cùng chiều cao, bo góc và baseline |
+| [0005](0005-rows-shrink.vi.md) | Hàng co | 2026-12-02 | `flex-shrink: 1`, không dưới min-content; `giveUp(n)` và `keepEnd()` |
+| [0006](0006-text.vi.md) | Chữ | 2026-12-02 | glyph không hinting ở vị trí lẻ pixel; đoạn văn Skia ngắt dòng, `SkiaText` vẽ |
+| [0007](0007-window-chrome.vi.md) | Khung cửa sổ | 2026-12-02 | icon vector (`Icons`, Lucide), thanh tiêu đề tự vẽ, menu bar macOS là dữ liệu (`MacApp`) |
+| [0008](0008-agent-harness.vi.md) | Harness cho agent | 2026-12-02 | `ReActAgent` của AgentScope với tool của ta trong `lotus-agent`; model phiên thuần sau `AgentPort` |
+| [0009](0009-sessions-on-disk.vi.md) | Phiên trên đĩa | 2026-12-02 | `SessionCodec`, replay, checkpoint và rewind, review, nén, hàng đợi, plan, quyền, MCP, hook, skill, subagent, inline assist, đoán dòng, CLI và ACP, worktree; backend Codex và Claude Code |
+| [0010](0010-editors.vi.md) | Editor | 2026-12-02 | dữ liệu `Indent` và `Syntax` (cặp, ngoặc, chú thích), scope TextMate, nhiều vùng chọn (`Multi`), wrap và fold (`DisplayMap`, `Folds`) |
+| [0011](0011-editor-menu.vi.md) | Menu của editor | 2026-12-02 | bốn nhóm của Zed; mục không dùng được thì vẫn hiện, bị tắt; phím lấy từ `PadCommands.keyLabel` |
+| [0012](0012-command-click.vi.md) | Command-click | 2026-12-02 | `Assist.Links` và `Interaction.Held`; `Code.click` quyết định nhảy, liệt kê tham chiếu hay hiện popup |
+| [0013](0013-minimap.vi.md) | Minimap | 2026-12-02 | nắm hoặc căn giữa băng rồi kéo cả ra ngoài dải; `MiniScale` |
+| [0014](0014-pictures.vi.md) | Ảnh | 2026-12-02 | `Node.Picture` của một `Image` đọc từ header; renderer giải mã một lần |
+| [0015](0015-windows.vi.md) | Cửa sổ | 2026-12-02 | JWM và Skia trên GPU trong `lotus.desktop`; host headless và host cửa sổ dùng chung `Loop` |
+| [0016](0016-scrolling.vi.md) | Cuộn | 2026-12-02 | độ cuộn là state của runtime theo `NodeId`; `END` bám theo nội dung mới |
+| [0017](0017-keyboard.vi.md) | Bàn phím | 2026-12-02 | phím tắt là dữ liệu trên box, focus nằm trong runtime, ô nhập được điều khiển |
+| [0018](0018-git.vi.md) | Git | 2026-12-02 | git dòng lệnh với porcelain v2 sau `GitPort`; thanh ở lề, tô màu, trang Git, blame, review |
+| [0019](0019-processes.vi.md) | Tiến trình | 2026-12-02 | pty qua FFM API (`PtyProcesses`), `TermFeed` ngoài UI thread, `Node.Grid`, `Terminals`, `Tasks` |
+| [0020](0020-commands.vi.md) | Lệnh | 2026-12-02 | dữ liệu `Command`, `Keymap` được `~/.lotuspad/keymap` của người dùng phủ lên, một `CommandRegistry`, palette |
+| [0021](0021-looks.vi.md) | Looks | 2026-12-03 | mặc định Light và Dark Modern của VS Code; `VsTheme` ánh xạ theme VS Code bất kỳ vào token; view không gọi tên màu |
+| [0022](0022-pointer-shapes.vi.md) | Hình dạng con trỏ chuột | 2026-12-03 | `lotus.api.Cursor` qua `Style.cursor`; `Cursors.at`; `SetCursor` chỉ khi đổi |
+| [0023](0023-library-sources.vi.md) | Mã nguồn thư viện | 2026-12-03 | định nghĩa ngoài dự án mở thành bản chỉ đọc trong `~/.lotuspad/sources` (`Library`, `classFileContents` của jdtls) |
+| [0024](0024-hover-and-press.vi.md) | Hover và nhấn | 2026-12-03 | lớp phủ `Kit.hover()` và `pressed()`; mọi thứ nhấn được đều có hover (`HoverLawTest`) |
+| [0025](0025-buttons.vi.md) | Nút | 2026-12-03 | nút phẳng: PRIMARY, SECONDARY (tonal), OUTLINE, GHOST; hàng Settings và thanh lưu |
+| [0026](0026-links-with-the-command-key.vi.md) | Liên kết với phím lệnh | 2026-12-03 | lexer chọn tên, server xác nhận có định nghĩa (`Code.Answers`) rồi mới gạch chân |
+| [0027](0027-panel-widths.vi.md) | Độ rộng các panel | 2026-12-03 | nội dung giữ `CONTENT_BASIS`; panel hai bên rộng cố định với `shrinkTo`; splitter kéo 1:1 |
+| [0028](0028-language-servers.vi.md) | Language server | 2026-12-03 | tìm trên `PATH` hoặc tự quản lý trong `~/.lotuspad/servers` (`ManagedServers`, `ServerSources`, `Archive`); `servers.json` |
+| [0029](0029-agent-chat.vi.md) | Chat của agent | 2026-12-03 | `Style.selectable`, câu trả lời Markdown, những gì gập (`Chat`), một menu model tìm được (`ModelMenu`), các phần của panel phải |
+| [0030](0030-agent-files.vi.md) | Agent files | 2026-12-03 | panel phải giữ các thay đổi của phiên; mọi lối tới file agent tạo đều mở được nó |
+| [0031](0031-context-usage.vi.md) | Context usage | 2026-12-03 | `AgentEvent.Usage` đúng như mỗi backend báo, không bịa; `ContextUse`; chip effort |
+| [0032](0032-gutter-and-hover.vi.md) | Lề và hover | 2026-12-03 | thanh diff, số dòng, cột fold; tô hover sau 300 ms; câu trả lời được nhớ theo văn bản |
+| [0033](0033-sub-agents.vi.md) | Sub-agents | 2026-12-03 | `AgentEvent.SubAgent` và `Within`, `Session.SubAgent` lồng nhau; thread của Codex, Task của Claude Code; `SubAgentsView` |
+| [0034](0034-steering.vi.md) | Steering | 2026-12-03 | Enter lái phiên đang chạy, ⌘↩ xếp hàng; `Session.Steer`; cách từng backend nhận |
+| [0035](0035-keys.vi.md) | Phím | 2026-12-03 | phím tắt của Zed theo nền tảng (`ZedKeys`), chuỗi phím (`Chords`), context là box |
+| [0036](0036-context-menus.vi.md) | Menu chuột phải | 2026-12-03 | `Anchor.placement`: tại con trỏ như macOS, chỉ lật khi buộc phải |
+| [0037](0037-agent-file-viewer.vi.md) | Agent file viewer | 2026-12-04 | trong chế độ Agent, file mở thành tab của panel phải (`FilePreview`, `Previews`) |
+| [0038](0038-references.vi.md) | Tham chiếu | 2026-12-04 | tab kết quả gồm các đoạn trích (`References`, `ReferencesView`), xem lướt ở pane bên; popup khi ít lựa chọn |
+| [0039](0039-stability.vi.md) | Ổn định | 2026-12-04 | `Fault` theo từng pha, cây tốt gần nhất vẫn hiện; `Report` và `Watchdog`; giới hạn thời gian cho language server và backend; trường hợp nặng có chặn |
+| [0040](0040-agent-cost.vi.md) | Chi phí agent | 2026-12-04 | `TokenBench`, cache theo nhà cung cấp (`Caching`), tool trả văn bản thuần, cắt instruction và output |
+| [0041](0041-compaction-and-context.vi.md) | Nén hội thoại và context | 2026-12-04 | tóm tắt chạy nền khi tới ngưỡng của model (`Compaction`, `CompactAt`); một request mang gì (`Context`) |
+| [0042](0042-middle-button.vi.md) | Nút giữa chuột | 2026-12-04 | `onMiddlePress`; mọi tab đóng bằng nút này |
+| [0043](0043-folder-panel-and-editor-panes.vi.md) | Panel thư mục và các pane của trình soạn thảo | 2026-12-04 | chọn hàng như Zed (`Picked`, `onPressHeld`), hỏi agent về các hàng, các pane của chế độ Editor |
+| [0044](0044-closing-and-selections.vi.md) | Đóng tab và vùng chọn | 2026-12-04 | đóng tab đã sửa thì hỏi (`Unsaved.Ask`); vùng chọn đánh dấu các chỗ trùng (`Occurrences`) |
+| [0045](0045-markdown-preview-and-mermaid.vi.md) | Xem trước Markdown và Mermaid | 2026-12-04 | tab `Pad.Preview` vẽ bằng `MarkdownView`; flowchart, sequence, class và state diagram Mermaid thành `Node.Drawing`, nhóm xếp như đồ thị lồng |
+| [0046](0046-workspace-restore.vi.md) | Khôi phục không gian làm việc | 2026-12-04 | giá trị `Workspace` theo thư mục: tab, pane, caret, cuộn, fold, phiên, terminal; `--fresh` |
+| [0047](0047-history-menu.vi.md) | Menu History | 2026-12-04 | phiên theo ngày (`SessionList`); file không đọc được là một hàng lặng |
+| [0048](0048-status-bar.vi.md) | Thanh trạng thái | 2026-12-04 | dòng lặng của Zed (`StatusBar`): nút trang, lỗi, hoạt động của server, caret; hạng nhường |
+| [0049](0049-inline-diff-hunks.vi.md) | Hunk diff tại chỗ | 2026-12-04 | hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore |

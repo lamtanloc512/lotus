@@ -1,0 +1,10 @@
+# 11. Editor menu
+
+> Vietnamese reader copy: [0011-editor-menu.vi.md](0011-editor-menu.vi.md). Keep both in sync in the same commit.
+
+- **Date:** 2026-12-02
+- **Status:** Accepted
+
+## Decision
+
+the right-click menu on text (`Menus.text`) has Zed's four groups in Zed's order (go to definition, declaration, type definition, implementation, references, incoming and outgoing calls; rename, format, format selection, quick fix, add to agent thread; cut, copy, copy and trim, paste; reveal in the Finder, open in a terminal, copy permalink, file history) with Lotuspad's own items (symbol pickers, back, forward, problems, select all, find) in the group they belong to. An item that cannot work now stays, disabled: no server for the file (`Menus.Text.served`, asked when the menu opens, because a view cannot ask), no selection, no repository or remote (from `Changes.Repo`, which keeps the `origin` remote beside the status). Each row's keys come from `PadCommands.keyLabel`, written for the platform from the key map (a `Press` command's own keystroke on that platform, else the first binding), never typed into the menu. A command's row shows its first one-stroke key, else its first sequence as Zed writes it (`⌘K ⌘H`); the keys are Zed's (see Keys below). A focused editor takes Option-letters for text, so the key map's Option-letter bindings are handed over as the editor's captures (`Code.optionLetters`). `Pad.Caret`'s `Position` carries the selection's anchor (`start()`, `end()`, `backwards()`): a selection made backwards has its caret at its start, which `index - selected` used to get wrong. A reference to lines is `@path:12-20` in the composer (`Harness.mention`). Calls and references open a results tab (see References, 2026-12-04); a file's commits are the only thing the references bar (`Code.Listing`: `Nothing` or `Commits`) lists; a commit's diff opens in the agent's diff dialog (`Harness.CommitView`). Copy and Trim (`CopyTrim`), the selected lines (`SelectedLines`) and permalinks (`lotus.git.Permalink`) are pure functions with property tests.
