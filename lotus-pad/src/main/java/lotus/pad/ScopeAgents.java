@@ -168,15 +168,27 @@ final class ScopeAgents implements AgentPort {
         }
     }
 
-    /** The MCP servers the user's {@code ~/.lotuspad/mcp.json} lists, and what could not be read of it. */
+    /**
+     * The MCP servers the user's {@code ~/.lotuspad/mcp.json} lists, then those of the plugins that are on, and what
+     * could not be read of them.
+     */
     lotus.agent.McpServers.Read mcpServers() {
         var file = settingsFolder.resolve("mcp.json");
+        lotus.agent.McpServers.Read own;
         try {
-            return java.nio.file.Files.isRegularFile(file) ? lotus.agent.McpServers.parse(java.nio.file.Files.readString(file))
+            own = java.nio.file.Files.isRegularFile(file) ? lotus.agent.McpServers.parse(java.nio.file.Files.readString(file))
                     : new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of());
         } catch (IOException e) {
-            return new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of("mcp.json: " + e.getMessage()));
+            own = new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of("mcp.json: " + e.getMessage()));
         }
+        var installed = lotus.agent.PluginStore.of(settingsFolder).installed();
+        var plugins = lotus.agent.PluginStore.servers(installed.enabled());
+        var servers = new java.util.ArrayList<>(own.servers());
+        servers.addAll(plugins.servers());
+        var problems = new java.util.ArrayList<>(own.problems());
+        installed.problems().forEach(x -> problems.add("plugins: " + x));
+        plugins.problems().forEach(x -> problems.add("plugins: " + x));
+        return new lotus.agent.McpServers.Read(servers, problems);
     }
 
     /** The language servers whose problems the agent is told of after its edits. */

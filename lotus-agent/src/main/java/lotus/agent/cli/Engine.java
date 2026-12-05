@@ -93,8 +93,13 @@ public interface Engine extends AutoCloseable {
         var agents = Agents.of(dir, settings, AgentOptions.DEFAULT, tokens);
         var home = AgentSettings.file().getParent();
         read(home.resolve("hooks.json")).map(lotus.agent.Hooks::parse).ifPresent(h -> agents.hooks(h.afterEdit()));
-        read(home.resolve("mcp.json")).map(lotus.agent.McpServers::parse).ifPresent(m -> agents.connect(m.servers(),
-                Map.of("PATH", String.join(java.io.File.pathSeparator, path.stream().map(Path::toString).toList()))));
+        var servers = new java.util.ArrayList<lotus.agent.McpServers.Server>();
+        read(home.resolve("mcp.json")).map(lotus.agent.McpServers::parse).ifPresent(m -> servers.addAll(m.servers()));
+        servers.addAll(lotus.agent.PluginStore.servers(lotus.agent.PluginStore.of(home).installed().enabled()).servers());
+        if (!servers.isEmpty()) {
+            agents.connect(servers, Map.of("PATH", String.join(java.io.File.pathSeparator,
+                    path.stream().map(Path::toString).toList())));
+        }
         // the command line keeps no conversation between runs: each session's memory lives under a key of this
         // process alone, deleted when the engine closes
         var launch = "cli-" + java.util.UUID.randomUUID() + "-";
