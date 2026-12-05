@@ -171,8 +171,20 @@ final class Menus {
     record Pin(int index, boolean on) implements Msg {
     }
 
-    /** Show {@code path} in the folder panel: its folders opened. */
+    /** Select {@code path} in the Files page and scroll to it, opening its parent folders. */
     record RevealInPanel(Path path) implements Msg {
+    }
+
+    /** The target of the Editor's reveal button and command, when its tab has a file in this project. */
+    static Optional<Pad.Msg> revealActive(Pad.Model m) {
+        if (m.harness().view() != Harness.View.EDITOR) {
+            return Optional.empty();
+        }
+        return m.tab().flatMap(Pad.Tab::path).filter(p -> inProject(m, p)).map(RevealInPanel::new);
+    }
+
+    private static boolean inProject(Pad.Model m, Path path) {
+        return path.startsWith(m.root()) && !path.equals(m.root());
     }
 
     /** Open {@code path} in the app the system opens it with. */
@@ -389,6 +401,9 @@ final class Menus {
                 yield Next.of(m.docs(docs, docs.indexOf(d)));
             }
             case RevealInPanel(var path) -> {
+                if (!inProject(m, path)) {
+                    yield Next.of(m);
+                }
                 var expanded = new java.util.HashSet<>(m.expanded());
                 Cmd<Pad.Msg> lists = Cmd.none();
                 for (var p = path.getParent(); p != null && p.startsWith(m.root()); p = p.getParent()) {
@@ -397,7 +412,10 @@ final class Menus {
                         lists = lists.combine(Pad.list(p));
                     }
                 }
-                yield Next.of(m.tree(m.listings(), expanded).sidebar(true), lists);
+                var files = GitPanel.update(m, new GitPanel.Show(false), env).state();
+                var projects = files.projects();
+                yield Next.of(files.tree(m.listings(), expanded)
+                        .projects(projects.picked(projects.picked().reveal(path))), lists);
             }
             case OpenDefault(var path) -> Next.of(m, run(() -> shell.open(path), "Open " + path.getFileName()));
             case OpenTerminal(var folder) -> Next.of(m, run(() -> shell.terminal(folder), "Open a terminal"));
@@ -626,7 +644,9 @@ final class Menus {
                     out.add(item("Keep Open", new Pad.Keep(i)));
                 }
                 d.path().ifPresent(p -> {
-                    out.add(item("Reveal in Project Panel", new RevealInPanel(p)));
+                    if (inProject(m, p)) {
+                        out.add(item("Reveal in Project Panel", new RevealInPanel(p)).icon(Icons.CROSSHAIR));
+                    }
                     out.add(item("Open in Terminal", new OpenTerminal(p.getParent())).icon(Icons.TERMINAL));
                 });
             }

@@ -2302,7 +2302,7 @@ public final class Interaction {
                 TextSelections.kept(s.sweep(), measured));
         // a box that asks to be revealed scrolls into view when it appears: a list's chosen row, moved by the keyboard
         var shown = revealing.stream().filter(t -> !seenBefore.contains(t.id())).findFirst();
-        return shown.isPresent() && !seenBefore.isEmpty() ? reveal(out, shown.get(), laidOut) : out;
+        return shown.isPresent() ? reveal(out, shown.get(), laidOut) : out;
     }
 
     /**

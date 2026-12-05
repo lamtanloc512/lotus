@@ -183,10 +183,14 @@ final class PadView {
         if (m.projects().outline().shown()) {
             return ui.column(Outline.view(m, k)).width(m.prefs().sidebar());
         }
-        var header = header(k, name);
+        var revealAction = Menus.revealActive(m).map(msg -> k.iconButton(Icons.CROSSHAIR, msg, Kit.Size.XS));
+        var header = header(k, name, revealAction);
+        var reveal = picked.reveal().orElse(null);
+        var selected = reveal == null ? current : reveal.path();
         float tall = treeRow(m.prefs());
         var face = Style.empty().fontSize(treeSize(m.prefs()));
-        var tree = ui.column(ui.each(rows, r -> r.hidden() > 0 ? r.path() + "\u2026" : r.path().toString(), r -> {
+        var tree = ui.column(ui.each(rows, r -> r.hidden() > 0 ? r.path() + "\u2026"
+                : reveal != null && r.path().equals(reveal.path()) ? reveal : r.path().toString(), r -> {
             // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
             var indent = guides(k, r.depth(), m.prefs().options().integer("project_panel.indent_size"),
                     m.prefs().options().text("project_panel.indent_guides.show").equals("always"), tall);
@@ -206,7 +210,7 @@ final class PadView {
             // a plain click picks the row alone; the command key adds or takes it away, Shift picks a range, as Zed
             Msg press = new Menus.PickOne(r.path(), r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false));
             Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
-            boolean lit = picked.several() ? picked.holds(r.path()) : r.path().equals(current);
+            boolean lit = picked.several() ? picked.holds(r.path()) : r.path().equals(selected);
             var row = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER),
                     label, "", lit, press).height(tall);
             row = named(row, face);
@@ -219,6 +223,9 @@ final class PadView {
                     .onPressHeld("mod", new Menus.PickMore(r.path()))
                     .onPressHeld("shift", new Menus.PickRange(r.path()))
                     .onContextMenu(a -> new Menus.ShowMenu(target, a));
+            if (reveal != null && r.path().equals(reveal.path())) {
+                item = item.revealed();
+            }
             return r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
         })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY().scrollX(); // no gap: the guides run on
         return ui.column(header, tree).width(m.prefs().sidebar())
@@ -240,9 +247,15 @@ final class PadView {
 
     /** A sidebar page's title row: what the page is, in small capitals, as high as the tabs beside it. */
     static Node.Box<Msg> header(Kit<Msg> k, String title) {
+        return header(k, title, Optional.empty());
+    }
+
+    private static Node.Box<Msg> header(Kit<Msg> k, String title, Optional<Node.Box<Msg>> action) {
         var t = k.theme();
-        return k.ui().row(k.text(title.toUpperCase(Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
-                        .color(t.mutedForeground()).maxLines(1).grow(1))
+        var label = k.text(title.toUpperCase(Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
+                .color(t.mutedForeground()).maxLines(1).grow(1);
+        return action.map(button -> k.ui().row(k.ui().row(label).clip().grow(1).giveUp(1), button))
+                .orElseGet(() -> k.ui().row(label))
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)));
     }
 

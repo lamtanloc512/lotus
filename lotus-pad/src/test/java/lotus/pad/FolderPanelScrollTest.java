@@ -9,6 +9,7 @@ import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
+import lotus.core.Measured;
 import lotus.core.Scrolling;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -47,6 +48,56 @@ class FolderPanelScrollTest {
         assertThat(text(app.overlay().placed().root(), LONG).bounds().x()).isEqualTo(before - max);
         assertThat(app.overlay().scrollbars()).anySatisfy(b -> assertThat(b.bounds().width())
                 .isGreaterThan(b.bounds().height()));
+    }
+
+    @Example
+    void revealingAnEditorFileOpensTheFilesPageAndScrollsToItsRow() throws IOException {
+        var root = Files.createTempDirectory("lotuspad-reveal").toRealPath();
+        for (int i = 0; i < 30; i++) {
+            Files.createDirectory(root.resolve("folder-" + i));
+        }
+        var file = Files.createDirectories(root.resolve("zzz/deep")).resolve("Current.txt");
+        Files.writeString(file, "hello");
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), Pad.Env.quitting(() -> { }),
+                PadView.Chrome.PLAIN, Prefs.DEFAULT), Size.of(1000, 400), TextMeasurer.monospace(),
+                Platform.MAC, true).settle();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Pad.Open(file)).settle();
+        app.send(new StatusBar.Page(Workspace.Page.SEARCH)).settle();
+
+        app.send(new Menus.RevealInPanel(file)).settle();
+        assertThat(Workspace.page(app.state())).isEqualTo(Workspace.Page.FILES);
+        var tree = tree(app.laidOut()).bounds();
+        var row = text(tree(app.overlay().placed()), "Current.txt").bounds();
+        assertThat(row.y()).isGreaterThanOrEqualTo(tree.y());
+        assertThat(row.bottom()).isLessThanOrEqualTo(tree.bottom());
+        assertThat(app.state().tab().flatMap(Pad.Tab::path)).contains(file);
+
+        app.scroll(tree.x() + 20, tree.y() + 10, -10_000).idle();
+        assertThat(text(tree(app.overlay().placed()), "Current.txt").bounds().y())
+                .isGreaterThan(tree.bottom());
+        var button = tooltip(app.overlay().placed().root(), "Reveal Active File in Project Panel");
+        assertThat(button).isNotNull();
+        var at = button.bounds().center();
+        app.click(at.x(), at.y()).settle();
+        assertThat(text(tree(app.overlay().placed()), "Current.txt").bounds().bottom())
+                .isLessThanOrEqualTo(tree.bottom());
+    }
+
+    private static LayoutBox<?> tree(Measured<?> measured) {
+        return Scrolling.boxes(measured).values().stream().filter(Scrolling::sideways).findFirst().orElseThrow();
+    }
+
+    private static LayoutBox<?> tooltip(LayoutBox<?> box, String label) {
+        if (box.content() instanceof Node.Box<?> node && node.style().tooltip().filter(label::equals).isPresent()) {
+            return box;
+        }
+        for (var child : box.children()) {
+            var found = tooltip(child, label);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     private static LayoutBox<?> text(LayoutBox<?> box, String content) {

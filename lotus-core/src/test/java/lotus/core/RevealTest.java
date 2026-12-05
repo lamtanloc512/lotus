@@ -42,6 +42,13 @@ class RevealTest {
     }
 
     @Example
+    void aFirstRevealWorksWithoutAnAutofocusedControl() {
+        var app = list(-1);
+        app.send(n -> 60).settle().idle();
+        assertThat(top(app, 60)).isBetween(0f, 170f);
+    }
+
+    @Example
     void aRowAboveScrollsBackUp() {
         var app = list(0);
         app.send(n -> 90).settle().send(n -> 3).settle().idle();

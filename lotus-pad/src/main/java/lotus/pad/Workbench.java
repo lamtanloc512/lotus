@@ -259,8 +259,15 @@ final class Workbench {
     static Next<Model, Pad.Msg> reveal(Model before, Next<Model, Pad.Msg> next) {
         var m = next.state();
         var file = m.tab().flatMap(Pad.Tab::path);
-        if (file.isEmpty() || file.equals(before.tab().flatMap(Pad.Tab::path)) || !on(m, "project_panel.auto_reveal_entries")
-                || !file.get().startsWith(m.root())) {
+        if (file.equals(before.tab().flatMap(Pad.Tab::path))) {
+            return next;
+        }
+        var projects = m.projects();
+        if (projects.picked().reveal().isPresent()) {
+            m = m.projects(projects.picked(projects.picked().withoutReveal()));
+            next = Next.of(m, next.cmd());
+        }
+        if (file.isEmpty() || !on(m, "project_panel.auto_reveal_entries") || !file.get().startsWith(m.root())) {
             return next;
         }
         var expanded = new HashSet<>(m.expanded());

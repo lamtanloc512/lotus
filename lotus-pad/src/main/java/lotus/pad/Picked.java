@@ -13,13 +13,34 @@ import java.util.Optional;
  *
  * @param paths  what is picked, in the order picked, each once
  * @param anchor where a Shift range starts: the last row clicked without Shift
+ * @param reveal a row explicitly selected from an editor tab
  */
-record Picked(List<Path> paths, Optional<Path> anchor) {
+record Picked(List<Path> paths, Optional<Path> anchor, Optional<Reveal> reveal) {
     static final Picked NONE = new Picked(List.of(), Optional.empty());
 
     Picked {
         paths = List.copyOf(new LinkedHashSet<>(paths));
         Objects.requireNonNull(anchor, "anchor");
+        Objects.requireNonNull(reveal, "reveal");
+    }
+
+    Picked(List<Path> paths, Optional<Path> anchor) {
+        this(paths, anchor, Optional.empty());
+    }
+
+    /** The row to scroll to, with a fresh identity on each request. */
+    record Reveal(Path path, long request) {
+    }
+
+    /** Picks one row and asks the tree to bring it into view. */
+    Picked reveal(Path path) {
+        long request = reveal.map(Reveal::request).orElse(0L) + 1;
+        return new Picked(List.of(path), Optional.of(path), Optional.of(new Reveal(path, request)));
+    }
+
+    /** Keeps the selection anchor after the editor switches tabs. */
+    Picked withoutReveal() {
+        return new Picked(paths, anchor);
     }
 
     /** {@code path} alone, the anchor of the next range. */

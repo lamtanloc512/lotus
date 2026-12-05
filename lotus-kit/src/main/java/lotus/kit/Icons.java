@@ -21,6 +21,10 @@ public final class Icons {
     public static final Icon CHEVRON_DOWN = Icon.lucide("chevron-down",
             "m6 9 6 6 6-6");
 
+    /** Lucide {@code crosshair}. */
+    public static final Icon CROSSHAIR = Icon.lucide("crosshair",
+            "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z", "M22 12h-4", "M6 12H2", "M12 6V2", "M12 22v-4");
+
     /** Lucide {@code folder}. */
     public static final Icon FOLDER = Icon.lucide("folder",
             "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z");

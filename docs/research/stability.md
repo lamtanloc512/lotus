@@ -162,6 +162,8 @@ What changed:
 
 Still growing with the transcript: the view (memo lookups for every item, 8.6 ms at 8,000 items) and the layout (the measured size of every item, 4.1 ms). The runtime's steps no longer do.
 
+The Files header's reveal action ([ADR 0043](../adr/0043-folder-panel-and-editor-panes.md)) reuses the runtime's scroll-to-row behavior. Two macOS Apple Silicon `LongBench frames` runs measured transcript refresh at 500 items at 0.22–0.23 ms and 228–231 KB per call before, and 0.27–0.28 ms and 228–229 KB after. At 2,000 items, refresh measured 0.16–0.18 ms and 215–217 KB before, and 0.22–0.23 ms and 215–217 KB after. These are ranges of run medians for time and means for allocation. Both revisions placed 356 boxes at 500 items and 360 at 2,000.
+
 ### Memory
 
 `SoakTest` measures the heap after `System.gc()`:

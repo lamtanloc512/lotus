@@ -82,6 +82,8 @@ final class PadCommands {
                         m.tab().flatMap(Pad.Tab::path).<Msg>map(Menus.RenameStart::new).orElse(new Pad.PanelClose()))),
                 Command.when("file.reveal", Menus.finder(), "File", m -> m.doc().flatMap(Pad.Doc::path)
                         .map(Menus.Reveal::new)),
+                Command.when("file.reveal-in-project", "Reveal Active File in Project Panel", "File",
+                        Menus::revealActive),
                 Command.when("file.open-terminal", "Open in Terminal", "File", m -> m.doc().flatMap(Pad.Doc::path)
                         .map(p -> new Menus.OpenTerminal(p.getParent()))),
                 Command.send("agent.stop", "Stop", "Agent", new Harness.Stop()),

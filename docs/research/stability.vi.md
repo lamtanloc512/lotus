@@ -162,6 +162,8 @@ Output của tool được giữ tối đa 64 KB, đầu và đuôi. Với một
 
 Vẫn tăng theo transcript: view (tra memo cho mọi mục, 8,6 ms ở 8.000 mục) và layout (kích thước đã đo của mọi mục, 4,1 ms). Các bước của runtime thì không còn.
 
+Nút định vị tệp trên thanh Files ([ADR 0043](../adr/0043-folder-panel-and-editor-panes.vi.md)) dùng lại cơ chế cuộn đến dòng của runtime. Hai lượt chạy `LongBench frames` trên macOS Apple Silicon đo refresh của transcript ở 500 mục mất 0,22–0,23 ms và cấp phát 228–231 KB mỗi lần trước thay đổi, rồi 0,27–0,28 ms và 228–229 KB sau thay đổi. Ở 2.000 mục, refresh mất 0,16–0,18 ms và cấp phát 215–217 KB trước, rồi 0,22–0,23 ms và 215–217 KB sau. Các khoảng thời gian lấy theo trung vị từng lượt chạy, còn cấp phát lấy theo trung bình. Cả hai phiên bản đặt 356 box ở 500 mục và 360 box ở 2.000 mục.
+
 ### Bộ nhớ
 
 `SoakTest` đo heap sau `System.gc()`:
