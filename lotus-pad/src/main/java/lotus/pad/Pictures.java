@@ -155,7 +155,7 @@ final class Pictures {
             var picture = ui.row(ui.picture(image).size(image.width() * scale, image.height() * scale)
                     .background(ground));
             body = ui.column(ui.spacer(), ui.row(ui.spacer(), picture, ui.spacer()), ui.spacer())
-                    .padding(pad).grow(1).scrollY().scrollX();
+                    .padding(pad).grow(1).scrollY().scrollX().pans();
         }
         body = body.onZoom(p -> new Magnify(key, p.factor(),
                 fitted(image.width(), image.height(), p.width() - 2 * pad, p.height() - 2 * pad)));

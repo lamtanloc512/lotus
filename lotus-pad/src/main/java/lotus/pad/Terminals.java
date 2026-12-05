@@ -1084,10 +1084,25 @@ final class Terminals {
                         note, k.iconButton(Icons.X, new Toggle(), Kit.Size.XS))
                 .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
         var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(lotus.api.Axis.COLUMN, Resize::new);
-        var panel = ui.column(edge, k.separator(), ui.column(bar, body).grow(1).key(Panes.DOCK_KEY))
+        var panel = ui.column(edge, k.separator(), ui.stack(ui.column(bar, body).grow(1), dropHere(m, k)).grow(1)
+                        .key(Panes.DOCK_KEY))
                 .height(s.height()).shrinkTo(MIN);
         // a terminal's copy keys; a tab of the editor area keeps its own
         return Optional.of(doc.isPresent() ? panel : panel.onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy()));
+    }
+
+    /**
+     * Over the panel, while a tab of the editor area is dragged onto it: the panel tinted as a pane's editor is where
+     * a dropped tab would land (`PadView.droppable`), so the drop shows before the button comes up. Takes no input.
+     */
+    private static Node<Pad.Msg> dropHere(Pad.Model m, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        if (m.panes().drop().filter(Panes.Drop::dock).isEmpty()) {
+            return ui.column().passThrough(true);
+        }
+        return ui.column(ui.column().grow(1).background(t.primary().withAlpha(0.16)).border(2, t.primary().withAlpha(0.6))
+                .radius(t.radius()).key("dock-drop")).grow(1).passThrough(true);
     }
 
     /**

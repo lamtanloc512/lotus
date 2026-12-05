@@ -692,7 +692,9 @@ public final class Interaction {
         State<M> next = switch (event) {
             case PointerInput(var e) -> {
                 var keys = new ArrayList<String>();
-                var after = pointer(state, held(state, e, measured), measured, text, platform, out, keys);
+                var start = state.pointer() instanceof Pointer.Panning<M> p && e instanceof Pointer.Move(var at)
+                        ? panned(state, p.target(), at.x() - p.last().x(), at.y() - p.last().y(), laidOut) : state;
+                var after = pointer(start, held(start, e, measured), measured, text, platform, out, keys);
                 for (var k : keys) { // a menu item's Cut, Copy or Paste, for the focused field
                     after = key(after, Keystroke.parse(k, platform), laidOut, placed(after, laidOut), platform, text, out);
                 }
@@ -2587,6 +2589,39 @@ public final class Interaction {
             }
         }
         return state;
+    }
+
+    /**
+     * The pointer moved by {@code dx}, {@code dy} while panning {@code target} ({@link Pointer.Panning}): the box
+     * scrolls the other way by as much, at once, within its range, as a hand pushing what it shows.
+     */
+    private static <M> State<M> panned(State<M> s, LayoutBox<M> target, float dx, float dy, Measured<M> laidOut) {
+        for (var e : Scrolling.boxes(laidOut).entrySet()) {
+            var box = e.getValue();
+            if (box.content() != target.content()) {
+                continue;
+            }
+            var id = e.getKey();
+            var state = s;
+            if (dy != 0 && Scrolling.anchor(box).isPresent()) {
+                float from = offset(state, id, box);
+                float to = Math.clamp(from - dy, 0, Scrolling.maxOffset(box));
+                if (to != from) {
+                    state = scrollTo(state, id, box, to, false);
+                }
+            }
+            if (dx != 0 && Scrolling.sideways(box)) {
+                float from = offsetX(state, id, box);
+                float to = Math.clamp(from - dx, 0, Scrolling.maxOffsetX(box));
+                if (to != from) {
+                    var scroll = new HashMap<>(state.scroll());
+                    scroll.put(Scrolling.across(id), new Scroll(Track.at(to), false, state.now()));
+                    state = state.withScroll(scroll);
+                }
+            }
+            return state;
+        }
+        return s;
     }
 
     /** The innermost box around {@code steps} that scrolls sideways and can still move by {@code dx}, moved. */

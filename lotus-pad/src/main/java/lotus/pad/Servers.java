@@ -175,6 +175,11 @@ final class Servers {
             case "html" -> "HTML";
             case "json" -> "JSON";
             case "yaml" -> "YAML";
+            case "php" -> "PHP";
+            case "toml" -> "TOML";
+            case "sql" -> "SQL";
+            case "csharp" -> "C#";
+            case "ocaml" -> "OCaml";
             default -> id.isEmpty() ? id : id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1);
         };
     }

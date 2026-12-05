@@ -30,7 +30,7 @@ public final class Pointer {
      *
      * @param <M> the message type
      */
-    public sealed interface State<M> permits Idle, Pressing, Dragging {
+    public sealed interface State<M> permits Idle, Pressing, Dragging, Panning {
     }
 
     /**
@@ -81,6 +81,38 @@ public final class Pointer {
             Objects.requireNonNull(drag, "drag");
             Objects.requireNonNull(origin, "origin");
         }
+    }
+
+    /**
+     * Panning {@code target}, a scrolling box that pans ({@link lotus.api.Style#pans}), since the button went down on
+     * it; {@code last} is where the pointer was at the step before, so the runtime scrolls the box by each step's
+     * movement. It sends nothing.
+     *
+     * @param <M> the message type
+     */
+    public record Panning<M>(LayoutBox<M> target, Point last) implements State<M> {
+        public Panning {
+            Objects.requireNonNull(target, "target");
+            Objects.requireNonNull(last, "last");
+        }
+    }
+
+    /**
+     * The scrolling box that pans under {@code at}: the deepest box on the path to it with {@link lotus.api.Style#pans},
+     * unless a node nearer the pointer is pressed or dragged.
+     */
+    static <M> Optional<Panning<M>> pannableAt(Measured<M> measured, Point at) {
+        var path = HitTest.path(measured, at);
+        for (int i = path.size() - 1; i >= 0; i--) {
+            var box = path.get(i);
+            if (HitTest.pressable(box) || dragOf(box).isPresent()) {
+                return Optional.empty();
+            }
+            if (box.content() instanceof lotus.api.Node.Box<M> b && b.style().pans().orElse(false)) {
+                return Optional.of(new Panning<>(box, at));
+            }
+        }
+        return Optional.empty();
     }
 
     /** The shape the pointer keeps for the whole of a drag: resize arrows along the axis it moves on. */
@@ -323,6 +355,9 @@ public final class Pointer {
                             new Send<>(drag.message(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, at.x() - o.x(),
                                     at.y() - o.y(), at.x(), at.y(), p.within(), keysAt(measured, at))))));
                 }
+                if (state instanceof Panning<M> p) {
+                    yield new Step<>(new Panning<>(p.target(), at), List.of());
+                }
                 if (state instanceof Dragging<M> d) {
                     var moved = new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, at.x() - d.origin().x(), at.y() - d.origin().y(),
                             at.x(), at.y(), d.within(), keysAt(measured, at));
@@ -338,7 +373,11 @@ public final class Pointer {
                             d.within(), keysAt(measured, at)));
                     yield new Step<>(d, List.of(new Send<>(started)));
                 }
-                yield new Step<>(pressingAt(measured, at).<State<M>>map(p -> p).orElse(state), List.of());
+                var pressing = pressingAt(measured, at);
+                if (pressing.isPresent()) {
+                    yield new Step<>(pressing.get(), List.of());
+                }
+                yield new Step<>(pannableAt(measured, at).<State<M>>map(p -> p).orElse(state), List.of());
             }
             case Up(var at) when state instanceof Dragging<M> d -> {
                 var ended = new lotus.api.Drag(lotus.api.Drag.Phase.END, at.x() - d.origin().x(), at.y() - d.origin().y(),
@@ -375,6 +414,7 @@ public final class Pointer {
             case MiddleDown(var at) -> new Step<>(state,
                     middleAt(measured, at).<List<Effect<M>>>map(msg -> List.of(new Send<>(msg))).orElse(List.of()));
             case Leave _ when state instanceof Dragging<M> d -> new Step<>(d, List.of()); // the drag goes on outside
+            case Leave _ when state instanceof Panning<M> p -> new Step<>(p, List.of()); // so does a pan
             case Leave _ -> new Step<>(new Idle<>(), List.of());
         };
     }

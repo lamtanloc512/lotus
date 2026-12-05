@@ -226,6 +226,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().selectable(true));
         }
 
+        /** This scrolling box moved by dragging it with the pointer; see {@link Style#pans}. */
+        public Box<M> pans() {
+            return style(Style.empty().pans(true));
+        }
+
         /** This column placing only the children near what its scrolling box shows; see {@link Style#windowed}. */
         public Box<M> windowed() {
             return style(Style.empty().windowed(true));

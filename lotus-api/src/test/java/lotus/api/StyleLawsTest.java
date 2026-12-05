@@ -51,6 +51,7 @@ class StyleLawsTest {
         assertThat(c.fontFamily()).isEqualTo(b.fontFamily().or(a::fontFamily));
         assertThat(c.cursor()).isEqualTo(b.cursor().or(a::cursor));
         assertThat(c.selectable()).isEqualTo(b.selectable().or(a::selectable));
+        assertThat(c.pans()).isEqualTo(b.pans().or(a::pans));
     }
 
     @Property

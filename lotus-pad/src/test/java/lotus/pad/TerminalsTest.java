@@ -277,6 +277,28 @@ class TerminalsTest {
         assertThat(app.state().panes().dock().tabs()).isEmpty();
     }
 
+    /** A tab dragged over the panel lights it, as a pane lights where a tab would land, and only while it is over it. */
+    @Example
+    void thePanelLightsWhileATabIsDraggedOverIt() throws IOException {
+        Files.writeString(root.resolve("a.txt"), "alpha\n");
+        var app = pad().send(new Terminals.Toggle()).settle();
+        app.send(new Pad.Open(root.resolve("a.txt"), true)).settle();
+        int a = idOf(app, "a.txt");
+        int leaf = app.state().panes().focusedLeaf().id();
+        var room = new lotus.api.Drag.Room(0, 0, 1200, 800);
+        app.send(new Panes.DragTab(leaf, a, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 400, 300, 700, room,
+                List.of(Panes.DOCK_KEY)))).settle();
+        assertThat(app.state().panes().drop()).hasValueSatisfying(d -> assertThat(d.dock()).isTrue());
+        assertThat(app.dump()).contains("dock-drop");
+        app.send(new Panes.DragTab(leaf, a, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 100, 300, 400, room,
+                List.of()))).settle();
+        assertThat(app.state().panes().drop()).hasValueSatisfying(d -> assertThat(d.dock()).isFalse());
+        assertThat(app.dump()).doesNotContain("dock-drop");
+        app.send(new Panes.DragTab(Panes.DOCK, a, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 0, 300, 700, room,
+                List.of(Panes.DOCK_KEY)))).settle();
+        assertThat(app.dump()).as("a tab of the panel dragged over it changes nothing").doesNotContain("dock-drop");
+    }
+
     /** A new terminal can start in the editor area; the panel's own terminals stay in it. */
     @Example
     void aNewTerminalCanStartInTheEditorArea() {

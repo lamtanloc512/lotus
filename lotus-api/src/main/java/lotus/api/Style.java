@@ -66,6 +66,7 @@ public final class Style {
     private final String tooltip;
     private final Boolean selectable;
     private final Boolean windowed;
+    private final Boolean pans;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -110,6 +111,7 @@ public final class Style {
         tooltip = b.tooltip;
         selectable = b.selectable;
         windowed = b.windowed;
+        pans = b.pans;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -166,6 +168,7 @@ public final class Style {
             if (other.tooltip != null) b.tooltip = other.tooltip;
             if (other.selectable != null) b.selectable = other.selectable;
             if (other.windowed != null) b.windowed = other.windowed;
+            if (other.pans != null) b.pans = other.pans;
         });
     }
 
@@ -652,6 +655,20 @@ public final class Style {
         return Optional.ofNullable(windowed);
     }
 
+    /**
+     * A scrolling box that moves with the pointer: the button held down on it, or on anything inside it that is not
+     * pressed, dragged or edited, and moved, scrolls it by as much the other way, like a hand pushing a picture.
+     * A press that does not move is still a press, and a double press still a double press. Not inherited.
+     */
+    public Style pans(boolean value) {
+        return with(b -> b.pans = value);
+    }
+
+    /** Whether this scrolling box pans with the pointer, if set. */
+    public Optional<Boolean> pans() {
+        return Optional.ofNullable(pans);
+    }
+
     /** Whether the pointer passes through the box, if set. */
     public Optional<Boolean> passThrough() {
         return Optional.ofNullable(passThrough);
@@ -831,7 +848,8 @@ public final class Style {
                 && Objects.equals(cursor, s.cursor)
                 && Objects.equals(tooltip, s.tooltip)
                 && Objects.equals(selectable, s.selectable)
-                && Objects.equals(windowed, s.windowed);
+                && Objects.equals(windowed, s.windowed)
+                && Objects.equals(pans, s.pans);
     }
 
     @Override
@@ -839,7 +857,7 @@ public final class Style {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, scrollX, hover, active,
                 transition, clip, passThrough, reveal, noWrap, wraps, giveUp, shrinkTo, keepEnd, sheen, opacity, enter, exit, cycle, cursor,
-                tooltip, selectable, windowed);
+                tooltip, selectable, windowed, pans);
     }
 
     @Override
@@ -887,6 +905,7 @@ public final class Style {
         append(b, "tooltip", tooltip);
         append(b, "selectable", selectable);
         append(b, "windowed", windowed);
+        append(b, "pans", pans);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -961,6 +980,7 @@ public final class Style {
         String tooltip;
         Boolean selectable;
         Boolean windowed;
+        Boolean pans;
 
         Builder() {
         }
@@ -1008,6 +1028,7 @@ public final class Style {
             tooltip = s.tooltip;
             selectable = s.selectable;
             windowed = s.windowed;
+            pans = s.pans;
         }
 
         Style build() {

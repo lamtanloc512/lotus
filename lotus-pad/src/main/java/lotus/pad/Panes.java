@@ -349,13 +349,19 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
 
     /**
      * Tab {@code doc} is being dragged from pane {@code from}, the pointer at {@code x}, {@code y} in the window, and
-     * would land if dropped now on {@code target}, a zone of a pane's editor, or on {@code strip}, a place in a tab
-     * strip (none when it is over neither, or where it would change nothing).
+     * would land if dropped now on {@code target}, a zone of a pane's editor, on {@code strip}, a place in a tab
+     * strip, or, when {@code dock}, in the panel under the editor area (none of them when it is over nothing, or where
+     * it would change nothing).
      */
-    record Drop(int from, int doc, Optional<Target> target, Optional<Landing> strip, float x, float y) {
+    record Drop(int from, int doc, Optional<Target> target, Optional<Landing> strip, boolean dock, float x, float y) {
         Drop {
             Objects.requireNonNull(target, "target");
             Objects.requireNonNull(strip, "strip");
+        }
+
+        /** Not over the panel under the editor area. */
+        Drop(int from, int doc, Optional<Target> target, Optional<Landing> strip, float x, float y) {
+            this(from, doc, target, strip, false, x, y);
         }
 
         /** Over a zone or nothing, the pointer's place not known. */
@@ -762,7 +768,8 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
                 if (drag.phase() != Drag.Phase.END) {
                     var strip = zone.isPresent() ? Optional.<Landing>empty()
                             : p.landing(drag.over()).filter(l -> p.lands(from, doc, l));
-                    var shown = p.dropping(Optional.of(new Drop(from, doc, zone, strip, drag.x(), drag.y())));
+                    boolean dock = zone.isEmpty() && strip.isEmpty() && drag.over().contains(DOCK_KEY);
+                    var shown = p.dropping(Optional.of(new Drop(from, doc, zone, strip, dock, drag.x(), drag.y())));
                     yield shown == p ? Next.of(m) : Next.of(m.panes(shown));
                 }
                 var clean = p.dropping(Optional.empty());
@@ -891,7 +898,7 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
         var kept = synced.panes().dropping(m.panes().drop().filter(d -> open.contains(d.doc()))
                 .map(d -> new Drop(d.from(), d.doc(), d.target().filter(z -> synced.panes().leaf(z.leaf()).isPresent()),
                         d.strip().filter(l -> synced.panes().leaf(l.leaf()).isPresent()
-                                && l.before().map(open::contains).orElse(true)), d.x(), d.y())));
+                                && l.before().map(open::contains).orElse(true)), d.dock(), d.x(), d.y())));
         var next = kept.equals(m.panes()) ? m : m.panes(kept);
         if (inDock) {
             return next; // the panel's tab stays the active one
