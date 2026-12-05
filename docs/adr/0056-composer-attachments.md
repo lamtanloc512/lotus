@@ -20,3 +20,34 @@ same `Image` instance reaches the view, which is what lets the renderer decode i
 `MentionsTest` (mentions are in order and apart; what a paste writes reads back; taking one out finds the rest where
 they were) and `ComposerAttachmentsTest` (a pasted picture shows its thumbnail, a file its name, and dropping a mention
 drops its chip).
+
+### Suggesting what to mention (2026-12-05)
+
+Typing `@` offers the project's files and folders in a popup on the composer, as wide as it is: up to ten, each with
+the icon the folder panel shows, its name with what matches marked (a folder's with a `/`) and its folder dimmed. What
+is typed is read purely at the caret (`Mentions.typing`: an `@` at the draft's start or after a whitespace, then no
+whitespace up to the caret, or `@"` and no quote nor line break), which the composer reports (`Harness.Caret`). The
+files come from the project's index (`Workbench.index`), never the disk. `Suggestions.find` keeps the paths that hold
+the query's characters in order, as Go to File does. It ranks first a path that starts with the query, then a name
+that starts with it, contains it or has its characters in order, then the shorter path. It scans at most twice the
+index's limit and keeps the best ten in a small sorted array. A project of more than 5,000 files is matched on a
+virtual thread (`Harness.Suggested`), and an answer to an older query is dropped. With nothing typed, the files open in
+tabs come first. The matches are kept in the state (`Suggestions.State`), so the view only reads them. A file typed
+whole is not offered again, so Enter sends it.
+
+↑ and ↓ choose, going round; Enter or Tab takes; Escape closes the popup with the draft as it is, until the caret
+leaves what was typed; a press takes a row, and the hover shows it. While the popup shows, the composer captures those
+keys, so Enter does not send and the arrows do not go through the history. Taking a file puts `@path ` in place of what
+was typed (`Mentions.take`, quoted as `Harness.mention` quotes a path with spaces), so it becomes a chip; the caret goes
+after it (`Editor.select`, once per take). Taking a folder writes `@folder/` and keeps the popup open on what is in it.
+The `/` commands use the same popup and keys: the command typed whole is offered first, Tab writes it with a space for
+its arguments, and Enter runs it.
+
+Laws and examples: `MentionTypingLawsTest` (what is typed starts at an `@` and holds no whitespace unless quoted;
+taking a file leaves a mention of exactly that path and the draft around it as it was; taking a folder asks for what is
+in it), `SuggestionsTest` (every pick matches, never more than asked, the open files first, an older answer dropped,
+reading again gives the same state) and `MentionPopupTest` (the keys, the press, folders, quoting, and Enter that does
+not send while the popup shows). `LongBench frames`, two runs on each revision on macOS Apple Silicon (medians):
+at 500 items, view 1.55 and 1.54 → 1.36 and 1.45 ms, layout 0.41 and 0.37 → 0.27 and 0.32 ms; at 2,000 items, view
+1.74 and 1.60 → 1.91 and 1.47 ms, layout 0.36 and 0.36 → 0.48 and 0.43 ms (237 → 242 KB a call). Update stays at 0.05
+to 0.06 ms. The new revision places one box more (357 and 361): the column that holds the popup and the composer.

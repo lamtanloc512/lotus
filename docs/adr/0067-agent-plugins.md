@@ -36,6 +36,16 @@
 - A plugin's switch turns it on or off and rebuilds the agent.
 - A press on a part opens its file.
 - Two labelled buttons lead its body, sharing the width (`Customize.actions`): **Add…**, whose menu (`Menus.AddToAgent`) adds an MCP Server, a Skill, a Command, a Subagent, or Plugins and Marketplaces, each opening a form (`Customize.Form`, a `Harness.Dialog`); and **Reload**, which reads the section again. The section's header holds no buttons.
+- A Marketplaces group lists each marketplace with how many plugins it lists and how many are installed. A press lists its plugins to install.
+
+**Removing and updating.** Every row has a menu (`Menus.AgentRow` of a `Customize.Row`), on a right click and, for plugins and marketplaces, behind a ⋯ button.
+
+- A plugin turns on or off, or is uninstalled: its folder and what it kept are removed.
+- A marketplace lists its plugins (Browse Plugins…), is fetched again (Update), or is removed. The plugins installed from it stay.
+- A server of the user's is taken out of `~/.lotuspad/mcp.json` with `McpServers.remove`, which keeps the file's other members.
+- A skill, command or subagent of the user's or the project's opens, is revealed in the file manager, or moves to the Trash, where it can be restored. A skill goes with its folder when its file is the `SKILL.md` of a folder under `skills` (`Customize.trashed`); anything else goes alone.
+- What comes with a plugin is never removed on its own (`Customize.removable`). Its menu item stays disabled and says so.
+- Every removal asks first (`Customize.Removing`, a `Harness.Dialog`). The dialog says what goes, what stays, and whether it can come back. A failure is shown in the dialog.
 
 **Adding.**
 
@@ -68,4 +78,4 @@
 
 - Plugins written for other agents install here unchanged, as far as Lotuspad uses their parts. Hooks and language servers in a plugin are listed as not used, never run.
 - The user's own MCP servers stay in one file that other tools can edit. Lotuspad changes only the member it adds.
-- The panel does not remove anything yet. A plugin is turned off with its switch; a server, skill, command or subagent is removed by deleting its entry or file.
+- A plugin's own servers and parts are removed only with the plugin.

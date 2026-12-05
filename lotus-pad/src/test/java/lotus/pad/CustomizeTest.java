@@ -88,9 +88,26 @@ class CustomizeTest {
         }
     }
 
+    private final List<Path> trashed = new java.util.ArrayList<>();
+
+    private final Pad.Shell shell = new Pad.Shell() {
+        @Override
+        public void reveal(Path file) {
+        }
+
+        @Override
+        public void trash(Path file) {
+            trashed.add(file);
+        }
+
+        @Override
+        public void copy(String text) {
+        }
+    };
+
     private Headless<Pad.Model, Pad.Msg> start() {
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Port(), p -> { }, Pad.Watcher.NONE,
-                Pad.Shell.NONE, List::of, LanguagePort.NONE, SessionStore.NONE, lotus.git.GitPort.NONE);
+                shell, List::of, LanguagePort.NONE, SessionStore.NONE, lotus.git.GitPort.NONE);
         return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1500, 1000), TextMeasurer.monospace(), Platform.MAC).settle().send(new Harness.ShowRight()).settle();
     }
@@ -226,5 +243,109 @@ class CustomizeTest {
         assertThat(app.dump()).contains("Installed").contains("lint:lint");
         app.send(new Customize.Detail("nothing here")).send(new Customize.Submit()).settle();
         assertThat(form(app).error()).contains("owner/repo");
+    }
+
+    private static final lotus.api.Anchor AT = new lotus.api.Anchor(1200, 100, 1500, 1000, 20, 20);
+
+    private static Customize.Removing removing(Headless<Pad.Model, Pad.Msg> app) {
+        return (Customize.Removing) app.state().harness().dialog().orElseThrow();
+    }
+
+    @Test
+    void aPluginIsUninstalledOnlyAfterAsking() throws IOException {
+        var app = start();
+        var row = new Customize.Row.PluginRow("acme", "acme", true);
+        app.send(new Menus.ShowMenu(new Menus.AgentRow(row), AT)).settle();
+        assertThat(app.dump()).contains("Turn Off").contains("Uninstall…");
+        app.press("Uninstall…").settle();
+        assertThat(removing(app).row()).isEqualTo(row);
+        assertThat(app.dump()).contains("Uninstall acme?").contains("install it again");
+        assertThat(store.index().plugin("acme")).isPresent();
+        app.press("Cancel").settle();
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(store.index().plugin("acme")).isPresent();
+        app.send(new Customize.Ask(row)).send(new Customize.Remove()).settle();
+        assertThat(store.index().plugin("acme")).isEmpty();
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(reloads.get()).isEqualTo(1);
+        assertThat(app.dump()).contains("Uninstalled acme").doesNotContain("text \"acme:check\"");
+    }
+
+    @Test
+    void aUserServerLeavesMcpJsonAndTheRestStays() throws IOException {
+        Files.writeString(settings.resolve("mcp.json"), """
+                {"theme": "x", "mcpServers": {"docs": {"type": "http", "url": "https://x.dev/mcp"},
+                 "git": {"command": "uvx", "args": ["mcp-git"]}}}""");
+        var app = start();
+        app.send(new Customize.Ask(new Customize.Row.ServerRow("docs", AgentSetup.Whose.USER)))
+                .send(new Customize.Remove()).settle();
+        var file = lotus.agent.Json.object(Files.readString(settings.resolve("mcp.json"))).orElseThrow();
+        assertThat(file.text("theme")).contains("x");
+        assertThat(((lotus.agent.Json.Obj) file.get("mcpServers").orElseThrow()).fields().keySet()).containsExactly("git");
+        assertThat(app.dump()).contains("Removed docs").contains("text \"git\"");
+    }
+
+    @Test
+    void whatComesWithAPluginIsNotRemovedOnItsOwn() {
+        var app = start();
+        var server = new Customize.Row.ServerRow("plugin:acme:db", AgentSetup.Whose.PLUGIN);
+        app.send(new Menus.ShowMenu(new Menus.AgentRow(server), AT)).settle();
+        assertThat(app.dump()).contains("Comes with its plugin");
+        app.send(new Customize.Ask(server)).settle();
+        assertThat(app.state().harness().dialog()).isEmpty();
+        var part = new Customize.Row.PartRow(NewParts.Kind.SKILL, "acme:check", dir.resolve("x/SKILL.md"),
+                AgentSetup.Whose.PLUGIN);
+        assertThat(Customize.removable(part)).isFalse();
+        assertThat(Customize.removable(new Customize.Row.ServerRow("docs", AgentSetup.Whose.USER))).isTrue();
+    }
+
+    @Test
+    void aSkillGoesToTheTrashWithItsFolderAndACommandAlone() {
+        var app = start();
+        var skill = new Customize.Row.PartRow(NewParts.Kind.SKILL, "notes", settings.resolve("skills/notes/SKILL.md"),
+                AgentSetup.Whose.USER);
+        app.send(new Menus.ShowMenu(new Menus.AgentRow(skill), AT)).settle();
+        assertThat(app.dump()).contains("Open").contains("Reveal in Finder").contains("Move to Trash…");
+        app.press("Move to Trash…").settle();
+        assertThat(app.dump()).contains("The folder " + settings.resolve("skills/notes"));
+        app.send(new Customize.Remove()).settle();
+        assertThat(trashed).containsExactly(settings.resolve("skills/notes"));
+        assertThat(app.dump()).contains("Moved notes to the Trash");
+        var command = new Customize.Row.PartRow(NewParts.Kind.COMMAND, "fix", root.resolve(".claude/commands/fix.md"),
+                AgentSetup.Whose.PROJECT);
+        assertThat(Customize.trashed(command)).isEqualTo(command.file());
+        var loose = new Customize.Row.PartRow(NewParts.Kind.SKILL, "x", root.resolve("SKILL.md"), AgentSetup.Whose.PROJECT);
+        assertThat(Customize.trashed(loose)).isEqualTo(loose.file());
+    }
+
+    @Test
+    void aMarketplaceIsListedBrowsedUpdatedAndRemoved() throws IOException {
+        var market = dir.resolve("market");
+        write(market.resolve(lotus.agent.Plugins.MARKETPLACE), """
+                {"name": "tools", "owner": {"name": "T"}, "plugins": [
+                  {"name": "lint", "source": "./lint"}, {"name": "fmt", "source": "./fmt"}]}""");
+        store.add(market.toString());
+        var app = start();
+        assertThat(app.dump()).contains("text \"Marketplaces\"").contains("text \"tools\"")
+                .contains("text \"2 plugins\"");
+        app.press("tools").settle();
+        assertThat(form(app).market()).isEqualTo("tools");
+        app.send(new Harness.CloseDialog()).send(new Customize.Update("tools")).settle();
+        assertThat(app.dump()).contains("Updated tools");
+        app.send(new Customize.Ask(new Customize.Row.MarketRow("tools"))).settle();
+        assertThat(app.dump()).contains("stay installed");
+        app.send(new Customize.Remove()).settle();
+        assertThat(store.markets()).isEmpty();
+        assertThat(app.dump()).doesNotContain("text \"Marketplaces\"");
+    }
+
+    @Test
+    void aRemovalThatFailsSaysWhyInTheDialog() {
+        var app = start();
+        app.send(new Customize.Ask(new Customize.Row.ServerRow("ghost", AgentSetup.Whose.USER)))
+                .send(new Customize.Remove()).settle();
+        assertThat(removing(app).error()).contains("no server named ghost");
+        assertThat(removing(app).busy()).isFalse();
+        assertThat(app.dump()).contains("no server named ghost");
     }
 }

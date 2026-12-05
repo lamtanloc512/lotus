@@ -36,6 +36,16 @@
 - Công tắc của một plugin bật hoặc tắt nó và dựng lại agent.
 - Bấm vào một phần sẽ mở tệp của nó.
 - Hai nút có chữ nằm đầu phần thân, chia đều bề rộng (`Customize.actions`): **Add…**, menu của nó (`Menus.AddToAgent`) thêm một MCP Server, một Skill, một Command, một Subagent, hoặc Plugins and Marketplaces, mỗi mục mở một form (`Customize.Form`, một `Harness.Dialog`); và **Reload**, đọc lại cả mục. Header của mục không còn nút nào.
+- Nhóm Marketplaces liệt kê từng marketplace kèm số plugin nó liệt kê và số plugin đã cài. Bấm vào một marketplace sẽ liệt kê các plugin của nó để cài.
+
+**Gỡ và cập nhật.** Mỗi hàng có một menu (`Menus.AgentRow` của một `Customize.Row`), khi bấm chuột phải và, với plugin và marketplace, sau một nút ⋯.
+
+- Một plugin được bật hoặc tắt, hoặc được gỡ cài: thư mục của nó và những gì nó đã lưu bị xoá.
+- Một marketplace liệt kê các plugin của nó (Browse Plugins…), được tải lại (Update), hoặc bị gỡ. Các plugin đã cài từ nó vẫn ở lại.
+- Một server của người dùng được lấy ra khỏi `~/.lotuspad/mcp.json` bằng `McpServers.remove`, giữ nguyên các member khác của tệp.
+- Một skill, command hoặc subagent của người dùng hay của dự án được mở, được hiện trong trình quản lý tệp, hoặc được chuyển vào Thùng rác, nơi có thể khôi phục. Một skill đi cùng thư mục của nó khi tệp của nó là `SKILL.md` của một thư mục nằm dưới `skills` (`Customize.trashed`); mọi thứ khác đi một mình.
+- Những gì đi kèm một plugin không bao giờ bị gỡ riêng (`Customize.removable`). Mục menu của nó vẫn bị tắt và nói rõ điều đó.
+- Mọi lần gỡ đều hỏi trước (`Customize.Removing`, một `Harness.Dialog`). Hộp thoại nói cái gì mất đi, cái gì ở lại, và có thể lấy lại được không. Một lỗi được hiện trong hộp thoại.
 
 **Thêm.**
 
@@ -68,4 +78,4 @@
 
 - Plugin viết cho các agent khác cài vào đây không cần sửa, trong chừng mực Lotuspad dùng các phần của chúng. Hook và language server trong một plugin được liệt kê là không dùng, không bao giờ chạy.
 - MCP server của riêng người dùng nằm trong một tệp mà các công cụ khác có thể sửa. Lotuspad chỉ đổi member mà nó thêm.
-- Panel chưa gỡ được gì. Một plugin được tắt bằng công tắc của nó; một server, skill, command hay subagent được gỡ bằng cách xoá entry hoặc tệp của nó.
+- Server và các phần của riêng một plugin chỉ bị gỡ cùng với plugin.

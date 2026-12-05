@@ -1826,13 +1826,25 @@ final class HarnessView {
             editor = editor.onSubmit(new Harness.Send());
         }
         var history = Recall.history(s);
-        if (Recall.browsing(history, h.draft())) { // the arrows go through the requests sent, as a shell's history
+        var suggest = h.suggest();
+        var offered = suggest.offersCommands(h.draft()) ? commands(h) : List.<lotus.agent.Skills.Command>of();
+        boolean files = offered.isEmpty() && suggest.offersFiles(h.draft());
+        if (!offered.isEmpty() || files) { // the popup takes the arrows, Enter, Tab and Escape while it shows
+            keys.put("up", new Harness.SuggestMove(-1));
+            keys.put("down", new Harness.SuggestMove(1));
+            keys.put("enter", new Harness.SuggestTake(!offered.isEmpty()));
+            keys.put("tab", new Harness.SuggestTake(false));
+            keys.put("escape", new Harness.SuggestClose());
+        } else if (Recall.browsing(history, h.draft())) { // the arrows go through the requests sent, as a shell's history
             keys.put("up", new Harness.RecallOlder());
             if (!h.draft().isEmpty()) {
                 keys.put("down", new Harness.RecallNewer());
             }
         }
-        editor = editor.captures(java.util.Map.copyOf(keys));
+        editor = editor.captures(java.util.Map.copyOf(keys)).onCaret(p -> new Harness.Caret(p.index()));
+        if (suggest.at() >= 0) {
+            editor = editor.select(new lotus.api.TextRange(suggest.at(), suggest.at()), "suggest-" + suggest.placed());
+        }
         editor = editor.autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground())
                 .maxHeight(MAX_LINES * TEXT * LINE + 4));
         // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,
@@ -1887,17 +1899,20 @@ final class HarnessView {
                 .radius(k.metrics(Kit.Size.DEFAULT).radius() + inset).border(1, t.border()).background(t.card()).shadow(k.shadowXs());
         // what shows above the box comes and goes; keyed, the box (and the caret in it) stays the same node
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
-        var offered = commands(h);
+        var composing = new ArrayList<Node.Keyed<Pad.Msg>>();
         if (!offered.isEmpty()) {
+            int chosen = Math.clamp(suggest.chosen(), 0, offered.size() - 1);
             var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
-            for (var c : offered) {
-                rows.add(k.item(Kit.Size.SM, false, List.of(
+            for (int i = 0; i < offered.size(); i++) {
+                var c = offered.get(i);
+                rows.add(k.item(Kit.Size.SM, i == chosen, List.of(
                                 k.text("/" + c.name(), Type.SM).fontFamily(t.fonts().mono()).color(t.foreground()).noWrap(),
                                 k.text(c.description(), Type.XS).color(t.mutedForeground()).maxLines(1).grow(1)))
-                        .onPress(new Harness.Draft("/" + c.name() + " ")).key("command-" + c.name()));
+                        .onPress(new Harness.SuggestPick(i)).key("command-" + c.name()));
             }
-            parts.add(ui.column(rows).gap(t.space(0.5f)).padding(Insets.all(t.space(1.5f))).radius(t.radiusMd())
-                    .border(1, t.border()).background(t.card()).maxWidth(800).key("commands"));
+            composing.add(popup(rows, k).key("commands"));
+        } else if (files) {
+            composing.add(popup(mentionRows(suggest, k), k).key("mentions"));
         }
         // those waiting to steer go in first, at the agent's next command; then those waiting for the turn's end
         int steers = h.layout().steers(s.id()).size();
@@ -1918,7 +1933,9 @@ final class HarnessView {
             }
             parts.add(ui.column(rows).gap(t.space(1)).maxWidth(800).key("queue"));
         }
-        parts.add(box.key("box"));
+        // the popup stands on the box, as wide as it is
+        composing.add(box.key("box"));
+        parts.add(ui.column(composing).gap(t.space(2)).maxWidth(820).key("composing"));
         return ui.column(parts).gap(t.space(2)).align(Align.CENTER).padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
     }
 
@@ -1934,15 +1951,52 @@ final class HarnessView {
                 .label(platform);
     }
 
-    /** The commands a draft of {@code /} and a name so far could mean: built-in, then the user's and the project's. */
+    /**
+     * The commands a draft of {@code /} and a name so far could mean: the one it names whole first, then built-in,
+     * then the user's and the project's.
+     */
     static List<lotus.agent.Skills.Command> commands(Harness.State h) {
         var d = h.draft();
-        if (!d.startsWith("/") || d.chars().anyMatch(Character::isWhitespace)) {
+        if (!Suggestions.slashing(d)) {
             return List.of();
         }
         var typed = d.substring(1).toLowerCase(Locale.ROOT);
         return java.util.stream.Stream.concat(Harness.BUILT_IN.stream(), h.library().commands().stream())
-                .filter(c -> c.name().toLowerCase(Locale.ROOT).startsWith(typed)).limit(8).toList();
+                .filter(c -> c.name().toLowerCase(Locale.ROOT).startsWith(typed))
+                .sorted(java.util.Comparator.comparing(c -> !c.name().toLowerCase(Locale.ROOT).equals(typed)))
+                .limit(8).toList();
+    }
+
+    /** The popup over the composer, for commands and for files alike: its rows on a card. */
+    private static Node.Box<Pad.Msg> popup(List<Node.Keyed<Pad.Msg>> rows, Kit<Pad.Msg> k) {
+        var t = k.theme();
+        float inset = t.space(1.5f); // corners concentric with the rows': radius = row + inset
+        return k.ui().column(rows).gap(t.space(0.5f)).padding(Insets.all(inset))
+                .radius(k.metrics(Kit.Size.SM).radius() + inset)
+                .border(1, t.border()).background(t.card()).shadow(k.shadowXs());
+    }
+
+    /**
+     * The files and folders offered for what is typed after an {@code @}, as Go to File draws them: the icon the folder
+     * panel shows, the name with what matches marked (a folder's with a {@code /}), and its folder dimmed after it.
+     */
+    private static List<Node.Keyed<Pad.Msg>> mentionRows(Suggestions.State suggest, Kit<Pad.Msg> k) {
+        var t = k.theme();
+        var query = suggest.typing().map(Mentions.Typing::query).orElse("");
+        var asked = query.substring(query.lastIndexOf('/') + 1);
+        var picks = suggest.picks();
+        int chosen = Math.clamp(suggest.chosen(), 0, picks.size() - 1);
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>(picks.size());
+        for (int i = 0; i < picks.size(); i++) {
+            var pick = picks.get(i);
+            var label = pick.label();
+            var glyph = pick.folder() ? PadView.folderGlyph(k, label.substring(0, label.length() - 1), false, PadView.GLYPH)
+                    : PadView.fileGlyph(k, label, PadView.GLYPH);
+            rows.add(k.item(Kit.Size.SM, i == chosen, List.of(glyph, QuickOpen.named(k, label, QuickOpen.marks(label, asked)),
+                            k.text(pick.parent(), Type.XS).color(t.mutedForeground()).keepEnd().giveUp(1)))
+                    .onPress(new Harness.SuggestPick(i)).key("mention-" + pick.path() + (pick.folder() ? "/" : "")));
+        }
+        return rows;
     }
 
     /** The mode's name in the composer. */
@@ -2051,6 +2105,9 @@ final class HarnessView {
         if (d instanceof Customize.Form f) {
             return Customize.dialog(m, f, k);
         }
+        if (d instanceof Customize.Removing r) {
+            return Customize.confirm(r, k);
+        }
         var ui = k.ui();
         var t = k.theme();
         String path;
@@ -2066,7 +2123,7 @@ final class HarnessView {
             case Unsaved.Ask _ -> throw new IllegalStateException("drawn by Unsaved");
             case Harness.RenameView _ -> throw new IllegalStateException("drawn by renameDialog");
             case Harness.CommandView _ -> throw new IllegalStateException("drawn by commandDialog");
-            case Customize.Form _ -> throw new IllegalStateException("drawn by Customize");
+            case Customize.Form _, Customize.Removing _ -> throw new IllegalStateException("drawn by Customize");
             case Harness.HeadView(var change, var head) -> {
                 path = change.path();
                 var n = Diffs.counts(change);
