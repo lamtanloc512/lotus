@@ -25,7 +25,7 @@ import net.jqwik.api.constraints.IntRange;
 /** The Agent view's right panel is the one place for the session's changes, and a solid card whose parts stay in their own boxes. */
 class AgentPanelTest {
 
-    static final class Quiet implements AgentPort {
+    static class Quiet implements AgentPort {
         @Override
         public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
             emit.accept(new AgentEvent.Finished("", false));

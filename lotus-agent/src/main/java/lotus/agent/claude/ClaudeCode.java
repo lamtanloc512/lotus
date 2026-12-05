@@ -104,6 +104,8 @@ public final class ClaudeCode implements AutoCloseable {
         final Set<String> denied = new HashSet<>(); // calls the user said no to
         final Set<String> shown = new HashSet<>(); // calls on a card
         final Set<String> tasks = new HashSet<>(); // Task calls: sub-agents
+        final Map<String, java.util.concurrent.CompletableFuture<String>> replies =
+                new java.util.concurrent.ConcurrentHashMap<>(); // request → its answer's body, "" for an error
 
         Proc(Process process, Path root, String model, String effort, Session.Mode mode) {
             this.process = process;
@@ -500,6 +502,37 @@ public final class ClaudeCode implements AutoCloseable {
     }
 
     /**
+     * Moves the command {@code session}'s turn runs for tool call {@code call} to the background, as Claude Code's own
+     * Ctrl+B does: the command goes on and its call ends with how to read it. Waits up to ten seconds for Claude Code
+     * to say whether it moved; {@code false} when no turn runs, the command ended, or no answer came.
+     */
+    public boolean background(String session, String call) {
+        var p = procs.get(session);
+        if (p == null || call.isEmpty()) {
+            return false;
+        }
+        var id = "background-" + requests.incrementAndGet();
+        var reply = new java.util.concurrent.CompletableFuture<String>();
+        p.replies.put(id, reply);
+        try {
+            synchronized (p) {
+                if (!p.working || p.stopped) {
+                    return false;
+                }
+                p.send(Control.background(id, call));
+            }
+            return Control.backgrounded(reply.get(10, TimeUnit.SECONDS));
+        } catch (IOException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            p.replies.remove(id);
+        }
+    }
+
+    /**
      * Stops {@code session}'s turn: the turn being read ends at once, Claude Code is asked to drop the steers it has not
      * taken in and to interrupt, and its process is ended (killed after three seconds if it does not go); the next
      * request resumes the conversation.
@@ -791,8 +824,11 @@ public final class ClaudeCode implements AutoCloseable {
                 }
                 case ClaudeEvents.Request(var request, var subtype) ->
                         p.send(Control.refuse(request, "Lotuspad does not serve " + subtype));
-                case ClaudeEvents.Answered _ -> {
-                    // the mode was set, an interrupt taken, a steer dropped
+                case ClaudeEvents.Answered(var request, var ok, var body) -> {
+                    var reply = p.replies.remove(request); // else the mode was set, an interrupt taken, a steer dropped
+                    if (reply != null) {
+                        reply.complete(ok ? body : "");
+                    }
                 }
                 case ClaudeEvents.Queued(var command, var state) -> {
                     String steer;

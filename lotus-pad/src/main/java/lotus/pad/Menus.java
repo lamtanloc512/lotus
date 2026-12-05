@@ -41,7 +41,11 @@ final class Menus {
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
             Project, Branches, GitFile, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout, TerminalTab,
-            Selection, Controls {
+            Selection, Controls, AddToAgent {
+    }
+
+    /** The Customize section's +: what may be added for the agent ({@link Customize}). */
+    record AddToAgent() implements Target {
     }
 
     /** The editor bar's Selection menu: selections and carets, places to go, lines to move ({@link Toolbar}). */
@@ -698,6 +702,13 @@ final class Menus {
             case Usage() -> {
             }
             case ServerStatus() -> out.addAll(StatusBar.serverEntries(m));
+            case AddToAgent() -> {
+                out.add(MenuEntry.header("Add for the agent"));
+                for (var a : Customize.Adding.values()) {
+                    out.add(item(a == Customize.Adding.PLUGIN ? "Plugins and Marketplaces…" : a.label + "…",
+                            new Customize.Add(a)).icon(a.icon));
+                }
+            }
             case History() -> {
                 var h = m.harness();
                 out.add(MenuEntry.header("Sessions"));

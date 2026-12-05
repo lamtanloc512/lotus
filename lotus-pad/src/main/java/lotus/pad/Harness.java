@@ -36,7 +36,7 @@ final class Harness {
 
     /** A window over the conversation. */
     sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, AgentView, ContextView,
-            RenameView, Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask {
+            RenameView, Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask, Customize.Form {
     }
 
     /** The session being renamed and its unsubmitted title. */
@@ -1021,12 +1021,15 @@ final class Harness {
             case Background() -> {
                 var id = h.session().id();
                 var root = h.layout().root(id, m.root());
-                yield Next.of(m, Cmd.perform(() -> port.background(root, id),
+                var call = h.session().items().reversed().stream()
+                        .filter(i -> i instanceof Session.Tool t && HarnessView.movable(t, h.session(), h.layout().chat()))
+                        .map(i -> ((Session.Tool) i).call()).findFirst().orElse("");
+                yield Next.of(m, Cmd.perform(() -> port.background(root, id, call),
                         r -> new Backgrounded(id, r.fold(moved -> moved, e -> false))));
             }
             case Backgrounded(var id, var moved) -> moved ? Next.of(m) : Toasts.show(m, lotus.kit.Kit.Tone.WARNING,
                     "Could not move it to the background", "The command ended already, or this agent runs its"
-                            + " commands itself (Codex, Claude Code); only Lotuspad's own agent can.");
+                            + " commands itself (Codex).");
             case Stop() when h.session().busy() -> {
                 var session = h.session();
                 yield Next.of(m, Cmd.perform(() -> {
@@ -1386,13 +1389,20 @@ final class Harness {
                 yield showSession(m, h.layout(tabs).current(index), env);
             }
             case ToggleRight() -> Next.of(m.harness(h.layout(h.layout().right(!h.layout().right()))));
-            case ShowRight() -> Next.of(m.harness(h.layout(h.view() == View.AGENT ? h.layout().right(true)
-                    : h.layout().right(true).chat(h.layout().chat().overview(true)))));
+            case ShowRight() -> {
+                var shown = m.harness(h.layout(h.view() == View.AGENT ? h.layout().right(true)
+                        : h.layout().right(true).chat(h.layout().chat().overview(true))));
+                yield Next.of(shown, Customize.read(shown, env));
+            }
             case ShowBeside(var overview) -> Next.of(m.harness(h.layout(h.layout().right(true)
                     .chat(h.layout().chat().overview(overview)))));
             case Flip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().flip(key)))));
             case Unclip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().unclip(key)))));
-            case Fold(var section) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().fold(section)))));
+            case Fold(var section) -> {
+                var folded = m.harness(h.layout(h.layout().chat(h.layout().chat().fold(section))));
+                yield section == Chat.Section.CUSTOMIZE && !folded.harness().layout().chat().folded().contains(section)
+                        ? Next.of(folded, Customize.read(folded, env)) : Next.of(folded);
+            }
             case SplitPanel(var drag) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat()
                     .split(drag.fraction(lotus.api.Axis.COLUMN))))));
             case ShowModels(var at) -> ModelMenu.open(m, at, env);

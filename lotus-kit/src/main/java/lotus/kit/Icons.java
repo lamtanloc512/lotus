@@ -437,4 +437,11 @@ public final class Icons {
     public static final Icon CHEVRONS_UP_DOWN = Icon.lucide("chevrons-up-down",
             "m7 15 5 5 5-5",
             "m7 9 5-5 5 5");
+
+    /** Lucide {@code package}: a box with its lid folded, for a plugin. */
+    public static final Icon PACKAGE = Icon.lucide("package",
+            "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z",
+            "M12 22V12",
+            "m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7",
+            "m7.5 4.27 9 5.15");
 }

@@ -151,6 +151,16 @@ class JsonLawsTest {
     }
 
     @Property
+    void renderedValuesReadBack(@ForAll("values") Json value) {
+        assertThat(Json.parse(value.render())).contains(value);
+    }
+
+    @Property
+    void renderedObjectsReadBack(@ForAll("objects") Json.Obj object) {
+        assertThat(Json.object(object.render())).contains(object);
+    }
+
+    @Property
     void theReaderNeverThrows(@ForAll String any) {
         Json.parse(any);
         Json.object(any);

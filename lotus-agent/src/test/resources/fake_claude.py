@@ -16,6 +16,8 @@ stream-json and control protocol from a script chosen by the request's words, in
   script [..]  the JSON list's steps in order: {"text": t}, {"think": t}, a Bash call {"tool": id, "ok": b, "ask": b}
            (asked of the host when "ask"; failed when not "ok"), {"hang": true} (nothing more until an interrupt)
   steer stop  Bash `sleep 1`, a steer, then answers cancel_async_message (`cancelled`) until an interrupt
+  background  Bash `sleep 60` (toolu_9) until background_tasks names it: then its result says where it runs, and
+           a reply; background_tasks naming another call answers backgrounded false
 
 With `--log FILE`, every line it reads is also appended to FILE.input.
 
@@ -245,6 +247,23 @@ def turn(text):
     elif "die" in text:
         sys.stderr.write("something broke\n")
         sys.exit(3)
+    elif "background" in text:
+        assistant([{"type": "tool_use", "id": "toolu_9", "name": "Bash", "input": {"command": "sleep 60"}}])
+        while True:
+            msg = read()
+            if msg is None:
+                sys.exit(0)
+            if msg.get("type") != "control_request":
+                continue
+            req = msg["request"]
+            moved = req.get("subtype") == "background_tasks" and req.get("tool_use_id") == "toolu_9"
+            out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"],
+                                                          "response": {"backgrounded": moved}}})
+            if moved:
+                break
+        tool_result("toolu_9", "Command running in background with ID: b1")
+        assistant([{"type": "text", "text": "It runs in the background"}], 2)
+        result()
     elif "steer late" in text:
         assistant([{"type": "text", "text": "Almost done"}])
         heard = steered()

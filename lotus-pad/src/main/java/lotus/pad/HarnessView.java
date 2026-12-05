@@ -653,6 +653,8 @@ final class HarnessView {
             upper.add(section(k, chat, Chat.Section.COMMANDS, String.valueOf(commands.size()), ui.row(),
                     commandRows(commands, k)).key("commands"));
         }
+        upper.add(section(k, chat, Chat.Section.CUSTOMIZE, chat.setup(Customize.root(m)).count(), Customize.action(k),
+                Customize.body(m, k)).key("customize"));
         var list = GitPanel.changed(m);
         Node<Pad.Msg> review = list.isEmpty() ? ui.row()
                 : quiet(k, Icons.FILE_CODE, "Review", new GitPanel.ReviewAt(list.getFirst().path(), list.getFirst().staged()));
@@ -1254,13 +1256,12 @@ final class HarnessView {
 
     /**
      * Whether {@code tool} is a command session {@code s}'s agent is running that the user may move to the
-     * background: Codex and Claude Code run their commands themselves.
+     * background: Lotuspad's own agent and Claude Code can; Codex runs its commands itself.
      */
     static boolean movable(Session.Tool tool, Session s, Chat chat) {
-        var provider = chat.running().provider();
         return tool.name().equals("execute") && tool.state() == Session.ToolState.RUNNING
-                && s.phase() == Session.Phase.RUNNING && provider != lotus.agent.scope.AgentSettings.Provider.CODEX
-                && provider != lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE;
+                && s.phase() == Session.Phase.RUNNING
+                && chat.running().provider() != lotus.agent.scope.AgentSettings.Provider.CODEX;
     }
 
     /** The quiet button that moves a running command to the background, shown on its row. */
@@ -1991,6 +1992,9 @@ final class HarnessView {
         if (d instanceof Harness.RenameView r) {
             return renameDialog(r, k);
         }
+        if (d instanceof Customize.Form f) {
+            return Customize.dialog(m, f, k);
+        }
         var ui = k.ui();
         var t = k.theme();
         String path;
@@ -2005,6 +2009,7 @@ final class HarnessView {
             case Review.Open _ -> throw new IllegalStateException("drawn by Review");
             case Unsaved.Ask _ -> throw new IllegalStateException("drawn by Unsaved");
             case Harness.RenameView _ -> throw new IllegalStateException("drawn by renameDialog");
+            case Customize.Form _ -> throw new IllegalStateException("drawn by Customize");
             case Harness.HeadView(var change, var head) -> {
                 path = change.path();
                 var n = Diffs.counts(change);

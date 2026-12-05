@@ -168,15 +168,27 @@ final class ScopeAgents implements AgentPort {
         }
     }
 
-    /** The MCP servers the user's {@code ~/.lotuspad/mcp.json} lists, and what could not be read of it. */
+    /**
+     * The MCP servers the user's {@code ~/.lotuspad/mcp.json} lists, then those of the plugins that are on, and what
+     * could not be read of them.
+     */
     lotus.agent.McpServers.Read mcpServers() {
         var file = settingsFolder.resolve("mcp.json");
+        lotus.agent.McpServers.Read own;
         try {
-            return java.nio.file.Files.isRegularFile(file) ? lotus.agent.McpServers.parse(java.nio.file.Files.readString(file))
+            own = java.nio.file.Files.isRegularFile(file) ? lotus.agent.McpServers.parse(java.nio.file.Files.readString(file))
                     : new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of());
         } catch (IOException e) {
-            return new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of("mcp.json: " + e.getMessage()));
+            own = new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of("mcp.json: " + e.getMessage()));
         }
+        var installed = lotus.agent.PluginStore.of(settingsFolder).installed();
+        var plugins = lotus.agent.PluginStore.servers(installed.enabled());
+        var servers = new java.util.ArrayList<>(own.servers());
+        servers.addAll(plugins.servers());
+        var problems = new java.util.ArrayList<>(own.problems());
+        installed.problems().forEach(x -> problems.add("plugins: " + x));
+        plugins.problems().forEach(x -> problems.add("plugins: " + x));
+        return new lotus.agent.McpServers.Read(servers, problems);
     }
 
     /** The language servers whose problems the agent is told of after its edits. */
@@ -201,6 +213,36 @@ final class ScopeAgents implements AgentPort {
                 return java.util.Optional.empty();
             }
         };
+    }
+
+    /** Why each MCP server that did not connect failed, by folder, as the agent of the folder was made. */
+    private final Map<Path, Map<String, String>> failures = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Override
+    public AgentSetup setup(Path root) {
+        var dir = root.toAbsolutePath().normalize();
+        Agents made;
+        synchronized (this) {
+            made = agents.get(dir);
+        }
+        var connections = made == null ? AgentSetup.Connections.NONE
+                : new AgentSetup.Connections(true, made.mcpTools(), failures.getOrDefault(dir, Map.of()));
+        return AgentSetup.read(settingsFolder, dir, lotus.agent.PluginStore.of(settingsFolder), connections);
+    }
+
+    @Override
+    public java.util.Optional<Path> settingsFolder() {
+        return java.util.Optional.of(settingsFolder);
+    }
+
+    @Override
+    public java.util.Optional<lotus.agent.PluginStore> plugins() {
+        return java.util.Optional.of(lotus.agent.PluginStore.of(settingsFolder));
+    }
+
+    @Override
+    public void reload() {
+        reset();
     }
 
     /** One lock per folder, so making an agent for one never holds up another folder's or the window's. */
@@ -236,9 +278,19 @@ final class ScopeAgents implements AgentPort {
                 var mcp = mcpServers();
                 var problems = new java.util.ArrayList<>(hooks.problems().stream().map(p -> "hooks.json: " + p).toList());
                 problems.addAll(mcp.problems());
-                problems.addAll(made.connect(mcp.servers(), mcpEnv)); // slow: no lock but this folder's
+                var failed = made.connect(mcp.servers(), mcpEnv); // slow: no lock but this folder's
+                problems.addAll(failed);
+                var why = new java.util.HashMap<String, String>();
+                var tools = made.mcpTools();
+                for (var s : mcp.servers()) {
+                    if (!tools.containsKey(s.name())) {
+                        why.put(s.name(), failed.stream().filter(f -> f.startsWith(s.name() + ": "))
+                                .map(f -> f.substring(s.name().length() + 2)).findFirst().orElse("did not answer"));
+                    }
+                }
                 synchronized (this) {
                     if (settings.equals(now)) {
+                        failures.put(dir, Map.copyOf(why));
                         mcpProblems = java.util.List.copyOf(problems);
                         agents.put(dir, made);
                         return made;
@@ -356,17 +408,20 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
-    public boolean background(Path root, String session) {
+    public boolean background(Path root, String session, String call) {
         var provider = settings().provider();
-        if (provider != AgentSettings.Provider.CLAUDE_CODE && provider != AgentSettings.Provider.CODEX
-                && !onServer.contains(session)) {
+        if (provider == AgentSettings.Provider.CLAUDE_CODE) {
+            var c = claude;
+            return c.isPresent() && c.get().background(session, call);
+        }
+        if (provider != AgentSettings.Provider.CODEX && !onServer.contains(session)) {
             Agents agent;
             synchronized (this) {
                 agent = agents.get(root.toAbsolutePath().normalize());
             }
             return agent != null && agent.background(session);
         }
-        return false; // Codex and Claude Code run their commands themselves
+        return false; // Codex runs its commands itself and cannot move one
     }
 
     @Override

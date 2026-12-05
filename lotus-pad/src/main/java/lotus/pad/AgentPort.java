@@ -50,10 +50,11 @@ public interface AgentPort {
 
     /**
      * Moves the command session {@code session}'s agent is running to the background: it goes on running, the call
-     * answers at once with its output so far, and the agent can read or stop it later. {@code false} when no command
-     * runs or the backend cannot do it. Call it in a command.
+     * answers at once with its output so far, and the agent can read or stop it later. {@code call} is the command's
+     * tool call, which Claude Code needs; Lotuspad's own agent moves the one it waits on. {@code false} when no
+     * command runs or the backend cannot do it. Call it in a command.
      */
-    default boolean background(Path root, String session) {
+    default boolean background(Path root, String session, String call) {
         return false;
     }
 
@@ -125,6 +126,25 @@ public interface AgentPort {
 
     /** Deletes all the backend remembers of the session kept under {@code memory}: the user deleted it. */
     default void discard(String memory) {
+    }
+
+    /** What the agent in {@code root} may use besides Lotuspad's own tools; by default nothing. Reads the disk. */
+    default AgentSetup setup(Path root) {
+        return AgentSetup.EMPTY;
+    }
+
+    /** The user's settings folder ({@code ~/.lotuspad}), where new MCP servers, skills and commands go; if any. */
+    default java.util.Optional<Path> settingsFolder() {
+        return java.util.Optional.empty();
+    }
+
+    /** Where the user's plugins and marketplaces are kept, if anywhere. */
+    default java.util.Optional<lotus.agent.PluginStore> plugins() {
+        return java.util.Optional.empty();
+    }
+
+    /** Builds the agents again at their next run, so changed plugins, skills and MCP servers are used. */
+    default void reload() {
     }
 
     /**

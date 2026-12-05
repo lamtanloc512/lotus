@@ -109,6 +109,22 @@ class ClaudeCodeTest {
         assertThat(claude.steer("s1", "steer-9", "too late")).isFalse();
     }
 
+    /** Run in background asks Claude Code to move the named command; it answers, and the call ends at once. */
+    @Example
+    void aRunningCommandMovesToTheBackground() throws Exception {
+        var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+        var t = running("background", events, e -> e instanceof AgentEvent.ToolCall);
+        assertThat(claude.background("s1", "toolu_1")).isFalse();
+        assertThat(claude.background("s1", "toolu_9")).isTrue();
+        t.join(10_000);
+        assertThat(events).containsSubsequence(new AgentEvent.ToolResult("toolu_9",
+                        "Command running in background with ID: b1", AgentEvent.Outcome.DONE),
+                new AgentEvent.Finished("", false));
+        assertThat(input()).anyMatch(l -> l.contains("\"background_tasks\"") && l.contains("toolu_9"));
+        assertThat(claude.background("s1", "toolu_9")).isFalse();
+        assertThat(claude.background("nobody", "toolu_9")).isFalse();
+    }
+
     /** A steer the turn ended before taking in runs as Claude Code's next turn, and the run goes on into it. */
     @Example
     void aSteerTheTurnEndsBeforeRunsNextAndTheRunGoesOn() throws Exception {

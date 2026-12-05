@@ -31,10 +31,12 @@ import lotus.agent.Session;
  * @param reviews   queued review notes by session id
  * @param overview  whether the Editor view's right-hand panel shows the session's overview rather than its
  *                  conversation
+ * @param setups    what the agent may use in each folder ({@link AgentSetup}), as last read
  */
 record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, float split,
             Map<String, Settings.Models> catalogs, ModelMenu.Backend running, Map<String, Integer> took,
-            Map<String, FilePreview> previews, Map<String, List<Review.Note>> reviews, boolean overview) {
+            Map<String, FilePreview> previews, Map<String, List<Review.Note>> reviews, boolean overview,
+            Map<java.nio.file.Path, AgentSetup> setups) {
 
     /** The least and most of the panel's height the sections above Changes take. */
     static final float SPLIT_MIN = 0.15f, SPLIT_MAX = 0.85f;
@@ -49,15 +51,17 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         took = Map.copyOf(took);
         previews = Map.copyOf(previews);
         reviews = Map.copyOf(reviews);
+        setups = Map.copyOf(setups);
     }
 
     static final Chat EMPTY = new Chat(Set.of(), Set.of(), Set.of(), Float.NaN, Map.of(),
             new ModelMenu.Backend("", lotus.agent.scope.AgentSettings.Provider.OPENAI, ""), Map.of(), Map.of(), Map.of(),
-            false);
+            false, Map.of());
 
     /** The right-hand panel's sections, top to bottom. */
     enum Section {
-        SESSION("Session"), PLAN("Plan"), AGENTS("Subagents"), COMMANDS("Commands"), CHANGES("Changes");
+        SESSION("Session"), PLAN("Plan"), AGENTS("Subagents"), COMMANDS("Commands"), CUSTOMIZE("Customize"),
+        CHANGES("Changes");
 
         final String title;
 
@@ -149,7 +153,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(key)) {
             set.add(key);
         }
-        return new Chat(set, unclipped, folded, split, catalogs, running, took, previews, reviews, overview);
+        return new Chat(set, unclipped, folded, split, catalogs, running, took, previews, reviews, overview, setups);
     }
 
     /** Part {@code key}'s long text shown whole, or clipped again. */
@@ -158,7 +162,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(key)) {
             set.add(key);
         }
-        return new Chat(flipped, set, folded, split, catalogs, running, took, previews, reviews, overview);
+        return new Chat(flipped, set, folded, split, catalogs, running, took, previews, reviews, overview, setups);
     }
 
     /** Section {@code s} folded to its header, or opened again. */
@@ -167,7 +171,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(s)) {
             set.add(s);
         }
-        return new Chat(flipped, unclipped, set, split, catalogs, running, took, previews, reviews, overview);
+        return new Chat(flipped, unclipped, set, split, catalogs, running, took, previews, reviews, overview, setups);
     }
 
     /** The part of the panel's height above the Changes section: where the user put the divider, else half. */
@@ -182,7 +186,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
     }
 
     Chat split(float at) {
-        return new Chat(flipped, unclipped, folded, at, catalogs, running, took, previews, reviews, overview);
+        return new Chat(flipped, unclipped, folded, at, catalogs, running, took, previews, reviews, overview, setups);
     }
 
     /** The models {@code host} lists, as far as they were asked for: none for a host nobody asked. */
@@ -199,7 +203,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
     Chat models(Settings.Models m) {
         var map = new HashMap<>(catalogs);
         map.put(m.host(), m);
-        return new Chat(flipped, unclipped, folded, split, map, running, took, previews, reviews, overview);
+        return new Chat(flipped, unclipped, folded, split, map, running, took, previews, reviews, overview, setups);
     }
 
     /** The lists that came, by host, without those still asked for or failed: what is kept for the next launch. */
@@ -215,7 +219,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
 
     /** These with {@code b} as what runs the model. */
     Chat running(ModelMenu.Backend b) {
-        return new Chat(flipped, unclipped, folded, split, catalogs, b, took, previews, reviews, overview);
+        return new Chat(flipped, unclipped, folded, split, catalogs, b, took, previews, reviews, overview, setups);
     }
 
     /** What runs the model, as the panel names it. */
@@ -236,7 +240,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         } else {
             map.put(id, p);
         }
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, reviews, overview);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, reviews, overview, setups);
     }
 
     /** Comments queued for {@code id}. */
@@ -255,26 +259,38 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         } else {
             map.put(id, List.copyOf(notes));
         }
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, map, overview);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, map, overview, setups);
     }
 
     /** Without what session {@code id} had open: the session is gone. */
     Chat forgotten(String id) {
         var map = new HashMap<>(previews);
         map.remove(id);
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, reviews, overview)
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, reviews, overview, setups)
                 .review(id, List.of());
     }
 
     /** The Editor view's panel showing the overview ({@code true}) or the conversation. */
     Chat overview(boolean shown) {
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, reviews, shown);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, reviews, shown, setups);
     }
 
     /** Session {@code id}'s last turn took {@code seconds}. */
     Chat took(String id, int seconds) {
         var map = new HashMap<>(took);
         map.put(id, seconds);
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, map, previews, reviews, overview);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, map, previews, reviews, overview, setups);
+    }
+
+    /** What the agent may use in {@code root}, as last read; empty until read. */
+    AgentSetup setup(java.nio.file.Path root) {
+        return setups.getOrDefault(root, AgentSetup.EMPTY);
+    }
+
+    /** This with {@code setup} as what the agent may use in {@code root}. */
+    Chat setup(java.nio.file.Path root, AgentSetup setup) {
+        var map = new HashMap<>(setups);
+        map.put(root, setup);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, reviews, overview, map);
     }
 }
