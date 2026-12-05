@@ -56,11 +56,32 @@ class AgentPanelTest {
         }
     }
 
-    /** A session that ran {@code commands} commands and changed {@code files} files, in a window of {@code size}. */
+    /**
+     * A session that ran {@code commands} commands and changed {@code files} files, in a window of {@code size}, in a git
+     * repository where those files are new: what the Changes list shows is what git says.
+     */
     private static Headless<Pad.Model, Pad.Msg> session(Theme theme, int commands, int files, Size size) throws IOException {
-        var root = Files.createTempDirectory("panel");
+        var root = Files.createTempDirectory("panel").toRealPath();
+        var git = lotus.git.GitCli.onPath();
+        net.jqwik.api.Assume.that(git.available());
+        try {
+            var init = new ProcessBuilder("git", "init", "-q").directory(root.toFile()).inheritIO().start();
+            net.jqwik.api.Assume.that(init.waitFor() == 0);
+        } catch (InterruptedException e) {
+            throw new IOException(e);
+        }
+        for (int i = 0; i < files; i++) {
+            Files.createDirectories(root.resolve("src"));
+            Files.writeString(root.resolve("src/Thing" + i + ".java"), "class Thing" + i + " {}\n");
+        }
+        try { // added, so git lists each file rather than the new folder
+            var add = new ProcessBuilder("git", "add", "-A").directory(root.toFile()).inheritIO().start();
+            net.jqwik.api.Assume.that(add.waitFor() == 0);
+        } catch (InterruptedException e) {
+            throw new IOException(e);
+        }
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Quiet(), p -> { }, Pad.Watcher.NONE,
-                Pad.Shell.NONE, List::of);
+                Pad.Shell.NONE, List::of, LanguagePort.NONE, SessionStore.NONE, git);
         var app = Headless.start(Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN), size,
                 TextMeasurer.monospace(), Platform.MAC).settle();
         app.type("Work").key("enter").settle();
@@ -115,13 +136,23 @@ class AgentPanelTest {
     }
 
     @Example
-    void aRowOfTheRightPanelOpensItsDiff() throws IOException {
+    void aRowOfTheRightPanelOpensTheReviewAtIt() throws IOException {
         var app = session(Theme.dark(), 0, 3, Size.of(1500, 900));
         app.send(new Harness.ToggleRight()).settle();
-        app.press("src/Thing1.java").settle();
-        assertThat(app.state().harness().dialog()).isEmpty();
-        assertThat(app.state().harness().layout().chat().preview(app.state().harness().session().id()).current()
-                .orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
+        app.press("src/Thing1.java").settle().idle();
+        var review = (Review.Open) app.state().harness().dialog().orElseThrow();
+        assertThat(review.git()).hasValueSatisfying(g -> assertThat(g.files()).extracting(lotus.agent.FileChange::path)
+                .contains("src/Thing1.java"));
+        assertThat(review.focus()).hasValueSatisfying(n -> assertThat(n.path()).isEqualTo("src/Thing1.java"));
+    }
+
+    /** The list is git's: a file the agent never touched shows, and once committed the list is empty. */
+    @Example
+    void theListIsWhatGitSaysIsChanged() throws Exception {
+        var app = session(Theme.light(), 0, 2, Size.of(1500, 900));
+        app.send(new Harness.ToggleRight()).settle();
+        assertThat(GitPanel.changed(app.state())).extracting(GitPanel.Changed::path)
+                .containsExactlyInAnyOrder("src/Thing0.java", "src/Thing1.java");
     }
 
     @Example

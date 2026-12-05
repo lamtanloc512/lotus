@@ -173,19 +173,6 @@ class AgentFilesTest {
     }
 
     @Example
-    void theRightPanelRowOpensTheNewFilesDiffInThePanel() {
-        var app = made();
-        app.send(new Harness.ToggleRight()).settle();
-        assertThat(texts(app)).contains("\"src/app/Fresh.java\"");
-        app.press("src/app/Fresh.java").settle();
-        assertThat(app.state().harness().dialog()).isEmpty();
-        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
-        assertThat(preview(app).shown()).contains("src/app/Fresh.java");
-        assertThat(preview(app).current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
-        assertThat(texts(app)).contains("\" answer = \"", "\"42\"", "\"+\"");
-    }
-
-    @Example
     void theTurnChipOpensTheNewFilesDiffInThePanel() {
         var app = made();
         app.press("Fresh.java").settle();
