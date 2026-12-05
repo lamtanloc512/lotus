@@ -36,7 +36,7 @@ final class Harness {
 
     /** A window over the conversation. */
     sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, AgentView, ContextView,
-            RenameView, Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask, Customize.Form {
+            RenameView, CommandView, Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask, Customize.Form {
     }
 
     /** The session being renamed and its unsubmitted title. */
@@ -53,6 +53,10 @@ final class Harness {
             java.util.Objects.requireNonNull(context, "context");
             java.util.Objects.requireNonNull(error, "error");
         }
+    }
+
+    /** The command of call {@code call} in session {@code session}: what was run, how it ended and all it printed. */
+    record CommandView(String session, String call) implements Dialog {
     }
 
     /** What sub-agent {@code agent} of session {@code session} was asked and is doing, as it happens. */
@@ -489,6 +493,10 @@ final class Harness {
 
     /** Open sub-agent {@code agent} of session {@code session} in its dialog. */
     record OpenAgent(String session, String agent) implements Msg {
+    }
+
+    /** Open the command of call {@code call} in session {@code session} in its dialog. */
+    record OpenCommand(String session, String call) implements Msg {
     }
 
     /** Show the conversation or the editor. */
@@ -1180,6 +1188,7 @@ final class Harness {
                     text.fold(t -> t, e -> "Could not read " + path + ": " + e))))));
             case OpenDiff(var path) -> Next.of(m.harness(h.dialog(Optional.of(new DiffView(path)))));
             case OpenAgent(var session, var agent) -> Next.of(m.harness(h.dialog(Optional.of(new AgentView(session, agent)))));
+            case OpenCommand(var session, var call) -> Next.of(m.harness(h.dialog(Optional.of(new CommandView(session, call)))));
             case CloseDialog() -> Next.of(m.harness(h.dialog(Optional.empty())));
             case AcceptHunk(var id, var path, var hunk) -> {
                 var s = h.byId(id).filter(x -> !x.busy() && x.changes().containsKey(path));

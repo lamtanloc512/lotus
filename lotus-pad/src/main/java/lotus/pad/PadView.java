@@ -395,8 +395,6 @@ final class PadView {
                         agent ? k.iconMenuButton(Icons.HISTORY, at -> new Menus.ShowMenu(new Menus.History(), at),
                                 Kit.Size.SM, "History") : ui.row(),
                         ui.spacer(),
-                        !agent && m.tab().filter(MdPreview::markdown).isPresent()
-                                ? k.iconButton(Icons.EYE, new MdPreview.Open(true), Kit.Size.SM).key("md-preview") : ui.row(),
                         agent ? ui.row() : k.iconMenuButton(Icons.COLUMNS_2, at -> new Menus.ShowMenu(new Menus.Layout(), at),
                                 Kit.Size.SM, "Editor Layout"),
                         m.harness().layout().right()

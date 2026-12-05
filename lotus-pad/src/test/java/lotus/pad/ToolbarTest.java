@@ -155,6 +155,17 @@ class ToolbarTest {
     }
 
     @Example
+    void aMarkdownFileHasThePreviewButtonThatOpensItsPreviewBeside() throws IOException {
+        var app = pad(new Scripted());
+        assertThat(tooltip(app.overlay().placed().root(), "Open Preview to the Side")).isNull();
+        var readme = root.resolve("README.md");
+        Files.writeString(readme, "# Hello\n");
+        app.send(new Pad.Open(readme)).settle();
+        click(app, "Open Preview to the Side");
+        assertThat(app.state().docs()).anyMatch(tab -> tab instanceof Pad.Preview);
+    }
+
+    @Example
     void theBreadcrumbsFollowTheCaretThroughTheOutline() {
         var port = new Scripted();
         var app = pad(port);

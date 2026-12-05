@@ -11,6 +11,7 @@ import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
+import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -323,6 +324,7 @@ final class Customize {
         var chat = m.harness().layout().chat();
         var setup = chat.setup(root(m));
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        parts.add(actions(k).key("actions"));
         note(chat.running().provider()).ifPresent(n -> parts.add(ui.row(k.icon(Icons.INFO, 13).color(t.mutedForeground()),
                         k.text(n, Type.XS).color(t.mutedForeground()).grow(1))
                 .gap(t.space(2)).align(Align.START).key("note")));
@@ -367,11 +369,26 @@ final class Customize {
         };
     }
 
-    /** The section's actions: add something, and read everything again. */
-    static Node<Pad.Msg> action(Kit<Pad.Msg> k) {
-        return k.ui().row(k.iconMenuButton(Icons.PLUS, at -> new Menus.ShowMenu(new Menus.AddToAgent(), at), Kit.Size.XS)
-                        .tooltip("Add for the agent"),
-                k.iconButton(Icons.REFRESH, new Read(), Kit.Size.XS).tooltip("Read again")).gap(k.theme().space(0.5f));
+    /**
+     * The section's actions at the top of its body, two labelled tonal buttons sharing the width: Add, which opens
+     * the menu of what may be added, and Reload, which reads everything again.
+     */
+    static Node<Pad.Msg> actions(Kit<Pad.Msg> k) {
+        var t = k.theme();
+        var add = labelled(k, Icons.PLUS, "Add…").onPressAt(at -> new Menus.ShowMenu(new Menus.AddToAgent(), at))
+                .tooltip("Add an MCP server, skill, command, subagent or plugin");
+        var reload = labelled(k, Icons.REFRESH, "Reload").onPress(new Read())
+                .tooltip("Read the plugins, servers, skills and commands from disk again");
+        return k.ui().row(add, reload).gap(t.space(2));
+    }
+
+    private static Node.Box<Pad.Msg> labelled(Kit<Pad.Msg> k, lotus.api.Icon icon, String label) {
+        var t = k.theme();
+        return k.item(Kit.Size.DEFAULT, false, List.of(k.ui().spacer(), k.icon(icon, 15).color(t.foreground()),
+                        k.text(label, Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).noWrap(),
+                        k.ui().spacer()))
+                .background(k.tonal()).hover(Style.empty().background(k.tonalHover()))
+                .active(Style.empty().background(k.tonalPressed())).width(0).grow(1);
     }
 
     // ---- the add dialog ----------------------------------------------------------------------------

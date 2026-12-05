@@ -35,7 +35,7 @@
 - Nó liệt kê các plugin, các MCP server kèm cách mỗi cái đã kết nối, và các skill, command và subagent, mỗi cái kèm việc nó của ai: của người dùng, của dự án hay của một plugin.
 - Công tắc của một plugin bật hoặc tắt nó và dựng lại agent.
 - Bấm vào một phần sẽ mở tệp của nó.
-- Menu + của nó (`Menus.AddToAgent`) thêm một MCP Server, một Skill, một Command, một Subagent, hoặc Plugins and Marketplaces. Mỗi mục mở một form (`Customize.Form`, một `Harness.Dialog`).
+- Hai nút có chữ nằm đầu phần thân, chia đều bề rộng (`Customize.actions`): **Add…**, menu của nó (`Menus.AddToAgent`) thêm một MCP Server, một Skill, một Command, một Subagent, hoặc Plugins and Marketplaces, mỗi mục mở một form (`Customize.Form`, một `Harness.Dialog`); và **Reload**, đọc lại cả mục. Header của mục không còn nút nào.
 
 **Thêm.**
 

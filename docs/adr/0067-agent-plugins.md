@@ -35,7 +35,7 @@
 - It lists the plugins, the MCP servers with how each connected, and the skills, commands and subagents, each with whose it is: the user's, the project's or a plugin's.
 - A plugin's switch turns it on or off and rebuilds the agent.
 - A press on a part opens its file.
-- Its + menu (`Menus.AddToAgent`) adds an MCP Server, a Skill, a Command, a Subagent, or Plugins and Marketplaces. Each opens a form (`Customize.Form`, a `Harness.Dialog`).
+- Two labelled buttons lead its body, sharing the width (`Customize.actions`): **Add…**, whose menu (`Menus.AddToAgent`) adds an MCP Server, a Skill, a Command, a Subagent, or Plugins and Marketplaces, each opening a form (`Customize.Form`, a `Harness.Dialog`); and **Reload**, which reads the section again. The section's header holds no buttons.
 
 **Adding.**
 

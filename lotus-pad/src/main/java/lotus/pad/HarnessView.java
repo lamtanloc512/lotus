@@ -652,9 +652,15 @@ final class HarnessView {
                 .map(i -> (Session.Tool) i).toList();
         if (!commands.isEmpty()) {
             upper.add(section(k, chat, Chat.Section.COMMANDS, String.valueOf(commands.size()), ui.row(),
-                    commandRows(commands, k)).key("commands"));
+                    commandRows(s.id(), commands, k)).key("commands"));
         }
-        upper.add(section(k, chat, Chat.Section.CUSTOMIZE, chat.setup(Customize.root(m)).count(), Customize.action(k),
+        var background = BackgroundTasks.of(s.items());
+        if (!background.isEmpty()) {
+            long running = background.stream().filter(b -> b.state() == BackgroundTasks.State.RUNNING).count();
+            upper.add(section(k, chat, Chat.Section.BACKGROUND, running == 0 ? String.valueOf(background.size())
+                    : running + " running", ui.row(), backgroundRows(s.id(), background, k)).key("background"));
+        }
+        upper.add(section(k, chat, Chat.Section.CUSTOMIZE, chat.setup(Customize.root(m)).count(), ui.row(),
                 Customize.body(m, k)).key("customize"));
         var list = GitPanel.changed(m);
         Node<Pad.Msg> review = list.isEmpty() ? ui.row()
@@ -806,14 +812,40 @@ final class HarnessView {
         return ui.column(rows).gap(t.space(1.5f));
     }
 
-    /** The commands the session ran, newest first, each with how it ended. */
-    private static Node<Pad.Msg> commandRows(List<Session.Tool> commands, Kit<Pad.Msg> k) {
+    /** The commands the session ran, newest first, each with how it ended; a press opens one in its dialog. */
+    private static Node<Pad.Msg> commandRows(String session, List<Session.Tool> commands, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        return ui.column(ui.each(commands.reversed(), Session.Tool::call, c -> ui.row(toolState(c, false, k),
-                        k.text(shown(c.input(), "command").strip().lines().findFirst().orElse(""), Type.XS)
-                                .fontFamily(t.fonts().mono()).color(t.foreground()).maxLines(1).grow(1))
-                .gap(t.space(2)).align(Align.CENTER))).gap(t.space(1.5f));
+        return ui.column(ui.each(commands.reversed(), Session.Tool::call, c -> k.item(Kit.Size.SM, false,
+                        List.of(toolState(c, false, k), k.text(shown(c.input(), "command").strip().lines().findFirst()
+                                .orElse(""), Type.XS).fontFamily(t.fonts().mono()).color(t.foreground()).maxLines(1)
+                                .width(0).grow(1)))
+                .onPress(new Harness.OpenCommand(session, c.call())).tooltip("Show the command and its output")))
+                .gap(t.space(0.25f));
+    }
+
+    /**
+     * The commands the session left running, newest first: a dot in the colour of how each is doing, its name and its
+     * command; a press opens the call that started it in the command dialog.
+     */
+    private static Node<Pad.Msg> backgroundRows(String session, List<BackgroundTasks.Task> tasks, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        return ui.column(ui.each(tasks, BackgroundTasks.Task::name, b -> {
+            var colour = switch (b.state()) {
+                case RUNNING -> t.success();
+                case ENDED, STOPPED -> t.mutedForeground();
+                case FAILED -> t.destructive();
+            };
+            return k.item(Kit.Size.DEFAULT, false, List.of(ui.row().width(7).height(7).radius(3.5f).background(colour),
+                            ui.column(k.text(b.name(), Type.XS).fontWeight(FontWeight.MEDIUM).color(t.foreground())
+                                            .maxLines(1),
+                                    k.text(b.command(), Type.XS).fontFamily(t.fonts().mono()).color(t.mutedForeground())
+                                            .maxLines(1)).width(0).grow(1),
+                            k.text(b.state().label, Type.XS).color(t.mutedForeground()).noWrap()))
+                    .height(t.space(10)).onPress(new Harness.OpenCommand(session, b.call()))
+                    .tooltip("Show how it started; its state is what the transcript last said");
+        })).gap(t.space(0.25f));
     }
 
     /**
@@ -2010,6 +2042,9 @@ final class HarnessView {
         if (d instanceof Harness.RenameView r) {
             return renameDialog(r, k);
         }
+        if (d instanceof Harness.CommandView c) {
+            return commandDialog(m, c, k, theme);
+        }
         if (d instanceof Customize.Form f) {
             return Customize.dialog(m, f, k);
         }
@@ -2027,6 +2062,7 @@ final class HarnessView {
             case Review.Open _ -> throw new IllegalStateException("drawn by Review");
             case Unsaved.Ask _ -> throw new IllegalStateException("drawn by Unsaved");
             case Harness.RenameView _ -> throw new IllegalStateException("drawn by renameDialog");
+            case Harness.CommandView _ -> throw new IllegalStateException("drawn by commandDialog");
             case Customize.Form _ -> throw new IllegalStateException("drawn by Customize");
             case Harness.HeadView(var change, var head) -> {
                 path = change.path();
@@ -2170,6 +2206,53 @@ final class HarnessView {
                 .onKey("enter", save).onKey("escape", cancel);
         var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(cancel);
         return k.modal(scrim, panel);
+    }
+
+    /**
+     * A command the session ran, over the window: its state, the command coloured as shell, and its output, the last
+     * {@link #MOST} lines of it, to select and copy; it follows the command while it runs.
+     */
+    private static Node<Pad.Msg> commandDialog(Pad.Model m, Harness.CommandView v, Kit<Pad.Msg> k,
+                                               lotus.kit.Theme theme) {
+        var ui = k.ui();
+        var t = k.theme();
+        var close = new Harness.CloseDialog();
+        var found = m.harness().byId(v.session()).flatMap(s -> s.items().stream()
+                .filter(i -> i instanceof Session.Tool tool && tool.call().equals(v.call()))
+                .map(i -> (Session.Tool) i).findFirst());
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        Node<Pad.Msg> state = ui.row();
+        if (found.isEmpty()) {
+            parts.add(k.muted("This command is no longer in the session.").key("gone"));
+        } else {
+            var tool = found.get();
+            state = toolState(tool, false, k);
+            parts.add(command(shown(tool.input(), "command"), m.colours(t), k).key("run"));
+            var output = OUTPUTS.get(tool.output(), o -> {
+                var text = o.strip();
+                return new Output(text, (int) text.lines().count());
+            });
+            var label = output.lines() > MOST ? "Output, the last " + MOST + " of " + output.lines() + " lines"
+                    : output.lines() == 1 ? "Output, 1 line" : "Output, " + output.lines() + " lines";
+            parts.add(k.text(output.text().isEmpty() ? tool.state() == Session.ToolState.RUNNING ? "Running…"
+                    : "No output" : label, Type.XS).fontWeight(FontWeight.MEDIUM).color(t.mutedForeground()).key("label"));
+            if (!output.text().isEmpty()) {
+                parts.add(copyable(clip(output.text(), true, true), output.text(), true, k).key("output"));
+            }
+        }
+        var header = ui.row(k.icon(Icons.TERMINAL, 16), k.text("Command", Type.SM).fontWeight(FontWeight.SEMI_BOLD)
+                                .color(t.foreground()), state, ui.spacer(),
+                        k.iconButton(Icons.X, close, Kit.Size.SM))
+                .gap(t.space(2.5f)).align(Align.CENTER).height(t.space(14)).padding(Insets.symmetric(0, t.space(4)));
+        var body = ui.column(ui.column(parts).gap(t.space(3)).padding(t.space(5)).selectable()).grow(1).height(0)
+                .scrollY(lotus.api.ScrollAnchor.END);
+        var panel = ui.column(header.key("header"), k.separator().key("rule"), body.key("command-" + v.call()))
+                .grow(1).maxWidth(1000).radius(t.radiusLg()).border(1, t.border()).background(t.background())
+                .shadow(k.shadowLg()).clip().onKey("escape", close);
+        var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90)).onPress(close);
+        return ui.stack(scrim.enter(lotus.api.Offstage.fade(lotus.kit.Motion.ENTER)).exit(lotus.kit.Motion.fadeOut()),
+                ui.column(panel.enter(lotus.kit.Motion.dialog()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.dialog())))
+                        .align(Align.CENTER).padding(Insets.symmetric(t.space(8), t.space(12))));
     }
 
     /** A whole file's changes, hunk by hunk, with review actions when the diff belongs to an agent session. */

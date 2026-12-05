@@ -160,7 +160,8 @@ class CustomizeTest {
     @Test
     void thePlusMenuOffersWhatMayBeAdded() {
         var app = start();
-        app.send(new Menus.ShowMenu(new Menus.AddToAgent(), new lotus.api.Anchor(1200, 100, 1500, 1000, 20, 20))).settle();
+        assertThat(app.dump()).contains("text \"Reload\"");
+        app.press("Add…").settle();
         assertThat(app.dump()).contains("MCP Server…").contains("Skill…").contains("Command…").contains("Subagent…")
                 .contains("Plugins and Marketplaces…");
         app.press("Subagent…").settle();

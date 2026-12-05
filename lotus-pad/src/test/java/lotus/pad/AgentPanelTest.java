@@ -194,4 +194,31 @@ class AgentPanelTest {
         assertThat(p.get("top").style()).contains("scrollY").contains("background=#FF");
         assertThat(p.get("changes").style()).contains("background=#FF");
     }
+
+    @Example
+    void aCommandRowOpensTheCommandAndAllItPrinted() throws IOException {
+        var app = session(Theme.light(), 2, 1, Size.of(1500, 900));
+        app.send(new Harness.ShowRight()).settle();
+        app.press("make 1").settle();
+        assertThat(app.state().harness().dialog()).get().isEqualTo(new Harness.CommandView("s1", "x1"));
+        assertThat(app.dump()).contains("text \"Command\"").contains("text \"Output, 1 line\"").contains("text \"ok\"");
+        app.key("escape").settle();
+        assertThat(app.state().harness().dialog()).isEmpty();
+        app.send(new Harness.OpenCommand("s1", "gone")).settle();
+        assertThat(app.dump()).contains("This command is no longer in the session.");
+    }
+
+    @Example
+    void theOverviewListsTheCommandsLeftRunning() throws IOException {
+        var app = session(Theme.light(), 0, 1, Size.of(1500, 900));
+        app.send(new Harness.Event("s1", new AgentEvent.ToolCall("b1", "start_background",
+                "{\"command\":\"npm run dev\",\"name\":\"dev-server\"}", "")));
+        app.send(new Harness.Event("s1", new AgentEvent.ToolResult("b1", "dev-server is running (pid 9).",
+                AgentEvent.Outcome.DONE)));
+        app.send(new Harness.ShowRight()).settle();
+        assertThat(app.dump()).contains("text \"Background\"").contains("text \"1 running\"")
+                .contains("text \"dev-server\"").contains("text \"npm run dev\"");
+        app.press("dev-server").settle();
+        assertThat(app.state().harness().dialog()).get().isEqualTo(new Harness.CommandView("s1", "b1"));
+    }
 }

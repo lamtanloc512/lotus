@@ -16,8 +16,8 @@ import lotus.pad.Pad.Msg;
 
 /**
  * The bar above each editor: its breadcrumbs (the file's path, then the symbols the caret is in, outermost first, as
- * {@link Outline#path} reads them) and its quick actions (Find, Inline Assist, the {@link Menus.Selection} menu and
- * the {@link Menus.Controls} menu). A press on the breadcrumbs opens Go to Symbol in File; a right-click copies the
+ * {@link Outline#path} reads them) and its quick actions (the preview of a Markdown file, Find, Inline Assist, the
+ * {@link Menus.Selection} menu and the {@link Menus.Controls} menu). A press on the breadcrumbs opens Go to Symbol in File; a right-click copies the
  * path. The settings {@link #BREADCRUMBS}, {@link #QUICK_ACTIONS} and {@link #SELECTIONS_MENU} hide its parts; with
  * nothing to show it is an empty row, so the editor under it keeps its place in the tree. Pure.
  *
@@ -55,6 +55,10 @@ final class Toolbar {
         var parts = new ArrayList<Node.Keyed<Msg>>();
         parts.add((crumbs ? breadcrumbs(m, d, via, k) : ui.row().grow(1)).key("crumbs"));
         if (actions) {
+            if (MdPreview.markdown(d)) {
+                parts.add(k.iconButton(Icons.EYE, via.apply(new MdPreview.Open(true)), Kit.Size.XS,
+                        "Open Preview to the Side").key("preview"));
+            }
             boolean finding = focused && m.panel() == Pad.Panel.FIND;
             var find = k.iconButton(Icons.SEARCH, via.apply(finding ? new Pad.PanelClose() : new Pad.FindShow()),
                     Kit.Size.XS, "Find");
