@@ -650,7 +650,7 @@ final class SettingsView {
         var out = new ArrayList<Node<Pad.Msg>>();
         out.add(block(k, "Theme", "Window and editor colours.", themes(m, o.shelf(), k, system)));
         out.add(block(k, "Extensions", "Themes from VS Code packages (.vsix), Lotuspad packages (.lotusext) or a folder,"
-                + " kept in ~/.lotuspad/extensions.", extensions(o.shelf(), k)));
+                + " kept in ~/.lotuspad/extensions.", extensions(o.shelf(), o.browse(), k)));
         out.add(row(k, "Syntax colours", "The theme's own, or open a TextMate .tmTheme or VS Code theme .json and press "
                 + PadCommands.keyLabel("view.syntax-from-theme", m.keymap(), lotus.api.Platform.current()).orElse("Use Tab's Theme") + " to use it.",
                 k.text(syntax, Type.SM).color(k.theme().mutedForeground())));
@@ -697,7 +697,7 @@ final class SettingsView {
      * The installed extensions: one row each, its name, version and what it gives, with Remove; then the install
      * buttons and any extension that could not be read.
      */
-    private static Node<Pad.Msg> extensions(Settings.Shelf shelf, Kit<Pad.Msg> k) {
+    private static Node<Pad.Msg> extensions(Settings.Shelf shelf, Settings.Browse browse, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -726,8 +726,63 @@ final class SettingsView {
         }
         parts.add(ui.row(k.button("Install Extension…", new Settings.InstallExtension(), Kit.Variant.SECONDARY, Kit.Size.SM),
                 k.button("Install from Folder…", new Settings.InstallExtensionFolder(), Kit.Variant.GHOST, Kit.Size.SM),
+                browse.shown() ? ui.spacer() : k.button("Find Themes on Open VSX…", new Settings.BrowseGallery(),
+                        Kit.Variant.GHOST, Kit.Size.SM),
                 ui.spacer()).gap(t.space(2)).key("install"));
+        if (browse.shown()) {
+            parts.add(gallery(shelf, browse, k).key("gallery"));
+        }
         return ui.column(parts).gap(t.space(2.5f));
+    }
+
+    /**
+     * The registry search: its field, then what it found, each with Install, Update or Installed; a line while it
+     * runs, when it failed and when nothing matched.
+     */
+    private static Node<Pad.Msg> gallery(Settings.Shelf shelf, Settings.Browse browse, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var field = k.input(browse.query(), "Search themes on Open VSX", Settings.BrowseTyped::new, Kit.Size.SM);
+        var body = browse.found().map(r -> r.fold(found -> found.isEmpty()
+                ? (Node<Pad.Msg>) k.text("No colour themes match \"" + browse.query().strip() + "\".", Type.SM)
+                        .color(t.mutedForeground())
+                : listings(shelf, browse, found, k),
+                e -> k.text("Open VSX could not be reached: " + e, Type.SM).color(t.destructive())))
+                .orElseGet(() -> ui.row(k.spinner(14, t.mutedForeground()),
+                        k.text("Searching Open VSX…", Type.SM).color(t.mutedForeground()))
+                        .gap(t.space(2)).align(Align.CENTER));
+        return ui.column(field, body).gap(t.space(2));
+    }
+
+    private static Node<Pad.Msg> listings(Settings.Shelf shelf, Settings.Browse browse, List<Gallery.Listing> found,
+                                          Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var rows = ui.each(found, Gallery.Listing::id, l -> {
+            var have = shelf.listed().get(l.id()).map(i -> i.entry().version());
+            Node<Pad.Msg> action = browse.installing().contains(l.id())
+                    ? ui.row(k.spinner(14, t.mutedForeground()), k.text("Installing…", Type.XS)
+                            .color(t.mutedForeground()).noWrap()).gap(t.space(1.5f)).align(Align.CENTER)
+                    : have.filter(v -> v.compareTo(l.version()) >= 0).isPresent()
+                    ? k.text("Installed", Type.XS).color(t.mutedForeground()).noWrap()
+                    : k.button(have.isPresent() ? "Update" : "Install", new Settings.InstallListing(l),
+                            Kit.Variant.OUTLINE, Kit.Size.SM);
+            var by = l.namespace() + " · " + l.version() + " · " + downloads(l.downloads());
+            return ui.row(ui.column(ui.row(k.text(l.title(), Type.SM).color(t.foreground()).noWrap(),
+                                    k.text(by, Type.XS).color(t.mutedForeground()).keepEnd())
+                                    .gap(t.space(2)).align(Align.END),
+                            k.text(l.description(), Type.XS).color(t.mutedForeground()).keepEnd())
+                            .gap(t.space(0.5f)).grow(1).clip(), action)
+                    .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(2)));
+        });
+        return ui.column(rows).padding(Insets.all(t.space(1))).radius(t.radiusLg()).border(1, t.border())
+                .background(t.card()).clip();
+    }
+
+    private static String downloads(long n) {
+        return n >= 1_000_000 ? String.format(java.util.Locale.ROOT, "%.1fM downloads", n / 1e6)
+                : n >= 1_000 ? String.format(java.util.Locale.ROOT, "%.0fK downloads", n / 1e3)
+                : n + (n == 1 ? " download" : " downloads");
     }
 
     /** One theme: its preview (page, text, primary), name, a line about it, and a check when it is the one in use. */

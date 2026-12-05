@@ -1117,13 +1117,24 @@ public final class Pad {
      * @param workspaces   where each folder's window is kept at quit and as it rests ({@link Workspace}); the same kind
      *                     of store as {@code backups}; {@link HotExit.Backups#NONE} keeps none
      * @param extensions   the installed extensions; {@link Extensions#NONE} has none
+     * @param gallery      where themes are found to install; {@link Gallery#NONE} finds none
      */
     record Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
                java.util.function.Consumer<Path> remember, AgentPort agent,
                java.util.function.Consumer<Prefs> savePrefs, Watcher watcher, Shell shell,
                java.util.concurrent.Callable<List<Path>> chooseFiles, LanguagePort languages, SessionStore sessions,
                lotus.git.GitPort git, lotus.process.ProcessPort terminals, HotExit.Backups backups,
-               Consoles consoles, HotExit.Backups workspaces, Extensions extensions) {
+               Consoles consoles, HotExit.Backups workspaces, Extensions extensions, Gallery gallery) {
+
+        /** Finding no themes to install. */
+        Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
+            java.util.function.Consumer<Path> remember, AgentPort agent, java.util.function.Consumer<Prefs> savePrefs,
+            Watcher watcher, Shell shell, java.util.concurrent.Callable<List<Path>> chooseFiles,
+            LanguagePort languages, SessionStore sessions, lotus.git.GitPort git, lotus.process.ProcessPort terminals,
+            HotExit.Backups backups, Consoles consoles, HotExit.Backups workspaces, Extensions extensions) {
+            this(quit, chooseFolder, remember, agent, savePrefs, watcher, shell, chooseFiles, languages, sessions, git,
+                    terminals, backups, consoles, workspaces, extensions, Gallery.NONE);
+        }
 
         /** Keeping no extensions. */
         Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,

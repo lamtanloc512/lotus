@@ -31,11 +31,15 @@ class ExtensionThemesTest {
     private List<Path> chosen = List.of();
 
     private Headless<Pad.Model, Pad.Msg> start(Extensions store, Prefs prefs) throws IOException {
+        return start(store, prefs, Gallery.NONE);
+    }
+
+    private Headless<Pad.Model, Pad.Msg> start(Extensions store, Prefs prefs, Gallery gallery) throws IOException {
         var root = Files.createDirectories(dir.resolve("project"));
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new SettingsTest.Recording(), saved::add,
                 Pad.Watcher.NONE, Pad.Shell.NONE, () -> chosen, LanguagePort.NONE, SessionStore.NONE,
                 lotus.git.GitPort.NONE, lotus.process.ProcessPort.NONE, HotExit.Backups.NONE,
-                Consoles.immediate(lotus.process.ProcessPort.NONE), HotExit.Backups.NONE, store);
+                Consoles.immediate(lotus.process.ProcessPort.NONE), HotExit.Backups.NONE, store, gallery);
         return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN, prefs),
                 Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
     }
@@ -108,5 +112,55 @@ class ExtensionThemesTest {
         assertThat(saved).isEmpty();
         assertThat(app.state().toasts().shown()).extracting(Toasts.Toast::title)
                 .anyMatch(t -> t.startsWith("Could not install"));
+    }
+
+    /** A registry that offers Night Owl to every search but "nothing", and records the searches. */
+    private final class Offering implements Gallery {
+        final List<String> searched = new ArrayList<>();
+
+        @Override
+        public List<Listing> search(String query) {
+            searched.add(query);
+            return query.equals("nothing") ? List.of() : List.of(GalleryTest.OWL);
+        }
+
+        @Override
+        public Path fetch(Listing listing, Path into) throws IOException {
+            return java.nio.file.Files.copy(vsix(), into.resolve("owl.vsix"));
+        }
+    }
+
+    @Test
+    void aThemeFoundOnOpenVsxInstallsAndIsPutOn() throws IOException {
+        var store = new Extensions.Folder(dir.resolve("extensions"));
+        var gallery = new Offering();
+        var app = start(store, Prefs.DEFAULT, gallery);
+        app.send(new Settings.Show(Settings.Section.APPEARANCE)).settle();
+        assertThat(gallery.searched).isEmpty();
+        app.press("Find Themes on Open VSX…").settle();
+        assertThat(gallery.searched).containsExactly("");
+        assertThat(app.dump()).contains("text \"Night Owl\"").contains("text \"sdras · 1.0.0 · 3 downloads\"")
+                .contains("text \"Install\"");
+
+        app.press("Install").settle();
+        assertThat(app.state().prefs().theme()).isEqualTo(OWL);
+        assertThat(store.list().get("sdras.night-owl").orElseThrow().entry().source())
+                .isEqualTo(ExtensionIndex.Source.OPEN_VSX);
+        assertThat(app.dump()).contains("text \"Installed\"").contains("text \"Remove\"");
+    }
+
+    @Test
+    void typingSearchesOnceItRestsAndAnOlderAnswerIsDropped() throws IOException {
+        var gallery = new Offering();
+        var app = start(new Extensions.Folder(dir.resolve("extensions")), Prefs.DEFAULT, gallery);
+        app.send(new Settings.Show(Settings.Section.APPEARANCE)).settle().press("Find Themes on Open VSX…").settle();
+        app.send(new Settings.BrowseTyped("no")).send(new Settings.BrowseTyped("nothing")).settle();
+        assertThat(gallery.searched).containsExactly("");
+        assertThat(app.dump()).contains("text \"Searching Open VSX…\"");
+        app.advance(Settings.BROWSE_REST).settle();
+        assertThat(gallery.searched).containsExactly("", "nothing");
+        assertThat(app.dump()).contains("No colour themes match").contains("nothing");
+        app.send(new Settings.BrowseFound(1, lotus.api.Result.ok(List.of(GalleryTest.OWL)))).settle();
+        assertThat(app.dump()).doesNotContain("text \"Night Owl\"");
     }
 }

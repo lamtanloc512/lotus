@@ -188,6 +188,50 @@ final class Settings {
     }
 
     /**
+     * The search of the registry ({@link Gallery}) for themes to install. Each search the user types gets the next
+     * {@code attempt}; an answer to an older one is dropped.
+     *
+     * @param shown      whether the search is open
+     * @param query      what was typed
+     * @param attempt    the search the answer must belong to
+     * @param found      what the last search found, or why it failed; empty while it runs
+     * @param installing the ids of the listings being fetched and installed
+     */
+    record Browse(boolean shown, String query, int attempt, Optional<Result<List<Gallery.Listing>>> found,
+                  java.util.Set<String> installing) {
+
+        /** Not opened yet. */
+        static final Browse CLOSED = new Browse(false, "", 0, Optional.empty(), java.util.Set.of());
+
+        Browse {
+            Objects.requireNonNull(query, "query");
+            Objects.requireNonNull(found, "found");
+            installing = java.util.Set.copyOf(installing);
+        }
+
+        /** Open, searching for {@code q} as the next attempt. */
+        Browse search(String q) {
+            return new Browse(true, q, attempt + 1, Optional.empty(), installing);
+        }
+
+        /** With the answer {@code r}. */
+        Browse found(Result<List<Gallery.Listing>> r) {
+            return new Browse(shown, query, attempt, Optional.of(r), installing);
+        }
+
+        /** With {@code id} being installed, or done. */
+        Browse installing(String id, boolean on) {
+            var next = new java.util.HashSet<>(installing);
+            if (on) {
+                next.add(id);
+            } else {
+                next.remove(id);
+            }
+            return new Browse(shown, query, attempt, found, next);
+        }
+    }
+
+    /**
      * The open dialog.
      *
      * @param section the shown section
@@ -201,11 +245,14 @@ final class Settings {
      * @param drafts  what is typed in settings' fields and not set yet (Return sets it), by key
      * @param fonts   the font families installed on the machine, for the font fields; empty until listed
      * @param shelf   the installed extensions and their themes; empty until listed
+     * @param browse  the search of the registry for themes, in Appearance
      */
     record Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models,
-                String account, String query, java.util.Map<String, String> drafts, List<String> fonts, Shelf shelf)
+                String account, String query, java.util.Map<String, String> drafts, List<String> fonts, Shelf shelf,
+                Browse browse)
             implements Harness.Dialog {
         Open {
+            Objects.requireNonNull(browse, "browse");
             Objects.requireNonNull(shelf, "shelf");
             Objects.requireNonNull(query, "query");
             drafts = java.util.Map.copyOf(drafts);
@@ -220,17 +267,22 @@ final class Settings {
         }
 
         Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models) {
-            this(section, draft, pattern, steps, saved, models, "", "", java.util.Map.of(), List.of(), Shelf.EMPTY);
+            this(section, draft, pattern, steps, saved, models, "", "", java.util.Map.of(), List.of(), Shelf.EMPTY, Browse.CLOSED);
         }
 
         Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models,
              String account) {
-            this(section, draft, pattern, steps, saved, models, account, "", java.util.Map.of(), List.of(), Shelf.EMPTY);
+            this(section, draft, pattern, steps, saved, models, account, "", java.util.Map.of(), List.of(), Shelf.EMPTY, Browse.CLOSED);
+        }
+
+        /** With {@code b} as the search of the registry. */
+        Open browse(Browse b) {
+            return new Open(section, draft, pattern, steps, saved, models, account, query, drafts, fonts, shelf, b);
         }
 
         /** With {@code s} as the installed extensions. */
         Open shelf(Shelf s) {
-            return new Open(section, draft, pattern, steps, saved, models, account, query, drafts, fonts, s);
+            return new Open(section, draft, pattern, steps, saved, models, account, query, drafts, fonts, s, browse);
         }
 
         /** With {@code text} typed in setting {@code key}'s field, not set yet; {@code null} forgets it. */
@@ -241,17 +293,17 @@ final class Settings {
             } else {
                 next.put(key, text);
             }
-            return new Open(section, draft, pattern, steps, saved, models, account, query, next, fonts, shelf);
+            return new Open(section, draft, pattern, steps, saved, models, account, query, next, fonts, shelf, browse);
         }
 
         /** With {@code families} as the fonts installed on the machine. */
         Open fonts(List<String> families) {
-            return new Open(section, draft, pattern, steps, saved, models, account, query, drafts, families, shelf);
+            return new Open(section, draft, pattern, steps, saved, models, account, query, drafts, families, shelf, browse);
         }
 
         /** With {@code q} as what the search field holds. */
         Open query(String q) {
-            return new Open(section, draft, pattern, steps, saved, models, account, q, drafts, fonts, shelf);
+            return new Open(section, draft, pattern, steps, saved, models, account, q, drafts, fonts, shelf, browse);
         }
 
         /**
@@ -264,7 +316,7 @@ final class Settings {
 
         /** With the command line's sign-in said to be {@code status}. */
         Open account(String status) {
-            return new Open(section, draft, pattern, steps, saved, models, status, query, drafts, fonts, shelf);
+            return new Open(section, draft, pattern, steps, saved, models, status, query, drafts, fonts, shelf, browse);
         }
 
         /** The saved key for the draft's service, masked ({@code sk-ant-…abcd}), or {@code ""} when there is none. */
@@ -273,28 +325,28 @@ final class Settings {
         }
 
         Open section(Section s) {
-            return new Open(s, draft, pattern, steps, saved, models, account, query, drafts, fonts, shelf);
+            return new Open(s, draft, pattern, steps, saved, models, account, query, drafts, fonts, shelf, browse);
         }
 
         /** With {@code d}; the list of models goes when {@code d} is another service. */
         Open draft(ModelDraft d) {
-            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, account, query, drafts, fonts, shelf);
+            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, account, query, drafts, fonts, shelf, browse);
         }
 
         Open pattern(String p) {
-            return new Open(section, draft, p, steps, saved, models, account, query, drafts, fonts, shelf);
+            return new Open(section, draft, p, steps, saved, models, account, query, drafts, fonts, shelf, browse);
         }
 
         Open steps(String s) {
-            return new Open(section, draft, pattern, s, saved, models, account, query, drafts, fonts, shelf);
+            return new Open(section, draft, pattern, s, saved, models, account, query, drafts, fonts, shelf, browse);
         }
 
         Open saved(AgentSettings s) {
-            return new Open(section, draft, pattern, steps, s, models, account, query, drafts, fonts, shelf);
+            return new Open(section, draft, pattern, steps, s, models, account, query, drafts, fonts, shelf, browse);
         }
 
         Open models(Models m) {
-            return new Open(section, draft, pattern, steps, saved, m, account, query, drafts, fonts, shelf);
+            return new Open(section, draft, pattern, steps, saved, m, account, query, drafts, fonts, shelf, browse);
         }
     }
 
@@ -373,6 +425,30 @@ final class Settings {
 
     /** The installed extensions, listed again. */
     record ShelfRead(Result<Shelf> shelf) implements Msg {
+    }
+
+    /** Open the search of the registry for themes, showing the most downloaded. */
+    record BrowseGallery() implements Msg {
+    }
+
+    /** The registry search's text changed; it runs once typing rests. */
+    record BrowseTyped(String query) implements Msg {
+    }
+
+    /** Run the search {@code attempt}, if it is still the last one typed. */
+    record BrowseSearch(int attempt) implements Msg {
+    }
+
+    /** What the search {@code attempt} found. */
+    record BrowseFound(int attempt, Result<List<Gallery.Listing>> found) implements Msg {
+    }
+
+    /** Fetch {@code listing} from the registry and install it. */
+    record InstallListing(Gallery.Listing listing) implements Msg {
+    }
+
+    /** The listing {@code id} was installed, or why not. */
+    record ListingInstalled(String id, String title, Result<Extensions.Installed> installed) implements Msg {
     }
 
     /** Ask for an extension package ({@code .vsix} or {@code .lotusext}) to install. */
@@ -601,6 +677,50 @@ final class Settings {
             return shelf.fold(sh -> Next.<Pad.Model, Pad.Msg>of(open(m).map(o -> with(m, o.shelf(sh))).orElse(m)),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list the extensions", e));
         }
+        if (msg instanceof BrowseGallery()) {
+            return open(m).map(o -> search(m, o, o.browse().query(), env)).orElseGet(() -> Next.of(m));
+        }
+        if (msg instanceof BrowseTyped(var q)) {
+            return open(m).map(o -> {
+                var b = o.browse().search(q);
+                return Next.<Pad.Model, Pad.Msg>of(with(m, o.browse(b)),
+                        Cmd.after(BROWSE_REST, (Pad.Msg) new BrowseSearch(b.attempt())));
+            }).orElseGet(() -> Next.of(m));
+        }
+        if (msg instanceof BrowseSearch(var attempt)) {
+            return open(m).filter(o -> o.browse().attempt() == attempt).map(o -> {
+                var gallery = env.gallery();
+                var q = o.browse().query();
+                return Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> gallery.search(q),
+                        r -> new BrowseFound(attempt, r)));
+            }).orElseGet(() -> Next.of(m));
+        }
+        if (msg instanceof BrowseFound(var attempt, var found)) {
+            return Next.of(open(m).filter(o -> o.browse().attempt() == attempt)
+                    .map(o -> with(m, o.browse(o.browse().found(found)))).orElse(m));
+        }
+        if (msg instanceof InstallListing(var listing)) {
+            var gallery = env.gallery();
+            var store = env.extensions();
+            var here = open(m).map(o -> with(m, o.browse(o.browse().installing(listing.id(), true)))).orElse(m);
+            return Next.of(here, Cmd.perform(() -> {
+                var dir = java.nio.file.Files.createTempDirectory("lotuspad-vsix");
+                try {
+                    return store.install(gallery.fetch(listing, dir), ExtensionIndex.Source.OPEN_VSX);
+                } finally {
+                    try (var walk = java.nio.file.Files.walk(dir)) {
+                        for (var f : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                            java.nio.file.Files.deleteIfExists(f);
+                        }
+                    }
+                }
+            }, r -> new ListingInstalled(listing.id(), listing.title(), r)));
+        }
+        if (msg instanceof ListingInstalled(var id, var title, var installed)) {
+            var here = open(m).map(o -> with(m, o.browse(o.browse().installing(id, false)))).orElse(m);
+            return installed.fold(i -> installed(here, i, env),
+                    e -> Toasts.show(here, lotus.kit.Kit.Tone.ERROR, "Could not install " + title, e));
+        }
         if (msg instanceof InstallExtension()) {
             return Next.of(m, Cmd.perform(() -> env.chooseFiles().call(), ExtensionChosen::new));
         }
@@ -726,6 +846,12 @@ final class Settings {
             case ThemeRead x -> Next.of(m); // answered above, whether or not the dialog is open
             case ShelfRead x -> Next.of(m);
             case InstallExtension x -> Next.of(m);
+            case BrowseGallery x -> Next.of(m);
+            case BrowseTyped x -> Next.of(m);
+            case BrowseSearch x -> Next.of(m);
+            case BrowseFound x -> Next.of(m);
+            case InstallListing x -> Next.of(m);
+            case ListingInstalled x -> Next.of(m);
             case InstallExtensionFolder x -> Next.of(m);
             case ExtensionChosen x -> Next.of(m);
             case ExtensionFolderChosen x -> Next.of(m);
@@ -899,6 +1025,17 @@ final class Settings {
             case ThemeChoice.Auto a -> Cmd.none();
             case ThemeChoice.Bundled b -> Cmd.none();
         };
+    }
+
+    /** How long typing in the registry search rests before it runs. */
+    static final java.time.Duration BROWSE_REST = java.time.Duration.ofMillis(350);
+
+    /** Opens the registry search and runs {@code q} at once. */
+    private static Next<Pad.Model, Pad.Msg> search(Pad.Model m, Open o, String q, Pad.Env env) {
+        var b = o.browse().search(q);
+        var gallery = env.gallery();
+        return Next.of(with(m, o.browse(b)), Cmd.perform(() -> gallery.search(q),
+                r -> new BrowseFound(b.attempt(), r)));
     }
 
     /** The command that lists the installed extensions again, for the open dialog. */

@@ -181,7 +181,8 @@ public final class Lotuspad {
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, agents,
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
                 languages, SessionFiles.home(), git(path), processes, HotExit.FileBackups.home(),
-                new Consoles(processes, Consoles.FRAME), HotExit.FileBackups.workspaces(), Extensions.Folder.home());
+                new Consoles(processes, Consoles.FRAME), HotExit.FileBackups.workspaces(), Extensions.Folder.home(),
+                Gallery.OpenVsx.standard());
         lotus.core.Startup.mark("services made");
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(launch.background(), launch.foreground(), launch.ring())
