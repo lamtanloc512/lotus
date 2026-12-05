@@ -95,7 +95,7 @@ public final class Lotuspad {
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
         var agent = env.agent();
         begin = begin.combine(lotus.api.Cmd.perform(agent::keptModels, Harness.ModelsKept::new));
-        begin = begin.combine(Settings.loadTheme(prefs)).combine(Projects.readAll(projects, env)).combine(Harness.listStored(env)).combine(status.cmd());
+        begin = begin.combine(Settings.loadTheme(prefs, env)).combine(Projects.readAll(projects, env)).combine(Harness.listStored(env)).combine(status.cmd());
         if (env.languages() != LanguagePort.NONE) {
             begin = begin.combine(Code.events(env));
         }
@@ -181,7 +181,7 @@ public final class Lotuspad {
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, agents,
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
                 languages, SessionFiles.home(), git(path), processes, HotExit.FileBackups.home(),
-                new Consoles(processes, Consoles.FRAME), HotExit.FileBackups.workspaces());
+                new Consoles(processes, Consoles.FRAME), HotExit.FileBackups.workspaces(), Extensions.Folder.home());
         lotus.core.Startup.mark("services made");
         var options = WindowOptions.of("Lotuspad", Size.of(1200, 800))
                 .colors(launch.background(), launch.foreground(), launch.ring())
@@ -220,14 +220,18 @@ public final class Lotuspad {
 
     /** The imported theme the settings name, read now so the window opens in its colours; empty if none or unreadable. */
     private static java.util.Optional<lotus.kit.Look> launchImport(Prefs prefs) {
-        if (prefs.theme() instanceof ThemeChoice.Imported(var file)) {
-            try {
-                return java.util.Optional.of(Themes.read(file));
-            } catch (java.io.IOException e) {
-                System.err.println("lotuspad: " + file + ": " + e.getMessage());
-            }
+        try {
+            return switch (prefs.theme()) {
+                case ThemeChoice.Imported(var file) -> java.util.Optional.of(Themes.read(file));
+                case ThemeChoice.Installed(var id, var label) ->
+                        java.util.Optional.of(Extensions.Folder.home().theme(id, label));
+                case ThemeChoice.Auto a -> java.util.Optional.empty();
+                case ThemeChoice.Bundled b -> java.util.Optional.empty();
+            };
+        } catch (java.io.IOException e) {
+            System.err.println("lotuspad: " + prefs.theme().print() + ": " + e.getMessage());
+            return java.util.Optional.empty();
         }
-        return java.util.Optional.empty();
     }
 
     /**

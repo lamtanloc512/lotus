@@ -73,7 +73,7 @@ final class SettingsView {
         var out = new ArrayList<Node<Pad.Msg>>(switch (o.section()) {
             case MODEL -> model(o, k);
             case AGENT -> agentSection(m, o, k);
-            case APPEARANCE -> appearance(m, k, system);
+            case APPEARANCE -> appearance(m, o, k, system);
             case KEYMAP -> keymap(m, k);
             case SERVERS -> servers(m, k);
             case GENERAL -> general(m, k);
@@ -645,10 +645,12 @@ final class SettingsView {
                 .toList());
     }
 
-    private static List<Node<Pad.Msg>> appearance(Pad.Model m, Kit<Pad.Msg> k, Theme system) {
+    private static List<Node<Pad.Msg>> appearance(Pad.Model m, Settings.Open o, Kit<Pad.Msg> k, Theme system) {
         var syntax = m.syntax().map(s -> s.name()).orElse("The theme's own");
         var out = new ArrayList<Node<Pad.Msg>>();
-        out.add(block(k, "Theme", "Window and editor colours.", themes(m, k, system)));
+        out.add(block(k, "Theme", "Window and editor colours.", themes(m, o.shelf(), k, system)));
+        out.add(block(k, "Extensions", "Themes from VS Code packages (.vsix), Lotuspad packages (.lotusext) or a folder,"
+                + " kept in ~/.lotuspad/extensions.", extensions(o.shelf(), k)));
         out.add(row(k, "Syntax colours", "The theme's own, or open a TextMate .tmTheme or VS Code theme .json and press "
                 + PadCommands.keyLabel("view.syntax-from-theme", m.keymap(), lotus.api.Platform.current()).orElse("Use Tab's Theme") + " to use it.",
                 k.text(syntax, Type.SM).color(k.theme().mutedForeground())));
@@ -656,7 +658,7 @@ final class SettingsView {
     }
 
     /** The themes to choose from: one row each, with a preview of its page, text and primary colour, and the import. */
-    private static Node<Pad.Msg> themes(Pad.Model m, Kit<Pad.Msg> k, Theme system) {
+    private static Node<Pad.Msg> themes(Pad.Model m, Settings.Shelf shelf, Kit<Pad.Msg> k, Theme system) {
         var ui = k.ui();
         var t = k.theme();
         var choice = m.prefs().selectedTheme();
@@ -667,6 +669,16 @@ final class SettingsView {
         for (var look : Look.bundled()) {
             rows.add(themeRow(k, look, look.name(), "", choice instanceof ThemeChoice.Bundled(var id) && id.equals(look.id()),
                     new Settings.SetTheme(new ThemeChoice.Bundled(look.id()))).key(look.id()));
+        }
+        for (var offer : shelf.themes()) {
+            var c = offer.choice();
+            rows.add(themeRow(k, offer.look(), c.label(), offer.extension().equals(c.label()) ? "" : offer.extension(),
+                    choice.equals(c), new Settings.SetTheme(c)).key("ext:" + c.extension() + ":" + c.label()));
+        }
+        if (choice instanceof ThemeChoice.Installed c && shelf.offer(c).isEmpty()) {
+            var look = m.imported();
+            rows.add(themeRow(k, look.orElseGet(() -> Look.modern(t.darkMode())), c.label(),
+                    look.isPresent() ? "" : "Reading…", true, new Settings.SetTheme(choice)).key("installed"));
         }
         if (choice instanceof ThemeChoice.Imported(var file)) {
             var look = m.imported();
@@ -679,6 +691,43 @@ final class SettingsView {
                 .background(t.card()).clip();
         return ui.column(list, ui.row(k.button("Import VS Code theme…", new Settings.ImportTheme(), Kit.Variant.SECONDARY,
                 Kit.Size.SM), ui.spacer())).gap(t.space(2.5f));
+    }
+
+    /**
+     * The installed extensions: one row each, its name, version and what it gives, with Remove; then the install
+     * buttons and any extension that could not be read.
+     */
+    private static Node<Pad.Msg> extensions(Settings.Shelf shelf, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (var i : shelf.listed().installed()) {
+            var m = i.manifest();
+            var gives = m.themes().isEmpty() ? "Nothing Lotuspad uses yet"
+                    : m.themes().size() == 1 ? "1 theme" : m.themes().size() + " themes";
+            var about = (m.description().isEmpty() ? "" : m.description() + " · ") + gives;
+            rows.add(ui.row(ui.column(ui.row(k.text(m.name(), Type.SM).color(t.foreground()).noWrap(),
+                                    k.text(i.entry().version().toString(), Type.XS).color(t.mutedForeground()).noWrap())
+                                    .gap(t.space(1.5f)).align(Align.CENTER),
+                            k.text(about, Type.XS).color(t.mutedForeground()).keepEnd())
+                            .gap(t.space(0.5f)).grow(1).clip(),
+                    k.button("Remove", new Settings.UninstallExtension(i.entry().id()), Kit.Variant.GHOST, Kit.Size.SM))
+                    .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(2)))
+                    .key(i.entry().id()));
+        }
+        if (!rows.isEmpty()) {
+            parts.add(ui.column(rows).padding(Insets.all(t.space(1))).radius(t.radiusLg()).border(1, t.border())
+                    .background(t.card()).clip().key("installed"));
+        }
+        var problems = shelf.listed().problems();
+        for (int n = 0; n < problems.size(); n++) {
+            parts.add(k.text(problems.get(n), Type.XS).color(t.destructive()).key("problem-" + n));
+        }
+        parts.add(ui.row(k.button("Install Extension…", new Settings.InstallExtension(), Kit.Variant.SECONDARY, Kit.Size.SM),
+                k.button("Install from Folder…", new Settings.InstallExtensionFolder(), Kit.Variant.GHOST, Kit.Size.SM),
+                ui.spacer()).gap(t.space(2)).key("install"));
+        return ui.column(parts).gap(t.space(2.5f));
     }
 
     /** One theme: its preview (page, text, primary), name, a line about it, and a check when it is the one in use. */

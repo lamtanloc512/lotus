@@ -82,7 +82,11 @@ class ThemesTest {
         return Arbitraries.oneOf(Arbitraries.just((ThemeChoice) ThemeChoice.AUTO),
                 Arbitraries.of(Look.bundled()).map(l -> (ThemeChoice) new ThemeChoice.Bundled(l.id())),
                 Arbitraries.strings().withCharRange('a', 'z').ofMinLength(1).ofMaxLength(8)
-                        .map(n -> (ThemeChoice) new ThemeChoice.Imported(Path.of("/tmp/themes", n + ".json"))));
+                        .map(n -> (ThemeChoice) new ThemeChoice.Imported(Path.of("/tmp/themes", n + ".json"))),
+                net.jqwik.api.Combinators.combine(Arbitraries.of("sdras.night-owl", "acme.midnight", "a.b"),
+                        Arbitraries.strings().withCharRange(' ', '~').withChars("é日").ofMinLength(1).ofMaxLength(12)
+                                .map(String::strip).filter(l -> !l.isEmpty()))
+                        .as((id, label) -> (ThemeChoice) new ThemeChoice.Installed(id, label)));
     }
 
     @Property

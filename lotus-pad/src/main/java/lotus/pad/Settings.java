@@ -130,6 +130,64 @@ final class Settings {
     }
 
     /**
+     * A theme an installed extension offers, read when the shelf was made, so a row can preview it.
+     *
+     * @param choice    the choice that picks it
+     * @param extension the extension's name for people
+     * @param look      the look it gives
+     */
+    record Offer(ThemeChoice.Installed choice, String extension, lotus.kit.Look look) {
+        Offer {
+            Objects.requireNonNull(choice, "choice");
+            Objects.requireNonNull(extension, "extension");
+            Objects.requireNonNull(look, "look");
+        }
+    }
+
+    /**
+     * The installed extensions and the themes of those that are on, with what could not be read.
+     *
+     * @param listed   the installed extensions, and the problems of those left out or of their themes
+     * @param themes   the themes offered, in the extensions' order and then their manifests'
+     */
+    record Shelf(Extensions.Listed listed, List<Offer> themes) {
+
+        /** Nothing installed, or not listed yet. */
+        static final Shelf EMPTY = new Shelf(Extensions.Listed.EMPTY, List.of());
+
+        Shelf {
+            Objects.requireNonNull(listed, "listed");
+            themes = List.copyOf(themes);
+        }
+
+        /** The theme {@code choice} picks, if offered. */
+        Optional<Offer> offer(ThemeChoice choice) {
+            return themes.stream().filter(o -> o.choice().equals(choice)).findFirst();
+        }
+
+        /** What {@code store} holds now, each theme of an extension that is on read once. */
+        static Shelf of(Extensions store) throws java.io.IOException {
+            var listed = store.list();
+            var problems = new ArrayList<>(listed.problems());
+            var themes = new ArrayList<Offer>();
+            for (var i : listed.installed()) {
+                if (!i.entry().enabled()) {
+                    continue;
+                }
+                for (var t : i.manifest().themes()) {
+                    try {
+                        themes.add(new Offer(new ThemeChoice.Installed(i.entry().id(), t.label()), i.manifest().name(),
+                                store.theme(i.entry().id(), t.label())));
+                    } catch (java.io.IOException | RuntimeException e) {
+                        problems.add(i.manifest().name() + ", " + t.label() + ": " + e.getMessage());
+                    }
+                }
+            }
+            return new Shelf(new Extensions.Listed(listed.installed(), problems), themes);
+        }
+    }
+
+    /**
      * The open dialog.
      *
      * @param section the shown section
@@ -142,11 +200,13 @@ final class Settings {
      * @param query   what the search field holds: while not blank, the dialog lists the settings it finds
      * @param drafts  what is typed in settings' fields and not set yet (Return sets it), by key
      * @param fonts   the font families installed on the machine, for the font fields; empty until listed
+     * @param shelf   the installed extensions and their themes; empty until listed
      */
     record Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models,
-                String account, String query, java.util.Map<String, String> drafts, List<String> fonts)
+                String account, String query, java.util.Map<String, String> drafts, List<String> fonts, Shelf shelf)
             implements Harness.Dialog {
         Open {
+            Objects.requireNonNull(shelf, "shelf");
             Objects.requireNonNull(query, "query");
             drafts = java.util.Map.copyOf(drafts);
             fonts = List.copyOf(fonts);
@@ -160,12 +220,17 @@ final class Settings {
         }
 
         Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models) {
-            this(section, draft, pattern, steps, saved, models, "", "", java.util.Map.of(), List.of());
+            this(section, draft, pattern, steps, saved, models, "", "", java.util.Map.of(), List.of(), Shelf.EMPTY);
         }
 
         Open(Section section, ModelDraft draft, String pattern, String steps, AgentSettings saved, Models models,
              String account) {
-            this(section, draft, pattern, steps, saved, models, account, "", java.util.Map.of(), List.of());
+            this(section, draft, pattern, steps, saved, models, account, "", java.util.Map.of(), List.of(), Shelf.EMPTY);
+        }
+
+        /** With {@code s} as the installed extensions. */
+        Open shelf(Shelf s) {
+            return new Open(section, draft, pattern, steps, saved, models, account, query, drafts, fonts, s);
         }
 
         /** With {@code text} typed in setting {@code key}'s field, not set yet; {@code null} forgets it. */
@@ -176,17 +241,17 @@ final class Settings {
             } else {
                 next.put(key, text);
             }
-            return new Open(section, draft, pattern, steps, saved, models, account, query, next, fonts);
+            return new Open(section, draft, pattern, steps, saved, models, account, query, next, fonts, shelf);
         }
 
         /** With {@code families} as the fonts installed on the machine. */
         Open fonts(List<String> families) {
-            return new Open(section, draft, pattern, steps, saved, models, account, query, drafts, families);
+            return new Open(section, draft, pattern, steps, saved, models, account, query, drafts, families, shelf);
         }
 
         /** With {@code q} as what the search field holds. */
         Open query(String q) {
-            return new Open(section, draft, pattern, steps, saved, models, account, q, drafts, fonts);
+            return new Open(section, draft, pattern, steps, saved, models, account, q, drafts, fonts, shelf);
         }
 
         /**
@@ -199,7 +264,7 @@ final class Settings {
 
         /** With the command line's sign-in said to be {@code status}. */
         Open account(String status) {
-            return new Open(section, draft, pattern, steps, saved, models, status, query, drafts, fonts);
+            return new Open(section, draft, pattern, steps, saved, models, status, query, drafts, fonts, shelf);
         }
 
         /** The saved key for the draft's service, masked ({@code sk-ant-…abcd}), or {@code ""} when there is none. */
@@ -208,28 +273,28 @@ final class Settings {
         }
 
         Open section(Section s) {
-            return new Open(s, draft, pattern, steps, saved, models, account, query, drafts, fonts);
+            return new Open(s, draft, pattern, steps, saved, models, account, query, drafts, fonts, shelf);
         }
 
         /** With {@code d}; the list of models goes when {@code d} is another service. */
         Open draft(ModelDraft d) {
-            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, account, query, drafts, fonts);
+            return new Open(section, d, pattern, steps, saved, d.host().equals(models.host()) ? models : Models.NONE, account, query, drafts, fonts, shelf);
         }
 
         Open pattern(String p) {
-            return new Open(section, draft, p, steps, saved, models, account, query, drafts, fonts);
+            return new Open(section, draft, p, steps, saved, models, account, query, drafts, fonts, shelf);
         }
 
         Open steps(String s) {
-            return new Open(section, draft, pattern, s, saved, models, account, query, drafts, fonts);
+            return new Open(section, draft, pattern, s, saved, models, account, query, drafts, fonts, shelf);
         }
 
         Open saved(AgentSettings s) {
-            return new Open(section, draft, pattern, steps, s, models, account, query, drafts, fonts);
+            return new Open(section, draft, pattern, steps, s, models, account, query, drafts, fonts, shelf);
         }
 
         Open models(Models m) {
-            return new Open(section, draft, pattern, steps, saved, m, account, query, drafts, fonts);
+            return new Open(section, draft, pattern, steps, saved, m, account, query, drafts, fonts, shelf);
         }
     }
 
@@ -303,7 +368,39 @@ final class Settings {
      * A theme file read. {@code chosen}: the user imported it just now, so it becomes the look; else it was read at
      * launch, and applies only if the settings still name that file.
      */
-    record ThemeRead(java.nio.file.Path file, Result<lotus.kit.Look> look, boolean chosen) implements Msg {
+    record ThemeRead(ThemeChoice choice, Result<lotus.kit.Look> look, boolean chosen) implements Msg {
+    }
+
+    /** The installed extensions, listed again. */
+    record ShelfRead(Result<Shelf> shelf) implements Msg {
+    }
+
+    /** Ask for an extension package ({@code .vsix} or {@code .lotusext}) to install. */
+    record InstallExtension() implements Msg {
+    }
+
+    /** Ask for an extension's folder to install, as one does while making it. */
+    record InstallExtensionFolder() implements Msg {
+    }
+
+    /** The packages the user chose: none when they cancelled. */
+    record ExtensionChosen(Result<java.util.List<java.nio.file.Path>> files) implements Msg {
+    }
+
+    /** The folder the user chose: none when they cancelled. */
+    record ExtensionFolderChosen(Result<Optional<java.nio.file.Path>> folder) implements Msg {
+    }
+
+    /** An extension installed, or why not. */
+    record ExtensionInstalled(Result<Extensions.Installed> installed) implements Msg {
+    }
+
+    /** Remove the extension {@code id}. */
+    record UninstallExtension(String id) implements Msg {
+    }
+
+    /** The extension {@code id} removed, or why not. */
+    record ExtensionRemoved(String id, Result<String> name) implements Msg {
     }
 
     /** The workbench's text size. */
@@ -468,7 +565,7 @@ final class Settings {
             var saved = env.agent().settings();
             var o = new Open(section, ModelDraft.of(saved), "", String.valueOf(m.prefs().agent().maxSteps()), saved,
                     Models.NONE);
-            var shown = listing(Next.of(with(m, o), Cmd.batch(account(env, saved.provider()),
+            var shown = listing(Next.of(with(m, o), Cmd.batch(account(env, saved.provider()), shelf(env),
                     Cmd.perform(lotus.render.SkiaText::families, r -> new FontsListed(r.fold(x -> x, e -> List.of()))))),
                     env);
             return section == Section.SERVERS ? looked(shown, env) : shown;
@@ -495,10 +592,49 @@ final class Settings {
         if (msg instanceof SetTerminal(var t)) { // the same
             return keep(m, m.prefs().terminal(t), env, false);
         }
-        if (msg instanceof ThemeRead(var file, var look, var chosen)) {
-            return look.fold(l -> chosen ? imported(m, file, l, env) : Next.<Pad.Model, Pad.Msg>of(
-                            m.prefs().theme().equals(new ThemeChoice.Imported(file)) ? m.imported(Optional.of(l)) : m),
-                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not read the theme", file.getFileName() + ": " + e));
+        if (msg instanceof ThemeRead(var choice, var look, var chosen)) {
+            return look.fold(l -> chosen ? chosen(m, choice, l, env) : Next.<Pad.Model, Pad.Msg>of(
+                            m.prefs().theme().equals(choice) ? m.imported(Optional.of(l)) : m),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not read the theme", named(choice) + ": " + e));
+        }
+        if (msg instanceof ShelfRead(var shelf)) {
+            return shelf.fold(sh -> Next.<Pad.Model, Pad.Msg>of(open(m).map(o -> with(m, o.shelf(sh))).orElse(m)),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list the extensions", e));
+        }
+        if (msg instanceof InstallExtension()) {
+            return Next.of(m, Cmd.perform(() -> env.chooseFiles().call(), ExtensionChosen::new));
+        }
+        if (msg instanceof InstallExtensionFolder()) {
+            return Next.of(m, Cmd.perform(() -> env.chooseFolder().call(), ExtensionFolderChosen::new));
+        }
+        if (msg instanceof ExtensionChosen(var files)) {
+            return files.fold(list -> list.isEmpty() ? Next.<Pad.Model, Pad.Msg>of(m) : install(m, list.getFirst(), env),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not choose an extension", e));
+        }
+        if (msg instanceof ExtensionFolderChosen(var folder)) {
+            return folder.fold(f -> f.map(path -> install(m, path, env)).orElseGet(() -> Next.of(m)),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not choose an extension", e));
+        }
+        if (msg instanceof ExtensionInstalled(var installed)) {
+            return installed.fold(i -> installed(m, i, env),
+                    e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not install the extension", e));
+        }
+        if (msg instanceof UninstallExtension(var id)) {
+            var store = env.extensions();
+            return Next.of(m, Cmd.perform(() -> {
+                var name = store.list().get(id).map(i -> i.manifest().name()).orElse(id);
+                store.uninstall(id);
+                return name;
+            }, r -> new ExtensionRemoved(id, r)));
+        }
+        if (msg instanceof ExtensionRemoved(var id, var name)) {
+            return name.fold(n -> {
+                var current = m.prefs().theme() instanceof ThemeChoice.Installed(var ext, var label) && ext.equals(id);
+                var after = current ? keep(m.imported(Optional.empty()), m.prefs().theme(ThemeChoice.AUTO), env, false)
+                        : Next.<Pad.Model, Pad.Msg>of(m);
+                return Toasts.also(Next.of(after.state(), after.cmd().combine(shelf(env))), lotus.kit.Kit.Tone.SUCCESS,
+                        "Removed " + n, current ? "The theme follows the system again." : "");
+            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not remove the extension", e));
         }
         if (msg instanceof Saved(var note)) {
             return Next.of(note.fold(n -> n.isEmpty() ? m : m.notice(n), e -> m.notice("Could not save settings: " + e)));
@@ -578,14 +714,24 @@ final class Settings {
                     : Next.of(with(m, o.section(section).query("")));
             case SetTheme(var choice) -> {
                 var prefs = choice instanceof ThemeChoice.Auto ? p.appearance(Prefs.Appearance.SYSTEM) : p;
-                yield keep(m.syntax(Optional.empty()), prefs.theme(choice), env, false);
+                var shown = o.shelf().offer(choice).map(offer -> m.imported(Optional.of(offer.look()))).orElse(m);
+                yield keep(shown.syntax(Optional.empty()), prefs.theme(choice), env, false);
             }
             case ImportTheme() -> Next.of(m, Cmd.perform(() -> env.chooseFiles().call(), ThemeChosen::new));
             case ThemeChosen(var files) -> files.fold(list -> list.isEmpty() ? Next.<Pad.Model, Pad.Msg>of(m)
                     : Next.<Pad.Model, Pad.Msg>of(m, Cmd.perform(() -> Themes.read(list.getFirst()),
-                            r -> new ThemeRead(list.getFirst().toAbsolutePath().normalize(), r, true))),
+                            r -> new ThemeRead(new ThemeChoice.Imported(list.getFirst().toAbsolutePath().normalize()), r,
+                                    true))),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not choose a theme", e));
             case ThemeRead x -> Next.of(m); // answered above, whether or not the dialog is open
+            case ShelfRead x -> Next.of(m);
+            case InstallExtension x -> Next.of(m);
+            case InstallExtensionFolder x -> Next.of(m);
+            case ExtensionChosen x -> Next.of(m);
+            case ExtensionFolderChosen x -> Next.of(m);
+            case ExtensionInstalled x -> Next.of(m);
+            case UninstallExtension x -> Next.of(m);
+            case ExtensionRemoved x -> Next.of(m);
             case SetCodeSize(var size) -> keep(m, p.codeSize(size), env, false);
             case SetUiSize(var size) -> keep(m, p.uiSize(size), env, false);
             case SetUiFont(var font) -> keep(m, p.uiFont(font), env, false);
@@ -726,18 +872,61 @@ final class Settings {
         return open(m).filter(o -> o.draft().host().equals(list.host())).map(o -> with(m, o.models(list))).orElse(m);
     }
 
-    /** The look read from {@code file}, now the user's choice: kept, with the syntax colours it brings. */
-    private static Next<Pad.Model, Pad.Msg> imported(Pad.Model m, java.nio.file.Path file, lotus.kit.Look look, Pad.Env env) {
-        return keep(m.imported(Optional.of(look)).syntax(Optional.empty()), m.prefs().theme(new ThemeChoice.Imported(file)),
-                env, false);
+    /** The look {@code choice} read, now the user's choice: kept, with the syntax colours it brings. */
+    private static Next<Pad.Model, Pad.Msg> chosen(Pad.Model m, ThemeChoice choice, lotus.kit.Look look, Pad.Env env) {
+        return keep(m.imported(Optional.of(look)).syntax(Optional.empty()), m.prefs().theme(choice), env, false);
     }
 
-    /** The command that reads the imported theme at launch, if the settings name one. */
-    static Cmd<Pad.Msg> loadTheme(Prefs prefs) {
-        if (prefs.theme() instanceof ThemeChoice.Imported(var file)) {
-            return Cmd.perform(() -> Themes.read(file), r -> new ThemeRead(file, r, false));
+    /** How a theme read from disk is named in a message: its file's name, or its label. */
+    private static String named(ThemeChoice choice) {
+        return switch (choice) {
+            case ThemeChoice.Imported(var file) -> String.valueOf(file.getFileName());
+            case ThemeChoice.Installed(var extension, var label) -> label;
+            case ThemeChoice.Auto a -> "the system's theme";
+            case ThemeChoice.Bundled(var id) -> id;
+        };
+    }
+
+    /** The command that reads the theme the settings name at launch, when it is one read from disk. */
+    static Cmd<Pad.Msg> loadTheme(Prefs prefs, Pad.Env env) {
+        return switch (prefs.theme()) {
+            case ThemeChoice.Imported(var file) -> Cmd.perform(() -> Themes.read(file),
+                    r -> new ThemeRead(prefs.theme(), r, false));
+            case ThemeChoice.Installed(var id, var label) -> {
+                var store = env.extensions();
+                yield Cmd.perform(() -> store.theme(id, label), r -> new ThemeRead(prefs.theme(), r, false));
+            }
+            case ThemeChoice.Auto a -> Cmd.none();
+            case ThemeChoice.Bundled b -> Cmd.none();
+        };
+    }
+
+    /** The command that lists the installed extensions again, for the open dialog. */
+    static Cmd<Pad.Msg> shelf(Pad.Env env) {
+        var store = env.extensions();
+        return Cmd.perform(() -> Shelf.of(store), ShelfRead::new);
+    }
+
+    /** Installs the extension at {@code source} in a command. */
+    private static Next<Pad.Model, Pad.Msg> install(Pad.Model m, java.nio.file.Path source, Pad.Env env) {
+        var store = env.extensions();
+        return Next.of(m, Cmd.perform(() -> store.install(source, ExtensionIndex.Source.FILE), ExtensionInstalled::new));
+    }
+
+    /** An extension just installed: said, the list made again, and its first theme, if it has one, put on. */
+    static Next<Pad.Model, Pad.Msg> installed(Pad.Model m, Extensions.Installed i, Pad.Env env) {
+        var store = env.extensions();
+        var themes = i.manifest().themes();
+        var cmd = shelf(env);
+        if (!themes.isEmpty()) {
+            var choice = new ThemeChoice.Installed(i.entry().id(), themes.getFirst().label());
+            cmd = cmd.combine(Cmd.perform(() -> store.theme(choice.extension(), choice.label()),
+                    r -> new ThemeRead(choice, r, true)));
         }
-        return Cmd.none();
+        var about = themes.isEmpty() ? "Version " + i.entry().version()
+                : themes.size() == 1 ? "Its theme is on." : "Its theme " + themes.getFirst().label() + " is on; "
+                + (themes.size() - 1) + " more in Appearance.";
+        return Toasts.also(Next.of(m, cmd), lotus.kit.Kit.Tone.SUCCESS, "Installed " + i.manifest().name(), about);
     }
 
     /** {@code m} with {@code prefs}, saved, and given to the agent when its options changed. */

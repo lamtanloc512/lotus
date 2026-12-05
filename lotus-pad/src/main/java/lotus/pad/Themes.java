@@ -27,20 +27,35 @@ final class Themes {
      * @throws IOException if the file cannot be read, or is not a theme (the message says why)
      */
     static Look read(Path file) throws IOException {
-        var dir = file.toAbsolutePath().normalize().getParent();
-        var text = text(file.toAbsolutePath().normalize());
-        var parsed = VsTheme.parse(text, Pad.baseName(file.getFileName().toString()), name -> include(dir, name));
+        return read(file, file.toAbsolutePath().normalize().getParent());
+    }
+
+    /**
+     * The look a theme file gives, its includes read relative to its folder and only from inside {@code root}
+     * (an extension's folder).
+     *
+     * @throws IOException if the file cannot be read, is outside {@code root}, or is not a theme (the message says why)
+     */
+    static Look read(Path file, Path root) throws IOException {
+        var path = file.toAbsolutePath().normalize();
+        var top = root.toAbsolutePath().normalize();
+        if (!path.startsWith(top)) {
+            throw new IOException(file.getFileName() + " is outside " + top);
+        }
+        var dir = path.getParent();
+        var text = text(path);
+        var parsed = VsTheme.parse(text, Pad.baseName(file.getFileName().toString()), name -> include(dir, top, name));
         return switch (parsed) {
             case Result.Ok<VsTheme>(var theme) -> theme.look();
             case Result.Err<VsTheme>(var message) -> throw new IOException(message);
         };
     }
 
-    /** A file the theme names, relative to its folder and staying inside it; empty when there is no such readable file. */
-    private static Optional<String> include(Path dir, String name) {
+    /** A file the theme names, relative to its folder and staying inside {@code root}; empty when there is no such readable file. */
+    private static Optional<String> include(Path dir, Path root, String name) {
         try {
             var path = dir.resolve(name).normalize();
-            if (!path.startsWith(dir) || !Files.isRegularFile(path)) {
+            if (!path.startsWith(root) || !Files.isRegularFile(path)) {
                 return Optional.empty();
             }
             return Optional.of(text(path));

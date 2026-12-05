@@ -420,6 +420,7 @@ record Prefs(Appearance appearance, int codeSize, Indent indent, boolean lineNum
             case ThemeChoice.Auto a -> Look.modern(dark);
             case ThemeChoice.Bundled(var id) -> Look.bundled(id).orElseGet(() -> Look.modern(dark));
             case ThemeChoice.Imported i -> imported.orElseGet(() -> Look.modern(dark));
+            case ThemeChoice.Installed i -> imported.orElseGet(() -> Look.modern(dark));
         };
         return base.with(uiFonts(system.fonts()), uiSize / 14f);
     }

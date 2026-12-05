@@ -1116,13 +1116,24 @@ public final class Pad {
      *                     thread
      * @param workspaces   where each folder's window is kept at quit and as it rests ({@link Workspace}); the same kind
      *                     of store as {@code backups}; {@link HotExit.Backups#NONE} keeps none
+     * @param extensions   the installed extensions; {@link Extensions#NONE} has none
      */
     record Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
                java.util.function.Consumer<Path> remember, AgentPort agent,
                java.util.function.Consumer<Prefs> savePrefs, Watcher watcher, Shell shell,
                java.util.concurrent.Callable<List<Path>> chooseFiles, LanguagePort languages, SessionStore sessions,
                lotus.git.GitPort git, lotus.process.ProcessPort terminals, HotExit.Backups backups,
-               Consoles consoles, HotExit.Backups workspaces) {
+               Consoles consoles, HotExit.Backups workspaces, Extensions extensions) {
+
+        /** Keeping no extensions. */
+        Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
+            java.util.function.Consumer<Path> remember, AgentPort agent, java.util.function.Consumer<Prefs> savePrefs,
+            Watcher watcher, Shell shell, java.util.concurrent.Callable<List<Path>> chooseFiles,
+            LanguagePort languages, SessionStore sessions, lotus.git.GitPort git, lotus.process.ProcessPort terminals,
+            HotExit.Backups backups, Consoles consoles, HotExit.Backups workspaces) {
+            this(quit, chooseFolder, remember, agent, savePrefs, watcher, shell, chooseFiles, languages, sessions, git,
+                    terminals, backups, consoles, workspaces, Extensions.NONE);
+        }
 
         /** Keeping no windows between launches. */
         Env(Runnable quit, java.util.concurrent.Callable<Optional<Path>> chooseFolder,
