@@ -145,7 +145,7 @@ final class HarnessView {
                             + " diff, and approve edits and commands as the mode below says."))
                     .gap(t.space(2)).padding(Insets.of(t.space(16), 0, 0, 0)).key("empty"));
         }
-        if (h.library().reopened().contains(s.id()) && !s.items().isEmpty()) {
+        if (h.library().reopened().contains(s.id()) && !s.items().isEmpty() && !s.backend().known()) {
             keyed.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()).key("reopened"));
         }
         keyed.addAll(transcript(m, s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k));

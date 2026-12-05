@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
+import lotus.agent.Outgoing;
 import lotus.agent.Session;
 
 /**
@@ -29,6 +30,12 @@ public final class Codex {
 
     /** The model name that stands for Codex's own default. */
     public static final String DEFAULT = "codex";
+
+    /**
+     * The name a session keeps Codex's conversation under ({@link Session.Backend#name()}), the same as the provider's
+     * name in the settings, so a session knows which backend its thread belongs to.
+     */
+    public static final String NAME = "CODEX";
 
     /** How the command line is installed, for messages. */
     public static final String INSTALL = "npm install -g @openai/codex";
@@ -255,12 +262,35 @@ public final class Codex {
     }
 
     /**
-     * Runs {@code request} in {@code session} on {@code root}, reporting through {@code emit} until the turn
-     * ends; blocks meanwhile.
+     * Runs {@code out}'s request in {@code session} on {@code root}, reporting through {@code emit} until the turn
+     * ends; blocks meanwhile. A process that resumes the session's thread ({@link Outgoing#resumes}) is sent the
+     * request alone, and one that starts a new thread is sent {@link Outgoing#text()}, the replay when the caller gave
+     * one. A thread Codex cannot resume, which it ends without starting, is dropped and the turn runs on a new one.
      */
-    public void run(Path root, String session, String request, Session.Mode mode, String model, String effort,
+    public void run(Path root, String session, Outgoing out, Session.Mode mode, String model, String effort,
                     Consumer<AgentEvent> emit) {
         var dir = root.toAbsolutePath().normalize();
+        out.resumes(NAME, Optional.ofNullable(threads.get(session)))
+                .ifPresentOrElse(t -> threads.put(session, t), () -> threads.remove(session));
+        var had = threads.get(session);
+        if (had == null) {
+            attempt(dir, session, out.text(), false, mode, model, effort, emit);
+        } else if (attempt(dir, session, out.request(), true, mode, model, effort, emit)) {
+            threads.remove(session, had);
+            emit.accept(new AgentEvent.Backend(NAME, ""));
+            emit.accept(new AgentEvent.Note("Codex could not pick the earlier conversation up again, so this request"
+                    + " starts a new thread" + (out.replay().isEmpty() ? ": Codex does not remember what came before."
+                    : ", told what was said so far.")));
+            attempt(dir, session, out.text(), false, mode, model, effort, emit);
+        }
+    }
+
+    /**
+     * One process for {@link #run}, reporting as it does; when it {@code resumed} a thread and ended before Codex
+     * started it, nothing is reported and the result is {@code true}: the thread is gone.
+     */
+    private boolean attempt(Path dir, String session, String request, boolean resumed, Session.Mode mode,
+                            String model, String effort, Consumer<AgentEvent> emit) {
         Process p;
         try {
             var images = lotus.agent.Attachments.images(request).stream()
@@ -270,10 +300,12 @@ public final class Codex {
             p = pb.start();
         } catch (IOException e) {
             emit.accept(new AgentEvent.Finished("Could not start Codex: " + e.getMessage(), false));
-            return;
+            return false;
         }
         running.put(session, p);
         var ended = false;
+        var started = false;
+        var gone = false;
         var commands = new java.util.HashMap<String, lotus.agent.scope.FolderSnapshot>(); // the folder before each
         try {
             try (var in = p.getOutputStream()) {
@@ -284,7 +316,12 @@ public final class Codex {
                 while ((line = lines.readLine()) != null) {
                     for (var e : CodexEvents.parse(line)) {
                         switch (e) {
-                            case CodexEvents.Started(var thread) -> threads.put(session, thread);
+                            case CodexEvents.Started(var thread) -> {
+                                started = true;
+                                if (!thread.equals(threads.put(session, thread))) {
+                                    emit.accept(new AgentEvent.Backend(NAME, thread));
+                                }
+                            }
                             case CodexEvents.Agent(var event) -> {
                                 if (event instanceof AgentEvent.ToolCall call && call.name().equals("execute")) {
                                     commands.put(call.call(), lotus.agent.scope.FolderSnapshot.take(dir));
@@ -304,6 +341,9 @@ public final class Codex {
                                 ended = true;
                             }
                             case CodexEvents.Failed(var message) -> {
+                                if (resumed && !started) {
+                                    break; // the thread is gone: the caller starts a new one
+                                }
                                 emit.accept(new AgentEvent.Finished(message.contains("401 Unauthorized")
                                         ? "Codex is not signed in: use Sign in to Codex in Settings, or run codex login"
                                         : message, false));
@@ -321,12 +361,15 @@ public final class Codex {
             Thread.currentThread().interrupt();
         } finally {
             boolean stopped = running.remove(session) == null;
-            if (!ended) {
+            if (!ended && !stopped && resumed && !started) {
+                gone = true;
+            } else if (!ended) {
                 emit.accept(stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(
                         p.isAlive() || p.exitValue() == 0 ? "Codex ended without an answer"
                                 : "Codex failed (is it signed in? Run codex login)", false));
             }
         }
+        return gone;
     }
 
     /** Ends {@code session}'s run, if one is going. */

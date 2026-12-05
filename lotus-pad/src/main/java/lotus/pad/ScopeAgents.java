@@ -303,18 +303,28 @@ final class ScopeAgents implements AgentPort {
 
     @Override
     public void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
-        run(root, session, java.util.Optional.empty(), request, java.util.Optional.empty(), mode, emit);
+        run(root, session, java.util.Optional.<String>empty(), lotus.agent.Outgoing.of(request), mode, emit);
     }
 
     /**
      * Lotuspad's own agent keeps each session's conversation under {@code memory}, across launches, and sends the
-     * replay only when it does not remember it; Codex and Claude Code remember nothing across launches, so they are
-     * sent the replay whenever there is one.
+     * replay only when it does not remember it; Codex and Claude Code remember theirs under {@link Outgoing#backend()}
+     * ({@link AgentEvent.Backend}), and send the replay when they have none or lost it.
      */
     @Override
-    public void run(Path root, String session, String memory, String request, java.util.Optional<String> replay,
-                    Session.Mode mode, Consumer<AgentEvent> emit) {
-        run(root, session, java.util.Optional.of(memory), request, replay, mode, emit);
+    public void run(Path root, String session, String memory, lotus.agent.Outgoing out, Session.Mode mode,
+                    Consumer<AgentEvent> emit) {
+        run(root, session, java.util.Optional.of(memory), out, mode, emit);
+    }
+
+    /** The name sessions keep Codex's or Claude Code's conversation under ({@link AgentEvent.Backend}). */
+    @Override
+    public String backend() {
+        return switch (settings.provider()) {
+            case CLAUDE_CODE -> ClaudeCode.NAME;
+            case CODEX -> Codex.NAME;
+            case ANTHROPIC, OPENAI -> "";
+        };
     }
 
     @Override
@@ -334,9 +344,8 @@ final class ScopeAgents implements AgentPort {
         }
     }
 
-    private void run(Path root, String session, java.util.Optional<String> memory, String asked,
-                     java.util.Optional<String> replay, Session.Mode mode, Consumer<AgentEvent> emit) {
-        var request = replay.orElse(asked);
+    private void run(Path root, String session, java.util.Optional<String> memory, lotus.agent.Outgoing out,
+                     Session.Mode mode, Consumer<AgentEvent> emit) {
         AgentSettings now;
         synchronized (this) {
             now = settings;
@@ -347,7 +356,7 @@ final class ScopeAgents implements AgentPort {
                 emit.accept(new AgentEvent.Finished("Install Claude Code first: " + ClaudeCode.INSTALL, false));
                 return;
             }
-            c.get().run(root, session, request, mode, now.model(), now.effort().claude, this::allowed, emit);
+            c.get().run(root, session, out, mode, now.model(), now.effort().claude, this::allowed, emit);
             return;
         }
         if (now.provider() == AgentSettings.Provider.CODEX) {
@@ -359,13 +368,13 @@ final class ScopeAgents implements AgentPort {
             var app = codexServer();
             if (app.isPresent()) { // Codex stops to ask, as the agent does
                 onServer.add(session);
-                if (app.get().runIfAvailable(root, session, request, mode, now.model(), now.effort().claude,
+                if (app.get().runIfAvailable(root, session, out, mode, now.model(), now.effort().claude,
                         this::allowed, emit)) {
                     return;
                 }
             }
             onServer.remove(session);
-            c.get().run(root, session, request, mode, now.model(), now.effort().claude, emit); // never asks
+            c.get().run(root, session, out, mode, now.model(), now.effort().claude, emit); // never asks
             return;
         }
         var agent = on(root);
@@ -379,9 +388,9 @@ final class ScopeAgents implements AgentPort {
                     + String.join("; ", problems)));
         }
         if (memory.isPresent()) {
-            agent.run(session, memory.get(), asked, replay, mode, emit);
+            agent.run(session, memory.get(), out.request(), out.given(), mode, emit);
         } else {
-            agent.run(session, request, mode, emit);
+            agent.run(session, out.text(), mode, emit);
         }
     }
 
@@ -511,7 +520,8 @@ final class ScopeAgents implements AgentPort {
             var id = "summary-" + java.util.UUID.randomUUID();
             var text = new StringBuilder();
             var error = new StringBuilder();
-            c.run(root, id, prompt, Session.Mode.PLAN, now.model(), now.effort().claude, call -> false, e -> {
+            c.run(root, id, lotus.agent.Outgoing.of(prompt), Session.Mode.PLAN, now.model(), now.effort().claude,
+                    call -> false, e -> {
                 if (e instanceof AgentEvent.Text(var b, var delta)) {
                     text.append(delta);
                 } else if (e instanceof AgentEvent.Finished(var why, var stopped) && !why.isEmpty()) {
@@ -531,7 +541,8 @@ final class ScopeAgents implements AgentPort {
             var id = "summary-" + java.util.UUID.randomUUID();
             var text = new StringBuilder();
             var error = new StringBuilder();
-            c.run(root, id, prompt, lotus.agent.Session.Mode.PLAN, now.model(), now.effort().claude, e -> {
+            c.run(root, id, lotus.agent.Outgoing.of(prompt), lotus.agent.Session.Mode.PLAN, now.model(),
+                    now.effort().claude, e -> {
                 if (e instanceof AgentEvent.Text(var b, var delta)) {
                     text.append(delta);
                 } else if (e instanceof AgentEvent.Finished(var why, var stopped) && !why.isEmpty()) {

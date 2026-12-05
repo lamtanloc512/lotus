@@ -35,7 +35,7 @@ final class SessionFiles implements SessionStore {
     private static final String SUFFIX = ".session";
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     /** How many lines of a file say what a list needs: the head the codec reads. */
-    private static final int HEAD_LINES = 11;
+    private static final int HEAD_LINES = 12;
 
     private final Path folder;
     private final String launch;

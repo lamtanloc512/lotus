@@ -41,7 +41,7 @@ public interface Engine extends AutoCloseable {
             return new Engine() {
                 @Override
                 public void run(String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
-                    codex.run(dir, session, request, mode, settings.model(), settings.effort().claude, emit);
+                    codex.run(dir, session, lotus.agent.Outgoing.of(request), mode, settings.model(), settings.effort().claude, emit);
                 }
 
                 @Override
@@ -67,7 +67,7 @@ public interface Engine extends AutoCloseable {
             return new Engine() {
                 @Override
                 public void run(String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
-                    claude.run(dir, session, request, mode, settings.model(), settings.effort().claude, c -> false, emit);
+                    claude.run(dir, session, lotus.agent.Outgoing.of(request), mode, settings.model(), settings.effort().claude, c -> false, emit);
                 }
 
                 @Override

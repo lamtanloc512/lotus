@@ -197,7 +197,8 @@ final class Harness {
             var id = "s" + (made + 1);
             var s = saved.session().restarted();
             var list = new ArrayList<>(sessions);
-            list.add(new Session(id, s.title(), s.items(), s.phase(), s.reply(), s.changes(), s.mode(), s.usage()));
+            list.add(new Session(id, s.title(), s.items(), s.phase(), s.reply(), s.changes(), s.mode(), s.usage(),
+                    s.backend()));
             var tabs = layout.rooted(id, Path.of(saved.root())).opened(id);
             return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1,
                     effort, tabs, library.readBack(id, file, s.items().size()), suggest);
@@ -1222,8 +1223,12 @@ final class Harness {
             case Event(var id, AgentEvent.Status(var text)) ->
                     Next.of(h.byId(id).filter(Session::busy).isPresent() ? m.harness(h.layout(h.layout().status(id, text))) : m);
             case Event(var id, var event) -> {
+                var remembered = h.byId(id).map(Session::backend).orElse(Session.Backend.NONE);
                 Next<Pad.Model, Pad.Msg> next = Next.of(h.byId(id).map(s -> m.harness(event instanceof AgentEvent.Finished f
                         ? ended(h, s, f) : h.put(Session.apply(s, event)))).orElse(m));
+                if (event instanceof AgentEvent.Backend(var name, var known) && known.isEmpty() && remembered.known()) {
+                    next = lost(next, id, env); // the backend forgot the conversation: tell it the whole one next time
+                }
                 if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped) {
                     next = settle(next, id, env); // a summary chosen while the turn ran goes in now
                     var after = next.state().harness();
@@ -1664,7 +1669,8 @@ final class Harness {
                 var use = ContextUse.of(s.get().usage(), h.model(), h.layout().chat().models().entries());
                 int share = m.prefs().agent().compactAt().percent(h.model());
                 int context = use.known() ? (int) Math.round(share / 100.0 * use.window()) : 0;
-                var back = h.put(undone.get().session()).library(h.library().reopened(id, file(h, id, env.sessions())));
+                var back = h.put(undone.get().session().forgotten())
+                        .library(h.library().reopened(id, file(h, id, env.sessions())));
                 var agent = env.agent();
                 var memory = file(h, id, env.sessions());
                 yield keep(Next.of(m.harness(back.layout(back.layout().summary(id,
@@ -1761,14 +1767,18 @@ final class Harness {
         var root = h.layout().root(id, m.root()); // a session keeps working in the folder it started in
         var mode = s.mode();
         // a model that may have forgotten the conversation (reopened, rewound, compacted) is offered it again with this
-        // request; a backend that still remembers it sends the request alone
+        // request; a backend that still remembers it sends the request alone, carried on from the conversation's id
+        // at it, and reads the replay only if that id is gone
         var forgot = h.library().reopened().contains(id);
-        var replay = forgot ? Optional.of(lotus.agent.Replay.message(s, request)) : Optional.<String>empty();
+        var replay = forgot ? lotus.agent.Replay.message(s, request) : "";
+        var backend = s.backend().known() && s.backend().name().equals(port.backend()) ? s.backend()
+                : Session.Backend.NONE;
+        var out = new lotus.agent.Outgoing(request, replay, backend);
         var library = forgot ? h.library().remembered(id) : h.library();
         var memory = file(h, id, env.sessions());
         return keep(Next.of(m.harness(h.put(started).layout(h.layout().rooted(id, root).elapsed(id, Optional.of(0)))
                         .library(library)),
-                Cmd.batch(Cmd.<Pad.Msg>stream(emit -> port.run(root, id, memory, request, replay, mode,
+                Cmd.batch(Cmd.<Pad.Msg>stream(emit -> port.run(root, id, memory, out, mode,
                                 e -> emit.accept(new Event(id, e))),
                         r -> new Ended(id, r)), Cmd.after(SECOND, new Second(id, 1)))), id, env);
     }
@@ -1915,7 +1925,7 @@ final class Harness {
         }
         var port = env.agent();
         var memory = file(h, id, env.sessions());
-        var taken = h.put(Compaction.take(r, s.get())).library(h.library().reopened(id, memory));
+        var taken = h.put(Compaction.take(r, s.get()).forgotten()).library(h.library().reopened(id, memory));
         var done = Next.of(m.harness(taken.layout(taken.layout().summary(id, Compaction.IDLE))),
                 Cmd.batch(next.cmd(), Cmd.perform(() -> {
                     port.forget(id, memory); // the next request carries the summary instead (Replay starts from it)
@@ -2137,6 +2147,16 @@ final class Harness {
     private static String mention(String draft, String path, String lines) {
         var at = "@" + Mentions.written(path) + lines + " ";
         return draft.isEmpty() || draft.endsWith(" ") || draft.endsWith("\n") ? draft + at : draft + " " + at;
+    }
+
+    /**
+     * {@code next} with session {@code id} marked as one the backend has to be told again ({@link Outgoing#text()}):
+     * its backend lost the conversation, so its next request carries it.
+     */
+    private static Next<Pad.Model, Pad.Msg> lost(Next<Pad.Model, Pad.Msg> next, String id, Pad.Env env) {
+        var m = next.state();
+        var h = m.harness();
+        return Next.of(m.harness(h.library(h.library().reopened(id, file(h, id, env.sessions())))), next.cmd());
     }
 
     /**

@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.EventOrder;
+import lotus.agent.Outgoing;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -90,7 +91,7 @@ class EventOrderLawsTest {
                 claude.stop("s1"); // at the generated point, on the thread that reports
             }
         };
-        var turn = CompletableFuture.runAsync(() -> claude.run(root, "s1", request, Session.Mode.ASK, "sonnet", "low",
+        var turn = CompletableFuture.runAsync(() -> claude.run(root, "s1", Outgoing.of(request), Session.Mode.ASK, "sonnet", "low",
                 c -> false, listener));
         try {
             turn.get(3, TimeUnit.SECONDS);

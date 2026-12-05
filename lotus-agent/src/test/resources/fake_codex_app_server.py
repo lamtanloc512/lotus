@@ -166,6 +166,9 @@ while True:
         params = msg["params"]
         cwd = params.get("cwd", ".")
         text = params["input"][0]["text"]
+        if STATE:
+            with open(os.path.join(STATE, "inputs"), "a") as f:
+                f.write(text.replace("\n", " ") + "\n")
         if "hang" in text and not text.startswith("script "):
             while True:
                 read()  # never answers turn/start

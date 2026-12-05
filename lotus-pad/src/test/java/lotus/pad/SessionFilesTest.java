@@ -170,7 +170,7 @@ class SessionFilesTest {
         var store = files();
         store.save(store.name("s1"), asked("fine"), Path.of("/p"));
         Files.writeString(dir.resolve("broken.session"), "lotus-session\t1\nid\ts9\n");
-        Files.writeString(dir.resolve("future.session"), "lotus-session\t7\nwhatever\n");
+        Files.writeString(dir.resolve("future.session"), "lotus-session\t" + (lotus.agent.SessionCodec.VERSION + 1) + "\nwhatever\n");
         Files.writeString(dir.resolve("notes.txt"), "not a session");
         var listed = store.list().stream().collect(java.util.stream.Collectors.toMap(SessionStore.Entry::file, e -> e));
         assertThat(listed).containsOnlyKeys(store.name("s1"), "broken", "future");

@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import lotus.agent.AgentEvent;
+import lotus.agent.Outgoing;
 import lotus.agent.Permissions;
 import lotus.agent.Session;
 
@@ -481,9 +483,9 @@ public final class CodexServer implements AutoCloseable {
      * @param model  the model, or {@code ""} (or {@link Codex#DEFAULT}) for Codex's own default
      * @param effort Codex's reasoning effort
      */
-    public void run(Path root, String session, String request, Session.Mode mode, String model, String effort,
+    public void run(Path root, String session, Outgoing out, Session.Mode mode, String model, String effort,
                     Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit) {
-        run(root, session, request, mode, model, effort, allowed, emit, true);
+        run(root, session, out, mode, model, effort, allowed, emit, true);
     }
 
     /**
@@ -491,14 +493,17 @@ public final class CodexServer implements AutoCloseable {
      * the result is {@code false}, so the caller can run Codex another way. Stop reaches the turn even while the
      * process is still starting.
      */
-    public boolean runIfAvailable(Path root, String session, String request, Session.Mode mode, String model,
+    public boolean runIfAvailable(Path root, String session, Outgoing out, Session.Mode mode, String model,
                                   String effort, Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit) {
-        return run(root, session, request, mode, model, effort, allowed, emit, false);
+        return run(root, session, out, mode, model, effort, allowed, emit, false);
     }
 
-    private boolean run(Path root, String session, String request, Session.Mode mode, String model, String effort,
+    private boolean run(Path root, String session, Outgoing out, Session.Mode mode, String model, String effort,
                         Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit, boolean reportStart) {
         var dir = root.toAbsolutePath().normalize();
+        out.resumes(Codex.NAME, Optional.ofNullable(threads.get(session)))
+                .ifPresentOrElse(t -> threads.put(session, t), () -> threads.remove(session));
+        var had = threads.get(session);
         var turn = new Turn(dir, allowed);
         turns.put(session, turn); // from here on Stop reaches it, even while its thread is being made
         try {
@@ -515,13 +520,17 @@ public final class CodexServer implements AutoCloseable {
                     throw e;
                 }
                 turn.proc = p;
-                thread = open(p, turn, session, dir, mode, model, emit);
+                thread = open(p, turn, session, dir, mode, model, !out.replay().isEmpty(), emit);
                 if (attempt > 0 || !stillBusy(p, turn, thread)) {
                     break;
                 }
                 abandon(session, p, thread); // an interrupted turn Codex never ended: a new process or thread
             }
             turn.thread = thread;
+            if (!thread.equals(had)) {
+                emit.accept(new AgentEvent.Backend(Codex.NAME, thread)); // the conversation Codex knows the session by
+            }
+            var request = thread.equals(had) ? out.request() : out.text(); // a new thread is told what came before
             p.inbox(thread).clear(); // what an earlier, stopped turn left
             var params = JSON.createObjectNode().put("threadId", thread).put("cwd", dir.toString())
                     .put("approvalPolicy", approvals(mode)).put("effort", effort);
@@ -577,7 +586,7 @@ public final class CodexServer implements AutoCloseable {
      * process was started again), or a new one; a thread Codex cannot resume is replaced and the session told.
      */
     private String open(Proc p, Turn turn, String session, Path dir, Session.Mode mode, String model,
-                        Consumer<AgentEvent> emit) throws IOException {
+                        boolean replayed, Consumer<AgentEvent> emit) throws IOException {
         var thread = threads.get(session);
         String lost = null;
         var params = JSON.createObjectNode().put("cwd", dir.toString()).put("approvalPolicy", approvals(mode))
@@ -612,7 +621,8 @@ public final class CodexServer implements AutoCloseable {
             p.loaded.add(thread);
             if (lost != null) {
                 emit.accept(new AgentEvent.Note("Codex could not pick the earlier conversation up again (" + lost
-                        + "), so this request starts a new thread: Codex does not remember what came before."));
+                        + "), so this request starts a new thread" + (replayed ? ", told what was said so far."
+                        : ": Codex does not remember what came before.")));
             }
         }
         return thread;

@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
+import lotus.agent.Outgoing;
 import lotus.agent.Session;
 
 /**
@@ -18,16 +19,24 @@ public interface AgentPort {
     void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit);
 
     /**
-     * Runs {@code request} in session {@code session}, whose model's memory is kept under {@code memory}: the name of
-     * the file the session is kept in, the same in every launch. When the caller believes the model forgot the
-     * conversation (the session was reopened, rewound or summed up) it gives {@code replay}, the conversation as text
-     * ending with the request. A backend that still remembers the conversation under {@code memory} sends the request
-     * alone, so the conversation never reaches the model twice; one that does not sends the replay. By default the
-     * backend remembers nothing across launches and sends the replay whenever there is one.
+     * Runs {@code out}'s request in session {@code session}, whose model's memory is kept under {@code memory}: the
+     * name of the file the session is kept in, the same in every launch. A backend that keeps conversations between
+     * launches ({@link #backend()}) resumes the one {@code out} names ({@link Outgoing#backend()}) and reads the
+     * request alone; one that does not, or that lost it, reads {@link Outgoing#text()} — the conversation as text
+     * ending with the request when the caller gave it, else the request. So the conversation reaches a backend that
+     * remembers it once, and never leaves one that forgot it without it.
      */
-    default void run(Path root, String session, String memory, String request, java.util.Optional<String> replay,
-                     Session.Mode mode, Consumer<AgentEvent> emit) {
-        run(root, session, replay.orElse(request), mode, emit);
+    default void run(Path root, String session, String memory, Outgoing out, Session.Mode mode,
+                     Consumer<AgentEvent> emit) {
+        run(root, session, out.text(), mode, emit);
+    }
+
+    /**
+     * The name of the backend this port runs, as a session's {@link Session.Backend} keeps it and
+     * {@link AgentEvent.Backend} reports it ({@code ""} when this backend keeps no conversation between launches).
+     */
+    default String backend() {
+        return "";
     }
 
     /** Answers the paused calls ({@code true} allows a call), reporting the rest of the run. */

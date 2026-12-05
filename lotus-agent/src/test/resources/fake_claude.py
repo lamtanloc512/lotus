@@ -52,6 +52,16 @@ def out(o):
     sys.stdout.flush()
 
 
+if session.startswith("lost-"):  # a conversation Claude Code no longer has, as a stale --resume finds it
+    sys.stderr.write("No conversation found with session ID: " + session + "\n")
+    sys.stderr.flush()
+    if session.startswith("lost-quiet"):  # said only on the error stream, with no result line
+        sys.exit(1)
+    out({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": session,
+         "errors": ["No conversation found with session ID: " + session]})
+    sys.exit(0)
+
+
 def read():
     line = sys.stdin.readline()
     if line and log:

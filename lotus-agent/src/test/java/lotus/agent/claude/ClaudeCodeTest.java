@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 import lotus.agent.AgentEvent;
+import lotus.agent.Outgoing;
 import lotus.agent.Permissions;
 import lotus.agent.Session;
 import lotus.agent.Todo;
@@ -58,8 +59,12 @@ class ClaudeCodeTest {
     }
 
     private List<AgentEvent> run(String request, Session.Mode mode, Predicate<Permissions.Call> allowed) {
+        return run(new Outgoing(request, "", Session.Backend.NONE), mode, allowed);
+    }
+
+    private List<AgentEvent> run(Outgoing out, Session.Mode mode, Predicate<Permissions.Call> allowed) {
         var events = new ArrayList<AgentEvent>();
-        claude.run(root, "s1", request, mode, "sonnet", "low", allowed, events::add);
+        claude.run(root, "s1", out, mode, "sonnet", "low", allowed, events::add);
         return events;
     }
 
@@ -80,7 +85,7 @@ class ClaudeCodeTest {
 
     /** {@code request} run on a thread of its own, its events gathered as they come, once {@code ready} holds. */
     private Thread running(String request, List<AgentEvent> events, Predicate<AgentEvent> ready) throws InterruptedException {
-        var t = Thread.ofVirtual().start(() -> claude.run(root, "s1", request, Session.Mode.AUTO, "sonnet", "low",
+        var t = Thread.ofVirtual().start(() -> claude.run(root, "s1", Outgoing.of(request), Session.Mode.AUTO, "sonnet", "low",
                 c -> true, events::add));
         long deadline = System.nanoTime() + 10_000_000_000L;
         while (events.stream().noneMatch(ready) && System.nanoTime() < deadline) {
@@ -135,6 +140,78 @@ class ClaudeCodeTest {
                 new AgentEvent.Finished("", false));
         assertThat(run("hello", Session.Mode.AUTO, c -> true)).contains(new AgentEvent.Text("u1:0", "Hi there"))
                 .last().isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    /** The conversation's id is reported as Claude Code says it, so a session keeps it for a later launch. */
+    @Example
+    void theConversationsIdIsReported() {
+        assertThat(run("hello", Session.Mode.AUTO, c -> true))
+                .contains(new AgentEvent.Backend(ClaudeCode.NAME, "sess-1"));
+    }
+
+    /** A conversation the session was read back with is resumed, and the request goes in alone. */
+    @Example
+    void aSessionReadBackResumesItsConversation() throws IOException {
+        var events = run(new Outgoing("hello", "REPLAYED hello", new Session.Backend(ClaudeCode.NAME, "sess-9")),
+                Session.Mode.AUTO, c -> true);
+        assertThat(commandLines().getLast()).containsSubsequence("--resume", "sess-9");
+        assertThat(input()).anyMatch(l -> l.contains("hello")).noneMatch(l -> l.contains("REPLAYED"));
+        assertThat(events).last().isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    /** A process that starts a new conversation reads the replay when the caller gave one. */
+    @Example
+    void aNewConversationIsToldTheReplay() throws IOException {
+        run(new Outgoing("hello", "REPLAYED hello", Session.Backend.NONE), Session.Mode.AUTO, c -> true);
+        assertThat(input()).anyMatch(l -> l.contains("REPLAYED hello"));
+    }
+
+    /**
+     * A conversation Claude Code lost is not resumed again: the turn goes on in a new conversation told the replay, so
+     * the request is not asked for again, and the session learns the new conversation's id.
+     */
+    @Example
+    void aConversationClaudeCodeLostGoesOnInANewOne() throws IOException {
+        var lost = new Session.Backend(ClaudeCode.NAME, "lost-1");
+        var events = run(new Outgoing("hello", "REPLAYED hello", lost), Session.Mode.AUTO, c -> true);
+        assertThat(events).containsSubsequence(new AgentEvent.Backend(ClaudeCode.NAME, ""),
+                        new AgentEvent.Backend(ClaudeCode.NAME, "sess-1"))
+                .anyMatch(e -> e instanceof AgentEvent.Note n && n.text().contains("no longer has this conversation"))
+                .last().isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(commandLines()).hasSize(2);
+        assertThat(commandLines().getFirst()).containsSubsequence("--resume", "lost-1");
+        assertThat(commandLines().getLast()).doesNotContain("--resume");
+        assertThat(input()).anyMatch(l -> l.contains("REPLAYED hello"));
+    }
+
+    /** A conversation that ends with no result line, saying it is gone only on its error stream, goes on the same way. */
+    @Example
+    void aConversationGoneWithoutAResultGoesOnInANewOne() throws IOException {
+        var events = run(new Outgoing("hello", "REPLAYED hello", new Session.Backend(ClaudeCode.NAME, "lost-quiet")),
+                Session.Mode.AUTO, c -> true);
+        assertThat(events).contains(new AgentEvent.Backend(ClaudeCode.NAME, "sess-1"))
+                .last().isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(input()).anyMatch(l -> l.contains("REPLAYED hello"));
+    }
+
+    /** A backend that is not Claude Code's conversation is not Claude Code's to resume. */
+    @Example
+    void anotherBackendsConversationIsNotResumed() throws IOException {
+        run(new Outgoing("hello", "", new Session.Backend("CODEX", "thread-7")), Session.Mode.AUTO, c -> true);
+        assertThat(commandLines().getLast()).doesNotContain("--resume");
+    }
+
+    /**
+     * A replay with no Claude Code conversation named says none holds it (rewound, summed up or run elsewhere): the
+     * conversation this launch heard is dropped with its process, and a new one is told the replay.
+     */
+    @Example
+    void aReplayWithoutAConversationStartsANewOne() throws IOException {
+        run("hello", Session.Mode.AUTO, c -> true);
+        run(new Outgoing("again", "REPLAYED again", Session.Backend.NONE), Session.Mode.AUTO, c -> true);
+        assertThat(commandLines()).hasSize(2);
+        assertThat(commandLines().getLast()).doesNotContain("--resume");
+        assertThat(input()).anyMatch(l -> l.contains("REPLAYED again"));
     }
 
     /** With nothing said between turns a look takes nothing and the next request runs as ever; a session with no process has none. */
@@ -278,7 +355,8 @@ class ClaudeCodeTest {
      */
     @Example
     void aTaskIsASubAgentWhoseWorkIsItsOwn() {
-        var events = run("task it", Session.Mode.ASK, c -> false);
+        var events = run("task it", Session.Mode.ASK, c -> false).stream()
+                .filter(e -> !(e instanceof AgentEvent.Backend)).toList();
         assertThat(events.getFirst()).isEqualTo(new AgentEvent.SubAgent("toolu_t", "Find tests", "Explore",
                 "Find the tests and make sub.txt", "", Session.AgentState.RUNNING, ""));
         assertThat(events).contains(new AgentEvent.Within("toolu_t",
@@ -350,7 +428,7 @@ class ClaudeCodeTest {
         run("run it", Session.Mode.ASK, c -> false);
         claude.stop("s1");
         var events = new ArrayList<AgentEvent>();
-        claude.run(root, "s1", "hello", Session.Mode.AUTO, "haiku", "", c -> false, events::add);
+        claude.run(root, "s1", Outgoing.of("hello"), Session.Mode.AUTO, "haiku", "", c -> false, events::add);
         assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
         var second = commandLines().get(1);
         assertThat(second).containsSubsequence("--permission-mode", "auto", "--model", "haiku", "--resume", "sess-1");

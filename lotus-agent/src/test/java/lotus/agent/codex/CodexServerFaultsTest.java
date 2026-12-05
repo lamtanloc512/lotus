@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import lotus.agent.AgentEvent;
+import lotus.agent.Outgoing;
 import lotus.agent.Patience;
 import lotus.agent.Session;
 import org.junit.jupiter.api.AfterEach;
@@ -53,7 +54,7 @@ class CodexServerFaultsTest {
 
     private List<AgentEvent> run(String request) {
         var events = new ArrayList<AgentEvent>();
-        server.run(root, "s1", request, Session.Mode.ASK, "", "low", c -> false, events::add);
+        server.run(root, "s1", Outgoing.of(request), Session.Mode.ASK, "", "low", c -> false, events::add);
         return events;
     }
 
@@ -91,6 +92,24 @@ class CodexServerFaultsTest {
         assertThat(next.getLast()).isEqualTo(new AgentEvent.Finished("", false));
     }
 
+    /** A thread a session was read back with that Codex no longer has is replaced, and the new one told the replay. */
+    @Test
+    void aLostThreadIsReplacedByOneToldTheReplay() throws IOException {
+        var events = new ArrayList<AgentEvent>();
+        server.run(root, "s1", new Outgoing("say hello", "REPLAYED say hello", new Session.Backend(Codex.NAME, "gone")),
+                Session.Mode.ASK, "", "low", c -> false, events::add);
+        assertThat(calls()).containsSubsequence("thread/resume", "thread/start", "turn/start");
+        assertThat(Files.readAllLines(dir.resolve("inputs"))).containsExactly("REPLAYED say hello");
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.Note n && n.text().contains("told what was said"))
+                .anyMatch(e -> e instanceof AgentEvent.Backend b && b.name().equals(Codex.NAME) && !b.id().equals("gone"));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+
+        var next = new ArrayList<AgentEvent>();
+        server.run(root, "s1", Outgoing.of("say hello"), Session.Mode.ASK, "", "low", c -> false, next::add);
+        assertThat(next).noneMatch(e -> e instanceof AgentEvent.Backend); // the same thread: nothing new to keep
+        assertThat(Files.readAllLines(dir.resolve("inputs"))).containsExactly("REPLAYED say hello", "say hello");
+    }
+
     @Test
     void aSilentBackendIsShownAsWaitingThenGivenUpAndTheNextRequestWorks() {
         var events = run("stall please");
@@ -112,7 +131,7 @@ class CodexServerFaultsTest {
     @Test
     void stopEndsTheTurnAtOnceEvenWhenCodexIgnoresTheInterruptAndTheNextRequestWorks() throws Exception {
         var events = new ArrayList<AgentEvent>();
-        var turn = CompletableFuture.runAsync(() -> server.run(root, "s1", "stall please", Session.Mode.ASK, "", "low",
+        var turn = CompletableFuture.runAsync(() -> server.run(root, "s1", Outgoing.of("stall please"), Session.Mode.ASK, "", "low",
                 c -> false, events::add));
         for (int i = 0; i < 100 && events.stream().noneMatch(e -> e instanceof AgentEvent.Text); i++) {
             Thread.sleep(50);
@@ -124,7 +143,7 @@ class CodexServerFaultsTest {
         assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", true));
 
         var restarted = new ArrayList<AgentEvent>();
-        server.run(root, "s1", "stall again", Session.Mode.ASK, "", "low", call -> false, event -> {
+        server.run(root, "s1", Outgoing.of("stall again"), Session.Mode.ASK, "", "low", call -> false, event -> {
             restarted.add(event);
             if (event instanceof AgentEvent.Text) {
                 server.stop("s1");
@@ -140,10 +159,12 @@ class CodexServerFaultsTest {
     @Test
     void stopDropsQueuedStreamEventsAndEndsTheTurnAsStopped() throws IOException {
         var events = new ArrayList<AgentEvent>();
-        server.run(root, "s1", """
-                script [{"text":"first"},{"tool":"c0","ok":true},{"text":"queued"},{"hang":true}]""", Session.Mode.AUTO, "", "low",
+        server.run(root, "s1", Outgoing.of("""
+                script [{"text":"first"},{"tool":"c0","ok":true},{"text":"queued"},{"hang":true}]"""), Session.Mode.AUTO, "", "low",
                 call -> false, event -> {
-                    events.add(event);
+                    if (!(event instanceof AgentEvent.Backend)) { // Codex naming its thread: not the transcript
+                        events.add(event);
+                    }
                     if (event instanceof AgentEvent.ToolCall) {
                         server.stop("s1");
                     }
@@ -159,8 +180,12 @@ class CodexServerFaultsTest {
     @Test
     void stopWhileTheTurnIsBeingStartedEndsIt() throws Exception {
         var events = new ArrayList<AgentEvent>();
-        var turn = CompletableFuture.runAsync(() -> server.run(root, "s1", "hang forever", Session.Mode.ASK, "", "low",
-                c -> false, events::add));
+        var turn = CompletableFuture.runAsync(() -> server.run(root, "s1", Outgoing.of("hang forever"), Session.Mode.ASK, "", "low",
+                c -> false, e -> {
+                    if (!(e instanceof AgentEvent.Backend)) {
+                        events.add(e);
+                    }
+                }));
         for (int i = 0; i < 100 && !Files.exists(dir.resolve("fake.log")); i++) {
             Thread.sleep(50);
         }
@@ -176,7 +201,12 @@ class CodexServerFaultsTest {
                 Duration.ofMillis(800), Duration.ofMillis(400));
         try {
             var events = new ArrayList<AgentEvent>();
-            impatient.run(root, "s1", "hang forever", Session.Mode.ASK, "", "low", c -> false, events::add);
+            impatient.run(root, "s1", Outgoing.of("hang forever"), Session.Mode.ASK, "", "low", c -> false,
+                    e -> {
+                        if (!(e instanceof AgentEvent.Backend)) {
+                            events.add(e);
+                        }
+                    });
             assertThat(events).hasSize(1);
             assertThat(error(events)).isEqualTo("Codex: Codex did not answer turn/start within 1 s");
         } finally {
@@ -200,7 +230,7 @@ class CodexServerFaultsTest {
                 Duration.ofMillis(400));
         try {
             var events = new ArrayList<AgentEvent>();
-            dead.run(root, "s1", "hi", Session.Mode.ASK, "", "low", c -> false, events::add);
+            dead.run(root, "s1", Outgoing.of("hi"), Session.Mode.ASK, "", "low", c -> false, events::add);
             assertThat(error(events)).startsWith("Codex: Codex's app server stopped unexpectedly").contains("exit 2")
                     .contains("bad config");
         } finally {
@@ -217,7 +247,7 @@ class CodexServerFaultsTest {
                 Duration.ofMillis(400));
         try {
             var events = new ArrayList<AgentEvent>();
-            var turn = CompletableFuture.runAsync(() -> starting.run(root, "s1", "hi", Session.Mode.ASK, "", "low",
+            var turn = CompletableFuture.runAsync(() -> starting.run(root, "s1", Outgoing.of("hi"), Session.Mode.ASK, "", "low",
                     c -> false, events::add));
             Thread.sleep(400);
             starting.stop("s1");
@@ -236,7 +266,7 @@ class CodexServerFaultsTest {
         var dead = new CodexServer(new Codex(broken));
         try {
             var events = new ArrayList<AgentEvent>();
-            assertThat(dead.runIfAvailable(root, "s1", "hi", Session.Mode.ASK, "", "low", c -> false, events::add)).isFalse();
+            assertThat(dead.runIfAvailable(root, "s1", Outgoing.of("hi"), Session.Mode.ASK, "", "low", c -> false, events::add)).isFalse();
             assertThat(events).isEmpty();
         } finally {
             dead.close();

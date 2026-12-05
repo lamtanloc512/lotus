@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import lotus.agent.AgentEvent;
+import lotus.agent.Outgoing;
 import lotus.agent.Patience;
 import lotus.agent.Session;
 import org.junit.jupiter.api.AfterEach;
@@ -46,7 +47,7 @@ class ClaudeCodeFaultsTest {
 
     private List<AgentEvent> run(String request) {
         var events = new ArrayList<AgentEvent>();
-        claude.run(root, "s1", request, Session.Mode.ASK, "sonnet", "low", c -> false, events::add);
+        claude.run(root, "s1", Outgoing.of(request), Session.Mode.ASK, "sonnet", "low", c -> false, events::add);
         return events;
     }
 
@@ -69,7 +70,7 @@ class ClaudeCodeFaultsTest {
     void stopEndsAStalledTurnAtOnceAndTheNextRequestWorks() throws Exception {
         var slow = new ClaudeCode(dir.resolve("claude"), List.of(), Patience.DEFAULT);
         var events = new ArrayList<AgentEvent>();
-        var turn = CompletableFuture.runAsync(() -> slow.run(root, "s1", "stall please", Session.Mode.ASK, "sonnet", "low",
+        var turn = CompletableFuture.runAsync(() -> slow.run(root, "s1", Outgoing.of("stall please"), Session.Mode.ASK, "sonnet", "low",
                 c -> false, events::add));
         for (int i = 0; i < 200 && events.stream().noneMatch(e -> e instanceof AgentEvent.Text); i++) {
             Thread.sleep(50);
@@ -80,7 +81,7 @@ class ClaudeCodeFaultsTest {
         assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(1000);
         assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", true));
         var next = new ArrayList<AgentEvent>();
-        slow.run(root, "s1", "hello", Session.Mode.ASK, "sonnet", "low", c -> false, next::add);
+        slow.run(root, "s1", Outgoing.of("hello"), Session.Mode.ASK, "sonnet", "low", c -> false, next::add);
         assertThat(next.getLast()).isEqualTo(new AgentEvent.Finished("", false));
         slow.close();
     }
@@ -90,7 +91,7 @@ class ClaudeCodeFaultsTest {
         var patient = new ClaudeCode(dir.resolve("claude"), List.of(), Patience.DEFAULT);
         try {
             var events = new ArrayList<AgentEvent>();
-            patient.run(root, "s2", "hello", Session.Mode.ASK, "sonnet", "low", c -> false, events::add);
+            patient.run(root, "s2", Outgoing.of("hello"), Session.Mode.ASK, "sonnet", "low", c -> false, events::add);
             assertThat(events).noneMatch(e -> e instanceof AgentEvent.Status);
             assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
         } finally {

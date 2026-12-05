@@ -9,6 +9,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import lotus.agent.AgentEvent;
+import lotus.agent.Outgoing;
 import lotus.agent.Session;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -63,7 +64,7 @@ class CodexTest {
         assertThat(Codex.sandbox(Session.Mode.ACCEPT_EDITS)).isEqualTo("workspace-write");
         assertThat(c.command("s1", Session.Mode.PLAN, Codex.DEFAULT, "high")).doesNotContain("resume", "-m")
                 .contains("sandbox_mode=\"read-only\"", "model_reasoning_effort=\"high\"").endsWith("-");
-        c.run(root, "s1", "hello", Session.Mode.ASK, "", "medium", e -> { });
+        c.run(root, "s1", Outgoing.of("hello"), Session.Mode.ASK, "", "medium", e -> { });
         assertThat(c.command("s1", Session.Mode.AUTO, "gpt-x", "low")).contains("resume", "-m", "gpt-x",
                 "sandbox_workspace_write.network_access=true").endsWith("thread-1", "-");
     }
@@ -73,7 +74,7 @@ class CodexTest {
     void aRunShowsMessagesCommandsAndDiffs() throws IOException {
         Files.writeString(root.resolve("a.txt"), "old\n");
         var events = new ArrayList<AgentEvent>();
-        new Codex(codex).run(root, "s1", "change a", Session.Mode.ACCEPT_EDITS, "", "medium", events::add);
+        new Codex(codex).run(root, "s1", Outgoing.of("change a"), Session.Mode.ACCEPT_EDITS, "", "medium", events::add);
         assertThat(events).contains(new AgentEvent.Text("m1", "Changing a."),
                 new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"cat a.txt\"}", ""),
                 new AgentEvent.ToolResult("c1", "old", AgentEvent.Outcome.DONE),
@@ -82,6 +83,24 @@ class CodexTest {
                 new AgentEvent.Usage(0, 0, 3, 0));
         assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
         assertThat(Files.readString(dir.resolve("prompt"))).isEqualTo("change a");
+    }
+
+    /** A thread Codex cannot resume ends before it starts: the turn runs again on a new thread, told the replay. */
+    @Example
+    void aThreadCodexCannotResumeIsReplacedByOneToldTheReplay() throws IOException {
+        var real = Files.readString(codex);
+        Files.writeString(codex, real.replace("#!/bin/sh\n", """
+                #!/bin/sh
+                case "$*" in *" resume "*) cat > /dev/null; echo "Error: no rollout found" >&2; exit 1;; esac
+                """));
+        var events = new ArrayList<AgentEvent>();
+        new Codex(codex).run(root, "s1", new Outgoing("hello", "REPLAYED hello", new Session.Backend(Codex.NAME, "gone")),
+                Session.Mode.ASK, "", "medium", events::add);
+        assertThat(events).containsSubsequence(new AgentEvent.Backend(Codex.NAME, ""),
+                        new AgentEvent.Backend(Codex.NAME, "thread-1"))
+                .anyMatch(e -> e instanceof AgentEvent.Note n && n.text().contains("told what was said"));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(Files.readString(dir.resolve("prompt"))).isEqualTo("REPLAYED hello");
     }
 
     @BeforeTry
@@ -131,7 +150,7 @@ class CodexTest {
         Files.writeString(shim, "#!/bin/sh\ncat > /dev/null\nexec fake-node\n");
         Files.setPosixFilePermissions(shim, PosixFilePermissions.fromString("rwx------"));
         var events = new ArrayList<AgentEvent>();
-        new Codex(shim, List.of(tools)).run(root, "s1", "hi", Session.Mode.ASK, "", "low", events::add);
+        new Codex(shim, List.of(tools)).run(root, "s1", Outgoing.of("hi"), Session.Mode.ASK, "", "low", events::add);
         assertThat(events).contains(new AgentEvent.Text("m1", "from node"));
         assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
         assertThat(new Codex(shim, List.of(tools)).searchPath()).startsWith(dir + java.io.File.pathSeparator + tools);

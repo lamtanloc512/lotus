@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.EventOrder;
+import lotus.agent.Outgoing;
 import lotus.agent.Patience;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
@@ -102,7 +103,7 @@ class EventOrderLawsTest {
                 server.stop("s1"); // at the generated point, on the thread that reports
             }
         };
-        var turn = CompletableFuture.runAsync(() -> server.run(root, "s1", request, Session.Mode.ASK, "", "low",
+        var turn = CompletableFuture.runAsync(() -> server.run(root, "s1", Outgoing.of(request), Session.Mode.ASK, "", "low",
                 c -> false, listener));
         try {
             turn.get(3, TimeUnit.SECONDS);

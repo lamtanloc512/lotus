@@ -53,6 +53,7 @@ public final class Wire {
                 o.put("type", "within").put("agent", agent);
                 o.set("event", json(inner));
             }
+            case AgentEvent.Backend(var name, var id) -> o.put("type", "backend").put("name", name).put("id", id);
         }
         return o;
     }

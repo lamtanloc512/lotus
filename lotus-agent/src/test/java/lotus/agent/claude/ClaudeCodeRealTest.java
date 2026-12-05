@@ -10,6 +10,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import lotus.agent.AgentEvent;
+import lotus.agent.Outgoing;
 import lotus.agent.Session;
 import org.junit.jupiter.api.Test;
 
@@ -36,8 +37,8 @@ class ClaudeCodeRealTest {
         var root = Files.createDirectory(dir.resolve("project"));
         try (var claude = new ClaudeCode(tee, List.of(found.get().getParent()))) {
             var events = new ArrayList<AgentEvent>();
-            claude.run(root, "real", "Reply with the single word: hi", Session.Mode.PLAN, "haiku", "low", c -> false,
-                    events::add);
+            claude.run(root, "real", Outgoing.of("Reply with the single word: hi"), Session.Mode.PLAN, "haiku", "low",
+                    c -> false, events::add);
             events.forEach(e -> System.out.println("[claude-real] " + e));
             var end = (AgentEvent.Finished) events.getLast();
             assertThat(end.stopped()).isFalse();
@@ -81,9 +82,9 @@ class ClaudeCodeRealTest {
         var root = Files.createDirectory(dir.resolve("project"));
         try (var claude = new ClaudeCode(tee, List.of(found.get().getParent()))) {
             var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
-            var t = Thread.ofVirtual().start(() -> claude.run(root, "real", "Use the Bash tool to run the command"
+            var t = Thread.ofVirtual().start(() -> claude.run(root, "real", Outgoing.of("Use the Bash tool to run the command"
                     + " `sleep 3` three times, as three separate tool calls, one after the other. Then reply with one short"
-                    + " sentence.", Session.Mode.ASK, "haiku", "low", c -> true, events::add));
+                    + " sentence."), Session.Mode.ASK, "haiku", "low", c -> true, events::add));
             long deadline = System.nanoTime() + 120_000_000_000L;
             while (events.stream().noneMatch(e -> e instanceof AgentEvent.ToolCall) && t.isAlive()
                     && System.nanoTime() < deadline) {

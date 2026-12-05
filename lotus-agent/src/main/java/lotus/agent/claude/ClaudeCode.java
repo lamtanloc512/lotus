@@ -26,6 +26,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import lotus.agent.AgentEvent;
 import lotus.agent.Attachments;
+import lotus.agent.Outgoing;
 import lotus.agent.Patience;
 import lotus.agent.Permissions;
 import lotus.core.Report;
@@ -56,6 +57,11 @@ import lotus.agent.scope.FolderSnapshot;
  * standard error), the next request starts it again with {@code --resume}; a silent one is shown as waiting and, after
  * {@link Patience#limit()}, its process is ended and the turn given up; Stop ends the turn at once.
  *
+ * <p>The conversation's id at Claude Code is kept with the session ({@link Session.Backend}, reported as
+ * {@link AgentEvent.Backend}), so a later launch carries a session on with {@code --resume} instead of being told the
+ * conversation again ({@link lotus.agent.Replay}); a {@code --resume} of a conversation Claude Code no longer has ends
+ * the turn saying so and tells the session no backend knows it any more.
+ *
  * <p>Engine (OOP): owns the processes and their reader threads; thread-safe. {@link #close} ends them all.
  */
 public final class ClaudeCode implements AutoCloseable {
@@ -65,6 +71,12 @@ public final class ClaudeCode implements AutoCloseable {
 
     /** The model name that stands for Claude Code's own default (its {@code --model default}). */
     public static final String DEFAULT = "default";
+
+    /**
+     * The name a session keeps Claude Code's conversation under ({@link Session.Backend#name()}), the same as the
+     * provider's name in the settings, so a session knows which backend its id belongs to.
+     */
+    public static final String NAME = "CLAUDE_CODE";
 
     /** Claude Code's model aliases, offered when its list has not been asked for. */
     public static final List<String> ALIASES = List.of("opus", "sonnet", "haiku", "fable");
@@ -90,6 +102,11 @@ public final class ClaudeCode implements AutoCloseable {
         final Path root;
         final String model;
         final String effort;
+        /** Claude Code's conversation the process was started from ({@code ""}: it started a new one). */
+        final String resumed;
+        boolean told; // it was sent a request (guarded by this)
+        /** What a new conversation is sent should the resumed one be gone; {@code null} past the first turn. */
+        volatile String fresh;
         volatile Session.Mode mode;
         volatile boolean stopped;
         boolean working; // a turn runs: its request is written and its end not read (guarded by this)
@@ -108,13 +125,14 @@ public final class ClaudeCode implements AutoCloseable {
         final Map<String, java.util.concurrent.CompletableFuture<String>> replies =
                 new java.util.concurrent.ConcurrentHashMap<>(); // request → its answer's body, "" for an error
 
-        Proc(Process process, Path root, String model, String effort, Session.Mode mode) {
+        Proc(Process process, Path root, String model, String effort, Session.Mode mode, String resumed) {
             this.process = process;
             this.out = process.getOutputStream();
             this.root = root;
             this.model = model;
             this.effort = effort;
             this.mode = mode;
+            this.resumed = resumed;
         }
 
         synchronized void send(String line) throws IOException {
@@ -337,24 +355,33 @@ public final class ClaudeCode implements AutoCloseable {
     }
 
     /**
-     * Runs {@code request} in {@code session} on {@code root}, reporting through {@code emit} until the turn ends
-     * ({@link AgentEvent.Finished}) or asks ({@link AgentEvent.Approval}); blocks meanwhile. A call {@code allowed}
+     * Runs {@code out}'s request in {@code session} on {@code root}, reporting through {@code emit} until the turn
+     * ends ({@link AgentEvent.Finished}) or asks ({@link AgentEvent.Approval}); blocks meanwhile. A call {@code allowed}
      * accepts runs without asking.
+     *
+     * <p>The session's process carries on the conversation {@link Outgoing#resumes} picks: the one this launch learned,
+     * else the one {@code out} names ({@link Session.Backend}). A process that holds a conversation is sent the request
+     * alone; one that starts a new conversation is sent {@link Outgoing#text()}, the replay when the caller gave one.
+     * When the conversation it resumed is gone, the turn goes on in a new one, sent that text ({@link #afresh}).
      *
      * @param model  the model or alias, or {@code ""} for Claude Code's own default
      * @param effort Claude Code's {@code --effort}, or {@code ""} for its own
      */
-    public void run(Path root, String session, String request, Session.Mode mode, String model, String effort,
+    public void run(Path root, String session, Outgoing out, Session.Mode mode, String model, String effort,
                     Predicate<Permissions.Call> allowed, Consumer<AgentEvent> emit) {
         var dir = real(root);
         Proc p;
+        carry(session, out);
         starting.add(session);
         try {
             p = proc(dir, session, mode, model, effort);
             p.allowed = allowed;
             synchronized (p) {
                 begin(p, dir);
-                p.send(Control.user(request));
+                var holds = p.told || !p.resumed.isEmpty();
+                p.fresh = !p.told && holds ? out.text() : null;
+                p.send(Control.user(holds ? out.request() : out.text()));
+                p.told = true;
                 p.working = true;
             }
         } catch (IOException e) {
@@ -364,6 +391,28 @@ public final class ClaudeCode implements AutoCloseable {
             starting.remove(session);
         }
         pump(session, p, emit);
+    }
+
+    /**
+     * The conversation {@code session} carries on from for {@code out} ({@link Outgoing#resumes}): kept for the next
+     * process to resume, or, when there is none, dropped with the process that holds it, so a session rewound,
+     * summed up or run elsewhere since starts a new conversation.
+     */
+    private void carry(String session, Outgoing out) {
+        var id = out.resumes(NAME, Optional.ofNullable(ids.get(session)));
+        if (id.isPresent()) {
+            ids.put(session, id.get());
+        } else if (ids.remove(session) != null) {
+            var p = procs.get(session);
+            if (p != null) {
+                end(session, p);
+            }
+        }
+    }
+
+    /** Whether Claude Code's message {@code message} says the conversation a {@code --resume} named is gone. */
+    static boolean stale(String message) {
+        return message.contains("No conversation found");
     }
 
     /** {@code root} as Claude Code sees it, links resolved, so the paths it names are inside it. */
@@ -385,9 +434,9 @@ public final class ClaudeCode implements AutoCloseable {
             p = null;
         }
         if (p == null) {
-            var process = process(command(mode, model, effort, Optional.ofNullable(ids.get(session))))
-                    .directory(dir.toFile()).start();
-            var started = new Proc(process, dir, model, effort, mode);
+            var resume = Optional.ofNullable(ids.get(session));
+            var process = process(command(mode, model, effort, resume)).directory(dir.toFile()).start();
+            var started = new Proc(process, dir, model, effort, mode, resume.orElse(""));
             Thread.ofPlatform().daemon().name("claude-code-out").start(() -> read(started)); // a blocked pipe read never holds a carrier of the virtual threads
             started.errors = Thread.ofPlatform().daemon().name("claude-code-err").start(() -> errors(started));
             procs.put(session, started);
@@ -720,11 +769,20 @@ public final class ClaudeCode implements AutoCloseable {
                 if (line.isEmpty()) {
                     procs.remove(session, p);
                     idle(p);
-                    emit.accept(p.stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(p.endedWhy()
+                    var why = p.stopped ? "" : p.endedWhy();
+                    if (gone(p, why)) {
+                        afresh(session, p, emit);
+                        return;
+                    }
+                    emit.accept(p.stopped ? new AgentEvent.Finished("", true) : new AgentEvent.Finished(why
                             + ". Send your request again to carry on.", false));
                     return;
                 }
                 for (var e : ClaudeEvents.parse(line.get(), p.root)) {
+                    if (e instanceof ClaudeEvents.Failed(var message, var output) && gone(p, message)) {
+                        afresh(session, p, emit);
+                        return;
+                    }
                     if (handle(session, p, e, emit)) {
                         return;
                     }
@@ -840,8 +898,8 @@ public final class ClaudeCode implements AutoCloseable {
         try {
             switch (e) {
                 case ClaudeEvents.Started(var id, var model) -> {
-                    if (!id.isEmpty()) {
-                        ids.put(session, id);
+                    if (!id.isEmpty() && !id.equals(ids.put(session, id))) { // a new conversation, or its first word
+                        emit.accept(new AgentEvent.Backend(NAME, id));
                     }
                 }
                 case ClaudeEvents.Listed l -> listed.put(p.root.toAbsolutePath().normalize(), l);
@@ -851,6 +909,9 @@ public final class ClaudeCode implements AutoCloseable {
                         agent = p.tasks.contains(call);
                     }
                     if (agent) {
+                        if (state == lotus.agent.Session.AgentState.DONE && !summary.isBlank()) { // its report
+                            emit.accept(new AgentEvent.Within(call, new AgentEvent.Text(Session.REPORT, summary)));
+                        }
                         emit.accept(new AgentEvent.SubAgent(call, "", "", "", "", state,
                                 state == lotus.agent.Session.AgentState.FAILED ? summary : ""));
                     } else {
@@ -971,6 +1032,39 @@ public final class ClaudeCode implements AutoCloseable {
             // the process went away: its end is the next line
         }
         return false;
+    }
+
+    /** Whether {@code why} {@code p} failed is that the conversation it resumed is gone, on its first turn. */
+    private static boolean gone(Proc p, String why) {
+        return !p.stopped && p.fresh != null && stale(why);
+    }
+
+    /**
+     * Carries a turn whose process resumed a conversation Claude Code no longer has on in a new process: the session is
+     * told no conversation holds it ({@link AgentEvent.Backend} with no id) and why, and the new conversation is sent
+     * what one with no memory reads ({@link Outgoing#text()}), so the request is not asked for again.
+     */
+    private void afresh(String session, Proc p, Consumer<AgentEvent> emit) {
+        end(session, p);
+        ids.remove(session, p.resumed);
+        emit.accept(new AgentEvent.Backend(NAME, ""));
+        emit.accept(new AgentEvent.Note("Claude Code no longer has this conversation, so a new one starts with what was"
+                + " said so far."));
+        Proc q;
+        try {
+            q = proc(p.root, session, p.mode, p.model, p.effort);
+            q.allowed = p.allowed;
+            synchronized (q) {
+                begin(q, q.root);
+                q.send(Control.user(p.fresh));
+                q.told = true;
+                q.working = true;
+            }
+        } catch (IOException e) {
+            emit.accept(new AgentEvent.Finished("Could not start Claude Code: " + e.getMessage(), false));
+            return;
+        }
+        pump(session, q, emit);
     }
 
     /**

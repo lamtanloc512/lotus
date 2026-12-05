@@ -17,15 +17,19 @@ import lotus.api.Result;
  * {@code \}{@code uXXXX}, so a field never holds a tab or a line break and every string survives. Layout:
  *
  * <pre>
- * lotus-session  6
- * id  title  root  saved  phase  reply  mode  usage(context, cached, output, window; version 3, before it context, output)  items(n)  changes(n)   one line each, key first
+ * lotus-session  7
+ * id  title  root  saved  phase  reply  mode  backend  usage(context, cached, output, window; version 3, before it context, output)  items(n)  changes(n)   one line each, key first
  * item  user|reply|thought|tool|notice|checkpoint|summary|plan|subagent|steer  fields...  (checkpoint, summary,
  *       plan: version 2; subagent: version 4, its fields, its session's id, title, phase, reply, mode, usage and
- *       counts, followed by its session's own item and change lines, nested no deeper than 32; steer: version 5,
- *       its id and text, a request the model read inside a running turn)
+ *       counts, its session's backend (version 7) and then its session's own item and change lines, nested no
+ *       deeper than 32; steer: version 5, its id and text, a request the model read inside a running turn)
  * change  key  path  before  after  accepted   (accepted: version 2; before it, the same as before) n lines
  * end  saved  title  items  changes   (version 6; before it, end alone)
  * </pre>
+ *
+ * <p>The {@code backend} line (version 7) is the conversation's name and id at the backend that runs it, as
+ * {@link Session.Backend} has them and {@link AgentEvent.Backend} reports them, so a backend that keeps conversations
+ * between launches carries a session on from it instead of being told the conversation again.
  *
  * <p>From version 6 a file's texts (a checkpoint's text, a change's before, after and accepted) are lines of their
  * own, {@code text  n  base  content}, each before the first line that names it by its number {@code n}. A text is
@@ -35,7 +39,7 @@ import lotus.api.Result;
  * <p>Version 6 files may go on after their end with blocks, each what a later save changed ({@link #append}):
  * <pre>
  * block  from  items(n)  changes(m)     the items from index from on are replaced by the n - from that follow
- * head  title  root  phase  reply  mode  context  cached  output  window
+ * head  title  root  phase  reply  mode  context  cached  output  window  backend  id   (backend, id: version 7)
  * item ... and text ... lines, then m change lines (every change)
  * end  saved  title  items  changes
  * </pre>
@@ -63,7 +67,7 @@ public final class SessionCodec {
     }
 
     /** The format this code writes and the newest it reads. */
-    public static final int VERSION = 6;
+    public static final int VERSION = 7;
 
     private static final String MAGIC = "lotus-session";
     private static final String END = "end";
@@ -135,6 +139,7 @@ public final class SessionCodec {
         row(out, "phase", s.phase().name());
         row(out, "reply", s.reply());
         row(out, "mode", s.mode().name());
+        row(out, "backend", s.backend().name(), s.backend().id());
         row(out, "usage", String.valueOf(s.usage().context()), String.valueOf(s.usage().cached()),
                 String.valueOf(s.usage().output()), String.valueOf(s.usage().window()));
         row(out, "items", String.valueOf(kept(s.items())));
@@ -166,7 +171,7 @@ public final class SessionCodec {
         var u = s.usage();
         row(out, "head", s.title(), saved.root(), s.phase().name(), s.reply(), s.mode().name(),
                 String.valueOf(u.context()), String.valueOf(u.cached()), String.valueOf(u.output()),
-                String.valueOf(u.window()));
+                String.valueOf(u.window()), s.backend().name(), s.backend().id());
         items(out, now.subList(from, now.size()), pool);
         changes(out, s, pool);
         end(out, saved);
@@ -268,7 +273,8 @@ public final class SessionCodec {
                     row(out, "item", "subagent", a.id(), a.name(), a.role(), a.task(), a.model(), a.state().name(),
                             String.valueOf(a.seconds()), c.id(), c.title(), c.phase().name(), c.reply(), c.mode().name(),
                             String.valueOf(u.context()), String.valueOf(u.cached()), String.valueOf(u.output()),
-                            String.valueOf(u.window()), String.valueOf(kept(c.items())), String.valueOf(c.changes().size()));
+                            String.valueOf(u.window()), String.valueOf(kept(c.items())), String.valueOf(c.changes().size()),
+                            c.backend().name(), c.backend().id());
                     body(out, c, pool);
                 }
             }
@@ -287,7 +293,7 @@ public final class SessionCodec {
         var items = in.items(head.items(), 0);
         var changes = in.changes(head.changes());
         var session = new Session(head.summary().id(), head.summary().title(), items, head.phase(), head.reply(),
-                changes, head.mode(), head.usage());
+                changes, head.mode(), head.usage(), head.backend());
         long saved = in.end(head.summary().saved(), session);
         if (!in.ok()) {
             return Result.err(in.error());
@@ -341,7 +347,7 @@ public final class SessionCodec {
     }
 
     private record Header(Summary summary, Session.Phase phase, String reply, Session.Mode mode, Session.Usage usage,
-                          int items, int changes) {
+                          int items, int changes, Session.Backend backend) {
     }
 
     /**
@@ -399,10 +405,11 @@ public final class SessionCodec {
             int from = count(b[0]);
             int n = count(b[1]);
             int m = count(b[2]);
-            var h = fields("head", 9);
+            var h = fields("head", version >= 7 ? 11 : 9);
             var phase = choice(Session.Phase.class, h[2]);
             var mode = choice(Session.Mode.class, h[4]);
             var usage = new Session.Usage(integer(h[5]), integer(h[6]), integer(h[7]), integer(h[8]));
+            var backend = version >= 7 ? new Session.Backend(h[9], h[10]) : Session.Backend.NONE;
             var was = before.session();
             if (ok() && (from > was.items().size() || from > n)) {
                 fail("a block starts past the items it follows");
@@ -413,7 +420,7 @@ public final class SessionCodec {
             var items = new ArrayList<>(was.items().subList(0, from));
             items.addAll(items(n - from, 0));
             var changes = changes(m);
-            var session = new Session(was.id(), h[0], items, phase, h[3], changes, mode, usage);
+            var session = new Session(was.id(), h[0], items, phase, h[3], changes, mode, usage, backend);
             return new SavedSession(session, h[1], end(before.saved(), session));
         }
 
@@ -542,6 +549,11 @@ public final class SessionCodec {
             var phase = choice(Session.Phase.class, fields("phase", 1)[0]);
             var reply = fields("reply", 1)[0];
             var mode = choice(Session.Mode.class, fields("mode", 1)[0]);
+            var backend = Session.Backend.NONE;
+            if (version >= 7) {
+                var known = fields("backend", 2);
+                backend = new Session.Backend(known[0], known[1]);
+            }
             var fields = fields("usage", version >= 3 ? 4 : 2);
             var usage = version >= 3
                     ? new Session.Usage(integer(fields[0]), integer(fields[1]), integer(fields[2]), integer(fields[3]))
@@ -550,10 +562,10 @@ public final class SessionCodec {
             var changes = count(fields("changes", 1)[0]);
             if (!ok()) {
                 return new Header(new Summary("", "", "", 0, 0, 0), Session.Phase.IDLE, "", Session.Mode.ASK,
-                        Session.Usage.NONE, 0, 0);
+                        Session.Usage.NONE, 0, 0, Session.Backend.NONE);
             }
             return new Header(new Summary(id, title, root, saved, items, changes), phase, reply, mode,
-                    usage, items, changes);
+                    usage, items, changes, backend);
         }
 
         /** The most sub-agents inside sub-agents a file may hold; deeper is an error, never a deep recursion. */
@@ -585,7 +597,7 @@ public final class SessionCodec {
         }
 
         private Session.Item subAgent(String[] cols, int depth) {
-            if (!sized(cols, 20)) {
+            if (!sized(cols, version >= 7 ? 22 : 20)) {
                 return bad();
             }
             if (depth >= DEEPEST) {
@@ -597,12 +609,13 @@ public final class SessionCodec {
             var phase = choice(Session.Phase.class, cols[11]);
             var mode = choice(Session.Mode.class, cols[13]);
             var usage = new Session.Usage(integer(cols[14]), integer(cols[15]), integer(cols[16]), integer(cols[17]));
+            var backend = version >= 7 ? new Session.Backend(cols[20], cols[21]) : Session.Backend.NONE;
             int n = count(cols[18]);
             int m = count(cols[19]);
             var items = items(n, depth + 1);
             var changes = changes(m);
             return new Session.SubAgent(cols[2], cols[3], cols[4], cols[5], cols[6], state, seconds,
-                    new Session(cols[9], cols[10], items, phase, cols[12], changes, mode, usage));
+                    new Session(cols[9], cols[10], items, phase, cols[12], changes, mode, usage, backend));
         }
 
         Session.Item item(int depth) {

@@ -171,6 +171,35 @@ class SubAgentLawsTest {
         assertThat(s.items()).noneMatch(i -> i instanceof Session.Tool);
     }
 
+    /**
+     * A sub-agent that said nothing of its own (Claude Code's Task reports only through its call's result) answers
+     * with that result, so its card shows the report and a replay carries it; one that spoke for itself keeps its
+     * own words, and the same result twice says nothing new.
+     */
+    @Example
+    void aTasksResultIsTheReportOfASubAgentThatSaidNothing() {
+        var asked = new AgentEvent.SubAgent("t1", "Find the tests", "Explore", "Find them", "",
+                Session.AgentState.RUNNING, "");
+        var result = new AgentEvent.ToolResult("t1", "Found 3 tests in CodeTest.", AgentEvent.Outcome.DONE);
+        var s = applyAll(running(), List.of(asked, result));
+        var child = s.agent("t1").orElseThrow().session();
+        assertThat(child.items()).contains(new Session.Reply(Session.REPORT, "Found 3 tests in CodeTest."));
+        assertThat(Replay.message(s, "next")).contains("Its answer: Found 3 tests in CodeTest.");
+        assertThat(applyAll(s, List.of(result))).isEqualTo(s); // a result reported twice is one report
+        var ended = new AgentEvent.Within("t1", new AgentEvent.Text(Session.REPORT, "Found 3 tests."));
+        assertThat(applyAll(s, List.of(ended))).isEqualTo(s); // the task's end after its result adds nothing
+        assertThat(applyAll(running(), List.of(asked, ended, result)).agent("t1").orElseThrow().session().items())
+                .containsOnlyOnce(new Session.Reply(Session.REPORT, "Found 3 tests."))
+                .noneMatch(i -> i instanceof Session.Reply r && r.text().contains("CodeTest"));
+
+        var spoke = applyAll(running(), List.of(new AgentEvent.SubAgent("t2", "Look", "Explore", "Look", "",
+                        Session.AgentState.RUNNING, ""),
+                new AgentEvent.Within("t2", new AgentEvent.Text("b", "Found 2.")),
+                new AgentEvent.ToolResult("t2", "a longer report", AgentEvent.Outcome.DONE)));
+        assertThat(spoke.agent("t2").orElseThrow().session().items()).contains(new Session.Reply("b", "Found 2."))
+                .noneMatch(i -> i instanceof Session.Reply r && r.block().equals(Session.REPORT));
+    }
+
     @Example
     void aStateChangeKeepsWhatWasKnown() {
         var s = applyAll(running(), List.of(new AgentEvent.SubAgent("x", "Ada", "worker", "Write it", "gpt",

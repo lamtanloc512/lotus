@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import lotus.agent.AgentEvent;
+import lotus.agent.Outgoing;
 import lotus.agent.Session;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -51,7 +52,7 @@ class CodexServerTest {
 
     private List<AgentEvent> run(String request, java.util.function.Predicate<lotus.agent.Permissions.Call> allowed) {
         var events = new ArrayList<AgentEvent>();
-        server.run(root, "s1", request, Session.Mode.ASK, "", "low", allowed, events::add);
+        server.run(root, "s1", Outgoing.of(request), Session.Mode.ASK, "", "low", allowed, events::add);
         return events;
     }
 
@@ -73,7 +74,7 @@ class CodexServerTest {
 
     /** {@code request} run on a thread of its own, its events gathered as they come, once a command is running. */
     private Thread running(String request, List<AgentEvent> events) throws InterruptedException {
-        var t = Thread.ofVirtual().start(() -> server.run(root, "s1", request, Session.Mode.AUTO, "", "low", c -> true,
+        var t = Thread.ofVirtual().start(() -> server.run(root, "s1", Outgoing.of(request), Session.Mode.AUTO, "", "low", c -> true,
                 events::add));
         long deadline = System.nanoTime() + 10_000_000_000L;
         while (events.stream().noneMatch(e -> e instanceof AgentEvent.ToolCall) && System.nanoTime() < deadline) {
@@ -197,7 +198,7 @@ class CodexServerTest {
         var quick = new CodexServer(new Codex(dir.resolve("codex")), java.time.Duration.ofMillis(200));
         try {
             var events = new ArrayList<AgentEvent>();
-            quick.run(root, "s1", "spawn silent", Session.Mode.ASK, "", "low", c -> false, events::add);
+            quick.run(root, "s1", Outgoing.of("spawn silent"), Session.Mode.ASK, "", "low", c -> false, events::add);
             assertThat(events).containsSubsequence(within(new AgentEvent.Text("cm1", "Tests pass.")),
                     AgentEvent.SubAgent.state("th2", Session.AgentState.DONE), new AgentEvent.Finished("", false));
             assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
@@ -298,7 +299,7 @@ class CodexServerTest {
     void anAppServerThatCannotStartIsReported() throws IOException {
         var gone = new CodexServer(new Codex(dir.resolve("missing")));
         var events = new ArrayList<AgentEvent>();
-        gone.run(root, "s1", "hi", Session.Mode.ASK, "", "low", c -> false, events::add);
+        gone.run(root, "s1", Outgoing.of("hi"), Session.Mode.ASK, "", "low", c -> false, events::add);
         assertThat(events).hasSize(1);
         assertThat(events.getFirst()).isInstanceOfSatisfying(AgentEvent.Finished.class,
                 f -> assertThat(f.error()).startsWith("Codex: "));

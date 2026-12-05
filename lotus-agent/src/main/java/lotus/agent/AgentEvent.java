@@ -185,6 +185,21 @@ public sealed interface AgentEvent {
         }
     }
 
+    /**
+     * The conversation's id at the backend that runs it ({@link Session.Backend}), so the backend carries the session
+     * on from it after a launch instead of being told the conversation again; an empty {@code id} says no backend
+     * knows the conversation any more (it was rewound, or the backend lost it).
+     *
+     * @param name the backend's name, as {@code ClaudeCode.NAME} and {@code Codex.NAME} say it
+     * @param id   the conversation's id at the backend, or {@code ""}
+     */
+    record Backend(String name, String id) implements AgentEvent {
+        public Backend {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(id, "id");
+        }
+    }
+
     /** The run ended: normally ({@code error} empty), stopped by the user, or with an error. */
     record Finished(String error, boolean stopped) implements AgentEvent {
         public Finished {
