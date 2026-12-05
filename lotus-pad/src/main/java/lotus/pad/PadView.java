@@ -619,8 +619,18 @@ final class PadView {
             case Pad.Results r -> ReferencesView.view(m, r, k);
             case Pad.Preview pv -> MdPreview.view(m, pv, k);
             case Pad.Diff diff -> GitPanel.tab(diff, m.colours(k.theme()), k);
-            case Pad.Term term -> Terminals.inEditor(m, term, k);
+            case Pad.Term term -> Terminals.inEditor(m, term, k, sizes(m, l, term));
         }).orElseGet(() -> empty(k));
+    }
+
+    /**
+     * Whether pane {@code l}'s view of {@code term} gives the terminal its size. A terminal shown in several panes has
+     * one size: the focused pane's when it shows it there, else the first pane's that shows it; the others draw the
+     * same screen, cut or with room to spare, so the panes do not resize the program in turn.
+     */
+    private static boolean sizes(Model m, Panes.Leaf l, Pad.Term term) {
+        return m.tab().filter(t -> t.id() == term.id()).isEmpty() && m.panes().leaves().stream()
+                .filter(x -> x.shown() == term.id()).findFirst().filter(x -> x.id() == l.id()).isPresent();
     }
 
     /**

@@ -202,4 +202,32 @@ class RealProgramsTest {
         assertThat(narrow.transcript().replace("\n", "")).contains("x".repeat(70));
         assertThat(narrow.text()).endsWith("$");
     }
+
+    /**
+     * Resizes that race (each runs on a thread of its own, as commands do) leave the screen and the pseudo-terminal at
+     * one size: the program, which prints the size it is told, and the screen agree after every pair.
+     */
+    @Example
+    void racingResizesLeaveTheScreenAndTheProgramAtOneSize() throws Exception {
+        assumeThat(ON).isTrue();
+        start(80, 24, "trap 'printf \"\\033[2J\\033[Hsize %s\\n\" \"$(stty size)\"' WINCH; "
+                + "printf 'ready\\n'; while :; do sleep 0.02; done");
+        until("ready", x -> x.text().contains("ready"));
+        var random = new java.util.Random(7);
+        for (int i = 0; i < 20; i++) {
+            int a = 40 + random.nextInt(120);
+            int b = 40 + random.nextInt(120);
+            var one = Thread.ofVirtual().start(() -> consoles.resize(id, a, 20));
+            var two = Thread.ofVirtual().start(() -> consoles.resize(id, b, 30));
+            one.join();
+            two.join();
+            var s = until("the size told, " + a + " or " + b,
+                    x -> x.text().contains("size ") && x.text().matches("(?s).*size \\d+ \\d+.*"));
+            Thread.sleep(80);
+            s = screen.get();
+            var told = java.util.regex.Pattern.compile("size (\\d+) (\\d+)").matcher(s.text());
+            assertThat(told.find()).isTrue();
+            assertThat(told.group(2) + "x" + told.group(1)).as("round %d", i).isEqualTo(s.cols() + "x" + s.rows());
+        }
+    }
 }

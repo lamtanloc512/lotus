@@ -108,13 +108,18 @@ final class Consoles {
         }
     }
 
-    /** Resizes {@code id}'s screen and pseudo-terminal; nothing if it is not running. */
+    /**
+     * Resizes {@code id}'s screen and pseudo-terminal together; nothing if it is not running. Two resizes on two
+     * threads do not interleave, so the screen and the program never end at different sizes.
+     */
     void resize(ProcessId id, int columns, int rows) {
         var feed = feeds.get(id);
         if (feed == null) {
             return;
         }
-        feed.resize(columns, rows);
-        port.resize(id, new WindowSize(columns, rows));
+        synchronized (feed) {
+            feed.resize(columns, rows);
+            port.resize(id, new WindowSize(columns, rows));
+        }
     }
 }

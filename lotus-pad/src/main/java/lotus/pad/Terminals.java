@@ -1095,6 +1095,11 @@ final class Terminals {
      * (scrolled back, how it ended) above when there is something to say; a quiet note when it has ended and gone.
      */
     static Node<Pad.Msg> inEditor(Pad.Model m, Pad.Term term, Kit<Pad.Msg> k) {
+        return inEditor(m, term, k, true);
+    }
+
+    /** {@link #inEditor(Pad.Model, Pad.Term, Kit)}; the grid tells the terminal its size only when {@code sizes}. */
+    static Node<Pad.Msg> inEditor(Pad.Model m, Pad.Term term, Kit<Pad.Msg> k, boolean sizes) {
         var ui = k.ui();
         var t = k.theme();
         var tab = m.terminals().tab(term.terminal());
@@ -1102,7 +1107,7 @@ final class Terminals {
             return ui.column(ui.spacer(), ui.row(ui.spacer(), k.muted("The terminal has ended."), ui.spacer()), ui.spacer())
                     .grow(1);
         }
-        var grid = grid(m, k, tab.get(), lotus.kit.TermColors.of(t));
+        var grid = grid(m, k, tab.get(), lotus.kit.TermColors.of(t), sizes);
         var note = note(k, tab.get());
         return ui.column(ui.row(ui.spacer(), note).padding(Insets.symmetric(0, t.space(2))), grid).grow(1)
                 .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
@@ -1136,6 +1141,12 @@ final class Terminals {
 
     /** Terminal {@code tab}'s screen as a grid that takes its keys, text, mouse and size, in {@code colours}. */
     private static Node.Grid<Pad.Msg> grid(Pad.Model m, Kit<Pad.Msg> k, Tab tab, lotus.kit.TermColors colours) {
+        return grid(m, k, tab, colours, true);
+    }
+
+    /** {@link #grid(Pad.Model, Kit, Tab, lotus.kit.TermColors)}, telling its size only when {@code sizes}. */
+    private static Node.Grid<Pad.Msg> grid(Pad.Model m, Kit<Pad.Msg> k, Tab tab, lotus.kit.TermColors colours,
+                                           boolean sizes) {
         var ui = k.ui();
         var t = k.theme();
         var options = m.prefs().options();
@@ -1151,12 +1162,12 @@ final class Terminals {
                 tab.focused(), shape), tab.preedit(), palette);
         int id = tab.id();
         var platform = Platform.current();
-        return ui.grid(cells)
+        var grid = ui.grid(cells)
                 .style(font(m, t).background(colours.background()).padding(Insets.symmetric(t.space(1), t.space(3))))
                 .onKey(key -> key(tab, key, platform, m.prefs().terminal().optionAsMeta()))
                 .onText(text -> new Typed(id, text))
-                .onPaste(text -> new Pasted(id, text))
-                .onResize((columns, rows) -> new Sized(id, columns, rows))
+                .onPaste(text -> new Pasted(id, text));
+        return (sizes ? grid.onResize((columns, rows) -> new Sized(id, columns, rows)) : grid)
                 .onMouse(mouse -> Optional.of(new Mouse(id, mouse)))
                 .onFocus(on -> new Focused(id, on))
                 .onCompose(text -> new Composed(id, text))
