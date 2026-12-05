@@ -132,4 +132,12 @@ class LibraryLawsTest {
             assertThat(list.map(p -> p.getFileName().toString())).containsExactlyInAnyOrder("String.java", ".uri");
         }
     }
+
+    /** A server that reads places is asked by the original; one that does not, only by a file's. */
+    @Property
+    void aCopyIsAskedByItsOriginalOnlyWhenTheServerCanReadIt(@ForAll("uris") String original, @ForAll boolean reads) {
+        var asked = Library.askedAs(original, reads);
+        assertThat(asked.isPresent()).isEqualTo(reads || !Library.foreign(original));
+        asked.ifPresent(uri -> assertThat(uri).isEqualTo(original));
+    }
 }

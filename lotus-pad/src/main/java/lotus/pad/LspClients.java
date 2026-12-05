@@ -293,6 +293,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         lotus.api.Rope text = lotus.api.Rope.empty();
         /** Opened for the agent, not by the editor: closed again once the server answered. */
         boolean agent;
+        /** The URI the server knows a library copy by, never sent as a document; null for a file it is sent. */
+        String place;
     }
 
     /** The server a document belongs to: its language in the folder it was first given in ({@code java@/repo}). */
@@ -686,14 +688,20 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             var before = d.text;
             d.text = text;
             d.agent = false; // the editor has it now
-            if (library.originalOf(file).isPresent()) {
+            boolean reads = server.get().classFiles() != ClassFiles.NONE;
+            var place = library.originalOf(file).flatMap(o -> Library.askedAs(o, reads)).orElse(null);
+            if (d.place != null && place == null) {
+                d.open = false; // known by a place before, by a server that now asks for the file
+            }
+            d.place = place;
+            if (place != null) {
                 // a library copy: the server has the place under its own URI and nothing of ours to follow
                 d.open = true;
                 d.language = spec.get().id();
                 d.root = root;
                 return;
             }
-            var uri = uri(file);
+            var uri = fileUri(file);
             var remote = server.get().remote().getTextDocumentService();
             if (!d.open) {
                 d.open = true;
@@ -731,11 +739,11 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                 return;
             }
             d.seq = seq;
-            if (library.originalOf(file).isPresent()) {
+            if (d.place != null) {
                 return;
             }
             server.get().remote().getTextDocumentService().didSave(new DidSaveTextDocumentParams(
-                    new TextDocumentIdentifier(uri(file))));
+                    new TextDocumentIdentifier(fileUri(file))));
         }
     }
 
@@ -749,11 +757,11 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             }
             docs.remove(file);
             published.remove(file);
-            if (library.originalOf(file).isPresent()) {
+            if (d.place != null) {
                 return; // never opened with the server
             }
             server.get().remote().getTextDocumentService().didClose(new DidCloseTextDocumentParams(
-                    new TextDocumentIdentifier(uri(file))));
+                    new TextDocumentIdentifier(fileUri(file))));
         }
         events.add(new Lsp.Diagnostics(file, List.of()));
     }
@@ -1071,7 +1079,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     }
 
     /**
-     * The file that shows the place {@code uri}, which {@code server} named: the file itself when it is in a project; else,
+     * The file that shows the place {@code uri}, which {@code server} named: the file itself when it is in a project or a
+     * library copy; else,
      * for a class in the JDK or a jar ({@code jdt://}) and for a file outside the projects (a crate in
      * {@code ~/.cargo}, the standard library, {@code node_modules} outside the folder), a read-only copy kept by
      * {@link LibraryStore}.
@@ -1080,7 +1089,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
      */
     private Path place(Server server, String uri) throws IOException {
         var file = file(uri);
-        if (file.isPresent() && (inProject(file.get(), server) || !Files.isRegularFile(file.get()))) {
+        if (file.isPresent() && (inProject(file.get(), server) || Library.holds(file.get())
+                || !Files.isRegularFile(file.get()))) {
             return file.get();
         }
         if (file.isEmpty() && !Library.foreign(uri)) {
@@ -2183,8 +2193,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         public void publishDiagnostics(PublishDiagnosticsParams params) {
             var out = new ArrayList<Lsp.Diagnostic>();
             var named = file(params.getUri());
-            if (named.isEmpty()) {
-                return; // a place that is not a file (a class in a jar) has no tab to underline
+            if (named.isEmpty() || Library.holds(named.get())) {
+                return; // a place in a library (a class in a jar, or its copy sent as a file) is not the project's
             }
             var file = named.get();
             synchronized (LspClients.this) {
@@ -2425,7 +2435,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             servers.remove(key);
             docs.entrySet().removeIf(e -> e.getValue().agent && key.equals(key(e.getValue())));
             docs.forEach((file, d) -> {
-                if (key.equals(key(d)) && library.originalOf(file).isEmpty()) {
+                if (key.equals(key(d)) && d.place == null) {
                     d.open = false;
                 }
             });
@@ -2480,7 +2490,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         var remote = server.get().remote().getTextDocumentService();
         synchronized (this) {
             docs.forEach((file, d) -> {
-                if (key.equals(key(d)) && !d.open && library.originalOf(file).isEmpty()) {
+                if (key.equals(key(d)) && !d.open && d.place == null) {
                     d.open = true;
                     d.version = 1;
                     remote.didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(uri(file),
@@ -2591,8 +2601,17 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
 
     // ---- conversions -------------------------------------------------------------------------------
 
-    /** What the servers call {@code p}: the place a library copy was made from, else its {@code file:} URI. */
+    /**
+     * What the servers call {@code p}: the place a library copy was made from when its server reads that place, else
+     * its {@code file:} URI.
+     */
     private String uri(Path p) {
+        synchronized (this) {
+            var d = docs.get(p);
+            if (d != null && d.language != null) {
+                return d.place != null ? d.place : fileUri(p);
+            }
+        }
         return library.originalOf(p).orElseGet(() -> fileUri(p));
     }
 

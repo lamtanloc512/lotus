@@ -62,7 +62,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0020 Lệnh](docs/adr/0020-commands.vi.md): dữ liệu `Command`, `Keymap` được `~/.lotuspad/keymap` của người dùng phủ lên, một `CommandRegistry`, palette.
 - [0021 Looks](docs/adr/0021-looks.vi.md): mặc định Light và Dark Modern của VS Code; `VsTheme` ánh xạ theme VS Code bất kỳ vào token; view không gọi tên màu.
 - [0022 Hình dạng con trỏ chuột](docs/adr/0022-pointer-shapes.vi.md): `lotus.api.Cursor` qua `Style.cursor`; `Cursors.at`; `SetCursor` chỉ khi đổi.
-- [0023 Mã nguồn thư viện](docs/adr/0023-library-sources.vi.md): định nghĩa ngoài dự án mở thành bản chỉ đọc trong `~/.lotuspad/sources` (`Library`, `classFileContents` của jdtls).
+- [0023 Mã nguồn thư viện](docs/adr/0023-library-sources.vi.md): định nghĩa ngoài dự án mở thành bản chỉ đọc trong `~/.lotuspad/sources` (`Library`, `classFileContents` của jdtls); server không đọc được nơi gốc của bản sao thì nhận bản sao như một file (`Library.askedAs`).
 - [0024 Hover và nhấn](docs/adr/0024-hover-and-press.vi.md): lớp phủ `Kit.hover()` và `pressed()`; mọi thứ nhấn được đều có hover (`HoverLawTest`).
 - [0025 Nút](docs/adr/0025-buttons.vi.md): nút phẳng: PRIMARY, SECONDARY (tonal), OUTLINE, GHOST; hàng Settings và thanh lưu.
 - [0026 Liên kết với phím lệnh](docs/adr/0026-links-with-the-command-key.vi.md): lexer chọn tên, server xác nhận có định nghĩa (`Code.Answers`) rồi mới gạch chân.

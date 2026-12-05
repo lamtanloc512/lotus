@@ -81,6 +81,17 @@ class LspLibraryTest {
 
     /** A java server whose definition is {@code answer}, which logs what it is asked and shows classes as {@link #SOURCE}. */
     private Path server() throws Exception {
+        return server(uri -> {
+            shown.add(uri);
+            if (uri.contains("broken")) {
+                throw new IOException("no source for " + uri);
+            }
+            return SOURCE;
+        });
+    }
+
+    /** As {@link #server()}, showing places that are not files as {@code classFiles} does. */
+    private Path server(LspClients.ClassFiles classFiles) throws Exception {
         var text = Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] {org.eclipse.lsp4j.services.TextDocumentService.class}, (proxy, method, args) -> {
                     switch (method.getName()) {
@@ -112,13 +123,7 @@ class LspLibraryTest {
                 });
         var caps = new ServerCapabilities();
         caps.setDefinitionProvider(true);
-        clients.attach(root, "java", remote, caps, uri -> {
-            shown.add(uri);
-            if (uri.contains("broken")) {
-                throw new IOException("no source for " + uri);
-            }
-            return SOURCE;
-        });
+        clients.attach(root, "java", remote, caps, classFiles);
         var file = root.resolve("Main.java");
         Files.writeString(file, "class Main { String s; }\n");
         clients.open(root, file, "class Main { String s; }\n", 1);
@@ -183,6 +188,24 @@ class LspLibraryTest {
         clients.close(copy, 5);
         assertThat(asked).as("no didOpen, no didChange, no didClose for a place the server holds itself")
                 .containsExactly("hover " + STRING, "definition " + STRING);
+    }
+
+    @Example
+    void aServerThatCannotReadThePlaceIsAskedAboutTheCopyAsAFile() throws Exception {
+        var main = server();
+        answer = STRING;
+        var copy = clients.definition(main, new Lsp.Pos(0, 14)).getFirst().file();
+        clients.close();
+        clients = new LspClients(List.of(), home); // another java server now, one that knows only files
+        server(LspClients.ClassFiles.NONE);
+        var asFile = copy.toUri().toString();
+        answer = asFile;
+        clients.open(root, copy, SOURCE, 2);
+        var places = clients.definition(copy, new Lsp.Pos(1, 21));
+        clients.close(copy, 3);
+        assertThat(asked).containsExactly("didOpen " + asFile, "definition " + asFile, "didClose " + asFile);
+        assertThat(places).as("a place in a copy is that copy, not a copy of it")
+                .extracting(Lsp.Location::file).containsExactly(copy);
     }
 
     @Example

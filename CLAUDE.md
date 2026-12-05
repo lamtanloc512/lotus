@@ -60,7 +60,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0020 Commands](docs/adr/0020-commands.md): `Command` data, a `Keymap` the user's `~/.lotuspad/keymap` overlays, one `CommandRegistry`, the palette.
 - [0021 Looks](docs/adr/0021-looks.md): VS Code's Light and Dark Modern by default; `VsTheme` maps any VS Code theme onto the tokens; views name no colour.
 - [0022 Pointer shapes](docs/adr/0022-pointer-shapes.md): `lotus.api.Cursor` through `Style.cursor`; `Cursors.at`; `SetCursor` only when it changes.
-- [0023 Library sources](docs/adr/0023-library-sources.md): definitions outside the project open as read-only copies in `~/.lotuspad/sources` (`Library`, jdtls `classFileContents`).
+- [0023 Library sources](docs/adr/0023-library-sources.md): definitions outside the project open as read-only copies in `~/.lotuspad/sources` (`Library`, jdtls `classFileContents`); a server that cannot read a copy's place is sent the copy as a file (`Library.askedAs`).
 - [0024 Hover and press](docs/adr/0024-hover-and-press.md): `Kit.hover()` and `pressed()` veils; every pressable hovers (`HoverLawTest`).
 - [0025 Buttons](docs/adr/0025-buttons.md): flat buttons: PRIMARY, SECONDARY (tonal), OUTLINE, GHOST; Settings rows and the save bar.
 - [0026 Links with the command key](docs/adr/0026-links-with-the-command-key.md): the lexer picks names, the server confirms a definition (`Code.Answers`) before an underline shows.

@@ -47,6 +47,15 @@ final class Library {
         return !uri.regionMatches(true, 0, "file:", 0, 5);
     }
 
+    /**
+     * What a server is told a copy made from {@code original} is: the original when the server can read it (a file, or a
+     * place of a server that shows such places, jdtls's {@code jdt://}); else nothing, and the copy goes as a file of
+     * its own, since a place one server named means nothing to another (a {@code jdt://} copy asked of java-analyzer).
+     */
+    static Optional<String> askedAs(String original, boolean readsPlaces) {
+        return readsPlaces || !foreign(original) ? Optional.of(original) : Optional.empty();
+    }
+
     /** The folder that holds the copy of the place {@code uri} of {@code server}'s language: {@code <sources>/<server>/<container>/<hash>}. */
     static Path folderOf(Path sources, String server, String uri) {
         return sources.resolve(safe(server)).resolve(safe(container(uri))).resolve(hash(uri));
