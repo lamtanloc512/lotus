@@ -159,9 +159,7 @@ final class ScopeAgents implements AgentPort {
         if (picked == null) {
             return now;
         }
-        var base = picked.provider() == now.provider() && picked.host().equals(now.host()) ? now
-                : now.withAddress(picked.provider(), picked.baseUrl());
-        return base.withModel(picked.model()).withEffort(picked.effort());
+        return now.sendingAs(picked);
     }
 
     @Override

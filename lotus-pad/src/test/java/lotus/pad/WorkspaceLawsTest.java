@@ -47,8 +47,12 @@ class WorkspaceLawsTest {
 
     @Provide
     Arbitrary<Workspace> workspaces() {
-        var session = Arbitraries.of("20261203-103111-d3ba-s1", "x-s2", "a b").optional(0.6)
-                .map(Workspace.SessionTab::new);
+        var model = Combinators.combine(Arbitraries.of(lotus.agent.scope.AgentSettings.Provider.values()),
+                Arbitraries.of("", "http://localhost:11434/v1", "https://opencode.ai/zen/v1"),
+                Arbitraries.of("claude-opus-4-5", "gpt-6.1 terra", "qwen/qwen3:8b"),
+                Arbitraries.of(lotus.agent.scope.AgentSettings.Effort.values())).as(Workspace.Model::new).optional(0.5);
+        var session = Combinators.combine(Arbitraries.of("20261203-103111-d3ba-s1", "x-s2", "a b").optional(0.6), model)
+                .as(Workspace.SessionTab::new);
         var folder = Arbitraries.of("/p", "/p/with space", "/q/ünï").map(Path::of);
         var git = Combinators.combine(Arbitraries.of(GitPanel.Listing.values()), Arbitraries.of(GitPanel.Grouping.values()))
                 .as(Workspace.GitLook::new);
@@ -62,7 +66,14 @@ class WorkspaceLawsTest {
                 .as((f, sh, sessions, shown, active, panes) -> new Workspace(f.get1(), f.get2(), f.get3(), f.get4(),
                         sessions, shown, files, active, panes, sh.get1(), sh.get2(), sh.get3(), sh.get4(),
                         files.isEmpty() ? List.of() : List.of(files.size() - 1), files.size() > 1 ? files.size() - 1 : -1,
-                        f.get4() != (shown % 2 == 0))));
+                        f.get4() != (shown % 2 == 0))))
+                .flatMap(w -> w.shells().isEmpty() ? Arbitraries.just(w) : Combinators.combine(
+                                Arbitraries.integers().between(0, w.shells().size() - 1), Arbitraries.integers().between(0, 6),
+                                Arbitraries.of(true, false), Arbitraries.of("zsh", "npm run dev", "", "ünï x"))
+                        .as(Workspace.TermTab::new).list().ofMaxSize(2).map(terms -> new Workspace(w.agent(), w.sidebar(),
+                                w.page(), w.right(), w.sessions(), w.session(), w.files(), w.active(), w.panes(),
+                                w.terminal(), w.shells(), w.shell(), w.git(), w.docked(), w.dockShown(), w.otherRight(),
+                                terms, terms.size() * 160.25f)));
     }
 
     /** Law: decoding a workspace gives back what was encoded. */
@@ -114,10 +125,12 @@ class WorkspaceLawsTest {
         Workspace.decode(text.substring(0, (int) (Math.abs(cut) % 1 * text.length())));
     }
 
-    /** Law: a workspace holds no place outside its files, whatever the numbers it was made with. */
+    /** Law: a workspace holds no place outside its tabs (files, then terminals), whatever the numbers it was made with. */
     @Property
     void placesStayInsideWhatIsThere(@ForAll("workspaces") Workspace w) {
-        assertThat(w.active()).isBetween(w.files().isEmpty() ? -1 : 0, Math.max(-1, w.files().size() - 1));
+        int tabs = w.files().size() + w.terms().size();
+        assertThat(w.active()).isBetween(tabs == 0 ? -1 : 0, Math.max(-1, tabs - 1));
+        assertThat(w.terms()).allSatisfy(t -> assertThat(t.shell()).isBetween(0, w.shells().size() - 1));
         assertThat(w.session()).isBetween(w.sessions().isEmpty() ? -1 : 0, Math.max(-1, w.sessions().size() - 1));
         assertThat(w.shell()).isBetween(w.shells().isEmpty() ? -1 : 0, Math.max(-1, w.shells().size() - 1));
     }

@@ -228,6 +228,11 @@ final class Terminals {
         State open(boolean o) {
             return new State(o, tabs, active, nextId, height, grab, tasks, last);
         }
+
+        /** The panel {@code h} tall, within its least and most. */
+        State height(float h) {
+            return new State(open, tabs, active, nextId, Math.max(MIN, Math.min(MAX, h)), grab, tasks, last);
+        }
     }
 
     // ---- messages ---------------------------------------------------------------------------------
