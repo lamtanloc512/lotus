@@ -73,7 +73,7 @@ class ScrollXTest {
         var entry = Scrolling.boxes(m).entrySet().iterator().next();
         float at = Interaction.offsetX(s, entry.getKey(), entry.getValue());
         assertThat(at).isBetween(0f, Scrolling.maxOffsetX(entry.getValue()));
-        var placed = Interaction.placed(s, m);
+        var placed = Scrolling.copy(Interaction.placed(s, m));
         var shown = column(placed);
         var laidOut = column(m);
         for (int i = 0; i < laidOut.children().size(); i++) {

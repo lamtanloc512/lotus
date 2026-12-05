@@ -41,7 +41,8 @@ import lotus.core.TextSpec;
  * shimmer's band of light is drawn over that layer's pixels only, so it lights the glyphs of a label and not the
  * background around them. Boxes leaving the screen are drawn after the children of the nearest box still there.
  *
- * <p>A scrolling box clips its children to its rounded bounds; the overlay's scrollbar thumbs are drawn as
+ * <p>A scrolling box clips its children to its rounded bounds and moves them by its offset in the frame
+ * ({@link lotus.core.Offsets}); the overlay's scrollbar thumbs are drawn as
  * thin pills in the text colour at low strength, over the content and under the focus ring.
  *
  * <p>Writes only to {@code canvas}.
@@ -211,6 +212,16 @@ public final class Painter {
                     true);
         }
         var open = save >= 0 ? meet(visible, r) : visible;
+        var offsets = overlay.placed().offsets();
+        float sx = offsets.x(box);
+        float sy = offsets.y(box);
+        if (sx != 0 || sy != 0) {
+            if (save < 0) {
+                save = canvas.save();
+            }
+            canvas.translate(-sx, -sy);
+            open = new Rect(open.x() + sx, open.y() + sy, open.width(), open.height());
+        }
         for (var child : box.children()) {
             if (past(child.bounds(), open)) {
                 continue; // a clipping box hides it whole: a transcript's items scrolled away cost nothing

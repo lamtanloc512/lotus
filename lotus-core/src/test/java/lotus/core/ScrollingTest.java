@@ -95,7 +95,7 @@ class ScrollingTest {
                                                   @ForAll("viewports") Size viewport,
                                                   @ForAll("gestures") List<Interaction.Event> events) {
         var m = Layout.measure(tree, viewport, Trees.TEXT);
-        var placed = Interaction.placed(run(m, events), m);
+        var placed = Scrolling.copy(Interaction.placed(run(m, events), m));
         compare(m.root(), placed.root(), false);
     }
 
@@ -160,7 +160,7 @@ class ScrollingTest {
         }
         var placed = Interaction.placed(s, m);
         var id = s.focus().get().id();
-        var shown = FocusTree.find(placed, id).orElseThrow().box().bounds();
+        var shown = placed.screen(FocusTree.find(placed, id).orElseThrow());
         // the innermost overflowing scroll box around it shows it (all of it, when it fits)
         var steps = id.steps();
         var boxes = Scrolling.boxes(m);
@@ -170,7 +170,7 @@ class ScrollingTest {
             if (box == null || Scrolling.maxOffset(box) == 0) {
                 continue;
             }
-            var view = FocusTree.find(placed, scrollId).orElseThrow().box().bounds();
+            var view = placed.screen(FocusTree.find(placed, scrollId).orElseThrow());
             if (shown.height() <= view.height()) {
                 boolean reachable = shown.y() >= view.y() - EPS || Interaction.offset(s, scrollId, box) == 0;
                 assertThat(reachable).as("top in view").isTrue();

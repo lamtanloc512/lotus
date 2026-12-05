@@ -158,7 +158,7 @@ final class OutlineShots {
     }
 
     private static void click(Headless<Pad.Model, Pad.Msg> app, String tip) {
-        var button = tipped(app.overlay().placed().root(), tip);
+        var button = tipped(lotus.core.Scrolling.copy(app.overlay().placed()).root(), tip);
         var at = button.bounds().center();
         app.click(at.x(), at.y()).settle();
     }

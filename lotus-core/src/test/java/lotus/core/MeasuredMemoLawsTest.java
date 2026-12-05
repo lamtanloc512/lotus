@@ -44,7 +44,7 @@ class MeasuredMemoLawsTest {
         for (var offset : asked) {
             var offsets = new HashMap<NodeId, Float>();
             Scrolling.boxes(m).keySet().forEach(id -> offsets.put(id, offset));
-            assertThat(Scrolling.apply(m, offsets)).isSameAs(Scrolling.apply(m, new HashMap<>(offsets)));
+            assertThat(Scrolling.place(m, offsets)).isSameAs(Scrolling.place(m, new HashMap<>(offsets)));
         }
     }
 

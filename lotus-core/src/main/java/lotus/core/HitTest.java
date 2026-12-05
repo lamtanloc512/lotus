@@ -30,22 +30,24 @@ public final class HitTest {
         Objects.requireNonNull(measured, "measured");
         Objects.requireNonNull(p, "p");
         var out = new ArrayList<LayoutBox<M>>();
-        if (!hit(measured.root(), p, false, out)) {
+        if (!hit(measured.root(), p, false, measured.offsets(), out)) {
             return List.of();
         }
         return List.copyOf(out);
     }
 
     /** Adds {@code box} and the path under it to {@code out} when the point hits it; {@code through}: inherited. */
-    private static <M> boolean hit(LayoutBox<M> box, Point p, boolean through, List<LayoutBox<M>> out) {
+    private static <M> boolean hit(LayoutBox<M> box, Point p, boolean through, Offsets offsets,
+                                   List<LayoutBox<M>> out) {
         if (!box.bounds().contains(p)) {
             return false;
         }
         boolean passes = box.content() instanceof Node.Box<M> b ? b.style().passThrough().orElse(through) : through;
         out.add(box);
         var children = box.children();
+        var inner = children.isEmpty() ? p : offsets.inside(box, p);
         for (int i = children.size() - 1; i >= 0; i--) {
-            if (hit(children.get(i), p, passes, out)) {
+            if (hit(children.get(i), inner, passes, offsets, out)) {
                 return true;
             }
         }
@@ -70,7 +72,13 @@ public final class HitTest {
     /** The message a press at {@code p} sends, if any node under it handles presses. */
     public static <M> Optional<M> pressAt(Measured<M> measured, Point p) {
         var window = measured.root().bounds();
-        return pressableAt(measured, p).flatMap(b -> pressMessage(b, window));
+        var path = path(measured, p);
+        for (int i = path.size() - 1; i >= 0; i--) {
+            if (pressable(path.get(i))) {
+                return pressMessage(path.get(i), measured.screen(path, i), window);
+            }
+        }
+        return Optional.empty();
     }
 
     /** {@code true} if {@code box} handles presses ({@link Handler.OnPress} or {@link Handler.OnPressAt}). */
@@ -98,12 +106,13 @@ public final class HitTest {
     }
 
     /**
-     * The message {@code box} sends when pressed with {@code held} on {@code platform}: the {@link Handler.OnPressHeld}
-     * for exactly those modifiers, else what {@link #pressMessage(LayoutBox, Rect)} gives.
+     * The message {@code box}, standing at {@code at} on screen, sends when pressed with {@code held} on
+     * {@code platform}: the {@link Handler.OnPressHeld} for exactly those modifiers, else what
+     * {@link #pressMessage(LayoutBox, Rect, Rect)} gives.
      */
-    public static <M> Optional<M> pressMessage(LayoutBox<M> box, Rect window, java.util.Set<lotus.api.Modifier> held,
-                                               lotus.api.Platform platform) {
-        var plain = pressMessage(box, window);
+    public static <M> Optional<M> pressMessage(LayoutBox<M> box, Rect at, Rect window,
+                                               java.util.Set<lotus.api.Modifier> held, lotus.api.Platform platform) {
+        var plain = pressMessage(box, at, window);
         if (plain.isEmpty() || held.isEmpty() || !(box.content() instanceof Node.Box<M> b)) {
             return plain;
         }
@@ -117,19 +126,18 @@ public final class HitTest {
 
     /**
      * The message {@code box} sends when pressed in a window with {@code window}'s size, if it handles presses:
-     * an {@link Handler.OnPressAt} is given the box's place.
+     * an {@link Handler.OnPressAt} is given the box's place, {@code at} on screen.
      */
-    public static <M> Optional<M> pressMessage(LayoutBox<M> box, Rect window) {
+    public static <M> Optional<M> pressMessage(LayoutBox<M> box, Rect at, Rect window) {
         if (box.content() instanceof Node.Box<M> b) {
             for (var handler : b.handlers()) {
                 switch (handler) {
                     case Handler.OnPress<M>(var message) -> {
                         return Optional.of(message);
                     }
-                    case Handler.OnPressAt<M> at -> {
-                        var r = box.bounds();
-                        return Optional.of(at.message(new lotus.api.Anchor(r.x(), r.y(), window.width(), window.height(),
-                                r.width(), r.height())));
+                    case Handler.OnPressAt<M> pressAt -> {
+                        return Optional.of(pressAt.message(new lotus.api.Anchor(at.x(), at.y(), window.width(),
+                                window.height(), at.width(), at.height())));
                     }
                     default -> {
                     }

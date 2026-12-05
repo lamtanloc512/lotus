@@ -9,16 +9,19 @@ import lotus.api.Node;
 import lotus.api.ScrollAnchor;
 
 /**
- * Scroll geometry, pure: how far a scrolling box can scroll, and the tree as it stands on screen once
- * scroll offsets are applied.
+ * Scroll geometry, pure: how far a scrolling box can scroll, and the frame on screen once scroll offsets apply.
  *
  * <p>Layout ignores scrolling: a scrolling column lays its children out at their natural heights, past its
- * bottom edge if they need the room. {@link #apply} then moves each scrolling box's descendants up by its
- * offset. Boxes keep their own bounds, so a scrolling box is its viewport; anything moved outside it is
- * clipped by the painter and cannot be hit ({@link HitTest} only descends into a child inside its parent).
+ * bottom edge if they need the room. {@link #place} then gives the frame on screen: the same tree with each
+ * scrolling box's {@link Offsets}, which move its descendants up by its offset where they are drawn and hit. Boxes
+ * keep their own bounds, so a scrolling box is its viewport; anything moved outside it is clipped by the painter and
+ * cannot be hit ({@link HitTest} only descends into a child inside its parent).
  *
  * <p>A box that scrolls sideways ({@link lotus.api.Style#scrollX}) keeps its offset under {@link #across} of its id,
- * in the same map: {@link #apply} moves its descendants left by it.
+ * in the same map: its descendants move left by it.
+ *
+ * <p>{@link #apply} copies the tree with every box at its place on screen: what a frame with offsets stands for,
+ * kept for tests and tools that read a box's bounds as on screen.
  */
 public final class Scrolling {
 
@@ -87,16 +90,34 @@ public final class Scrolling {
     }
 
     /**
-     * {@code measured} with each scrolling box's content moved up by its offset in {@code offsets}, and left by its
-     * {@link #across} offset (missing ids: 0). Offsets are used as given; clamp them first.
+     * The frame on screen: {@code measured} as laid out, with each scrolling box's offset in {@code offsets} and its
+     * {@link #across} offset (missing ids: 0). Offsets are used as given; clamp them first. The tree is not copied:
+     * the frame shares its root, its index and its scrolling boxes with {@code measured}, and asking again with the
+     * same offsets gives the same frame.
+     */
+    public static <M> Measured<M> place(Measured<M> measured, Map<NodeId, Float> offsets) {
+        Objects.requireNonNull(offsets, "offsets");
+        var laid = measured.laidOut();
+        return laid.shifted(offsets, () -> Offsets.of(boxes(laid), offsets));
+    }
+
+    /**
+     * {@code measured} copied with each scrolling box's content moved up by its offset in {@code offsets}, and left
+     * by its {@link #across} offset (missing ids: 0): every box at its place on screen, with no offsets. A frame's
+     * offsets ({@link #place}) stand for this copy; boxes a scroll does not move are shared.
      */
     public static <M> Measured<M> apply(Measured<M> measured, Map<NodeId, Float> offsets) {
         Objects.requireNonNull(offsets, "offsets");
+        var laid = measured.laidOut();
         if (offsets.values().stream().allMatch(o -> o == 0)) {
-            return measured;
+            return laid;
         }
-        return measured.shifted(offsets,
-                () -> new Measured<>(measured.viewport(), shift(measured.root(), NodeId.ROOT, 0, 0, offsets)));
+        return new Measured<>(laid.viewport(), shift(laid.root(), NodeId.ROOT, 0, 0, offsets));
+    }
+
+    /** {@code frame} copied with every box at its place on screen ({@link #apply} with its offsets). */
+    public static <M> Measured<M> copy(Measured<M> frame) {
+        return apply(frame, frame.offsets().byId());
     }
 
     @SuppressWarnings("unchecked")

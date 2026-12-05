@@ -29,11 +29,11 @@ public final class TreeDump {
     private TreeDump() {
     }
 
-    /** The whole tree. */
+    /** The whole tree, each box where it stands on screen. */
     public static String of(Measured<?> measured) {
         Objects.requireNonNull(measured, "measured");
         var out = new StringBuilder();
-        append(out, measured.root(), 0);
+        append(out, Scrolling.copy(measured).root(), 0);
         return out.toString();
     }
 

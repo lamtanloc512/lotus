@@ -800,7 +800,10 @@ public final class Interaction {
                 .filter(g -> g.on().focusable());
     }
 
-    /** Tells {@code target}'s grid what the pointer did at {@code at}, in cells, if it listens. */
+    /**
+     * Tells {@code target}'s grid what the pointer did at {@code at} (in the plane where it was laid out), in cells,
+     * if it listens.
+     */
     private static <M> void gridMouse(FocusTree.Target<M> target, Point at, TextMeasurer text,
                                       java.util.function.BiFunction<Integer, Integer, Cells.Mouse> make,
                                       List<Effect<M>> out) {
@@ -824,7 +827,7 @@ public final class Interaction {
         }
         var g = over.get().grid().get();
         var m = Grids.metrics(g, text);
-        var cell = Grids.cellAt(g, over.get().box().bounds(), m, at);
+        var cell = Grids.cellAt(g, measured.screen(over.get()), m, at);
         var message = g.on().mouse().get().apply(new Cells.Mouse.Wheel(cell[0], cell[1], dy / m.height()));
         message.ifPresent(x -> out.add(new Send<>(x)));
         return message.isPresent();
@@ -902,7 +905,7 @@ public final class Interaction {
         var area = areaFor(s, target.id(), ed);
         var lines = Lines.of(area.edit().shown());
         var m = Editors.metrics(ed, lines.count(), text);
-        var box = target.box().bounds();
+        var box = measured.screen(target);
         if (at.x() < box.x() + m.textLeft() || Editors.miniArea(ed, box).filter(a -> a.contains(at)).isPresent()) {
             return Optional.empty();
         }
@@ -989,13 +992,13 @@ public final class Interaction {
                 var field = hit.flatMap(FocusTree.Target::input);
                 var editor = hit.flatMap(FocusTree.Target::editor);
                 var strip = hit.flatMap(FocusTree.Target::editor)
-                        .flatMap(ed -> Editors.miniArea(ed, hit.get().box().bounds())).filter(a -> a.contains(at));
+                        .flatMap(ed -> Editors.miniArea(ed, measured.screen(hit.get()))).filter(a -> a.contains(at));
                 if (hit.isPresent() && editor.isPresent() && strip.isPresent()) { // the minimap: scroll there
                     var target = hit.get();
                     var area = areaFor(s, target.id(), editor.get());
                     var lines = Lines.of(area.edit().shown());
                     var m = Editors.metrics(editor.get(), lines.count(), text);
-                    var scale = Editors.miniScale(Editors.map(area, m, target.box().bounds()), m, target.box().bounds());
+                    var scale = Editors.miniScale(Editors.map(area, m, measured.screen(target)), m, measured.screen(target));
                     float y = at.y() - strip.get().y();
                     float to = scale.press(area.scrollY(), y);
                     var areas = new HashMap<>(s.areas());
@@ -1005,17 +1008,17 @@ public final class Interaction {
                     focus = Optional.of(new Focus(target.id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
                     selecting = false;
                     blurred = false;
-                } else if (hit.isPresent() && editor.isPresent() && inlinePress(s, hit.get(), editor.get(), at, text)
+                } else if (hit.isPresent() && editor.isPresent() && inlinePress(s, hit.get(), editor.get(), local(measured, hit.get(), at), text)
                         .isPresent()) {
-                    inlinePress(s, hit.get(), editor.get(), at, text).get().ifPresent(msg -> out.add(new Send<>(msg)));
+                    inlinePress(s, hit.get(), editor.get(), local(measured, hit.get(), at), text).get().ifPresent(msg -> out.add(new Send<>(msg)));
                     focus = Optional.of(new Focus(hit.get().id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
                     selecting = false;
                     blurred = false;
                 } else if (hit.isPresent() && editor.isPresent()
-                        && foldClick(s, hit.get(), editor.get(), at, text).isPresent()) { // a fold marker
+                        && foldClick(s, hit.get(), editor.get(), local(measured, hit.get(), at), text).isPresent()) { // a fold marker
                     var target = hit.get();
                     var areas = new HashMap<>(s.areas());
-                    areas.put(target.id(), foldClick(s, target, editor.get(), at, text).get());
+                    areas.put(target.id(), foldClick(s, target, editor.get(), local(measured, target, at), text).get());
                     s = s.withAreas(areas);
                     focus = Optional.of(new Focus(target.id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
                     selecting = false;
@@ -1025,7 +1028,7 @@ public final class Interaction {
                     var area = areaFor(s, target.id(), editor.get());
                     var lines = Lines.of(area.edit().shown());
                     var m = Editors.metrics(editor.get(), lines.count(), text);
-                    int index = Editors.indexAt(Editors.map(area, m, target.box().bounds()), area, m, target.box().bounds(), at, text);
+                    int index = Editors.indexAt(Editors.map(area, m, measured.screen(target)), area, m, measured.screen(target), at, text);
                     var held = s.reach().held();
                     var areas = new HashMap<>(s.areas());
                     var options = editor.get().assist().options();
@@ -1061,7 +1064,7 @@ public final class Interaction {
                     var target = hit.get();
                     var edit = focus.filter(f -> f.id().equals(target.id())).flatMap(Focus::edit)
                             .orElseGet(() -> TextEdit.of(field.get().value()));
-                    int index = indexAt(target.box(), field.get(), edit, at, text);
+                    int index = indexAt(target.box(), field.get(), edit, local(measured, target, at), text);
                     edit = edit.placeCaret(index, false);
                     if (count == 2) {
                         edit = edit.selectWord(index);
@@ -1080,7 +1083,7 @@ public final class Interaction {
                     }
                     var held = s.reach().held();
                     int clicked = count;
-                    gridMouse(target, at, text, (row, column) -> new Cells.Mouse.Press(row, column, clicked, held), out);
+                    gridMouse(target, local(measured, target, at), text, (row, column) -> new Cells.Mouse.Press(row, column, clicked, held), out);
                 } else if (HitTest.pressableAt(measured, at).isEmpty()) {
                     boolean drags = HitTest.path(measured, at).stream()
                             .anyMatch(b -> b.content() instanceof Node.Box<M> box
@@ -1100,7 +1103,7 @@ public final class Interaction {
                     var area = grab.getValue();
                     var lines = Lines.of(area.edit().shown());
                     var m = Editors.metrics(target.get().editor().get(), lines.count(), text);
-                    var box = target.get().box().bounds();
+                    var box = measured.screen(target.get());
                     float to = Editors.miniScale(Editors.map(area, m, box), m, box).drag(at.y() - box.y(), area.grab().get());
                     var areas = new HashMap<>(s.areas());
                     areas.put(grab.getKey(), area.scrolled(area.scrollX(), to));
@@ -1112,14 +1115,14 @@ public final class Interaction {
                     var f = focus.get();
                     var target = FocusTree.find(measured, f.id());
                     if (target.isPresent() && target.get().grid().isPresent()) {
-                        gridMouse(target.get(), at, text, Cells.Mouse.Drag::new, out);
+                        gridMouse(target.get(), local(measured, target.get(), at), text, Cells.Mouse.Drag::new, out);
                     }
                     var area = s.areas().get(f.id());
                     if (target.isPresent() && target.get().editor().isPresent() && area != null) {
                         var ed = target.get().editor().get();
                         var lines = Lines.of(area.edit().shown());
                         var m = Editors.metrics(ed, lines.count(), text);
-                        var box = target.get().box().bounds();
+                        var box = measured.screen(target.get());
                         int index = Editors.indexAt(Editors.map(area, m, box), area, m, box, at, text);
                         var areas = new HashMap<>(s.areas());
                         if (area.box().isPresent()) { // a column selection
@@ -1134,7 +1137,7 @@ public final class Interaction {
                     }
                     if (target.isPresent() && target.get().input().isPresent() && f.edit().isPresent()) {
                         var edit = f.edit().get();
-                        int index = indexAt(target.get().box(), target.get().input().get(), edit, at, text);
+                        int index = indexAt(target.get().box(), target.get().input().get(), edit, local(measured, target.get(), at), text);
                         focus = Optional.of(new Focus(f.id(), f.visible(), Optional.of(edit.placeCaret(index, true))));
                     }
                 }
@@ -1147,14 +1150,14 @@ public final class Interaction {
                         var area = areaFor(s, target.id(), target.editor().get());
                         var lines = Lines.of(area.edit().shown());
                         var m = Editors.metrics(target.editor().get(), lines.count(), text);
-                        int index = Editors.indexAt(Editors.map(area, m, target.box().bounds()), area, m, target.box().bounds(), at, text);
+                        int index = Editors.indexAt(Editors.map(area, m, measured.screen(target)), area, m, measured.screen(target), at, text);
                         var areas = new HashMap<>(s.areas());
                         areas.put(target.id(), area.single().with(area.edit().placeCaret(index, false)));
                         s = s.withAreas(areas);
                         focus = Optional.of(new Focus(target.id(), true, Optional.empty()));
                     } else {
                         var edit = TextEdit.of(target.input().get().value());
-                        edit = edit.placeCaret(indexAt(target.box(), target.input().get(), edit, at, text), false);
+                        edit = edit.placeCaret(indexAt(target.box(), target.input().get(), edit, local(measured, target, at), text), false);
                         focus = Optional.of(new Focus(target.id(), true, Optional.of(edit)));
                     }
                     blurred = false;
@@ -1171,7 +1174,7 @@ public final class Interaction {
                 }
                 if (selecting && focus.isPresent()) {
                     FocusTree.find(measured, focus.get().id()).filter(t -> t.grid().isPresent())
-                            .ifPresent(t -> gridMouse(t, at, text, Cells.Mouse.Release::new, out));
+                            .ifPresent(t -> gridMouse(t, local(measured, t, at), text, Cells.Mouse.Release::new, out));
                 }
                 selecting = false;
             }
@@ -1389,8 +1392,8 @@ public final class Interaction {
                 .isPresent() || !ed.assist().inline().buttons().isEmpty()).flatMap(ed -> {
             var area = areaFor(s, t.id(), ed);
             var m = Editors.metrics(ed, Lines.of(area.edit().shown()).count(), text);
-            return Editors.markAt(ed, area, m, t.box().bounds(), at).<Object>map(x -> x)
-                    .or(() -> Editors.buttonAt(ed, area, m, t.box().bounds(), at));
+            return Editors.markAt(ed, area, m, placed.screen(t), at).<Object>map(x -> x)
+                    .or(() -> Editors.buttonAt(ed, area, m, placed.screen(t), at));
         })).isPresent();
     }
 
@@ -1399,7 +1402,7 @@ public final class Interaction {
         return FocusTree.at(placed, at).flatMap(t -> t.editor().map(ed -> {
             var area = s.areas().get(t.id());
             int lines = area != null ? Lines.of(area.edit().shown()).count() : ed.text().lineCount();
-            var box = t.box().bounds();
+            var box = placed.screen(t);
             var m = Editors.metrics(ed, lines, text);
             return at.x() >= box.x() + m.textLeft() && Editors.miniArea(ed, box).filter(a -> a.contains(at)).isEmpty()
                     && (area == null || !Editors.onBlock(ed, area, m, box, at));
@@ -1434,8 +1437,8 @@ public final class Interaction {
             return e;
         }
         return grabbed(s).flatMap(g -> FocusTree.find(measured, g.getKey())).flatMap(t -> t.editor()
-                .flatMap(ed -> Editors.miniArea(ed, t.box().bounds())).map(strip -> {
-                    var box = t.box().bounds();
+                .flatMap(ed -> Editors.miniArea(ed, measured.screen(t))).map(strip -> {
+                    var box = measured.screen(t);
                     return (Pointer.Event) new Pointer.Move(Point.of(
                             Math.clamp(at.x(), strip.x(), strip.x() + strip.width()),
                             Math.clamp(at.y(), box.y(), box.y() + box.height())));
@@ -1453,6 +1456,19 @@ public final class Interaction {
         return s.withAreas(areas);
     }
 
+    /** {@code at}, a point on screen, in the plane where {@code target} was laid out in {@code frame}. */
+    private static <M> Point local(Measured<M> frame, FocusTree.Target<M> target, Point at) {
+        var shift = frame.offsets().shift(target.path(), target.path().size() - 1);
+        return shift[0] == 0 && shift[1] == 0 ? at : new Point(at.x() + shift[0], at.y() + shift[1]);
+    }
+
+    /** {@code r}, a rectangle in the plane where {@code target} was laid out in {@code frame}, on screen. */
+    private static <M> Rect onScreen(Measured<M> frame, FocusTree.Target<M> target, Rect r) {
+        var shift = frame.offsets().shift(target.path(), target.path().size() - 1);
+        return shift[0] == 0 && shift[1] == 0 ? r : new Rect(r.x() - shift[0], r.y() - shift[1], r.width(), r.height());
+    }
+
+    /** The index in {@code field} under {@code at}, a point in the plane where {@code box} was laid out. */
     private static <M> int indexAt(LayoutBox<M> box, Node.Input<M> field, TextEdit edit, Point at, TextMeasurer text) {
         var spec = TextSpec.of(field.style()).singleLine();
         float x = at.x() - box.bounds().x() + scroll(box, field, edit, text);
@@ -1558,7 +1574,8 @@ public final class Interaction {
         }
         if ((k.key() == KeyCode.ENTER || k.key() == KeyCode.SPACE) && mods.isEmpty() && target.isPresent()
                 && HitTest.pressable(target.get().box())) {
-            out.add(new Send<>(HitTest.pressMessage(target.get().box(), measured.root().bounds()).orElseThrow()));
+            out.add(new Send<>(HitTest.pressMessage(target.get().box(), measured.screen(target.get()),
+                    measured.root().bounds()).orElseThrow()));
             return state;
         }
         if (mods.isEmpty()) {
@@ -2230,7 +2247,7 @@ public final class Interaction {
                 continue;
             }
             Optional<lotus.api.Anchor> at = ed.assist().onCaretAt().map(f -> {
-                var r = Editors.caretRect(t.box(), ed, now, text);
+                var r = onScreen(placed, t, Editors.caretRect(t.box(), ed, now, text));
                 var window = placed.root().bounds();
                 return new lotus.api.Anchor(r.x(), r.y(), window.width(), window.height(), 0, r.height());
             });
@@ -2409,8 +2426,8 @@ public final class Interaction {
     public static final float LINE = 40;
 
     /**
-     * The tree as it stands on screen: {@code laidOut} with every scrolling box's content moved by its
-     * offset. Paint this, and hit-test this.
+     * The frame on screen: {@code laidOut} with every scrolling box's offset ({@link Scrolling#place}). Paint this,
+     * and hit-test this; where a box stands on screen is {@link Measured#screen}.
      */
     public static <M> Measured<M> placed(State<M> state, Measured<M> laidOut) {
         var boxes = Scrolling.boxes(laidOut);
@@ -2424,7 +2441,7 @@ public final class Interaction {
                 offsets.put(Scrolling.across(id), offsetX(state, id, box));
             }
         });
-        return Scrolling.apply(laidOut, offsets);
+        return Scrolling.place(laidOut, offsets);
     }
 
     /**
@@ -2640,8 +2657,8 @@ public final class Interaction {
                 continue;
             }
             var placed = placed(state, laidOut);
-            var shown = FocusTree.find(placed, target.id()).orElseThrow().box().bounds();
-            var view = FocusTree.find(placed, id).orElseThrow().box().bounds();
+            var shown = placed.screen(FocusTree.find(placed, target.id()).orElseThrow());
+            var view = placed.screen(FocusTree.find(placed, id).orElseThrow());
             // measure where the node will rest, not where it is mid-scroll
             float from = target(state, id, box);
             float shift = from - offset(state, id, box);
@@ -3082,7 +3099,8 @@ public final class Interaction {
         var bars = new ArrayList<Scrollbar>();
         Scrolling.boxes(laidOut).forEach((id, box) -> {
             float max = Scrolling.maxOffset(box);
-            var b = box.bounds();
+            var b = measured.offsets().isEmpty() ? box.bounds()
+                    : FocusTree.find(measured, id).map(measured::screen).orElse(box.bounds());
             if (max > 0 && b.height() > 2 * SCROLLBAR) {
                 float alpha = 1;
                 if (platform == Platform.MAC) {
@@ -3118,15 +3136,18 @@ public final class Interaction {
         var editors = new java.util.IdentityHashMap<LayoutBox<?>, EditorView>();
         var window = measured.root().bounds();
         for (var t : FocusTree.focusables(measured)) {
-            var at = t.box().bounds();
+            if (t.editor().isEmpty()) {
+                continue;
+            }
+            var at = measured.screen(t);
             if (at.bottom() < window.y() || at.y() > window.bottom() || at.right() < window.x() || at.x() > window.right()) {
                 continue; // out of the window: nothing of it is drawn, so its lines are not worked out
             }
-            t.editor().ifPresent(ed -> {
-                var area = areaFor(state, t.id(), ed);
-                boolean focused = state.focus().map(Focus::id).equals(Optional.of(t.id()));
-                editors.put(t.box(), Editors.view(t.id(), t.box(), ed, area, focused, blinkOn, state.hover(), text));
-            });
+            var ed = t.editor().get();
+            var area = areaFor(state, t.id(), ed);
+            boolean focused = state.focus().map(Focus::id).equals(Optional.of(t.id()));
+            editors.put(t.box(), Editors.view(t.id(), t.box(), ed, area, focused, blinkOn,
+                    state.hover().map(p -> local(measured, t, p)), text));
         }
         for (var g : state.motion().stage().ghosts()) { // an editor leaving shows the lines it showed
             ghostEditors(state, g.box(), new ArrayList<>(g.id().steps()), editors, text);
@@ -3142,12 +3163,26 @@ public final class Interaction {
         }
         var focus = state.focus().get();
         // editors draw no ring; nor does a node a layer covers (a dialog over the page)
-        Optional<Ring> ring = focus.visible() && target.get().editor().isEmpty() && !covered(measured, target.get().box())
-                ? Optional.of(ring(target.get())) : Optional.empty();
+        Optional<Ring> ring = focus.visible() && target.get().editor().isEmpty() && !covered(measured, target.get())
+                ? Optional.of(ring(measured, target.get())) : Optional.empty();
         boolean caretOn = Math.floorMod((long) Math.floor((now - state.motion().caretSince()) / BLINK), 2L) == 0;
         var field = target.get().input().flatMap(in -> focus.edit()
                 .map(e -> field(target.get().box(), in, e, text, caretOn)));
         return new Overlay(measured, ring, field, bars, styles, editors, layers, shades, selected, tip(state, measured));
+    }
+
+    /**
+     * Where the focused field's or editor's caret stands on screen in {@code frame} (made by {@link #overlay} for
+     * {@code state}), for the input methods' candidate window. Pure.
+     */
+    @SuppressWarnings("unchecked")
+    public static <M> Optional<Rect> caretOnScreen(State<M> state, Overlay frame) {
+        var placed = (Measured<M>) frame.placed();
+        var target = state.focus().flatMap(f -> FocusTree.find(placed, f.id()));
+        Optional<Rect> caret = frame.field().map(Field::caret)
+                .or(() -> target.map(t -> frame.editors().get(t.box())).flatMap(v -> v == null ? Optional.empty() : v.caret()))
+                .or(() -> frame.editors().values().stream().flatMap(v -> v.caret().stream()).findFirst());
+        return caret.map(c -> target.map(t -> onScreen(placed, t, c)).orElse(c));
     }
 
     /** How long the pointer rests on a box before its tooltip shows, in seconds. */
@@ -3175,19 +3210,20 @@ public final class Interaction {
                 || !(s.pointer() instanceof Pointer.Idle<M>)) {
             return Optional.empty();
         }
-        return tipped(placed, rest.at().get()).map(box -> new Tip(styleOf(box.content()).tooltip().orElseThrow(),
-                box.bounds(), placed.root().bounds()));
+        var path = HitTest.path(placed, rest.at().get());
+        int i = tipped(path);
+        return i < 0 ? Optional.empty() : Optional.of(new Tip(styleOf(path.get(i).content()).tooltip().orElseThrow(),
+                placed.screen(path, i), placed.root().bounds()));
     }
 
-    /** The deepest box under {@code at} with a tooltip. */
-    private static <M> Optional<LayoutBox<M>> tipped(Measured<M> placed, Point at) {
-        var path = HitTest.path(placed, at);
+    /** The deepest box of {@code path} with a tooltip, or -1. */
+    private static <M> int tipped(List<LayoutBox<M>> path) {
         for (int i = path.size() - 1; i >= 0; i--) {
             if (styleOf(path.get(i).content()).tooltip().isPresent()) {
-                return Optional.of(path.get(i));
+                return i;
             }
         }
-        return Optional.empty();
+        return -1;
     }
 
     private static Style styleOf(Node<?> node) {
@@ -3260,7 +3296,7 @@ public final class Interaction {
         }
         var rest = state.rest();
         if (rest.at().isPresent() && now < rest.since() + TOOLTIP_REST && state.clicks().at() < rest.since()
-                && tipped(placed(state, laidOut), rest.at().get()).isPresent()) {
+                && tipped(HitTest.path(placed(state, laidOut), rest.at().get())) >= 0) {
             next = Math.min(next, rest.since() + TOOLTIP_REST);
         }
         if (state.editing()) {
@@ -3482,24 +3518,24 @@ public final class Interaction {
     }
 
     /** Whether a later layer hides {@code box}: what is on top at its centre is not inside it. */
-    private static <M> boolean covered(Measured<M> measured, LayoutBox<M> box) {
-        var b = box.bounds();
+    private static <M> boolean covered(Measured<M> measured, FocusTree.Target<M> target) {
+        var b = measured.screen(target);
         var path = HitTest.path(measured, Point.of(b.x() + b.width() / 2, b.y() + b.height() / 2));
-        return !path.isEmpty() && !path.contains(box);
+        return !path.isEmpty() && !path.contains(target.box());
     }
 
-    private static <M> Ring ring(FocusTree.Target<M> target) {
+    private static <M> Ring ring(Measured<M> measured, FocusTree.Target<M> target) {
         var path = target.path();
         if (target.input().isPresent()) {
             for (int i = path.size() - 2; i >= 0; i--) {
                 if (path.get(i).content() instanceof Node.Box<M> b && b.style().border().isPresent()) {
-                    return new Ring(path.get(i).bounds(), (float) b.style().radius().orElse(0));
+                    return new Ring(measured.screen(path, i), (float) b.style().radius().orElse(0));
                 }
             }
         }
         var box = target.box();
         float radius = box.content() instanceof Node.Box<M> b ? (float) b.style().radius().orElse(0) : 0;
-        return new Ring(box.bounds(), radius);
+        return new Ring(measured.screen(target), radius);
     }
 
     private static <M> Field field(LayoutBox<M> box, Node.Input<M> in, TextEdit edit, TextMeasurer text,

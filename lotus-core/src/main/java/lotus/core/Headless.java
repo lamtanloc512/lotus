@@ -131,9 +131,12 @@ public final class Headless<S, M> {
         return loop.state();
     }
 
-    /** The tree as it stands on screen: laid out, then scrolled. Click coordinates refer to this. */
+    /**
+     * The tree as it stands on screen, every box at its place: laid out, then copied with each scrolling box's content
+     * moved by its offset ({@link Scrolling#copy}). Click coordinates refer to this.
+     */
     public Measured<M> measured() {
-        return Interaction.placed(input, loop.measured());
+        return Scrolling.copy(Interaction.placed(input, loop.measured()));
     }
 
     /**

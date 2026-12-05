@@ -155,7 +155,8 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
      * {@code reduce}), boxes gone that say how they leave become ghosts, ghosts that arrived are forgotten.
      *
      * @param laidOut the tree as laid out
-     * @param placed  the same tree as placed on screen ({@link Interaction#placed})
+     * @param placed  the same tree with its scrolling ({@link Interaction#placed}), whose offsets say how far each
+     *                box stands from its laid-out place
      */
     static <M> Stage sync(Stage before, double now, boolean reduce, Measured<M> laidOut, Measured<M> placed) {
         var present = new HashMap<NodeId, Presence>();
@@ -164,10 +165,10 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
             returning.put(g.id(), g);
         }
         var laidStaged = laidOut.index().staged();
-        var placedStaged = placed.index().staged();
+        var offsets = placed.offsets();
         for (int i = 0; i < laidStaged.size(); i++) {
-            var laid = laidStaged.get(i).box();
-            var at = i < placedStaged.size() ? placedStaged.get(i).box() : laid;
+            var spot = laidStaged.get(i);
+            var laid = spot.box();
             if (!(laid.content() instanceof Node.Box<?> b)) {
                 continue;
             }
@@ -188,7 +189,7 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
             } else {
                 progress = Track.at(1);
             }
-            present.put(id, new Presence(progress, laid, at.bounds().y() - laid.bounds().y()));
+            present.put(id, new Presence(progress, laid, -offsets.shift(spot.path(), spot.path().size() - 1)[1]));
         }
         var ghosts = new ArrayList<Ghost>();
         if (!reduce) {
@@ -351,8 +352,11 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
      */
     static <M> Map<LayoutBox<?>, List<Shade>> shades(Stage stage, double now, Measured<M> placed) {
         var out = new IdentityHashMap<LayoutBox<?>, List<Shade>>();
+        var offsets = placed.offsets();
         for (var g : stage.ghosts()) {
             LayoutBox<?> host = placed.root();
+            float tx = 0;
+            float ty = 0;
             for (var step : g.id().steps().subList(0, g.id().steps().size() - 1)) {
                 LayoutBox<?> next = null;
                 for (int i = 0; i < host.children().size(); i++) {
@@ -364,11 +368,16 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
                 if (next == null) {
                     break;
                 }
+                tx += offsets.x(host);
+                ty += offsets.y(host);
                 host = next;
             }
+            tx += offsets.x(host);
+            ty += offsets.y(host);
             float own = g.box().content() instanceof Node.Box<?> b ? (float) b.style().opacity().orElse(1) : 1;
             var look = look(g.to(), progress(g.progress(), now), own);
-            var layer = new Layer(look.opacity(), look.dx(), look.dy() + g.shift(), look.scale(), 0, Optional.empty());
+            var layer = new Layer(look.opacity(), look.dx() + tx, look.dy() + g.shift() + ty, look.scale(), 0,
+                    Optional.empty());
             out.computeIfAbsent(host, _ -> new ArrayList<>()).add(new Shade(g.box(), layer));
         }
         return out;
@@ -383,22 +392,31 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
             return false;
         }
         var root = placed.root();
-        return placed.index().cycling(() -> cycling(root, root, root.bounds()));
+        var offsets = placed.offsets();
+        return placed.cycling(() -> cycling(root, root, root.bounds(), offsets, 0, 0));
     }
 
-    private static boolean cycling(LayoutBox<?> root, LayoutBox<?> box, Rect clip) {
+    /** {@code box}'s bounds moved {@code dx} left and {@code dy} up: where it stands on screen. */
+    private static Rect moved(LayoutBox<?> box, float dx, float dy) {
+        var r = box.bounds();
+        return dx == 0 && dy == 0 ? r : new Rect(r.x() - dx, r.y() - dy, r.width(), r.height());
+    }
+
+    private static boolean cycling(LayoutBox<?> root, LayoutBox<?> box, Rect clip, Offsets offsets, float dx, float dy) {
         Style st = box.content() instanceof Node.Box<?> b ? b.style() : null;
         if (st != null && st.opacity().orElse(1) <= 0) {
             return false;
         }
-        var seen = intersect(box.bounds(), clip);
+        var seen = intersect(moved(box, dx, dy), clip);
         if (st != null && st.cycle().isPresent() && seen.width() > 0 && seen.height() > 0
-                && !covered(root, box, seen.center())) {
+                && !covered(root, box, seen.center(), offsets)) {
             return true;
         }
         var inner = st != null && (st.scrollY().isPresent() || st.scrollsX() || st.clip().orElse(false)) ? seen : clip;
+        float ix = dx + offsets.x(box);
+        float iy = dy + offsets.y(box);
         for (var child : box.children()) {
-            if (cycling(root, child, inner)) {
+            if (cycling(root, child, inner, offsets, ix, iy)) {
                 return true;
             }
         }
@@ -412,23 +430,27 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
     }
 
     /** Whether a box drawn after {@code target} (not inside it) with an opaque background covers {@code p}. */
-    private static boolean covered(LayoutBox<?> root, LayoutBox<?> target, Point p) {
-        return covered(root, target, p, new boolean[1], root.bounds());
+    private static boolean covered(LayoutBox<?> root, LayoutBox<?> target, Point p, Offsets offsets) {
+        return covered(root, target, p, new boolean[1], root.bounds(), offsets, 0, 0);
     }
 
-    private static boolean covered(LayoutBox<?> box, LayoutBox<?> target, Point p, boolean[] after, Rect clip) {
+    private static boolean covered(LayoutBox<?> box, LayoutBox<?> target, Point p, boolean[] after, Rect clip,
+                                   Offsets offsets, float dx, float dy) {
         if (box == target) {
             after[0] = true;
             return false;
         }
         Style st = box.content() instanceof Node.Box<?> b ? b.style() : null;
-        if (after[0] && st != null && clip.contains(p) && box.bounds().contains(p)
+        var at = moved(box, dx, dy);
+        if (after[0] && st != null && clip.contains(p) && at.contains(p)
                 && st.background().map(c -> c.argb() >>> 24 == 0xFF).orElse(false)) {
             return true;
         }
-        var inner = st != null && (st.scrollY().isPresent() || st.scrollsX() || st.clip().orElse(false)) ? intersect(box.bounds(), clip) : clip;
+        var inner = st != null && (st.scrollY().isPresent() || st.scrollsX() || st.clip().orElse(false)) ? intersect(at, clip) : clip;
+        float ix = dx + offsets.x(box);
+        float iy = dy + offsets.y(box);
         for (var child : box.children()) {
-            if (covered(child, target, p, after, inner)) {
+            if (covered(child, target, p, after, inner, offsets, ix, iy)) {
                 return true;
             }
         }

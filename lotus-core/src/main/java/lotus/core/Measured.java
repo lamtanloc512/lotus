@@ -10,10 +10,14 @@ import java.util.function.Supplier;
  * The result of the layout phase: a tree placed in a viewport. Only {@link Layout#measure} creates one,
  * so phases that need positions ({@link HitTest}, {@link TreeDump}, painting) cannot run before layout.
  *
+ * <p>A frame on screen is the laid-out tree with the {@link Offsets} of its scrolling boxes ({@link Scrolling#place}):
+ * the same root, a different number. Where a box stands on screen is {@link #screen}; its {@link LayoutBox#bounds} are
+ * where it was laid out.
+ *
  * <p>Value type: immutable and thread-safe if its messages are. It remembers what the runtime works out from it
- * again and again (its scrolling boxes, the tree scrolled by the last offsets asked for, its {@link Index}), and what
+ * again and again (its scrolling boxes, the frame for the last offsets asked for, its {@link Index}), and what
  * laying it out found, which the next layout takes over for the nodes it shares; those are pure functions of the
- * tree, so remembering them changes no answer.
+ * tree, so remembering them changes no answer. A frame shares them with its laid-out tree.
  *
  * @param <M> the message type
  */
@@ -21,12 +25,17 @@ public final class Measured<M> {
 
     private final Size viewport;
     private final LayoutBox<M> root;
+    /** The tree as laid out: this one, or the one these offsets scroll. */
+    private final Measured<M> laidOut;
+    private final Offsets offsets;
     /** Worked out from the tree once, when first asked: every step of the runtime asks for them, several times. */
     private volatile Map<NodeId, LayoutBox<M>> scrolling;
-    /** The tree last scrolled by some offsets, with them: a step and its frame ask for it several times. */
+    /** The frame last made for some offsets, with them: a step and its frame ask for it several times. */
     private volatile Shifted<M> shifted;
     /** What every step looks for in the tree, found in one walk when first asked. */
     private volatile Index<M> index;
+    /** Whether a box that cycles shows in this frame, worked out when first asked. */
+    private volatile Boolean cycling;
 
     private record Shifted<M>(Map<NodeId, Float> offsets, Measured<M> tree) {
     }
@@ -50,6 +59,37 @@ public final class Measured<M> {
         this.root = Objects.requireNonNull(root, "root");
         this.answers = answers;
         this.windows = List.copyOf(windows);
+        this.laidOut = this;
+        this.offsets = Offsets.NONE;
+    }
+
+    private Measured(Measured<M> laidOut, Offsets offsets) {
+        this.viewport = laidOut.viewport;
+        this.root = laidOut.root;
+        this.answers = laidOut.answers;
+        this.windows = laidOut.windows;
+        this.laidOut = laidOut;
+        this.offsets = offsets;
+    }
+
+    /** The offsets of this frame's scrolling boxes; {@link Offsets#NONE} for a tree as laid out. */
+    public Offsets offsets() {
+        return offsets;
+    }
+
+    /** The tree as laid out, without offsets: this one when it has none. */
+    public Measured<M> laidOut() {
+        return laidOut;
+    }
+
+    /** Where {@code path.get(i)} (a path from this tree's root) stands on screen. */
+    public Rect screen(List<? extends LayoutBox<M>> path, int i) {
+        return offsets.screen(path, i);
+    }
+
+    /** Where {@code target}'s box stands on screen. */
+    public Rect screen(FocusTree.Target<M> target) {
+        return offsets.screen(target.path(), target.path().size() - 1);
     }
 
     /** The windowed columns ({@link lotus.api.Style#windowed}) as laid out, in tree order. */
@@ -87,6 +127,9 @@ public final class Measured<M> {
 
     /** {@link Scrolling#boxes}, worked out by {@code collect} the first time. A pure function of the tree. */
     Map<NodeId, LayoutBox<M>> scrolling(Supplier<Map<NodeId, LayoutBox<M>>> collect) {
+        if (laidOut != this) {
+            return laidOut.scrolling(collect);
+        }
         var known = scrolling;
         if (known == null) {
             known = Collections.unmodifiableMap(collect.get());
@@ -97,6 +140,9 @@ public final class Measured<M> {
 
     /** The tree's {@link Index}, built the first time. A pure function of the tree. */
     Index<M> index() {
+        if (laidOut != this) {
+            return laidOut.index();
+        }
         var known = index;
         if (known == null) {
             known = Index.of(root);
@@ -105,25 +151,43 @@ public final class Measured<M> {
         return known;
     }
 
-    /** {@link Scrolling#apply} for {@code offsets}, by {@code shift} unless the offsets are those of the last call. */
-    Measured<M> shifted(Map<NodeId, Float> offsets, Supplier<Measured<M>> shift) {
+    /** Whether a box that cycles shows in this frame, by {@code visible} the first time; {@code false} with none. */
+    boolean cycling(java.util.function.BooleanSupplier visible) {
+        if (!index().cycles()) {
+            return false;
+        }
+        var known = cycling;
+        if (known == null) {
+            known = visible.getAsBoolean();
+            cycling = known;
+        }
+        return known;
+    }
+
+    /** This tree on screen with {@code offsets} ({@link Scrolling#place}): the last frame made when they are the same. */
+    Measured<M> shifted(Map<NodeId, Float> offsets, Supplier<Offsets> place) {
+        if (laidOut != this) {
+            return laidOut.shifted(offsets, place);
+        }
         var last = shifted;
         if (last != null && last.offsets().equals(offsets)) {
             return last.tree();
         }
-        var tree = shift.get();
+        var made = place.get();
+        var tree = made.isEmpty() ? this : new Measured<>(this, made);
         shifted = new Shifted<>(Map.copyOf(offsets), tree);
         return tree;
     }
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof Measured<?> m && viewport.equals(m.viewport) && root.equals(m.root);
+        return o instanceof Measured<?> m && viewport.equals(m.viewport) && root.equals(m.root)
+                && offsets.equals(m.offsets);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(viewport, root);
+        return Objects.hash(viewport, root, offsets);
     }
 
     @Override

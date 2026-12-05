@@ -3,7 +3,7 @@
 > Bản đọc tiếng Việt của [0072-compositor.md](0072-compositor.md). Sửa bản này thì sửa bản kia trong cùng commit.
 
 - **Ngày:** 2026-12-05
-- **Trạng thái:** Đề xuất
+- **Trạng thái:** Đã chấp nhận (2026-12-05); bước 1, cuộn như một phép tịnh tiến, đã xong
 - **Bối cảnh:** Trên macOS, UI thread chạy update, view, layout và bước `Interaction`, rồi ghi một `Picture` phẳng. Thread `lotus-render` chỉ phát lại nó ([ADR 0070](0070-render-thread.vi.md)). Khi update, view hoặc layout chậm, không có gì trên màn hình chuyển động: một cú cuộn đang diễn ra, các spring, caret, spinner và shimmer đều dừng cho đến khi picture kế tiếp được ghi. Log render trên một máy Mac cho thấy các lần đứng này:
   - `Changes.StatusRead`: view 271 ms và layout 303 ms, một frame 678 ms.
   - `Workspace.Restored`: update 57 ms, view 40 ms và layout 53 ms.

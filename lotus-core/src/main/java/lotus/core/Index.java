@@ -3,7 +3,6 @@ package lotus.core;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.BooleanSupplier;
 import lotus.api.Handler;
 import lotus.api.Node;
 import lotus.api.Style;
@@ -24,11 +23,16 @@ final class Index<M> {
     /**
      * A box and its id.
      *
-     * @param id  where it is in the tree
-     * @param box the box
-     * @param <M> the message type
+     * @param id   where it is in the tree
+     * @param path the boxes from the root down to it
+     * @param <M>  the message type
      */
-    record Spot<M>(NodeId id, LayoutBox<M> box) {
+    record Spot<M>(NodeId id, FocusTree.Trail<M> path) {
+
+        /** The box. */
+        LayoutBox<M> box() {
+            return path.last();
+        }
     }
 
     private final List<FocusTree.Target<M>> focusables;
@@ -39,7 +43,6 @@ final class Index<M> {
     private final List<LayoutBox<M>> grids;
     private final Optional<Handler.OnChord<M>> chordSink;
     private final boolean cycles;
-    private volatile Boolean cycling;
 
     private Index(Builder<M> b) {
         focusables = List.copyOf(b.focusables);
@@ -94,17 +97,9 @@ final class Index<M> {
         return chordSink;
     }
 
-    /** Whether a box that cycles shows, by {@code visible} the first time it is asked; {@code false} with none. */
-    boolean cycling(BooleanSupplier visible) {
-        if (!cycles) {
-            return false;
-        }
-        var known = cycling;
-        if (known == null) {
-            known = visible.getAsBoolean();
-            cycling = known;
-        }
-        return known;
+    /** Whether the tree holds a box that cycles. */
+    boolean cycles() {
+        return cycles;
     }
 
     private static final class Builder<M> {
@@ -139,14 +134,14 @@ final class Index<M> {
                 revealing.add(new FocusTree.Target<>(id, path));
             }
             if (st.transition().isPresent() || st.hover().isPresent() || st.active().isPresent()) {
-                styled.add(new Spot<>(id, box));
+                styled.add(new Spot<>(id, path));
             }
             boolean stages = st.enter().isPresent() || st.exit().isPresent();
             if (stages) {
-                staged.add(new Spot<>(id, box));
+                staged.add(new Spot<>(id, path));
             }
             if (stages || st.cycle().isPresent() || Stage.fades(st)) {
-                layered.add(new Spot<>(id, box));
+                layered.add(new Spot<>(id, path));
             }
             cycles |= st.cycle().isPresent();
             if (chordSink == null) {

@@ -584,9 +584,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     public IRect getRectForMarkedRange(int selectionStart, int selectionEnd) {
         var origin = window.getContentRectAbsolute();
         var frame = Interaction.overlay(input, loop.measured(), text, platform);
-        var caret = frame.field().map(Interaction.Field::caret)
-                .or(() -> frame.editors().values().stream().flatMap(v -> v.caret().stream()).findFirst());
-        return caret
+        return Interaction.caretOnScreen(input, frame)
                 .map(c -> IRect.makeXYWH(origin.getLeft() + Math.round(c.x() * scale),
                         origin.getTop() + Math.round(c.y() * scale), Math.max(1, Math.round(c.width() * scale)),
                         Math.round(c.height() * scale)))

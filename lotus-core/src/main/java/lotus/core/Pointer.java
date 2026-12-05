@@ -48,13 +48,16 @@ public final class Pointer {
      * @param target the pressable node the press began on
      * @param origin where the button went down
      * @param within the box of the target's parent
+     * @param place  where the target stood on screen
      * @param <M>    the message type
      */
-    public record Pressing<M>(LayoutBox<M> target, Point origin, lotus.api.Drag.Room within) implements State<M> {
+    public record Pressing<M>(LayoutBox<M> target, Point origin, lotus.api.Drag.Room within, Rect place)
+            implements State<M> {
         public Pressing {
             Objects.requireNonNull(target, "target");
             Objects.requireNonNull(origin, "origin");
             Objects.requireNonNull(within, "within");
+            Objects.requireNonNull(place, "place");
         }
     }
 
@@ -105,7 +108,7 @@ public final class Pointer {
             if (box.content() instanceof lotus.api.Node.Box<M> b && !HitTest.pressable(box)) {
                 for (var h : b.handlers()) {
                     if (h instanceof lotus.api.Handler.OnDrag<M> d) {
-                        var parent = i > 0 ? path.get(i - 1).bounds() : box.bounds();
+                        var parent = measured.screen(path, i > 0 ? i - 1 : i);
                         return Optional.of(new Dragging<>(box, d, at, new lotus.api.Drag.Room(parent.x(),
                                 parent.y(), parent.width(), parent.height())));
                     }
@@ -211,7 +214,7 @@ public final class Pointer {
             if (path.get(i).content() instanceof lotus.api.Node.Box<M> b) {
                 for (var h : b.handlers()) {
                     if (h instanceof lotus.api.Handler.OnZoom<M> zoom) {
-                        var r = path.get(i).bounds();
+                        var r = measured.screen(path, i);
                         return Optional.of(zoom.message(new lotus.api.Pinch(factor, at.x() - r.x(), at.y() - r.y(),
                                 r.width(), r.height())));
                     }
@@ -233,18 +236,17 @@ public final class Pointer {
         return Optional.empty();
     }
 
-    /** The box of {@code box}'s parent in the frame (its own when it is the root). */
-    private static <M> lotus.api.Drag.Room parentOf(Measured<M> measured, LayoutBox<M> box) {
-        var path = HitTest.path(measured, new Point(box.bounds().x() + box.bounds().width() / 2,
-                box.bounds().y() + box.bounds().height() / 2));
-        var r = box.bounds();
-        for (int i = 1; i < path.size(); i++) {
-            if (path.get(i).content() == box.content()) {
-                r = path.get(i - 1).bounds();
-                break;
+    /** A press beginning at {@code at}: the deepest pressable node under it, where it stands and its parent's box. */
+    private static <M> Optional<Pressing<M>> pressingAt(Measured<M> measured, Point at) {
+        var path = HitTest.path(measured, at);
+        for (int i = path.size() - 1; i >= 0; i--) {
+            if (HitTest.pressable(path.get(i))) {
+                var r = measured.screen(path, i > 0 ? i - 1 : i);
+                return Optional.of(new Pressing<>(path.get(i), at, new lotus.api.Drag.Room(r.x(), r.y(), r.width(),
+                        r.height()), measured.screen(path, i)));
             }
         }
-        return new lotus.api.Drag.Room(r.x(), r.y(), r.width(), r.height());
+        return Optional.empty();
     }
 
     /** The keys of the keyed nodes under {@code at}, innermost first. */
@@ -336,9 +338,7 @@ public final class Pointer {
                             d.within(), keysAt(measured, at)));
                     yield new Step<>(d, List.of(new Send<>(started)));
                 }
-                Optional<LayoutBox<M>> target = HitTest.pressableAt(measured, at);
-                yield new Step<>(target.<State<M>>map(t -> new Pressing<>(t, at, parentOf(measured, t)))
-                        .orElse(state), List.of());
+                yield new Step<>(pressingAt(measured, at).<State<M>>map(p -> p).orElse(state), List.of());
             }
             case Up(var at) when state instanceof Dragging<M> d -> {
                 var ended = new lotus.api.Drag(lotus.api.Drag.Phase.END, at.x() - d.origin().x(), at.y() - d.origin().y(),
@@ -347,15 +347,15 @@ public final class Pointer {
             }
             case Up(var at) -> {
                 var idle = new Idle<M>();
-                if (!(state instanceof Pressing<M>(var target, var _, var _))) {
+                if (!(state instanceof Pressing<M>(var target, var _, var _, var place))) {
                     yield new Step<>(idle, List.of());
                 }
-                var released = HitTest.pressableAt(measured, at);
+                var released = pressingAt(measured, at);
                 var window = measured.root().bounds();
-                var message = HitTest.pressMessage(target, window, held, platform);
+                var message = HitTest.pressMessage(target, place, window, held, platform);
                 boolean same = released.isPresent() && message.isPresent()
-                        && released.get().bounds().equals(target.bounds())
-                        && HitTest.pressMessage(released.get(), window, held, platform).equals(message);
+                        && released.get().place().equals(place)
+                        && HitTest.pressMessage(released.get().target(), place, window, held, platform).equals(message);
                 if (!same) {
                     yield new Step<>(idle, List.of());
                 }

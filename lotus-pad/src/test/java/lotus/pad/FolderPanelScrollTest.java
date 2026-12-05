@@ -42,10 +42,10 @@ class FolderPanelScrollTest {
         assertThat(rows).allSatisfy(r -> assertThat(r.bounds().width()).isEqualTo(rows.getFirst().bounds().width()));
 
         var at = tree.bounds();
-        float before = text(app.overlay().placed().root(), LONG).bounds().x();
+        float before = text(Scrolling.copy(app.overlay().placed()).root(), LONG).bounds().x();
         app.scrollSideways(at.x() + 20, at.y() + 10, 1_000);
         float max = Scrolling.maxOffsetX(tree);
-        assertThat(text(app.overlay().placed().root(), LONG).bounds().x()).isEqualTo(before - max);
+        assertThat(text(Scrolling.copy(app.overlay().placed()).root(), LONG).bounds().x()).isEqualTo(before - max);
         assertThat(app.overlay().scrollbars()).anySatisfy(b -> assertThat(b.bounds().width())
                 .isGreaterThan(b.bounds().height()));
     }
@@ -67,19 +67,19 @@ class FolderPanelScrollTest {
         app.send(new Menus.RevealInPanel(file)).settle();
         assertThat(Workspace.page(app.state())).isEqualTo(Workspace.Page.FILES);
         var tree = tree(app.laidOut()).bounds();
-        var row = text(tree(app.overlay().placed()), "Current.txt").bounds();
+        var row = text(tree(Scrolling.copy(app.overlay().placed())), "Current.txt").bounds();
         assertThat(row.y()).isGreaterThanOrEqualTo(tree.y());
         assertThat(row.bottom()).isLessThanOrEqualTo(tree.bottom());
         assertThat(app.state().tab().flatMap(Pad.Tab::path)).contains(file);
 
         app.scroll(tree.x() + 20, tree.y() + 10, -10_000).idle();
-        assertThat(text(tree(app.overlay().placed()), "Current.txt").bounds().y())
+        assertThat(text(tree(Scrolling.copy(app.overlay().placed())), "Current.txt").bounds().y())
                 .isGreaterThan(tree.bottom());
-        var button = tooltip(app.overlay().placed().root(), "Reveal Active File in Project Panel");
+        var button = tooltip(Scrolling.copy(app.overlay().placed()).root(), "Reveal Active File in Project Panel");
         assertThat(button).isNotNull();
         var at = button.bounds().center();
         app.click(at.x(), at.y()).settle();
-        assertThat(text(tree(app.overlay().placed()), "Current.txt").bounds().bottom())
+        assertThat(text(tree(Scrolling.copy(app.overlay().placed())), "Current.txt").bounds().bottom())
                 .isLessThanOrEqualTo(tree.bottom());
     }
 

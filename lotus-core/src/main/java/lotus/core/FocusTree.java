@@ -82,6 +82,16 @@ public final class FocusTree {
             return new Trail<>(this, child);
         }
 
+        /** The path without its last node, or {@code null} for the root's. */
+        Trail<M> parent() {
+            return parent;
+        }
+
+        /** The last node. */
+        LayoutBox<M> last() {
+            return last;
+        }
+
         @Override
         public LayoutBox<M> get(int i) {
             Objects.checkIndex(i, size);

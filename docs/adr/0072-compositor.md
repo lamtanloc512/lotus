@@ -3,7 +3,7 @@
 > Vietnamese reader copy: [0072-compositor.vi.md](0072-compositor.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-05
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-05); step 1, scrolling as a translation, done
 - **Context:** On macOS the UI thread runs update, view, layout and the `Interaction` step, then records one flat `Picture`. The `lotus-render` thread only replays it ([ADR 0070](0070-render-thread.md)). When update, view or layout is slow, nothing on screen moves: a scroll in flight, the springs, the caret, spinners and shimmers all stop until the next picture is recorded. The render log on a Mac showed these stalls:
   - `Changes.StatusRead`: view 271 ms and layout 303 ms, one frame of 678 ms.
   - `Workspace.Restored`: update 57 ms, view 40 ms and layout 53 ms.

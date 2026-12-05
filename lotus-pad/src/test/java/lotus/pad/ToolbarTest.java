@@ -127,7 +127,7 @@ class ToolbarTest {
     }
 
     private static void click(Headless<Pad.Model, Pad.Msg> app, String tip) {
-        var button = tooltip(app.overlay().placed().root(), tip);
+        var button = tooltip(lotus.core.Scrolling.copy(app.overlay().placed()).root(), tip);
         assertThat(button).as(tip).isNotNull();
         var at = button.bounds().center();
         app.click(at.x(), at.y()).settle();
@@ -148,7 +148,7 @@ class ToolbarTest {
         var place = root.getFileName() + "/src/greet.py";
         assertThat(Toolbar.place(app.state(), app.state().doc().orElseThrow())).isEqualTo(place);
         assertThat(app.dump()).contains(place);
-        var placed = app.overlay().placed().root();
+        var placed = lotus.core.Scrolling.copy(app.overlay().placed()).root();
         for (var tip : List.of("Show Symbol Outline", "Find", "Inline Assist", "Selection Menu", "Editor Controls")) {
             assertThat(tooltip(placed, tip)).as(tip).isNotNull();
         }

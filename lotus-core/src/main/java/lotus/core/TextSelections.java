@@ -33,14 +33,21 @@ final class TextSelections {
      * A selectable text as placed.
      *
      * @param id  where it is in the tree
-     * @param box its placed node, whose content is a {@link Node.Text}
+     * @param box its node, whose content is a {@link Node.Text}
+     * @param dx  how far left of its laid-out place it stands on screen (the scroll offsets around it)
+     * @param dy  how far above its laid-out place it stands on screen
      */
-    record Piece(NodeId id, LayoutBox<?> box) {
+    record Piece(NodeId id, LayoutBox<?> box, float dx, float dy) {
 
         Piece {
             if (!(box.content() instanceof Node.Text<?>)) {
                 throw new IllegalArgumentException("a piece is a text, got " + box.content());
             }
+        }
+
+        /** A piece at its laid-out place. */
+        Piece(NodeId id, LayoutBox<?> box) {
+            this(id, box, 0, 0);
         }
 
         String content() {
@@ -53,8 +60,10 @@ final class TextSelections {
             return text().style().keepEnd().orElse(false) ? spec.singleLine() : spec;
         }
 
+        /** Where it stands on screen. */
         Rect bounds() {
-            return box.bounds();
+            var r = box.bounds();
+            return dx == 0 && dy == 0 ? r : new Rect(r.x() - dx, r.y() - dy, r.width(), r.height());
         }
 
         private Node.Text<?> text() {
@@ -75,19 +84,22 @@ final class TextSelections {
     /** Every selectable text of {@code placed}, in tree order. */
     static List<Piece> pieces(Measured<?> placed) {
         var out = new ArrayList<Piece>();
-        walk(placed.root(), NodeId.ROOT, false, out);
+        walk(placed.root(), NodeId.ROOT, false, placed.offsets(), 0, 0, out);
         return out;
     }
 
-    private static void walk(LayoutBox<?> box, NodeId id, boolean inherited, List<Piece> out) {
+    private static void walk(LayoutBox<?> box, NodeId id, boolean inherited, Offsets offsets, float dx, float dy,
+                             List<Piece> out) {
         boolean on = styleOf(box.content()).selectable().orElse(inherited);
         if (on && box.content() instanceof Node.Text<?>) {
-            out.add(new Piece(id, box));
+            out.add(new Piece(id, box, dx, dy));
         }
         var children = box.children();
+        float innerX = dx + offsets.x(box);
+        float innerY = dy + offsets.y(box);
         for (int i = 0; i < children.size(); i++) {
             var child = children.get(i);
-            walk(child, id.child(Scrolling.step(child, i)), on, out);
+            walk(child, id.child(Scrolling.step(child, i)), on, offsets, innerX, innerY, out);
         }
     }
 
@@ -120,7 +132,9 @@ final class TextSelections {
             return Optional.empty();
         }
         if (hit.get().box().content() instanceof Node.Text<?>) {
-            var piece = new Piece(hit.get().id(), hit.get().box());
+            var path = hit.get().path();
+            var shift = placed.offsets().shift(path, path.size() - 1);
+            var piece = new Piece(hit.get().id(), hit.get().box(), shift[0], shift[1]);
             return Optional.of(new TextSelection.Mark(piece.id(), indexIn(piece, at, text)));
         }
         var pieces = pieces(placed);
@@ -289,7 +303,10 @@ final class TextSelections {
         return out;
     }
 
-    /** What {@code selection} lights up on the texts of {@code placed} inside the window, by placed node. */
+    /**
+     * What {@code selection} lights up on the texts of {@code placed} inside the window, by node, where each text was
+     * laid out (the painter moves them with the scroll around them).
+     */
     static Map<LayoutBox<?>, List<Rect>> highlights(Measured<?> placed, TextSelection selection, TextMeasurer text) {
         var window = placed.root().bounds();
         var out = new IdentityHashMap<LayoutBox<?>, List<Rect>>();
@@ -300,7 +317,9 @@ final class TextSelections {
             }
             var rects = rects(part, text);
             if (!rects.isEmpty()) {
-                out.put(part.piece().box(), rects);
+                var p = part.piece();
+                out.put(p.box(), p.dx() == 0 && p.dy() == 0 ? rects : rects.stream()
+                        .map(q -> new Rect(q.x() + p.dx(), q.y() + p.dy(), q.width(), q.height())).toList());
             }
         }
         return out;
