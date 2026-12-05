@@ -34,6 +34,34 @@ class McpServersLawsTest {
         assertThat(read.servers()).containsExactlyInAnyOrderElementsOf(servers);
     }
 
+    private static final String OTHERS = """
+            {"theme": "dark", "mcpServers": {"kept": {"command": "node", "disabled": true, "x": [1, 2]}}, "n": 1.50}""";
+
+    @Property(tries = 200)
+    void aServerPutIsReadAndTheRestStays(@ForAll("servers") List<McpServers.Server> servers) {
+        for (var server : servers) {
+            var once = McpServers.put(OTHERS, server).orElseThrow();
+            assertThat(McpServers.parse(once).servers()).contains(server);
+            assertThat(McpServers.put(once, server)).contains(once);
+            var file = Json.object(once).orElseThrow();
+            assertThat(file.text("theme")).contains("dark");
+            assertThat(file.text("n")).contains("1.50");
+            var back = McpServers.remove(once, server.name()).orElseThrow();
+            if (!server.name().equals("kept")) {
+                assertThat(Json.object(back)).isEqualTo(Json.object(OTHERS));
+            }
+        }
+    }
+
+    @Example
+    void aFileThatCannotBeReadIsNeverOverwritten() {
+        var server = new McpServers.Server("db", McpServers.Kind.STDIO, "uvx", List.of("db"), Map.of(), "", Map.of());
+        assertThat(McpServers.put("{\"mcpServers\": [1]}", server)).isEmpty();
+        assertThat(McpServers.put("{\"mcpServers\": {", server)).isEmpty();
+        assertThat(McpServers.put("[]", server)).isEmpty();
+        assertThat(McpServers.parse(McpServers.put("  ", server).orElseThrow()).servers()).containsExactly(server);
+    }
+
     @Example
     void otherAgentsFilesRead() {
         var read = McpServers.parse("""

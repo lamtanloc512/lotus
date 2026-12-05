@@ -114,6 +114,82 @@ public sealed interface Json {
     }
 
     /**
+     * This value as JSON text, indented by two spaces, members in their order. Law ({@code JsonLawsTest}):
+     * {@code parse(v.render())} gives {@code v} back. A lone surrogate is written as an escape, so it survives.
+     */
+    default String render() {
+        var out = new StringBuilder();
+        write(this, out, "");
+        return out.toString();
+    }
+
+    private static void write(Json value, StringBuilder out, String indent) {
+        switch (value) {
+            case Str s -> quote(s.value(), out);
+            case Num n -> out.append(n.text());
+            case Bool b -> out.append(b.value());
+            case Null n -> out.append("null");
+            case Arr a -> {
+                if (a.items().isEmpty()) {
+                    out.append("[]");
+                    return;
+                }
+                var inner = indent + "  ";
+                out.append("[\n");
+                for (int i = 0; i < a.items().size(); i++) {
+                    out.append(inner);
+                    write(a.items().get(i), out, inner);
+                    out.append(i + 1 < a.items().size() ? ",\n" : "\n");
+                }
+                out.append(indent).append(']');
+            }
+            case Obj o -> {
+                if (o.fields().isEmpty()) {
+                    out.append("{}");
+                    return;
+                }
+                var inner = indent + "  ";
+                out.append("{\n");
+                int i = 0;
+                for (var e : o.fields().entrySet()) {
+                    out.append(inner);
+                    quote(e.getKey(), out);
+                    out.append(": ");
+                    write(e.getValue(), out, inner);
+                    out.append(++i < o.fields().size() ? ",\n" : "\n");
+                }
+                out.append(indent).append('}');
+            }
+        }
+    }
+
+    private static void quote(String text, StringBuilder out) {
+        out.append('"');
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    boolean paired = Character.isHighSurrogate(c) && i + 1 < text.length()
+                            && Character.isLowSurrogate(text.charAt(i + 1));
+                    if (paired) {
+                        out.append(c).append(text.charAt(++i));
+                    } else if (c < 0x20 || Character.isSurrogate(c)) {
+                        out.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        out.append(c);
+                    }
+                }
+            }
+        }
+        out.append('"');
+    }
+
+    /**
      * Reads {@code text} as one JSON value.
      *
      * @param text any string; null is not valid

@@ -153,6 +153,61 @@ public final class McpServers {
         return out.append("}}").toString();
     }
 
+    /**
+     * The settings file {@code json} with {@code server} added, or put in place of the one of its name; every other
+     * member, the other servers' and the file's own, stays as it was. A blank text is an empty file. Empty when
+     * {@code json} is not a JSON object, or its {@code mcpServers} is not one, so a file it cannot read is never
+     * overwritten. Laws ({@code McpServersLawsTest}): the file then reads the server; putting twice is putting once;
+     * {@link #remove} of its name gives the other members back.
+     */
+    public static java.util.Optional<String> put(String json, Server server) {
+        return edit(json, servers -> servers.put(server.name(), json(server)));
+    }
+
+    /** The settings file {@code json} without the server {@code name}; empty as for {@link #put}. */
+    public static java.util.Optional<String> remove(String json, String name) {
+        return edit(json, servers -> servers.remove(name));
+    }
+
+    private static java.util.Optional<String> edit(String json, java.util.function.Consumer<Map<String, Json>> change) {
+        var file = json.isBlank() ? java.util.Optional.of(new Json.Obj(Map.of())) : Json.object(json);
+        return file.flatMap(f -> {
+            var fields = new LinkedHashMap<>(f.fields());
+            var old = fields.getOrDefault("mcpServers", new Json.Obj(Map.of()));
+            if (!(old instanceof Json.Obj o)) {
+                return java.util.Optional.empty();
+            }
+            var servers = new LinkedHashMap<>(o.fields());
+            change.accept(servers);
+            fields.put("mcpServers", new Json.Obj(servers));
+            return java.util.Optional.of(new Json.Obj(fields).render() + "\n");
+        });
+    }
+
+    private static Json json(Server s) {
+        var fields = new LinkedHashMap<String, Json>();
+        if (s.kind() == Kind.STDIO) {
+            fields.put("command", new Json.Str(s.command()));
+            fields.put("args", new Json.Arr(s.args().stream().<Json>map(Json.Str::new).toList()));
+            if (!s.env().isEmpty()) {
+                fields.put("env", strings(s.env()));
+            }
+        } else {
+            fields.put("type", new Json.Str(s.kind() == Kind.SSE ? "sse" : "http"));
+            fields.put("url", new Json.Str(s.url()));
+            if (!s.headers().isEmpty()) {
+                fields.put("headers", strings(s.headers()));
+            }
+        }
+        return new Json.Obj(fields);
+    }
+
+    private static Json strings(Map<String, String> map) {
+        var fields = new LinkedHashMap<String, Json>();
+        new java.util.TreeMap<>(map).forEach((k, v) -> fields.put(k, new Json.Str(v)));
+        return new Json.Obj(fields);
+    }
+
     private static String object(Map<String, String> map) {
         var out = new StringBuilder("{");
         int i = 0;
