@@ -632,24 +632,44 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * @param lineTints    lines drawn on a background across the text area
          * @param onGutterMark sends the mark whose bar or triangle a press lands on; with it, the pointer over a bar
          *                     is the pointing hand and the bar widens
+         * @param inlays       text drawn inside lines that is not the text ({@link Inlay}), sorted by index
+         * @param paints       styles laid over the highlighter's colours ({@link Paints})
          * @param <M>          the message type
          */
         public record Inline<M>(List<InlineBlock<M>> blocks, List<LineTint> lineTints,
-                                java.util.Optional<Function<? super GutterMark, ? extends M>> onGutterMark) {
+                                java.util.Optional<Function<? super GutterMark, ? extends M>> onGutterMark,
+                                List<Inlay> inlays, Paints paints) {
             public Inline {
                 blocks = List.copyOf(blocks);
                 lineTints = List.copyOf(lineTints);
                 Objects.requireNonNull(onGutterMark, "onGutterMark");
+                Objects.requireNonNull(paints, "paints");
+                if (!sorted(inlays)) {
+                    var copy = new java.util.ArrayList<>(inlays);
+                    copy.sort(java.util.Comparator.comparingInt(Inlay::at));
+                    inlays = copy;
+                }
+                inlays = List.copyOf(inlays);
+            }
+
+            private static boolean sorted(List<Inlay> inlays) {
+                for (int i = 1; i < inlays.size(); i++) {
+                    if (inlays.get(i).at() < inlays.get(i - 1).at()) {
+                        return false;
+                    }
+                }
+                return true;
             }
 
             /** Nothing inline. */
             public static <M> Inline<M> none() {
-                return new Inline<>(List.of(), List.of(), java.util.Optional.empty());
+                return new Inline<>(List.of(), List.of(), java.util.Optional.empty(), List.of(), Paints.NONE);
             }
 
-            /** Whether there is anything: no blocks, no tints and no press handler means none. */
+            /** Whether there is anything: no blocks, tints, press handler, inlays or paints means none. */
             public boolean isEmpty() {
-                return blocks.isEmpty() && lineTints.isEmpty() && onGutterMark.isEmpty();
+                return blocks.isEmpty() && lineTints.isEmpty() && onGutterMark.isEmpty() && inlays.isEmpty()
+                        && paints.isEmpty();
             }
         }
 
@@ -956,19 +976,32 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** Shows {@code blocks} between the lines; see {@link InlineBlock}. */
         public Editor<M> blocks(List<InlineBlock<M>> blocks) {
             var i = assist.inline();
-            return withInline(new Inline<>(blocks, i.lineTints(), i.onGutterMark()));
+            return withInline(new Inline<>(blocks, i.lineTints(), i.onGutterMark(), i.inlays(), i.paints()));
         }
 
         /** Draws {@code tints}' lines on their backgrounds; see {@link LineTint}. */
         public Editor<M> lineTints(List<LineTint> tints) {
             var i = assist.inline();
-            return withInline(new Inline<>(i.blocks(), tints, i.onGutterMark()));
+            return withInline(new Inline<>(i.blocks(), tints, i.onGutterMark(), i.inlays(), i.paints()));
         }
 
         /** Sends {@code onPress} of the {@link GutterMark} whose bar a press lands on; see {@link Inline}. */
         public Editor<M> onGutterMark(Function<? super GutterMark, ? extends M> onPress) {
             var i = assist.inline();
-            return withInline(new Inline<>(i.blocks(), i.lineTints(), java.util.Optional.of(onPress)));
+            return withInline(new Inline<>(i.blocks(), i.lineTints(), java.util.Optional.of(onPress), i.inlays(),
+                    i.paints()));
+        }
+
+        /** Draws {@code inlays} inside the lines, before their indices; see {@link Inlay}. */
+        public Editor<M> inlays(List<Inlay> inlays) {
+            var i = assist.inline();
+            return withInline(new Inline<>(i.blocks(), i.lineTints(), i.onGutterMark(), inlays, i.paints()));
+        }
+
+        /** Lays {@code paints} over the highlighter's colours; see {@link Paints}. */
+        public Editor<M> paints(Paints paints) {
+            var i = assist.inline();
+            return withInline(new Inline<>(i.blocks(), i.lineTints(), i.onGutterMark(), i.inlays(), paints));
         }
 
         private Editor<M> withInline(Inline<M> inline) {

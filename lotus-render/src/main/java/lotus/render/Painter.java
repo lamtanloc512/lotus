@@ -383,6 +383,12 @@ public final class Painter {
         for (var g : view.guides()) {
             canvas.drawRect(rect(g), fill);
         }
+        for (var pill : view.pills()) {
+            fill.setColor(pill.color().argb());
+            var p = pill.rect();
+            canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(p.x(), p.y(), p.width(), p.height(),
+                    Math.min(4, p.height() / 3)), fill);
+        }
         for (var row : view.rows()) {
             text.drawRuns(canvas, row.text(), view.spec(), ink, row.runs(), view.left() + row.x(), row.y());
         }

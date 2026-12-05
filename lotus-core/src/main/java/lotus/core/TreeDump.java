@@ -102,6 +102,17 @@ public final class TreeDump {
                     }
                 }
                 var inline = ed.assist().inline();
+                if (!inline.inlays().isEmpty()) {
+                    out.append(" inlays=");
+                    var sep = "";
+                    for (var i : inline.inlays()) {
+                        out.append(sep).append(i.at()).append(":\"").append(quote(i.text())).append('"');
+                        sep = ",";
+                    }
+                }
+                if (!inline.paints().isEmpty()) {
+                    out.append(" paints=").append(inline.paints().size());
+                }
                 if (!inline.lineTints().isEmpty()) {
                     out.append(" lineTints=");
                     var sep = "";
