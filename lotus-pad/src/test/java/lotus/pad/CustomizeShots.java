@@ -53,6 +53,8 @@ final class CustomizeShots {
                   {"name": "figma", "source": {"source": "npm", "package": "@acme/figma"}, "description": "Reads designs"}]}""");
         plugin(market.resolve("lint"), "lint", "2.0.0", "Lints a change", List.of("lint"), List.of(), Map.of());
         plugin(market.resolve("release"), "release", "1.1.0", "Release notes", List.of(), List.of("release"), Map.of());
+        store.add(market.toString());
+        store.install("acme-tools", "lint");
         var connections = new AgentSetup.Connections(true, Map.of("docs", List.of("search", "fetch", "list"),
                 "plugin:code-review:github", List.of("get_pr", "list_commits", "create_review", "comment")), Map.of());
         for (var theme : new Theme[] {Theme.light(), Theme.dark()}) {
@@ -89,10 +91,15 @@ final class CustomizeShots {
                         .send(new Customize.Name("deploy")).send(new Customize.Detail("Ship the app to staging"))
                         .send(new Customize.Whose(true)).settle();
                 write(out, "customize-skill" + suffix, app, text, theme);
-                app.send(new Harness.CloseDialog()).send(new Customize.Add(Customize.Adding.PLUGIN))
-                        .send(new Customize.Detail(market.toString())).send(new Customize.Submit()).settle();
-                app.send(new Customize.Install("acme-tools", "lint")).settle();
+                app.send(new Harness.CloseDialog()).send(new Customize.Browse("acme-tools")).settle();
                 write(out, "customize-plugins" + suffix, app, text, theme);
+                app.send(new Harness.CloseDialog()).send(new Menus.ShowMenu(new Menus.AgentRow(
+                        new Customize.Row.PluginRow("code-review", "code-review", true)),
+                        new lotus.api.Anchor(1040, 330, 1200, 900, 20, 20))).settle();
+                write(out, "customize-menu" + suffix, app, text, theme);
+                app.send(new Menus.CloseMenu()).send(new Customize.Ask(new Customize.Row.PluginRow("code-review",
+                        "code-review", true))).settle();
+                write(out, "customize-remove" + suffix, app, text, theme);
                 app.send(new Harness.CloseDialog()).settle();
             }
         }

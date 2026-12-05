@@ -151,6 +151,87 @@ final class Customize {
     record Refused(String why) implements Msg {
     }
 
+    /** A row of the section that a menu acts on. */
+    sealed interface Row {
+
+        /** An installed plugin. */
+        record PluginRow(String id, String name, boolean enabled) implements Row {
+        }
+
+        /** A marketplace the user added. */
+        record MarketRow(String name) implements Row {
+        }
+
+        /** An MCP server, and whose it is. */
+        record ServerRow(String name, AgentSetup.Whose whose) implements Row {
+        }
+
+        /** A skill, command or subagent, its file and whose it is. */
+        record PartRow(NewParts.Kind kind, String name, Path file, AgentSetup.Whose whose) implements Row {
+        }
+    }
+
+    /**
+     * The dialog that asks before something is removed.
+     *
+     * @param row   what is removed
+     * @param busy  whether the disk is being changed
+     * @param error why the last try failed, or {@code ""}
+     */
+    record Removing(Row row, boolean busy, String error) implements Harness.Dialog {
+
+        Removing {
+            java.util.Objects.requireNonNull(row, "row");
+            java.util.Objects.requireNonNull(error, "error");
+        }
+    }
+
+    /** List the plugins of the marketplace {@code market} to install. */
+    record Browse(String market) implements Msg {
+    }
+
+    /** Fetch the marketplace {@code market} again. */
+    record Update(String market) implements Msg {
+    }
+
+    /** The marketplace {@code market} was fetched again. */
+    record Updated(String market, Path root, AgentSetup setup) implements Msg {
+    }
+
+    /** Ask before removing {@code row}. */
+    record Ask(Row row) implements Msg {
+    }
+
+    /** Remove what the dialog names. */
+    record Remove() implements Msg {
+    }
+
+    /** It was removed; the section reads as {@code setup}. */
+    record Removed(String what, Path root, AgentSetup setup) implements Msg {
+    }
+
+    /** Whether {@code row} may be removed from Lotuspad: a plugin's own servers and parts go with their plugin. */
+    static boolean removable(Row row) {
+        return switch (row) {
+            case Row.PluginRow p -> true;
+            case Row.MarketRow mk -> true;
+            case Row.ServerRow s -> s.whose() == AgentSetup.Whose.USER;
+            case Row.PartRow p -> p.whose() != AgentSetup.Whose.PLUGIN;
+        };
+    }
+
+    /**
+     * What moving part {@code p} to the Trash takes: a skill's folder when its file is the {@code SKILL.md} of a folder
+     * named after it, else the file itself.
+     */
+    static Path trashed(Row.PartRow p) {
+        var parent = p.file().getParent();
+        return p.kind() == NewParts.Kind.SKILL && p.file().getFileName().toString().equals("SKILL.md")
+                && parent != null && parent.getFileName() != null && parent.getParent() != null
+                && parent.getParent().getFileName() != null
+                && parent.getParent().getFileName().toString().equals("skills") ? parent : p.file();
+    }
+
     /** The folder the shown session works in. */
     static Path root(Pad.Model m) {
         var h = m.harness();
@@ -212,9 +293,96 @@ final class Customize {
                 yield open.map(file -> Harness.update(shown, new Harness.OpenInEditor(file.toString()), env))
                         .orElseGet(() -> Next.<Pad.Model, Pad.Msg>of(shown));
             }
-            case Refused(var why) -> form(m).map(f -> Next.<Pad.Model, Pad.Msg>of(dialog(m, f.failed(why))))
-                    .orElseGet(() -> Toasts.show(m, Kit.Tone.ERROR, "Could not add it", why));
+            case Refused(var why) -> {
+                var asking = removing(m);
+                if (asking.isPresent()) {
+                    var r = asking.get();
+                    yield Next.of(m.harness(h.dialog(java.util.Optional.of(new Removing(r.row(), false, why)))));
+                }
+                yield form(m).map(f -> Next.<Pad.Model, Pad.Msg>of(dialog(m, f.failed(why))))
+                        .orElseGet(() -> Toasts.show(m, Kit.Tone.ERROR, "Could not add it", why));
+            }
+            case Browse(var market) -> Next.of(dialog(m, new Form(Adding.PLUGIN, "", "", false, market, false, "")));
+            case Update(var market) -> {
+                var agent = env.agent();
+                var root = root(m);
+                yield Next.of(m, Cmd.perform(() -> {
+                    store(agent).refreshMarket(market);
+                    agent.reload();
+                    return new Updated(market, root, agent.setup(root));
+                }, r -> r.fold(u -> u, e -> new Failed("Could not update " + market, e))));
+            }
+            case Updated(var market, var root, var setup) -> Toasts.show(m.harness(h.layout(h.layout().chat(
+                    h.layout().chat().setup(root, setup)))), Kit.Tone.SUCCESS, "Updated " + market,
+                    setup.markets().stream().filter(s -> s.market().name().equals(market)).findFirst()
+                            .flatMap(lotus.agent.PluginStore.Shelf::list).map(l -> l.plugins().size())
+                            .map(n -> n == 1 ? "1 plugin" : n + " plugins").orElse(""));
+            case Ask(var row) -> removable(row)
+                    ? Next.of(m.harness(h.dialog(java.util.Optional.of(new Removing(row, false, "")))))
+                    : Next.of(m);
+            case Remove() -> removing(m).filter(r -> !r.busy()).map(r -> remove(m, r, env))
+                    .orElseGet(() -> Next.<Pad.Model, Pad.Msg>of(m));
+            case Removed(var what, var root, var setup) -> {
+                var stored = m.harness(h.layout(h.layout().chat(h.layout().chat().setup(root, setup))));
+                var closed = removing(stored).isPresent() ? stored.harness(stored.harness().dialog(java.util.Optional.empty()))
+                        : stored;
+                yield Toasts.show(closed, Kit.Tone.SUCCESS, what, "");
+            }
         };
+    }
+
+    private static java.util.Optional<Removing> removing(Pad.Model m) {
+        return m.harness().dialog().filter(Removing.class::isInstance).map(Removing.class::cast);
+    }
+
+    /** Removes what the dialog names off the UI thread, then reads the section again. */
+    private static Next<Pad.Model, Pad.Msg> remove(Pad.Model m, Removing r, Pad.Env env) {
+        var agent = env.agent();
+        var shell = env.shell();
+        var root = root(m);
+        var what = switch (r.row()) {
+            case Row.PluginRow p -> "Uninstalled " + p.name();
+            case Row.MarketRow mk -> "Removed " + mk.name();
+            case Row.ServerRow s -> "Removed " + s.name();
+            case Row.PartRow p -> "Moved " + p.name() + " to the Trash";
+        };
+        var row = r.row();
+        Cmd<Pad.Msg> work = Cmd.perform(() -> {
+            switch (row) {
+                case Row.PluginRow p -> store(agent).uninstall(p.id());
+                case Row.MarketRow mk -> store(agent).removeMarket(mk.name());
+                case Row.ServerRow s -> removeServer(settings(agent).resolve("mcp.json"), s.name());
+                case Row.PartRow p -> shell.trash(trashed(p));
+            }
+            agent.reload();
+            return new Removed(what, root, agent.setup(root));
+        }, x -> x.fold(done -> done, Refused::new));
+        return Next.of(m.harness(m.harness().dialog(java.util.Optional.of(new Removing(row, true, "")))), work);
+    }
+
+    /**
+     * Takes the server {@code name} out of the settings file {@code file}, keeping all else it holds; refuses a file it
+     * cannot read and a name it does not have. Writes a new file beside it, then moves it in place.
+     */
+    static void removeServer(Path file, String name) throws java.io.IOException {
+        if (!java.nio.file.Files.isRegularFile(file)) {
+            throw new java.io.IOException("There is no " + file.getFileName());
+        }
+        var text = java.nio.file.Files.readString(file);
+        if (lotus.agent.McpServers.parseEither(text).servers().stream().noneMatch(s -> s.name().equals(name))) {
+            throw new java.io.IOException("There is no server named " + name + " in " + file.getFileName());
+        }
+        var changed = lotus.agent.McpServers.remove(text, name).orElseThrow(() -> new java.io.IOException(
+                file.getFileName() + " is not a JSON object with an mcpServers object; fix it first"));
+        write(file, changed);
+    }
+
+    private static void write(Path file, String text) throws java.io.IOException {
+        java.nio.file.Files.createDirectories(file.getParent());
+        var next = file.resolveSibling(file.getFileName() + ".new");
+        java.nio.file.Files.writeString(next, text);
+        java.nio.file.Files.move(next, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }
 
     private static java.util.Optional<Form> form(Pad.Model m) {
@@ -307,11 +475,7 @@ final class Customize {
         }
         var changed = lotus.agent.McpServers.put(text, server).orElseThrow(() -> new java.io.IOException(
                 file.getFileName() + " is not a JSON object with an mcpServers object; fix it first"));
-        java.nio.file.Files.createDirectories(file.getParent());
-        var next = file.resolveSibling(file.getFileName() + ".new");
-        java.nio.file.Files.writeString(next, changed);
-        java.nio.file.Files.move(next, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        write(file, changed);
     }
 
     // ---- the view ----------------------------------------------------------------------------------
@@ -335,18 +499,22 @@ final class Customize {
             parts.add(group(k, "Plugins", ui.column(ui.each(setup.plugins(), AgentSetup.Plugin::id,
                     p -> plugin(k, setup, p))).gap(t.space(1))).key("plugins"));
         }
+        if (!setup.markets().isEmpty()) {
+            parts.add(group(k, "Marketplaces", ui.column(ui.each(setup.markets(), s -> s.market().name(),
+                    s -> market(k, setup, s))).gap(t.space(0.5f))).key("markets"));
+        }
         if (!setup.servers().isEmpty()) {
             parts.add(group(k, "MCP servers", ui.column(ui.each(setup.servers(), AgentSetup.Server::name,
                     s -> server(k, s))).gap(t.space(1))).key("servers"));
         }
         if (!setup.skills().isEmpty()) {
-            parts.add(group(k, "Skills", rows(k, Icons.SPARKLES, setup.skills())).key("skills"));
+            parts.add(group(k, "Skills", rows(k, NewParts.Kind.SKILL, Icons.SPARKLES, setup.skills())).key("skills"));
         }
         if (!setup.commands().isEmpty()) {
-            parts.add(group(k, "Commands", rows(k, Icons.HASH, setup.commands())).key("commands"));
+            parts.add(group(k, "Commands", rows(k, NewParts.Kind.COMMAND, Icons.HASH, setup.commands())).key("commands"));
         }
         if (!setup.agents().isEmpty()) {
-            parts.add(group(k, "Subagents", rows(k, Icons.BOT, setup.agents())).key("agents"));
+            parts.add(group(k, "Subagents", rows(k, NewParts.Kind.AGENT, Icons.BOT, setup.agents())).key("agents"));
         }
         for (int i = 0; i < Math.min(3, setup.problems().size()); i++) {
             parts.add(ui.row(k.icon(Icons.WARNING, 13).color(t.warning()),
@@ -425,6 +593,64 @@ final class Customize {
         return k.modal(scrim, panel);
     }
 
+    /** The dialog that asks before {@code r}'s row is removed: what goes, what stays, and whether it can come back. */
+    static Node<Pad.Msg> confirm(Removing r, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var cancel = new Harness.CloseDialog();
+        var go = new Remove();
+        var asked = asking(r.row());
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        parts.add(ui.row(k.icon(Icons.TRASH, 18).color(t.destructive()),
+                        k.text(asked.title(), Type.LG).fontWeight(FontWeight.SEMI_BOLD).grow(1).width(0))
+                .gap(t.space(2)).align(Align.CENTER).key("title"));
+        parts.add(k.text(asked.about(), Type.SM).color(t.mutedForeground()).key("about"));
+        if (!r.error().isEmpty()) {
+            parts.add(ui.row(k.icon(Icons.WARNING, 14).color(t.destructive()),
+                            k.text(r.error(), Type.SM).color(t.destructive()).grow(1))
+                    .gap(t.space(2)).align(Align.START).key("error"));
+        }
+        parts.add(ui.row(r.busy() ? k.spinner(14, t.mutedForeground()) : ui.row(), ui.spacer(),
+                        k.button("Cancel", cancel, Kit.Variant.GHOST, Kit.Size.SM),
+                        k.button(r.busy() ? "Working…" : asked.button(), go, r.busy() ? Kit.Variant.SECONDARY
+                                : Kit.Variant.DESTRUCTIVE, Kit.Size.SM))
+                .gap(t.space(2)).align(Align.CENTER).key("buttons"));
+        var panel = ui.column(parts).gap(t.space(4)).padding(t.space(6)).width(t.space(110)).shrinkTo(0)
+                .radius(t.radiusLg()).border(1, t.border()).background(t.background()).shadow(k.shadowLg())
+                .onKey("enter", go).onKey("escape", cancel);
+        var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(cancel);
+        return k.modal(scrim, panel);
+    }
+
+    /** What the removal dialog says about a row. */
+    record Asked(String title, String about, String button) {
+    }
+
+    static Asked asking(Row row) {
+        return switch (row) {
+            case Row.PluginRow p -> new Asked("Uninstall " + p.name() + "?", "Its skills, commands, subagents and MCP"
+                    + " servers go with it, and so does what it kept. You can install it again from its marketplace.",
+                    "Uninstall");
+            case Row.MarketRow mk -> new Asked("Remove the marketplace " + mk.name() + "?", "The plugins installed from"
+                    + " it stay installed and keep working; you cannot install more from it until you add it again.",
+                    "Remove");
+            case Row.ServerRow s -> new Asked("Remove the MCP server " + s.name() + "?", "It is taken out of"
+                    + " ~/.lotuspad/mcp.json; everything else in the file stays. The agent stops using it with its next"
+                    + " request.", "Remove");
+            case Row.PartRow p -> {
+                var what = switch (p.kind()) {
+                    case SKILL -> "skill";
+                    case COMMAND -> "command";
+                    case AGENT -> "subagent";
+                };
+                var gone = trashed(p);
+                yield new Asked("Move the " + what + " " + p.name() + " to the Trash?", (gone.equals(p.file())
+                        ? "The file " : "The folder ") + gone + (gone.equals(p.file()) ? " goes" : " and all it holds go")
+                        + " to the Trash, where you can restore it.", "Move to Trash");
+            }
+        };
+    }
+
     private static String title(Adding a) {
         return switch (a) {
             case MCP -> "Add MCP Server";
@@ -493,6 +719,7 @@ final class Customize {
                         k.text(p.market().isEmpty() ? p.version() : "@" + p.market()
                                 + (p.version().isEmpty() ? "" : " · " + p.version()), Type.XS)
                                 .color(t.mutedForeground()).maxLines(1).giveUp(2).grow(1),
+                        more(k, new Row.PluginRow(p.id(), p.name(), p.enabled()), "More for " + p.name()),
                         k.toggle(p.enabled(), new Turn(p.id(), !p.enabled())))
                 .gap(t.space(2)).align(Align.CENTER);
         var lines = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -504,7 +731,36 @@ final class Customize {
             lines.add(k.text("Not used here: " + String.join(", ", p.unused()), Type.XS).color(t.mutedForeground())
                     .maxLines(1).key("unused"));
         }
-        return ui.column(lines).gap(t.space(0.5f)).padding(Insets.symmetric(t.space(1), t.space(2)));
+        var row = new Row.PluginRow(p.id(), p.name(), p.enabled());
+        return ui.column(lines).gap(t.space(0.5f)).padding(Insets.symmetric(t.space(1), t.space(2)))
+                .onContextMenu(at -> new Menus.ShowMenu(new Menus.AgentRow(row), at));
+    }
+
+    /** A button that opens the menu of {@code row}. */
+    private static Node<Pad.Msg> more(Kit<Pad.Msg> k, Row row, String tip) {
+        return k.iconMenuButton(Icons.ELLIPSIS, at -> new Menus.ShowMenu(new Menus.AgentRow(row), at), Kit.Size.XS)
+                .tooltip(tip);
+    }
+
+    /** A marketplace: how many plugins it lists, or why it cannot be read; a press lists them to install. */
+    private static Node<Pad.Msg> market(Kit<Pad.Msg> k, AgentSetup setup, lotus.agent.PluginStore.Shelf s) {
+        var ui = k.ui();
+        var t = k.theme();
+        var name = s.market().name();
+        var listed = s.list().map(l -> l.plugins().size());
+        long installed = setup.plugins().stream().filter(p -> p.market().equals(name)).count();
+        var status = listed.map(n -> (n == 1 ? "1 plugin" : n + " plugins") + (installed > 0 ? " · " + installed
+                + " installed" : "")).orElse(s.problems().isEmpty() ? "Cannot be read" : s.problems().getFirst());
+        var row = new Row.MarketRow(name);
+        return k.item(Kit.Size.SM, false, List.of(
+                        k.icon(Icons.PACKAGE, 13).color(t.mutedForeground()),
+                        k.text(name, Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
+                        k.text(status, Type.XS).color(listed.isPresent() ? t.mutedForeground() : t.warning())
+                                .maxLines(1).giveUp(2).grow(1),
+                        more(k, row, "More for " + name)))
+                .onPress(new Browse(name))
+                .onContextMenu(at -> new Menus.ShowMenu(new Menus.AgentRow(row), at))
+                .tooltip(s.market().where());
     }
 
     private static Node<Pad.Msg> server(Kit<Pad.Msg> k, AgentSetup.Server s) {
@@ -526,11 +782,14 @@ final class Customize {
                         k.text(status, Type.XS).color(s.state() == AgentSetup.State.FAILED ? t.destructive()
                                 : t.mutedForeground()).maxLines(1).giveUp(3))
                 .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
-        return s.state() == AgentSetup.State.CONNECTED ? row.tooltip(String.join(", ", s.tools()))
-                : s.state() == AgentSetup.State.FAILED ? row.tooltip(s.why()) : row;
+        var menu = new Row.ServerRow(s.name(), s.origin().whose());
+        var shown = row.onContextMenu(at -> new Menus.ShowMenu(new Menus.AgentRow(menu), at));
+        return s.state() == AgentSetup.State.CONNECTED ? shown.tooltip(String.join(", ", s.tools()))
+                : s.state() == AgentSetup.State.FAILED ? shown.tooltip(s.why()) : shown;
     }
 
-    private static Node<Pad.Msg> rows(Kit<Pad.Msg> k, lotus.api.Icon icon, List<AgentSetup.Part> parts) {
+    private static Node<Pad.Msg> rows(Kit<Pad.Msg> k, NewParts.Kind kind, lotus.api.Icon icon,
+                                      List<AgentSetup.Part> parts) {
         var ui = k.ui();
         var t = k.theme();
         return ui.column(ui.each(parts, p -> p.name() + "@" + p.file(), p -> k.item(Kit.Size.SM, false, List.of(
@@ -538,6 +797,8 @@ final class Customize {
                         k.text(p.name(), Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
                         k.text(p.origin().label(), Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(2).grow(1)))
                 .onPress(new OpenPart(p.file()))
+                .onContextMenu(at -> new Menus.ShowMenu(new Menus.AgentRow(new Row.PartRow(kind, p.name(), p.file(),
+                        p.origin().whose())), at))
                 .tooltip(p.description().isEmpty() ? p.file().toString() : p.description())));
     }
 }

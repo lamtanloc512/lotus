@@ -41,11 +41,15 @@ final class Menus {
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
             Project, Branches, GitFile, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout, TerminalTab,
-            Selection, Controls, AddToAgent {
+            Selection, Controls, AddToAgent, AgentRow {
     }
 
     /** The Customize section's +: what may be added for the agent ({@link Customize}). */
     record AddToAgent() implements Target {
+    }
+
+    /** A row of the Customize section: turn it on or off, update, open, or remove it ({@link Customize}). */
+    record AgentRow(Customize.Row row) implements Target {
     }
 
     /** The editor bar's Selection menu: selections and carets, places to go, lines to move ({@link Toolbar}). */
@@ -707,6 +711,39 @@ final class Menus {
                 for (var a : Customize.Adding.values()) {
                     out.add(item(a == Customize.Adding.PLUGIN ? "Plugins and Marketplaces…" : a.label + "…",
                             new Customize.Add(a)).icon(a.icon));
+                }
+            }
+            case AgentRow(var row) -> {
+                boolean removable = Customize.removable(row);
+                switch (row) {
+                    case Customize.Row.PluginRow p -> {
+                        out.add(MenuEntry.header(p.name()));
+                        out.add(item(p.enabled() ? "Turn Off" : "Turn On", new Customize.Turn(p.id(), !p.enabled()))
+                                .icon(p.enabled() ? Icons.EYE_OFF : Icons.EYE));
+                        out.add(MenuEntry.separator());
+                        out.add(item("Uninstall\u2026", new Customize.Ask(row)).icon(Icons.TRASH).destructive());
+                    }
+                    case Customize.Row.MarketRow mk -> {
+                        out.add(MenuEntry.header(mk.name()));
+                        out.add(item("Browse Plugins\u2026", new Customize.Browse(mk.name())).icon(Icons.PACKAGE));
+                        out.add(item("Update", new Customize.Update(mk.name())).icon(Icons.REFRESH));
+                        out.add(MenuEntry.separator());
+                        out.add(item("Remove\u2026", new Customize.Ask(row)).icon(Icons.TRASH).destructive());
+                    }
+                    case Customize.Row.ServerRow s -> {
+                        out.add(MenuEntry.header(s.name()));
+                        var remove = item("Remove\u2026", new Customize.Ask(row)).icon(Icons.TRASH).enabled(removable);
+                        out.add(removable ? remove.destructive() : remove.detail("Comes with its plugin"));
+                    }
+                    case Customize.Row.PartRow p -> {
+                        out.add(MenuEntry.header(p.name()));
+                        out.add(item("Open", new Customize.OpenPart(p.file())).icon(Icons.FILE));
+                        out.add(item(finder(), new Reveal(p.file())).icon(Icons.FOLDER_OPEN));
+                        out.add(MenuEntry.separator());
+                        var trash = item("Move to Trash\u2026", new Customize.Ask(row)).icon(Icons.TRASH)
+                                .enabled(removable);
+                        out.add(removable ? trash.destructive() : trash.detail("Comes with its plugin"));
+                    }
                 }
             }
             case History() -> {
