@@ -3134,8 +3134,9 @@ public final class Interaction {
         var bars = new ArrayList<Scrollbar>();
         Scrolling.boxes(laidOut).forEach((id, box) -> {
             float max = Scrolling.maxOffset(box);
-            var b = measured.offsets().isEmpty() ? box.bounds()
-                    : FocusTree.find(measured, id).map(measured::screen).orElse(box.bounds());
+            var found = FocusTree.find(measured, id);
+            var b = measured.offsets().isEmpty() ? box.bounds() : found.map(measured::screen).orElse(box.bounds());
+            var path = found.map(FocusTree.Target::path).orElse(List.of());
             if (max > 0 && b.height() > 2 * SCROLLBAR) {
                 float alpha = 1;
                 if (platform == Platform.MAC) {
@@ -3147,7 +3148,10 @@ public final class Interaction {
                     float track = b.height() - 4;
                     float length = Math.max(2 * SCROLLBAR, track * b.height() / (b.height() + max));
                     float top = b.y() + 2 + (track - length) * offset(state, id, box) / max;
-                    bars.add(new Scrollbar(new Rect(b.right() - SCROLLBAR - 2, top, SCROLLBAR, length), alpha));
+                    var bar = new Rect(b.right() - SCROLLBAR - 2, top, SCROLLBAR, length);
+                    if (!covered(path, bar)) {
+                        bars.add(new Scrollbar(bar, alpha));
+                    }
                 }
             }
             float maxX = Scrolling.maxOffsetX(box);
@@ -3162,7 +3166,10 @@ public final class Interaction {
                     float track = b.width() - 4;
                     float length = Math.max(2 * SCROLLBAR, track * b.width() / (b.width() + maxX));
                     float left = b.x() + 2 + (track - length) * offsetX(state, id, box) / maxX;
-                    bars.add(new Scrollbar(new Rect(left, b.bottom() - SCROLLBAR - 2, length, SCROLLBAR), alpha));
+                    var bar = new Rect(left, b.bottom() - SCROLLBAR - 2, length, SCROLLBAR);
+                    if (!covered(path, bar)) {
+                        bars.add(new Scrollbar(bar, alpha));
+                    }
                 }
             }
         });
@@ -3259,6 +3266,41 @@ public final class Interaction {
             }
         }
         return -1;
+    }
+
+    /**
+     * Whether something drawn after the scrolling box at the end of {@code path} (a later sibling of the box or of an
+     * ancestor: a dialog, a menu, a scrim over it) paints a background where its thumb {@code bar} would be: the thumb
+     * is drawn over the whole tree, so it would show through that layer. Pure.
+     */
+    static <M> boolean covered(List<LayoutBox<M>> path, Rect bar) {
+        var at = bar.center();
+        for (int i = path.size() - 2; i >= 0; i--) {
+            var siblings = path.get(i).children();
+            int self = siblings.indexOf(path.get(i + 1));
+            for (int k = self + 1; k > 0 && k < siblings.size(); k++) {
+                if (paints(siblings.get(k), at)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Whether {@code box} or a box inside it (within its bounds) fills a background under {@code at}. */
+    private static boolean paints(LayoutBox<?> box, Point at) {
+        if (!box.bounds().contains(at)) {
+            return false;
+        }
+        if (styleOf(box.node()).background().filter(c -> c.alpha() > 0).isPresent()) {
+            return true;
+        }
+        for (var c : box.children()) {
+            if (paints(c, at)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Style styleOf(Node<?> node) {
