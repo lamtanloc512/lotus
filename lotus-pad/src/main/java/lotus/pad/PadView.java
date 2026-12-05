@@ -509,7 +509,7 @@ final class PadView {
     }
 
     /** Where a dragged tab would land in a tab strip: a short upright bar in the accent colour. */
-    private static Node.Box<Msg> dropBar(Kit<Msg> k) {
+    static Node.Box<Msg> dropBar(Kit<Msg> k) {
         var t = k.theme();
         return k.ui().row().width(2).height(k.metrics(Kit.Size.SM).height()).radius(1).background(t.primary());
     }

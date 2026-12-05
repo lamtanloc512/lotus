@@ -1057,15 +1057,34 @@ final class Terminals {
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.TerminalTab(tab.id(), false), a))
                     .key("terminal-" + tab.id()));
         }
+        // where a dragged tab would land among the panel's tabs: a bar before the tab it goes before, or after the last
+        var drop = m.panes().drop();
+        var landsBefore = drop.flatMap(Panes.Drop::dockBefore);
+        boolean landsAtEnd = drop.filter(x -> x.dock() && x.dockBefore().isEmpty()).isPresent();
         for (var d : docked) {
             boolean shown = doc.filter(x -> x.id() == d.id()).isPresent();
             int index = m.docs().indexOf(d);
-            pills.add(k.tab(PadView.fileGlyph(k, d.name(), PadView.GLYPH), d.title(), shown, d.preview(),
+            var pill = k.tab(PadView.fileGlyph(k, d.name(), PadView.GLYPH), d.title(), shown, d.preview(),
                             k.iconButton(Icons.X, new Pad.Close(index), Kit.Size.XS), new Panes.DockShow(d.id()))
                     .onMiddlePress(new Pad.Close(index))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Tab(index), a))
-                    .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(Panes.DOCK, d.id(), drag))
-                    .key("docked-" + d.id()));
+                    .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(Panes.DOCK, d.id(), drag));
+            if (drop.filter(x -> x.from() == Panes.DOCK && x.doc() == d.id()).isPresent()) {
+                pill = pill.opacity(0.45f); // the tab being dragged, faded where it was: its pill is at the pointer
+            }
+            boolean onto = landsBefore.filter(b -> b == d.id()).isPresent();
+            // the dragged tab takes this one's place: after it when it comes from before it, else before it
+            boolean after = onto && Panes.after(m.docs(), Pad.Tab::id, drop.get().doc(), d.id());
+            if (onto && !after) {
+                pills.add(PadView.dropBar(k).key("dock-drop-bar"));
+            }
+            pills.add(pill.key(Panes.dockedKey(d.id())));
+            if (after) {
+                pills.add(PadView.dropBar(k).key("dock-drop-bar"));
+            }
+        }
+        if (landsAtEnd) {
+            pills.add(PadView.dropBar(k).key("dock-drop-bar"));
         }
         Node<Pad.Msg> note = ui.row();
         Node<Pad.Msg> crumbs = ui.row();
