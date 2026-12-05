@@ -150,6 +150,9 @@ final class HarnessView {
         }
         keyed.addAll(transcript(m, s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k));
         summary(m, s, k).ifPresent(card -> keyed.add(entering(card, k).key("summary")));
+        if (h.layout().asksGit(s.id())) {
+            keyed.add(entering(gitAsk(m, s, k), k).key("git-ask"));
+        }
         if (s.phase() == Session.Phase.ASKING) {
             keyed.add(entering(approval(s, k), k).key("asking"));
         } else if (s.phase() == Session.Phase.RUNNING && !lives(s)) {
@@ -161,6 +164,28 @@ final class HarnessView {
         // what went wrong or finished shows as a notification in the corner, not as a line here
         return ui.column(header(m, k).key("header"), transcript.key("transcript-" + s.id()), composer(m, k).key("composer"))
                 .grow(1);
+    }
+
+    /**
+     * The card that asks, under session {@code s}'s conversation, to let its backend's sandbox write the repository's
+     * {@code .git}, which a command just failed to: Allow adds the folder to the backend's settings and has the agent
+     * try again ({@link Harness#askGit}); Not now leaves it.
+     */
+    static Node<Pad.Msg> gitAsk(Pad.Model m, Session s, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        return ui.column(
+                ui.row(k.icon(Icons.LOCK, 14).color(t.foreground()),
+                        k.text("The agent cannot write this repository's .git", Type.SM).fontWeight(FontWeight.MEDIUM)
+                                .color(t.foreground())).gap(t.space(1.5f)).align(Align.CENTER).key("title"),
+                k.text("Its sandbox keeps .git read-only, so branches, worktrees and commits fail. Allow it from now on?"
+                        + " Lotuspad adds the folder to its sandbox's settings and asks it to try again.", Type.SM)
+                        .color(t.mutedForeground()).key("said"),
+                ui.row(k.button("Allow", new Harness.AnswerGit(s.id(), true), Kit.Variant.PRIMARY, Kit.Size.SM),
+                        k.button("Not now", new Harness.AnswerGit(s.id(), false), Kit.Variant.GHOST, Kit.Size.SM))
+                        .gap(t.space(2)).align(Align.CENTER).key("actions"))
+                .gap(t.space(2)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border())
+                .background(t.card());
     }
 
     /**
@@ -641,6 +666,11 @@ final class HarnessView {
         var chat = h.layout().chat();
         var upper = new ArrayList<Node.Keyed<Pad.Msg>>();
         upper.add(section(k, chat, Chat.Section.SESSION, "", ui.row(), facts(m, k)).key("session"));
+        var root = h.layout().root(s.id(), m.root());
+        SessionTrees.repo(root, m.projects()).flatMap(git -> TREES.get(new TreesKey(s.id(), new Same(s.items()),
+                        new Same(s.changes()), root, git, new Hashed(k.theme())), key -> trees(s, root, git, k)))
+                .ifPresent(w -> upper.add(section(k, chat, Chat.Section.WORKTREES, w.count(), ui.row(), w.rows())
+                        .key("worktrees")));
         lotus.agent.PlanReview.latest(s.items()).ifPresent(p -> upper.add(section(k, chat, Chat.Section.PLAN,
                 planCount(p), ui.row(), planBody(p, s.busy(), k)).key("plan")));
         if (!s.agents().isEmpty()) {
@@ -808,6 +838,49 @@ final class HarnessView {
                     .gap(t.space(2)).align(Align.START).key(i++));
         }
         return ui.column(rows).gap(t.space(1.5f));
+    }
+
+    /** The Worktrees section's rows and what its header counts. */
+    private record Trees(String count, Node<Pad.Msg> rows) {
+    }
+
+    /** What the Worktrees section is drawn from: the session's items and changes, its folder, git's checkouts. */
+    private record TreesKey(String session, Same items, Same changes, java.nio.file.Path root, Projects.Git git,
+                            Hashed theme) {
+    }
+
+    /** The Worktrees sections drawn lately: the same session and checkouts draw the same rows. */
+    private static final Memo<TreesKey, Optional<Trees>> TREES = new Memo<>(64, 64, c -> 1);
+
+    /**
+     * The checkouts {@code s} works in ({@link SessionTrees}), its own first: each its branch, where it is beside the
+     * session's own, and the files the session changed there; a press opens it as the folder.
+     */
+    private static Optional<Trees> trees(Session s, java.nio.file.Path root, Projects.Git git, Kit<Pad.Msg> k) {
+        var trees = SessionTrees.of(s, root, git);
+        if (trees.isEmpty()) {
+            return Optional.empty();
+        }
+        var ui = k.ui();
+        var t = k.theme();
+        var home = trees.getFirst().worktree().path();
+        var rows = ui.column(ui.each(trees, w -> w.worktree().path().toString(), w -> {
+            var where = SessionTrees.shown(w.worktree().path(), home) + (w.home() ? "  ·  this session's folder" : "");
+            var detached = w.worktree().branch().isEmpty();
+            return k.item(Kit.Size.DEFAULT, false, List.of(
+                            k.icon(Icons.GIT_BRANCH, 13).color(w.home() ? t.foreground() : t.mutedForeground()),
+                            ui.column(k.text(w.worktree().label() + (detached ? " (detached)" : ""), Type.XS)
+                                            .fontFamily(t.fonts().mono()).fontWeight(FontWeight.MEDIUM)
+                                            .color(t.foreground()).maxLines(1).keepEnd(),
+                                    k.text(where, Type.XS).color(t.mutedForeground()).maxLines(1).keepEnd())
+                                    .width(0).grow(1),
+                            k.text(w.files() == 0 ? "" : w.files() == 1 ? "1 file" : w.files() + " files", Type.XS)
+                                    .color(t.mutedForeground()).noWrap()))
+                    .height(t.space(10)).onPress(new Projects.Open(w.worktree().path()))
+                    .tooltip("Open " + w.worktree().path());
+        })).gap(t.space(0.25f));
+        var count = trees.size() == 1 ? trees.getFirst().worktree().label() : trees.size() + " worktrees";
+        return Optional.of(new Trees(count, rows));
     }
 
     /** The Commands section's rows and how many commands they show. */

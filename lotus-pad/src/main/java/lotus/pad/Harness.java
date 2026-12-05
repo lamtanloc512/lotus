@@ -345,13 +345,18 @@ final class Harness {
      *                keeps its own whatever another chooses (the others run on the port's, {@link Harness#settingsOf})
      * @param runs    the run each busy session's events are taken from: a run stopped by the user ends at once in the
      *                window and what its backend still says is dropped ({@link Ran}, {@link StopDue})
+     * @param gitAsks whether each session asks to let its backend's sandbox write the repository's {@code .git}
+     *                ({@code true}), or
+     *                was answered and asks no more this run ({@code false}) ({@link #askGit})
      */
     record Layout(List<String> tabs, boolean right, Chat chat, int base, Map<String, java.nio.file.Path> roots,
                   Map<String, List<String>> queued, Map<String, Integer> elapsed, Map<String, String> status,
                   Map<String, String> sending, Map<String, Compaction.State> summaries,
                   Map<String, List<String>> steers, boolean otherRight,
-                  Map<String, lotus.agent.scope.AgentSettings> picks, Map<String, Long> runs) {
+                  Map<String, lotus.agent.scope.AgentSettings> picks, Map<String, Long> runs,
+                  Map<String, Boolean> gitAsks) {
         Layout {
+            gitAsks = Map.copyOf(gitAsks);
             picks = Map.copyOf(picks);
             runs = Map.copyOf(runs);
             sending = Map.copyOf(sending);
@@ -380,7 +385,7 @@ final class Harness {
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, Chat chat, int base) {
             this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), false,
-                    Map.of(), Map.of());
+                    Map.of(), Map.of(), Map.of());
         }
 
         /** The model settings session {@code id} runs on, if it chose or ran on any. */
@@ -396,7 +401,7 @@ final class Harness {
             var map = new HashMap<>(picks);
             map.put(id, settings);
             return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-                    otherRight, map, runs);
+                    otherRight, map, runs, gitAsks);
         }
 
         /** The run session {@code id}'s events are taken from ({@link Ran}), if any. */
@@ -412,7 +417,7 @@ final class Harness {
             var map = new HashMap<>(runs);
             run.ifPresentOrElse(r -> map.put(id, r), () -> map.remove(id));
             return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-                    otherRight, picks, map);
+                    otherRight, picks, map, gitAsks);
         }
 
         /**
@@ -421,7 +426,7 @@ final class Harness {
          */
         Layout swapped() {
             return otherRight == right ? this : new Layout(tabs, otherRight, chat, base, roots, queued, elapsed, status,
-                    sending, summaries, steers, right, picks, runs);
+                    sending, summaries, steers, right, picks, runs, gitAsks);
         }
 
         /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -435,7 +440,7 @@ final class Harness {
             seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
             var was = elapsed.get(id);
             var c = seconds.isEmpty() && was != null ? chat.took(id, was) : chat;
-            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight, picks, runs);
+            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
         }
 
         private Map<String, String> withoutStatus(String id) {
@@ -458,7 +463,7 @@ final class Harness {
             if (!text.isEmpty()) {
                 map.put(id, text);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight, picks, runs);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight, picks, runs, gitAsks);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -473,7 +478,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
         }
 
         Layout opened(String id) {
@@ -482,31 +487,31 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
         }
 
         /** The right-hand panel of the view not shown open, or not. */
         Layout otherRight(boolean on) {
             return on == otherRight ? this : new Layout(tabs, right, chat, base, roots, queued, elapsed, status,
-                    sending, summaries, steers, on, picks, runs);
+                    sending, summaries, steers, on, picks, runs, gitAsks);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
+            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
         }
 
         Layout chat(Chat c) {
-            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
+            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
+            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -518,7 +523,7 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
+            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
         }
 
         /**
@@ -533,7 +538,7 @@ final class Harness {
         Layout steers(String id, List<String> list) {
             var map = new HashMap<>(steers);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight, picks, runs);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight, picks, runs, gitAsks);
         }
 
         /** The steer session {@code id}'s backend is being asked to take, if one is. */
@@ -545,7 +550,7 @@ final class Harness {
         Layout sending(String id, Optional<String> steer) {
             var map = new HashMap<>(sending);
             steer.ifPresentOrElse(x -> map.put(id, x), () -> map.remove(id));
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight, picks, runs);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight, picks, runs, gitAsks);
         }
     
         /** Where the summary of session {@code id} stands. */
@@ -561,7 +566,19 @@ final class Harness {
             } else {
                 map.put(id, s);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight, picks, runs);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight, picks, runs, gitAsks);
+        }
+
+        /** Whether session {@code id} asks to let its backend's sandbox write the repository's {@code .git}. */
+        boolean asksGit(String id) {
+            return gitAsks.getOrDefault(id, false);
+        }
+
+        /** Session {@code id} asking to let its sandbox write {@code .git} ({@code true}), or answered ({@code false}). */
+        Layout gitAsk(String id, boolean asking) {
+            var map = new HashMap<>(gitAsks);
+            map.put(id, asking);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, map);
         }
     }
 
@@ -786,6 +803,14 @@ final class Harness {
 
     /** Something the agent reported in session {@code session}. */
     record Event(String session, AgentEvent event) implements Msg {
+    }
+
+    /** Let session {@code session}'s backend write its repository's {@code .git}, as it asks ({@link #askGit}), or not. */
+    record AnswerGit(String session, boolean allow) implements Msg {
+    }
+
+    /** Session {@code session}'s backend's settings let it write this {@code .git} folder now, or why not. */
+    record GitAllowed(String session, Result<Path> dir) implements Msg {
     }
 
     /** A run's command ended (normally the agent has already said so). */
@@ -1340,6 +1365,8 @@ final class Harness {
                     next = drain(next, id, env);
                 }
                 next = release(next, id, env); // a command started: what waits to steer goes in
+                next = askGit(next, id, event, env);
+                next = rereadTrees(next, id, event, env);
                 next = AgentFiles.refresh(next, m, id, event, env); // the folder panel and quick open see what it made
                 next = Previews.refresh(next, m, id, event); // and the files the panel shows
                 next = told(next, id, event);
@@ -1347,6 +1374,27 @@ final class Harness {
                 yield event instanceof AgentEvent.Finished || event instanceof AgentEvent.Approval
                         ? keep(next, id, env) : next;
             }
+            case AnswerGit(var id, var allow) -> {
+                var asked = m.harness(h.layout(h.layout().gitAsk(id, false)));
+                if (!allow || h.byId(id).isEmpty()) {
+                    yield Next.of(asked);
+                }
+                var root = h.layout().root(id, m.root());
+                var backend = port.backend(h.layout().pick(id).orElseGet(port::settings));
+                yield Next.of(asked, Cmd.perform(() -> port.allowGitWrites(backend, root), r -> new GitAllowed(id, r)));
+            }
+            case GitAllowed(var id, var dir) -> dir.fold(d -> {
+                var s = h.byId(id);
+                if (s.isEmpty()) {
+                    return Next.<Pad.Model, Pad.Msg>of(m);
+                }
+                var pick = h.layout().pick(id).orElseGet(port::settings);
+                var file = port.sandboxSettings(port.backend(pick)).map(f -> " (" + f + ")").orElse("");
+                var told = h.put(Session.apply(s.get(), new AgentEvent.Note(backend(pick) + " may write " + d
+                        + " now" + file + ".")));
+                var retry = told.layout(queued(told.layout(), id, List.of(RETRY_GIT), true));
+                return keep(drain(Next.of(m.harness(retry)), id, env), id, env);
+            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not let the agent write .git", e));
             case Ended(var id, var outcome) -> {
                 var ended = h.byId(id).filter(s -> s.phase() == Session.Phase.RUNNING).map(s -> {
                     // the agent ends every run itself; a command that failed outside it ends the session here
@@ -2263,6 +2311,66 @@ final class Harness {
         var m = next.state();
         var h = m.harness();
         return Next.of(m.harness(h.library(h.library().reopened(id, file(h, id, env.sessions())))), next.cmd());
+    }
+
+    /**
+     * {@code next} asking git again for the checkouts of session {@code id}'s repository when {@code event} may have
+     * changed them: a command that ran git ended, or the turn did. The Overview's Worktrees follow
+     * ({@link SessionTrees}).
+     */
+    static Next<Pad.Model, Pad.Msg> rereadTrees(Next<Pad.Model, Pad.Msg> next, String id, AgentEvent event,
+                                                Pad.Env env) {
+        var m = next.state();
+        var s = m.harness().byId(id);
+        boolean git = switch (event) {
+            case AgentEvent.Finished _ -> true;
+            case AgentEvent.ToolResult(var call, var output, var outcome) -> s.map(x -> ranGit(x, call)).orElse(false);
+            default -> false;
+        };
+        if (!git || s.isEmpty()) {
+            return next;
+        }
+        var root = m.harness().layout().root(id, m.root());
+        var owner = SessionTrees.repo(root, m.projects())
+                .map(g -> g.worktrees().getFirst().path())
+                .flatMap(p -> m.projects().owner(p).or(() -> Optional.of(p)))
+                .orElse(m.projects().owner(root).orElse(root));
+        return Next.of(m, Cmd.batch(next.cmd(), Projects.read(owner, env)));
+    }
+
+    /** Whether call {@code call} of {@code s} is a command that runs git; looked for from the newest item back. */
+    private static boolean ranGit(Session s, String call) {
+        var items = s.items();
+        for (int i = items.size() - 1; i >= 0; i--) {
+            if (items.get(i) instanceof Session.Tool t && t.call().equals(call)) {
+                return t.name().equals("execute") && t.input().contains("git ");
+            }
+        }
+        return false;
+    }
+
+    /** What a session tells its agent once its sandbox's settings let it write {@code .git}. */
+    static final String RETRY_GIT = "Lotuspad let your sandbox write this repository's .git folder. Try again.";
+
+    /**
+     * {@code next} asking, in session {@code id}, to let its backend write the repository's {@code .git} when
+     * {@code event} says a command failed there ({@link lotus.agent.SandboxWrites#deniedGit}) and the backend runs
+     * commands in a sandbox ({@link AgentPort#sandboxSettings}). Once a run: an answered session asks no more.
+     */
+    static Next<Pad.Model, Pad.Msg> askGit(Next<Pad.Model, Pad.Msg> next, String id, AgentEvent event, Pad.Env env) {
+        var h = next.state().harness();
+        var inner = event;
+        while (inner instanceof AgentEvent.Within(var agent, var e)) {
+            inner = e;
+        }
+        if (!(inner instanceof AgentEvent.ToolResult(var call, var output, var outcome))
+                || outcome != AgentEvent.Outcome.FAILED || h.layout().gitAsks().containsKey(id)
+                || !lotus.agent.SandboxWrites.deniedGit(output)) {
+            return next;
+        }
+        var port = env.agent();
+        var sandboxed = port.sandboxSettings(port.backend(h.layout().pick(id).orElseGet(port::settings))).isPresent();
+        return sandboxed ? Next.of(next.state().harness(h.layout(h.layout().gitAsk(id, true))), next.cmd()) : next;
     }
 
     /**

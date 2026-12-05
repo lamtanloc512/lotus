@@ -465,8 +465,7 @@ public final class Codex {
         int unmeasured = lotus.agent.Context.UNMEASURED;
         parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.SYSTEM, "Codex's prompt", "Codex", unmeasured,
                 every, "Codex writes it and does not show it"));
-        var env = System.getenv("CODEX_HOME");
-        var home = env == null || env.isBlank() ? Path.of(System.getProperty("user.home"), ".codex") : Path.of(env);
+        var home = home();
         var dir = root.toAbsolutePath().normalize();
         for (var file : java.util.List.of(home.resolve("AGENTS.md"), dir.resolve("AGENTS.md"))) {
             if (java.nio.file.Files.isRegularFile(file)) {
@@ -484,7 +483,7 @@ public final class Codex {
         parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.TOOL, "Codex's tools", "Codex", unmeasured,
                 every, "A shell, patches, the plan, and what the settings add"));
         try {
-            var config = java.nio.file.Files.readString(home.resolve("config.toml"));
+            var config = java.nio.file.Files.readString(config());
             for (var server : mcpServers(config)) {
                 parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.MCP, server, "config.toml", unmeasured,
                         every, ""));
@@ -493,6 +492,49 @@ public final class Codex {
             // no config: no servers
         }
         return new lotus.agent.Context(parts, "Codex keeps its thread on OpenAI's side, which caches it.");
+    }
+
+    /** Codex's own folder: {@code $CODEX_HOME}, else {@code ~/.codex}. */
+    static Path home() {
+        var env = System.getenv("CODEX_HOME");
+        return env == null || env.isBlank() ? Path.of(System.getProperty("user.home"), ".codex") : Path.of(env);
+    }
+
+    /** Codex's settings file, which it and Lotuspad read: {@code config.toml} in {@link #home()}. */
+    public static Path config() {
+        return home().resolve("config.toml");
+    }
+
+    /**
+     * The absolute folders Codex's settings let the {@code workspace-write} sandbox write besides the workspace
+     * ({@link CodexSandbox#roots}); none when there are no settings. Reads the file.
+     */
+    public static List<String> writableRoots() {
+        try {
+            return CodexSandbox.roots(Files.readString(config())).stream().filter(Codex::absolute).toList();
+        } catch (IOException | RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    private static boolean absolute(String path) {
+        try {
+            return Path.of(path).isAbsolute();
+        } catch (java.nio.file.InvalidPathException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Lets Codex's {@code workspace-write} sandbox write {@code dir} from the next turn on, for every run of Codex: adds
+     * it to {@code writable_roots} in {@link #config()} ({@link CodexSandbox#allow}, {@link
+     * lotus.agent.SandboxWrites#rewrite}). Throws when the file cannot be read or written, or says the table in a way
+     * only a person should rewrite.
+     */
+    public static void allowWrites(Path dir) throws IOException {
+        var root = dir.toAbsolutePath().normalize().toString();
+        lotus.agent.SandboxWrites.rewrite(config(), toml -> CodexSandbox.allow(toml, root),
+                config() + " sets " + CodexSandbox.TABLE + " inline; add " + root + " to its writable_roots");
     }
 
     /** The MCP servers a Codex {@code config.toml} names: its {@code [mcp_servers.NAME]} tables, once each. */

@@ -818,6 +818,25 @@ public final class ClaudeCode implements AutoCloseable {
         }
     }
 
+    /** Claude Code's user settings: {@code settings.json} in {@code $CLAUDE_CONFIG_DIR}, else {@code ~/.claude}. */
+    public static Path settings() {
+        var env = System.getenv("CLAUDE_CONFIG_DIR");
+        var home = env == null || env.isBlank() ? Path.of(System.getProperty("user.home"), ".claude") : Path.of(env);
+        return home.resolve("settings.json");
+    }
+
+    /**
+     * Lets Claude Code's sandbox write {@code dir} from its next command on, for every run of Claude Code: adds it to
+     * {@code sandbox.filesystem.allowWrite} in {@link #settings()} ({@link ClaudeSandbox#allow}, {@link
+     * lotus.agent.SandboxWrites#rewrite}). Throws when the file cannot be read or written, or is not a settings file
+     * Lotuspad can read.
+     */
+    public static void allowWrites(Path dir) throws IOException {
+        var path = dir.toAbsolutePath().normalize().toString();
+        lotus.agent.SandboxWrites.rewrite(settings(), json -> ClaudeSandbox.allow(json, path),
+                settings() + " is not a settings file Lotuspad can read; add " + path + " to sandbox.filesystem.allowWrite");
+    }
+
     /**
      * What Claude Code puts in front of a request in {@code root}: the memory files it reads (the user's
      * {@code ~/.claude/CLAUDE.md}, the project's {@code CLAUDE.md}, {@code .claude/CLAUDE.md} and

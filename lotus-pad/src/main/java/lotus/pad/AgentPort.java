@@ -149,6 +149,24 @@ public interface AgentPort {
         return false;
     }
 
+    /**
+     * The settings file whose sandbox keeps backend {@code backend}'s commands from writing a repository's
+     * {@code .git}, if it runs them in one: Codex's {@code config.toml}, Claude Code's {@code settings.json}; none for
+     * Lotuspad's own agent, whose commands run as the user.
+     */
+    default java.util.Optional<Path> sandboxSettings(String backend) {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * Lets backend {@code backend}'s sandbox write the {@code .git} of the repository around {@code root} from its next
+     * command on, in {@link #sandboxSettings}, and returns that folder; runs git and writes the file, so call it in a
+     * command.
+     */
+    default Path allowGitWrites(String backend, Path root) throws IOException {
+        throw new IOException("This agent runs its commands without a sandbox");
+    }
+
     /** Whether OpenAI's Codex command line is installed, so the agent can run on it. */
     default boolean canUseCodex() {
         return false;

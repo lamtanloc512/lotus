@@ -398,6 +398,26 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public java.util.Optional<Path> sandboxSettings(String backend) {
+        return switch (backend) {
+            case Codex.NAME -> java.util.Optional.of(Codex.config());
+            case ClaudeCode.NAME -> java.util.Optional.of(ClaudeCode.settings());
+            default -> java.util.Optional.empty();
+        };
+    }
+
+    @Override
+    public Path allowGitWrites(String backend, Path root) throws IOException {
+        var dir = lotus.agent.SandboxWrites.gitDir(root);
+        switch (backend) {
+            case Codex.NAME -> Codex.allowWrites(dir);
+            case ClaudeCode.NAME -> ClaudeCode.allowWrites(dir);
+            default -> throw new IOException("This agent runs its commands without a sandbox");
+        }
+        return dir;
+    }
+
+    @Override
     public boolean follow(String session, Runnable woke, Consumer<AgentEvent> emit) {
         return onClaude(session).map(c -> c.follow(session, woke, emit)).orElse(false);
     }

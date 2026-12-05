@@ -465,13 +465,21 @@ public final class CodexServer implements AutoCloseable {
         };
     }
 
-    /** The turn's sandbox policy for {@code mode}: Auto may also reach the network. */
-    private static ObjectNode sandboxPolicy(Session.Mode mode) {
+    /**
+     * The turn's sandbox policy for {@code mode}: Auto may also reach the network, and a mode that writes may write
+     * {@code roots} too, the folders Codex's settings name ({@link Codex#writableRoots}), which a turn's policy would
+     * otherwise drop.
+     */
+    static ObjectNode sandboxPolicy(Session.Mode mode, List<String> roots) {
         var p = JSON.createObjectNode();
         return switch (mode) {
             case PLAN, ASK -> p.put("type", "readOnly");
-            case ACCEPT_EDITS -> p.put("type", "workspaceWrite").put("networkAccess", false);
-            case AUTO -> p.put("type", "workspaceWrite").put("networkAccess", true);
+            case ACCEPT_EDITS, AUTO -> {
+                p.put("type", "workspaceWrite").put("networkAccess", mode == Session.Mode.AUTO);
+                var array = p.putArray("writableRoots");
+                roots.forEach(array::add);
+                yield p;
+            }
         };
     }
 
@@ -534,7 +542,7 @@ public final class CodexServer implements AutoCloseable {
             p.inbox(thread).clear(); // what an earlier, stopped turn left
             var params = JSON.createObjectNode().put("threadId", thread).put("cwd", dir.toString())
                     .put("approvalPolicy", approvals(mode)).put("effort", effort);
-            params.set("sandboxPolicy", sandboxPolicy(mode));
+            params.set("sandboxPolicy", sandboxPolicy(mode, Codex.writableRoots()));
             if (!model.isBlank() && !model.equals(Codex.DEFAULT)) {
                 params.put("model", model);
             }

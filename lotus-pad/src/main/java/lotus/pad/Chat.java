@@ -60,7 +60,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
 
     /** The right-hand panel's sections, top to bottom. */
     enum Section {
-        SESSION("Session"), PLAN("Plan"), AGENTS("Subagents"), COMMANDS("Commands"), BACKGROUND("Background"),
+        SESSION("Session"), WORKTREES("Worktrees"), PLAN("Plan"), AGENTS("Subagents"), COMMANDS("Commands"), BACKGROUND("Background"),
         CUSTOMIZE("Customize"),
         CHANGES("Changes");
 
