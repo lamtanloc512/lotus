@@ -83,6 +83,47 @@ class GalleryTest {
         assertThat(Gallery.OpenVsx.digest("abc")).isEmpty();
     }
 
+    static final String ABOUT = """
+            {"namespace": "sdras", "name": "night-owl", "version": "1.0.0", "license": "MIT",
+             "repository": "git+https://github.com/sdras/night-owl-vscode-theme.git",
+             "timestamp": "2025-01-01T03:32:58.240458Z", "verified": true, "downloadSizes": {"universal": 1441564},
+             "tags": ["__web_extension", "Color Theme", "Dark Theme", "Color Theme"],
+             "files": {"readme": "https://open-vsx.org/api/sdras/night-owl/1.0.0/file/README.md"}}
+            """;
+
+    @Example
+    void detailsReadWhatTheRegistrySays() {
+        var d = Gallery.OpenVsx.details(OWL, List.of(), ABOUT, "# Night Owl\n\nFor owls.");
+        assertThat(d.license()).isEqualTo("MIT");
+        assertThat(d.repository()).isEqualTo("https://github.com/sdras/night-owl-vscode-theme");
+        assertThat(d.published()).startsWith("2025-01-01");
+        assertThat(d.size()).isEqualTo(1441564);
+        assertThat(d.verified()).isTrue();
+        assertThat(d.tags()).containsExactly("Color Theme", "Dark Theme");
+        assertThat(d.readme()).isNotEmpty();
+        assertThat(Gallery.OpenVsx.readme(Gallery.OpenVsx.OPEN_VSX, ABOUT))
+                .contains(URI.create("https://open-vsx.org/api/sdras/night-owl/1.0.0/file/README.md"));
+    }
+
+    @Example
+    void aReadmeOffTheRegistryOrALinkThatIsNotHttpsIsLeftOut() {
+        assertThat(Gallery.OpenVsx.readme(Gallery.OpenVsx.OPEN_VSX, "{\"files\": {\"readme\": \"https://evil.example/r.md\"}}"))
+                .isEmpty();
+        assertThat(Gallery.OpenVsx.readme(Gallery.OpenVsx.OPEN_VSX, "{\"files\": {\"readme\": \"http://open-vsx.org/r.md\"}}"))
+                .isEmpty();
+        assertThat(Gallery.OpenVsx.https("javascript:alert(1)")).isEmpty();
+        assertThat(Gallery.OpenVsx.https("git@github.com:a/b.git")).isEmpty();
+        var d = Gallery.OpenVsx.details(OWL, List.of(), "{\"repository\": \"file:///etc/passwd\"}", null);
+        assertThat(d.repository()).isEmpty();
+        assertThat(d.readme()).isEmpty();
+    }
+
+    @Property
+    void readingDetailsNeverThrows(@ForAll String about, @ForAll String readme) {
+        assertThat(Gallery.OpenVsx.details(OWL, List.of(), about, readme)).isNotNull();
+        assertThat(Gallery.OpenVsx.readme(Gallery.OpenVsx.OPEN_VSX, about)).isNotNull();
+    }
+
     // ---- fetching ---------------------------------------------------------------------------------------
 
     private Path dir;

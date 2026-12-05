@@ -125,6 +125,12 @@ class ExtensionThemesTest {
         }
 
         @Override
+        public Details details(Listing listing) {
+            return Gallery.OpenVsx.details(listing, List.of(new ExtensionManifest.Theme("Night Owl",
+                    ExtensionManifest.Ui.DARK, "themes/owl.json")), GalleryTest.ABOUT, "# Night Owl\n\nFor **night** owls.");
+        }
+
+        @Override
         public Path fetch(Listing listing, Path into) throws IOException {
             return java.nio.file.Files.copy(vsix(), into.resolve("owl.vsix"));
         }
@@ -162,5 +168,27 @@ class ExtensionThemesTest {
         assertThat(app.dump()).contains("No colour themes match").contains("nothing");
         app.send(new Settings.BrowseFound(1, lotus.api.Result.ok(List.of(GalleryTest.OWL)))).settle();
         assertThat(app.dump()).doesNotContain("text \"Night Owl\"");
+    }
+
+    @Test
+    void aListingShowsItsDetailsAndEachThemeAsItLooks() throws IOException {
+        var store = new Extensions.Folder(dir.resolve("extensions"));
+        var app = start(store, Prefs.DEFAULT, new Offering());
+        app.send(new Settings.Show(Settings.Section.APPEARANCE)).settle().press("Find Themes on Open VSX…").settle();
+        app.press("sdras · 1.0.0 · 3 downloads").settle();
+        assertThat(app.dump()).contains("text \"All Results\"").contains("verified publisher")
+                .contains("text \"Color Theme\"").contains("text \"Licence: MIT\"").contains("text \"Source\"")
+                .contains("text \"Themes\"").contains("text \"Dark\"").contains("text \"Details\"")
+                .contains("night").doesNotContain("__web_extension").doesNotContain("Search themes on Open VSX");
+        assertThat(store.list().installed()).isEmpty();
+        assertThat(app.dump()).contains("color=" + hex(lotus.api.Color.hex(0x637777)));
+
+        app.press("Dark").settle();
+        assertThat(app.state().prefs().theme()).isEqualTo(OWL);
+        assertThat(store.list().installed()).hasSize(1);
+        assertThat(app.dump()).contains("text \"Installed\"");
+
+        app.press("All Results").settle();
+        assertThat(app.dump()).contains("Search themes on Open VSX").doesNotContain("text \"All Results\"");
     }
 }

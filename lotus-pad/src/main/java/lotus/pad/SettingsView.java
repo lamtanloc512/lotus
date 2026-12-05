@@ -2,6 +2,7 @@ package lotus.pad;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Services;
@@ -12,6 +13,7 @@ import lotus.api.Icon;
 import lotus.api.Indent;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Result;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Look;
@@ -742,6 +744,9 @@ final class SettingsView {
     private static Node<Pad.Msg> gallery(Settings.Shelf shelf, Settings.Browse browse, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
+        if (browse.detail().isPresent()) {
+            return detail(shelf, browse, browse.detail().get(), k);
+        }
         var field = k.input(browse.query(), "Search themes on Open VSX", Settings.BrowseTyped::new, Kit.Size.SM);
         var body = browse.found().map(r -> r.fold(found -> found.isEmpty()
                 ? (Node<Pad.Msg>) k.text("No colour themes match \"" + browse.query().strip() + "\".", Type.SM)
@@ -759,24 +764,168 @@ final class SettingsView {
         var ui = k.ui();
         var t = k.theme();
         var rows = ui.each(found, Gallery.Listing::id, l -> {
-            var have = shelf.listed().get(l.id()).map(i -> i.entry().version());
-            Node<Pad.Msg> action = browse.installing().contains(l.id())
-                    ? ui.row(k.spinner(14, t.mutedForeground()), k.text("Installing…", Type.XS)
-                            .color(t.mutedForeground()).noWrap()).gap(t.space(1.5f)).align(Align.CENTER)
-                    : have.filter(v -> v.compareTo(l.version()) >= 0).isPresent()
-                    ? k.text("Installed", Type.XS).color(t.mutedForeground()).noWrap()
-                    : k.button(have.isPresent() ? "Update" : "Install", new Settings.InstallListing(l),
-                            Kit.Variant.OUTLINE, Kit.Size.SM);
+            var action = installAction(shelf, browse, l, k);
             var by = l.namespace() + " · " + l.version() + " · " + downloads(l.downloads());
-            return ui.row(ui.column(ui.row(k.text(l.title(), Type.SM).color(t.foreground()).noWrap(),
+            return k.quiet(ui.row(ui.column(ui.row(k.text(l.title(), Type.SM).color(t.foreground()).noWrap(),
                                     k.text(by, Type.XS).color(t.mutedForeground()).keepEnd())
                                     .gap(t.space(2)).align(Align.END),
                             k.text(l.description(), Type.XS).color(t.mutedForeground()).keepEnd())
                             .gap(t.space(0.5f)).grow(1).clip(), action)
-                    .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(2)));
+                    .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(2)))
+                    .radius(t.radiusSm()).onPress(new Settings.ShowListing(l)));
         });
         return ui.column(rows).padding(Insets.all(t.space(1))).radius(t.radiusLg()).border(1, t.border())
                 .background(t.card()).clip();
+    }
+
+    /** Install, Update, Installed or Installing… for {@code l}, as what is installed says. */
+    private static Node<Pad.Msg> installAction(Settings.Shelf shelf, Settings.Browse browse, Gallery.Listing l,
+                                               Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var have = shelf.listed().get(l.id()).map(i -> i.entry().version());
+        if (browse.installing().contains(l.id())) {
+            return ui.row(k.spinner(14, t.mutedForeground()), k.text("Installing…", Type.XS).color(t.mutedForeground())
+                    .noWrap()).gap(t.space(1.5f)).align(Align.CENTER);
+        }
+        if (have.filter(v -> v.compareTo(l.version()) >= 0).isPresent()) {
+            return k.text("Installed", Type.XS).color(t.mutedForeground()).noWrap();
+        }
+        return k.button(have.isPresent() ? "Update" : "Install", new Settings.InstallListing(l), Kit.Variant.OUTLINE,
+                Kit.Size.SM);
+    }
+
+    /**
+     * One listing closely: its name, publisher, version, downloads and install button; its tags, licence and source;
+     * each of its themes drawn as a small editor in its colours (a press installs it and puts that theme on); then
+     * its README.
+     */
+    private static Node<Pad.Msg> detail(Settings.Shelf shelf, Settings.Browse browse, Settings.Detail d,
+                                        Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var l = d.listing();
+        var info = d.details().flatMap(r -> r instanceof Result.Ok<Gallery.Details>(var v) ? Optional.of(v)
+                : Optional.<Gallery.Details>empty());
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        parts.add(ui.row(k.button("All Results", new Settings.CloseListing(), Kit.Variant.GHOST, Kit.Size.SM),
+                ui.spacer()).key("back"));
+        var facts = new ArrayList<String>();
+        facts.add(l.namespace());
+        facts.add(l.version().toString());
+        facts.add(downloads(l.downloads()));
+        info.filter(Gallery.Details::verified).ifPresent(i -> facts.add("verified publisher"));
+        info.map(Gallery.Details::published).filter(p -> p.length() >= 10).ifPresent(p -> facts.add(p.substring(0, 10)));
+        info.map(Gallery.Details::size).filter(n -> n > 0).ifPresent(n -> facts.add(bytes(n)));
+        parts.add(ui.row(ui.column(k.text(l.title(), Type.LG).fontWeight(FontWeight.SEMI_BOLD).color(t.foreground()),
+                                k.text(String.join(" · ", facts), Type.XS).color(t.mutedForeground()))
+                        .gap(t.space(1)).grow(1).clip(), installAction(shelf, browse, l, k))
+                .gap(t.space(3)).align(Align.CENTER).key("head"));
+        if (!l.description().isEmpty()) {
+            parts.add(k.text(l.description(), Type.SM).color(t.foreground()).key("about"));
+        }
+        info.ifPresent(i -> {
+            var chips = new ArrayList<Node<Pad.Msg>>();
+            for (var tag : i.tags()) {
+                chips.add(ui.row(k.text(tag, Type.XS).color(t.mutedForeground()).noWrap())
+                        .padding(Insets.symmetric(t.space(0.5f), t.space(2))).radius(t.radiusSm()).background(t.muted()));
+            }
+            if (!chips.isEmpty()) {
+                parts.add(ui.row(nodes(chips)).gap(t.space(1.5f)).wraps().key("tags"));
+            }
+            var links = new ArrayList<Node<Pad.Msg>>();
+            if (!i.repository().isEmpty()) {
+                links.add(k.button("Source", new Code.OpenLink(i.repository()), Kit.Variant.GHOST, Kit.Size.SM));
+            }
+            if (!i.license().isEmpty()) {
+                links.add(k.text("Licence: " + i.license(), Type.XS).color(t.mutedForeground()));
+            }
+            if (!links.isEmpty()) {
+                links.add(ui.spacer());
+                parts.add(ui.row(nodes(links)).gap(t.space(3)).align(Align.CENTER).key("links"));
+            }
+        });
+        d.details().filter(r -> r instanceof Result.Err).ifPresent(r -> parts.add(k.text(
+                "Open VSX could not say more: " + ((Result.Err<Gallery.Details>) r).message(), Type.XS)
+                .color(t.destructive()).key("details-failed")));
+        parts.add(k.text("Themes", Type.SM).fontWeight(FontWeight.SEMI_BOLD).color(t.foreground()).key("themes-title"));
+        parts.add(d.previews().map(r -> r.fold(previews -> previews.isEmpty()
+                        ? (Node<Pad.Msg>) k.text("It gives no colour theme.", Type.SM).color(t.mutedForeground())
+                        : ui.row(nodes(previews.stream().map(p -> (Node<Pad.Msg>) themeCard(k, l, p)).toList()))
+                                .gap(t.space(3)).wraps(),
+                e -> k.text("Its themes could not be read: " + e, Type.SM).color(t.destructive())))
+                .orElseGet(() -> ui.row(k.spinner(14, t.mutedForeground()),
+                        k.text("Reading its themes…", Type.SM).color(t.mutedForeground()))
+                        .gap(t.space(2)).align(Align.CENTER)).key("themes"));
+        info.filter(i -> !i.readme().isEmpty()).ifPresent(i -> {
+            var look = new MarkdownView.Look(Type.SM, (f, n) -> ui.column(k.text(f.text(), Type.XS)
+                    .fontFamily(t.fonts().mono()).color(t.foreground())).padding(Insets.all(t.space(2)))
+                    .radius(t.radiusSm()).background(t.muted()), Code.OpenLink::new);
+            parts.add(k.text("Details", Type.SM).fontWeight(FontWeight.SEMI_BOLD).color(t.foreground()).key("readme-title"));
+            parts.add(MarkdownView.blocks(i.readme(), look, k).gap(t.space(2)).padding(Insets.all(t.space(4)))
+                    .radius(t.radiusLg()).border(1, t.border()).background(t.card()).clip().key("readme"));
+        });
+        if (d.details().isEmpty()) {
+            parts.add(ui.row(k.spinner(14, t.mutedForeground()), k.text("Asking Open VSX…", Type.XS)
+                    .color(t.mutedForeground())).gap(t.space(2)).align(Align.CENTER).key("asking"));
+        }
+        return ui.column(parts).gap(t.space(3));
+    }
+
+    private static final String[][] SAMPLE = {
+        {"keyword", "function "}, {"entity.name.function", "greet"}, {"", "("}, {"variable.parameter", "name"},
+        {"", ") {"}, {"\n", ""},
+        {"comment", "  // say hello"}, {"\n", ""},
+        {"keyword", "  return "}, {"string", "`Hello, ${name}`"}, {"", ";"}, {"\n", ""},
+        {"", "}"}, {"\n", ""},
+        {"keyword", "const "}, {"variable", "answer"}, {"", " = "}, {"constant.numeric", "42"}, {"", ";"},
+    };
+
+    /** A theme as a small editor in its own colours, its name and kind under it; a press installs and uses it. */
+    private static Node.Box<Pad.Msg> themeCard(Kit<Pad.Msg> k, Gallery.Listing l, Gallery.Preview p) {
+        var ui = k.ui();
+        var t = k.theme();
+        var look = p.look();
+        var th = look.theme();
+        var lines = new ArrayList<Node<Pad.Msg>>();
+        var line = new ArrayList<Node<Pad.Msg>>();
+        for (var part : SAMPLE) {
+            if (part[0].equals("\n")) {
+                lines.add(ui.row(nodes(line)));
+                line = new ArrayList<>();
+                continue;
+            }
+            var color = part[0].isEmpty() ? th.foreground() : look.syntax().style(part[0]).color().orElse(th.foreground());
+            line.add(k.text(part[1], Type.XS).fontFamily(t.fonts().mono()).color(color).noWrap());
+        }
+        lines.add(ui.row(nodes(line)));
+        var bar = ui.row(ui.row().size(t.space(1.5f), t.space(1.5f)).radius(t.space(1)).background(th.primary()),
+                ui.row().size(t.space(10), t.space(1)).radius(t.space(0.5f)).background(th.mutedForeground()),
+                ui.spacer()).gap(t.space(1.5f)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(2.5f)))
+                .background(th.muted());
+        var code = ui.column(nodes(lines)).gap(t.space(0.5f)).padding(Insets.all(t.space(2.5f)));
+        var picture = ui.column(bar, code).width(t.space(66)).radius(t.radiusSm()).background(th.background())
+                .border(1, lotus.kit.Colors.mix(th.background(), th.foreground(), 0.2)).clip();
+        var kind = switch (p.theme().ui()) {
+            case LIGHT -> "Light";
+            case DARK -> "Dark";
+            case HIGH_CONTRAST_DARK -> "High contrast dark";
+            case HIGH_CONTRAST_LIGHT -> "High contrast light";
+        };
+        var caption = ui.row(k.text(p.theme().label(), Type.SM).color(t.foreground()).keepEnd().grow(1),
+                k.text(kind, Type.XS).color(t.mutedForeground()).noWrap()).gap(t.space(2)).align(Align.CENTER);
+        return k.quiet(ui.column(picture, caption).gap(t.space(1.5f)).padding(Insets.all(t.space(1.5f)))
+                .radius(t.radiusLg()).onPress(new Settings.InstallListing(l, p.theme().label())));
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Node<Pad.Msg>[] nodes(List<Node<Pad.Msg>> list) {
+        return list.toArray(new Node[0]);
+    }
+
+    private static String bytes(long n) {
+        return n >= 1 << 20 ? String.format(java.util.Locale.ROOT, "%.1f MB", n / (double) (1 << 20))
+                : String.format(java.util.Locale.ROOT, "%d KB", Math.max(1, n >> 10));
     }
 
     private static String downloads(long n) {

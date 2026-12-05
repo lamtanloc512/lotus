@@ -198,25 +198,26 @@ final class Settings {
      * @param installing the ids of the listings being fetched and installed
      */
     record Browse(boolean shown, String query, int attempt, Optional<Result<List<Gallery.Listing>>> found,
-                  java.util.Set<String> installing) {
+                  java.util.Set<String> installing, Optional<Detail> detail) {
 
         /** Not opened yet. */
-        static final Browse CLOSED = new Browse(false, "", 0, Optional.empty(), java.util.Set.of());
+        static final Browse CLOSED = new Browse(false, "", 0, Optional.empty(), java.util.Set.of(), Optional.empty());
 
         Browse {
             Objects.requireNonNull(query, "query");
             Objects.requireNonNull(found, "found");
+            Objects.requireNonNull(detail, "detail");
             installing = java.util.Set.copyOf(installing);
         }
 
-        /** Open, searching for {@code q} as the next attempt. */
+        /** Open, searching for {@code q} as the next attempt, the list shown. */
         Browse search(String q) {
-            return new Browse(true, q, attempt + 1, Optional.empty(), installing);
+            return new Browse(true, q, attempt + 1, Optional.empty(), installing, Optional.empty());
         }
 
         /** With the answer {@code r}. */
         Browse found(Result<List<Gallery.Listing>> r) {
-            return new Browse(shown, query, attempt, Optional.of(r), installing);
+            return new Browse(shown, query, attempt, Optional.of(r), installing, detail);
         }
 
         /** With {@code id} being installed, or done. */
@@ -227,7 +228,42 @@ final class Settings {
             } else {
                 next.remove(id);
             }
-            return new Browse(shown, query, attempt, found, next);
+            return new Browse(shown, query, attempt, found, next, detail);
+        }
+
+        /** Showing {@code d} in place of the list, or the list again. */
+        Browse detail(Optional<Detail> d) {
+            return new Browse(shown, query, attempt, found, installing, d);
+        }
+
+        /** With {@code change} made to the shown detail when it is of {@code id}. */
+        Browse detail(String id, java.util.function.UnaryOperator<Detail> change) {
+            return detail(detail.map(d -> d.listing().id().equals(id) ? change.apply(d) : d));
+        }
+    }
+
+    /**
+     * One listing of the registry looked at closely: what the registry says of it and each of its themes as it looks,
+     * each read in its own command.
+     *
+     * @param listing  the listing
+     * @param details  what the registry says, or why it could not be read; empty while it is read
+     * @param previews its colour themes as they look, or why they could not be read; empty while they are read
+     */
+    record Detail(Gallery.Listing listing, Optional<Result<Gallery.Details>> details,
+                  Optional<Result<List<Gallery.Preview>>> previews) {
+        Detail {
+            Objects.requireNonNull(listing, "listing");
+            Objects.requireNonNull(details, "details");
+            Objects.requireNonNull(previews, "previews");
+        }
+
+        Detail details(Result<Gallery.Details> r) {
+            return new Detail(listing, Optional.of(r), previews);
+        }
+
+        Detail previews(Result<List<Gallery.Preview>> r) {
+            return new Detail(listing, details, Optional.of(r));
         }
     }
 
@@ -443,12 +479,33 @@ final class Settings {
     record BrowseFound(int attempt, Result<List<Gallery.Listing>> found) implements Msg {
     }
 
-    /** Fetch {@code listing} from the registry and install it. */
-    record InstallListing(Gallery.Listing listing) implements Msg {
+    /** Fetch {@code listing} from the registry, install it and put on its theme {@code label}, or its first. */
+    record InstallListing(Gallery.Listing listing, String label) implements Msg {
+        /** Putting on its first theme. */
+        InstallListing(Gallery.Listing listing) {
+            this(listing, "");
+        }
     }
 
-    /** The listing {@code id} was installed, or why not. */
-    record ListingInstalled(String id, String title, Result<Extensions.Installed> installed) implements Msg {
+    /** The listing {@code id} was installed, or why not; {@code label} is the theme to put on, or {@code ""}. */
+    record ListingInstalled(String id, String title, String label, Result<Extensions.Installed> installed)
+            implements Msg {
+    }
+
+    /** Show {@code listing} closely: what the registry says of it, and its themes as they look. */
+    record ShowListing(Gallery.Listing listing) implements Msg {
+    }
+
+    /** What the registry says of the listing {@code id}. */
+    record ListingDetails(String id, Result<Gallery.Details> details) implements Msg {
+    }
+
+    /** The themes of the listing {@code id} as they look. */
+    record ListingPreviews(String id, Result<List<Gallery.Preview>> previews) implements Msg {
+    }
+
+    /** Back from a listing to the search's results. */
+    record CloseListing() implements Msg {
     }
 
     /** Ask for an extension package ({@code .vsix} or {@code .lotusext}) to install. */
@@ -699,7 +756,27 @@ final class Settings {
             return Next.of(open(m).filter(o -> o.browse().attempt() == attempt)
                     .map(o -> with(m, o.browse(o.browse().found(found)))).orElse(m));
         }
-        if (msg instanceof InstallListing(var listing)) {
+        if (msg instanceof ShowListing(var listing)) {
+            var gallery = env.gallery();
+            var id = listing.id();
+            return open(m).map(o -> Next.<Pad.Model, Pad.Msg>of(with(m, o.browse(o.browse().detail(Optional.of(
+                            new Detail(listing, Optional.empty(), Optional.empty()))))),
+                    Cmd.batch(Cmd.perform(() -> gallery.details(listing), r -> new ListingDetails(id, r)),
+                            Cmd.perform(() -> gallery.preview(listing), r -> new ListingPreviews(id, r)))))
+                    .orElseGet(() -> Next.of(m));
+        }
+        if (msg instanceof ListingDetails(var id, var details)) {
+            return Next.of(open(m).map(o -> with(m, o.browse(o.browse().detail(id, d -> d.details(details)))))
+                    .orElse(m));
+        }
+        if (msg instanceof ListingPreviews(var id, var previews)) {
+            return Next.of(open(m).map(o -> with(m, o.browse(o.browse().detail(id, d -> d.previews(previews)))))
+                    .orElse(m));
+        }
+        if (msg instanceof CloseListing()) {
+            return Next.of(open(m).map(o -> with(m, o.browse(o.browse().detail(Optional.empty())))).orElse(m));
+        }
+        if (msg instanceof InstallListing(var listing, var label)) {
             var gallery = env.gallery();
             var store = env.extensions();
             var here = open(m).map(o -> with(m, o.browse(o.browse().installing(listing.id(), true)))).orElse(m);
@@ -714,11 +791,11 @@ final class Settings {
                         }
                     }
                 }
-            }, r -> new ListingInstalled(listing.id(), listing.title(), r)));
+            }, r -> new ListingInstalled(listing.id(), listing.title(), label, r)));
         }
-        if (msg instanceof ListingInstalled(var id, var title, var installed)) {
+        if (msg instanceof ListingInstalled(var id, var title, var label, var installed)) {
             var here = open(m).map(o -> with(m, o.browse(o.browse().installing(id, false)))).orElse(m);
-            return installed.fold(i -> installed(here, i, env),
+            return installed.fold(i -> installed(here, i, label, env),
                     e -> Toasts.show(here, lotus.kit.Kit.Tone.ERROR, "Could not install " + title, e));
         }
         if (msg instanceof InstallExtension()) {
@@ -852,6 +929,10 @@ final class Settings {
             case BrowseFound x -> Next.of(m);
             case InstallListing x -> Next.of(m);
             case ListingInstalled x -> Next.of(m);
+            case ShowListing x -> Next.of(m);
+            case ListingDetails x -> Next.of(m);
+            case ListingPreviews x -> Next.of(m);
+            case CloseListing x -> Next.of(m);
             case InstallExtensionFolder x -> Next.of(m);
             case ExtensionChosen x -> Next.of(m);
             case ExtensionFolderChosen x -> Next.of(m);
@@ -1052,16 +1133,23 @@ final class Settings {
 
     /** An extension just installed: said, the list made again, and its first theme, if it has one, put on. */
     static Next<Pad.Model, Pad.Msg> installed(Pad.Model m, Extensions.Installed i, Pad.Env env) {
+        return installed(m, i, "", env);
+    }
+
+    /** As {@link #installed(Pad.Model, Extensions.Installed, Pad.Env)}, putting on its theme {@code label} if it has it. */
+    static Next<Pad.Model, Pad.Msg> installed(Pad.Model m, Extensions.Installed i, String label, Pad.Env env) {
         var store = env.extensions();
         var themes = i.manifest().themes();
         var cmd = shelf(env);
-        if (!themes.isEmpty()) {
-            var choice = new ThemeChoice.Installed(i.entry().id(), themes.getFirst().label());
+        var on = themes.stream().filter(t -> t.label().equals(label)).findFirst().or(() -> themes.stream().findFirst())
+                .map(ExtensionManifest.Theme::label);
+        if (on.isPresent()) {
+            var choice = new ThemeChoice.Installed(i.entry().id(), on.get());
             cmd = cmd.combine(Cmd.perform(() -> store.theme(choice.extension(), choice.label()),
                     r -> new ThemeRead(choice, r, true)));
         }
-        var about = themes.isEmpty() ? "Version " + i.entry().version()
-                : themes.size() == 1 ? "Its theme is on." : "Its theme " + themes.getFirst().label() + " is on; "
+        var about = on.isEmpty() ? "Version " + i.entry().version()
+                : themes.size() == 1 ? "Its theme is on." : "Its theme " + on.get() + " is on; "
                 + (themes.size() - 1) + " more in Appearance.";
         return Toasts.also(Next.of(m, cmd), lotus.kit.Kit.Tone.SUCCESS, "Installed " + i.manifest().name(), about);
     }
