@@ -768,7 +768,10 @@ final class Terminals {
             case Typed(var id, var text) -> send(s.tab(id).map(t -> m.terminals(s.with(t.preedit(""))))
                     .orElse(m), env, id, text, true);
             case Composed(var id, var text) -> s.tab(id)
-                    .map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(s.with(t.preedit(text)))))
+                    .map(t -> {
+                        TermLog.compose(t.pid(), text);
+                        return Next.<Pad.Model, Pad.Msg>of(m.terminals(s.with(t.preedit(text))));
+                    })
                     .orElseGet(() -> Next.of(m));
             case Focused(var id, var focused) -> { // a program that asked (mode 1004) hears it too
                 var tab = s.tab(id);
@@ -969,6 +972,7 @@ final class Terminals {
         var pid = tab.pid();
         int id = tab.id();
         return Next.of(m.terminals(m.terminals().with(tab.outbox("", true))), Cmd.perform(() -> {
+            TermLog.input(pid, bytes);
             port.write(pid, bytes);
             return true;
         }, r -> new Wrote(id, r)));
