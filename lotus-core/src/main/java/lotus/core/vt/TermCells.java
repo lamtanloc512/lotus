@@ -287,6 +287,7 @@ public final class TermCells {
         Cells.Look look = null;
         long bits = 0;
         boolean wasSelected = false;
+        boolean wasDrawn = false;
         int start = 0;
         int per = 1;
         int cells = 0;
@@ -300,14 +301,16 @@ public final class TermCells {
             long a = line.attr(col);
             boolean selected = selection.isPresent() && selection.get().holds(row, col);
             boolean cluster = code <= -2;
-            if (look == null || a != bits || selected != wasSelected || w != per || cluster) {
+            boolean drawn = drawing(code);
+            if (look == null || a != bits || selected != wasSelected || drawn != wasDrawn || w != per || cluster) {
                 flush(runs, text, start, cells, look, false);
                 text.setLength(0);
-                if (look == null || a != bits || selected != wasSelected) {
-                    look = look(new Attrs(a), palette, reverse, selected);
+                if (look == null || a != bits || selected != wasSelected || drawn != wasDrawn) {
+                    look = look(new Attrs(a), palette, reverse, selected, drawn);
                 }
                 bits = a;
                 wasSelected = selected;
+                wasDrawn = drawn;
                 start = col;
                 per = w;
                 cells = 0;
@@ -352,8 +355,27 @@ public final class TermCells {
         runs.add(new Cells.Run(column, s, Math.max(1, cells), look));
     }
 
+    /**
+     * Whether a cell holding {@code code} is part of a drawing rather than text: box drawing, block elements,
+     * geometric shapes, the legacy computing symbols (sextants, wedges) and the Powerline separators. Programs build
+     * frames, bars, logos and half-cell edges from these, often in a colour chosen to sit just off its ground, so
+     * they keep the program's colours and the least contrast is not applied to them.
+     */
+    static boolean drawing(int code) {
+        return code >= 0x2500 && code <= 0x25FF || code >= 0x1FB00 && code <= 0x1FBFF
+                || code >= 0xE0B0 && code <= 0xE0D7;
+    }
+
     /** How a cell with {@code a} is drawn: its colours resolved, inverse and hidden and faint text applied. */
     static Cells.Look look(Attrs a, Palette palette, boolean reverse, boolean selected) {
+        return look(a, palette, reverse, selected, false);
+    }
+
+    /**
+     * {@link #look(Attrs, Palette, boolean, boolean)}, the foreground kept as resolved, without the least contrast,
+     * when the cell is part of a {@link #drawing(int)}.
+     */
+    static Cells.Look look(Attrs a, Palette palette, boolean reverse, boolean selected, boolean drawing) {
         var fg = palette.resolve(a.fg(), palette.foreground());
         if (a.bold() && a.fg() instanceof Color.Indexed(var i) && i < 8) {
             fg = palette.indexed(i + 8); // bold ANSI colours are bright, as xterm draws them
@@ -369,7 +391,9 @@ public final class TermCells {
             bg = Optional.of(palette.selection());
         }
         var ground = over(bg.orElse(palette.background()), palette.background());
-        fg = readable(fg, ground, palette.contrast(), palette.measure());
+        if (!drawing) {
+            fg = readable(fg, ground, palette.contrast(), palette.measure());
+        }
         if (a.faint()) {
             fg = fg.withAlpha(0.6);
         }

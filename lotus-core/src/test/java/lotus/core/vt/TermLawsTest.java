@@ -106,6 +106,31 @@ class TermLawsTest {
         }
     }
 
+    @Provide
+    Arbitrary<Integer> drawn() {
+        return Arbitraries.oneOf(Arbitraries.integers().between(0x2500, 0x25FF),
+                Arbitraries.integers().between(0xE0B0, 0xE0D7), Arbitraries.integers().between(0x1FB00, 0x1FB3B));
+    }
+
+    /**
+     * Law: a drawing (box drawing, blocks, shapes, Powerline) keeps the colour the program gave it however little it
+     * stands off its cell, while text beside it in the same colours is moved to keep the least contrast.
+     */
+    @Property(tries = 300)
+    void drawingsKeepTheProgramsColours(@ForAll("drawn") int shape, @ForAll @IntRange(max = 0xFFFFFF) int fg,
+                                        @ForAll @IntRange(max = 0xFFFFFF) int bg, @ForAll boolean apca) {
+        var palette = PALETTE.contrast(apca ? 60 : 4.5, apca ? TermCells.Measure.APCA : TermCells.Measure.WCAG);
+        var colours = "\u001b[38;2;%d;%d;%dm\u001b[48;2;%d;%d;%dm".formatted(fg >> 16, fg >> 8 & 255, fg & 255,
+                bg >> 16, bg >> 8 & 255, bg & 255);
+        var screen = Terminal.of(10, 2).feed(Vt.bytes(colours + Character.toString(shape) + "ab")).screen();
+        var runs = TermCells.of(screen, palette, 0, Optional.empty(), true).lines().getFirst().runs();
+        var drawing = runs.stream().filter(r -> r.column() == 0).findFirst().orElseThrow();
+        assertThat(drawing.look().foreground()).isEqualTo(lotus.api.Color.hex(fg));
+        var text = runs.stream().filter(r -> r.text().contains("ab")).findFirst().orElseThrow();
+        assertThat(text.look().foreground()).isEqualTo(TermCells.readable(lotus.api.Color.hex(fg),
+                lotus.api.Color.hex(bg), palette.contrast(), palette.measure()));
+    }
+
     /** Law: what is composed shows at the cursor after the row's text, underlined, and the cursor follows it. */
     @Property(tries = 200)
     void composingShowsAtTheCursor(@ForAll @StringLength(max = 12) String before,

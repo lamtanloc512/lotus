@@ -93,6 +93,40 @@ class GridPaintTest {
         }
     }
 
+    /**
+     * Cells of one colour, each its own run, fill their block solidly at a scale where a cell is a fraction of a
+     * device pixel wide: no seam of half-lit pixels where two cells or two rows meet.
+     */
+    @Example
+    void cellsMeetWithoutSeams() throws IOException {
+        var palette = new TermCells.Palette(Color.hex(0xFFFFFF), GROUND, java.util.Collections.nCopies(16,
+                Color.hex(0x808080)), CURSOR, Color.hex(0x264F78)).contrast(0, TermCells.Measure.APCA);
+        var row = new StringBuilder();
+        for (int i = 0; i < 12; i++) {
+            row.append("\u001b[48;2;%d;99;99m ".formatted(98 + i % 2)).append(i % 3 == 0 ? "\u001b[38;2;98;99;99m▀" : "");
+        }
+        var screen = Terminal.of(20, 4).feed((row + "\r\n" + row + "\u001b[?25l").getBytes(StandardCharsets.UTF_8))
+                .screen();
+        var cells = TermCells.of(screen, palette, 0, Optional.empty(), true);
+        try (var text = SkiaText.of("Menlo, DejaVu Sans Mono")) {
+            var grid = UI.grid(cells).style(Style.empty().background(GROUND).fontSize(13).lineHeight(1.3f)
+                    .padding(Insets.all(3.3f)));
+            var measured = Layout.measure(UI.column(grid), Size.of(200, 80), text);
+            float scale = 1.5f;
+            var image = ImageIO.read(new ByteArrayInputStream(Snapshot.png(measured, text,
+                    new RenderOptions(GROUND, Color.hex(0xFFFFFF), scale))));
+            var m = Grids.metrics(grid, text);
+            int cellsWide = cells.lines().getFirst().runs().stream().mapToInt(r -> r.end()).max().orElseThrow();
+            for (int y = (int) Math.ceil(3.3f * scale) + 1; y < Math.floor((3.3f + 2 * m.height()) * scale) - 1; y++) {
+                for (int x = (int) Math.ceil(3.3f * scale) + 1; x < Math.floor((3.3f + cellsWide * m.width()) * scale)
+                        - 1; x++) {
+                    int rgb = image.getRGB(x, y) & 0xFFFFFF;
+                    assertThat(rgb == 0x626363 || rgb == 0x636363).as("pixel %d, %d: %06x", x, y, rgb).isTrue();
+                }
+            }
+        }
+    }
+
     @Example
     void boxDrawingNamesGiveTheirArms() {
         // two bits per arm: up, right, down, left; 1 light, 2 heavy, 3 double; bit 8 an arc

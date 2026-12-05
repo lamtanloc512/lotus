@@ -816,6 +816,7 @@ public final class Painter {
         canvas.clipRect(rect(r));
         int ground = g.style().background().orElse(options.background()).argb();
         float thick = Math.max(1, Math.round(m.height() / 16));
+        var px = Pixels.of(canvas);
         for (int row = 0; row < cells.lines().size(); row++) {
             float y = at.y() + row * m.height();
             if (y >= r.y() + r.height() || y + m.height() <= r.y()) {
@@ -826,42 +827,75 @@ public final class Painter {
                 var look = run.look();
                 if (look.background().isPresent()) {
                     fill.setColor(look.background().get().argb());
-                    canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y, run.width() * m.width(),
-                            m.height()), fill);
+                    canvas.drawRect(px.cell(x, y, x + run.width() * m.width(), y + m.height()), fill);
                 }
                 var spec = look.bold() || look.italic() ? new TextSpec(base.fontSize(),
                         look.bold() ? lotus.api.FontWeight.BOLD : base.weight(), base.lineHeight(), 0, 1,
                         base.family(), look.italic()) : base;
-                runText(canvas, text, run.text(), run.width(), spec, look.foreground().argb(), x, y, m);
+                runText(canvas, text, run.text(), run.width(), spec, look.foreground().argb(), x, y, m, px);
                 if (look.underline() || look.strike()) {
                     fill.setColor(look.foreground().argb());
                     float w = run.width() * m.width();
                     if (look.underline()) {
-                        canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height() - 2 * thick, w,
-                                thick), fill);
+                        float top = y + m.height() - 2 * thick;
+                        canvas.drawRect(px.cell(x, top, x + w, top + thick), fill);
                     }
                     if (look.strike()) {
-                        canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y + m.height() / 2, w, thick),
-                                fill);
+                        float top = y + m.height() / 2;
+                        canvas.drawRect(px.cell(x, top, x + w, top + thick), fill);
                     }
                 }
             }
         }
         cells.cursor().ifPresent(c -> cursor(canvas, text, cells, c, base, ground, at.x() + c.column() * m.width(),
-                at.y() + c.row() * m.height(), m, fill));
+                at.y() + c.row() * m.height(), m, fill, px));
         canvas.restoreToCount(save);
+    }
+
+    /**
+     * Where the canvas puts whole device pixels, when it only scales and moves: a grid's cells are filled from
+     * pixel edge to pixel edge, so two cells side by side, or one row over the next, meet with no seam of half-lit
+     * pixels between them, whatever fraction of a pixel a cell is wide.
+     */
+    private record Pixels(float sx, float tx, float sy, float ty, boolean snaps) {
+
+        static Pixels of(Canvas canvas) {
+            var m = canvas.getLocalToDeviceAsMatrix33().getMat();
+            boolean plain = m[1] == 0 && m[3] == 0 && m[6] == 0 && m[7] == 0 && m[0] > 0 && m[4] > 0;
+            return new Pixels(m[0], m[2], m[4], m[5], plain);
+        }
+
+        float x(float v) {
+            return snaps ? (Math.round(v * sx + tx) - tx) / sx : v;
+        }
+
+        float y(float v) {
+            return snaps ? (Math.round(v * sy + ty) - ty) / sy : v;
+        }
+
+        /** The box from ({@code left}, {@code top}) to ({@code right}, {@code bottom}), its edges on pixels. */
+        io.github.humbleui.types.Rect cell(float left, float top, float right, float bottom) {
+            if (!snaps) {
+                return io.github.humbleui.types.Rect.makeLTRB(left, top, right, bottom);
+            }
+            float l = x(left);
+            float t = y(top);
+            return io.github.humbleui.types.Rect.makeLTRB(l, t, Math.max(x(right), l + 1 / sx),
+                    Math.max(y(bottom), t + 1 / sy));
+        }
     }
 
     /** Draws the cursor in its cell: a block over a character drawn in the grid's ground, a bar, a line, or a box. */
     private static void cursor(Canvas canvas, SkiaText text, lotus.api.Cells cells, lotus.api.Cells.Cursor c,
-                               TextSpec base, int ground, float x, float y, lotus.core.Grids.Metrics m, Paint fill) {
+                               TextSpec base, int ground, float x, float y, lotus.core.Grids.Metrics m, Paint fill,
+                               Pixels px) {
         fill.setColor(c.color().argb());
         float line = Math.max(1, Math.round(m.width() / 8));
         switch (c.shape()) {
             case BLOCK -> {
-                canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y, m.width(), m.height()), fill);
+                canvas.drawRect(px.cell(x, y, x + m.width(), y + m.height()), fill);
                 under(cells, c.row(), c.column()).ifPresent(ch -> runText(canvas, text, ch, 1, base, ground, x, y,
-                        m));
+                        m, px));
             }
             case BAR -> canvas.drawRect(io.github.humbleui.types.Rect.makeXYWH(x, y, Math.max(1.5f, line * 1.5f),
                     m.height()), fill);
@@ -902,13 +936,13 @@ public final class Painter {
      * centred in its cells.
      */
     private static void runText(Canvas canvas, SkiaText text, String s, int width, TextSpec spec, int color,
-                                float x, float y, lotus.core.Grids.Metrics m) {
+                                float x, float y, lotus.core.Grids.Metrics m, Pixels px) {
         int count = s.codePointCount(0, s.length());
         int per = Math.max(1, width / Math.max(1, count));
         if (count * per != width) {
             var composed = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC);
             if (composed.codePointCount(0, composed.length()) == 1) { // Vietnamese typed decomposed, an accent
-                runText(canvas, text, composed, width, spec, color, x, y, m);
+                runText(canvas, text, composed, width, spec, color, x, y, m, px);
                 return;
             }
             float shift = (width * m.width() - text.measure(s, spec, UNBOUNDED).width()) / 2;
@@ -919,7 +953,8 @@ public final class Painter {
         for (int i = 0, column = 0; i < s.length(); column += per) {
             int cp = s.codePointAt(i);
             if (BoxGlyphs.draws(cp)) {
-                BoxGlyphs.draw(canvas, cp, x + column * m.width(), y, per * m.width(), m.height(), color);
+                var box = px.cell(x + column * m.width(), y, x + (column + per) * m.width(), y + m.height());
+                BoxGlyphs.draw(canvas, cp, box.getLeft(), box.getTop(), box.getWidth(), box.getHeight(), color);
                 if (glyphs == s) {
                     glyphs = boxesBlank(s);
                 }

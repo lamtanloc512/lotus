@@ -79,8 +79,9 @@ final class TerminalSettings {
                         + " own.", "block", "block", "Block", "bar", "Bar", "underline", "Underline", "hollow",
                         "Hollow"),
                 number(MINIMUM_CONTRAST, t, "Display", "Minimum contrast", "Text whose colour reads poorly on its"
-                        + " cell is made lighter or darker to reach this APCA contrast, 0 to 106; 60 is about the"
-                        + " 4.5:1 Lotuspad always kept. 0: colours as programs set them.", 60, 0, 106, 5),
+                        + " cell is made lighter or darker to reach this APCA contrast, 0 to 106; 45 keeps colourful"
+                        + " themes and still reads. Box drawing and blocks keep their colours. 0: colours as programs"
+                        + " set them.", 45, 0, 106, 5),
                 choice(ALTERNATE_SCROLL, t, "Behavior", "Alternate scroll", "In full-screen programs such as less"
                         + " and man, the wheel sends arrow keys. Off: only when the program asks.", "on", "on", "On",
                         "off", "Off"),
