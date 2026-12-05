@@ -66,6 +66,11 @@ public record Windows(Map<NodeId, Float> offsets) {
             return column;
         }
 
+        /** How many children the column has, with a box or not. */
+        public int count() {
+            return box.children().size();
+        }
+
         /** The index of the column's child keyed {@code key}, or -1. */
         public int indexOf(Object key) {
             var known = keys;

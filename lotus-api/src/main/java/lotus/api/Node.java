@@ -221,6 +221,21 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().tooltip(text));
         }
 
+        /** This box with {@code value} for screen readers, over what it says already; see {@link Style#access(Access)}. */
+        public Box<M> access(Access value) {
+            return style(Style.empty().access(value));
+        }
+
+        /** This box with {@code role} for screen readers; see {@link Role}. */
+        public Box<M> role(Role role) {
+            return style(Style.empty().role(role));
+        }
+
+        /** This box named {@code text} for screen readers; blank text sets none. */
+        public Box<M> label(String text) {
+            return style(Style.empty().label(text));
+        }
+
         /** The text in this box selectable by dragging over it, and copied with ⌘C; see {@link Style#selectable}. */
         public Box<M> selectable() {
             return style(Style.empty().selectable(true));

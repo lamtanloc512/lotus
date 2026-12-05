@@ -504,7 +504,8 @@ public final class Interaction {
     }
 
     /** Raw input, in logical pixels. */
-    public sealed interface Event permits PointerInput, Wheel, Pinch, KeyDown, TextInput, Compose, Paste, Refresh, Tick, Held {
+    public sealed interface Event permits PointerInput, Wheel, Pinch, KeyDown, TextInput, Compose, Paste, Refresh, Tick, Held,
+            Read {
     }
 
     /** Time passed: the clock is now {@code now} seconds (any origin, never going back). */
@@ -541,6 +542,21 @@ public final class Interaction {
     public record Held(java.util.Set<Modifier> modifiers) implements Event {
         public Held {
             modifiers = java.util.Set.copyOf(modifiers);
+        }
+    }
+
+    /**
+     * A screen reader asked the node at {@code target} for {@code action}. Each action does what the user's own input
+     * does, through the same paths: {@link AccessAction#CLICK} sends what a press with no key held sends,
+     * {@link AccessAction#FOCUS} focuses the node as Tab does (the ring shown) and scrolls it into view,
+     * {@link AccessAction#SCROLL_INTO_VIEW} scrolls the boxes around it until it shows, and
+     * {@link AccessAction#SHOW_CONTEXT_MENU} sends its menu's message anchored at its middle, as a right click there
+     * does. A node gone from the tree, or one that cannot do the action, changes nothing.
+     */
+    public record Read(AccessAction action, NodeId target) implements Event {
+        public Read {
+            Objects.requireNonNull(action, "action");
+            Objects.requireNonNull(target, "target");
         }
     }
 
@@ -758,6 +774,7 @@ public final class Interaction {
             case Paste(var t, var files) -> paste(state, measured, text, out, t);
             case Refresh() -> refresh(state, laidOut, measured, text);
             case Held(var modifiers) -> state.withReach(state.reach().held(modifiers));
+            case Read(var action, var target) -> read(state, action, target, laidOut, measured, out);
             case Tick(var now) -> chordDue(hover(state.withMotion(state.motion().at(Math.max(now, state.now()))), measured,
                     text, out), measured, platform, out);
         };
@@ -1750,11 +1767,52 @@ public final class Interaction {
         }
         int n = all.size();
         int to = forward ? (at + 1) % n : (at < 0 ? n - 1 : (at - 1 + n) % n);
-        var target = all.get(to);
+        return focusOn(s, all.get(to), laidOut);
+    }
+
+    /** Keyboard focus on {@code target}, its ring shown and a field's text selected, scrolled into view. */
+    private static <M> State<M> focusOn(State<M> s, FocusTree.Target<M> target, Measured<M> laidOut) {
         var edit = target.input().map(in -> TextEdit.selectingAll(in.value()));
         var focused = new State<>(s.pointer(), Optional.of(new Focus(target.id(), true, edit)), false, s.shortcut(),
                 false, s.scroll(), s.hover(), s.motion(), s.areas(), s.seen(), s.clicks(), s.rest(), s.reach(), s.sweep());
         return reveal(focused, target, laidOut);
+    }
+
+    // ---- screen readers ---------------------------------------------------------------------
+
+    private static <M> State<M> read(State<M> s, AccessAction action, NodeId id, Measured<M> laidOut,
+                                     Measured<M> measured, List<Effect<M>> out) {
+        var found = FocusTree.find(measured, id);
+        if (found.isEmpty()) {
+            return s;
+        }
+        var target = found.get();
+        var box = target.box();
+        return switch (action) {
+            case CLICK -> {
+                if (HitTest.pressable(box)) {
+                    HitTest.pressMessage(box, measured.screen(target), measured.root().bounds())
+                            .ifPresent(m -> out.add(new Send<>(m)));
+                }
+                yield s;
+            }
+            case FOCUS -> FocusTree.focusable(box) ? focusOn(s, target, laidOut) : s;
+            case SCROLL_INTO_VIEW -> reveal(s, target, laidOut);
+            case SHOW_CONTEXT_MENU -> {
+                if (box.content() instanceof Node.Box<M> b) {
+                    var at = measured.screen(target);
+                    var window = measured.root().bounds();
+                    for (var h : b.handlers()) {
+                        if (h instanceof lotus.api.Handler.OnContextMenu<M> menu) {
+                            out.add(new Send<>(menu.message(new lotus.api.Anchor(at.x() + at.width() / 2,
+                                    at.y() + at.height() / 2, window.width(), window.height()))));
+                            break;
+                        }
+                    }
+                }
+                yield s;
+            }
+        };
     }
 
     // ---- text -------------------------------------------------------------------------------

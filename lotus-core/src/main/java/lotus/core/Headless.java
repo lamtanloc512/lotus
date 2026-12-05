@@ -59,6 +59,7 @@ public final class Headless<S, M> {
     private FaultLog faultLog = FaultLog.EMPTY;
     private final java.util.List<Fault> faults = new java.util.ArrayList<>();
     private Interaction.Overlay lastOverlay;
+    private AccessTree access = AccessTree.EMPTY;
 
     private Headless(Program<S, M> program, Size viewport, TextMeasurer text, Platform platform,
                      boolean reduceMotion) {
@@ -268,6 +269,27 @@ public final class Headless<S, M> {
             survived(Fault.of(Fault.Phase.DRAW, "overlay", e));
         }
         return lastOverlay;
+    }
+
+    /**
+     * What a screen reader is told now: the {@link AccessTree} of the placed frame, the focus and the last
+     * announcement, keeping the ids and the equal nodes of the tree this returned last.
+     */
+    public AccessTree access() {
+        access = AccessTree.of(Interaction.placed(input, loop.measured()), input.focus().map(Interaction.Focus::id),
+                loop.announcement(), access);
+        return access;
+    }
+
+    /**
+     * A screen reader asks node {@code id} of {@link #access()} for {@code action}.
+     *
+     * @throws NoSuchElementException if the tree has no node {@code id}
+     */
+    public Headless<S, M> read(AccessAction action, long id) {
+        var node = access().node(id).orElseThrow(() -> new NoSuchElementException("no node " + id));
+        feed(new Interaction.Read(action, node.path()));
+        return this;
     }
 
     /** Moves the pointer to ({@code x}, {@code y}) without pressing: hover styles follow it. */

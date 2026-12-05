@@ -109,7 +109,36 @@ final class Gen {
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.7).map(c -> c == null ? s : s.selectable(c)))
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.8).map(c -> c == null ? s : s.pans(c)))
                 .flatMap(s -> hovers().injectNull(0.6).map(h -> h == null ? s : s.hover(h)))
-                .flatMap(s -> hovers().injectNull(0.7).map(h -> h == null ? s : s.active(h)));
+                .flatMap(s -> hovers().injectNull(0.7).map(h -> h == null ? s : s.active(h)))
+                .flatMap(s -> accesses().injectNull(0.6).map(a -> a == null ? s : s.access(a)));
+    }
+
+    /** What a reader is told, each property set or not. */
+    static Arbitrary<Access> accesses() {
+        var role = Arbitraries.of(Role.class).injectNull(0.5);
+        var text = Arbitraries.of("Save", "Open file", " padded ", "", "x").injectNull(0.5);
+        var checked = Arbitraries.of(Access.Checked.class).injectNull(0.6);
+        var flag = Arbitraries.of(true, false).injectNull(0.6);
+        var level = Arbitraries.integers().between(1, 6).injectNull(0.6);
+        var live = Arbitraries.of(Access.Politeness.class).injectNull(0.7);
+        return Combinators.combine(role, text, text, text, checked, flag, flag, flag).as((r, l, d, v, c, e, sel, dis) -> {
+            var a = Access.empty();
+            if (r != null) a = a.role(r);
+            if (l != null) a = a.label(l);
+            if (d != null) a = a.description(d);
+            if (v != null) a = a.value(v);
+            if (c != null) a = a.checked(c);
+            if (e != null) a = a.expanded(e);
+            if (sel != null) a = a.selected(sel);
+            if (dis != null) a = a.disabled(dis);
+            return a;
+        }).flatMap(a -> Combinators.combine(level, live, flag).as((lv, li, h) -> {
+            var b = a;
+            if (lv != null) b = b.level(lv);
+            if (li != null) b = b.live(li);
+            if (h != null) b = b.hidden(h);
+            return b;
+        }));
     }
 
     /** A few ways to come in or go out. */
