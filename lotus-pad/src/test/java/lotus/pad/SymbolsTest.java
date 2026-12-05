@@ -141,7 +141,8 @@ class SymbolsTest {
                 Pad.Shell.NONE, List::of, port);
         return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC)
-                .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+                .send(new Harness.ShowView(Harness.View.EDITOR))
+                .send(new Settings.Set(Toolbar.BREADCRUMBS, "false")).settle(); // its outline would be one more ask
     }
 
     private static List<String> names(Headless<Pad.Model, Pad.Msg> app) {

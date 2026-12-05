@@ -634,13 +634,15 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          *                     is the pointing hand and the bar widens
          * @param inlays       text drawn inside lines that is not the text ({@link Inlay}), sorted by index
          * @param paints       styles laid over the highlighter's colours ({@link Paints})
+         * @param buttons      buttons in the gutter, each on its line's number ({@link GutterButton})
          * @param <M>          the message type
          */
         public record Inline<M>(List<InlineBlock<M>> blocks, List<LineTint> lineTints,
                                 java.util.Optional<Function<? super GutterMark, ? extends M>> onGutterMark,
-                                List<Inlay> inlays, Paints paints) {
+                                List<Inlay> inlays, Paints paints, List<GutterButton<M>> buttons) {
             public Inline {
                 blocks = List.copyOf(blocks);
+                buttons = List.copyOf(buttons);
                 lineTints = List.copyOf(lineTints);
                 Objects.requireNonNull(onGutterMark, "onGutterMark");
                 Objects.requireNonNull(paints, "paints");
@@ -663,13 +665,13 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
 
             /** Nothing inline. */
             public static <M> Inline<M> none() {
-                return new Inline<>(List.of(), List.of(), java.util.Optional.empty(), List.of(), Paints.NONE);
+                return new Inline<>(List.of(), List.of(), java.util.Optional.empty(), List.of(), Paints.NONE, List.of());
             }
 
-            /** Whether there is anything: no blocks, tints, press handler, inlays or paints means none. */
+            /** Whether there is anything: no blocks, tints, press handler, inlays, paints or buttons means none. */
             public boolean isEmpty() {
                 return blocks.isEmpty() && lineTints.isEmpty() && onGutterMark.isEmpty() && inlays.isEmpty()
-                        && paints.isEmpty();
+                        && paints.isEmpty() && buttons.isEmpty();
             }
         }
 
@@ -976,32 +978,38 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         /** Shows {@code blocks} between the lines; see {@link InlineBlock}. */
         public Editor<M> blocks(List<InlineBlock<M>> blocks) {
             var i = assist.inline();
-            return withInline(new Inline<>(blocks, i.lineTints(), i.onGutterMark(), i.inlays(), i.paints()));
+            return withInline(new Inline<>(blocks, i.lineTints(), i.onGutterMark(), i.inlays(), i.paints(), i.buttons()));
         }
 
         /** Draws {@code tints}' lines on their backgrounds; see {@link LineTint}. */
         public Editor<M> lineTints(List<LineTint> tints) {
             var i = assist.inline();
-            return withInline(new Inline<>(i.blocks(), tints, i.onGutterMark(), i.inlays(), i.paints()));
+            return withInline(new Inline<>(i.blocks(), tints, i.onGutterMark(), i.inlays(), i.paints(), i.buttons()));
         }
 
         /** Sends {@code onPress} of the {@link GutterMark} whose bar a press lands on; see {@link Inline}. */
         public Editor<M> onGutterMark(Function<? super GutterMark, ? extends M> onPress) {
             var i = assist.inline();
             return withInline(new Inline<>(i.blocks(), i.lineTints(), java.util.Optional.of(onPress), i.inlays(),
-                    i.paints()));
+                    i.paints(), i.buttons()));
         }
 
         /** Draws {@code inlays} inside the lines, before their indices; see {@link Inlay}. */
         public Editor<M> inlays(List<Inlay> inlays) {
             var i = assist.inline();
-            return withInline(new Inline<>(i.blocks(), i.lineTints(), i.onGutterMark(), inlays, i.paints()));
+            return withInline(new Inline<>(i.blocks(), i.lineTints(), i.onGutterMark(), inlays, i.paints(), i.buttons()));
         }
 
         /** Lays {@code paints} over the highlighter's colours; see {@link Paints}. */
         public Editor<M> paints(Paints paints) {
             var i = assist.inline();
-            return withInline(new Inline<>(i.blocks(), i.lineTints(), i.onGutterMark(), i.inlays(), paints));
+            return withInline(new Inline<>(i.blocks(), i.lineTints(), i.onGutterMark(), i.inlays(), paints, i.buttons()));
+        }
+
+        /** Puts {@code buttons} in the gutter, each on its line's number; see {@link GutterButton}. */
+        public Editor<M> gutterButtons(List<GutterButton<M>> buttons) {
+            var i = assist.inline();
+            return withInline(new Inline<>(i.blocks(), i.lineTints(), i.onGutterMark(), i.inlays(), i.paints(), buttons));
         }
 
         private Editor<M> withInline(Inline<M> inline) {

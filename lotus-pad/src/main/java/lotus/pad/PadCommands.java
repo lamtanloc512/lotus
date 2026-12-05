@@ -189,9 +189,12 @@ final class PadCommands {
                 Command.send("view.previous-tab", "Previous Tab", "View", new Pad.Cycle(-1)),
                 Command.send("view.close-panel", "Close Panel", "View", new Pad.PanelClose()),
                 Command.send("view.minimap", "Toggle Minimap", "View", new Settings.ToggleMinimap()),
-                Command.send("view.zoom-in", "Zoom In", "View", new Settings.Zoom(1)),
-                Command.send("view.zoom-out", "Zoom Out", "View", new Settings.Zoom(-1)),
-                Command.send("view.zoom-reset", "Reset Zoom", "View", new Settings.Zoom(0)),
+                Command.when("view.zoom-in", "Zoom In", "View", m -> Optional.of(Pictures.shown(m)
+                        .<Msg>map(key -> new Pictures.Zoom(key, 1)).orElse(new Settings.Zoom(1)))),
+                Command.when("view.zoom-out", "Zoom Out", "View", m -> Optional.of(Pictures.shown(m)
+                        .<Msg>map(key -> new Pictures.Zoom(key, -1)).orElse(new Settings.Zoom(-1)))),
+                Command.when("view.zoom-reset", "Reset Zoom", "View", m -> Optional.of(Pictures.shown(m)
+                        .<Msg>map(key -> new Pictures.Scale(key, Pictures.FIT)).orElse(new Settings.Zoom(0)))),
                 Command.send("view.wrap", "Toggle Word Wrap", "View", new Settings.ToggleWrap()),
                 Command.send("view.syntax-from-theme", "Use Tab's Theme for Syntax Colours", "View", new Pad.UseSyntax()),
                 Command.when("tab.close-others", "Close Other Tabs", "Tab", m -> Optional.of(

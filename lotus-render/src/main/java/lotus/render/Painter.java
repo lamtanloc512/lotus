@@ -324,12 +324,22 @@ public final class Painter {
                 }
                 var label = decor.labels().isEmpty() ? row.continued() ? "" : String.valueOf(row.number())
                         : decor.labels().get(i);
-                if (label.isEmpty()) { // a wrapped line's later rows carry no number
+                if (label.isEmpty() || buttoned(columns, row)) { // a wrapped line's later rows carry no number
                     continue;
                 }
                 float w = text.measure(label, view.spec(), UNBOUNDED).width();
                 text.draw(canvas, label, view.spec(), lit && i == decor.activeRow() ? active : numbers,
                         columns.numbersRight() - w, row.y(), UNBOUNDED);
+            }
+            for (var button : columns.buttons()) {
+                var cell = button.cell();
+                int argb = button.color().map(lotus.api.Color::argb).orElse(numbers);
+                if (button.hot()) {
+                    fill.setColor(new lotus.api.Color(argb).withAlpha(0.15).argb());
+                    canvas.drawRRect(io.github.humbleui.types.RRect.makeXYWH(cell.x(), cell.y(), cell.width(),
+                            cell.height(), 3), fill);
+                }
+                icon(button.icon(), view.lineHeight() * 0.7f, cell, argb, canvas);
             }
             for (var bar : view.bars()) {
                 bar(canvas, bar, fill);
@@ -621,6 +631,16 @@ public final class Painter {
                 canvas.drawPath(built, line);
             }
         }
+    }
+
+    /** Whether a gutter button stands on {@code row}'s number. */
+    private static boolean buttoned(Interaction.GutterView columns, Interaction.Row row) {
+        for (var button : columns.buttons()) {
+            if (button.cell().y() == row.y()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Parsed icon paths, kept for the life of the program: icon sets are small and fixed. */

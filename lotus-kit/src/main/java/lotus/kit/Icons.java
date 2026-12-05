@@ -152,6 +152,14 @@ public final class Icons {
     public static final Icon SLIDERS_HORIZONTAL = Icon.lucide("sliders-horizontal",
             "M10 5H3", "M12 19H3", "M14 3v4", "M16 17v4", "M21 12h-9", "M21 19h-5", "M21 5h-7", "M8 10v4", "M8 12H3");
 
+    /** Lucide {@code play}: run. */
+    public static final Icon PLAY = Icon.lucide("play",
+            "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z");
+
+    /** Lucide {@code text-cursor}: the selection and its carets. */
+    public static final Icon TEXT_CURSOR = Icon.lucide("text-cursor",
+            "M17 22h-1a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4h1", "M7 22h1a4 4 0 0 0 4-4v-1", "M7 2h1a4 4 0 0 1 4 4v1");
+
     /** Lucide {@code eye}: shown. */
     public static final Icon EYE = Icon.lucide("eye",
             "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",

@@ -123,9 +123,8 @@ final class FilePreviewView {
             case FilePreview.Failed(var why) -> note(k, "This file could not be read", why);
             case FilePreview.Read(var contents, var marks) -> switch (contents) {
                 case Disk.Text text -> editor(m, file, tab, blurs, text, marks, k);
-                case Disk.Picture p -> ui.column(ui.picture(p.image()).fit(Node.Picture.Fit.SCALE_DOWN).grow(1)
-                                .background(t.mutedForeground().withAlpha(0.4)).key("picture-" + tab.path()))
-                        .padding(t.space(4)).grow(1);
+                case Disk.Picture p -> ui.column(Pictures.view(m, file.toString(), p.image(),
+                        t.mutedForeground().withAlpha(0.4), k).key("picture-" + tab.path())).grow(1);
                 case Disk.Other o -> {
                     var finder = lotus.api.Platform.current() == lotus.api.Platform.MAC ? "Reveal in Finder" : "Show in Folder";
                     yield ui.column(ui.spacer(), ui.column(k.icon(Icons.FILE, 32).color(t.mutedForeground()),

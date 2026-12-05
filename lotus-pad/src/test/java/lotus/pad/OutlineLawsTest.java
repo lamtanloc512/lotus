@@ -116,4 +116,36 @@ class OutlineLawsTest {
     void noSymbolsNoCaretSymbol(@ForAll @IntRange(max = 50) int line) {
         assertThat(Outline.current(List.of(), new Lsp.Pos(line, 0))).isEmpty();
     }
+
+    /**
+     * The breadcrumbs' symbols end at the caret's symbol, start at the top, go down one level at a time, and keep the
+     * outline's order; in a tree whose wholes hold what they hold, each holds the caret.
+     */
+    @Property
+    void theCaretsPathRunsFromTheTopDownToItsSymbol(@ForAll("outlines") List<Lsp.Symbol> symbols,
+                                                    @ForAll @IntRange(max = 70) int line,
+                                                    @ForAll @IntRange(max = 9) int ch) {
+        var caret = new Lsp.Pos(line, ch);
+        var path = Outline.path(symbols, caret);
+        var current = Outline.current(symbols, caret);
+        assertThat(path.isEmpty()).isEqualTo(current.isEmpty());
+        if (path.isEmpty()) {
+            return;
+        }
+        assertThat(path.getLast()).isEqualTo(current.get());
+        for (int i = 0; i < path.size(); i++) {
+            assertThat(path.get(i).depth()).isEqualTo(i);
+            if (i > 0) {
+                assertThat(symbols.indexOf(path.get(i - 1))).isLessThan(symbols.indexOf(path.get(i)));
+            }
+            if (Outline.holds(current.get().range(), caret)) {
+                assertThat(Outline.holds(path.get(i).range(), caret)).isTrue();
+            }
+        }
+    }
+
+    @Property
+    void noSymbolsNoPath(@ForAll @IntRange(max = 50) int line) {
+        assertThat(Outline.path(List.of(), new Lsp.Pos(line, 0))).isEmpty();
+    }
 }

@@ -15,7 +15,7 @@ import lotus.render.SkiaText;
 import lotus.render.Snapshot;
 
 /**
- * Pictures to look at: the outline page beside a file, and a tab dragged over the right edge of the editor (drag to
+ * Pictures to look at: the outline page beside a file, the bar above the editor with its two menus, and a tab dragged over the right edge of the editor (drag to
  * split). {@code main(dir)} writes them as PNG.
  */
 final class OutlineShots {
@@ -130,6 +130,14 @@ final class OutlineShots {
                 app.send(new Outline.Show()).settle().advance(Outline.REST).settle();
                 app.send(new Code.GoTo(file, new Lsp.Span(new Lsp.Pos(10, 8), new Lsp.Pos(10, 8)))).settle();
                 write(out, "outline" + suffix, app, text, theme);
+                app.send(new Outline.Show()).send(new Pad.ToggleSidebar()).settle();
+                write(out, "toolbar" + suffix, app, text, theme);
+                click(app, "Selection Menu");
+                write(out, "toolbar-selection" + suffix, app, text, theme);
+                app.key("escape").settle();
+                click(app, "Editor Controls");
+                write(out, "toolbar-controls" + suffix, app, text, theme);
+                app.key("escape").send(new Pad.ToggleSidebar()).settle();
                 int leaf = app.state().panes().focusedLeaf().id();
                 int notes = app.state().docs().get(1).id();
                 app.send(new Panes.DragTab(leaf, notes, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 0, 980, 420,
@@ -147,6 +155,25 @@ final class OutlineShots {
                 write(out, "drag-to-strip" + suffix, app, text, theme);
             }
         }
+    }
+
+    private static void click(Headless<Pad.Model, Pad.Msg> app, String tip) {
+        var button = tipped(app.overlay().placed().root(), tip);
+        var at = button.bounds().center();
+        app.click(at.x(), at.y()).settle();
+    }
+
+    private static lotus.core.LayoutBox<?> tipped(lotus.core.LayoutBox<?> box, String tip) {
+        if (box.content() instanceof lotus.api.Node.Box<?> node && node.style().tooltip().filter(tip::equals).isPresent()) {
+            return box;
+        }
+        for (var child : box.children()) {
+            var found = tipped(child, tip);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     private static void write(Path dir, String name, Headless<Pad.Model, Pad.Msg> app, SkiaText text, Theme theme)

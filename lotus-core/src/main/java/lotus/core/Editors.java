@@ -742,7 +742,7 @@ final class Editors {
         return new Interaction.EditorView(box, m.spec(), m.lineHeight(), m.gutter(), left, rows, selection, marks,
                 brackets, caret, carets, composition, guides, waves, links, minimap(id, ed, map, area, m, b),
                 bars(ed, map, first, last, m, b, area, pointer), ghost(ed, edit, map, first, last, m, b, left, area, text),
-                ellipses, gutterView(m, b, rows, pointer), tints, bands(ed, map, first, last, m, b, area),
+                ellipses, gutterView(ed, map, first, last, m, b, area, rows, pointer), tints, bands(ed, map, first, last, m, b, area),
                 blockRows(ed, map, m, b, area, left, bars), bars,
                 decorations(ed, area, map, first, last, m, b, left, text), m.gutter() > 0 ? lane(ed, map, b) : List.of(),
                 pills);
@@ -1067,7 +1067,8 @@ final class Editors {
      * The gutter's columns as drawn: where the numbers end, the fold column, whether the pointer is over the gutter
      * (the open folds' chevrons show then, faintly) and the chevron it is on.
      */
-    private static Interaction.GutterView gutterView(Metrics m, Rect b, List<Interaction.Row> rows,
+    private static Interaction.GutterView gutterView(Node.Editor<?> ed, DisplayMap map, int first, int last, Metrics m,
+                                                     Rect b, Interaction.Area area, List<Interaction.Row> rows,
                                                      Optional<Point> pointer) {
         var column = new Rect(b.x() + m.gutter() - m.foldColumn(), b.y(), m.foldColumn(), b.height());
         boolean over = m.gutter() > 0 && pointer.filter(p -> p.x() >= b.x() && p.x() < b.x() + m.gutter()
@@ -1081,7 +1082,58 @@ final class Editors {
                 }
             }
         }
-        return new Interaction.GutterView(b.x() + m.numbersRight(), column, over, hot);
+        var buttons = new ArrayList<Interaction.GutterIcon>();
+        for (var p : placedButtons(ed, map, first, last, m, b, area)) {
+            var button = ed.assist().inline().buttons().get(p.index());
+            buttons.add(new Interaction.GutterIcon(p.cell(), button.icon(), button.color(),
+                    pointer.filter(p.cell()::contains).isPresent()));
+        }
+        return new Interaction.GutterView(b.x() + m.numbersRight(), column, over, hot, buttons);
+    }
+
+    /** A gutter button's place: its index among the editor's buttons and the cell it covers. */
+    private record PlacedButton(int index, Rect cell) {
+    }
+
+    /**
+     * The gutter buttons on rows {@code first} to {@code last}: each over its line's number, right-aligned where the
+     * numbers end, as wide as two digits or a line's height, whichever is more.
+     */
+    private static List<PlacedButton> placedButtons(Node.Editor<?> ed, DisplayMap map, int first, int last, Metrics m,
+                                                    Rect b, Interaction.Area area) {
+        var buttons = ed.assist().inline().buttons();
+        if (buttons.isEmpty() || m.gutter() <= 0) {
+            return List.of();
+        }
+        float width = Math.max(m.lineHeight(), 2 * m.advance());
+        float right = b.x() + m.numbersRight();
+        var out = new ArrayList<PlacedButton>();
+        for (int i = 0; i < buttons.size(); i++) {
+            int line = buttons.get(i).line();
+            if (line >= map.lines().count() || map.hidden(line)) {
+                continue;
+            }
+            int row = map.firstRow(line);
+            if (row < first || row > last) {
+                continue;
+            }
+            out.add(new PlacedButton(i, new Rect(right - width, b.y() + top(map, row, m) - area.scrollY(), width,
+                    m.lineHeight())));
+        }
+        return out;
+    }
+
+    /** The gutter button under {@code at}, if any. */
+    static <M> Optional<lotus.api.GutterButton<M>> buttonAt(Node.Editor<M> ed, Interaction.Area area, Metrics m, Rect b,
+                                                            Point at) {
+        if (ed.assist().inline().buttons().isEmpty() || m.gutter() <= 0 || at.x() >= b.x() + m.gutter()) {
+            return Optional.empty();
+        }
+        var map = map(area, m, b);
+        int first = map.atOrAbove((int) Math.floor(area.scrollY() / m.lineHeight()));
+        int last = map.atOrAbove((int) Math.floor((area.scrollY() + b.height()) / m.lineHeight()));
+        return placedButtons(ed, map, first, last, m, b, area).stream().filter(p -> p.cell().contains(at)).findFirst()
+                .map(p -> ed.assist().inline().buttons().get(p.index()));
     }
 
     /** The marker after the closed fold's header shown on row {@code row}: a pill, three characters wide. */

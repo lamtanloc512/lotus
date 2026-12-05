@@ -811,7 +811,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
             Servers.Msg, StatusBar.Msg,
-            Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg, Decor.Msg {
+            Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg, Decor.Msg, Pictures.Msg, Runnables.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1363,6 +1363,8 @@ public final class Pad {
             case Encodings.Msg e -> Encodings.background(e);
             case Diagnostics.Msg d -> Diagnostics.background(d);
             case Panes.Msg _ -> false;
+            case Pictures.Msg _ -> false;
+            case Runnables.Msg r -> Runnables.background(r);
             case Workspace.Msg w -> Workspace.background(w);
             case References.Msg r -> References.background(r);
             default -> false;
@@ -1598,6 +1600,8 @@ public final class Pad {
             case Tasks.Msg x -> Tasks.update(m, x, env);
             case ProjectSearch.Msg x -> ProjectSearch.update(m, x, env);
             case Outline.Msg x -> Outline.update(m, x, env);
+            case Pictures.Msg x -> Pictures.update(m, x);
+            case Runnables.Msg x -> Runnables.update(m, x, env);
             case Decor.Msg x -> Decor.update(m, x, env);
             case Problems.Msg x -> Problems.update(m, x);
             case Saves.Msg x -> Saves.update(m, x, env);

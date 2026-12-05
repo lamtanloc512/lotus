@@ -450,27 +450,33 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
      * @param changes    how many times the window changed from what {@code seen} was
      * @param restoring  the previous workspace is being read: nothing is written over it until it has been
      * @param waiting    a write is waiting for the window to rest
+     * @param zooms      how far each picture is zoomed, by its path ({@link Pictures}); one not here is fitted
      */
     record Live(Map<Integer, Viewport> views, Map<Integer, Pending> pending, Workspace seen, int changes,
-                boolean restoring, boolean waiting) {
+                boolean restoring, boolean waiting, Map<String, Float> zooms) {
         Live {
             views = Map.copyOf(views);
             pending = Map.copyOf(pending);
             Objects.requireNonNull(seen, "seen");
+            zooms = Map.copyOf(zooms);
         }
 
-        static final Live NONE = new Live(Map.of(), Map.of(), EMPTY, 0, false, false);
+        static final Live NONE = new Live(Map.of(), Map.of(), EMPTY, 0, false, false, Map.of());
 
         Live views(Map<Integer, Viewport> v) {
-            return new Live(v, pending, seen, changes, restoring, waiting);
+            return new Live(v, pending, seen, changes, restoring, waiting, zooms);
         }
 
         Live pending(Map<Integer, Pending> p) {
-            return new Live(views, p, seen, changes, restoring, waiting);
+            return new Live(views, p, seen, changes, restoring, waiting, zooms);
         }
 
         Live restoring(boolean on) {
-            return new Live(views, pending, seen, changes, on, waiting);
+            return new Live(views, pending, seen, changes, on, waiting, zooms);
+        }
+
+        Live zooms(Map<String, Float> z) {
+            return new Live(views, pending, seen, changes, restoring, waiting, z);
         }
 
         /** Without the request for tab {@code id}'s editor: it has been put back. */
@@ -533,7 +539,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
 
     /** The model at launch, waiting for its workspace when {@code reading}; what it shows now is the first to be compared with. */
     static Pad.Model starting(Pad.Model m, Pad.Env env, boolean reading) {
-        return m.live(new Live(m.live().views(), m.live().pending(), of(m, env.sessions()), 0, reading, false));
+        return m.live(new Live(m.live().views(), m.live().pending(), of(m, env.sessions()), 0, reading, false, m.live().zooms()));
     }
 
     /** At launch: the folder's workspace, read with the files, sessions and folders it names. */
@@ -854,7 +860,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         if (now.equals(live.seen())) {
             return next;
         }
-        var changed = new Live(live.views(), live.pending(), now, live.changes() + 1, false, true);
+        var changed = new Live(live.views(), live.pending(), now, live.changes() + 1, false, true, live.zooms());
         if (live.waiting()) {
             return Next.of(m.live(changed), next.cmd());
         }
@@ -875,7 +881,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                 var text = encode(live.seen());
                 var store = env.workspaces();
                 var root = m.root();
-                yield Next.of(m.live(new Live(live.views(), live.pending(), live.seen(), live.changes(), false, false)),
+                yield Next.of(m.live(new Live(live.views(), live.pending(), live.seen(), live.changes(), false, false, live.zooms())),
                         Cmd.perform(() -> {
                             store.write(root, text);
                             return true;
@@ -891,7 +897,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                 var applied = apply(done, f.get(), env);
                 var model = applied.state();
                 return Next.of(model.live(new Live(model.live().views(), model.live().pending(),
-                        of(model, env.sessions()), model.live().changes(), false, false)), applied.cmd());
+                        of(model, env.sessions()), model.live().changes(), false, false, model.live().zooms())), applied.cmd());
             }, err -> Toasts.show(m.live(live.restoring(false)), lotus.kit.Kit.Tone.ERROR,
                     "Could not bring back the last session", err));
         };

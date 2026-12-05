@@ -616,7 +616,7 @@ final class PadView {
     private static Node<Msg> unfocused(Model m, Panes.Leaf l, Kit<Msg> k) {
         return m.docs().stream().filter(d -> d.id() == l.shown()).findFirst().<Node<Msg>>map(d -> switch (d) {
             case Pad.Doc doc -> beside(m, l.id(), doc, k);
-            case Pad.Picture pic -> picture(pic, k);
+            case Pad.Picture pic -> picture(m, pic, k);
             case Pad.Other o -> other(o, k);
             case Pad.Results r -> ReferencesView.view(m, r, k);
             case Pad.Preview pv -> MdPreview.view(m, pv, k);
@@ -713,7 +713,7 @@ final class PadView {
         }
         return switch (tab) {
             case Pad.Doc doc -> beside(m, Panes.DOCK, doc, k);
-            case Pad.Picture pic -> picture(pic, k);
+            case Pad.Picture pic -> picture(m, pic, k);
             case Pad.Other o -> other(o, k);
             case Pad.Results r -> ReferencesView.view(m, r, k);
             case Pad.Preview pv -> MdPreview.view(m, pv, k);
@@ -726,7 +726,7 @@ final class PadView {
     private static Node<Msg> shown(Model m, Kit<Msg> k) {
         return m.tab().map(tab -> switch (tab) {
             case Pad.Doc d -> editor(m, d, k);
-            case Pad.Picture p -> picture(p, k);
+            case Pad.Picture p -> picture(m, p, k);
             case Pad.Other o -> other(o, k);
             case Pad.Results r -> ReferencesView.view(m, r, k);
             case Pad.Preview p -> MdPreview.view(m, p, k);
@@ -736,15 +736,14 @@ final class PadView {
     }
 
     /**
-     * A picture fitted in the tab when larger, at its own size when smaller, in the middle, over a grey midway
-     * between the theme's page and text, so transparent parts of dark and light pictures both read.
+     * A picture that zooms ({@link Pictures}), fitted at first, over a grey midway between the theme's page and text,
+     * so transparent parts of dark and light pictures both read.
      */
-    private static Node<Msg> picture(Pad.Picture p, Kit<Msg> k) {
+    private static Node<Msg> picture(Model m, Pad.Picture p, Kit<Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var picture = ui.picture(p.image()).fit(Node.Picture.Fit.SCALE_DOWN).grow(1)
-                .background(t.mutedForeground().withAlpha(0.4));
-        return ui.column(picture.key("picture-" + p.id())).padding(t.space(6)).grow(1)
+        return ui.column(Pictures.view(m, p.file().toString(), p.image(), t.mutedForeground().withAlpha(0.4), k)
+                        .key("picture-" + p.id())).grow(1)
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.File(p.file()), a));
     }
 
@@ -847,10 +846,11 @@ final class PadView {
         }
         editor = Hunks.decorate(Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
                 .minimap(m.prefs().minimap()).wrap(m.prefs().wrap()).folding(true)
-                .gutterMarks(Changes.bars(m, d, t)), m, d, t);
+                .gutterMarks(Changes.bars(m, d, t)).gutterButtons(Runnables.buttons(m, d, t.success())), m, d, t);
         editor = EditorLook.apply(Decor.decorate(editor, m, d, syntax, ink), m.prefs(), t, syntax, ink);
-        return ui.column(editor.key(editorKey(m, m.panes().focusedLeaf().id(), d))).grow(1)
-                .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
+        int leaf = m.panes().focusedLeaf().id();
+        return ui.column(Toolbar.view(m, d, leaf, true, k), ui.column(editor.key(editorKey(m, leaf, d))).grow(1)
+                .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a))).grow(1);
     }
 
     /** The document's highlighter, its brackets coloured by depth when the settings say so. */
@@ -909,7 +909,7 @@ final class PadView {
         if (peek.isPresent()) { // a place the results beside it were asked to show
             editor = editor.select(peek.get().range(), "peek-" + peek.get().seq());
         }
-        return ui.column(editor.key(editorKey(m, leaf, d))).grow(1);
+        return ui.column(Toolbar.view(m, d, leaf, false, k), ui.column(editor.key(editorKey(m, leaf, d))).grow(1)).grow(1);
     }
 
     private static Node<Msg> hint(Kit<Msg> k, String keystroke, String what) {

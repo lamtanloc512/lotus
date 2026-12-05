@@ -66,6 +66,8 @@ final class EditorSettings {
         out.add(number("preferred_line_length", e, "Wrapping", "Preferred line length", "The column lines wrap at, when"
                 + " soft wrap says so.", 80, 10, 400, 1));
 
+        out.add(toggle(Runnables.SETTING, e, "Gutter", "Run buttons", "A run button on the line of a program's entry"
+                + " point and of each test; a press runs it in a terminal tab.", true));
         out.add(choice("relative_line_numbers", e, "Gutter", "Relative line numbers", "Count lines from the caret's,"
                         + " which shows its own number; wrapped counts each row.", "disabled", "disabled", "Off",
                 "enabled", "On", "wrapped", "Wrapped"));
@@ -108,6 +110,12 @@ final class EditorSettings {
                         + " end with when enforced. A file's .editorconfig has the last word.", "detect", "detect",
                 "Keep the file's", "prefer_lf", "LF for new files", "prefer_crlf", "CRLF for new files", "enforce_lf",
                 "Always LF", "enforce_crlf", "Always CRLF"));
+        out.add(toggle(Toolbar.BREADCRUMBS, e, "Toolbar", "Breadcrumbs", "The file's path and the symbols the caret"
+                + " is in, above each editor.", true));
+        out.add(toggle(Toolbar.QUICK_ACTIONS, e, "Toolbar", "Quick actions", "Find, Inline Assist and the editor"
+                + " menus at the right of the bar above each editor.", true));
+        out.add(toggle(Toolbar.SELECTIONS_MENU, e, "Toolbar", "Selection menu", "The bar's menu of selection, caret"
+                + " and line commands.", true));
         out.add(toggle("markdown_preview.open_markdown_files_in_preview", e, "Files", "Open Markdown as a preview",
                 "Opening a Markdown file shows its preview tab.", false));
 
