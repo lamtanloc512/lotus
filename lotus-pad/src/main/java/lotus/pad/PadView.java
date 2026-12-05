@@ -848,7 +848,7 @@ final class PadView {
         editor = Hunks.decorate(Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
                 .minimap(m.prefs().minimap()).wrap(m.prefs().wrap()).folding(true)
                 .gutterMarks(Changes.bars(m, d, t)), m, d, t);
-        editor = EditorLook.apply(editor, m.prefs(), t, syntax, ink);
+        editor = EditorLook.apply(Decor.decorate(editor, m, d, syntax, ink), m.prefs(), t, syntax, ink);
         return ui.column(editor.key(editorKey(m, m.panes().focusedLeaf().id(), d))).grow(1)
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Text(), a));
     }

@@ -30,10 +30,11 @@ final class Editors {
      * @param minimap    whether the editor asks for a minimap
      * @param blocks     its {@link lotus.api.InlineBlock}s
      * @param options    its {@link lotus.api.EditorOptions}
+     * @param inlays     its {@link lotus.api.Inlay}s, sorted by index
      */
     record Metrics(TextSpec spec, float lineHeight, float advance, float textLeft, float gutter, boolean wrap,
                    boolean folding, boolean minimap, List<? extends lotus.api.InlineBlock<?>> blocks,
-                   lotus.api.EditorOptions options) {
+                   lotus.api.EditorOptions options, List<lotus.api.Inlay> inlays) {
         /** The rows the blocks take above their lines, in the order given, their lines wrapped at {@code wrap}. */
         List<DisplayMap.Space> spaces(int wrap) {
             if (blocks.isEmpty()) {
@@ -79,7 +80,7 @@ final class Editors {
                     * advance;
         }
         return new Metrics(spec, lineHeight, advance, gutter + advance, gutter, ed.assist().wrap(), folding,
-                ed.assist().minimap(), ed.assist().inline().blocks(), options);
+                ed.assist().minimap(), ed.assist().inline().blocks(), options, ed.assist().inline().inlays());
     }
 
     /** The display columns a row holds when lines wrap in box {@code b}; 0 when they do not. */
@@ -105,7 +106,7 @@ final class Editors {
     static DisplayMap map(Interaction.Area area, Metrics m, Rect b) {
         int wrap = wrapColumns(m, b);
         return DisplayMap.cached(Lines.of(area.edit().shown()), m.folding() ? area.folds() : List.of(), wrap,
-                m.spaces(wrap));
+                m.spaces(wrap), area.edit().composing() ? List.of() : m.inlays());
     }
 
     /**
@@ -128,7 +129,12 @@ final class Editors {
             return map.wrap() <= fits(m, box) ? 0
                     : Math.max(0, (map.wrap() + 2) * m.advance() + m.textLeft() - box.width());
         }
-        return Math.max(0, (longest(map.lines()) + 2) * m.advance() + m.textLeft() - box.width());
+        int inlays = 0;
+        for (var i : map.inlays()) {
+            inlays += i.columns();
+        }
+        return Math.max(0, (longest(map.lines()) + Math.min(inlays, LONG_ROW) + 2) * m.advance() + m.textLeft()
+                - box.width());
     }
 
     /** The longest lines found last, by text (the same instance): finding one reads every line of the text. */
@@ -193,15 +199,63 @@ final class Editors {
      * @param shown the row's text, expanded
      * @param tabs  whether the line has a tab: without one, indices in the line and the expanded line are the same
      */
-    record Segment(String raw, int base, int from, String shown, boolean tabs) {
-        /** The index in {@code shown} of text offset {@code i}. */
-        int at(int i) {
-            return expanded(i - base) - from;
+    record Segment(String raw, int base, int from, String shown, boolean tabs, int[] marks, int[] sizes,
+                   List<lotus.api.Inlay> inlays) {
+        private static final int[] NONE = new int[0];
+
+        /** A row with no inlay. */
+        Segment(String raw, int base, int from, String shown, boolean tabs) {
+            this(raw, base, from, shown, tabs, NONE, NONE, List.of());
         }
 
-        /** The text offset of index {@code k} of {@code shown}. */
+        /** The index in {@code shown} of text offset {@code i}: before the inlays that stand there. */
+        int at(int i) {
+            return spliced(expanded(i - base) - from);
+        }
+
+        /** The text offset of index {@code k} of {@code shown}; inside an inlay or at either side of it, its index. */
         int offset(int k) {
-            return base + (tabs ? Lines.rawIndex(raw, from + k) : Math.clamp(from + k, 0, raw.length()));
+            int plain = plain(k);
+            return base + (tabs ? Lines.rawIndex(raw, from + plain) : Math.clamp(from + plain, 0, raw.length()));
+        }
+
+        /** Index {@code k} of the row's text without inlays as an index of {@code shown}. */
+        int spliced(int k) {
+            int out = k;
+            for (int j = 0; j < marks.length && marks[j] < k; j++) {
+                out += sizes[j];
+            }
+            return out;
+        }
+
+        /** Index {@code k} of {@code shown} as an index of the row's text without inlays. */
+        int plain(int k) {
+            int before = 0;
+            for (int j = 0; j < marks.length; j++) {
+                int start = marks[j] + before;
+                if (k <= start) {
+                    break;
+                }
+                if (k < start + sizes[j]) {
+                    return marks[j];
+                }
+                before += sizes[j];
+            }
+            return k - before;
+        }
+
+        /** Where inlay {@code j} begins in {@code shown}, the room kept before it included. */
+        int place(int j) {
+            int before = 0;
+            for (int i = 0; i < j; i++) {
+                before += sizes[i];
+            }
+            return marks[j] + before;
+        }
+
+        /** Where inlay {@code j}'s own text begins in {@code shown}, after the room kept before it. */
+        int inlayStart(int j) {
+            return place(j) + (inlays.get(j).left() ? 1 : 0);
         }
 
         /** The index in the expanded line of index {@code i} of the line: the same when it has no tab. */
@@ -247,7 +301,82 @@ final class Editors {
         int base = lines.start(row.line());
         int e0 = known.tabs() ? Lines.expandedIndex(raw, row.start() - base) : row.start() - base;
         int e1 = known.tabs() ? Lines.expandedIndex(raw, row.end() - base) : row.end() - base;
-        return new Segment(raw, base, e0, known.full().substring(e0, e1), known.tabs());
+        var plain = new Segment(raw, base, e0, known.full().substring(e0, e1), known.tabs());
+        var inlays = map.inlays(row);
+        if (inlays.isEmpty() || plain.inCells()) {
+            return plain;
+        }
+        var shown = new StringBuilder(plain.shown().length() + 16);
+        var marks = new int[inlays.size()];
+        var sizes = new int[inlays.size()];
+        int done = 0;
+        for (int j = 0; j < inlays.size(); j++) {
+            var inlay = inlays.get(j);
+            int k = Math.clamp(plain.expanded(inlay.at() - base) - e0, 0, plain.shown().length());
+            shown.append(plain.shown(), done, k);
+            done = k;
+            if (inlay.left()) {
+                shown.append(' ');
+            }
+            shown.append(inlay.text());
+            if (inlay.right()) {
+                shown.append(' ');
+            }
+            marks[j] = k;
+            sizes[j] = inlay.columns();
+        }
+        shown.append(plain.shown(), done, plain.shown().length());
+        return new Segment(raw, base, e0, shown.toString(), known.tabs(), marks, sizes, inlays);
+    }
+
+    /** Row {@code row}'s part of its line without its inlays, as the minimap shows it. */
+    static Segment plain(DisplayMap map, DisplayMap.Row row) {
+        var seg = segment(map, row);
+        if (seg.marks().length == 0) {
+            return seg;
+        }
+        return new Segment(seg.raw(), seg.base(), seg.from(), seg.raw().isEmpty() ? "" : plainText(seg), seg.tabs());
+    }
+
+    private static String plainText(Segment seg) {
+        var out = new StringBuilder(seg.shown().length());
+        int k = 0;
+        for (int j = 0; j < seg.marks().length; j++) {
+            int start = seg.place(j);
+            out.append(seg.shown(), k, start);
+            k = start + seg.sizes()[j];
+        }
+        out.append(seg.shown(), k, seg.shown().length());
+        return out.toString();
+    }
+
+    /**
+     * The runs a row is drawn with: its highlighter's, the paints laid over them, and its inlays' text in their own
+     * looks.
+     */
+    static List<lotus.api.Highlighter.Token> drawn(List<lotus.api.Highlighter.Token> runs, Segment seg,
+                                                   DisplayMap.Row row, lotus.api.Paints paints) {
+        var painted = paints.between(row.start(), row.end());
+        if (!painted.isEmpty()) {
+            var top = new ArrayList<lotus.api.Highlighter.Token>(painted.size());
+            for (var p : painted) {
+                int a = seg.at(Math.max(p.start(), row.start()));
+                int z = seg.at(Math.min(p.end(), row.end()));
+                if (z > a) {
+                    top.add(new lotus.api.Highlighter.Token(a, z, p.style()));
+                }
+            }
+            runs = Runs.over(runs, top, true);
+        }
+        if (seg.marks().length == 0) {
+            return runs;
+        }
+        var own = new ArrayList<lotus.api.Highlighter.Token>(seg.marks().length);
+        for (int j = 0; j < seg.marks().length; j++) {
+            int a = seg.place(j);
+            own.add(new lotus.api.Highlighter.Token(a, a + seg.sizes()[j], seg.inlays().get(j).look()));
+        }
+        return Runs.over(runs, own, false);
     }
 
     /** The width of one cell of a long row: the font's own advance, unrounded. */
@@ -277,7 +406,7 @@ final class Editors {
     }
 
     /**
-     * The syntax colours of a row, in indices of its text: the tokens of its line that reach into it (found by
+     * The syntax colours of a row, in indices of its shown text (inlays spliced in): the tokens of its line that reach into it (found by
      * halving, since a line's tokens are in order), cut to it.
      */
     static List<lotus.api.Highlighter.Token> rowRuns(List<lotus.api.Highlighter.Token> line, Segment seg) {
@@ -295,11 +424,11 @@ final class Editors {
         var runs = new ArrayList<lotus.api.Highlighter.Token>();
         for (int i = lo; i < line.size(); i++) {
             var t = line.get(i);
-            int a = Math.max(0, seg.expanded(t.start()) - seg.from());
+            int a = seg.spliced(Math.max(0, seg.expanded(t.start()) - seg.from()));
             if (a >= seg.shown().length()) {
                 break;
             }
-            int z = Math.min(seg.shown().length(), seg.expanded(t.end()) - seg.from());
+            int z = Math.min(seg.shown().length(), seg.spliced(seg.expanded(t.end()) - seg.from()));
             if (z > a) {
                 runs.add(new lotus.api.Highlighter.Token(a, z, t.style()));
             }
@@ -481,11 +610,14 @@ final class Editors {
         var closed = new java.util.HashSet<Integer>();
         map.folds().forEach(f -> closed.add(f.header()));
         var ellipses = new ArrayList<Rect>();
+        var pills = new ArrayList<Interaction.Band>();
+        var paints = ed.assist().inline().paints();
         for (int i = first; i <= last; i++) {
             var r = map.row(i);
             var seg = segment(map, r);
             var runs = colours.isEmpty() ? List.<lotus.api.Highlighter.Token>of()
                     : rowRuns(colours.get(r.line() - firstLine).tokens(), seg);
+            runs = drawn(runs, seg, r, paints);
             boolean firstRow = r.first(lines);
             var fold = !m.folding() || !firstRow ? Interaction.FoldMark.NONE
                     : closed.contains(r.line()) ? Interaction.FoldMark.FOLDED
@@ -512,6 +644,17 @@ final class Editors {
                         c0 * cell));
             } else {
                 rows.add(new Interaction.Row(r.line() + 1, seg.shown(), y, runs, !firstRow, fold, 0));
+                for (int j = 0; j < seg.marks().length; j++) {
+                    var inlay = seg.inlays().get(j);
+                    if (inlay.look().background().isEmpty() || inlay.text().isEmpty()) {
+                        continue;
+                    }
+                    int a = seg.inlayStart(j);
+                    float x0 = caretX(seg, a, m, text);
+                    float x1 = caretX(seg, a + inlay.text().length(), m, text);
+                    pills.add(new Interaction.Band(new Rect(left + x0 - PILL_PAD, y + m.lineHeight() * 0.1f,
+                            x1 - x0 + 2 * PILL_PAD, m.lineHeight() * 0.8f), inlay.look().background().get()));
+                }
             }
             if (closed.contains(r.line()) && r.end() == lines.end(r.line())) { // a folded line ends in a marker
                 ellipses.add(ellipsis(b, m, area, map, i, text));
@@ -601,8 +744,12 @@ final class Editors {
                 bars(ed, map, first, last, m, b, area, pointer), ghost(ed, edit, map, first, last, m, b, left, area, text),
                 ellipses, gutterView(m, b, rows, pointer), tints, bands(ed, map, first, last, m, b, area),
                 blockRows(ed, map, m, b, area, left, bars), bars,
-                decorations(ed, area, map, first, last, m, b, left, text), m.gutter() > 0 ? lane(ed, map, b) : List.of());
+                decorations(ed, area, map, first, last, m, b, left, text), m.gutter() > 0 ? lane(ed, map, b) : List.of(),
+                pills);
     }
+
+    /** How far an inlay's pill reaches past its text on each side, in pixels. */
+    static final float PILL_PAD = 2;
 
     /**
      * The caret at offset {@code at} on row {@code row} in the shape the options ask for: a bar, or the cell of the
@@ -720,7 +867,8 @@ final class Editors {
             if (note == null || r.end() != lines.end(r.line()) || r.end() - r.start() > LONG_ROW) {
                 continue;
             }
-            float x = left + x(map, i, r.end(), m, text) + 3 * m.advance();
+            var seg = segment(map, r);
+            float x = left + caretX(seg, seg.shown().length(), m, text) + 3 * m.advance();
             out.add(new Interaction.GhostText(x, b.y() + top(map, i, m) - area.scrollY(), note.text(), note.color()));
         }
         return out;
@@ -964,7 +1112,9 @@ final class Editors {
         if (row < first || row > last || map.hidden(lines.lineOf(at))) {
             return Optional.empty();
         }
-        return Optional.of(new Interaction.GhostText(left + x(map, row, from, m, text),
+        float gx = from == end ? caretX(segment(map, map.row(row)), segment(map, map.row(row)).shown().length(), m, text)
+                : x(map, row, from, m, text);
+        return Optional.of(new Interaction.GhostText(left + gx,
                 b.y() + top(map, row, m) - area.scrollY(), g.get().text(), g.get().color()));
     }
 
@@ -1142,7 +1292,7 @@ final class Editors {
         int maxCols = (int) ((a.width() - 8) / MINI_CHAR);
         for (int i = first; i <= last; i++) {
             var row = map.row(i);
-            var seg = segment(map, row);
+            var seg = plain(map, row);
             var raw = seg.shown();
             float y = a.y() + map.top(i) * MINI_LINE - scroll;
             var runs = colours.isEmpty() ? List.<lotus.api.Highlighter.Token>of()

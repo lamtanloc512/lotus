@@ -292,6 +292,18 @@ final class Lsp {
     }
 
     /**
+     * The index of {@code p} in a document's text whose lines end with {@code \n} alone, found through the rope's
+     * line index, without reading the text before it. For such a text it is {@link #index}.
+     */
+    static int indexInLines(lotus.api.Rope text, Pos p) {
+        if (p.line() >= text.lineCount()) {
+            return text.length();
+        }
+        int start = text.lineStart(p.line()) + (p.line() == 0 ? bomLength(text) : 0);
+        return Math.min(start + p.character(), text.lineEnd(p.line()));
+    }
+
+    /**
      * What a server that syncs documents incrementally (task 5.5) is sent when a document's text goes from
      * {@code before} to {@code after}, lines ending with {@code \n} alone: one edit, in {@code before}'s positions,
      * between the two texts' common start and common end (found without reading what the ropes share). Empty
@@ -784,6 +796,113 @@ final class Lsp {
             }
         }
         return List.copyOf(out);
+    }
+
+    /** What an inlay hint names. */
+    enum HintKind {
+        /** An inferred type, after a name. */
+        TYPE,
+        /** A parameter's name, before an argument. */
+        PARAMETER,
+        /** Anything else. */
+        OTHER
+    }
+
+    /**
+     * Text a server asks the editor to show inside a line ({@code textDocument/inlayHint}), not part of the text.
+     *
+     * @param at       where it stands: before the character there
+     * @param label    its text, its parts joined, on one line (tabs and line breaks become spaces)
+     * @param kind     what it names
+     * @param padLeft  whether a space is kept before it
+     * @param padRight whether a space is kept after it
+     */
+    record Hint(Pos at, String label, HintKind kind, boolean padLeft, boolean padRight) {
+        Hint {
+            Objects.requireNonNull(at, "at");
+            Objects.requireNonNull(kind, "kind");
+            label = label.replaceAll("[\\t\\r\\n]+", " ");
+        }
+    }
+
+    /**
+     * A stretch of a line a server classed ({@code textDocument/semanticTokens}): what the name there is.
+     *
+     * @param line      its line
+     * @param character where it starts in the line
+     * @param length    how many characters it covers, on that line
+     * @param type      its type, as the server's legend names it ({@code "parameter"})
+     * @param modifiers its modifiers, as the legend names them, in the legend's order
+     */
+    record Token(int line, int character, int length, String type, List<String> modifiers) {
+        Token {
+            Objects.requireNonNull(type, "type");
+            modifiers = List.copyOf(modifiers);
+            if (line < 0 || character < 0 || length < 0) {
+                throw new IllegalArgumentException("bad token " + line + ":" + character + "+" + length);
+            }
+        }
+    }
+
+    /**
+     * The tokens of a server's answer: {@code data} is five numbers a token, relative to the token before (lines
+     * apart; then, on the same line, characters apart, else the start), its length, its type and its modifiers as
+     * bits, both indices in the server's legend ({@code types}, {@code modifiers}). A token whose type the legend lacks
+     * is left out, a modifier bit past the legend is ignored, and numbers short of a whole token at the end are.
+     * Laws ({@code LspTokensLawsTest}): {@link #encodeTokens} then this gives back sorted tokens of the legend; this
+     * then {@code encodeTokens} gives back data whose types and modifiers are in the legend.
+     */
+    static List<Token> tokens(int[] data, List<String> types, List<String> modifiers) {
+        var out = new ArrayList<Token>(data.length / 5);
+        var sets = new java.util.HashMap<Integer, List<String>>();
+        int line = 0;
+        int character = 0;
+        for (int i = 0; i + 4 < data.length; i += 5) {
+            if (data[i] != 0) {
+                line += data[i];
+                character = data[i + 1];
+            } else {
+                character += data[i + 1];
+            }
+            int type = data[i + 3];
+            if (type < 0 || type >= types.size() || data[i + 2] < 0 || line < 0 || character < 0) {
+                continue;
+            }
+            int bits = data[i + 4];
+            var mods = sets.computeIfAbsent(bits, b -> {
+                var named = new ArrayList<String>();
+                for (int k = 0; k < modifiers.size() && k < 32; k++) {
+                    if ((b & (1 << k)) != 0) {
+                        named.add(modifiers.get(k));
+                    }
+                }
+                return List.copyOf(named);
+            });
+            out.add(new Token(line, character, data[i + 2], types.get(type), mods));
+        }
+        return out;
+    }
+
+    /** The protocol's data for {@code tokens}, sorted by place, with types and modifiers of the legend. */
+    static int[] encodeTokens(List<Token> tokens, List<String> types, List<String> modifiers) {
+        var out = new int[tokens.size() * 5];
+        int line = 0;
+        int character = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            var t = tokens.get(i);
+            out[i * 5] = t.line() - line;
+            out[i * 5 + 1] = t.line() == line ? t.character() - character : t.character();
+            out[i * 5 + 2] = t.length();
+            out[i * 5 + 3] = types.indexOf(t.type());
+            int bits = 0;
+            for (var m : t.modifiers()) {
+                bits |= 1 << modifiers.indexOf(m);
+            }
+            out[i * 5 + 4] = bits;
+            line = t.line();
+            character = t.character();
+        }
+        return out;
     }
 
     /**

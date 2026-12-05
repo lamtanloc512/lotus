@@ -122,6 +122,16 @@ interface LanguagePort {
         return List.of();
     }
 
+    /** The inlay hints a server has for {@code span} of {@code file}, in no set order. */
+    default List<Lsp.Hint> inlayHints(Path file, Lsp.Span span) throws Exception {
+        return List.of();
+    }
+
+    /** What a server says the names of {@code file} are, in document order. */
+    default List<Lsp.Token> semanticTokens(Path file) throws Exception {
+        return List.of();
+    }
+
     /**
      * The symbols whose names match {@code query} in every running server's project, the servers' answers one after
      * the other. The servers do the matching.

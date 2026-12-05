@@ -2750,6 +2750,7 @@ public final class Interaction {
      * @param toolbars    the blocks' buttons, at the right end of each block's first row, when it shows
      * @param lane        without a minimap, the file's diff marks in a lane at the editor's right edge, scaled to
      *                    its height, so a change shows before it is scrolled to
+     * @param pills       the backgrounds of the visible {@link lotus.api.Inlay}s that ask for one, behind their text
      */
     public record EditorView(LayoutBox<?> box, TextSpec spec, float lineHeight, float gutter, float left,
                              List<Row> rows, List<Rect> selection, List<Rect> marks, List<Rect> brackets,
@@ -2758,9 +2759,10 @@ public final class Interaction {
                              List<Rect> links, Optional<Minimap> minimap, List<Bar> bars, Optional<GhostText> ghost,
                              List<Rect> ellipses, GutterView gutterView, List<Rect> tints, List<Band> bands,
                              List<BlockRow> blockRows, List<Toolbar> toolbars, Decorations decorations,
-                             List<Bar> lane) {
+                             List<Bar> lane, List<Band> pills) {
         public EditorView {
             lane = List.copyOf(lane);
+            pills = List.copyOf(pills);
             Objects.requireNonNull(decorations, "decorations");
             bands = List.copyOf(bands);
             blockRows = List.copyOf(blockRows);

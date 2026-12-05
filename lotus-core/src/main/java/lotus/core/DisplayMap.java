@@ -21,6 +21,10 @@ import java.util.Objects;
  * {@link #top} says where a text row stands on screen once the spaces above it are counted. A space above a hidden
  * line is not shown.
  *
+ * <p>Text drawn inside a line that is not the text ({@link lotus.api.Inlay}) is held here too, so a row and a caret's
+ * place know it: a wrapped line counts an inlay's columns with the character it stands before, which it goes to the next
+ * row with. An inlay past the text is dropped.
+ *
  * <p>Laws ({@code DisplayMapLawsTest}): with no folds and no wrap, row {@code r} is line {@code r}; the rows of a
  * shown line, put together, are the line, and no row shows a hidden line; no row is wider than {@code wrap}
  * unless it holds one character; {@code rowOf} of a row's start is that row, and rows go down as offsets go up;
@@ -86,6 +90,7 @@ public final class DisplayMap {
     private final List<Fold> folds;
     private final int wrap;
     private final List<Space> spaces;
+    private final List<lotus.api.Inlay> inlays;
     /** Each text row's screen row, and the screen row count last, when spaces are shown; null when none are. */
     private int[] tops;
     private List<Placed> placed = List.of();
@@ -95,11 +100,12 @@ public final class DisplayMap {
     /** Each line's first row (a hidden line: its header's), when not the identity. */
     private final int[] lineRow;
 
-    private DisplayMap(Lines lines, List<Fold> folds, int wrap, List<Space> spaces) {
+    private DisplayMap(Lines lines, List<Fold> folds, int wrap, List<Space> spaces, List<lotus.api.Inlay> inlays) {
         this.lines = lines;
         this.folds = folds;
         this.wrap = wrap;
         this.spaces = spaces;
+        this.inlays = inlays;
         if (folds.isEmpty() && wrap <= 0) {
             rowLine = null;
             rowStart = null;
@@ -128,7 +134,7 @@ public final class DisplayMap {
                 rs.add(start);
                 continue;
             }
-            for (int cut : cuts(lines.line(l), wrap)) {
+            for (int cut : cuts(lines.line(l), wrap, inlayColumns(l))) {
                 rl.add(l);
                 rs.add(start + cut);
             }
@@ -188,10 +194,19 @@ public final class DisplayMap {
 
     /** As {@link #of(Lines, List, int)}, with {@code spaces} standing above their lines. */
     public static DisplayMap of(Lines lines, List<Fold> folds, int wrap, List<Space> spaces) {
+        return of(lines, folds, wrap, spaces, List.of());
+    }
+
+    /** As {@link #of(Lines, List, int, List)}, with {@code inlays} (sorted by index) drawn inside the lines. */
+    public static DisplayMap of(Lines lines, List<Fold> folds, int wrap, List<Space> spaces,
+                                List<lotus.api.Inlay> inlays) {
         Objects.requireNonNull(lines, "lines");
         var kept = folds.stream().filter(f -> f.header() < lines.count() - 1).sorted(
                 java.util.Comparator.comparingInt(Fold::header)).toList();
-        return new DisplayMap(lines, kept, wrap, List.copyOf(spaces));
+        int length = lines.text().length();
+        var shown = inlays.isEmpty() || inlays.getLast().at() <= length ? inlays
+                : inlays.stream().filter(i -> i.at() <= length).toList();
+        return new DisplayMap(lines, kept, wrap, List.copyOf(spaces), List.copyOf(shown));
     }
 
     /** The maps made last, by text (the same instance), folds and wrap: making one that wraps reads every line. */
@@ -202,29 +217,36 @@ public final class DisplayMap {
         }
     };
 
-    private record Key(Object text, List<Fold> folds, int wrap, List<Space> spaces) {
+    private record Key(Object text, List<Fold> folds, int wrap, List<Space> spaces, List<lotus.api.Inlay> inlays) {
         @Override
         public boolean equals(Object o) {
             return o instanceof Key k && k.text == text && k.folds.equals(folds) && k.wrap == wrap
-                    && k.spaces.equals(spaces);
+                    && k.spaces.equals(spaces) && (k.inlays == inlays || k.inlays.equals(inlays));
         }
 
         @Override
         public int hashCode() {
-            return System.identityHashCode(text) * 31 + folds.hashCode() * 7 + wrap + spaces.hashCode() * 13;
+            return System.identityHashCode(text) * 31 + folds.hashCode() * 7 + wrap + spaces.hashCode() * 13
+                    + inlays.size();
         }
     }
 
     /** As {@link #of(Lines, List, int, List)}, remembering the last few made, since a frame asks for one many times. */
     static DisplayMap cached(Lines lines, List<Fold> folds, int wrap, List<Space> spaces) {
-        if (folds.isEmpty() && wrap <= 0 && spaces.isEmpty()) {
+        return cached(lines, folds, wrap, spaces, List.of());
+    }
+
+    /** As {@link #of(Lines, List, int, List, List)}, remembering the last few made. */
+    static DisplayMap cached(Lines lines, List<Fold> folds, int wrap, List<Space> spaces,
+                             List<lotus.api.Inlay> inlays) {
+        if (folds.isEmpty() && wrap <= 0 && spaces.isEmpty() && inlays.isEmpty()) {
             return of(lines);
         }
-        var key = new Key(lines.text(), List.copyOf(folds), wrap, List.copyOf(spaces));
+        var key = new Key(lines.text(), List.copyOf(folds), wrap, List.copyOf(spaces), inlays);
         synchronized (MADE) {
             var map = MADE.get(key);
             if (map == null) {
-                map = of(lines, folds, wrap, spaces);
+                map = of(lines, folds, wrap, spaces, inlays);
                 MADE.put(key, map);
             }
             return map;
@@ -233,40 +255,124 @@ public final class DisplayMap {
 
     /** One row per line. */
     public static DisplayMap of(Lines lines) {
-        return new DisplayMap(lines, List.of(), 0, List.of());
+        return new DisplayMap(lines, List.of(), 0, List.of(), List.of());
+    }
+
+    /** No inlay in a line: no index, no columns. */
+    private static final int[][] NO_INLAYS = {new int[0], new int[0]};
+
+    /** The inlays of line {@code l}: their indices in the line and their columns, an inlay per index summed. */
+    private int[][] inlayColumns(int l) {
+        if (inlays.isEmpty()) {
+            return NO_INLAYS;
+        }
+        int start = lines.start(l);
+        int end = lines.end(l);
+        int i = firstInlay(start);
+        var at = new IntList(2);
+        var cols = new IntList(2);
+        for (; i < inlays.size() && inlays.get(i).at() <= end; i++) {
+            int k = inlays.get(i).at() - start;
+            if (at.size() > 0 && at.items[at.size() - 1] == k) {
+                cols.items[cols.size() - 1] += inlays.get(i).columns();
+            } else {
+                at.add(k);
+                cols.add(inlays.get(i).columns());
+            }
+        }
+        return new int[][]{at.toArray(), cols.toArray()};
+    }
+
+    /** The first inlay at or after index {@code offset}. */
+    private int firstInlay(int offset) {
+        int lo = 0;
+        int hi = inlays.size();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (inlays.get(mid).at() < offset) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
     }
 
     /** Where a line of text {@code s} is cut into rows of at most {@code wrap} columns: the rows' starts, 0 first. */
     static int[] cuts(String s, int wrap) {
+        return cuts(s, wrap, NO_INLAYS);
+    }
+
+    /**
+     * As {@link #cuts(String, int)}, with inlays in the line: {@code inlays[0]} their indices, sorted, and
+     * {@code inlays[1]} their columns. An inlay's columns count with the character after it; tab stops do not move.
+     */
+    static int[] cuts(String s, int wrap, int[][] inlays) {
         var out = new IntList(1);
         out.add(0);
         int rowStart = 0;
         int col = 0; // columns since the line's start, as Lines counts them (tabs to the next stop)
         int rowCol = 0; // the column the row began at
+        int extra = 0; // the inlays' columns before the character at prev
+        int rowExtra = 0; // those before the row's start
         int space = -1; // the index after the last space in this row
         int spaceCol = 0; // the column at it
+        int spaceExtra = 0; // the inlays' columns before it
+        int next = 0; // the next inlay
         int prev = 0;
         for (int b : Graphemes.boundaries(s)) {
             if (b == 0) {
                 continue;
             }
             int width = b - prev == 1 && s.charAt(prev) == '\t' ? Lines.TAB - col % Lines.TAB : 1;
-            while (col + width - rowCol > wrap && prev > rowStart) { // this character does not fit: a new row
+            int before = 0;
+            while (next < inlays[0].length && inlays[0][next] <= prev) {
+                if (inlays[0][next] == prev) {
+                    before += inlays[1][next];
+                }
+                next++;
+            }
+            while (col + width + extra + before - rowCol - rowExtra > wrap && prev > rowStart) {
                 boolean atSpace = space > rowStart && space <= prev; // after a space, else where full
                 int cut = atSpace ? space : prev;
                 out.add(cut);
                 rowStart = cut;
                 rowCol = atSpace ? spaceCol : col;
+                rowExtra = atSpace ? spaceExtra : extra;
                 space = -1;
             }
             col += width;
+            extra += before;
             if (Character.isWhitespace(s.charAt(prev))) {
                 space = b;
                 spaceCol = col;
+                spaceExtra = extra;
             }
             prev = b;
         }
         return out.toArray();
+    }
+
+    /** The inlays, sorted by index, none past the text. */
+    public List<lotus.api.Inlay> inlays() {
+        return inlays;
+    }
+
+    /**
+     * The inlays drawn on row {@code row}: those before its characters, and at its end when it is its line's last row
+     * (an inlay at a cut stands before the next row's first character).
+     */
+    public List<lotus.api.Inlay> inlays(Row row) {
+        if (inlays.isEmpty()) {
+            return List.of();
+        }
+        boolean last = row.end() == lines.end(row.line());
+        int i = firstInlay(row.start());
+        int j = i;
+        while (j < inlays.size() && (inlays.get(j).at() < row.end() || last && inlays.get(j).at() == row.end())) {
+            j++;
+        }
+        return i == j ? List.of() : inlays.subList(i, j);
     }
 
     /** The line index it maps. */
@@ -440,12 +546,12 @@ public final class DisplayMap {
     @Override
     public boolean equals(Object o) {
         return o instanceof DisplayMap d && d.lines.text().equals(lines.text()) && d.folds.equals(folds)
-                && d.wrap() == wrap() && d.spaces.equals(spaces);
+                && d.wrap() == wrap() && d.spaces.equals(spaces) && d.inlays.equals(inlays);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(folds, wrap(), spaces);
+        return Objects.hash(folds, wrap(), spaces, inlays.size());
     }
 
     @Override
@@ -455,7 +561,7 @@ public final class DisplayMap {
 
     /** A growing list of ints. */
     private static final class IntList {
-        private int[] items;
+        int[] items;
         private int size;
 
         IntList(int capacity) {

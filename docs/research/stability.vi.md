@@ -164,6 +164,8 @@ Vẫn tăng theo transcript: view (tra memo cho mọi mục, 8,6 ms ở 8.000 m�
 
 Nút định vị tệp trên thanh Files ([ADR 0043](../adr/0043-folder-panel-and-editor-panes.vi.md)) dùng lại cơ chế cuộn đến dòng của runtime. Hai lượt chạy `LongBench frames` trên macOS Apple Silicon đo refresh của transcript ở 500 mục mất 0,22–0,23 ms và cấp phát 228–231 KB mỗi lần trước thay đổi, rồi 0,27–0,28 ms và 228–229 KB sau thay đổi. Ở 2.000 mục, refresh mất 0,16–0,18 ms và cấp phát 215–217 KB trước, rồi 0,22–0,23 ms và 215–217 KB sau. Các khoảng thời gian lấy theo trung vị từng lượt chạy, còn cấp phát lấy theo trung bình. Cả hai phiên bản đặt 356 box ở 500 mục và 360 box ở 2.000 mục.
 
+- **Inlay và paint** ([ADR 0062](../adr/0062-inlays-and-paints.vi.md)) để transcript như cũ: ở 2.000 mục, view 3,59 → 3,29 ms, layout 1,13 → 1,12 ms, refresh 0,46 → 0,48 ms, với cùng lượng cấp phát mỗi lần gọi. Trong editor (`FrameBench editor`, một file 2 MB gồm 45.296 dòng), việc gõ và cuộn không đổi trong phạm vi nhiễu: gõ 12,7 và 13,3 ms một frame trước, 13,4 ms sau (lần chạy kia 18,4 ms là nhiễu, như paint của nó cho thấy). Với câu trả lời của server ở mọi dòng (`FrameBench decorated`: 45.297 hint và 63.415 dấu), một phím gõ tốn 19,3 tới 22,3 ms. Các câu trả lời được mang qua lần sửa (update, 1,5 ms) và các inlay cùng paint được tạo lại (view, 5,2 tới 6,0 ms). Cuộn giữ ở 9,3 ms. Chi phí đó tăng theo số câu trả lời trong file, không theo phiên.
+
 ### Bộ nhớ
 
 `SoakTest` đo heap sau `System.gc()`:

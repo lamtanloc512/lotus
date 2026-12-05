@@ -164,6 +164,8 @@ Still growing with the transcript: the view (memo lookups for every item, 8.6 ms
 
 The Files header's reveal action ([ADR 0043](../adr/0043-folder-panel-and-editor-panes.md)) reuses the runtime's scroll-to-row behavior. Two macOS Apple Silicon `LongBench frames` runs measured transcript refresh at 500 items at 0.22–0.23 ms and 228–231 KB per call before, and 0.27–0.28 ms and 228–229 KB after. At 2,000 items, refresh measured 0.16–0.18 ms and 215–217 KB before, and 0.22–0.23 ms and 215–217 KB after. These are ranges of run medians for time and means for allocation. Both revisions placed 356 boxes at 500 items and 360 at 2,000.
 
+- **Inlays and paints** ([ADR 0062](../adr/0062-inlays-and-paints.md)) leave the transcript as it was: at 2,000 items, view 3.59 → 3.29 ms, layout 1.13 → 1.12 ms, refresh 0.46 → 0.48 ms, with the same allocation per call. In the editor (`FrameBench editor`, a 2 MB file of 45,296 lines), typing and scrolling are unchanged within the noise: typing 12.7 and 13.3 ms a frame before, 13.4 ms after (the other run's 18.4 ms was noise, as its paint shows). With a server's answers on every line (`FrameBench decorated`: 45,297 hints and 63,415 marks), a typed key costs 19.3 to 22.3 ms. The answers are carried through the edit (update, 1.5 ms) and the inlays and paints are made again (view, 5.2 to 6.0 ms). Scrolling stays at 9.3 ms. That cost grows with the answers in the file, not with the session.
+
 ### Memory
 
 `SoakTest` measures the heap after `System.gc()`:

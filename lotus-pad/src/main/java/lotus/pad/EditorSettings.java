@@ -120,6 +120,17 @@ final class EditorSettings {
                 "info", "Info", "hint", "Hints", "all", "All"));
         out.add(toggle("diagnostics.inline.enabled", s, "Diagnostics", "Problems at line ends", "A line's most serious"
                 + " problem is written after it.", false));
+        out.add(toggle("inlay_hints.enabled", s, "Inlay hints", "Inlay hints", "What the language server knows"
+                + " but the code does not say, such as parameter names and inferred types, is shown inside the lines.",
+                true));
+        out.add(toggle("inlay_hints.show_type_hints", s, "Inlay hints", "Types", "Inferred types after names.", true));
+        out.add(toggle("inlay_hints.show_parameter_hints", s, "Inlay hints", "Parameter names", "Parameter names"
+                + " before arguments.", true));
+        out.add(toggle("inlay_hints.show_other_hints", s, "Inlay hints", "Other hints", "Hints of other kinds.",
+                true));
+        out.add(toggle("semantic_tokens.enabled", s, "Colours", "Colours from the language server", "Names are"
+                + " coloured by what the server says they are (a parameter, a field, a type) over the highlighter's"
+                + " colours.", true));
         return out;
     }
 

@@ -42,6 +42,8 @@ final class LspPolicy {
         REFERENCES(Mode.EXPLICIT, "Finding references\u2026"),
         CALLS(Mode.EXPLICIT, "Finding calls\u2026"),
         SYMBOLS(Mode.EXPLICIT, ""),
+        HINTS(Mode.EXPLICIT, ""),
+        TOKENS(Mode.EXPLICIT, ""),
         FORMAT(Mode.EXPLICIT, ""),
         RENAME(Mode.EXPLICIT, ""),
         ACTIONS(Mode.EXPLICIT, "Looking for quick fixes\u2026"),
