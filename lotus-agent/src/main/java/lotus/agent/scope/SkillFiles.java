@@ -48,10 +48,31 @@ public final class SkillFiles {
                 root.resolve(".lotuspad/agents"));
     }
 
+    /**
+     * A skill, command or subagent with the file it was read from and the plugin that gives it.
+     *
+     * @param value  what was read
+     * @param file   its file
+     * @param plugin the plugin that gives it, or empty for the user's and the project's own
+     */
+    public record Found<T>(T value, Path file, java.util.Optional<String> plugin) {
+        public Found {
+            java.util.Objects.requireNonNull(value, "value");
+            java.util.Objects.requireNonNull(file, "file");
+            java.util.Objects.requireNonNull(plugin, "plugin");
+        }
+    }
+
     /** The skills found, by name; later folders take the place of earlier ones. */
     public List<Skills.Skill> skills() {
-        var out = new LinkedHashMap<String, Skills.Skill>();
+        return skillsFound().stream().map(Found::value).toList();
+    }
+
+    /** The skills found, each with its file and plugin. */
+    public List<Found<Skills.Skill>> skillsFound() {
+        var out = new LinkedHashMap<String, Found<Skills.Skill>>();
         for (var p : plugins.get()) {
+            var plugin = java.util.Optional.of(p.manifest().name());
             for (var path : p.manifest().skillPaths()) {
                 var dir = p.root().resolve(path).normalize();
                 if (!dir.startsWith(p.root())) {
@@ -65,7 +86,7 @@ public final class SkillFiles {
                         var s = Skills.skill(name, file.toString(), text);
                         var named = new Skills.Skill(Plugins.named(p.manifest().name(), s.name()), s.description(),
                                 s.file());
-                        out.put(named.name(), named);
+                        out.put(named.name(), new Found<>(named, file, plugin));
                     });
                 }
             }
@@ -75,7 +96,7 @@ public final class SkillFiles {
                 var file = folder.resolve("SKILL.md");
                 read(file).ifPresent(text -> {
                     var s = Skills.skill(folder.getFileName().toString(), file.toString(), text);
-                    out.put(s.name(), s);
+                    out.put(s.name(), new Found<>(s, file, java.util.Optional.empty()));
                 });
             }
         }
@@ -84,8 +105,14 @@ public final class SkillFiles {
 
     /** The custom commands found, by name; later folders take the place of earlier ones. */
     public List<Skills.Command> commands() {
-        var out = new LinkedHashMap<String, Skills.Command>();
+        return commandsFound().stream().map(Found::value).toList();
+    }
+
+    /** The custom commands found, each with its file and plugin. */
+    public List<Found<Skills.Command>> commandsFound() {
+        var out = new LinkedHashMap<String, Found<Skills.Command>>();
         for (var p : plugins.get()) {
+            var plugin = java.util.Optional.of(p.manifest().name());
             for (var path : p.manifest().commandPaths()) {
                 var start = p.root().resolve(path).normalize();
                 if (!start.startsWith(p.root())) {
@@ -97,8 +124,8 @@ public final class SkillFiles {
                             relative.substring(0, relative.length() - 3).replace(java.io.File.separatorChar, ':'));
                     read(file).ifPresent(text -> {
                         var c = Skills.command(name, text);
-                        out.put(name, new Skills.Command(name, c.description(),
-                                Plugins.substitute(c.template(), p.root(), p.data())));
+                        out.put(name, new Found<>(new Skills.Command(name, c.description(),
+                                Plugins.substitute(c.template(), p.root(), p.data())), file, plugin));
                     });
                 }
             }
@@ -107,8 +134,9 @@ public final class SkillFiles {
             for (var file : list(dir)) {
                 var name = file.getFileName().toString();
                 if (name.endsWith(".md")) {
-                    read(file).ifPresent(text -> out.put(name.substring(0, name.length() - 3),
-                            Skills.command(name.substring(0, name.length() - 3), text)));
+                    var bare = name.substring(0, name.length() - 3);
+                    read(file).ifPresent(text -> out.put(bare,
+                            new Found<>(Skills.command(bare, text), file, java.util.Optional.empty())));
                 }
             }
         }
@@ -119,7 +147,15 @@ public final class SkillFiles {
     public List<Skills.AgentDef> agents() {
         var out = new LinkedHashMap<String, Skills.AgentDef>();
         out.put(Skills.GENERAL.name(), Skills.GENERAL);
+        agentsFound().forEach(f -> out.put(f.value().name(), f.value()));
+        return List.copyOf(out.values());
+    }
+
+    /** The subagents defined in files, each with its file and plugin; the general one has none. */
+    public List<Found<Skills.AgentDef>> agentsFound() {
+        var out = new LinkedHashMap<String, Found<Skills.AgentDef>>();
         for (var p : plugins.get()) {
+            var plugin = java.util.Optional.of(p.manifest().name());
             for (var path : p.manifest().agentPaths()) {
                 var start = p.root().resolve(path).normalize();
                 if (!start.startsWith(p.root())) {
@@ -131,7 +167,7 @@ public final class SkillFiles {
                         var a = Skills.agent(base.substring(0, base.length() - 3), text);
                         var named = new Skills.AgentDef(Plugins.named(p.manifest().name(), a.name()), a.description(),
                                 a.tools(), Plugins.substitute(a.prompt(), p.root(), p.data()), a.model());
-                        out.put(named.name(), named);
+                        out.put(named.name(), new Found<>(named, file, plugin));
                     });
                 }
             }
@@ -142,7 +178,7 @@ public final class SkillFiles {
                 if (name.endsWith(".md")) {
                     read(file).ifPresent(text -> {
                         var a = Skills.agent(name.substring(0, name.length() - 3), text);
-                        out.put(a.name(), a);
+                        out.put(a.name(), new Found<>(a, file, java.util.Optional.empty()));
                     });
                 }
             }

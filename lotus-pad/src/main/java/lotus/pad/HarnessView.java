@@ -653,6 +653,8 @@ final class HarnessView {
             upper.add(section(k, chat, Chat.Section.COMMANDS, String.valueOf(commands.size()), ui.row(),
                     commandRows(commands, k)).key("commands"));
         }
+        upper.add(section(k, chat, Chat.Section.CUSTOMIZE, chat.setup(Customize.root(m)).count(), Customize.action(k),
+                Customize.body(m, k)).key("customize"));
         var list = GitPanel.changed(m);
         Node<Pad.Msg> review = list.isEmpty() ? ui.row()
                 : quiet(k, Icons.FILE_CODE, "Review", new GitPanel.ReviewAt(list.getFirst().path(), list.getFirst().staged()));

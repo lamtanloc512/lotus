@@ -1386,13 +1386,20 @@ final class Harness {
                 yield showSession(m, h.layout(tabs).current(index), env);
             }
             case ToggleRight() -> Next.of(m.harness(h.layout(h.layout().right(!h.layout().right()))));
-            case ShowRight() -> Next.of(m.harness(h.layout(h.view() == View.AGENT ? h.layout().right(true)
-                    : h.layout().right(true).chat(h.layout().chat().overview(true)))));
+            case ShowRight() -> {
+                var shown = m.harness(h.layout(h.view() == View.AGENT ? h.layout().right(true)
+                        : h.layout().right(true).chat(h.layout().chat().overview(true))));
+                yield Next.of(shown, Customize.read(shown, env));
+            }
             case ShowBeside(var overview) -> Next.of(m.harness(h.layout(h.layout().right(true)
                     .chat(h.layout().chat().overview(overview)))));
             case Flip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().flip(key)))));
             case Unclip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().unclip(key)))));
-            case Fold(var section) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().fold(section)))));
+            case Fold(var section) -> {
+                var folded = m.harness(h.layout(h.layout().chat(h.layout().chat().fold(section))));
+                yield section == Chat.Section.CUSTOMIZE && !folded.harness().layout().chat().folded().contains(section)
+                        ? Next.of(folded, Customize.read(folded, env)) : Next.of(folded);
+            }
             case SplitPanel(var drag) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat()
                     .split(drag.fraction(lotus.api.Axis.COLUMN))))));
             case ShowModels(var at) -> ModelMenu.open(m, at, env);

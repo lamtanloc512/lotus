@@ -422,6 +422,11 @@ public final class Agents implements AutoCloseable {
         return problems;
     }
 
+    /** The MCP servers connected, by name, each with the names of its tools. */
+    public Map<String, List<String>> mcpTools() {
+        return Map.copyOf(mcpTools);
+    }
+
     /** Runs the user's {@code hooks} after each edit of a file they match (a formatter, say). */
     public void hooks(List<lotus.agent.Hooks.Hook> hooks) {
         this.hooks = List.copyOf(hooks);

@@ -127,6 +127,20 @@ public interface AgentPort {
     default void discard(String memory) {
     }
 
+    /** What the agent in {@code root} may use besides Lotuspad's own tools; by default nothing. Reads the disk. */
+    default AgentSetup setup(Path root) {
+        return AgentSetup.EMPTY;
+    }
+
+    /** Where the user's plugins and marketplaces are kept, if anywhere. */
+    default java.util.Optional<lotus.agent.PluginStore> plugins() {
+        return java.util.Optional.empty();
+    }
+
+    /** Builds the agents again at their next run, so changed plugins, skills and MCP servers are used. */
+    default void reload() {
+    }
+
     /**
      * What a request in {@code root} carries before its conversation (prompt, instruction files, skills, tools, MCP
      * servers), as far as this backend tells; nothing by default. May start the agent; call it in a command.
