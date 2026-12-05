@@ -341,12 +341,19 @@ final class Harness {
      *                when they go into the turn as steers ({@link #release})
      * @param otherRight whether the right-hand panel is open in the view not shown (Agent or Editor): each view keeps
      *                its own, put back when it is shown again ({@link State#view})
+     * @param picks   the model settings each session runs on: the ones it chose, or those it first ran on; a session
+     *                keeps its own whatever another chooses (the others run on the port's, {@link Harness#settingsOf})
+     * @param runs    the run each busy session's events are taken from: a run stopped by the user ends at once in the
+     *                window and what its backend still says is dropped ({@link Ran}, {@link StopDue})
      */
     record Layout(List<String> tabs, boolean right, Chat chat, int base, Map<String, java.nio.file.Path> roots,
                   Map<String, List<String>> queued, Map<String, Integer> elapsed, Map<String, String> status,
                   Map<String, String> sending, Map<String, Compaction.State> summaries,
-                  Map<String, List<String>> steers, boolean otherRight) {
+                  Map<String, List<String>> steers, boolean otherRight,
+                  Map<String, lotus.agent.scope.AgentSettings> picks, Map<String, Long> runs) {
         Layout {
+            picks = Map.copyOf(picks);
+            runs = Map.copyOf(runs);
             sending = Map.copyOf(sending);
             summaries = Map.copyOf(summaries);
             elapsed = Map.copyOf(elapsed);
@@ -372,7 +379,40 @@ final class Harness {
 
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, Chat chat, int base) {
-            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), false);
+            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), false,
+                    Map.of(), Map.of());
+        }
+
+        /** The model settings session {@code id} runs on, if it chose or ran on any. */
+        Optional<lotus.agent.scope.AgentSettings> pick(String id) {
+            return Optional.ofNullable(picks.get(id));
+        }
+
+        /** Session {@code id} running on {@code settings} from its next request on, whatever the others choose. */
+        Layout pick(String id, lotus.agent.scope.AgentSettings settings) {
+            if (settings.equals(picks.get(id))) {
+                return this;
+            }
+            var map = new HashMap<>(picks);
+            map.put(id, settings);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
+                    otherRight, map, runs);
+        }
+
+        /** The run session {@code id}'s events are taken from ({@link Ran}), if any. */
+        Optional<Long> run(String id) {
+            return Optional.ofNullable(runs.get(id));
+        }
+
+        /** Session {@code id}'s events taken from run {@code run} only, or (empty) from none: a stopped run's dropped. */
+        Layout run(String id, Optional<Long> run) {
+            if (run.equals(run(id))) {
+                return this;
+            }
+            var map = new HashMap<>(runs);
+            run.ifPresentOrElse(r -> map.put(id, r), () -> map.remove(id));
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
+                    otherRight, picks, map);
         }
 
         /**
@@ -381,7 +421,7 @@ final class Harness {
          */
         Layout swapped() {
             return otherRight == right ? this : new Layout(tabs, otherRight, chat, base, roots, queued, elapsed, status,
-                    sending, summaries, steers, right);
+                    sending, summaries, steers, right, picks, runs);
         }
 
         /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -395,7 +435,7 @@ final class Harness {
             seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
             var was = elapsed.get(id);
             var c = seconds.isEmpty() && was != null ? chat.took(id, was) : chat;
-            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight);
+            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight, picks, runs);
         }
 
         private Map<String, String> withoutStatus(String id) {
@@ -418,7 +458,7 @@ final class Harness {
             if (!text.isEmpty()) {
                 map.put(id, text);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight, picks, runs);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -433,7 +473,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
         }
 
         Layout opened(String id) {
@@ -442,31 +482,31 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
         }
 
         /** The right-hand panel of the view not shown open, or not. */
         Layout otherRight(boolean on) {
             return on == otherRight ? this : new Layout(tabs, right, chat, base, roots, queued, elapsed, status,
-                    sending, summaries, steers, on);
+                    sending, summaries, steers, on, picks, runs);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight);
+            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
         }
 
         Layout chat(Chat c) {
-            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight);
+            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight);
+            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -478,7 +518,7 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight);
+            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight, picks, runs);
         }
 
         /**
@@ -493,7 +533,7 @@ final class Harness {
         Layout steers(String id, List<String> list) {
             var map = new HashMap<>(steers);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight, picks, runs);
         }
 
         /** The steer session {@code id}'s backend is being asked to take, if one is. */
@@ -505,7 +545,7 @@ final class Harness {
         Layout sending(String id, Optional<String> steer) {
             var map = new HashMap<>(sending);
             steer.ifPresentOrElse(x -> map.put(id, x), () -> map.remove(id));
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight, picks, runs);
         }
     
         /** Where the summary of session {@code id} stands. */
@@ -521,7 +561,7 @@ final class Harness {
             } else {
                 map.put(id, s);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight, picks, runs);
         }
     }
 
@@ -651,6 +691,35 @@ final class Harness {
     /** Stop the agent's run. */
     record Stop() implements Msg {
     }
+
+    /**
+     * What run {@code run} of a session said ({@link Event}) or that it ended ({@link Ended}): taken while it is the
+     * session's run ({@link Layout#runs}), dropped once the user stopped it and the window ended it.
+     */
+    record Ran(long run, Msg msg) implements Msg {
+        Ran {
+            if (!(msg instanceof Event) && !(msg instanceof Ended)) {
+                throw new IllegalArgumentException("a run says events and ends: " + msg);
+            }
+        }
+
+        String session() {
+            return msg instanceof Event e ? e.session() : ((Ended) msg).session();
+        }
+    }
+
+    /**
+     * The time a stopped run had to end is up: if run {@code run} of session {@code session} still goes on, the window
+     * ends it as stopped, whatever its backend does (a backend that does not give way, or a run the model menu moved).
+     */
+    record StopDue(String session, Optional<Long> run) implements Msg {
+    }
+
+    /** How long a stopped run has to end by itself before the window ends it. */
+    static final java.time.Duration STOP_GRACE = java.time.Duration.ofSeconds(2);
+
+    /** Numbers the runs, so a stopped one's late events are told from the next one's. */
+    private static final java.util.concurrent.atomic.AtomicLong RUNS = new java.util.concurrent.atomic.AtomicLong();
 
     /** The stop call returned. A turn paused for approval has no stream left to report its end. */
     record StopReturned(String session, List<Session.Tool> asking, Result<Boolean> result) implements Msg {
@@ -1156,11 +1225,19 @@ final class Harness {
                             + " commands itself (Codex).");
             case Stop() when h.session().busy() -> {
                 var session = h.session();
-                yield Next.of(m, Cmd.perform(() -> {
-                    port.stop(session.id());
+                var id = session.id();
+                var stopping = h.layout().status(id, "Stopping…");
+                yield Next.of(m.harness(h.layout(stopping)), Cmd.batch(Cmd.perform(() -> {
+                    port.stop(id);
                     return true;
-                }, r -> new StopReturned(session.id(), session.asking(), r)));
+                }, r -> new StopReturned(id, session.asking(), r)), Cmd.after(STOP_GRACE, new StopDue(id, h.layout().run(id)))));
             }
+            case StopDue(var id, var run) -> h.byId(id).filter(Session::busy).isPresent() && h.layout().run(id).equals(run)
+                    ? update(m.harness(h.layout(h.layout().run(id, Optional.empty()))),
+                            new Event(id, new AgentEvent.Finished("", true)), env)
+                    : Next.of(m);
+            case Ran(var run, var inner) -> h.layout().run(new Ran(run, inner).session()).equals(Optional.of(run))
+                    ? update(m, inner, env) : Next.of(m);
             case Stop() -> Next.of(m);
             case StopReturned(var id, var asking, var result) -> result.fold(
                     ok -> h.byId(id).filter(s -> s.phase() == Session.Phase.ASKING && s.asking().equals(asking))
@@ -1215,9 +1292,10 @@ final class Harness {
                 var id = s.id();
                 var root = h.layout().root(id, m.root());
                 var mode = s.mode();
-                yield Next.of(m.harness(h.put(s.answered())), Cmd.<Pad.Msg>stream(
-                        emit -> port.answer(root, id, answers, mode, e -> emit.accept(new Event(id, e))),
-                        r -> new Ended(id, r)));
+                long run = RUNS.incrementAndGet();
+                yield Next.of(m.harness(h.put(s.answered()).layout(h.layout().run(id, Optional.of(run)))),
+                        Cmd.<Pad.Msg>stream(emit -> port.answer(root, id, answers, mode,
+                                e -> emit.accept(new Ran(run, new Event(id, e)))), r -> new Ran(run, new Ended(id, r))));
             }
             case AnswerAlways() -> {
                 var s = h.session();
@@ -1489,10 +1567,10 @@ final class Harness {
                             "Model ready", name), port),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not save the key", e));
             case Done() -> Next.of(m);
-            case PickModel(var model) -> configure(m, port, port.settings().withModel(model).withEffort(h.effort()));
+            case PickModel(var model) -> configure(m, port, settingsOf(h, port).withModel(model).withEffort(h.effort()));
             case Configured(var settings) -> settings.fold(
-                    s -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.model(s.model(), s.effort()).layout(h.layout()
-                            .chat(h.layout().chat().running(ModelMenu.Backend.of(s)))))),
+                    s -> settingsOf(h, port).equals(s) ? Next.<Pad.Model, Pad.Msg>of(m.harness(h.layout(h.layout()
+                            .chat(h.layout().chat().running(ModelMenu.Backend.of(s)))))) : Next.<Pad.Model, Pad.Msg>of(m),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not change the model", e));
             case Attach(var folder) -> Next.of(m, Cmd.perform(() -> folder
                     ? env.chooseFolder().call().map(List::of).orElse(List.of()) : env.chooseFiles().call(), Attached::new));
@@ -1781,29 +1859,33 @@ final class Harness {
         var h = m.harness();
         var s = h.byId(id).orElseThrow();
         var port = env.agent();
-        var started = s.ask(request).runBy(port.backend());
+        var pick = h.layout().pick(id).orElseGet(port::settings); // from now on its own: another's choice is not
+        var by = port.backend(pick);
+        var started = s.ask(request).runBy(by);
         var root = h.layout().root(id, m.root()); // a session keeps working in the folder it started in
         var mode = s.mode();
         // a model that may have forgotten the conversation (reopened, rewound, compacted, or run by another backend
         // since) is offered it again with this request; a backend that still remembers it sends the request alone,
         // carried on from the conversation's id at it, and reads the replay only if that id is gone
-        var elsewhere = s.ranElsewhere(port.backend());
+        var elsewhere = s.ranElsewhere(by);
         var forgot = elsewhere || h.library().reopened().contains(id);
         var replay = forgot ? lotus.agent.Replay.message(s, request) : "";
-        var backend = s.backend().known() && s.backend().name().equals(port.backend()) ? s.backend()
+        var backend = s.backend().known() && s.backend().name().equals(by) ? s.backend()
                 : Session.Backend.NONE;
         var out = new lotus.agent.Outgoing(request, replay, backend);
         var library = forgot ? h.library().remembered(id) : h.library();
         var memory = file(h, id, env.sessions());
-        return keep(Next.of(m.harness(h.put(started).layout(h.layout().rooted(id, root).elapsed(id, Optional.of(0)))
-                        .library(library)),
+        long run = RUNS.incrementAndGet();
+        return keep(Next.of(m.harness(h.put(started).layout(h.layout().rooted(id, root).elapsed(id, Optional.of(0))
+                                .pick(id, pick).run(id, Optional.of(run))).library(library)),
                 Cmd.batch(Cmd.<Pad.Msg>stream(emit -> {
+                            port.use(id, pick);
                             if (elsewhere) {
                                 port.forget(id, memory); // what it kept of the session misses the other's turns
                             }
-                            port.run(root, id, memory, out, mode, e -> emit.accept(new Event(id, e)));
+                            port.run(root, id, memory, out, mode, e -> emit.accept(new Ran(run, new Event(id, e))));
                         },
-                        r -> new Ended(id, r)), Cmd.after(SECOND, new Second(id, 1)))), id, env);
+                        r -> new Ran(run, new Ended(id, r))), Cmd.after(SECOND, new Second(id, 1)))), id, env);
     }
 
     /**
@@ -2206,12 +2288,44 @@ final class Harness {
         return told == null ? next : Next.of(told.state(), Cmd.batch(next.cmd(), told.cmd()));
     }
 
+    /**
+     * The shown session runs on {@code next} from its next request on, and new sessions start on it; the other
+     * sessions keep theirs ({@link Layout#picks}), a run going on included.
+     */
     static Next<Pad.Model, Pad.Msg> configure(Pad.Model m, AgentPort port, lotus.agent.scope.AgentSettings next) {
         var options = GitAiSettings.agent(m.prefs());
-        return Next.of(m.harness(m.harness().model(next.model(), next.effort())), Cmd.perform(() -> {
-            port.configure(next, options);
+        var h = m.harness();
+        var id = h.session().id();
+        return Next.of(m.harness(h.model(next.model(), next.effort()).layout(h.layout().pick(id, next))),
+                Cmd.perform(() -> {
+                    port.configure(next, options);
+                    port.use(id, next);
+                    return next;
+                }, Configured::new));
+    }
+
+    /** The model settings the shown session runs on: its own, or the port's when it has none yet. */
+    static lotus.agent.scope.AgentSettings settingsOf(State h, AgentPort port) {
+        return h.layout().pick(h.session().id()).orElseGet(port::settings);
+    }
+
+    /**
+     * {@code next} showing the model of the session it shows, when another session than in {@code before} is shown:
+     * each session has its own ({@link Layout#picks}).
+     */
+    static Next<Pad.Model, Pad.Msg> followed(Pad.Model before, Next<Pad.Model, Pad.Msg> next, Pad.Env env) {
+        var h = next.state().harness();
+        if (h.sessions().isEmpty() || before.harness().sessions().isEmpty()
+                || h.session().id().equals(before.harness().session().id())) {
             return next;
-        }, Configured::new));
+        }
+        var s = settingsOf(h, env.agent());
+        var model = s.model().isBlank() && h.layout().pick(h.session().id()).isEmpty() ? env.agent().model() : s.model();
+        if (model.equals(h.model()) && s.effort() == h.effort()) {
+            return next;
+        }
+        var shown = h.model(model, s.effort()).layout(h.layout().chat(h.layout().chat().running(ModelMenu.Backend.of(s))));
+        return Next.of(next.state().harness(shown), next.cmd());
     }
 
     /**

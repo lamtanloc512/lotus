@@ -864,6 +864,11 @@ public final class Agents implements AutoCloseable {
                 .metadata(Map.of(Msg.METADATA_CONFIRM_RESULTS, results)).build();
     }
 
+    /** Whether a session's run is going on: a model call or a tool, not a run waiting for the user's answer. */
+    public boolean running() {
+        return !cuts.isEmpty();
+    }
+
     /**
      * Stops session {@code sessionId}'s run: the agent is interrupted and its stream should end soon after. When it
      * has not within the grace (a model call or a tool that does not give way), the stream is cut and the run ends

@@ -40,6 +40,18 @@ public interface AgentPort {
         return "";
     }
 
+    /** The name of the backend that runs the model of {@code settings}, as {@link #backend()} names it. */
+    default String backend(lotus.agent.scope.AgentSettings settings) {
+        return backend();
+    }
+
+    /**
+     * Runs session {@code session} on {@code settings} (their provider, address, model and effort; the keys are the
+     * ones in use) from its next run on, whatever {@link #configure} sets for the others later. Any thread.
+     */
+    default void use(String session, lotus.agent.scope.AgentSettings settings) {
+    }
+
     /** Answers the paused calls ({@code true} allows a call), reporting the rest of the run. */
     void answer(Path root, String session, Map<String, Boolean> allowed, Session.Mode mode, Consumer<AgentEvent> emit);
 
