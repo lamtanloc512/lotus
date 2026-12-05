@@ -49,10 +49,19 @@ import lotus.api.Viewport;
  * @param git      how the git page lists and groups the changes
  * @param docked   the files in the panel under the editor area, as places in {@code files}, in order
  * @param dockShown the one the panel shows, a place in {@code files}, or -1 (its terminal)
+ * @param otherRight the right-hand panel is open in the view not shown (Agent or Editor)
  */
 record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<SessionTab> sessions, int session,
                  List<FileTab> files, int active, Optional<Pane> panes, boolean terminal, List<Path> shells, int shell,
-                 GitLook git, List<Integer> docked, int dockShown) {
+                 GitLook git, List<Integer> docked, int dockShown, boolean otherRight) {
+
+    /** The right-hand panel closed in the view not shown. */
+    Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<SessionTab> sessions, int session,
+              List<FileTab> files, int active, Optional<Pane> panes, boolean terminal, List<Path> shells, int shell,
+              GitLook git, List<Integer> docked, int dockShown) {
+        this(agent, sidebar, page, right, sessions, session, files, active, panes, terminal, shells, shell, git,
+                docked, dockShown, false);
+    }
 
     /** Nothing in the panel under the editor area. */
     Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<SessionTab> sessions, int session,
@@ -229,7 +238,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         return new Workspace(h.view() == Harness.View.AGENT, m.sidebar(), page, h.layout().right(), sessions, shown,
                 files, active, m.panes().split() ? panes(m.panes().root(), places, m.panes().focused()) : Optional.empty(),
                 terminals.open(), shells, shellShown, new GitLook(m.projects().panel().listing(),
-                m.projects().panel().grouping()), docked, places.getOrDefault(dock.shown(), -1));
+                m.projects().panel().grouping()), docked, places.getOrDefault(dock.shown(), -1),
+                h.layout().otherRight());
     }
 
     /**
@@ -277,6 +287,9 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         out.append("sidebar ").append(w.sidebar() ? 1 : 0).append(' ').append(w.page().name().toLowerCase(java.util.Locale.ROOT))
                 .append('\n');
         out.append("right ").append(w.right() ? 1 : 0).append('\n');
+        if (w.otherRight()) {
+            out.append("right-other 1\n");
+        }
         out.append("git-view ").append(w.git().listing().name().toLowerCase(java.util.Locale.ROOT)).append(' ')
                 .append(w.git().grouping().name().toLowerCase(java.util.Locale.ROOT)).append('\n');
         out.append("session-shown ").append(w.session()).append('\n');
@@ -335,6 +348,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         boolean sidebar = true;
         var page = Page.FILES;
         boolean right = false;
+        boolean otherRight = false;
         var git = GitLook.DEFAULT;
         int session = -1;
         int active = -1;
@@ -361,6 +375,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                         page = words.length > 1 ? pick(words[1]) : Page.FILES;
                     }
                     case "right" -> right = rest.strip().equals("1");
+                    case "right-other" -> otherRight = rest.strip().equals("1");
                     case "git-view" -> {
                         var words = rest.strip().split(" +");
                         git = new GitLook(pick(GitPanel.Listing.values(), words[0], git.listing()),
@@ -389,7 +404,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             number = -1;
             var tree = panes.isEmpty() ? Optional.<Pane>empty() : Optional.of(tree(panes, new int[] {0}));
             return Result.ok(new Workspace(agent, sidebar, page, right, sessions, session, files, active, tree, terminal,
-                    shells, shell, git, docked, dockShown));
+                    shells, shell, git, docked, dockShown, otherRight));
         } catch (RuntimeException e) { // a number, a path or a pane that does not read
             return Result.err(number < 0 ? "the panes do not read: " + e.getMessage()
                     : "line " + number + " does not read: " + e.getMessage());
@@ -623,7 +638,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var model = files(m, f, cmds);
         model = sessions(model, f);
         var h = model.harness().view(w.agent() ? Harness.View.AGENT : Harness.View.EDITOR);
-        h = h.layout(h.layout().right(w.right()));
+        h = h.layout(h.layout().right(w.right()).otherRight(w.otherRight()));
         model = model.harness(h).sidebar(w.sidebar());
         model = page(model, w.page(), w.git());
         Cmd<Pad.Msg> all = Cmd.none();

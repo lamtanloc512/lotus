@@ -151,8 +151,10 @@ final class Harness {
             return sessions.get(current);
         }
 
+        /** {@code v} shown; another view brings back its own right-hand panel ({@link Layout#swapped}). */
         State view(View v) {
-            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout, library, suggest);
+            var l = v == view ? layout : layout.swapped();
+            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, l, library, suggest);
         }
 
         State draft(String d) {
@@ -337,11 +339,13 @@ final class Harness {
      *                time, so the backend gets them in the order they were sent
      * @param steers  the requests sent with Enter while each session was busy, waiting for its agent to run a command,
      *                when they go into the turn as steers ({@link #release})
+     * @param otherRight whether the right-hand panel is open in the view not shown (Agent or Editor): each view keeps
+     *                its own, put back when it is shown again ({@link State#view})
      */
     record Layout(List<String> tabs, boolean right, Chat chat, int base, Map<String, java.nio.file.Path> roots,
                   Map<String, List<String>> queued, Map<String, Integer> elapsed, Map<String, String> status,
                   Map<String, String> sending, Map<String, Compaction.State> summaries,
-                  Map<String, List<String>> steers) {
+                  Map<String, List<String>> steers, boolean otherRight) {
         Layout {
             sending = Map.copyOf(sending);
             summaries = Map.copyOf(summaries);
@@ -368,7 +372,16 @@ final class Harness {
 
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, Chat chat, int base) {
-            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+            this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), false);
+        }
+
+        /**
+         * The view that was not shown comes in: the right-hand panel opens or stays closed as it was there, and the
+         * leaving view's is kept for when it comes back.
+         */
+        Layout swapped() {
+            return otherRight == right ? this : new Layout(tabs, otherRight, chat, base, roots, queued, elapsed, status,
+                    sending, summaries, steers, right);
         }
 
         /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -382,7 +395,7 @@ final class Harness {
             seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
             var was = elapsed.get(id);
             var c = seconds.isEmpty() && was != null ? chat.took(id, was) : chat;
-            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers);
+            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight);
         }
 
         private Map<String, String> withoutStatus(String id) {
@@ -405,7 +418,7 @@ final class Harness {
             if (!text.isEmpty()) {
                 map.put(id, text);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -420,7 +433,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight);
         }
 
         Layout opened(String id) {
@@ -429,25 +442,31 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight);
+        }
+
+        /** The right-hand panel of the view not shown open, or not. */
+        Layout otherRight(boolean on) {
+            return on == otherRight ? this : new Layout(tabs, right, chat, base, roots, queued, elapsed, status,
+                    sending, summaries, steers, on);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers);
+            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight);
         }
 
         Layout chat(Chat c) {
-            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers);
+            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers);
+            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -459,7 +478,7 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers);
+            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight);
         }
 
         /**
@@ -474,7 +493,7 @@ final class Harness {
         Layout steers(String id, List<String> list) {
             var map = new HashMap<>(steers);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight);
         }
 
         /** The steer session {@code id}'s backend is being asked to take, if one is. */
@@ -486,7 +505,7 @@ final class Harness {
         Layout sending(String id, Optional<String> steer) {
             var map = new HashMap<>(sending);
             steer.ifPresentOrElse(x -> map.put(id, x), () -> map.remove(id));
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight);
         }
     
         /** Where the summary of session {@code id} stands. */
@@ -502,7 +521,7 @@ final class Harness {
             } else {
                 map.put(id, s);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight);
         }
     }
 
