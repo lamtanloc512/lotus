@@ -32,6 +32,7 @@ final class LongBench {
         final String name; final List<Long> ns = new ArrayList<>(); long bytes; int n;
         Acc(String name) { this.name = name; }
         void add(long t, long b) { ns.add(t); bytes += b; n++; }
+        double max() { return ns.stream().mapToLong(Long::longValue).max().orElse(0) / 1e6; }
         String toString2() {
             if (ns.isEmpty()) return name + " -";
             var s = new ArrayList<>(ns); Collections.sort(s);
@@ -95,15 +96,27 @@ final class LongBench {
             var node = new Object[1];
             time(view, () -> node[0] = rig.program.render(rig.state));
             @SuppressWarnings("unchecked") var tree = (lotus.api.Node<Pad.Msg>) node[0];
-            time(layout, () -> rig.measured = Layout.measure(tree, lotus.core.Size.of(1200, 800), rig.text, rig.measured));
+            rig.tree = tree;
+            time(layout, () -> rig.measured = Layout.measure(tree, lotus.core.Size.of(1200, 800), rig.text, rig.measured, rig.windows));
             time(refresh, () -> rig.feed(new Interaction.Refresh()));
             Interaction.overlay(rig.input, rig.measured, rig.text, Platform.MAC);
         }
+        // the wheel through the conversation, a screen a second: up from its end, then back down
+        var through = new Acc("wheel through (tick+wheel)");
+        int windowed = rig.windowings;
+        for (int i = 0; i < 240; i++) {
+            rig.now += 1.0 / 60;
+            float dy = i < 120 ? -60 : 60;
+            time(through, () -> rig.feed(new Interaction.Wheel(Point.of(500, 400), 0, dy)));
+            Interaction.overlay(rig.input, rig.measured, rig.text, Platform.MAC);
+        }
+        windowed = rig.windowings - windowed;
         System.gc();
         var heap = java.lang.management.ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
         System.out.printf(Locale.ROOT, "items %d, %,d layout boxes, heap after GC %,d MB (median/p95, alloc per call)%n",
                 items, nodes, heap >> 20);
-        for (var a : List.of(tick, overlay, next, move, wheel, update, view, layout, refresh)) System.out.println("  " + a.toString2());
+        for (var a : List.of(tick, overlay, next, move, wheel, update, view, layout, refresh, through)) System.out.println("  " + a.toString2());
+        System.out.printf(Locale.ROOT, "  laid out again for the windows %d times in %d wheel steps (max %.2f ms)%n", windowed, 240, through.max());
     }
 
     static int count(lotus.core.LayoutBox<?> b) { int n = 1; for (var c : b.children()) n += count(c); return n; }

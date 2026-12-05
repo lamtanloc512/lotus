@@ -60,6 +60,9 @@ public final class Loop<S, M> implements AutoCloseable {
     private S state;
     private Size viewport;
     private Measured<M> measured;
+    /** The last tree the view gave, laid out again when the windows move past what it placed. */
+    private Node<M> tree;
+    private Windows windows = Windows.NONE;
     private final ConcurrentLinkedQueue<Fault> faults = new ConcurrentLinkedQueue<>();
     private final java.util.Set<Object> telling = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private final java.util.Set<Fault> quiet = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
@@ -161,6 +164,31 @@ public final class Loop<S, M> implements AutoCloseable {
         queue.add(Objects.requireNonNull(message, "message"));
     }
 
+    /**
+     * Lays the last tree out again, without running the view, when its windowed columns ({@link lotus.api.Style#windowed})
+     * did not give boxes to every child {@code windows} shows; later frames are laid out for {@code windows} too. The
+     * host calls it after each step of the {@link Interaction} machine with {@link Interaction#windows}, and refreshes
+     * the machine when it returns {@code true}. UI thread only.
+     *
+     * @return whether the tree was laid out again
+     */
+    public boolean window(Windows windows) {
+        this.windows = Objects.requireNonNull(windows, "windows");
+        if (tree == null || stale != null || measured.covers(windows)) {
+            return false;
+        }
+        probe.begin("layout", "window");
+        try {
+            measured = Layout.measure(tree, viewport, text, measured, windows);
+            return true;
+        } catch (RuntimeException | Error e) {
+            failed(Fault.of(Fault.Phase.LAYOUT, "window", e));
+            return false;
+        } finally {
+            probe.end();
+        }
+    }
+
     /** Lays the current state out again in {@code size}, now. */
     public void resize(Size size) {
         if (!Objects.requireNonNull(size, "size").equals(viewport)) {
@@ -232,8 +260,9 @@ public final class Loop<S, M> implements AutoCloseable {
         }
         probe.begin("layout", last);
         try {
-            var laid = Layout.measure(tree, viewport, text, measured);
+            var laid = Layout.measure(tree, viewport, text, measured, windows);
             stale = null;
+            this.tree = tree;
             return Optional.of(laid);
         } catch (RuntimeException | Error e) {
             return failed(Fault.of(Fault.Phase.LAYOUT, last, e));

@@ -574,6 +574,9 @@ public final class Headless<S, M> {
                 }
             }
         }
+        if (loop.window(Interaction.windows(input))) {
+            feed(new Interaction.Refresh());
+        }
     }
 
     private static String marked(TextEdit e) {

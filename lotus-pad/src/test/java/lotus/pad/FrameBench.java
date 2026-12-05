@@ -654,6 +654,10 @@ final class FrameBench {
         final ArrayDeque<Pad.Msg> queue = new ArrayDeque<>();
         Pad.Model state;
         Measured<Pad.Msg> measured;
+        lotus.api.Node<Pad.Msg> tree;
+        lotus.core.Windows windows = lotus.core.Windows.NONE;
+        /** How often the tree was laid out again because the windows moved past what it placed. */
+        int windowings;
         Interaction.State<Pad.Msg> input;
         double now;
         long pendingInput;
@@ -673,7 +677,8 @@ final class FrameBench {
             this.state = set.state();
             this.input = set.interaction();
             this.now = set.clock();
-            this.measured = Layout.measure(program.render(state), VIEWPORT, text);
+            this.tree = program.render(state);
+            this.measured = Layout.measure(tree, VIEWPORT, text);
         }
 
         static Rig start(Path root, Theme theme, SkiaText skia, Consumer<Headless<Pad.Model, Pad.Msg>> setUp) {
@@ -713,6 +718,12 @@ final class FrameBench {
                 }
             }
             pendingInput += System.nanoTime() - t;
+            windows = Interaction.windows(input);
+            if (!measured.covers(windows)) {
+                windowings++;
+                measured = Layout.measure(tree, VIEWPORT, text, measured, windows);
+                feed(new Interaction.Refresh());
+            }
         }
 
         /** As {@code Host.paint}. */
@@ -731,9 +742,10 @@ final class FrameBench {
             var work = skia.work();
             if (messages > 0) {
                 var node = program.render(state);
+                tree = node;
                 views++;
                 t2 = System.nanoTime();
-                measured = Layout.measure(node, VIEWPORT, text, measured);
+                measured = Layout.measure(node, VIEWPORT, text, measured, windows);
                 t3 = System.nanoTime();
             }
             int measures = text.calls - before;

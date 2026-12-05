@@ -226,6 +226,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return style(Style.empty().selectable(true));
         }
 
+        /** This column placing only the children near what its scrolling box shows; see {@link Style#windowed}. */
+        public Box<M> windowed() {
+            return style(Style.empty().windowed(true));
+        }
+
         /** Keeps this box moving by itself while on screen; see {@link Style#cycle}. */
         public Box<M> cycle(Cycle value) {
             return style(Style.empty().cycle(value));

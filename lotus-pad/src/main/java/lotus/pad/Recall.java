@@ -1,6 +1,6 @@
 package lotus.pad;
 
-import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import lotus.agent.Session;
@@ -21,7 +21,7 @@ final class Recall {
 
     /** The requests of {@code s} that Up goes through, oldest first: each text once, at its latest place. */
     static List<String> history(Session s) {
-        var out = new ArrayList<String>();
+        var out = new LinkedHashSet<String>();
         for (var item : s.items()) {
             if (item instanceof Session.User(var text) && !text.isBlank()) {
                 out.remove(text);

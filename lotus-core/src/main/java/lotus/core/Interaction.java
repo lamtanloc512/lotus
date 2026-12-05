@@ -2382,6 +2382,24 @@ public final class Interaction {
         return Scrolling.apply(laidOut, offsets);
     }
 
+    /**
+     * How far each scrolling box of {@code state} stands on screen now, for laying out windowed columns
+     * ({@link Loop#window}): a scroll that moves on its own moves the window with each step of the clock. Pure.
+     */
+    public static Windows windows(State<?> state) {
+        var scroll = state.scroll();
+        if (scroll.isEmpty()) {
+            return Windows.NONE;
+        }
+        double now = state.now();
+        var offsets = new HashMap<NodeId, Float>(scroll.size() * 2);
+        scroll.forEach((id, at) -> {
+            var track = at.track();
+            offsets.put(id, (float) (track.settled(now, 0.1) ? track.to() : track.value(now)));
+        });
+        return new Windows(offsets);
+    }
+
     /** How far sideways scrolling box {@code box} (laid out unscrolled) stands on screen for {@code state}. */
     static float offsetX(State<?> state, NodeId id, LayoutBox<?> box) {
         var at = state.scroll().get(Scrolling.across(id));

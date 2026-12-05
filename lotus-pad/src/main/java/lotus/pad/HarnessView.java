@@ -155,7 +155,7 @@ final class HarnessView {
             keyed.add(entering(working(s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k), k).key("working"));
         }
         var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6)))
-                        .selectable())
+                        .selectable().windowed())
                 .align(Align.CENTER).grow(1).scrollY(lotus.api.ScrollAnchor.END);
         // what went wrong or finished shows as a notification in the corner, not as a line here
         return ui.column(header(m, k).key("header"), transcript.key("transcript-" + s.id()), composer(m, k).key("composer"))
@@ -257,6 +257,9 @@ final class HarnessView {
         var parts = Steps.parts(items);
         var shows = Chat.Shows.of(m.prefs().options());
         var root = m.harness().layout().root(s.id(), m.root());
+        var syntaxKey = new Hashed(syntax);
+        var themeKey = new Hashed(k.theme());
+        var changes = new Same(lastChanges(s.changes()));
         for (int p = 0; p < parts.size(); p++) {
             var part = parts.get(p);
             boolean live = s.phase() == Session.Phase.RUNNING && p == parts.size() - 1;
@@ -272,12 +275,19 @@ final class HarnessView {
             var drawn = part instanceof Steps.Agents || (live && part instanceof Steps.Group) ? draw.get()
                     : PARTS.get(new PartKey(part, s.id(), s.phase(), s.busy(), p == parts.size() - 1,
                             new Same(chat.flipped()), new Same(chat.unclipped()), chat.running(),
-                            new Same(lastChanges(s.changes())), shows, syntax, root, k.theme()), x -> draw.get());
+                            changes, shows, syntaxKey, root, themeKey), x -> draw.get());
             drawn.ifPresent(keyed::add);
             int last = part.last();
             boolean ends = last == items.size() - 1 ? !s.busy() : items.get(last + 1) instanceof Session.User;
             if (ends) {
-                turnEnd(s, last, k).ifPresent(end -> keyed.add(entering(end, k).key(s.id() + ":end:" + last)));
+                int first = last;
+                while (first > 0 && !(items.get(first) instanceof Session.User)) {
+                    first--;
+                }
+                int at = last;
+                ENDS.get(new EndKey(s.id(), first, last, new Same(items.get(first)), new Same(items.get(last)), changes,
+                                themeKey), x -> turnEnd(s, at, k).map(end -> entering(end, k).key(s.id() + ":end:" + at)))
+                        .ifPresent(keyed::add);
             }
             if (ends && last == items.size() - 1) {
                 turnStats(m, s, k).ifPresent(line -> keyed.add(entering(line, k).key(s.id() + ":took:" + last)));
@@ -293,7 +303,35 @@ final class HarnessView {
      */
     private record PartKey(Steps.Part part, String session, Session.Phase phase, boolean busy, boolean last,
                            Same flipped, Same unclipped, ModelMenu.Backend running, Same changes, Chat.Shows shows,
-                           lotus.kit.SyntaxTheme syntax, java.nio.file.Path root, lotus.kit.Theme theme) {
+                           Hashed syntax, java.nio.file.Path root, Hashed theme) {
+    }
+
+    /**
+     * What the line under a finished turn is drawn from: the turn's first and last items (a turn's items never change
+     * once it ends; a rewind or a resend puts others in their place), the session's changes and the look.
+     */
+    private record EndKey(String session, int first, int last, Same firstItem, Same lastItem, Same changes,
+                          Hashed theme) {
+    }
+
+    /** The lines under the turns drawn lately, as {@link #PARTS}. */
+    private static final Memo<EndKey, Optional<Node.Keyed<Pad.Msg>>> ENDS = new Memo<>(8192, 8192, e -> 1);
+
+    /** A value whose hash is worked out once: a look is compared on every part of every frame. */
+    private record Hashed(Object of, int hash) {
+        Hashed(Object of) {
+            this(of, of.hashCode());
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Hashed h && h.hash == hash && (h.of == of || h.of.equals(of));
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
     }
 
     /** A value compared by identity: a set or map that is replaced, never changed, when it changes. */

@@ -65,6 +65,7 @@ public final class Style {
     private final Cursor cursor;
     private final String tooltip;
     private final Boolean selectable;
+    private final Boolean windowed;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -108,6 +109,7 @@ public final class Style {
         cursor = b.cursor;
         tooltip = b.tooltip;
         selectable = b.selectable;
+        windowed = b.windowed;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -163,6 +165,7 @@ public final class Style {
             if (other.cursor != null) b.cursor = other.cursor;
             if (other.tooltip != null) b.tooltip = other.tooltip;
             if (other.selectable != null) b.selectable = other.selectable;
+            if (other.windowed != null) b.windowed = other.windowed;
         });
     }
 
@@ -632,6 +635,22 @@ public final class Style {
         return Optional.ofNullable(selectable);
     }
 
+    /**
+     * Whether a column places only the children near what its nearest scrolling box shows, like CSS
+     * {@code content-visibility: auto}: every child is measured, so the column is as tall as all of them and the
+     * scrollbar is exact, but a child well outside the view (more than the scrolling box's height above or below it)
+     * gets no box, so nothing walks, hits or paints it. Its children must all be keyed. Not inherited; ignored by a
+     * row, a stack, a wrapping or sideways-scrolling column, and by a column with no scrolling box around it.
+     */
+    public Style windowed(boolean value) {
+        return with(b -> b.windowed = value);
+    }
+
+    /** Whether a column places only the children near its view, if set. */
+    public Optional<Boolean> windowed() {
+        return Optional.ofNullable(windowed);
+    }
+
     /** Whether the pointer passes through the box, if set. */
     public Optional<Boolean> passThrough() {
         return Optional.ofNullable(passThrough);
@@ -810,7 +829,8 @@ public final class Style {
                 && Objects.equals(cycle, s.cycle)
                 && Objects.equals(cursor, s.cursor)
                 && Objects.equals(tooltip, s.tooltip)
-                && Objects.equals(selectable, s.selectable);
+                && Objects.equals(selectable, s.selectable)
+                && Objects.equals(windowed, s.windowed);
     }
 
     @Override
@@ -818,7 +838,7 @@ public final class Style {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, scrollX, hover, active,
                 transition, clip, passThrough, reveal, noWrap, wraps, giveUp, shrinkTo, keepEnd, sheen, opacity, enter, exit, cycle, cursor,
-                tooltip, selectable);
+                tooltip, selectable, windowed);
     }
 
     @Override
@@ -865,6 +885,7 @@ public final class Style {
         append(b, "cursor", cursor);
         append(b, "tooltip", tooltip);
         append(b, "selectable", selectable);
+        append(b, "windowed", windowed);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -938,6 +959,7 @@ public final class Style {
         Cursor cursor;
         String tooltip;
         Boolean selectable;
+        Boolean windowed;
 
         Builder() {
         }
@@ -984,6 +1006,7 @@ public final class Style {
             cursor = s.cursor;
             tooltip = s.tooltip;
             selectable = s.selectable;
+            windowed = s.windowed;
         }
 
         Style build() {

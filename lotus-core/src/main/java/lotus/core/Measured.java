@@ -1,6 +1,7 @@
 package lotus.core;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -37,10 +38,36 @@ public final class Measured<M> {
         this(viewport, root, null);
     }
 
+    /** The windowed columns, as laid out. */
+    private final List<Windows.Placed> windows;
+
     Measured(Size viewport, LayoutBox<M> root, Layout.Answers<M> answers) {
+        this(viewport, root, answers, List.of());
+    }
+
+    Measured(Size viewport, LayoutBox<M> root, Layout.Answers<M> answers, List<Windows.Placed> windows) {
         this.viewport = Objects.requireNonNull(viewport, "viewport");
         this.root = Objects.requireNonNull(root, "root");
         this.answers = answers;
+        this.windows = List.copyOf(windows);
+    }
+
+    /** The windowed columns ({@link lotus.api.Style#windowed}) as laid out, in tree order. */
+    public List<Windows.Placed> windows() {
+        return windows;
+    }
+
+    /**
+     * Whether every windowed column would give the same children boxes laid out for {@code windows}: when not, the
+     * tree is laid out again ({@link Loop#window}).
+     */
+    public boolean covers(Windows windows) {
+        for (var w : this.windows) {
+            if (!w.covers(windows)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** What laying this tree out found, or {@code null}. */

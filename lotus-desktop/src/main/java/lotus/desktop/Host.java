@@ -435,6 +435,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 }
             }
         }
+        if (loop.window(Interaction.windows(input))) {
+            sent |= perform(new Interaction.Refresh());
+        }
         return sent;
     }
 

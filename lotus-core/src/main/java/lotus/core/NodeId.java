@@ -68,6 +68,18 @@ public final class NodeId {
         return new NodeId(this, checked(step));
     }
 
+    /** The step under {@code ancestor} that leads to this id, or {@code null} when this id is not inside it. */
+    Object stepUnder(NodeId ancestor) {
+        if (depth <= ancestor.depth) {
+            return null;
+        }
+        var at = this;
+        while (at.depth > ancestor.depth + 1) {
+            at = at.parent;
+        }
+        return at.parent.equals(ancestor) ? at.step : null;
+    }
+
     /** {@link Key} or {@link Integer} per level below the root, from the root down. */
     public List<Object> steps() {
         var out = new Object[depth];

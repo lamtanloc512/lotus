@@ -66,7 +66,8 @@ public final class Layout {
         Objects.requireNonNull(root, "root");
         Objects.requireNonNull(viewport, "viewport");
         Objects.requireNonNull(text, "text");
-        return new Measured<>(viewport, new Pass<M>(text, null).arrange(root, Rect.of(viewport)));
+        var pass = new Pass<M>(text, null, Windows.NONE);
+        return new Measured<>(viewport, pass.arrange(root, Rect.of(viewport), null, 0), null, pass.placed);
     }
 
     /**
@@ -77,13 +78,26 @@ public final class Layout {
      * {@code previous} is.
      */
     public static <M> Measured<M> measure(Node<M> root, Size viewport, TextMeasurer text, Measured<M> previous) {
+        return measure(root, viewport, text, previous, Windows.NONE);
+    }
+
+    /**
+     * {@link #measure(Node, Size, TextMeasurer, Measured)} with each windowed column ({@link Style#windowed}) giving
+     * boxes only to the children near what its scrolling box shows for {@code windows}: those within one height of
+     * the scrolling box above and below it. Laws ({@code WindowedLayoutLawsTest}): a child that has a box has the box
+     * the column would give it unwindowed; the children with boxes are a run that holds every child the scrolling box
+     * shows; and the column is as tall as it would be unwindowed.
+     */
+    public static <M> Measured<M> measure(Node<M> root, Size viewport, TextMeasurer text, Measured<M> previous,
+                                          Windows windows) {
         Objects.requireNonNull(root, "root");
         Objects.requireNonNull(viewport, "viewport");
         Objects.requireNonNull(text, "text");
+        Objects.requireNonNull(windows, "windows");
         var prior = previous == null ? null : previous.answers();
-        var pass = new Pass<M>(text, prior != null && prior.text() == text ? prior : null);
-        var placed = pass.arrange(root, Rect.of(viewport));
-        return new Measured<>(viewport, placed, pass.answers());
+        var pass = new Pass<M>(text, prior != null && prior.text() == text ? prior : null, windows);
+        var placed = pass.arrange(root, Rect.of(viewport), null, 0);
+        return new Measured<>(viewport, placed, pass.answers(), pass.placed);
     }
 
     /**
@@ -92,7 +106,8 @@ public final class Layout {
      * whole, which are reached through that box).
      */
     record Answers<M>(TextMeasurer text, IdentityHashMap<Node<M>, Map<Float, Size>> sizes,
-                      IdentityHashMap<Node<M>, Float> mins, IdentityHashMap<Node<M>, LayoutBox<M>> boxes) {
+                      IdentityHashMap<Node<M>, Float> mins, IdentityHashMap<Node<M>, LayoutBox<M>> boxes,
+                      IdentityHashMap<Node<M>, Boolean> windowing) {
     }
 
     /** The size {@code node} would like with unlimited width: nothing wraps, nothing grows. */
@@ -111,7 +126,7 @@ public final class Layout {
         if (Float.isNaN(maxWidth) || maxWidth < 0) {
             throw new IllegalArgumentException("maxWidth must be >= 0, got " + maxWidth);
         }
-        return new Pass<M>(text, null).measure(node, maxWidth);
+        return new Pass<M>(text, null, Windows.NONE).measure(node, maxWidth);
     }
 
     /**
@@ -119,7 +134,7 @@ public final class Layout {
      * children side by side, a column's widest child, plus padding. A fixed width is its own minimum.
      */
     public static <M> float minWidth(Node<M> node, TextMeasurer text) {
-        return new Pass<M>(Objects.requireNonNull(text, "text"), null).minContent(Objects.requireNonNull(node, "node"));
+        return new Pass<M>(Objects.requireNonNull(text, "text"), null, Windows.NONE).minContent(Objects.requireNonNull(node, "node"));
     }
 
     /**
@@ -191,15 +206,29 @@ public final class Layout {
         private final IdentityHashMap<Node<M>, Map<Float, Size>> memo = new IdentityHashMap<>();
         private final IdentityHashMap<Node<M>, Float> minMemo = new IdentityHashMap<>();
         private final IdentityHashMap<Node<M>, LayoutBox<M>> boxes = new IdentityHashMap<>();
+        /** The nodes whose boxes hold a windowed column: laid out again each run, as the windows may have moved. */
+        private final IdentityHashMap<Node<M>, Boolean> windowing = new IdentityHashMap<>();
+        private final Windows windows;
+        private final List<Windows.Placed> placed = new ArrayList<>();
+        /** The scrolling column around what is being arranged, or {@code null}. */
+        private Scope scope;
 
-        Pass(TextMeasurer text, Answers<M> prior) {
+        Pass(TextMeasurer text, Answers<M> prior, Windows windows) {
             this.text = text;
             this.prior = prior;
+            this.windows = windows;
         }
 
         /** What this run found, for the next. */
         Answers<M> answers() {
-            return new Answers<>(text, memo, minMemo, boxes);
+            return new Answers<>(text, memo, minMemo, boxes, windowing);
+        }
+
+        /**
+         * A scrolling column being arranged: its id, where it is, how far it can scroll, whether it is anchored at its
+         * end, and the part of its content it shows, in layout coordinates.
+         */
+        private record Scope(NodeId id, Rect rect, float max, boolean endAnchored, float viewTop, float viewBottom) {
         }
 
         /** The box the last run placed {@code node} in, when that was {@code rect}, taken over as this run's. */
@@ -208,7 +237,7 @@ public final class Layout {
                 return null;
             }
             var box = prior.boxes().get(node);
-            if (box == null || !box.bounds().equals(rect)) {
+            if (box == null || !box.bounds().equals(rect) || prior.windowing().containsKey(node)) {
                 return null;
             }
             remember(node, box);
@@ -625,27 +654,43 @@ public final class Layout {
 
         // ---- arranging: placing a node in a rectangle -----------------------------------------
 
-        LayoutBox<M> arrange(Node<M> node, Rect rect) {
+        /** Places {@code node}, the {@code index}th child of the box {@code parent} (the root when {@code null}). */
+        LayoutBox<M> arrange(Node<M> node, Rect rect, NodeId parent, int index) {
             if (node instanceof Node.Box<M> || node instanceof Node.Keyed<M>) {
                 var known = reused(node, rect);
                 if (known != null) {
                     return known;
                 }
-                var box = place(node, rect);
-                boxes.put(node, box);
-                return box;
+                var id = parent == null ? NodeId.ROOT
+                        : parent.child(node instanceof Node.Keyed<M> k ? k.key() : (Object) index);
+                return arrangeAt(node, rect, id);
             }
-            return place(node, rect);
+            return place(node, rect, null);
         }
 
-        private LayoutBox<M> place(Node<M> node, Rect rect) {
+        private LayoutBox<M> arrangeAt(Node<M> node, Rect rect, NodeId id) {
+            var known = reused(node, rect);
+            if (known != null) {
+                return known;
+            }
+            int windowsBefore = placed.size();
+            var box = place(node, rect, id);
+            boxes.put(node, box);
+            if (placed.size() != windowsBefore) {
+                windowing.put(node, Boolean.TRUE);
+            }
+            return box;
+        }
+
+        private LayoutBox<M> place(Node<M> node, Rect rect, NodeId id) {
             return switch (node) {
-                case Node.Box<M> box -> arrangeBox(box, rect);
+                case Node.Box<M> box -> arrangeBox(box, rect, id);
                 case Node.Text<M> t -> new LayoutBox<>(t.style().keepEnd().orElse(false) ? keptEnd(t, rect.width()) : t,
                         rect, List.of());
                 case Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _, Node.Picture<M> _, Node.Drawing<M> _,
                      Node.Grid<M> _, Node.Spacer<M> _ -> new LayoutBox<>(node, rect, List.of());
-                case Node.Keyed<M>(var _, var inner) -> new LayoutBox<>(node, rect, arrange(inner, rect).children());
+                case Node.Keyed<M>(var _, var inner) -> new LayoutBox<>(node, rect, inner instanceof Node.Box<M> || inner instanceof Node.Keyed<M>
+                        ? arrangeAt(inner, rect, id).children() : place(inner, rect, id).children());
             };
         }
 
@@ -655,9 +700,9 @@ public final class Layout {
             return new Node.Text<>(shown, t.style().maxLines(1));
         }
 
-        private LayoutBox<M> arrangeBox(Node.Box<M> box, Rect rect) {
+        private LayoutBox<M> arrangeBox(Node.Box<M> box, Rect rect, NodeId id) {
             if (box.axis() == Axis.STACK) {
-                return arrangeStack(box, rect);
+                return arrangeStack(box, rect, id);
             }
             boolean row = box.axis() == Axis.ROW;
             var content = rect.inset(box.style().padding().orElse(Insets.ZERO));
@@ -665,7 +710,7 @@ public final class Layout {
             var align = box.style().align().orElse(Align.STRETCH);
             var children = box.children();
             if (wraps(box)) {
-                return arrangeWrapped(box, rect, content, gap, align);
+                return arrangeWrapped(box, rect, content, gap, align, id);
             }
             int n = children.size();
             if (!row && box.style().scrollsX()) {
@@ -696,22 +741,74 @@ public final class Layout {
                 giveHeightBack(children, main, sum(main) + gaps(box) - content.height());
             }
 
-            var placed = new ArrayList<LayoutBox<M>>(n);
+            var outer = scope;
+            if (!row && box.style().scrollY().isPresent()) {
+                var pad = box.style().padding().orElse(Insets.ZERO);
+                float bottom = n == 0 ? rect.y() : content.y() + sum(main) + gap * (n - 1) + pad.bottom();
+                float max = Math.max(0, bottom - rect.bottom());
+                boolean end = box.style().scrollY().get() == lotus.api.ScrollAnchor.END;
+                float at = Windows.offset(windows.offsets().get(id), end, max);
+                scope = new Scope(id, rect, max, end, rect.y() + at, rect.y() + at + rect.height());
+            }
+            var within = scope;
+            boolean windowed = !row && within != null && box.style().windowed().orElse(false)
+                    && !box.style().scrollsX() && allKeyed(children);
+            float bandTop = windowed ? within.viewTop() - within.rect().height() : 0;
+            float bandBottom = windowed ? within.viewBottom() + within.rect().height() : 0;
+            var laid = new ArrayList<LayoutBox<M>>(windowed ? Math.min(n, 64) : n);
+            int first = -1;
+            int last = -1;
+            float above = Float.NEGATIVE_INFINITY;
+            float below = Float.POSITIVE_INFINITY;
             float cursor = row ? content.x() : content.y();
             float availCross = row ? content.height() : content.width();
-            for (int i = 0; i < n; i++) {
-                float offset = switch (align) {
-                    case START, STRETCH -> 0;
-                    case CENTER -> (availCross - cross[i]) / 2;
-                    case END -> availCross - cross[i];
-                };
-                var r = row
-                        ? new Rect(cursor, content.y() + offset, main[i], cross[i])
-                        : new Rect(content.x() + offset, cursor, cross[i], main[i]);
-                placed.add(arrange(children.get(i), r));
-                cursor += main[i] + gap;
+            try {
+                for (int i = 0; i < n; i++) {
+                    float offset = switch (align) {
+                        case START, STRETCH -> 0;
+                        case CENTER -> (availCross - cross[i]) / 2;
+                        case END -> availCross - cross[i];
+                    };
+                    var r = row
+                            ? new Rect(cursor, content.y() + offset, main[i], cross[i])
+                            : new Rect(content.x() + offset, cursor, cross[i], main[i]);
+                    cursor += main[i] + gap;
+                    if (windowed && (r.bottom() < bandTop || r.y() > bandBottom)) {
+                        if (r.y() > bandBottom) {
+                            below = Math.min(below, r.y());
+                        } else {
+                            above = r.bottom();
+                        }
+                        continue;
+                    }
+                    if (first < 0) {
+                        first = i;
+                    }
+                    last = i;
+                    laid.add(arrange(children.get(i), r, id, i));
+                }
+            } finally {
+                scope = outer;
             }
-            return new LayoutBox<>(box, rect, placed);
+            if (windowed) {
+                var s = within;
+                if (first < 0) {
+                    first = below == Float.POSITIVE_INFINITY ? n : 0;
+                    last = first - 1;
+                }
+                this.placed.add(new Windows.Placed(s.id(), id, box, first, last, above - s.rect().y(),
+                        below - s.rect().y() - s.rect().height(), s.endAnchored(), s.max()));
+            }
+            return new LayoutBox<>(box, rect, laid);
+        }
+
+        private static <M> boolean allKeyed(List<Node<M>> children) {
+            for (var child : children) {
+                if (!(child instanceof Node.Keyed<M>)) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /** {@code content} widened to the widest child at its natural width, for a column that scrolls sideways. */
@@ -724,7 +821,7 @@ public final class Layout {
         }
 
                 /** The lines of a wrapping row, one under the other, each child at its natural size placed by {@code align}. */
-        private LayoutBox<M> arrangeWrapped(Node.Box<M> box, Rect rect, Rect content, float gap, Align align) {
+        private LayoutBox<M> arrangeWrapped(Node.Box<M> box, Rect rect, Rect content, float gap, Align align, NodeId id) {
             var children = box.children();
             var placed = new ArrayList<LayoutBox<M>>(children.size());
             float top = content.y();
@@ -738,7 +835,7 @@ public final class Layout {
                         case CENTER -> (line.height() - h) / 2;
                         case END -> line.height() - h;
                     };
-                    placed.add(arrange(children.get(i), new Rect(left, top + dy, w, h)));
+                    placed.add(arrange(children.get(i), new Rect(left, top + dy, w, h), id, i));
                     left += w + gap;
                 }
                 top += line.height();
@@ -747,11 +844,13 @@ public final class Layout {
         }
 
         /** Each child in the whole content rectangle: stretched, or its own size placed by the alignment. */
-        private LayoutBox<M> arrangeStack(Node.Box<M> box, Rect rect) {
+        private LayoutBox<M> arrangeStack(Node.Box<M> box, Rect rect, NodeId id) {
             var content = rect.inset(box.style().padding().orElse(Insets.ZERO));
             var align = box.style().align().orElse(Align.STRETCH);
             var placed = new ArrayList<LayoutBox<M>>(box.children().size());
-            for (var child : box.children()) {
+            var children = box.children();
+            for (int i = 0; i < children.size(); i++) {
+                var child = children.get(i);
                 var s = style(child);
                 float w = align == Align.STRETCH && s.width().isEmpty()
                         ? Math.min(content.width(), (float) s.maxWidth().orElse(UNBOUNDED))
@@ -768,7 +867,7 @@ public final class Layout {
                     case CENTER -> (content.height() - h) / 2;
                     case END -> content.height() - h;
                 };
-                placed.add(arrange(child, new Rect(content.x() + dx, content.y() + dy, w, h)));
+                placed.add(arrange(child, new Rect(content.x() + dx, content.y() + dy, w, h), id, i));
             }
             return new LayoutBox<>(box, rect, placed);
         }

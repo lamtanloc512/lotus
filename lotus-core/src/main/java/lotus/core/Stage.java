@@ -31,14 +31,18 @@ import lotus.motion.Track;
  *
  * <p>Value type; the functions are pure.
  *
+ * <p>A windowed column ({@link lotus.api.Style#windowed}) gives no box to a child far from its view, but the child
+ * is still there: it neither leaves when its box goes nor enters when its box comes back.
+ *
  * @param mounted the first frame has been seen: nothing enters on it
  * @param present the boxes on screen that enter or leave, by node
  * @param ghosts  the boxes leaving, oldest first
+ * @param windows the windowed columns of the last frame
  */
-public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> ghosts) {
+public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> ghosts, List<Windows.Placed> windows) {
 
     /** Before the first frame. */
-    public static final Stage EMPTY = new Stage(false, Map.of(), List.of());
+    public static final Stage EMPTY = new Stage(false, Map.of(), List.of(), List.of());
 
     /** How close to its end a progress counts as arrived. */
     static final double SETTLED = 1e-3;
@@ -46,6 +50,18 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
     public Stage {
         present = Map.copyOf(present);
         ghosts = List.copyOf(ghosts);
+        windows = List.copyOf(windows);
+    }
+
+    /** Whether one of {@code windows} holds a child, without a box, that {@code id} is in or is. */
+    private static boolean held(List<Windows.Placed> windows, NodeId id) {
+        for (var w : windows) {
+            var step = id.stepUnder(w.column());
+            if (step != null && w.holds(step)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -167,7 +183,7 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
             } else if (returning.containsKey(id)) {
                 var spring = enter.orElseGet(exit::get).spring();
                 progress = returning.get(id).progress().with(now, spring).retarget(now, 1);
-            } else if (enter.isPresent()) {
+            } else if (enter.isPresent() && !held(before.windows(), id)) {
                 progress = new Track(0, 1, 0, now, enter.get().spring());
             } else {
                 progress = Track.at(1);
@@ -183,7 +199,8 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
             }
             var gone = new ArrayList<Ghost>();
             before.present().forEach((id, old) -> {
-                if (present.containsKey(id) || !(old.box().content() instanceof Node.Box<?> b)) {
+                if (present.containsKey(id) || !(old.box().content() instanceof Node.Box<?> b)
+                        || held(laidOut.windows(), id)) {
                     return;
                 }
                 b.style().exit().ifPresent(to -> gone.add(new Ghost(id, old.box(),
@@ -195,7 +212,7 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
                 }
             }
         }
-        return new Stage(true, present, ghosts);
+        return new Stage(true, present, ghosts, laidOut.windows());
     }
 
     /** {@code true} while something enters or leaves. */
