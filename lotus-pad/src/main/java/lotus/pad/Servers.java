@@ -180,6 +180,7 @@ final class Servers {
             case "sql" -> "SQL";
             case "csharp" -> "C#";
             case "ocaml" -> "OCaml";
+            case "gradle" -> "Gradle";
             default -> id.isEmpty() ? id : id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1);
         };
     }

@@ -208,8 +208,8 @@ class ServerSourcesTest {
     }
 
     @Example
-    void javaScalaAndKotlinAreBuiltIn() {
-        assertThat(ServerSources.BUILT_IN).containsExactly("java", "scala", "kotlin");
+    void javaScalaKotlinAndGradleAreBuiltIn() {
+        assertThat(ServerSources.BUILT_IN).containsExactly("java", "scala", "kotlin", "gradle");
         assertThat(ServerSources.BUILT_IN).allMatch(id -> ServerSources.of(id).isPresent());
         assertThat(SUM).hasSize(64);
     }

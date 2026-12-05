@@ -17,7 +17,8 @@ class LspSpecsTest {
         for (var spec : LspClients.SPECS) {
             assertThat(ids.add(spec.id())).as("one spec for " + spec.id()).isTrue();
             assertThat(spec.commands()).as(spec.id()).isNotEmpty().allSatisfy(c -> assertThat(c).isNotEmpty());
-            assertThat(spec.install()).as(spec.id() + " says how to install it").isNotEmpty();
+            assertThat(!spec.install().isEmpty() || ServerSources.of(spec.id()).isPresent())
+                    .as(spec.id() + " says how to install it, or Lotuspad fetches it").isTrue();
             for (var ext : spec.extensions()) {
                 assertThat(extensions.add(ext)).as("." + ext + " names one language").isTrue();
                 assertThat(LspClients.spec(Path.of("a." + ext)).map(LspClients.Spec::id)).contains(spec.id());

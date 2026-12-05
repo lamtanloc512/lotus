@@ -299,6 +299,83 @@ final class ManagedServers {
         }
     }
 
+    /** The file Lombok is kept as, in {@code servers/lombok/<version>/}. */
+    static final String LOMBOK_JAR = "lombok.jar";
+
+    /**
+     * The Lombok jar to give JDT LS as a Java agent: the one kept in {@code servers/lombok}, fetched from Maven Central
+     * and checked against the SHA-1 it publishes the first time; empty when there is none and it cannot be had (offline,
+     * say), and JDT LS starts without it.
+     */
+    Optional<Path> lombok() {
+        var folder = folder("lombok");
+        var kept = keptLombok(folder);
+        if (kept.isPresent()) {
+            return kept;
+        }
+        var lock = locks.computeIfAbsent("lombok", k -> new ReentrantLock());
+        lock.lock();
+        try {
+            kept = keptLombok(folder);
+            if (kept.isPresent()) {
+                return kept;
+            }
+            Files.createDirectories(folder);
+            clearStale(folder);
+            var release = ServerSources.lombok(transport.text(ServerSources.LOMBOK_VERSIONS));
+            var work = Files.createTempDirectory(folder, ".work-");
+            try {
+                var tree = Files.createDirectories(work.resolve("tree"));
+                var jar = tree.resolve(LOMBOK_JAR);
+                transport.download(release.jar(), jar, (done, total) -> {
+                });
+                var expected = transport.text(release.sha1()).strip().split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
+                var actual = sha1(jar);
+                if (!actual.equals(expected)) {
+                    throw new IOException("checksum mismatch for lombok " + release.version() + ": expected " + expected
+                            + ", got " + actual);
+                }
+                Files.writeString(tree.resolve(MARKER), release.version());
+                move(tree, folder.resolve(release.version()));
+            } finally {
+                delete(work);
+            }
+            return keptLombok(folder);
+        } catch (IOException | RuntimeException e) {
+            System.err.println("lotuspad: Lombok not fetched: " + e.getMessage());
+            return keptLombok(folder);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The newest whole Lombok kept in {@code folder}. */
+    private static Optional<Path> keptLombok(Path folder) {
+        if (!Files.isDirectory(folder)) {
+            return Optional.empty();
+        }
+        try (var list = Files.list(folder)) {
+            return list.filter(d -> Files.isRegularFile(d.resolve(MARKER)) && Files.isRegularFile(d.resolve(LOMBOK_JAR)))
+                    .max(Comparator.comparing(d -> new Version(d.getFileName().toString())))
+                    .map(d -> d.resolve(LOMBOK_JAR));
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static String sha1(Path file) throws IOException {
+        try (var in = Files.newInputStream(file)) {
+            var digest = java.security.MessageDigest.getInstance("SHA-1");
+            var buffer = new byte[1 << 16];
+            for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
+                digest.update(buffer, 0, n);
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("every Java has SHA-1", e);
+        }
+    }
+
     /** The name a server's single compressed file takes: {@code rust-analyzer}. */
     private String singleName(ServerSources.Source source) {
         return switch (source.kind()) {

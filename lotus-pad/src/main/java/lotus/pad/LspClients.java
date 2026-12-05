@@ -183,7 +183,9 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                     "npm i -g @vue/language-server"),
             new Spec("svelte", List.of("svelte"), List.of(List.of("svelteserver", "--stdio")),
                     "npm i -g svelte-language-server"),
-            new Spec("ocaml", List.of("ml", "mli"), List.of(List.of("ocamllsp")), "opam install ocaml-lsp-server"));
+            new Spec("ocaml", List.of("ml", "mli"), List.of(List.of("ocamllsp")), "opam install ocaml-lsp-server"),
+            // fetched by Lotuspad (ServerSources); it speaks over a socket it is given (launch)
+            new Spec("gradle", List.of("gradle"), List.of(List.of("gradle-language-server")), Map.of()));
 
     /** How long starting a server and reading a class file's text may take. */
     private static final long TIMEOUT_S = 10;
@@ -531,7 +533,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             return Optional.empty();
         }
         var ext = name.substring(dot + 1);
-        return SPECS.stream().filter(s -> s.extensions().contains(ext)).findFirst();
+        return SPECS.stream().filter(s -> s.extensions().contains(ext))
+                .filter(s -> !s.id().equals("gradle") || Platform.current() != Platform.WINDOWS).findFirst();
     }
 
     @Override
@@ -1949,20 +1952,59 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             throws Exception {
         var name = live.name;
         var args = new ArrayList<>(command);
+        if (spec.id().equals("java")) { // Lombok's getters and builders exist for jdtls only with its agent
+            var lombok = managed.lombok();
+            if (lombok.isPresent()) {
+                args = new ArrayList<>(withLombok(args, lombok.get()));
+            }
+        }
         if (spec.id().equals("java")) { // jdtls keeps its index in a data folder, one per project
             var data = home.resolve(".lotuspad").resolve("jdtls").resolve(Integer.toHexString(root.toString().hashCode()));
             Files.createDirectories(data);
             args.add("-data");
             args.add(data.toString());
         }
+        java.nio.channels.ServerSocketChannel listening = null;
+        Path socketDir = null;
+        if (spec.id().equals("gradle")) { // the Gradle server connects to a Unix domain socket named after it
+            socketDir = Files.createTempDirectory("lotuspad-gradle");
+            var socket = socketDir.resolve("ls.sock");
+            listening = java.nio.channels.ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX);
+            listening.bind(java.net.UnixDomainSocketAddress.of(socket));
+            args.add(socket.toString());
+        }
         var builder = new ProcessBuilder(args).directory(root.toFile());
         builder.environment().put("PATH", String.join(File.pathSeparator, path.stream().map(Path::toString).toList()));
         builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+        if (listening != null) {
+            builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        }
         var process = builder.start();
         started[0] = process;
+        java.io.InputStream input = process.getInputStream();
+        java.io.OutputStream output = process.getOutputStream();
+        if (listening != null) {
+            try (var server = listening) {
+                var accepting = CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return server.accept();
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                });
+                CompletableFuture.anyOf(accepting, process.onExit()).get(TIMEOUT_S * 3, TimeUnit.SECONDS);
+                if (!accepting.isDone()) {
+                    throw new IOException(name + " did not connect to its socket");
+                }
+                var channel = accepting.get();
+                input = java.nio.channels.Channels.newInputStream(channel);
+                output = java.nio.channels.Channels.newOutputStream(channel);
+            } finally {
+                ManagedServers.delete(socketDir);
+            }
+        }
         var launcher = new LSPLauncher.Builder<JdtServer>().setLocalService(new Client(spec.id(), config, live))
-                .setRemoteInterface(JdtServer.class).setInput(process.getInputStream())
-                .setOutput(process.getOutputStream()).create();
+                .setRemoteInterface(JdtServer.class).setInput(input).setOutput(output).create();
         launcher.startListening();
         var remote = launcher.getRemoteProxy();
         boolean jdt = spec.id().equals("java");
@@ -1973,7 +2015,9 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                 : root.getFileName().toString())));
         init.setClientInfo(new org.eclipse.lsp4j.ClientInfo("Lotuspad"));
         init.setCapabilities(capabilities());
-        var options = jdt ? Optional.of(withClassFileContents(config.of(spec.id()).init())) : config.of(spec.id()).init();
+        var options = jdt ? Optional.of(withClassFileContents(config.of(spec.id()).init()))
+                : spec.id().equals("gradle") ? Optional.of(config.of(spec.id()).init().orElse("{\"settings\":{}}"))
+                : config.of(spec.id()).init();
         options.ifPresent(o -> init.setInitializationOptions(com.google.gson.JsonParser.parseString(o)));
         var initializing = remote.initialize(init);
         CompletableFuture.anyOf(initializing, process.onExit()).get(TIMEOUT_S * 6, TimeUnit.SECONDS);
@@ -1994,6 +2038,31 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                 offered == null || offered.getCapabilities() == null ? new ServerCapabilities() : offered.getCapabilities(),
                 classFiles, live);
         return server;
+    }
+
+    /**
+     * {@code command}, which starts jdtls, with Lombok's jar {@code jar} as its Java agent: before {@code -jar} when the
+     * command runs Java itself (the managed jdtls), as {@code --jvm-arg} when it is the {@code jdtls} script (on the
+     * {@code PATH}, Homebrew's), else as it was. A command that already names an agent is left as it is. Pure.
+     */
+    static List<String> withLombok(List<String> command, Path jar) {
+        if (command.stream().anyMatch(a -> a.startsWith("-javaagent:") || a.startsWith("--jvm-arg=-javaagent:"))) {
+            return command;
+        }
+        var agent = "-javaagent:" + jar;
+        int at = command.indexOf("-jar");
+        if (at > 0) {
+            var out = new ArrayList<>(command);
+            out.add(at, agent);
+            return List.copyOf(out);
+        }
+        var program = Path.of(command.getFirst()).getFileName().toString();
+        if (program.equals("jdtls") || program.equals("jdtls.py")) {
+            var out = new ArrayList<>(command);
+            out.add(1, "--jvm-arg=" + agent);
+            return List.copyOf(out);
+        }
+        return command;
     }
 
     /**

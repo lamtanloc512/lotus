@@ -29,7 +29,13 @@ import lotus.api.Platform;
  *       Java runtime.
  *   <li>Rust: rust-analyzer (MIT or Apache-2.0), GitHub release, checked by its digest.
  *   <li>C and C++: clangd (Apache-2.0 with LLVM exceptions), the clangd GitHub release, checked by its digest.
+ *   <li>Gradle build scripts: Microsoft's Gradle Language Server (MIT), the newest VS Code package of
+ *       {@code vscjava.vscode-gradle} on Open VSX, checked by the {@code .sha256} Open VSX keeps beside it. It speaks over a
+ *       Unix domain socket it is given, not its standard streams; not on Windows, where it takes a named pipe.
  * </ul>
+ *
+ * <p>Lombok (MIT) comes from Maven Central, checked by the SHA-1 Maven Central keeps beside it (the one sum published
+ * for it), and is given to JDT LS as a Java agent ({@link #lombok}).
  *
  * <p>Laws ({@code ServerSourcesTest}): a release's version is a safe folder name and its address is HTTPS, whatever
  * the page said; the newest stable Metals version is never a pre-release when a stable one exists.
@@ -49,7 +55,7 @@ final class ServerSources {
 
     /** What a server is started from. */
     enum Kind {
-        JDTLS, METALS, KOTLIN, RUST_ANALYZER, CLANGD
+        JDTLS, METALS, KOTLIN, RUST_ANALYZER, CLANGD, GRADLE
     }
 
     /**
@@ -78,10 +84,11 @@ final class ServerSources {
             new Source("kotlin", "Kotlin Language Server by JetBrains", "JetBrains free plugin licence", Kind.KOTLIN,
                     "About 370 MB to download and 1.2 GB on disk, with its own Java runtime."),
             new Source("rust", "rust-analyzer", "MIT or Apache-2.0", Kind.RUST_ANALYZER, ""),
-            new Source("c", "clangd", "Apache-2.0 with LLVM exceptions", Kind.CLANGD, ""));
+            new Source("c", "clangd", "Apache-2.0 with LLVM exceptions", Kind.CLANGD, ""),
+            new Source("gradle", "Gradle Language Server by Microsoft", "MIT", Kind.GRADLE, ""));
 
     /** The languages whose servers need no setup: Lotuspad fetches them when a file opens. */
-    static final List<String> BUILT_IN = List.of("java", "scala", "kotlin");
+    static final List<String> BUILT_IN = List.of("java", "scala", "kotlin", "gradle");
 
     /** The source for {@code language}, if Lotuspad can install one. */
     static Optional<Source> of(String language) {
@@ -163,6 +170,9 @@ final class ServerSources {
     static final URI KOTLIN_LATEST = URI.create("https://api.github.com/repos/Kotlin/kotlin-lsp/releases/latest");
     static final URI RUST_LATEST = URI.create("https://api.github.com/repos/rust-lang/rust-analyzer/releases/latest");
     static final URI CLANGD_LATEST = URI.create("https://api.github.com/repos/clangd/clangd/releases/latest");
+    static final URI GRADLE_LATEST = URI.create("https://open-vsx.org/api/vscjava/vscode-gradle/latest");
+    static final URI LOMBOK_VERSIONS =
+            URI.create("https://repo1.maven.org/maven2/org/projectlombok/lombok/maven-metadata.xml");
 
     /** The newest release of {@code source} for {@code target}, as its publisher's pages say. */
     static Release latest(Source source, Target target, Fetch fetch) throws IOException {
@@ -173,6 +183,7 @@ final class ServerSources {
                 case KOTLIN -> kotlin(fetch.text(KOTLIN_LATEST), target);
                 case RUST_ANALYZER -> rustAnalyzer(fetch.text(RUST_LATEST), target);
                 case CLANGD -> clangd(fetch.text(CLANGD_LATEST), target);
+                case GRADLE -> gradle(fetch.text(GRADLE_LATEST));
             };
         } catch (IllegalArgumentException | IllegalStateException | com.google.gson.JsonParseException e) {
             throw new IOException("could not read what " + source.name() + "'s publisher says: " + e.getMessage(), e);
@@ -281,6 +292,43 @@ final class ServerSources {
         return new Release(tag, new Artifact(found.url(), asset, Archive.Format.ZIP, found.sum(), Optional.empty()));
     }
 
+    /**
+     * The Gradle Language Server: Open VSX's JSON for the newest {@code vscjava.vscode-gradle} names its version, the
+     * package ({@code files.download}) and its sum ({@code files.sha256}).
+     */
+    static Release gradle(String openVsxJson) {
+        var json = JsonParser.parseString(openVsxJson).getAsJsonObject();
+        var version = json.get("version").getAsString();
+        var files = json.getAsJsonObject("files");
+        var url = URI.create(files.get("download").getAsString());
+        var sum = URI.create(files.get("sha256").getAsString());
+        return new Release(version, new Artifact(url, "vscode-gradle-" + version + ".vsix", Archive.Format.ZIP,
+                Optional.empty(), Optional.of(sum)));
+    }
+
+    /**
+     * Lombok to fetch: the newest stable version Maven Central lists ({@code maven-metadata.xml}), its jar and the
+     * SHA-1 file beside it.
+     *
+     * @param version the version, a safe folder name
+     * @param jar     the jar, over HTTPS
+     * @param sha1    the file holding its SHA-1, over HTTPS
+     */
+    record Lombok(String version, URI jar, URI sha1) {
+        Lombok {
+            if (!SAFE.matcher(version).matches()) {
+                throw new IllegalArgumentException("not a safe version: " + version);
+            }
+        }
+    }
+
+    /** The newest Lombok that {@code metadata} (Maven Central's {@code maven-metadata.xml} for it) lists. */
+    static Lombok lombok(String metadata) {
+        var version = newestStable(metadata);
+        var base = "https://repo1.maven.org/maven2/org/projectlombok/lombok/" + version + "/lombok-" + version + ".jar";
+        return new Lombok(version, URI.create(base), URI.create(base + ".sha1"));
+    }
+
     /** A GitHub release asset: its address and the digest GitHub keeps for it ({@code sha256:...}). */
     record Asset(URI url, Optional<Checksum> sum) {
     }
@@ -366,6 +414,14 @@ final class ServerSources {
                 var exe = "/bin/clangd" + (target.os() == Platform.WINDOWS ? ".exe" : "");
                 yield install.files().stream().filter(f -> f.endsWith(exe)).sorted().findFirst()
                         .map(f -> List.of(dir.resolve(f).toString()));
+            }
+            case GRADLE -> {
+                // the server jar's manifest names the rest of its class path; the socket's path follows (LspClients)
+                var jar = "extension/lib/gradle-server.jar";
+                yield target.os() != Platform.WINDOWS && install.files().contains(jar)
+                        ? Optional.of(List.of(jvm.toString(), "-Xmx512m", "-cp", dir.resolve(jar).toString(),
+                                "com.microsoft.gradle.GradleLanguageServer"))
+                        : Optional.empty();
             }
         };
     }
