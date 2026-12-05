@@ -293,8 +293,12 @@ final class SubAgentsView {
             parts.addAll(HarnessView.transcript(m, a.session(), elapsed, k));
             if (a.session().items().isEmpty() && a.state() == Session.AgentState.RUNNING) {
                 parts.add(k.text("Starting…", Type.SM).color(t.mutedForeground()).key("starting"));
+            } else if (a.session().items().isEmpty() && a.state() == Session.AgentState.BACKGROUND) {
+                parts.add(k.text("Working in the background; its answer comes when it ends.", Type.SM)
+                        .color(t.mutedForeground()).key("starting"));
             }
-            if (a.state() == Session.AgentState.RUNNING && a.session().phase() != Session.Phase.ASKING) {
+            if ((a.state() == Session.AgentState.RUNNING || a.state() == Session.AgentState.BACKGROUND)
+                    && a.session().phase() != Session.Phase.ASKING) {
                 if (!HarnessView.lives(a.session())) {
                     parts.add(HarnessView.working(a.session(), elapsed, k).key("working"));
                 }
