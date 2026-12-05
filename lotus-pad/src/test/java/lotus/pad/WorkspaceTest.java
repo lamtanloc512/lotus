@@ -269,6 +269,32 @@ class WorkspaceTest {
         assertThat(m.panes().leaves()).as("the editor area's panes come back too").hasSize(2);
     }
 
+    /** Each view keeps its own right-hand panel: open in one, closed in the other, as left, and after a relaunch. */
+    @Example
+    void eachViewKeepsItsOwnRightPanel() {
+        var app = launch();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        assertThat(app.state().harness().layout().right()).isFalse();
+        app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+        app.send(new Harness.ToggleRight()).settle();
+        assertThat(app.state().harness().layout().right()).isTrue();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        assertThat(app.state().harness().layout().right()).as("the editor's stays closed").isFalse();
+        app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+        assertThat(app.state().harness().layout().right()).as("the agent's comes back open").isTrue();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        app.send(new Harness.ToggleRight()).settle();
+        app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+        app.send(new Harness.ToggleRight()).settle(); // agent's closed, editor's open
+        app.send(new Pad.Quit()).settle();
+
+        var again = launch();
+        assertThat(again.state().harness().view()).isEqualTo(Harness.View.AGENT);
+        assertThat(again.state().harness().layout().right()).isFalse();
+        again.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        assertThat(again.state().harness().layout().right()).as("kept across a launch").isTrue();
+    }
+
     @Example
     void sessionTabsComeBackInOrderWithTheShownOne() {
         var app = worked();

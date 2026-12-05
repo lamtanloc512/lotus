@@ -892,6 +892,8 @@ class HarnessTest {
         app.key("mod-alt-b").settle();
         assertThat(app.dump()).contains("text \"Runs on\"").contains("text \"Files\"");
         app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        assertThat(app.dump()).as("the editor keeps its own panel, closed").doesNotContain("Ask the agent to do something");
+        app.key("mod-alt-b").settle();
         assertThat(app.dump()).contains("text \"Agent\"").contains("Ask the agent to do something");
         int before = app.state().prefs().panel();
         app.send(new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 900, 300)))

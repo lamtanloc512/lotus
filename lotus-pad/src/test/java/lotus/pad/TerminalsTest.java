@@ -299,6 +299,80 @@ class TerminalsTest {
         assertThat(app.dump()).as("a tab of the panel dragged over it changes nothing").doesNotContain("dock-drop");
     }
 
+    /** A drag between the panel's strip and a pane's strip shows where the tab would go in, and puts it there. */
+    @Example
+    void aTabDraggedBetweenThePanelAndAStripShowsAndTakesItsPlace() throws IOException {
+        for (var f : List.of("a.txt", "b.txt", "c.txt")) {
+            Files.writeString(root.resolve(f), f + "\n");
+        }
+        var app = pad().send(new Terminals.Toggle()).settle();
+        for (var f : List.of("a.txt", "b.txt", "c.txt")) {
+            app.send(new Pad.Open(root.resolve(f), true)).settle();
+        }
+        int a = idOf(app, "a.txt");
+        int b = idOf(app, "b.txt");
+        int c = idOf(app, "c.txt");
+        int leaf = app.state().panes().focusedLeaf().id();
+        var room = new lotus.api.Drag.Room(0, 0, 1200, 800);
+        app.send(new Panes.ToDock(a)).settle();
+        // c dragged onto a's pill in the panel: a bar before a, then c goes in before it
+        app.send(new Panes.DragTab(leaf, c, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 400, 300, 700, room,
+                List.of(Panes.dockedKey(a), Panes.DOCK_KEY)))).settle();
+        assertThat(app.state().panes().drop()).hasValueSatisfying(d -> assertThat(d.dockBefore()).contains(a));
+        assertThat(app.dump()).contains("dock-drop-bar");
+        app.send(new Panes.DragTab(leaf, c, new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, 400, 300, 700, room,
+                List.of(Panes.dockedKey(a), Panes.DOCK_KEY)))).settle();
+        assertThat(app.state().panes().dock().tabs()).as("c takes a's place: before it, as it came from after it")
+                .containsExactly(c, a);
+        assertThat(app.dump()).doesNotContain("dock-drop-bar");
+        // the panel's a dragged onto b's pill in the pane's strip: the strip shows the bar, then a goes in by b
+        leaf = app.state().panes().focusedLeaf().id();
+        app.send(new Panes.DragTab(Panes.DOCK, a, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, -400, 300, 30, room,
+                List.of(Panes.tabKey(leaf, b))))).settle();
+        assertThat(app.state().panes().drop()).hasValueSatisfying(d -> assertThat(d.strip()).isPresent());
+        app.send(new Panes.DragTab(Panes.DOCK, a, new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, -400, 300, 30, room,
+                List.of(Panes.tabKey(leaf, b))))).settle();
+        assertThat(app.state().panes().dock().tabs()).containsExactly(c);
+        assertThat(app.state().panes().focusedLeaf().tabs()).contains(a, b);
+        assertThat(app.state().docs().stream().filter(d -> d.id() == a || d.id() == b).map(Pad.Tab::id).toList())
+                .as("a takes b's place: after it, as it came from before it").containsExactly(b, a);
+        assertThat(app.state().panes().drop()).isEmpty();
+    }
+
+    /** The panel's terminal tabs drag too: among themselves to another place, and up into a pane's strip. */
+    @Example
+    void aTerminalTabDragsToAnotherPlaceAndIntoTheEditorArea() throws IOException {
+        Files.writeString(root.resolve("a.txt"), "alpha\n");
+        var app = pad().send(new Terminals.Toggle()).settle();
+        app.send(new Terminals.NewShell(java.util.Optional.empty())).settle();
+        var ids = Terminals.inPanel(app.state()).stream().map(Terminals.Tab::id).toList();
+        assertThat(ids).hasSize(2);
+        int first = ids.get(0);
+        int second = ids.get(1);
+        var room = new lotus.api.Drag.Room(0, 0, 1200, 800);
+        app.send(new Terminals.DragTerminal(second, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, -100, 0, 100, 700,
+                room, List.of("terminal-" + first, Panes.DOCK_KEY)))).settle();
+        assertThat(app.dump()).contains("terminal-drop-bar");
+        app.send(new Terminals.DragTerminal(second, new lotus.api.Drag(lotus.api.Drag.Phase.END, -100, 0, 100, 700,
+                room, List.of("terminal-" + first, Panes.DOCK_KEY)))).settle();
+        assertThat(Terminals.inPanel(app.state()).stream().map(Terminals.Tab::id).toList())
+                .containsExactly(second, first);
+        assertThat(app.dump()).doesNotContain("terminal-drop-bar");
+
+        app.send(new Pad.Open(root.resolve("a.txt"), true)).settle();
+        int a = idOf(app, "a.txt");
+        int leaf = app.state().panes().focusedLeaf().id();
+        app.send(new Terminals.DragTerminal(first, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, -600, 300, 30,
+                room, List.of(Panes.tabKey(leaf, a))))).settle();
+        assertThat(app.state().panes().drop()).hasValueSatisfying(d -> assertThat(d.strip()).isPresent());
+        app.send(new Terminals.DragTerminal(first, new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, -600, 300, 30,
+                room, List.of(Panes.tabKey(leaf, a))))).settle();
+        assertThat(Terminals.inPanel(app.state()).stream().map(Terminals.Tab::id).toList()).containsExactly(second);
+        assertThat(app.state().docs()).anySatisfy(d -> assertThat(d).isInstanceOfSatisfying(Pad.Term.class,
+                t -> assertThat(t.terminal()).isEqualTo(first)));
+        assertThat(app.state().panes().drop()).isEmpty();
+    }
+
     /** A new terminal can start in the editor area; the panel's own terminals stay in it. */
     @Example
     void aNewTerminalCanStartInTheEditorArea() {

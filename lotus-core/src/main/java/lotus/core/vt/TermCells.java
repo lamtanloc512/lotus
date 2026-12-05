@@ -414,7 +414,12 @@ public final class TermCells {
             return cells;
         }
         var c = cells.cursor().get();
-        var look = new Cells.Look(palette.foreground(), Optional.of(palette.background()), false, false, true, false);
+        // on the row's own ground where the program painted one (an input box), else the terminal's
+        var ground = c.row() < cells.lines().size() ? cells.lines().get(c.row()).runs().stream()
+                .filter(r -> r.column() <= c.column() && r.end() > c.column()).findFirst()
+                .flatMap(r -> r.look().background()) : Optional.<lotus.api.Color>empty();
+        var look = new Cells.Look(palette.foreground(), Optional.of(ground.orElse(palette.background())), false, false,
+                true, false);
         var pieces = new ArrayList<Cells.Run>();
         int col = c.column();
         for (int i = 0; i < text.length() && col < cells.columns(); ) {
@@ -447,8 +452,16 @@ public final class TermCells {
         for (var run : lines.get(c.row()).runs()) {
             if (run.end() <= from || run.column() >= to) {
                 runs.add(run);
-            } else if (run.column() < from && runWithin(run, from) != null) {
-                runs.add(runWithin(run, from));
+                continue;
+            }
+            // a run the composed text covers in part keeps what lies before it and what lies after it
+            var before = run.column() < from ? runWithin(run, from) : null;
+            var after = run.end() > to ? runFrom(run, to) : null;
+            if (before != null) {
+                runs.add(before);
+            }
+            if (after != null) {
+                runs.add(after);
             }
         }
         runs.addAll(pieces);
@@ -471,6 +484,21 @@ public final class TermCells {
         }
         var text = run.text().substring(0, run.text().offsetByCodePoints(0, keep));
         return new Cells.Run(run.column(), text, keep * per, run.look());
+    }
+
+    /** The part of a one-character-per-cell {@code run} from column {@code start} on, or null if none. */
+    private static Cells.Run runFrom(Cells.Run run, int start) {
+        int count = run.text().codePointCount(0, run.text().length());
+        int per = Math.max(1, run.width() / Math.max(1, count));
+        if (count * per != run.width()) {
+            return null; // a cluster: drop it rather than cut it
+        }
+        int skip = (start - run.column() + per - 1) / per;
+        if (skip >= count) {
+            return null;
+        }
+        var text = run.text().substring(run.text().offsetByCodePoints(0, skip));
+        return new Cells.Run(run.column() + skip * per, text, (count - skip) * per, run.look());
     }
 
     /** {@code c} drawn over the opaque {@code ground}, as one opaque colour. */

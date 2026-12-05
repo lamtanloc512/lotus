@@ -234,7 +234,16 @@ final class Terminals {
 
     sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Shown, Gone, Input,
             Typed, Pasted, Sized, SizeRested, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear, Focused, Composed, ToEditor,
-            ToPanel, NewInEditor, Stop {
+            ToPanel, NewInEditor, Stop, DragTerminal {
+    }
+
+    /**
+     * The panel's tab of terminal {@code id} dragged: dropped on another of the panel's terminals it takes that one's
+     * place; on a pane, a pane's strip or a pane's edge it becomes a tab of the editor area there, as a file's tab
+     * dropped there would. While it moves, the panes show where it would land ({@link Panes.Drop}, the terminal named
+     * by {@link Panes#terminalDoc}).
+     */
+    record DragTerminal(int id, lotus.api.Drag drag) implements Msg {
     }
 
     /** Stop tab {@code id}'s program and keep the tab, with how it ended. */
@@ -251,6 +260,42 @@ final class Terminals {
 
     /** Start a shell in a tab of the editor area. */
     record NewInEditor() implements Msg {
+    }
+
+    /** What {@link DragTerminal} does: {@code m} with terminal {@code id}'s tab dragged by {@code drag}. */
+    private static Next<Pad.Model, Pad.Msg> dragged(Pad.Model m, int id, lotus.api.Drag drag, Pad.Env env) {
+        var p = m.panes();
+        int doc = Panes.terminalDoc(id);
+        var zone = p.zoneAt(drag.over()).filter(z -> p.leaf(z.leaf()).isPresent());
+        var strip = zone.isPresent() ? Optional.<Panes.Landing>empty() : p.landing(drag.over());
+        var onto = zone.isEmpty() && strip.isEmpty() ? Panes.dockedAt(drag.over()).flatMap(Panes::terminalOf)
+                .filter(t -> t != id) : Optional.<Integer>empty();
+        if (drag.phase() != lotus.api.Drag.Phase.END) {
+            var drop = new Panes.Drop(Panes.DOCK, doc, zone, strip, false, onto.map(Panes::terminalDoc), drag.x(),
+                    drag.y());
+            var shown = p.dropping(Optional.of(drop));
+            return shown == p ? Next.of(m) : Next.of(m.panes(shown));
+        }
+        var clean = m.panes(p.dropping(Optional.empty()));
+        if (onto.isPresent()) { // another of the panel's terminals: this one takes its place
+            var s = clean.terminals();
+            var order = Panes.moved(s.tabs(), Tab::id, id, onto.get());
+            return Next.of(clean.terminals(new State(s.open(), order, s.active(), s.nextId(), s.height(), s.grab(),
+                    s.tasks(), s.last())));
+        }
+        if (zone.isEmpty() && strip.isEmpty()) {
+            return Next.of(clean);
+        }
+        var moved = update(clean, new ToEditor(id), env);
+        var placed = moved.state();
+        var term = placed.docs().stream().filter(d -> d instanceof Pad.Term t && t.terminal() == id).findFirst();
+        if (term.isEmpty()) {
+            return moved;
+        }
+        // the new tab is in the focused pane: dropped there by the same rules as a tab of that pane
+        int leaf = placed.panes().focusedLeaf().id();
+        var landed = Pad.update(placed, new Panes.DragTab(leaf, term.get().id(), drag), env);
+        return Next.of(landed.state(), moved.cmd().combine(landed.cmd()));
     }
 
     /** The terminals shown as tabs of the editor area: each {@link Pad.Term}'s terminal. */
@@ -644,6 +689,7 @@ final class Terminals {
                 }
                 yield Next.of(m);
             }
+            case DragTerminal(var id, var drag) -> dragged(m, id, drag, env);
             case NewInEditor() -> {
                 var command = shell(m);
                 var started = start(m, env, name(command), startIn(m), command, true, false);
@@ -722,7 +768,10 @@ final class Terminals {
             case Typed(var id, var text) -> send(s.tab(id).map(t -> m.terminals(s.with(t.preedit(""))))
                     .orElse(m), env, id, text, true);
             case Composed(var id, var text) -> s.tab(id)
-                    .map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(s.with(t.preedit(text)))))
+                    .map(t -> {
+                        TermLog.compose(t.pid(), text);
+                        return Next.<Pad.Model, Pad.Msg>of(m.terminals(s.with(t.preedit(text))));
+                    })
                     .orElseGet(() -> Next.of(m));
             case Focused(var id, var focused) -> { // a program that asked (mode 1004) hears it too
                 var tab = s.tab(id);
@@ -923,6 +972,7 @@ final class Terminals {
         var pid = tab.pid();
         int id = tab.id();
         return Next.of(m.terminals(m.terminals().with(tab.outbox("", true))), Cmd.perform(() -> {
+            TermLog.input(pid, bytes);
             port.write(pid, bytes);
             return true;
         }, r -> new Wrote(id, r)));
@@ -1052,20 +1102,55 @@ final class Terminals {
                     : !tab.shell() ? k.tabSpinner()
                     : tab.unseen() && !shown ? k.tabDot(t.info()) : k.tabIcon(Icons.TERMINAL, shown);
             var title = tab.title().length() > 24 ? tab.title().substring(0, 23) + "…" : tab.title();
-            pills.add(k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Close(tab.id()), Kit.Size.XS),
+            var pill = k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Close(tab.id()), Kit.Size.XS),
                     new Pick(tab.id())).onMiddlePress(new Close(tab.id()))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.TerminalTab(tab.id(), false), a))
-                    .key("terminal-" + tab.id()));
+                    .onDrag(lotus.api.Axis.ROW, drag -> new DragTerminal(tab.id(), drag));
+            int self = Panes.terminalDoc(tab.id());
+            var dragging = m.panes().drop();
+            if (dragging.filter(x -> x.doc() == self).isPresent()) {
+                pill = pill.opacity(0.45f); // the tab being dragged, faded where it was
+            }
+            boolean lands = dragging.flatMap(Panes.Drop::dockBefore).filter(b -> b == self).isPresent();
+            // the dragged terminal takes this one's place: after it when it comes from before it, else before it
+            boolean after = lands && Panes.after(inPanel(m), Tab::id,
+                    Panes.terminalOf(dragging.get().doc()).orElse(-1), tab.id());
+            if (lands && !after) {
+                pills.add(PadView.dropBar(k).key("terminal-drop-bar"));
+            }
+            pills.add(pill.key("terminal-" + tab.id()));
+            if (after) {
+                pills.add(PadView.dropBar(k).key("terminal-drop-bar"));
+            }
         }
+        // where a dragged tab would land among the panel's tabs: a bar before the tab it goes before, or after the last
+        var drop = m.panes().drop();
+        var landsBefore = drop.flatMap(Panes.Drop::dockBefore);
+        boolean landsAtEnd = drop.filter(x -> x.dock() && x.dockBefore().isEmpty()).isPresent();
         for (var d : docked) {
             boolean shown = doc.filter(x -> x.id() == d.id()).isPresent();
             int index = m.docs().indexOf(d);
-            pills.add(k.tab(PadView.fileGlyph(k, d.name(), PadView.GLYPH), d.title(), shown, d.preview(),
+            var pill = k.tab(PadView.fileGlyph(k, d.name(), PadView.GLYPH), d.title(), shown, d.preview(),
                             k.iconButton(Icons.X, new Pad.Close(index), Kit.Size.XS), new Panes.DockShow(d.id()))
                     .onMiddlePress(new Pad.Close(index))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Tab(index), a))
-                    .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(Panes.DOCK, d.id(), drag))
-                    .key("docked-" + d.id()));
+                    .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(Panes.DOCK, d.id(), drag));
+            if (drop.filter(x -> x.from() == Panes.DOCK && x.doc() == d.id()).isPresent()) {
+                pill = pill.opacity(0.45f); // the tab being dragged, faded where it was: its pill is at the pointer
+            }
+            boolean onto = landsBefore.filter(b -> b == d.id()).isPresent();
+            // the dragged tab takes this one's place: after it when it comes from before it, else before it
+            boolean after = onto && Panes.after(m.docs(), Pad.Tab::id, drop.get().doc(), d.id());
+            if (onto && !after) {
+                pills.add(PadView.dropBar(k).key("dock-drop-bar"));
+            }
+            pills.add(pill.key(Panes.dockedKey(d.id())));
+            if (after) {
+                pills.add(PadView.dropBar(k).key("dock-drop-bar"));
+            }
+        }
+        if (landsAtEnd) {
+            pills.add(PadView.dropBar(k).key("dock-drop-bar"));
         }
         Node<Pad.Msg> note = ui.row();
         Node<Pad.Msg> crumbs = ui.row();

@@ -152,6 +152,36 @@ class TermLawsTest {
         assertThat(TermCells.composing(cells, "", PALETTE)).isEqualTo(cells);
     }
 
+    /**
+     * Law: what is composed covers only its own cells: text after it on the row stays (a suggestion, the rest of an
+     * input box), and it is drawn on the ground the program painted there.
+     */
+    @Property(tries = 200)
+    void composingCoversOnlyItsOwnCells(@ForAll @StringLength(min = 1, max = 10) String after,
+                                        @ForAll("composed") String composed) {
+        var rest = after.replaceAll("[^a-z]", "x");
+        // an input box: a grey ground over the whole row, the cursor at column 2, text after it
+        var screen = Vt.screen(30, 3, "\u001b[48;5;240m\u001b[2K> " + " ".repeat(composedWidth(composed)) + rest
+                + "\u001b[1;3H");
+        var cells = TermCells.of(screen, PALETTE, 0, Optional.empty(), true);
+        var shown = TermCells.composing(cells, composed, PALETTE);
+        assertThat(shown.text(0)).isEqualTo(("> " + composed + rest).stripTrailing());
+        var ground = cells.lines().getFirst().runs().getFirst().look().background();
+        assertThat(shown.lines().getFirst().runs()).allSatisfy(r -> assertThat(r.look().background()).isEqualTo(ground));
+        int covered = shown.lines().getFirst().runs().stream().mapToInt(Cells.Run::width).sum();
+        assertThat(covered).as("the box's ground still reaches the row's end").isEqualTo(30);
+    }
+
+    private static int composedWidth(String text) {
+        int width = 0;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            width += Widths.of(cp);
+            i += Character.charCount(cp);
+        }
+        return width;
+    }
+
     @Provide
     Arbitrary<String> composed() {
         return Arbitraries.of("t", "ti", "tiê", "tiế", "tiếng", "Việt", "e\u0301", "日本");

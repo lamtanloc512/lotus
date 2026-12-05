@@ -80,7 +80,10 @@ final class Consoles {
         try {
             port.run(id, launch, e -> {
                 switch (e) {
-                    case ProcessEvent.Output(var pid, var bytes) -> feed.accept(bytes, 0, bytes.length);
+                    case ProcessEvent.Output(var pid, var bytes) -> {
+                        TermLog.output(id, bytes, 0, bytes.length);
+                        feed.accept(bytes, 0, bytes.length);
+                    }
                     case ProcessEvent.Ended(var pid, var exit) -> {
                         if (!header.isEmpty()) {
                             var bytes = Terminals.footer(exit).getBytes(StandardCharsets.UTF_8);
@@ -118,6 +121,7 @@ final class Consoles {
             return;
         }
         synchronized (feed) {
+            TermLog.size(id, columns, rows);
             feed.resize(columns, rows);
             port.resize(id, new WindowSize(columns, rows));
         }
