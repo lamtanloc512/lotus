@@ -1055,6 +1055,65 @@ class HarnessTest {
         assertThat(app.state().harness().session().items()).contains(new Session.Notice("Stopped", false));
     }
 
+    /**
+     * A click on Stop always stops: when the backend does not give way (its stop fails or it keeps going), the window
+     * ends the turn after a short grace, and what that run still says is dropped.
+     */
+    @Example
+    void stopEndsTheTurnEvenWhenTheBackendDoesNotGiveWay() {
+        var app = harness(new Scripted() {
+            @Override
+            public void stop(String session) {
+                throw new IllegalStateException("the backend is gone");
+            }
+        });
+        app.type("Edit the greeting").key("enter").settle();
+        var id = app.state().harness().session().id();
+        var run = app.state().harness().layout().run(id).orElseThrow();
+        app.send(new Harness.Stop()).settle();
+        assertThat(app.state().harness().session().busy()).as("not yet: the backend has a moment").isTrue();
+        app.advance(Harness.STOP_GRACE).settle();
+        var session = app.state().harness().session();
+        assertThat(session.busy()).isFalse();
+        assertThat(session.items()).contains(new Session.Notice("Stopped", false));
+
+        var before = app.state().harness().session().items();
+        app.send(new Harness.Ran(run, new Harness.Event(id, new AgentEvent.Text("late", "Still here")))).settle();
+        app.send(new Harness.Ran(run, new Harness.Ended(id, lotus.api.Result.ok(null)))).settle();
+        assertThat(app.state().harness().session().items()).as("the stopped run's late words are dropped")
+                .isEqualTo(before);
+    }
+
+    /**
+     * Each session keeps the model it chose or first ran on: choosing another in a new session leaves the first's,
+     * which comes back when it is shown again and runs its next request.
+     */
+    @Example
+    void eachSessionKeepsItsOwnModel() {
+        var used = new ArrayList<String>();
+        var app = harness(new Scripted() {
+            @Override
+            public void use(String session, lotus.agent.scope.AgentSettings settings) {
+                used.add(session + " " + settings.model());
+            }
+        });
+        app.send(new Harness.PickModel("model-a")).settle();
+        app.type("Say one").key("enter").settle();
+        var first = app.state().harness().session().id();
+        app.key("mod-n").settle();
+        app.send(new Harness.PickModel("model-b")).settle();
+        assertThat(app.state().harness().model()).isEqualTo("model-b");
+        app.type("Say two").key("enter").settle();
+        var second = app.state().harness().session().id();
+
+        app.send(new Harness.PickSession(app.state().harness().sessions().indexOf(
+                app.state().harness().byId(first).orElseThrow()))).settle();
+        assertThat(app.state().harness().model()).as("the first session's own").isEqualTo("model-a");
+        assertThat(app.state().harness().layout().pick(first).orElseThrow().model()).isEqualTo("model-a");
+        assertThat(app.state().harness().layout().pick(second).orElseThrow().model()).isEqualTo("model-b");
+        assertThat(used).contains(first + " model-a", second + " model-b").doesNotContain(first + " model-b");
+    }
+
     @Example
     void historyReopensAClosedSession() {
         var app = harness(new Scripted());

@@ -621,7 +621,7 @@ final class ModelMenu {
      */
     static Next<Pad.Model, Pad.Msg> open(Pad.Model m, lotus.api.Anchor at, Pad.Env env) {
         var port = env.agent();
-        var settings = port.settings();
+        var settings = Harness.settingsOf(m.harness(), port);
         var all = backends(settings, port.canUseCodex(), port.canUseClaudeCode());
         var current = current(all, settings);
         var open = new Open("", key(current.host(), m.harness().model()), all, current, Set.of(), false);
@@ -699,7 +699,7 @@ final class ModelMenu {
             }
             case Close() -> Next.of(m);
             case Pick(var entry, var backend) -> {
-                var chosen = backend.apply(port.settings());
+                var chosen = backend.apply(Harness.settingsOf(h, port));
                 var next = use(chosen, entry).withEffort(fit(h.effort(), efforts(entry, chosen.provider())));
                 var recent = remember(m.prefs().recentModels(), key(backend.host(), entry.id()));
                 var prefs = m.prefs().recentModels(recent);
@@ -716,9 +716,10 @@ final class ModelMenu {
             case Manage() -> Next.of(open(m).map(o -> with(m, o.managing(!o.managing()))).orElse(m));
             case ToggleHidden(var key) -> save(m, m.prefs().picks().toggleHidden(key), env);
             case ShowEffort(var at) -> Menus.update(m, new Menus.ShowMenu(new Menus.EffortPick(efforts(m)), at), env);
-            case CycleEffort() -> Harness.configure(m, port, port.settings().withModel(h.model())
+            case CycleEffort() -> Harness.configure(m, port, Harness.settingsOf(h, port).withModel(h.model())
                     .withEffort(next(h.effort(), efforts(m))));
-            case SetEffort(var effort) -> Harness.configure(m, port, port.settings().withModel(h.model()).withEffort(effort));
+            case SetEffort(var effort) -> Harness.configure(m, port, Harness.settingsOf(h, port).withModel(h.model())
+                    .withEffort(effort));
         };
     }
 

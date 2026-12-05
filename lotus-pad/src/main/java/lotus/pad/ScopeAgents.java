@@ -35,18 +35,30 @@ final class ScopeAgents implements AgentPort {
                     Path settingsFolder);
     }
     private volatile lotus.agent.scope.AgentOptions options;
-    /** The agent of each folder sessions work in (worktrees run side by side), the least used dropped past a few. */
-    private final java.util.LinkedHashMap<Path, Agents> agents = new java.util.LinkedHashMap<>(4, 0.75f, true) {
+    /**
+     * The agent of each folder sessions work in (worktrees run side by side) with each model settings sessions run
+     * on, the least used dropped past a few; one still running is kept until its run ends ({@link #retired}).
+     */
+    private final java.util.LinkedHashMap<Key, Agents> agents = new java.util.LinkedHashMap<>(4, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(java.util.Map.Entry<Path, Agents> eldest) {
+        protected boolean removeEldestEntry(java.util.Map.Entry<Key, Agents> eldest) {
             if (size() > MAX_FOLDERS) {
-                var gone = eldest.getValue();
-                Thread.ofVirtual().name("agents-close").start(gone::close);
+                retire(eldest.getValue());
                 return true;
             }
             return false;
         }
     };
+
+    /** Which agent: the folder and the model settings it was made with. */
+    private record Key(Path dir, AgentSettings settings) {
+    }
+
+    /** Agents no longer used for new runs whose run was going on: still stopped by {@link #stop}, closed when idle. */
+    private final java.util.List<Agents> retired = new java.util.ArrayList<>(); // under this
+
+    /** The model settings each session runs on ({@link #use}); the others run on {@link #settings}. */
+    private final Map<String, AgentSettings> chosen = new java.util.concurrent.ConcurrentHashMap<>();
     /** How many folders keep an agent at once. */
     static final int MAX_FOLDERS = 6;
     private final java.util.Optional<ConsoleLogin> login;
@@ -129,22 +141,74 @@ final class ScopeAgents implements AgentPort {
         }
     }
 
-    /** Codex's app server, which stops to ask, when the settings choose Codex and it is installed. */
+    /** Codex's app server, which stops to ask, when Codex is installed. */
     private synchronized java.util.Optional<lotus.agent.codex.CodexServer> codexServer() {
         if (server.isEmpty()) {
-            server = onCodex().map(lotus.agent.codex.CodexServer::new);
+            server = codex().map(lotus.agent.codex.CodexServer::new);
         }
-        return settings.provider() == AgentSettings.Provider.CODEX ? server : java.util.Optional.empty();
+        return server;
+    }
+
+    /**
+     * The settings session {@code session} runs on: those it chose ({@link #use}) with the keys and sign-in of the
+     * settings now, or the settings now.
+     */
+    AgentSettings settingsOf(String session) {
+        var now = settings;
+        var picked = chosen.get(session);
+        if (picked == null) {
+            return now;
+        }
+        var base = picked.provider() == now.provider() && picked.host().equals(now.host()) ? now
+                : now.withAddress(picked.provider(), picked.baseUrl());
+        return base.withModel(picked.model()).withEffort(picked.effort());
+    }
+
+    @Override
+    public void use(String session, AgentSettings picked) {
+        chosen.put(session, picked);
+    }
+
+    /** {@code a} not used for new runs: closed now when idle, else kept to be stopped and closed when it is. */
+    private synchronized void retire(Agents a) {
+        if (a.running()) {
+            retired.add(a);
+        } else {
+            Thread.ofVirtual().name("agents-close").start(a::close);
+        }
+    }
+
+    /**
+     * Closes the agents no session runs on any more (made with settings that are not the ones now nor any session's)
+     * and the retired ones whose run ended. Under this.
+     */
+    private synchronized void prune() {
+        var used = new java.util.HashSet<AgentSettings>();
+        used.add(settings);
+        chosen.keySet().forEach(id -> used.add(settingsOf(id)));
+        var gone = new java.util.ArrayList<Agents>();
+        for (var it = agents.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            if (!used.contains(e.getKey().settings()) && !e.getValue().running()) {
+                gone.add(e.getValue());
+                it.remove();
+            }
+        }
+        for (var it = retired.iterator(); it.hasNext(); ) {
+            var a = it.next();
+            if (!a.running()) {
+                gone.add(a);
+                it.remove();
+            }
+        }
+        if (!gone.isEmpty()) {
+            Thread.ofVirtual().name("agents-close").start(() -> gone.forEach(Agents::close));
+        }
     }
 
     /** Whether the user's rules let {@code call} run without asking. */
     private boolean allowed(lotus.agent.Permissions.Call call) {
         return lotus.agent.Permissions.allowed(options.allowedCommands(), call);
-    }
-
-    /** The Codex runner, when the settings choose Codex and it is installed. */
-    private synchronized java.util.Optional<Codex> onCodex() {
-        return settings.provider() == AgentSettings.Provider.CODEX ? codex() : java.util.Optional.empty();
     }
 
     private volatile LanguagePort languages = LanguagePort.NONE;
@@ -223,7 +287,7 @@ final class ScopeAgents implements AgentPort {
         var dir = root.toAbsolutePath().normalize();
         Agents made;
         synchronized (this) {
-            made = agents.get(dir);
+            made = agents.get(new Key(dir, settings));
         }
         var connections = made == null ? AgentSetup.Connections.NONE
                 : new AgentSetup.Connections(true, made.mcpTools(), failures.getOrDefault(dir, Map.of()));
@@ -248,24 +312,23 @@ final class ScopeAgents implements AgentPort {
     /** One lock per folder, so making an agent for one never holds up another folder's or the window's. */
     private final java.util.concurrent.ConcurrentHashMap<Path, Object> making = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private Agents on(Path root) {
+    private Agents on(Path root, AgentSettings now) {
         var dir = root.toAbsolutePath().normalize();
+        var key = new Key(dir, now);
         synchronized (this) {
-            var made = agents.get(dir);
+            var made = agents.get(key);
             if (made != null) {
                 return made;
             }
         }
         synchronized (making.computeIfAbsent(dir, d -> new Object())) {
             while (true) {
-                AgentSettings now;
                 lotus.agent.scope.AgentOptions opts;
                 synchronized (this) {
-                    var made = agents.get(dir);
+                    var made = agents.get(key);
                     if (made != null) {
                         return made;
                     }
-                    now = settings;
                     opts = options;
                 }
                 Supplier<String> tokens = login.<Supplier<String>>map(l -> l).orElse(() -> {
@@ -289,14 +352,14 @@ final class ScopeAgents implements AgentPort {
                     }
                 }
                 synchronized (this) {
-                    if (settings.equals(now)) {
+                    if (options == opts) {
                         failures.put(dir, Map.copyOf(why));
                         mcpProblems = java.util.List.copyOf(problems);
-                        agents.put(dir, made);
+                        agents.put(key, made);
                         return made;
                     }
                 }
-                made.close(); // the settings changed while it was made: make it again with them
+                made.close(); // the options changed while it was made: make it again with them
             }
         }
     }
@@ -328,28 +391,35 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public String backend(AgentSettings s) {
+        return switch (s.provider()) {
+            case CLAUDE_CODE -> ClaudeCode.NAME;
+            case CODEX -> Codex.NAME;
+            case ANTHROPIC, OPENAI -> Agents.NAME;
+        };
+    }
+
+    @Override
     public boolean follow(String session, Runnable woke, Consumer<AgentEvent> emit) {
-        return onClaude().map(c -> c.follow(session, woke, emit)).orElse(false);
+        return onClaude(session).map(c -> c.follow(session, woke, emit)).orElse(false);
     }
 
     @Override
     public boolean follows(String session) {
-        return onClaude().map(c -> c.follows(session)).orElse(false);
+        return onClaude(session).map(c -> c.follows(session)).orElse(false);
     }
 
-    /** Claude Code, when it was found and the settings run on it. */
-    private java.util.Optional<ClaudeCode> onClaude() {
+    /** Claude Code, when it was found and session {@code session} runs on it. */
+    private java.util.Optional<ClaudeCode> onClaude(String session) {
+        boolean on = settingsOf(session).provider() == AgentSettings.Provider.CLAUDE_CODE;
         synchronized (this) {
-            return settings.provider() == AgentSettings.Provider.CLAUDE_CODE ? claude : java.util.Optional.empty();
+            return on ? claude : java.util.Optional.empty();
         }
     }
 
     private void run(Path root, String session, java.util.Optional<String> memory, lotus.agent.Outgoing out,
                      Session.Mode mode, Consumer<AgentEvent> emit) {
-        AgentSettings now;
-        synchronized (this) {
-            now = settings;
-        }
+        var now = settingsOf(session);
         if (now.provider() == AgentSettings.Provider.CLAUDE_CODE) {
             var c = claude();
             if (c.isEmpty()) {
@@ -360,7 +430,7 @@ final class ScopeAgents implements AgentPort {
             return;
         }
         if (now.provider() == AgentSettings.Provider.CODEX) {
-            var c = onCodex();
+            var c = codex();
             if (c.isEmpty()) {
                 emit.accept(new AgentEvent.Finished("Install Codex first: " + Codex.INSTALL, false));
                 return;
@@ -377,7 +447,7 @@ final class ScopeAgents implements AgentPort {
             c.get().run(root, session, out, mode, now.model(), now.effort().claude, emit); // never asks
             return;
         }
-        var agent = on(root);
+        var agent = on(root, now);
         java.util.List<String> problems;
         synchronized (this) {
             problems = mcpProblems;
@@ -397,7 +467,8 @@ final class ScopeAgents implements AgentPort {
     @Override
     public void answer(Path root, String session, Map<String, Boolean> allowed, Session.Mode mode,
                        Consumer<AgentEvent> emit) {
-        if (settings().provider() == AgentSettings.Provider.CLAUDE_CODE && claude().isPresent()) {
+        var now = settingsOf(session);
+        if (now.provider() == AgentSettings.Provider.CLAUDE_CODE && claude().isPresent()) {
             claude().get().answer(session, allowed, emit);
             return;
         }
@@ -405,16 +476,16 @@ final class ScopeAgents implements AgentPort {
             server.get().answer(session, allowed, emit);
             return;
         }
-        if (onCodex().isPresent()) { // codex exec never stops to ask
+        if (now.provider() == AgentSettings.Provider.CODEX && codex().isPresent()) { // codex exec never stops to ask
             emit.accept(new AgentEvent.Finished("", false));
             return;
         }
-        on(root).answer(session, allowed, mode, emit);
+        on(root, now).answer(session, allowed, mode, emit);
     }
 
     @Override
     public boolean steer(Path root, String session, String id, String text) {
-        var provider = settings().provider();
+        var provider = settingsOf(session).provider();
         if (provider == AgentSettings.Provider.CLAUDE_CODE) {
             return claude().map(c -> c.steer(session, id, text)).orElse(false);
         }
@@ -422,7 +493,7 @@ final class ScopeAgents implements AgentPort {
         Agents agent;
         synchronized (this) {
             app = server;
-            agent = agents.get(root.toAbsolutePath().normalize());
+            agent = agents.get(new Key(root.toAbsolutePath().normalize(), settingsOf(session)));
         }
         if (onServer.contains(session)) {
             return app.map(s -> s.steer(session, id, text)).orElse(false);
@@ -435,7 +506,7 @@ final class ScopeAgents implements AgentPort {
 
     @Override
     public boolean background(Path root, String session, String call) {
-        var provider = settings().provider();
+        var provider = settingsOf(session).provider();
         if (provider == AgentSettings.Provider.CLAUDE_CODE) {
             var c = claude;
             return c.isPresent() && c.get().background(session, call);
@@ -443,7 +514,7 @@ final class ScopeAgents implements AgentPort {
         if (provider != AgentSettings.Provider.CODEX && !onServer.contains(session)) {
             Agents agent;
             synchronized (this) {
-                agent = agents.get(root.toAbsolutePath().normalize());
+                agent = agents.get(new Key(root.toAbsolutePath().normalize(), settingsOf(session)));
             }
             return agent != null && agent.background(session);
         }
@@ -452,7 +523,7 @@ final class ScopeAgents implements AgentPort {
 
     @Override
     public java.util.Optional<String> stopBackground(Path root, String session, String name) {
-        var provider = settings().provider();
+        var provider = settingsOf(session).provider();
         if (provider == AgentSettings.Provider.CLAUDE_CODE) {
             var c = claude;
             if (c.isEmpty()) {
@@ -469,7 +540,7 @@ final class ScopeAgents implements AgentPort {
         }
         Agents agent;
         synchronized (this) {
-            agent = agents.get(root.toAbsolutePath().normalize());
+            agent = agents.get(new Key(root.toAbsolutePath().normalize(), settingsOf(session)));
         }
         if (agent == null) {
             return java.util.Optional.empty();
@@ -488,6 +559,7 @@ final class ScopeAgents implements AgentPort {
         server.ifPresent(s -> s.stop(session));
         claude.ifPresent(c -> c.stop(session));
         agents.values().forEach(a -> a.stop(session));
+        retired.forEach(a -> a.stop(session));
     }
 
     @Override
@@ -501,7 +573,7 @@ final class ScopeAgents implements AgentPort {
             case CODEX -> Codex.context(root);
             case ANTHROPIC, OPENAI -> {
                 try {
-                    yield on(root).carried(lotus.agent.scope.Caching.of(now).why());
+                    yield on(root, now).carried(lotus.agent.scope.Caching.of(now).why());
                 } catch (RuntimeException e) {
                     throw new IOException(e.getMessage() == null ? e.toString() : e.getMessage(), e);
                 }
@@ -537,7 +609,7 @@ final class ScopeAgents implements AgentPort {
             return text.toString().strip();
         }
         if (now.provider() == AgentSettings.Provider.CODEX) {
-            var c = onCodex().orElseThrow(() -> new IOException("Install Codex first: " + Codex.INSTALL));
+            var c = codex().orElseThrow(() -> new IOException("Install Codex first: " + Codex.INSTALL));
             var id = "summary-" + java.util.UUID.randomUUID();
             var text = new StringBuilder();
             var error = new StringBuilder();
@@ -622,12 +694,12 @@ final class ScopeAgents implements AgentPort {
         if (!next.equals(settings)) {
             next.save();
         }
-        boolean same = next.equals(settings);
-        settings = next;
+        settings = next; // for the sessions that chose none, and new ones: the others keep theirs
         options = nextOptions;
-        if (!(same && agents.values().stream().allMatch(a -> a.retune(nextOptions)))) {
+        if (!agents.values().stream().allMatch(a -> a.retune(nextOptions))) {
             reset(); // the next run builds the agents with these
         }
+        prune();
     }
 
     @Override
@@ -744,9 +816,8 @@ final class ScopeAgents implements AgentPort {
     private synchronized void reset() {
         var gone = java.util.List.copyOf(agents.values());
         agents.clear();
-        if (!gone.isEmpty()) {
-            Thread.ofVirtual().name("agents-close").start(() -> gone.forEach(Agents::close));
-        }
+        gone.forEach(this::retire); // a run going on goes on, and can still be stopped
+        prune();
     }
 
     @Override

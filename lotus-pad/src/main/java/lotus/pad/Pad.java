@@ -1440,7 +1440,7 @@ public final class Pad {
                         + " unsaved changes: \u2318S to save, \u2318Q again to quit without saving"));
             }
             case Quitting() -> Next.of(model);
-            default -> step(model, msg, env);
+            default -> Harness.followed(model, step(model, msg, env), env);
         };
     }
 
