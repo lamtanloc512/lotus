@@ -1,0 +1,207 @@
+# 73. Accessibility
+
+> Vietnamese reader copy: [0073-accessibility.vi.md](0073-accessibility.vi.md). Keep both in sync in the same commit.
+
+- **Date:** 2026-12-05
+- **Status:** Proposed
+- **Context:** No screen reader can read a lotus-ui window today:
+  - A box has no role, name or state.
+  - The runtime gives the operating system no tree.
+  - `lotus.platform`, which was to hold this, is only planned.
+
+  VoiceOver on macOS, Narrator and NVDA on Windows, and Orca on Linux see one empty view. What exists is the other half:
+  - keyboard focus and Tab order ([ADR 0017](0017-keyboard.md));
+  - reduced motion ([ADR 0002](0002-animation.md));
+  - contrast checks in `Colors` ([ADR 0021](0021-looks.md)).
+
+  The goal is that every control in `lotus.kit` and every screen of Lotuspad can be found, named, read and worked with a screen reader, on the three desktops. The goal includes the text in editors, inputs and the terminal. When no reader listens, frames must cost exactly what they cost now.
+
+## Three ways weighed
+
+- **A. AccessKit's C library through the FFM API.**
+  - One tree format (nodes with a role, a name, a state, bounds, children, text runs and actions).
+  - Adapters to NSAccessibility (macOS), UI Automation (Windows) and AT-SPI (Linux).
+  - Licensed MIT or Apache-2.0.
+  - The C API has every piece needed:
+    - `accesskit_macos_subclassing_adapter_new`, `accesskit_windows_subclassing_adapter_new` and `accesskit_unix_adapter_new`, each taking an activation, an action and a deactivation callback;
+    - `accesskit_tree_update_*` and `accesskit_node_set_*` to describe nodes;
+    - `*_update_if_active` to send changes, which does nothing while no reader listens;
+    - text runs with character lengths and positions, `text_selection`, and the `SET_TEXT_SELECTION` and `REPLACE_SELECTED_TEXT` actions.
+  - Cost: one native library per platform to ship and load, built by someone else.
+- **B. Our own bridge per platform.**
+  - macOS: NSAccessibility through `Objc`, which already adds classes whose methods call back into Java.
+  - Windows: a UI Automation COM provider through FFM.
+  - Linux: AT-SPI over D-Bus.
+  - Three large, separate pieces of work, each with its own bugs. COM providers written by hand through FFM are hard to get right.
+- **C. `javax.accessibility`.** It needs AWT peers, and our windows are JWM's, not AWT's. It is not usable.
+
+## Decision (proposed)
+
+Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus.core`. The bridge is one engine in `lotus.desktop`. It ships in six steps, each with its laws.
+
+**1. Semantics as data (`lotus.api`)**
+
+- `Access`, a value set on a box's `Style`:
+  - `role` (`lotus.api.Role`);
+  - `label` and `description`;
+  - `value`;
+  - `checked` (`Checked`: on, off, mixed);
+  - `expanded`, `selected` and `disabled`;
+  - `level` (headings, tree rows);
+  - `live` (`Politeness`: polite or assertive);
+  - `hidden`.
+- It is a monoid like `Style`. Combining is per field, and the right side wins.
+- Shortcuts: `box.role(Role.BUTTON)`, `box.label("Save")`, `box.checked(on)`.
+- `Role` is a closed enum, sized to what the kit and Lotuspad draw:
+  - controls: `BUTTON`, `LINK`, `CHECKBOX`, `SWITCH`, `RADIO`, `RADIO_GROUP`, `SLIDER`;
+  - text entry: `TEXT_FIELD`, `TEXT_AREA`;
+  - tabs: `TAB`, `TAB_LIST`, `TAB_PANEL`;
+  - lists, trees and menus: `LIST`, `LIST_ITEM`, `TREE`, `TREE_ITEM`, `MENU`, `MENU_ITEM`, `MENU_BAR`;
+  - windows and messages: `DIALOG`, `ALERT`, `STATUS`;
+  - content: `HEADING`, `IMAGE`, `PROGRESS`, `TOOLBAR`, `GROUP`, `REGION`, `SCROLL_VIEW`, `SPLITTER`, `TERMINAL`, `DOCUMENT`;
+  - `NONE`, which keeps a box out of the tree.
+- A box that names no role gets one from what it already is, so most of an app works with no change:
+
+  | The node | Its role |
+  |---|---|
+  | Has a press handler | `BUTTON` |
+  | `Input` | `TEXT_FIELD` |
+  | `Editor` | `TEXT_AREA` (`DOCUMENT` when read-only) |
+  | `Grid` | `TERMINAL` |
+  | `Picture`, or `Drawing` | `IMAGE` |
+  | `Graphic` with no label | hidden |
+  | Scrolling box | `SCROLL_VIEW` |
+  | Splitter (`onDrag`) | `SPLITTER` |
+  | Stack layer that takes the presses | `DIALOG` |
+  | `Text` | static text |
+  | Other boxes | `GROUP`, or left out of the tree when they carry no meaning |
+
+- A box's **name** comes from the first of these that it has:
+  1. its `label`;
+  2. its `tooltip` (so every icon button the `Kit.tips` reader names is already named);
+  3. the text inside it, joined and bounded.
+- `Cmd.announce(text, politeness)` says something without moving focus, through one live region that the window owns. Two uses: a toast, and an agent turn that ends.
+
+**2. The tree (`lotus.core`, pure)**
+
+- `AccessTree.of(measured, interaction)` builds the tree from the placed frame and the runtime's state:
+  - roles, names and states;
+  - focus, from `Interaction`;
+  - bounds, from `Measured.screen`;
+  - children in reading order.
+- It is one walk per laid-out tree, beside `Index`. A step that changes no `Measured` builds nothing.
+- **Reuse by identity:**
+  - A placed box whose node is the same instance, with the same state read from `Interaction`, gives the same tree node instance.
+  - The update sent to the platform holds only nodes that are not the same as last time. One changed checkbox sends one node, however long the session.
+- **Scrolling is one node.** A scrolling box carries its offset (`Offsets`, [ADR 0072](0072-compositor.md)) as its own transform. A scroll changes that node alone, not every row under it.
+- **Windowed columns** ([ADR 0061](0061-windowed-transcript.md)) give only their placed children. Each child carries its position in the set and the set's size, so a reader still says "item 812 of 2,000".
+- **Hidden from readers:**
+  - ghosts (`exit`);
+  - pass-through layers with nothing to read;
+  - everything under a layer that takes the presses, as macOS hides a window under a modal sheet.
+- **Text:**
+  - An `Input` or `Editor` gives its shown lines as text runs. Each run carries character lengths and positions from the text measurer, the caret and selection as `text_selection`, and word starts.
+  - An editor gives its visible lines and the caret's line. A reader still moves by character, word and line; a long file is never sent whole.
+  - A terminal `Grid` gives its screen rows the same way.
+- **Ids:** a stable 64-bit id per `NodeId`, kept in a bounded table that drops the ids of boxes that are gone. Sub-ids name the text runs inside a box.
+
+**3. Actions as events (`lotus.core`)**
+
+- What a reader asks for arrives as an `Interaction` event, `Event.Access(action, id)`:
+  - click, focus, scroll into view;
+  - expand and collapse;
+  - increment and decrement;
+  - show the context menu;
+  - set the text selection, replace the selected text.
+- The step turns it into what the same act by pointer or keys already sends. A click on a button sends the button's press message, so there is no second way for a program to behave.
+
+**4. The bridge (`lotus.desktop`, OOP)**
+
+- `AccessKit`, an engine per window (`AutoCloseable`).
+- It loads the AccessKit C library through FFM and makes the platform's adapter:
+  - **macOS:** `accesskit_macos_subclassing_adapter_new` on the window's content view, reached through `Objc` from JWM's window.
+  - **Windows:** `accesskit_windows_subclassing_adapter_new` on the window's HWND. It must be made before the window is shown, so `Host` makes it before `setVisible`.
+  - **Linux:** `accesskit_unix_adapter_new`. It needs no window handle.
+- **Nothing is built until a reader listens.** The activation callback makes `Host` build the whole tree once. From then on, after each frame that made a new `Measured`, `Host` sends the update through `*_update_if_active`. The deactivation callback stops it.
+- **Threads.**
+  - Callbacks can come on another thread: AT-SPI's always do, and Windows' may.
+  - They only queue `Event.Access` and wake the host, as JWM's events do.
+  - The tree is built and sent on the UI thread.
+  - On macOS, AppKit's calls already come on the UI thread.
+- **When the library is missing.** A missing or unloadable library leaves the app as it is today. `Report` says so once.
+
+**5. The kit and Lotuspad**
+
+- Each `Kit` component sets its role and state:
+  - `toggle` → `SWITCH` with `checked`;
+  - `segmented` → `RADIO_GROUP` of `RADIO`s;
+  - `tab` → `TAB` with `selected`;
+  - `menu` and `contextMenu` → `MENU` of `MENU_ITEM`s;
+  - `modal` → `DIALOG`, named by its heading;
+  - `toasts` → `STATUS`, announced;
+  - `spinner` and `shimmer` → `PROGRESS` with no value, named "Loading" unless given a label;
+  - `iconButton` → `BUTTON`, named by its tip.
+- In Lotuspad:
+  - the folder panel and the Outline become a `TREE` of `TREE_ITEM`s with level and expanded;
+  - the title bar's tabs become a `TAB_LIST`;
+  - the transcript becomes a `LIST` of items;
+  - the status bar becomes a `STATUS`;
+  - the activity bar becomes a `TOOLBAR`.
+
+**6. Order of work**
+
+1. `Access`, `Role`, inferred roles, `AccessTree`, `Event.Access`, `Cmd.announce`, the dump and the laws below. All headless, done on any machine.
+2. Roles in the kit and Lotuspad, with the "named" law run over every `Showcase` screen.
+3. The macOS bridge. Checked by hand with VoiceOver and Accessibility Inspector on a Mac.
+4. Text in editors, inputs and the terminal.
+5. The Windows and Linux bridges. Windows checked with Narrator. Linux checked under Xvfb with a session bus and `pyatspi` in CI.
+6. Announcements in Lotuspad: toasts, a finished agent turn, a failed task.
+
+**Shipping the library**
+
+- Pinned to one AccessKit C release (0.23.2 at the time of writing).
+- One shared library per platform and CPU:
+  - macOS universal `.dylib`;
+  - Linux x64 and arm64 `.so`;
+  - Windows x64 and arm64 `.dll`.
+- Taken from the release's binaries if it publishes shared ones, else built from the pinned tag in CI by each runner (Rust and CMake). Each file is checked by its SHA-256.
+- Packaged beside JWM's library in every package, and in the AOT training run.
+
+## Laws (each a jqwik property, headless)
+
+- **Named:**
+  - Every box a pointer or a key can act on has a role and a non-empty name.
+  - This runs over generated kit trees and every `Showcase` screen, as `HoverLawTest` does for hover.
+- **Focus agrees:** the tree's focus is `Interaction`'s focused `NodeId`, always.
+- **One behaviour:** `Event.Access(CLICK, id)` sends exactly the messages a pointer press at the centre of that box sends. Focus, expand and the text actions match their keys the same way.
+- **Bounds agree:** each node's bounds are its box's rectangle on screen (`Measured.screen`), scrolling included.
+- **Reuse:**
+  - The same `Measured` and state give the same tree instance.
+  - An update after a change holds only the nodes that changed.
+  - A scroll changes only the scrolling node.
+- **Hidden:** nothing under a modal layer, no ghost and no `Role.NONE` box is in the tree.
+- **Sets:** a windowed child's position and set size are its index and the column's count.
+- **Text:**
+  - A text run's characters joined are its line's text.
+  - Its positions are the measurer's caret positions.
+  - The selection matches the editor's.
+- **Monoid:** `Access` combine is associative, has `empty()` as identity, and the right side wins per field.
+
+## Measured before and after
+
+- `LongBench` and `FrameBench` with no reader must show the same numbers as now; building nothing is part of the decision.
+- With a reader forced on (`-Dlotus.access=on`, a fake adapter), each frame's tree work is measured at 500 and 2,000 items. It must stay flat in the session's length: one walk per new `Measured`, and an update the size of what changed.
+- The numbers go in `stability.md` in both languages.
+
+## Consequences
+
+- Every new control names its role and state when it is written. A press handler with no name fails the law, so the kit cannot grow a control that readers cannot see.
+- `lotus.desktop` gains one native library per platform. A failure to load it costs nothing but the feature.
+- The tree dump (`Headless.dump`) gains one `access` line per node (`role=button name="Save" checked=on`). Agents and tests read what a screen reader would read.
+- `lotus.platform` is no longer needed for accessibility. Its row in `CLAUDE.md` keeps only what is left.
+
+## Open questions
+
+- Which binaries the pinned AccessKit C release publishes: shared or static, and for which CPUs. The answer decides between taking them and building them in CI.
+- How to reach the HWND that JWM's published Windows library makes: through `user32` by the window's thread, or a small getter added to `lotus-jwm` for Windows too.
+- Whether to send the editor's visible lines only, or a larger window around them. VoiceOver's line navigation decides, tried on a Mac.
