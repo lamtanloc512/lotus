@@ -674,18 +674,35 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
         return "docked-" + doc;
     }
 
-    /** The tab of the bottom panel whose pill is among the keys {@code over}, the innermost first. Pure. */
+    /**
+     * The tab of the bottom panel whose pill is among the keys {@code over}, the innermost first: a file's id, or a
+     * terminal of the panel as {@link #terminalDoc}. Pure.
+     */
     static Optional<Integer> dockedAt(List<Object> over) {
         for (var key : over) {
-            if (key instanceof String k && k.startsWith("docked-")) {
+            if (key instanceof String k && (k.startsWith("docked-") || k.startsWith("terminal-"))) {
                 try {
-                    return Optional.of(Integer.parseInt(k.substring("docked-".length())));
+                    int n = Integer.parseInt(k.substring(k.indexOf('-') + 1));
+                    return Optional.of(k.startsWith("docked-") ? n : terminalDoc(n));
                 } catch (NumberFormatException e) {
                     // not a pill's key
                 }
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * The id a terminal of the panel takes where a drag names tabs ({@link Drop#doc}, {@link Drop#dockBefore}): below
+     * {@link #DOCK}, so it is no file's id and no pane's.
+     */
+    static int terminalDoc(int terminal) {
+        return DOCK - 1 - terminal;
+    }
+
+    /** The terminal {@code doc} stands for, when it is one ({@link #terminalDoc}). */
+    static Optional<Integer> terminalOf(int doc) {
+        return doc < DOCK ? Optional.of(DOCK - 1 - doc) : Optional.empty();
     }
 
     /** The key of the pill of tab {@code doc} in pane {@code leaf}. */
@@ -792,21 +809,21 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
             }
             case DragTab(var from, var doc, var drag) when drag.phase() == Drag.Phase.END && from != DOCK
                     && drag.over().contains(DOCK_KEY) -> update(m.panes(p.dropping(Optional.empty())),
-                    new ToDock(doc, dockedAt(drag.over())), env);
+                    new ToDock(doc, dockedAt(drag.over()).filter(b -> b >= 0)), env);
             case DragTab(var from, var doc, var drag) when from == DOCK -> {
                 var zone = p.zoneAt(drag.over()).filter(z -> p.moves(from, doc, z));
                 var strip = zone.isPresent() ? Optional.<Landing>empty()
                         : p.landing(drag.over()).filter(l -> p.lands(from, doc, l));
                 if (drag.phase() != Drag.Phase.END) {
                     var before = zone.isEmpty() && strip.isEmpty() && drag.over().contains(DOCK_KEY)
-                            ? dockedAt(drag.over()).filter(b -> b != doc) : Optional.<Integer>empty();
+                            ? dockedAt(drag.over()).filter(b -> b != doc && b >= 0) : Optional.<Integer>empty();
                     var shown = p.dropping(Optional.of(new Drop(from, doc, zone, strip, false, before, drag.x(),
                             drag.y())));
                     yield shown == p ? Next.of(m) : Next.of(m.panes(shown));
                 }
                 var clean = p.dropping(Optional.empty());
                 if (zone.isEmpty() && strip.isEmpty()) { // over the panel: a place among its tabs, or nothing
-                    var before = dockedAt(drag.over()).filter(b -> b != doc && drag.over().contains(DOCK_KEY));
+                    var before = dockedAt(drag.over()).filter(b -> b != doc && b >= 0 && drag.over().contains(DOCK_KEY));
                     yield before.isPresent() ? update(m.panes(clean), new ToDock(doc, before), env) : Next.of(m.panes(clean));
                 }
                 var out = clean.fromDock(doc);
@@ -827,7 +844,7 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
                     var strip = zone.isPresent() ? Optional.<Landing>empty()
                             : p.landing(drag.over()).filter(l -> p.lands(from, doc, l));
                     boolean dock = zone.isEmpty() && strip.isEmpty() && drag.over().contains(DOCK_KEY);
-                    var before = dock ? dockedAt(drag.over()) : Optional.<Integer>empty();
+                    var before = dock ? dockedAt(drag.over()).filter(b -> b >= 0) : Optional.<Integer>empty();
                     var shown = p.dropping(Optional.of(new Drop(from, doc, zone, strip, dock, before, drag.x(),
                             drag.y())));
                     yield shown == p ? Next.of(m) : Next.of(m.panes(shown));
@@ -958,11 +975,12 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
         int dockShown = inDock ? current : docked.contains(before.shown()) ? before.shown()
                 : before.shown() < 0 ? -1 : neighbour(before.tabs(), before.shown(), docked);
         var synced = m.panes().dock(new Dock(docked, dockShown)).sync(open, active);
-        var kept = synced.panes().dropping(m.panes().drop().filter(d -> all.contains(d.doc()))
+        var kept = synced.panes().dropping(m.panes().drop()
+                .filter(d -> all.contains(d.doc()) || terminalOf(d.doc()).isPresent())
                 .map(d -> new Drop(d.from(), d.doc(), d.target().filter(z -> synced.panes().leaf(z.leaf()).isPresent()),
                         d.strip().filter(l -> synced.panes().leaf(l.leaf()).isPresent()
                                 && l.before().map(open::contains).orElse(true)), d.dock(),
-                        d.dockBefore().filter(all::contains), d.x(), d.y())));
+                        d.dockBefore().filter(b -> all.contains(b) || terminalOf(b).isPresent()), d.x(), d.y())));
         var next = kept.equals(m.panes()) ? m : m.panes(kept);
         if (inDock) {
             return next; // the panel's tab stays the active one

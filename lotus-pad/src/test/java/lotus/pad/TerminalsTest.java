@@ -339,6 +339,40 @@ class TerminalsTest {
         assertThat(app.state().panes().drop()).isEmpty();
     }
 
+    /** The panel's terminal tabs drag too: among themselves to another place, and up into a pane's strip. */
+    @Example
+    void aTerminalTabDragsToAnotherPlaceAndIntoTheEditorArea() throws IOException {
+        Files.writeString(root.resolve("a.txt"), "alpha\n");
+        var app = pad().send(new Terminals.Toggle()).settle();
+        app.send(new Terminals.NewShell(java.util.Optional.empty())).settle();
+        var ids = Terminals.inPanel(app.state()).stream().map(Terminals.Tab::id).toList();
+        assertThat(ids).hasSize(2);
+        int first = ids.get(0);
+        int second = ids.get(1);
+        var room = new lotus.api.Drag.Room(0, 0, 1200, 800);
+        app.send(new Terminals.DragTerminal(second, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, -100, 0, 100, 700,
+                room, List.of("terminal-" + first, Panes.DOCK_KEY)))).settle();
+        assertThat(app.dump()).contains("terminal-drop-bar");
+        app.send(new Terminals.DragTerminal(second, new lotus.api.Drag(lotus.api.Drag.Phase.END, -100, 0, 100, 700,
+                room, List.of("terminal-" + first, Panes.DOCK_KEY)))).settle();
+        assertThat(Terminals.inPanel(app.state()).stream().map(Terminals.Tab::id).toList())
+                .containsExactly(second, first);
+        assertThat(app.dump()).doesNotContain("terminal-drop-bar");
+
+        app.send(new Pad.Open(root.resolve("a.txt"), true)).settle();
+        int a = idOf(app, "a.txt");
+        int leaf = app.state().panes().focusedLeaf().id();
+        app.send(new Terminals.DragTerminal(first, new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, -600, 300, 30,
+                room, List.of(Panes.tabKey(leaf, a))))).settle();
+        assertThat(app.state().panes().drop()).hasValueSatisfying(d -> assertThat(d.strip()).isPresent());
+        app.send(new Terminals.DragTerminal(first, new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, -600, 300, 30,
+                room, List.of(Panes.tabKey(leaf, a))))).settle();
+        assertThat(Terminals.inPanel(app.state()).stream().map(Terminals.Tab::id).toList()).containsExactly(second);
+        assertThat(app.state().docs()).anySatisfy(d -> assertThat(d).isInstanceOfSatisfying(Pad.Term.class,
+                t -> assertThat(t.terminal()).isEqualTo(first)));
+        assertThat(app.state().panes().drop()).isEmpty();
+    }
+
     /** A new terminal can start in the editor area; the panel's own terminals stay in it. */
     @Example
     void aNewTerminalCanStartInTheEditorArea() {

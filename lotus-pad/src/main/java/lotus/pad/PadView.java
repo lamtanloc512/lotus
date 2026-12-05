@@ -525,6 +525,14 @@ final class PadView {
         }
         var ui = k.ui();
         var t = k.theme();
+        var terminal = Panes.terminalOf(drop.get().doc()).flatMap(id -> m.terminals().tab(id));
+        if (terminal.isPresent()) { // a terminal of the panel: its pill as the panel shows it
+            var pill = k.tab(k.tabIcon(Icons.TERMINAL, true), terminal.get().title(), true, false, ui.row().width(0),
+                            new Pad.Remembered())
+                    .border(1, t.primary().withAlpha(0.7)).shadow(k.shadowLg()).opacity(0.92f);
+            return Optional.of(ui.column(ui.row(pill)).padding(Insets.of(drop.get().y() + 10, 0, 0, drop.get().x() + 12))
+                    .grow(1).passThrough(true));
+        }
         var tab = m.docs().stream().filter(d -> d.id() == drop.get().doc()).findFirst();
         if (tab.isEmpty()) {
             return Optional.empty();
