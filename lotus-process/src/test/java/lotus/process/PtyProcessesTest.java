@@ -84,6 +84,30 @@ class PtyProcessesTest {
         assertThat(port.running()).isEmpty();
     }
 
+    /**
+     * The terminal is the program's controlling terminal, whatever the program: a resize reaches it as SIGWINCH and
+     * Ctrl-C as SIGINT, and it can open {@code /dev/tty}. zsh, unlike bash, takes no controlling terminal itself.
+     */
+    @Example
+    void theTerminalControlsTheProgramSoResizesAndCtrlCReachIt() throws Exception {
+        var shell = java.util.stream.Stream.of("/bin/zsh", "/bin/dash", "/bin/sh").map(Path::of)
+                .filter(Files::isExecutable).findFirst();
+        assumeThat(PtyProcesses.supported() && shell.isPresent()).isTrue();
+        var id = new ProcessId("controlled");
+        var events = new CopyOnWriteArrayList<ProcessEvent>();
+        var script = "trap 'echo winch-$(stty size | tr \" \" x)' WINCH; trap 'echo interrupted' INT; "
+                + "echo tty >/dev/tty && echo ready; while :; do sleep 0.05; done";
+        var t = start(id, Launch.terminal(List.of(shell.get().toString(), "-c", script), TMP, new WindowSize(80, 24)),
+                events, new CopyOnWriteArrayList<>());
+        assertThat(await(events, "ready")).as(output(events)).isTrue();
+        port.resize(id, new WindowSize(120, 33));
+        assertThat(await(events, "winch-33x120")).as(output(events)).isTrue();
+        port.write(id, "\u0003".getBytes(StandardCharsets.UTF_8));
+        assertThat(await(events, "interrupted")).as(output(events)).isTrue();
+        port.stop(id);
+        t.join(TimeUnit.SECONDS.toMillis(10));
+    }
+
     @Example
     void stopHangsUpTheShellAndItsForegroundJobOnceOnly() throws Exception {
         assumeThat(PtyProcesses.supported() && Files.isExecutable(Path.of("/bin/sh"))).isTrue();
