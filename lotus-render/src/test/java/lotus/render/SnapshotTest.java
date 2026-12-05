@@ -19,7 +19,7 @@ import net.jqwik.api.lifecycle.AfterContainer;
 
 class SnapshotTest {
 
-    private static final SkiaText TEXT = SkiaText.inter();
+    private static final SkiaText TEXT = TestFonts.text();
     private static final Color BG = Color.hex(0xF4F4F5);
     private static final Color CARD = Color.hex(0x7C5CFF);
 
@@ -123,7 +123,6 @@ class SnapshotTest {
         return image.getRGB(x, y) & 0xFFFFFF;
     }
 
-    @NeedsFont("Inter")
     @Property(tries = 24)
     void capitalsSitOnTheMiddleOfACentredRow(@ForAll("sizes") float size, @ForAll("leadings") float leading)
             throws IOException {

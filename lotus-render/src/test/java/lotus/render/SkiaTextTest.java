@@ -19,7 +19,7 @@ import net.jqwik.api.lifecycle.AfterContainer;
 
 class SkiaTextTest {
 
-    private static final SkiaText TEXT = SkiaText.inter();
+    private static final SkiaText TEXT = TestFonts.text();
     private static final float NONE = Float.POSITIVE_INFINITY;
     private static final TextSpec BODY = TextSpec.of(14);
 
@@ -101,7 +101,6 @@ class SkiaTextTest {
         assertThat(tracked).isGreaterThanOrEqualTo(TEXT.measure("Hello", BODY, NONE).width() + 9);
     }
 
-    @NeedsFont("Inter")
     @Example
     void interIsInstalledAndBoldIsWider() {
         assertThat(TEXT.familyFor(BODY)).startsWith("Inter");
@@ -144,7 +143,6 @@ class SkiaTextTest {
                 .isCloseTo(TEXT.measure(visible, BODY, NONE).width(), org.assertj.core.api.Assertions.within(1f));
     }
 
-    @NeedsFont("DejaVu Sans Mono")
     @Example
     void aFontStackFallsBackInOrderSoCodeStaysMonospaced() {
         var missing = new TextSpec(13, FontWeight.REGULAR, 0, 0, 0, "No Such Mono, DejaVu Sans Mono, Inter");
@@ -153,11 +151,11 @@ class SkiaTextTest {
         float wide = TEXT.measure("WWWWWWWW", missing, NONE).width();
         assertThat(narrow).isEqualTo(wide); // monospaced: i and W take the same room
         assertThat(SkiaText.stack(" A ,B,, C")).containsExactly("A", "B", "C");
-        // the generic name means the system's choice, drawn in it: as wide as DejaVu Sans Mono here
+        // the generic name means the system's own monospaced font, drawn in it
         var generic = new TextSpec(13, FontWeight.REGULAR, 0, 0, 0, "monospace");
-        var dejavu = new TextSpec(13, FontWeight.REGULAR, 0, 0, 0, "DejaVu Sans Mono");
-        assertThat(TEXT.measure("iiiiiiii", generic, NONE).width()).isEqualTo(TEXT.measure("WWWWWWWW", generic, NONE).width())
-                .isEqualTo(TEXT.measure("iiiiiiii", dejavu, NONE).width());
+        assertThat(TEXT.familyFor(generic)).isNotEqualTo("monospace");
+        assertThat(TEXT.measure("iiiiiiii", generic, NONE).width())
+                .isEqualTo(TEXT.measure("WWWWWWWW", generic, NONE).width());
     }
 
     /**
@@ -165,7 +163,6 @@ class SkiaTextTest {
      * that path must give exactly the paragraph's pixels, so the only difference left is the hinting:
      * same fonts, fallbacks, positions, colours, weights, letter spacing, line breaks and ellipsis.
      */
-    @NeedsFont("Inter")
     @Example
     void unhintedDrawingIsTheParagraphButForTheHinting() {
         var bold = lotus.api.Style.empty().color(lotus.api.Color.rgb(200, 30, 30)).fontWeight(FontWeight.BOLD);
@@ -181,7 +178,7 @@ class SkiaTextTest {
                         new TextSpec(14, FontWeight.REGULAR, 1.5f, 0, 0), List.of(), 160f),
                 new Case("A label far too long to fit in its sidebar row", new TextSpec(13, FontWeight.REGULAR, 1.4f, 0, 1),
                         List.of(), 120f));
-        try (var hinted = new SkiaText("Inter", List.of(), io.github.humbleui.skija.FontHinting.SLIGHT)) {
+        try (var hinted = TestFonts.text(io.github.humbleui.skija.FontHinting.SLIGHT)) {
             for (var c : cases) {
                 for (var top : List.of(5f, 5.3f, 7.75f)) {
                     float y = top;
