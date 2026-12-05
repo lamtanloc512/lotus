@@ -68,7 +68,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0028 Language servers](docs/adr/0028-language-servers.md): found on `PATH` or managed in `~/.lotuspad/servers` (`ManagedServers`, `ServerSources`, `Archive`); `servers.json`.
 - [0029 Agent chat](docs/adr/0029-agent-chat.md): `Style.selectable`, Markdown replies, what folds (`Chat`), one searchable model menu (`ModelMenu`), the right panel's sections, a composer that wraps, commands to the background.
 - [0030 Agent files](docs/adr/0030-agent-files.md): the right panel holds the session's changes; every way to a file the agent made opens it.
-- [0031 Context usage](docs/adr/0031-context-usage.md): `AgentEvent.Usage` as each backend reports it, never made up; `ContextUse`; the effort chip.
+- [0031 Context usage](docs/adr/0031-context-usage.md): `AgentEvent.Usage` as each backend reports it, never made up; `ContextUse`; the effort chip; account limits (`AgentEvent.Limits`, `RateLimits`) and cost (`AgentEvent.Spent`, session format 8) in the composer (`Spending`).
 - [0032 Gutter and hover](docs/adr/0032-gutter-and-hover.md): diff bars, numbers, a fold column; the hover tint after 300 ms; answers cached per text.
 - [0033 Sub-agents](docs/adr/0033-sub-agents.md): `AgentEvent.SubAgent` and `Within`, a nested `Session.SubAgent`; Codex threads, Claude Code's Task; `SubAgentsView`.
 - [0034 Steering](docs/adr/0034-steering.md): Enter on a busy session waits above the composer and steers when the agent runs a command, ⌘↩ queues, both editable; `Session.Steer`; how each backend takes it.

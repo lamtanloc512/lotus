@@ -54,6 +54,13 @@ public final class Wire {
                 o.set("event", json(inner));
             }
             case AgentEvent.Backend(var name, var id) -> o.put("type", "backend").put("name", name).put("id", id);
+            case AgentEvent.Spent(var dollars) -> o.put("type", "spent").put("dollars", dollars);
+            case AgentEvent.Limits(var backend, var limits) -> {
+                o.put("type", "limits").put("backend", backend);
+                var a = o.putArray("windows");
+                limits.windows().forEach(w -> a.addObject().put("key", w.key()).put("label", w.label())
+                        .put("used", w.used()).put("resets_at", w.resetsAt()));
+            }
         }
         return o;
     }

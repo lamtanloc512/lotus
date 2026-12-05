@@ -114,6 +114,24 @@ public final class AppServerEvents {
         return params.path("threadId").asText("");
     }
 
+    /**
+     * The usage limits a {@code RateLimitSnapshot} reports: its primary and secondary windows, each the share used and
+     * when it starts again; a window it leaves out, as a rolling update may, is not reported.
+     */
+    static List<Event> limits(JsonNode snapshot) {
+        var windows = new ArrayList<lotus.agent.RateLimits.Window>();
+        for (var key : List.of("primary", "secondary")) {
+            var w = snapshot.path(key);
+            if (w.path("usedPercent").isNumber()) {
+                windows.add(new lotus.agent.RateLimits.Window(key,
+                        lotus.agent.RateLimits.label(w.path("windowDurationMins").asLong(0)),
+                        w.path("usedPercent").asDouble() / 100, w.path("resetsAt").asLong(0)));
+            }
+        }
+        return windows.isEmpty() ? List.of()
+                : List.of(new Agent(new AgentEvent.Limits(Codex.NAME, new lotus.agent.RateLimits(windows))));
+    }
+
     /** The threads {@code msg} says one thread started for a sub-agent: a spawn's receivers, an activity, a new thread. */
     public static List<Spawn> spawned(JsonNode msg) {
         var params = msg.path("params");
@@ -187,6 +205,9 @@ public final class AppServerEvents {
             var t = params.path("thread");
             return parent(t).equals(thread) && !t.path("id").asText("").isEmpty()
                     ? List.of(new Agent(described(t, false))) : List.of();
+        }
+        if (method.equals("account/rateLimits/updated")) {
+            return limits(params.path("rateLimits"));
         }
         if (!params.path("threadId").asText(thread).equals(thread)) {
             return List.of();

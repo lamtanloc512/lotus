@@ -97,6 +97,7 @@ public final class CodexServer implements AutoCloseable {
         final Map<String, LinkedBlockingQueue<JsonNode>> inboxes = new ConcurrentHashMap<>(); // by thread
         final Map<String, String> parents = new ConcurrentHashMap<>(); // a sub-agent's thread → the thread that started it
         final java.util.Set<String> busy = ConcurrentHashMap.newKeySet(); // threads with a turn in progress
+        volatile boolean limitsRead; // the account's limits were asked for
         final java.util.Set<String> loaded = ConcurrentHashMap.newKeySet(); // threads this process knows
         final StringBuilder err = new StringBuilder(); // the end of its standard error
         volatile boolean alive = true;
@@ -444,11 +445,38 @@ public final class CodexServer implements AutoCloseable {
             }
             p.inbox(p.root(thread)).add(msg);
             AppServerEvents.spawned(msg).forEach(p::adopt);
+        } else if (method.equals("account/rateLimits/updated")) { // the account's: a turn that runs reports it
+            for (var busy : List.copyOf(p.busy)) {
+                p.inbox(p.root(busy)).add(msg);
+            }
         } else if (msg.has("id")) { // a request for no thread we know: refuse it
             var error = JSON.createObjectNode().put("jsonrpc", "2.0");
             error.set("id", msg.path("id"));
             error.putObject("error").put("code", -32601).put("message", "not supported by Lotuspad");
             p.send(error);
+        }
+    }
+
+    /**
+     * Tells {@code emit} the account's usage limits as Codex reads them ({@code account/rateLimits/read}), once a
+     * process, so they show before a turn's own updates come; nothing when Codex does not answer in a few seconds or
+     * has none.
+     */
+    private static void limits(Proc p, Consumer<AgentEvent> emit) {
+        if (p.limitsRead) {
+            return;
+        }
+        p.limitsRead = true;
+        try {
+            var answer = p.call("account/rateLimits/read", JSON.createObjectNode().put("excludeResetCreditDetails", true),
+                    Duration.ofSeconds(5), () -> false);
+            for (var e : AppServerEvents.limits(answer.path("rateLimits"))) {
+                if (e instanceof AppServerEvents.Agent(var event)) {
+                    emit.accept(event);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            // an older Codex, or one signed in with an API key: no limits to show
         }
     }
 
@@ -539,6 +567,7 @@ public final class CodexServer implements AutoCloseable {
                 emit.accept(new AgentEvent.Backend(Codex.NAME, thread)); // the conversation Codex knows the session by
             }
             var request = thread.equals(had) ? out.request() : out.text(); // a new thread is told what came before
+            limits(p, emit);
             p.inbox(thread).clear(); // what an earlier, stopped turn left
             var params = JSON.createObjectNode().put("threadId", thread).put("cwd", dir.toString())
                     .put("approvalPolicy", approvals(mode)).put("effort", effort);

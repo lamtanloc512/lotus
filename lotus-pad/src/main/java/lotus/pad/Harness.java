@@ -348,15 +348,18 @@ final class Harness {
      * @param gitAsks whether each session asks to let its backend's sandbox write the repository's {@code .git}
      *                ({@code true}), or
      *                was answered and asks no more this run ({@code false}) ({@link #askGit})
+     * @param limits  what each backend's account has used of its usage limits, by the backend's name, as its sessions
+     *                last reported it ({@link AgentEvent.Limits}); kept for the run only
      */
     record Layout(List<String> tabs, boolean right, Chat chat, int base, Map<String, java.nio.file.Path> roots,
                   Map<String, List<String>> queued, Map<String, Integer> elapsed, Map<String, String> status,
                   Map<String, String> sending, Map<String, Compaction.State> summaries,
                   Map<String, List<String>> steers, boolean otherRight,
                   Map<String, lotus.agent.scope.AgentSettings> picks, Map<String, Long> runs,
-                  Map<String, Boolean> gitAsks) {
+                  Map<String, Boolean> gitAsks, Map<String, lotus.agent.RateLimits> limits) {
         Layout {
             gitAsks = Map.copyOf(gitAsks);
+            limits = Map.copyOf(limits);
             picks = Map.copyOf(picks);
             runs = Map.copyOf(runs);
             sending = Map.copyOf(sending);
@@ -385,7 +388,7 @@ final class Harness {
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, Chat chat, int base) {
             this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), false,
-                    Map.of(), Map.of(), Map.of());
+                    Map.of(), Map.of(), Map.of(), Map.of());
         }
 
         /** The model settings session {@code id} runs on, if it chose or ran on any. */
@@ -401,7 +404,7 @@ final class Harness {
             var map = new HashMap<>(picks);
             map.put(id, settings);
             return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-                    otherRight, map, runs, gitAsks);
+                    otherRight, map, runs, gitAsks, limits);
         }
 
         /** The run session {@code id}'s events are taken from ({@link Ran}), if any. */
@@ -417,7 +420,7 @@ final class Harness {
             var map = new HashMap<>(runs);
             run.ifPresentOrElse(r -> map.put(id, r), () -> map.remove(id));
             return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-                    otherRight, picks, map, gitAsks);
+                    otherRight, picks, map, gitAsks, limits);
         }
 
         /**
@@ -426,7 +429,7 @@ final class Harness {
          */
         Layout swapped() {
             return otherRight == right ? this : new Layout(tabs, otherRight, chat, base, roots, queued, elapsed, status,
-                    sending, summaries, steers, right, picks, runs, gitAsks);
+                    sending, summaries, steers, right, picks, runs, gitAsks, limits);
         }
 
         /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -440,7 +443,7 @@ final class Harness {
             seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
             var was = elapsed.get(id);
             var c = seconds.isEmpty() && was != null ? chat.took(id, was) : chat;
-            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits);
         }
 
         private Map<String, String> withoutStatus(String id) {
@@ -463,7 +466,7 @@ final class Harness {
             if (!text.isEmpty()) {
                 map.put(id, text);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -478,7 +481,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits);
         }
 
         Layout opened(String id) {
@@ -487,31 +490,31 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits);
         }
 
         /** The right-hand panel of the view not shown open, or not. */
         Layout otherRight(boolean on) {
             return on == otherRight ? this : new Layout(tabs, right, chat, base, roots, queued, elapsed, status,
-                    sending, summaries, steers, on, picks, runs, gitAsks);
+                    sending, summaries, steers, on, picks, runs, gitAsks, limits);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits);
         }
 
         Layout chat(Chat c) {
-            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -523,7 +526,7 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits);
         }
 
         /**
@@ -538,7 +541,7 @@ final class Harness {
         Layout steers(String id, List<String> list) {
             var map = new HashMap<>(steers);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight, picks, runs, gitAsks);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight, picks, runs, gitAsks, limits);
         }
 
         /** The steer session {@code id}'s backend is being asked to take, if one is. */
@@ -550,7 +553,7 @@ final class Harness {
         Layout sending(String id, Optional<String> steer) {
             var map = new HashMap<>(sending);
             steer.ifPresentOrElse(x -> map.put(id, x), () -> map.remove(id));
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight, picks, runs, gitAsks, limits);
         }
     
         /** Where the summary of session {@code id} stands. */
@@ -566,7 +569,23 @@ final class Harness {
             } else {
                 map.put(id, s);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight, picks, runs, gitAsks);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight, picks, runs, gitAsks, limits);
+        }
+
+        /** What backend {@code backend}'s account has used of its limits, as last reported; none when never. */
+        lotus.agent.RateLimits limits(String backend) {
+            return limits.getOrDefault(backend, lotus.agent.RateLimits.NONE);
+        }
+
+        /** These limits with backend {@code backend}'s report {@code report} laid over what it said before. */
+        Layout limits(String backend, lotus.agent.RateLimits report) {
+            var merged = limits(backend).merge(report);
+            if (merged.equals(limits.get(backend))) {
+                return this;
+            }
+            var map = new HashMap<>(limits);
+            map.put(backend, merged);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, map);
         }
 
         /** Whether session {@code id} asks to let its backend's sandbox write the repository's {@code .git}. */
@@ -578,7 +597,7 @@ final class Harness {
         Layout gitAsk(String id, boolean asking) {
             var map = new HashMap<>(gitAsks);
             map.put(id, asking);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, map);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, map, limits);
         }
     }
 
@@ -1342,6 +1361,9 @@ final class Harness {
                 }, r -> new Done()), allowed.cmd()));
             }
             case ChooseMode(var mode) -> Next.of(m.harness(h.put(h.session().mode(mode))));
+            case Event(var id, AgentEvent.Limits(var backend, var report)) -> Next.of(m.harness(h.layout(h.layout().limits(backend, report))));
+            case Event(var id, AgentEvent.Within(var agent, AgentEvent.Limits(var backend, var report))) ->
+                    Next.of(m.harness(h.layout(h.layout().limits(backend, report))));
             case Event(var id, AgentEvent.Status(var text)) ->
                     Next.of(h.byId(id).filter(Session::busy).isPresent() ? m.harness(h.layout(h.layout().status(id, text))) : m);
             case Event(var id, var event) -> {
@@ -2445,6 +2467,15 @@ final class Harness {
     static Next<Pad.Model, Pad.Msg> listAfterSignIn(Next<Pad.Model, Pad.Msg> next, AgentPort port) {
         var s = port.settings();
         return ModelMenu.fetch(next, port, s, List.of(ModelMenu.Backend.of(s)), true);
+    }
+
+    /** The name the backend that runs {@code provider}'s models goes by in its events ({@link AgentEvent.Limits}). */
+    static String engine(lotus.agent.scope.AgentSettings.Provider provider) {
+        return switch (provider) {
+            case CODEX -> lotus.agent.codex.Codex.NAME;
+            case CLAUDE_CODE -> lotus.agent.claude.ClaudeCode.NAME;
+            case ANTHROPIC, OPENAI -> lotus.agent.scope.Agents.NAME;
+        };
     }
 
     /** What runs the model of {@code s}, as the panel names it: the service's name, Codex, Claude Code, or the host. */

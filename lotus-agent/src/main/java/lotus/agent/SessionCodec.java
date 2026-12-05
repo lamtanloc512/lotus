@@ -17,11 +17,11 @@ import lotus.api.Result;
  * {@code \}{@code uXXXX}, so a field never holds a tab or a line break and every string survives. Layout:
  *
  * <pre>
- * lotus-session  7
- * id  title  root  saved  phase  reply  mode  backend  usage(context, cached, output, window; version 3, before it context, output)  items(n)  changes(n)   one line each, key first
+ * lotus-session  8
+ * id  title  root  saved  phase  reply  mode  backend  usage(context, cached, output, window; version 3, before it context, output; spent: version 8)  items(n)  changes(n)   one line each, key first
  * item  user|reply|thought|tool|notice|checkpoint|summary|plan|subagent|steer  fields...  (checkpoint, summary,
  *       plan: version 2; subagent: version 4, its fields, its session's id, title, phase, reply, mode, usage and
- *       counts, its session's backend (version 7) and then its session's own item and change lines, nested no
+ *       counts, its session's backend (version 7) and what it spent (version 8) and then its session's own item and change lines, nested no
  *       deeper than 32; steer: version 5, its id and text, a request the model read inside a running turn)
  * change  key  path  before  after  accepted   (accepted: version 2; before it, the same as before) n lines
  * end  saved  title  items  changes   (version 6; before it, end alone)
@@ -39,7 +39,7 @@ import lotus.api.Result;
  * <p>Version 6 files may go on after their end with blocks, each what a later save changed ({@link #append}):
  * <pre>
  * block  from  items(n)  changes(m)     the items from index from on are replaced by the n - from that follow
- * head  title  root  phase  reply  mode  context  cached  output  window  backend  id   (backend, id: version 7)
+ * head  title  root  phase  reply  mode  context  cached  output  window  backend  id  spent   (backend, id: version 7; spent: version 8)
  * item ... and text ... lines, then m change lines (every change)
  * end  saved  title  items  changes
  * </pre>
@@ -67,7 +67,7 @@ public final class SessionCodec {
     }
 
     /** The format this code writes and the newest it reads. */
-    public static final int VERSION = 7;
+    public static final int VERSION = 8;
 
     private static final String MAGIC = "lotus-session";
     private static final String END = "end";
@@ -141,7 +141,7 @@ public final class SessionCodec {
         row(out, "mode", s.mode().name());
         row(out, "backend", s.backend().name(), s.backend().id());
         row(out, "usage", String.valueOf(s.usage().context()), String.valueOf(s.usage().cached()),
-                String.valueOf(s.usage().output()), String.valueOf(s.usage().window()));
+                String.valueOf(s.usage().output()), String.valueOf(s.usage().window()), String.valueOf(s.usage().spent()));
         row(out, "items", String.valueOf(kept(s.items())));
         row(out, "changes", String.valueOf(s.changes().size()));
         body(out, s, pool);
@@ -171,7 +171,7 @@ public final class SessionCodec {
         var u = s.usage();
         row(out, "head", s.title(), saved.root(), s.phase().name(), s.reply(), s.mode().name(),
                 String.valueOf(u.context()), String.valueOf(u.cached()), String.valueOf(u.output()),
-                String.valueOf(u.window()), s.backend().name(), s.backend().id());
+                String.valueOf(u.window()), s.backend().name(), s.backend().id(), String.valueOf(u.spent()));
         items(out, now.subList(from, now.size()), pool);
         changes(out, s, pool);
         end(out, saved);
@@ -274,7 +274,7 @@ public final class SessionCodec {
                             String.valueOf(a.seconds()), c.id(), c.title(), c.phase().name(), c.reply(), c.mode().name(),
                             String.valueOf(u.context()), String.valueOf(u.cached()), String.valueOf(u.output()),
                             String.valueOf(u.window()), String.valueOf(kept(c.items())), String.valueOf(c.changes().size()),
-                            c.backend().name(), c.backend().id());
+                            c.backend().name(), c.backend().id(), String.valueOf(u.spent()));
                     body(out, c, pool);
                 }
             }
@@ -405,10 +405,11 @@ public final class SessionCodec {
             int from = count(b[0]);
             int n = count(b[1]);
             int m = count(b[2]);
-            var h = fields("head", version >= 7 ? 11 : 9);
+            var h = fields("head", version >= 8 ? 12 : version >= 7 ? 11 : 9);
             var phase = choice(Session.Phase.class, h[2]);
             var mode = choice(Session.Mode.class, h[4]);
-            var usage = new Session.Usage(integer(h[5]), integer(h[6]), integer(h[7]), integer(h[8]));
+            var usage = new Session.Usage(integer(h[5]), integer(h[6]), integer(h[7]), integer(h[8]),
+                    version >= 8 ? dollars(h[11]) : 0);
             var backend = version >= 7 ? new Session.Backend(h[9], h[10]) : Session.Backend.NONE;
             var was = before.session();
             if (ok() && (from > was.items().size() || from > n)) {
@@ -554,9 +555,10 @@ public final class SessionCodec {
                 var known = fields("backend", 2);
                 backend = new Session.Backend(known[0], known[1]);
             }
-            var fields = fields("usage", version >= 3 ? 4 : 2);
+            var fields = fields("usage", version >= 8 ? 5 : version >= 3 ? 4 : 2);
             var usage = version >= 3
-                    ? new Session.Usage(integer(fields[0]), integer(fields[1]), integer(fields[2]), integer(fields[3]))
+                    ? new Session.Usage(integer(fields[0]), integer(fields[1]), integer(fields[2]), integer(fields[3]),
+                    version >= 8 ? dollars(fields[4]) : 0)
                     : new Session.Usage(integer(fields[0]), 0, integer(fields[1]), 0);
             var items = count(fields("items", 1)[0]);
             var changes = count(fields("changes", 1)[0]);
@@ -597,7 +599,7 @@ public final class SessionCodec {
         }
 
         private Session.Item subAgent(String[] cols, int depth) {
-            if (!sized(cols, version >= 7 ? 22 : 20)) {
+            if (!sized(cols, version >= 8 ? 23 : version >= 7 ? 22 : 20)) {
                 return bad();
             }
             if (depth >= DEEPEST) {
@@ -608,7 +610,8 @@ public final class SessionCodec {
             int seconds = integer(cols[8]);
             var phase = choice(Session.Phase.class, cols[11]);
             var mode = choice(Session.Mode.class, cols[13]);
-            var usage = new Session.Usage(integer(cols[14]), integer(cols[15]), integer(cols[16]), integer(cols[17]));
+            var usage = new Session.Usage(integer(cols[14]), integer(cols[15]), integer(cols[16]), integer(cols[17]),
+                    version >= 8 ? dollars(cols[22]) : 0);
             var backend = version >= 7 ? new Session.Backend(cols[20], cols[21]) : Session.Backend.NONE;
             int n = count(cols[18]);
             int m = count(cols[19]);
@@ -664,6 +667,15 @@ public final class SessionCodec {
                 return Integer.parseInt(s);
             } catch (NumberFormatException e) {
                 fail("not a number: " + shown(s));
+                return 0;
+            }
+        }
+
+        private double dollars(String s) {
+            try {
+                return Double.parseDouble(s);
+            } catch (NumberFormatException e) {
+                fail("not an amount: " + shown(s));
                 return 0;
             }
         }

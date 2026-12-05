@@ -292,4 +292,17 @@ class SteeringTest {
             }
         }
     }
+
+    /** A steer that mentions a picture shows it in its bubble, as a request does, and no longer names it. */
+    @Example
+    void aSteerShowsThePictureItMentions() throws IOException {
+        try (var out = Files.newOutputStream(root.resolve("Pasted shot.png"))) {
+            javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(40, 20,
+                    java.awt.image.BufferedImage.TYPE_INT_RGB), "png", out);
+        }
+        var app = working(new Steerable());
+        app.type("Look at this @\"" + root.resolve("Pasted shot.png") + "\"").key("enter").settle();
+        assertThat(session(app).waiting()).hasSize(1);
+        assertThat(app.dump()).contains("picture png 40x20").contains("text \"Look at this\"");
+    }
 }

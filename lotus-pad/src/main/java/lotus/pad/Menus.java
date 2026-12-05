@@ -1205,6 +1205,15 @@ final class Menus {
                     + Math.round(100.0 * used.cached() / used.context()) + "%)").key("cached"));
         }
         facts.add(fact(k, "Written this session", HarnessView.tokens(used.output())).key("written"));
+        if (used.spent() > 0) {
+            facts.add(fact(k, "Spent this session", Spending.money(used.spent())).key("spent"));
+        }
+        var limits = h.layout().limits(Harness.engine(h.layout().chat().running().provider()));
+        for (var w : limits.windows()) {
+            var said = Spending.percent(w.used()) + " used" + Spending.resets(w, java.time.ZoneId.systemDefault())
+                    .map(r -> " · resets " + r).orElse("");
+            facts.add(fact(k, (w.label().isEmpty() ? w.key() : w.label()) + " limit", said).key("limit-" + w.key()));
+        }
         rows.add(ui.column(facts).gap(t.space(1)).key("facts"));
         height += facts.size() * line + (facts.size() - 1) * t.space(1);
 

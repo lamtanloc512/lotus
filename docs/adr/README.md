@@ -40,7 +40,7 @@ line to this index and to the Decisions list in `CLAUDE.md`, all in the same com
 | [0028](0028-language-servers.md) | Language servers | 2026-12-03 | found on `PATH` or managed in `~/.lotuspad/servers` (`ManagedServers`, `ServerSources`, `Archive`); `servers.json` |
 | [0029](0029-agent-chat.md) | Agent chat | 2026-12-03 | `Style.selectable`, Markdown replies, what folds (`Chat`), one searchable model menu (`ModelMenu`), the right panel's sections |
 | [0030](0030-agent-files.md) | Agent files | 2026-12-03 | the right panel holds the session's changes; every way to a file the agent made opens it |
-| [0031](0031-context-usage.md) | Context usage | 2026-12-03 | `AgentEvent.Usage` as each backend reports it, never made up; `ContextUse`; the effort chip |
+| [0031](0031-context-usage.md) | Context usage | 2026-12-03 | `AgentEvent.Usage` as each backend reports it, never made up; `ContextUse`; the effort chip; account limits and cost in the composer (`RateLimits`, `Spending`) |
 | [0032](0032-gutter-and-hover.md) | Gutter and hover | 2026-12-03 | diff bars, numbers, a fold column; the hover tint after 300 ms; answers cached per text |
 | [0033](0033-sub-agents.md) | Sub-agents | 2026-12-03 | `AgentEvent.SubAgent` and `Within`, a nested `Session.SubAgent`; Codex threads, Claude Code's Task; `SubAgentsView` |
 | [0034](0034-steering.md) | Steering | 2026-12-03 | Enter steers a busy session, ⌘↩ queues; `Session.Steer`; how each backend takes it |

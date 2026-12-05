@@ -105,6 +105,8 @@ public final class ClaudeCode implements AutoCloseable {
         /** Claude Code's conversation the process was started from ({@code ""}: it started a new one). */
         final String resumed;
         boolean told; // it was sent a request (guarded by this)
+        /** What the process has cost so far, as its last result said: each result says the total, not the turn's. */
+        double cost;
         /** What a new conversation is sent should the resumed one be gone; {@code null} past the first turn. */
         volatile String fresh;
         volatile Session.Mode mode;
@@ -779,7 +781,7 @@ public final class ClaudeCode implements AutoCloseable {
                     return;
                 }
                 for (var e : ClaudeEvents.parse(line.get(), p.root)) {
-                    if (e instanceof ClaudeEvents.Failed(var message, var output) && gone(p, message)) {
+                    if (e instanceof ClaudeEvents.Failed(var message, var output, var cost) && gone(p, message)) {
                         afresh(session, p, emit);
                         return;
                     }
@@ -1027,18 +1029,20 @@ public final class ClaudeCode implements AutoCloseable {
                         emit.accept(new AgentEvent.Steered(steer));
                     }
                 }
-                case ClaudeEvents.Done(var output, var window) -> {
+                case ClaudeEvents.Done(var output, var window, var cost) -> {
                     emit.accept(new AgentEvent.Usage(0, 0, output, window));
+                    spent(p, cost, emit);
                     if (goesOn(p)) {
                         return false;
                     }
                     emit.accept(new AgentEvent.Finished("", p.stopped));
                     return true;
                 }
-                case ClaudeEvents.Failed(var message, var output) -> {
+                case ClaudeEvents.Failed(var message, var output, var cost) -> {
                     if (output > 0) {
                         emit.accept(new AgentEvent.Usage(0, 0, output, 0));
                     }
+                    spent(p, cost, emit);
                     if (goesOn(p)) {
                         emit.accept(new AgentEvent.Note(message)); // the steers' own turn follows
                         return false;
@@ -1051,6 +1055,15 @@ public final class ClaudeCode implements AutoCloseable {
             // the process went away: its end is the next line
         }
         return false;
+    }
+
+    /** Reports what {@code p} cost since its last result, now that it says it has cost {@code total} in all. */
+    private static void spent(Proc p, double total, Consumer<AgentEvent> emit) {
+        double turn = total >= p.cost ? total - p.cost : total;
+        p.cost = Math.max(p.cost, total);
+        if (turn > 0) {
+            emit.accept(new AgentEvent.Spent(turn));
+        }
     }
 
     /** Whether {@code why} {@code p} failed is that the conversation it resumed is gone, on its first turn. */

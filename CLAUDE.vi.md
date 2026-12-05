@@ -70,7 +70,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0028 Language server](docs/adr/0028-language-servers.vi.md): tìm trên `PATH` hoặc tự quản lý trong `~/.lotuspad/servers` (`ManagedServers`, `ServerSources`, `Archive`); `servers.json`.
 - [0029 Chat của agent](docs/adr/0029-agent-chat.vi.md): `Style.selectable`, câu trả lời Markdown, những gì gập (`Chat`), một menu model tìm được (`ModelMenu`), các phần của panel phải, ô soạn xuống dòng, đưa lệnh xuống nền.
 - [0030 Agent files](docs/adr/0030-agent-files.vi.md): panel phải giữ các thay đổi của phiên; mọi lối tới file agent tạo đều mở được nó.
-- [0031 Context usage](docs/adr/0031-context-usage.vi.md): `AgentEvent.Usage` đúng như mỗi backend báo, không bịa; `ContextUse`; chip effort.
+- [0031 Context usage](docs/adr/0031-context-usage.vi.md): `AgentEvent.Usage` đúng như mỗi backend báo, không bịa; `ContextUse`; chip effort; giới hạn tài khoản (`AgentEvent.Limits`, `RateLimits`) và chi phí (`AgentEvent.Spent`, định dạng session 8) trong composer (`Spending`).
 - [0032 Lề và hover](docs/adr/0032-gutter-and-hover.vi.md): thanh diff, số dòng, cột fold; tô hover sau 300 ms; câu trả lời được nhớ theo văn bản.
 - [0033 Sub-agents](docs/adr/0033-sub-agents.vi.md): `AgentEvent.SubAgent` và `Within`, `Session.SubAgent` lồng nhau; thread của Codex, Task của Claude Code; `SubAgentsView`.
 - [0034 Steering](docs/adr/0034-steering.vi.md): Enter trên phiên đang bận chờ phía trên ô soạn và lái khi agent chạy một lệnh, ⌘↩ xếp hàng, cả hai sửa được; `Session.Steer`; cách từng backend nhận.

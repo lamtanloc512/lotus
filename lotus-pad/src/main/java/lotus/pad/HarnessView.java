@@ -414,7 +414,7 @@ final class HarnessView {
         var t = k.theme();
         return Optional.<Node<Pad.Msg>>ofNullable(switch (item) {
             case Session.User(var text) -> request(text, s, at, root, k);
-            case Session.Steer steer -> SteerView.steer(steer, k);
+            case Session.Steer steer -> SteerView.steer(steer, root, k);
             case Session.Reply(var _, var text) -> reply(text, syntax, k);
             case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), at),
                     chat.open(Chat.thought(s.id(), at), shows.thought(s.busy() && at == s.items().size() - 1)), k);
@@ -1021,6 +1021,24 @@ final class HarnessView {
     private static Node<Pad.Msg> request(String text, Session s, int index, java.nio.file.Path root, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
+        var bubble = ui.row(ui.row().grow(3), ui.row(ui.spacer(), said(text, root, k)
+                        .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f))).radius(t.radiusLg())
+                        .background(t.muted())).width(0).grow(7));
+        if (s.busy()) {
+            return bubble;
+        }
+        var actions = ui.row(ui.spacer(), quiet(k, Icons.COPY, "Copy", new Menus.Copy(text)),
+                quiet(k, Icons.UNDO, "Revert", new Harness.AskRewind(s.id(), index))).gap(t.space(0.5f));
+        return ui.column(bubble, actions).gap(t.space(1));
+    }
+
+    /**
+     * What the user said, as a request's or a steer's bubble holds it: the pictures it mentions above its text, which
+     * no longer names them; a press opens one.
+     */
+    static Node.Box<Pad.Msg> said(String text, java.nio.file.Path root, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
         var inside = new ArrayList<Node.Keyed<Pad.Msg>>();
         var pictures = new ArrayList<Node.Keyed<Pad.Msg>>();
         var said = text;
@@ -1042,15 +1060,7 @@ final class HarnessView {
         if (!said.isBlank()) {
             inside.add(ui.column(prose(said.strip(), k)).key("text"));
         }
-        var bubble = ui.row(ui.row().grow(3), ui.row(ui.spacer(), ui.column(inside).gap(t.space(2))
-                        .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f))).radius(t.radiusLg())
-                        .background(t.muted())).width(0).grow(7));
-        if (s.busy()) {
-            return bubble;
-        }
-        var actions = ui.row(ui.spacer(), quiet(k, Icons.COPY, "Copy", new Menus.Copy(text)),
-                quiet(k, Icons.UNDO, "Revert", new Harness.AskRewind(s.id(), index))).gap(t.space(0.5f));
-        return ui.column(bubble, actions).gap(t.space(1));
+        return ui.column(inside).gap(t.space(2));
     }
 
     /** A quiet text button: an icon and a label in the muted colour, the accent under the pointer. */
@@ -1977,6 +1987,14 @@ final class HarnessView {
                         k.icon(Icons.ring(use.fraction()), 16).color(Menus.levelColor(use.level(), t))), ui.spacer())
                 .align(Align.CENTER).width(cell).height(cell).radius(k.metrics(Kit.Size.DEFAULT).radius()))
                 .onPressAt(a -> new Menus.ShowMenu(new Menus.Usage(), a)).tooltip("Context: " + Menus.usedLine(use));
+        var limits = h.layout().limits(Harness.engine(h.layout().chat().running().provider()));
+        var spent = Spending.line(limits, s.usage().spent());
+        var spending = k.item(Kit.Size.DEFAULT, false, List.of(k.text(spent, Type.XS).color(switch (Spending.level(limits)) {
+                    case NORMAL -> t.mutedForeground();
+                    case WARNING -> t.warning();
+                    case CRITICAL -> t.destructive();
+                }).maxLines(1))).giveUp(2).clip()
+                .onPressAt(a -> new Menus.ShowMenu(new Menus.Usage(), a)).tooltip("Usage limits and what this session cost");
         boolean empty = h.draft().isBlank();
         var button = s.busy()
                 ? k.iconButton(Icons.SQUARE, new Harness.Stop(), Kit.Size.DEFAULT, Kit.Variant.PRIMARY)
@@ -1985,8 +2003,17 @@ final class HarnessView {
         // send and stop are two buttons in one place: keyed apart, one grows in as the other fades out
         var send = ui.row(List.of(button.enter(lotus.kit.Motion.swap()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.swap()))
                 .key(s.busy() ? "stop" : "send")));
-        var tools = (ModelMenu.efforts(m).size() > 1 ? ui.row(plus, mode, ui.spacer(), model, effort, ring, send)
-                : ui.row(plus, mode, ui.spacer(), model, ring, send)).gap(t.space(1)).align(Align.CENTER).height(cell);
+        var row = new ArrayList<Node.Keyed<Pad.Msg>>(List.of(plus.key("plus"), mode.key("mode"), ui.spacer().key("space"),
+                model.key("model")));
+        if (ModelMenu.efforts(m).size() > 1) {
+            row.add(effort.key("effort"));
+        }
+        if (!spent.isEmpty()) {
+            row.add(spending.key("spending"));
+        }
+        row.add(ring.key("ring"));
+        row.add(send.key("send"));
+        var tools = ui.row(row).gap(t.space(1)).align(Align.CENTER).height(cell);
         // the box's corners are concentric with the send button in its corner: radius = button + inset
         float inset = t.space(2.5f);
         var inside = new ArrayList<Node.Keyed<Pad.Msg>>();

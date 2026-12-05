@@ -183,13 +183,13 @@ class ClaudeEventsLawsTest {
     @Example
     void anErrorIsAnErrorNotAReply() {
         assertThat(parse(CREDIT)).isEmpty();
-        assertThat(parse(FAILED)).containsExactly(new ClaudeEvents.Failed("Claude Code: Credit balance is too low", 0));
+        assertThat(parse(FAILED)).containsExactly(new ClaudeEvents.Failed("Claude Code: Credit balance is too low", 0, 0));
         var s = Session.start("s", Session.Mode.ASK).ask("hi");
         for (var line : List.of(INIT, CREDIT, FAILED)) {
             for (var e : parse(line)) {
                 if (e instanceof ClaudeEvents.Agent(var a)) {
                     s = Session.apply(s, a);
-                } else if (e instanceof ClaudeEvents.Failed(var message, var output)) {
+                } else if (e instanceof ClaudeEvents.Failed(var message, var output, var cost)) {
                     s = Session.apply(s, new AgentEvent.Finished(message, false));
                 }
             }
@@ -219,7 +219,7 @@ class ClaudeEventsLawsTest {
                 "cacheCreationInputTokens":0,"contextWindow":200000},
                 "claude-opus-5-5[1m]":{"inputTokens":9,"outputTokens":22,"cacheReadInputTokens":3000,
                 "cacheCreationInputTokens":40,"contextWindow":1000000}}}""".replace("\n", "");
-        assertThat(parse(result)).containsExactly(new ClaudeEvents.Done(42, 1_000_000));
+        assertThat(parse(result)).containsExactly(new ClaudeEvents.Done(42, 1_000_000, 0));
     }
 
     @Property
@@ -253,9 +253,9 @@ class ClaudeEventsLawsTest {
 
     @Example
     void aResultEndsTheTurnWithTheTokensWritten() {
-        assertThat(parse(DONE)).containsExactly(new ClaudeEvents.Done(42, 0));
+        assertThat(parse(DONE)).containsExactly(new ClaudeEvents.Done(42, 0, 0.02));
         assertThat(parse("{\"type\":\"result\",\"subtype\":\"error_max_turns\",\"is_error\":true}"))
-                .containsExactly(new ClaudeEvents.Failed("Claude Code: Claude Code stopped after its most turns", 0));
+                .containsExactly(new ClaudeEvents.Failed("Claude Code: Claude Code stopped after its most turns", 0, 0));
     }
 
     @Example
@@ -384,5 +384,24 @@ class ClaudeEventsLawsTest {
             assertThat(e.state()).isEqualTo(Session.AgentState.FAILED);
             assertThat(e.summary()).isEqualTo("It broke");
         });
+    }
+
+    @Example
+    void aRateLimitEventReportsEachWindowItGivesAShareOf() {
+        var line = """
+                {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796914800,
+                "rateLimitType":"seven_day","unifiedWindows":{"five_hour":{"utilization":0.42,"resetsAt":1796900000},
+                "seven_day":{"utilization":0.36,"resetsAt":1796914800},"seven_day_opus":{"utilization":0.1}}},
+                "session_id":"abc-123"}""".replace("\n", "");
+        assertThat(parse(line)).containsExactly(new ClaudeEvents.Agent(new AgentEvent.Limits(ClaudeCode.NAME,
+                new lotus.agent.RateLimits(List.of(
+                        new lotus.agent.RateLimits.Window("five_hour", "5h", 0.42, 1796900000),
+                        new lotus.agent.RateLimits.Window("seven_day", "Week", 0.36, 1796914800),
+                        new lotus.agent.RateLimits.Window("seven_day_opus", "Week · Opus", 0.1, 0))))));
+    }
+
+    @Example
+    void aBareStatusReportsNoLimits() {
+        assertThat(parse("{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\"}}")).isEmpty();
     }
 }

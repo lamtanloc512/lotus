@@ -69,15 +69,16 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     }
 
     /**
-     * Token counts.
+     * Token counts, and what they cost where the backend says.
      *
      * @param context the tokens in the model's window after its last call, as its backend counts them: the
      *                conversation so far, with the system prompt and the tools ({@code 0}: none counted yet)
      * @param cached  the part of {@code context} the provider served from its cache
      * @param output  the tokens the model wrote in this session
      * @param window  the size of the model's window as the backend last reported it ({@code 0}: never reported)
+     * @param spent   what the session cost in US dollars, as its backends reported it ({@code 0}: none said)
      */
-    public record Usage(int context, int cached, int output, int window) {
+    public record Usage(int context, int cached, int output, int window, double spent) {
         /** Nothing used yet. */
         public static final Usage NONE = new Usage(0, 0, 0, 0);
 
@@ -86,6 +87,12 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
             cached = Math.clamp(cached, 0, context);
             output = Math.max(0, output);
             window = Math.max(0, window);
+            spent = Double.isFinite(spent) ? Math.max(0, spent) : 0;
+        }
+
+        /** Usage that cost nothing a backend reported. */
+        public Usage(int context, int cached, int output, int window) {
+            this(context, cached, output, window, 0);
         }
 
         /**
@@ -96,7 +103,12 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
             boolean counted = call.context() > 0;
             return new Usage(counted ? call.context() : context, counted ? call.cached() : cached,
                     (int) Math.min(Integer.MAX_VALUE, (long) output + call.output()),
-                    call.window() > 0 ? call.window() : window);
+                    call.window() > 0 ? call.window() : window, spent);
+        }
+
+        /** This usage with {@code dollars} more spent ({@link AgentEvent.Spent}). */
+        public Usage spending(double dollars) {
+            return new Usage(context, cached, output, window, spent + dollars);
         }
     }
 
@@ -574,7 +586,8 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
 
     /** {@code s}, which has no steer waiting, after {@code event}. */
     private static Session step(Session s, AgentEvent event) {
-        if (event instanceof AgentEvent.Status || event instanceof AgentEvent.Steered) {
+        if (event instanceof AgentEvent.Status || event instanceof AgentEvent.Steered
+                || event instanceof AgentEvent.Limits) {
             return s; // what the backend is doing now is shown while it lasts, never kept
         }
         var items = new ArrayList<>(s.items());
@@ -704,8 +717,9 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                     changes.put(path, new FileChange(path, first, after, seen));
                 }
             }
-            case AgentEvent.Status _, AgentEvent.Steered _ -> {
+            case AgentEvent.Status _, AgentEvent.Steered _, AgentEvent.Limits _ -> {
             }
+            case AgentEvent.Spent(var dollars) -> usage = usage.spending(dollars);
             case AgentEvent.Finished(var error, var stopped) -> {
                 for (int i = 0; i < items.size(); i++) {
                     if (items.get(i) instanceof Tool t && (t.state() == ToolState.RUNNING || t.state() == ToolState.ASKING)) {

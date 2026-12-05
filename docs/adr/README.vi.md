@@ -40,7 +40,7 @@ vào danh sách Decisions trong `CLAUDE.md`, tất cả trong cùng một commit
 | [0028](0028-language-servers.vi.md) | Language server | 2026-12-03 | tìm trên `PATH` hoặc tự quản lý trong `~/.lotuspad/servers` (`ManagedServers`, `ServerSources`, `Archive`); `servers.json` |
 | [0029](0029-agent-chat.vi.md) | Chat của agent | 2026-12-03 | `Style.selectable`, câu trả lời Markdown, những gì gập (`Chat`), một menu model tìm được (`ModelMenu`), các phần của panel phải |
 | [0030](0030-agent-files.vi.md) | Agent files | 2026-12-03 | panel phải giữ các thay đổi của phiên; mọi lối tới file agent tạo đều mở được nó |
-| [0031](0031-context-usage.vi.md) | Context usage | 2026-12-03 | `AgentEvent.Usage` đúng như mỗi backend báo, không bịa; `ContextUse`; chip effort |
+| [0031](0031-context-usage.vi.md) | Context usage | 2026-12-03 | `AgentEvent.Usage` đúng như mỗi backend báo, không bịa; `ContextUse`; chip effort; giới hạn tài khoản và chi phí trong composer (`RateLimits`, `Spending`) |
 | [0032](0032-gutter-and-hover.vi.md) | Lề và hover | 2026-12-03 | thanh diff, số dòng, cột fold; tô hover sau 300 ms; câu trả lời được nhớ theo văn bản |
 | [0033](0033-sub-agents.vi.md) | Sub-agents | 2026-12-03 | `AgentEvent.SubAgent` và `Within`, `Session.SubAgent` lồng nhau; thread của Codex, Task của Claude Code; `SubAgentsView` |
 | [0034](0034-steering.vi.md) | Steering | 2026-12-03 | Enter lái phiên đang chạy, ⌘↩ xếp hàng; `Session.Steer`; cách từng backend nhận |

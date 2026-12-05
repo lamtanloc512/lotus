@@ -327,4 +327,16 @@ class CodexServerTest {
                 + "\"turn\":{\"id\":\"t1\",\"status\":\"failed\",\"error\":{\"message\":\"quota\"}}}}"), "th1"))
                 .containsExactly(new AppServerEvents.Failed("quota", false));
     }
+
+    @net.jqwik.api.Example
+    void anAccountsRateLimitsAreReadAsLimits() throws Exception {
+        var msg = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"method":"account/rateLimits/updated","params":{"rateLimits":{
+                "primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1796900000},
+                "secondary":{"usedPercent":7,"windowDurationMins":10080,"resetsAt":null}}}}""");
+        org.assertj.core.api.Assertions.assertThat(AppServerEvents.read(msg, "th1")).containsExactly(
+                new AppServerEvents.Agent(new lotus.agent.AgentEvent.Limits(Codex.NAME, new lotus.agent.RateLimits(
+                        java.util.List.of(new lotus.agent.RateLimits.Window("primary", "5h", 0.42, 1796900000),
+                                new lotus.agent.RateLimits.Window("secondary", "Week", 0.07, 0))))));
+    }
 }

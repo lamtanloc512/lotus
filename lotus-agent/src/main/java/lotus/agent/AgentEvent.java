@@ -108,6 +108,30 @@ public sealed interface AgentEvent {
         }
     }
 
+    /**
+     * What the account behind backend {@code backend} has used of its usage limits, as the backend reports it: it
+     * belongs to the account, not the session, which keeps none of it. A report may name only the windows that
+     * changed ({@link RateLimits#merge}).
+     *
+     * @param backend the backend's name, as {@code ClaudeCode.NAME} and {@code Codex.NAME} say it
+     */
+    record Limits(String backend, RateLimits limits) implements AgentEvent {
+        public Limits {
+            Objects.requireNonNull(backend, "backend");
+            Objects.requireNonNull(limits, "limits");
+        }
+    }
+
+    /**
+     * What the calls since the last report cost, in US dollars, as the backend that ran them reports it; a backend
+     * that does not say what it costs never sends this.
+     */
+    record Spent(double dollars) implements AgentEvent {
+        public Spent {
+            dollars = Double.isFinite(dollars) ? Math.max(0, dollars) : 0;
+        }
+    }
+
     /** Something the harness says beside the agent, such as an MCP server that could not start. */
     record Note(String text) implements AgentEvent {
         public Note {

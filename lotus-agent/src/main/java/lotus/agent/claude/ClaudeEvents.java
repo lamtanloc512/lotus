@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import lotus.agent.AgentEvent;
+import lotus.agent.RateLimits;
 import lotus.agent.Session;
 import lotus.agent.Todo;
 
@@ -163,13 +164,14 @@ public final class ClaudeEvents {
 
     /**
      * The turn ended well, having written {@code output} tokens in all; {@code window} is the context window of
-     * the model that read most in the turn, as the result's {@code modelUsage} says ({@code 0}: it did not).
+     * the model that read most in the turn, as the result's {@code modelUsage} says ({@code 0}: it did not), and
+     * {@code cost} what the process has cost so far in US dollars, its {@code total_cost_usd} ({@code 0}: unsaid).
      */
-    public record Done(int output, int window) implements Event {
+    public record Done(int output, int window, double cost) implements Event {
     }
 
-    /** The turn ended in an error, for {@code message}, having written {@code output} tokens. */
-    public record Failed(String message, int output) implements Event {
+    /** The turn ended in an error, for {@code message}, having written {@code output} tokens; {@code cost} as for {@link Done}. */
+    public record Failed(String message, int output, double cost) implements Event {
         public Failed {
             Objects.requireNonNull(message, "message");
         }
@@ -211,6 +213,7 @@ public final class ClaudeEvents {
                 case "assistant" -> within(e, assistant(e, root));
                 case "user" -> within(e, results(e, root));
                 case "result" -> List.of(result(e));
+                case "rate_limit_event" -> limits(e.path("rate_limit_info"));
                 case "control_request" -> request(e, root);
                 case "control_cancel_request" -> List.of(new Cancelled(e.path("request_id").asText("")));
                 case "command_lifecycle" -> List.of(new Queued(e.path("command_uuid").asText(""),
@@ -221,7 +224,7 @@ public final class ClaudeEvents {
                     yield List.of(new Answered(r.path("request_id").asText(""), ok,
                             ok ? r.path("response").toString() : r.path("error").asText("")));
                 }
-                default -> List.of(); // stream_event, keep_alive, rate limits, and what later versions add
+                default -> List.of(); // stream_event, keep_alive, and what later versions add
             };
         } catch (RuntimeException ex) { // a field of an unexpected shape: the line means nothing
             return List.of();
@@ -439,8 +442,9 @@ public final class ClaudeEvents {
 
     private static Event result(JsonNode e) {
         int output = e.path("usage").path("output_tokens").asInt(0);
+        double cost = e.path("total_cost_usd").asDouble(0);
         if (!e.path("is_error").asBoolean(false)) {
-            return new Done(output, window(e.path("modelUsage")));
+            return new Done(output, window(e.path("modelUsage")), cost);
         }
         var errors = new ArrayList<String>();
         for (var x : e.path("errors")) {
@@ -457,7 +461,39 @@ public final class ClaudeEvents {
                 default -> "Claude Code failed";
             };
         }
-        return new Failed("Claude Code: " + message, output);
+        return new Failed("Claude Code: " + message, output, cost);
+    }
+
+    /**
+     * The usage limits a {@code rate_limit_event} reports: each of its {@code unifiedWindows} with its share used and
+     * when it starts again; none when it gives no share, as a bare status does.
+     */
+    static List<Event> limits(JsonNode info) {
+        var windows = new ArrayList<RateLimits.Window>();
+        info.path("unifiedWindows").properties().forEach(w -> {
+            if (w.getValue().path("utilization").isNumber()) {
+                windows.add(new RateLimits.Window(w.getKey(), windowLabel(w.getKey()),
+                        w.getValue().path("utilization").asDouble(), w.getValue().path("resetsAt").asLong(0)));
+            }
+        });
+        if (windows.isEmpty() && info.path("utilization").isNumber() && !info.path("rateLimitType").asText("").isEmpty()) {
+            var key = info.path("rateLimitType").asText();
+            windows.add(new RateLimits.Window(key, windowLabel(key), info.path("utilization").asDouble(),
+                    info.path("resetsAt").asLong(0)));
+        }
+        return windows.isEmpty() ? List.of()
+                : List.of(new Agent(new AgentEvent.Limits(ClaudeCode.NAME, new RateLimits(windows))));
+    }
+
+    /** What Lotuspad calls Claude Code's window {@code key}: {@code 5h}, {@code Week}, {@code Week · Opus}. */
+    static String windowLabel(String key) {
+        return switch (key) {
+            case "five_hour" -> "5h";
+            case "seven_day" -> "Week";
+            default -> key.startsWith("seven_day_")
+                    ? "Week · " + Character.toUpperCase(key.charAt(10)) + key.substring(11).replace('_', ' ')
+                    : key.replace('_', ' ');
+        };
     }
 
     private static List<Event> request(JsonNode e, Path root) {

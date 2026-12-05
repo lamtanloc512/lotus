@@ -20,11 +20,11 @@ final class SteerView {
     /** What the line under a steer the model has not read yet says. */
     static final String WAITING = "Sending at the next step";
 
-    /** Steer {@code steer} in the transcript. */
-    static Node<Pad.Msg> steer(Session.Steer steer, Kit<Pad.Msg> k) {
+    /** Steer {@code steer} in the transcript, the pictures it mentions in it as a request shows them. */
+    static Node<Pad.Msg> steer(Session.Steer steer, java.nio.file.Path root, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var bubble = ui.row(ui.spacer(), ui.column(HarnessView.prose(steer.text(), k))
+        var bubble = ui.row(ui.spacer(), HarnessView.said(steer.text(), root, k)
                 .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f))).radius(t.radiusLg())
                 .background(t.muted()).maxWidth(620));
         if (steer.delivered()) {
