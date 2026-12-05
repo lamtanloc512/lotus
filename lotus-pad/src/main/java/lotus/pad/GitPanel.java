@@ -908,6 +908,40 @@ final class GitPanel {
                 r -> new DiffRead(path, staged, r));
     }
 
+    /**
+     * A changed file as the Agent view's Changes list shows it: its path, the side it is on (staged when it has nothing
+     * else to commit), the letter of its change and its tint.
+     */
+    record Changed(String path, boolean staged, String letter, Git.Tint tint) {
+    }
+
+    /**
+     * What git says is changed in {@code status}, one row a file, as the Git page lists them: conflicts first, then
+     * the files with something not staged, then those only staged; ignored files and folders left out. Pure.
+     */
+    static List<Changed> changed(Git.Status status) {
+        var out = new ArrayList<Changed>();
+        for (int pass = 0; pass < 3; pass++) {
+            for (var e : status.entries()) {
+                if (e instanceof Git.Ignored || e.path().endsWith("/") && !(e instanceof Git.Untracked)) {
+                    continue;
+                }
+                int kind = e instanceof Git.Unmerged ? 0 : e.unstaged() ? 1 : e.staged() ? 2 : -1;
+                if (kind != pass) {
+                    continue;
+                }
+                boolean staged = kind == 2;
+                out.add(new Changed(pathOf(e), staged, letter(e, staged), Git.Tint.of(e)));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** {@link #changed} for the folder {@code m} works in; none outside a git repository. */
+    static List<Changed> changed(Pad.Model m) {
+        return repo(m).map(r -> changed(r.status())).orElse(List.of());
+    }
+
     /** The confirmation's title: what is about to be lost. */
     static String askTitle(Discarding plan) {
         if (plan.size() == 1) {

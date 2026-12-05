@@ -653,13 +653,13 @@ final class HarnessView {
             upper.add(section(k, chat, Chat.Section.COMMANDS, String.valueOf(commands.size()), ui.row(),
                     commandRows(commands, k)).key("commands"));
         }
-        var list = Harness.changes(h);
-        Node<Pad.Msg> review = list.isEmpty() && chat.review(s.id()).isEmpty() ? ui.row()
-                : quiet(k, Icons.FILE_CODE, "Review", new Review.Show());
+        var list = GitPanel.changed(m);
+        Node<Pad.Msg> review = list.isEmpty() ? ui.row()
+                : quiet(k, Icons.FILE_CODE, "Review", new GitPanel.ReviewAt(list.getFirst().path(), list.getFirst().staged()));
         // a short list of changes is as tall as it is, and the sections above take the rest, until the divider is
         // dragged; a longer one, or one the user sized, shares the height with them at the divider
         boolean fits = list.size() <= FITTED_CHANGES && !chat.placed();
-        var changes = section(k, chat, Chat.Section.CHANGES, list.isEmpty() ? "" : totals(list), review,
+        var changes = section(k, chat, Chat.Section.CHANGES, list.isEmpty() ? "" : list.size() == 1 ? "1 file" : list.size() + " files", review,
                 changeList(m, k), !fits);
         // each part is a bounded box that scrolls its own content and clips it, on the card's own colour
         var top = ui.column(upper).scrollY().grow(chat.split()).height(0).background(t.background()).clip();
@@ -813,15 +813,34 @@ final class HarnessView {
                 .gap(t.space(2)).align(Align.CENTER))).gap(t.space(1.5f));
     }
 
-    /** The session's changed files, each a click from its diff. */
+    /**
+     * What git says is changed in the folder the session works in, as the Git page lists it: a row a file, a press
+     * opening the review at it on its side.
+     */
     private static Node<Pad.Msg> changeList(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var list = Harness.changes(m.harness());
-        if (list.isEmpty()) {
-            return k.text("No changes yet", Type.XS).color(t.mutedForeground());
+        if (m.projects().changes().repo().isEmpty()) {
+            return k.text("Not a git repository", Type.XS).color(t.mutedForeground());
         }
-        return ui.column(ui.each(list, FileChange::path, c -> changeRow(k, c))).gap(t.space(0.25f));
+        var list = GitPanel.changed(m);
+        if (list.isEmpty()) {
+            return k.text("No changes: the working tree matches HEAD", Type.XS).color(t.mutedForeground());
+        }
+        return ui.column(ui.each(list, c -> c.path() + (c.staged() ? ":staged" : ""), c -> gitRow(k, c)))
+                .gap(t.space(0.25f));
+    }
+
+    /** A changed file of git's: its icon, its path, the letter of its change in its tint; a press reviews it. */
+    private static Node<Pad.Msg> gitRow(Kit<Pad.Msg> k, GitPanel.Changed c) {
+        var t = k.theme();
+        var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
+        var tint = Changes.color(c.tint(), t);
+        return k.item(Kit.Size.DEFAULT, false, List.of(PadView.fileGlyph(k, name, PadView.GLYPH),
+                        k.text(c.path(), Type.SM).color(tint).maxLines(1).keepEnd().grow(1),
+                        k.text(c.letter(), Type.XS).fontFamily(t.fonts().mono()).color(tint)))
+                .onPress(new GitPanel.ReviewAt(c.path(), c.staged()))
+                .tooltip(c.staged() ? "Staged: review" : "Review");
     }
 
     /**

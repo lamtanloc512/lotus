@@ -370,7 +370,7 @@ final class PadView {
         Node<Msg> middle = agent ? sessionTabs(m, k) : m.panes().split() || !Workbench.on(m, "tab_bar.show") ? ui.row()
                 : tabs; // panes have their own
         // the changes live in the right panel: shut, its button counts them, quietly
-        int changes = agent && !m.harness().layout().right() ? Harness.changes(m.harness()).size() : 0;
+        int changes = agent && !m.harness().layout().right() ? GitPanel.changed(m).size() : 0;
         Node.Box<Msg> right = changes == 0 ? k.iconButton(Icons.PANEL_RIGHT, new Harness.ToggleRight(), Kit.Size.SM)
                 : k.item(Kit.Size.SM, false, List.of(k.icon(Icons.PANEL_RIGHT, 14),
                         k.text(String.valueOf(changes), Type.XS).color(t.mutedForeground()).noWrap()))
