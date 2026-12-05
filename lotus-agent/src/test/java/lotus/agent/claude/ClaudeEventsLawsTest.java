@@ -350,16 +350,39 @@ class ClaudeEventsLawsTest {
         var ended = parse("""
                 {"type":"system","subtype":"task_notification","task_id":"b6p8yrhph","tool_use_id":"toolu_9",\
                 "status":"completed","output_file":"/tmp/b.output","summary":"Background command \\"tests\\" completed"}""");
-        assertThat(ended).containsExactly(
+        assertThat(ended).containsExactly(new ClaudeEvents.TaskEnded("toolu_9", Session.AgentState.DONE,
+                "Background command \"tests\" completed", List.of(
                 new ClaudeEvents.Agent(new AgentEvent.ToolCall("task-end-b6p8yrhph", "TaskOutput",
                         "{\"task_id\":\"b6p8yrhph\"}", "")),
                 new ClaudeEvents.Agent(new AgentEvent.ToolResult("task-end-b6p8yrhph",
-                        "<status>completed</status>\nBackground command \"tests\" completed", AgentEvent.Outcome.DONE)));
+                        "<status>completed</status>\nBackground command \"tests\" completed", AgentEvent.Outcome.DONE)))));
         assertThat(parse("""
                 {"type":"system","subtype":"task_notification","task_id":"b1","status":"stopped"}""").getLast())
                 .isEqualTo(new ClaudeEvents.Agent(new AgentEvent.ToolResult("task-end-b1", "<status>killed</status>",
                         AgentEvent.Outcome.DONE)));
         assertThat(parse("""
                 {"type":"system","subtype":"task_notification","task_id":"b1","status":"running"}""")).isEmpty();
+    }
+
+    @Example
+    void aSubAgentLaunchedInTheBackgroundGoesOnWorking() {
+        var launched = parse("""
+                {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_7",\
+                "content":[{"type":"text","text":"Async agent launched successfully."}]}]},\
+                "tool_use_result":{"isAsync":true,"status":"async_launched","agentId":"a05","description":"Mentions"}}""");
+        assertThat(launched).containsExactly(new ClaudeEvents.Agent(
+                AgentEvent.SubAgent.state("toolu_7", Session.AgentState.BACKGROUND)));
+    }
+
+    @Example
+    void aBackgroundSubAgentsEndNamesItsCall() {
+        var failed = parse("""
+                {"type":"system","subtype":"task_notification","task_id":"a05","tool_use_id":"toolu_7",\
+                "status":"failed","summary":"It broke"}""");
+        assertThat(failed).singleElement().isInstanceOfSatisfying(ClaudeEvents.TaskEnded.class, e -> {
+            assertThat(e.call()).isEqualTo("toolu_7");
+            assertThat(e.state()).isEqualTo(Session.AgentState.FAILED);
+            assertThat(e.summary()).isEqualTo("It broke");
+        });
     }
 }

@@ -217,6 +217,11 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
          * whole conversation; its time does not run meanwhile.
          */
         WAITING,
+        /**
+         * Working on its own after the turn that started it ended (Claude Code's {@code run_in_background}); the end
+         * of a later turn leaves it working, a stop stops it, and its own end comes when its backend says so.
+         */
+        BACKGROUND,
         /** Finished its task. */
         DONE,
         /** Ended in an error. */
@@ -357,6 +362,22 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         return new Session(id, title, items, Phase.RUNNING, "", changes, mode, usage);
     }
 
+    /**
+     * This session once the process that ran it is gone (read back from disk): a sub-agent it left working in the
+     * background ended with that process, so it is stopped, with no notice in the conversation.
+     */
+    public Session restarted() {
+        if (items.stream().noneMatch(i -> i instanceof SubAgent a && a.state() == AgentState.BACKGROUND)) {
+            return this;
+        }
+        var list = new ArrayList<Item>(items.size());
+        for (var item : items) {
+            list.add(item instanceof SubAgent a && a.state() == AgentState.BACKGROUND
+                    ? update(a, AgentEvent.SubAgent.state(a.id(), AgentState.STOPPED)) : item);
+        }
+        return new Session(id, title, list, phase, reply, changes, mode, usage);
+    }
+
     /** A second later: every sub-agent that is working, at any depth, has worked one second more. */
     public Session tick() {
         if (items.stream().noneMatch(i -> i instanceof SubAgent)) {
@@ -365,7 +386,8 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         var list = new ArrayList<Item>(items.size());
         for (var item : items) {
             list.add(item instanceof SubAgent a ? new SubAgent(a.id(), a.name(), a.role(), a.task(), a.model(), a.state(),
-                    a.state() == AgentState.RUNNING ? a.seconds() + 1 : a.seconds(), a.session().tick()) : item);
+                    a.state() == AgentState.RUNNING || a.state() == AgentState.BACKGROUND ? a.seconds() + 1 : a.seconds(),
+                    a.session().tick()) : item);
         }
         return new Session(id, title, list, phase, reply, changes, mode, usage);
     }
@@ -644,8 +666,8 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                     if (items.get(i) instanceof Tool t && (t.state() == ToolState.RUNNING || t.state() == ToolState.ASKING)) {
                         items.set(i, t.with(stopped ? ToolState.DENIED : ToolState.FAILED,
                                 stopped ? "Stopped" : t.output()));
-                    } else if (items.get(i) instanceof SubAgent a
-                            && (a.state() == AgentState.RUNNING || a.state() == AgentState.WAITING)) {
+                    } else if (items.get(i) instanceof SubAgent a && (a.state() == AgentState.RUNNING
+                            || a.state() == AgentState.WAITING || stopped && a.state() == AgentState.BACKGROUND)) {
                         items.set(i, update(a, AgentEvent.SubAgent.state(a.id(), stopped ? AgentState.STOPPED
                                 : error.isEmpty() ? AgentState.DONE : AgentState.FAILED)));
                     }
@@ -766,7 +788,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         if (e.state() == AgentState.STOPPED && (a.state() == AgentState.DONE || a.state() == AgentState.FAILED)) {
             e = new AgentEvent.SubAgent(e.id(), e.name(), e.role(), e.task(), e.model(), a.state(), ""); // closed once done
         }
-        if (e.state() == AgentState.RUNNING || e.state() == AgentState.WAITING) {
+        if (e.state() == AgentState.RUNNING || e.state() == AgentState.WAITING || e.state() == AgentState.BACKGROUND) {
             child = child.busy() ? child : child.working();
         } else if (child.busy()) {
             child = apply(child, new AgentEvent.Finished(e.state() != AgentState.FAILED ? ""

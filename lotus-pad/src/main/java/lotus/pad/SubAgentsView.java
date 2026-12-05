@@ -48,6 +48,7 @@ final class SubAgentsView {
                 parts.add(n + " " + switch (state) {
                     case RUNNING -> "running";
                     case WAITING -> "asking";
+                    case BACKGROUND -> "in the background";
                     case DONE -> "done";
                     case FAILED -> "failed";
                     case STOPPED -> "stopped";
@@ -98,6 +99,7 @@ final class SubAgentsView {
         return switch (a.state()) {
             case RUNNING -> a.session().phase() == Session.Phase.ASKING ? t.warning() : t.info();
             case WAITING -> t.warning();
+            case BACKGROUND -> t.info();
             case DONE -> t.success();
             case FAILED -> t.destructive();
             case STOPPED -> t.mutedForeground();
@@ -123,6 +125,7 @@ final class SubAgentsView {
                     : k.text("Needs your OK", Type.XS).color(t.warning()).noWrap();
             case WAITING -> compact ? k.icon(Icons.MESSAGE_SQUARE, 14).color(t.warning())
                     : k.text("Asks the main agent", Type.XS).color(t.warning()).noWrap();
+            case BACKGROUND -> k.spinner(14, t.info());
             case DONE -> k.icon(Icons.CHECK, 14).color(t.success());
             case FAILED -> k.icon(Icons.X, 14).color(t.destructive());
             case STOPPED -> k.icon(Icons.SQUARE, 12).color(t.mutedForeground());
@@ -143,6 +146,7 @@ final class SubAgentsView {
         return switch (a.state()) {
             case RUNNING -> HarnessView.doing(s);
             case WAITING -> question(a).map(q -> "Asks the main agent: " + firstLine(q)).orElse("Asks the main agent");
+            case BACKGROUND -> s.items().isEmpty() ? "Working in the background" : HarnessView.doing(s);
             case DONE -> last(s, i -> i instanceof Session.Reply r && !r.text().isBlank() ? Optional.of(r.text())
                     : Optional.empty()).map(SubAgentsView::firstLine).orElse("Done");
             case FAILED -> last(s, i -> i instanceof Session.Notice(var text, var error) && error ? Optional.of(text)
@@ -213,6 +217,7 @@ final class SubAgentsView {
             case RUNNING -> a.session().phase() == Session.Phase.ASKING ? "Needs your OK"
                     : time.isEmpty() ? "Working" : "Working · " + time;
             case WAITING -> "Asks the main agent";
+            case BACKGROUND -> time.isEmpty() ? "In the background" : "In the background · " + time;
             case DONE -> time.isEmpty() ? "Done" : "Done in " + time;
             case FAILED -> time.isEmpty() ? "Failed" : "Failed after " + time;
             case STOPPED -> "Stopped";

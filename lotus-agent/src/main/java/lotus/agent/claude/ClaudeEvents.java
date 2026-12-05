@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import lotus.agent.AgentEvent;
+import lotus.agent.Session;
 import lotus.agent.Todo;
 
 /**
@@ -37,7 +38,8 @@ public final class ClaudeEvents {
     static final String SYNTHETIC = "<synthetic>";
 
     /** What a line says. */
-    public sealed interface Event permits Started, Listed, Agent, Edited, Shown, Asked, Cancelled, Request, Answered, Queued, Done, Failed {
+    public sealed interface Event permits Started, Listed, Agent, Edited, Shown, Asked, Cancelled, Request, Answered, Queued, Done, Failed,
+            TaskEnded {
     }
 
     /**
@@ -82,6 +84,21 @@ public final class ClaudeEvents {
             Objects.requireNonNull(call, "call");
             Objects.requireNonNull(path, "path");
             Objects.requireNonNull(before, "before");
+        }
+    }
+
+    /**
+     * The background task that call {@code call} started has ended ({@code task_notification}) as
+     * {@code state}: a sub-agent's end when that call ran one, else a command's, which {@code asCommand} tells as a
+     * {@code TaskOutput} call and its result. Only the runner knows which calls ran sub-agents.
+     */
+    public record TaskEnded(String call, Session.AgentState state, String summary, List<Event> asCommand)
+            implements Event {
+        public TaskEnded {
+            Objects.requireNonNull(call, "call");
+            Objects.requireNonNull(state, "state");
+            Objects.requireNonNull(summary, "summary");
+            asCommand = List.copyOf(asCommand);
         }
     }
 
@@ -276,8 +293,18 @@ public final class ClaudeEvents {
         var summary = e.path("summary").asText("");
         var output = "<status>" + (status.equals("stopped") ? "killed" : status) + "</status>"
                 + (summary.isBlank() ? "" : "\n" + summary);
-        return List.of(new Agent(new AgentEvent.ToolCall(call, "TaskOutput", input, "")),
+        List<Event> asCommand = List.of(new Agent(new AgentEvent.ToolCall(call, "TaskOutput", input, "")),
                 new Agent(new AgentEvent.ToolResult(call, output, AgentEvent.Outcome.DONE)));
+        var by = e.path("tool_use_id").asText("");
+        if (by.isEmpty()) {
+            return asCommand;
+        }
+        var state = switch (status) {
+            case "completed" -> Session.AgentState.DONE;
+            case "failed" -> Session.AgentState.FAILED;
+            default -> Session.AgentState.STOPPED;
+        };
+        return List.of(new TaskEnded(by, state, summary, asCommand));
     }
 
     /** Claude Code's tools that run a sub-agent. */
@@ -330,6 +357,10 @@ public final class ClaudeEvents {
                     block.path("is_error").asBoolean(false) ? AgentEvent.Outcome.FAILED : AgentEvent.Outcome.DONE)));
         }
         var done = e.path("tool_use_result");
+        if (out.size() == 1 && out.getFirst() instanceof Agent(AgentEvent.ToolResult launched)
+                && done.path("status").asText().equals("async_launched")) { // a sub-agent goes on in the background
+            return List.of(new Agent(AgentEvent.SubAgent.state(launched.call(), Session.AgentState.BACKGROUND)));
+        }
         var file = done.path("filePath").asText("");
         if (out.size() == 1 && out.getFirst() instanceof Agent(AgentEvent.ToolResult result) && !file.isEmpty()) {
             var call = result.call();

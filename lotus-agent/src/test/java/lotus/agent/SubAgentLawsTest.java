@@ -119,7 +119,7 @@ class SubAgentLawsTest {
         }
         var later = s.tick();
         for (int i = 0; i < states.size(); i++) {
-            int step = states.get(i) == Session.AgentState.RUNNING ? 1 : 0;
+            int step = states.get(i) == Session.AgentState.RUNNING || states.get(i) == Session.AgentState.BACKGROUND ? 1 : 0;
             assertThat(later.agent("a" + i).orElseThrow().seconds()).isEqualTo(s.agent("a" + i).orElseThrow().seconds() + step);
             assertThat(later.agent("n" + i).orElseThrow().seconds()).isEqualTo(step);
         }
@@ -181,5 +181,35 @@ class SubAgentLawsTest {
         assertThat(x.session().items()).last().isEqualTo(new Session.Notice("out of tokens", true));
         var again = new ArrayList<>(List.of(Session.apply(s, AgentEvent.SubAgent.state("x", Session.AgentState.RUNNING))));
         assertThat(again.getFirst().agent("x").orElseThrow().session().busy()).isTrue();
+    }
+
+    /**
+     * A sub-agent working in the background outlives the turn that started it, whatever that turn ended in, but not
+     * a stop; its own end ends it, and a session read back from disk has it stopped.
+     */
+    @Property(tries = 100)
+    void aBackgroundSubAgentOutlivesItsTurn(@ForAll("ends") String error) {
+        var s = Session.apply(running(), new AgentEvent.SubAgent("x", "Scout", "explorer", "Look around", "m",
+                Session.AgentState.RUNNING, ""));
+        s = Session.apply(s, AgentEvent.SubAgent.state("x", Session.AgentState.BACKGROUND));
+        var after = Session.apply(s, new AgentEvent.Finished(error, false));
+        assertThat(after.agent("x").orElseThrow().state()).isEqualTo(Session.AgentState.BACKGROUND);
+        assertThat(Session.apply(s, new AgentEvent.Finished(error, true)).agent("x").orElseThrow().state())
+                .isEqualTo(Session.AgentState.STOPPED);
+        assertThat(Session.apply(after, AgentEvent.SubAgent.state("x", Session.AgentState.DONE)).agent("x")
+                .orElseThrow().state()).isEqualTo(Session.AgentState.DONE);
+        assertThat(after.restarted().agent("x").orElseThrow().state()).isEqualTo(Session.AgentState.STOPPED);
+        assertThat(after.tick().agent("x").orElseThrow().seconds()).isEqualTo(after.agent("x").orElseThrow().seconds() + 1);
+    }
+
+    @Provide
+    Arbitrary<String> ends() {
+        return Arbitraries.of("", "failed");
+    }
+
+    @Example
+    void aSessionWithNothingInTheBackgroundRestartsAsItIs() {
+        var s = Session.apply(running(), new AgentEvent.SubAgent("x", "Scout", "", "", "", Session.AgentState.RUNNING, ""));
+        assertThat(s.restarted()).isSameAs(s);
     }
 }

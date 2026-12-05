@@ -793,6 +793,20 @@ public final class ClaudeCode implements AutoCloseable {
                     }
                 }
                 case ClaudeEvents.Listed l -> listed.put(p.root.toAbsolutePath().normalize(), l);
+                case ClaudeEvents.TaskEnded(var call, var state, var summary, var asCommand) -> {
+                    boolean agent;
+                    synchronized (p) {
+                        agent = p.tasks.contains(call);
+                    }
+                    if (agent) {
+                        emit.accept(new AgentEvent.SubAgent(call, "", "", "", "", state,
+                                state == lotus.agent.Session.AgentState.FAILED ? summary : ""));
+                    } else {
+                        for (var x : asCommand) {
+                            handle(session, p, x, emit);
+                        }
+                    }
+                }
                 case ClaudeEvents.Agent(var event) -> {
                     var agent = event instanceof AgentEvent.Within w ? w.agent() : "";
                     Consumer<AgentEvent> out = agent.isEmpty() ? emit : x -> emit.accept(new AgentEvent.Within(agent, x));

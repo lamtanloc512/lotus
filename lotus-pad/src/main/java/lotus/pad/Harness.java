@@ -192,7 +192,7 @@ final class Harness {
         /** The kept {@code saved} session shown as a new session, in the folder it worked in; {@code file} is where it is kept. */
         State reopen(SavedSession saved, String file) {
             var id = "s" + (made + 1);
-            var s = saved.session();
+            var s = saved.session().restarted();
             var list = new ArrayList<>(sessions);
             list.add(new Session(id, s.title(), s.items(), s.phase(), s.reply(), s.changes(), s.mode(), s.usage()));
             var tabs = layout.rooted(id, Path.of(saved.root())).opened(id);
