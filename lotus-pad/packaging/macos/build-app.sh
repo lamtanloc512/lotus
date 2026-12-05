@@ -66,7 +66,7 @@ CP=""
 for j in @JARS@; do CP="$CP${CP:+:}$CONTENTS/Resources/lib/$j"; done
 AOT=()
 [ -f "$CONTENTS/Resources/Lotuspad.aot" ] && AOT=("-XX:AOTCache=$CONTENTS/Resources/Lotuspad.aot")
-exec "$CONTENTS/MacOS/Lotuspad" -XstartOnFirstThread --enable-native-access=ALL-UNNAMED "${AOT[@]+"${AOT[@]}"}" \
+exec "$CONTENTS/MacOS/Lotuspad" -XstartOnFirstThread -XX:+UseZGC --enable-native-access=ALL-UNNAMED "${AOT[@]+"${AOT[@]}"}" \
   -cp "$CP" lotus.pad.Lotuspad "${ARGS[@]+"${ARGS[@]}"}"
 EOF
 sed -i.bak "s|@JARS@|$JARS|" "$APP/MacOS/lotuspad-launch" && rm -f -- "$APP/MacOS/lotuspad-launch.bak"
@@ -111,8 +111,9 @@ EOF
 if [ "${NO_AOT-}" != 1 ] && [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = "$PLIST_ARCH" ]; then
   CP=""
   for j in $JARS; do CP="$CP${CP:+:}$APP/Resources/lib/$j"; done
+  # the same collector as the launcher's: a cache made with another one is refused
   "$HERE/../train-aot.sh" "$APP/Resources/Lotuspad.aot" "$REPO" "$APP/MacOS/Lotuspad" -XstartOnFirstThread \
-    --enable-native-access=ALL-UNNAMED -cp "$CP" lotus.pad.Lotuspad || true
+    -XX:+UseZGC --enable-native-access=ALL-UNNAMED -cp "$CP" lotus.pad.Lotuspad || true
 fi
 
 cp "$HERE/README-mac.txt" "$WORK/ĐỌC-TRƯỚC.txt"

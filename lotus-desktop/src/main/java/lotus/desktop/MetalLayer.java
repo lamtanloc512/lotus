@@ -20,9 +20,10 @@ import java.util.function.Consumer;
 /**
  * A window's Metal layer that draws on a render thread: the UI thread records a frame as a {@link Picture} and
  * {@link #submit}s it; the render thread waits for a drawable, replays the picture into it on the GPU and presents
- * it, while the UI thread goes on with the next event. A frame that belongs to a new size (a resize, or a drag of
- * the window's edge) is drawn on the UI thread instead and presented with the window's Core Animation transaction,
- * so the window and its content change size together.
+ * it, while the UI thread goes on with the next event. A frame while the window changes size under the user (a drag
+ * of its edge, a zoom) is drawn on the UI thread instead and presented with the window's Core Animation transaction,
+ * so the window and its content change size together; any other resize, the first frames' included, is drawn on the
+ * render thread.
  *
  * <p>Resource (OOP). The GPU context, the drawable and the layer's size are used under one lock, by one thread at a
  * time: the render thread, or the UI thread for a frame it draws itself. {@link #submit}, {@link #attach},
@@ -71,7 +72,6 @@ final class MetalLayer extends LayerMetal {
     private Presenter<Frame> presenter;
     private long submitted; // UI thread
     private long drawn; // under gpu
-    private boolean resized; // UI thread
     private boolean transactional; // UI thread
     private boolean liveResize; // UI thread, for the render log
 
@@ -109,7 +109,6 @@ final class MetalLayer extends LayerMetal {
         } finally {
             gpu.unlock();
         }
-        resized = true;
         if (LOG) {
             log("resize to " + width + "x" + height);
         }
@@ -135,20 +134,18 @@ final class MetalLayer extends LayerMetal {
     }
 
     /**
-     * Draws {@code picture}, recorded at the layer's size in device pixels, and takes it over. A frame after a
-     * resize or during a drag of the window's edge is drawn now, on this thread; any other goes to the render
-     * thread, replacing a frame still waiting there.
+     * Draws {@code picture}, recorded at the layer's size in device pixels, and takes it over. A frame while the
+     * window changes size under the user ({@link WindowMac#isInLiveResize}) is drawn now, on this thread; any other
+     * goes to the render thread, replacing a frame still waiting there.
      */
     void submit(Picture picture, long recordNanos) {
         boolean live = _window instanceof WindowMac mac && mac.isInLiveResize();
-        boolean now = resized || live;
         if (LOG && live != liveResize) {
             log(live ? "live resize starts" : "live resize ends");
         }
         liveResize = live;
         var frame = new Frame(++submitted, picture, recordNanos, System.nanoTime(),
-                !now ? "thread" : live ? "ui:live-resize" : "ui:resize");
-        resized = false;
+                live ? "ui:live-resize" : "thread");
         if (colorSpace == null) {
             var space = LayerSkija.windowColorSpace(_window);
             gpu.lock();
@@ -158,7 +155,7 @@ final class MetalLayer extends LayerMetal {
                 gpu.unlock();
             }
         }
-        if (now) {
+        if (live) {
             gpu.lock();
             try (frame) {
                 if (!transactional) {
@@ -194,6 +191,9 @@ final class MetalLayer extends LayerMetal {
      * lowers its refresh rate when no frame comes (ProMotion) stays at its full rate while the user acts.
      */
     void repeat() {
+        if (transactional) {
+            return;
+        }
         presenter.offerIfEmpty(new Frame(submitted, null, 0, System.nanoTime(), "repeat"));
     }
 

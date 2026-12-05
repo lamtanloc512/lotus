@@ -72,6 +72,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     private boolean shown;
     private volatile boolean closed;
     private final Probe probe;
+    private final Probe watchdog;
+    /** With the render log on, where a slow frame's time went; else null. */
+    private final FrameTrace trace;
     private Interaction.Overlay lastOverlay;
     /** The window's layer when it draws on a render thread ({@link MetalLayer}), else null. */
     private final MetalLayer metal;
@@ -87,6 +90,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
      * the next change comes. Off with {@code -Dlotus.keepAlive=false}, and on layers drawn on the UI thread.
      */
     static final java.time.Duration KEEP_ALIVE = java.time.Duration.ofSeconds(1);
+    /** With the render log on, a frame whose recording takes this long says where its time went. */
+    private static final long SLOW_RECORD_NANOS = 16_000_000;
     private static final boolean KEEPS_ALIVE = !"false".equals(System.getProperty("lotus.keepAlive"));
 
     /** The open windows, for {@link Desktop#quit()}. */
@@ -106,7 +111,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         lotus.core.Startup.mark("window made");
         this.loop = Loop.background(program, options.size(), text, this::wake);
         lotus.core.Startup.mark("program started");
-        this.probe = Watchdog.start();
+        this.watchdog = Watchdog.start();
+        this.trace = MetalLayer.LOG ? new FrameTrace(watchdog) : null;
+        this.probe = trace != null ? trace : watchdog;
         loop.probe(probe);
         window.setEventListener(this);
         window.setTextInputClient(this);
@@ -315,12 +322,20 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             return;
         }
         long start = System.nanoTime();
+        if (trace != null) {
+            trace.take();
+        }
         var canvas = recorder.beginRecording(io.github.humbleui.types.Rect.makeWH(width, height));
         try {
             paint(canvas);
         } finally {
             var picture = recorder.finishRecordingAsPicture();
-            metal.submit(picture, System.nanoTime() - start);
+            long nanos = System.nanoTime() - start;
+            metal.submit(picture, nanos);
+            if (trace != null && nanos >= SLOW_RECORD_NANOS) {
+                Report.line(String.format(java.util.Locale.ROOT, "render: slow record %.1f ms: %s", nanos / 1e6,
+                        trace.take()));
+            }
         }
     }
 
@@ -554,7 +569,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         }
         OPEN.remove(this);
         closed = true;
-        if (probe instanceof Watchdog dog) {
+        if (watchdog instanceof Watchdog dog) {
             dog.close();
         }
         loop.close();

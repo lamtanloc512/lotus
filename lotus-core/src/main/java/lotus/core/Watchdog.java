@@ -15,7 +15,8 @@ import java.util.function.LongSupplier;
  * the thread longer than {@link #STALL_MS}, logs what it is (the phase and its subject, such as
  * {@code update Code.Hovered}) with the thread's stack, once when the stall is found and again every
  * {@link #AGAIN_MS} while it lasts, then how long it took when it ends. Commands slower than
- * {@link #SLOW_COMMAND_MS} are logged too. {@link #summary()} says where the time went.
+ * {@link #SLOW_COMMAND_MS} are logged too. {@link #summary()} says where the time went. An event or frame that
+ * begins inside other work is the system's own loop ({@link #REENTRANT}) and is not a stall of that work.
  *
  * <p>Engine (OOP): {@link #begin} and {@link #end} are called on the watched thread; {@link #check} on the
  * watchdog's own daemon thread (or a test's); {@link #command} and {@link #summary} from any thread. The
@@ -28,6 +29,13 @@ public final class Watchdog implements Probe, AutoCloseable {
 
     /** While a stall lasts, its stack is logged again this often. */
     public static final long AGAIN_MS = 5_000;
+
+    /**
+     * Phases that begin only when the system hands the thread an event: one that begins inside another phase means
+     * the system ran a loop of its own in there (a window drag, a live resize, a zoom), so the thread is not stuck.
+     * The stall clock starts again when such a phase begins, and again when it ends and the outer work goes on.
+     */
+    static final java.util.Set<String> REENTRANT = java.util.Set.of("event", "frame");
 
     /** A command this long is logged. */
     public static final long SLOW_COMMAND_MS = 3_000;
@@ -49,6 +57,7 @@ public final class Watchdog implements Probe, AutoCloseable {
     private final String[] phases = new String[32];
     private final String[] subjects = new String[32];
     private final long[] starts = new long[32];
+    private final boolean[] reentered = new boolean[32];
     private int depth;
     private long serials;
     private volatile Busy busy;
@@ -109,13 +118,15 @@ public final class Watchdog implements Probe, AutoCloseable {
             return;
         }
         long now = clock.getAsLong();
+        boolean again = depth > 0 && REENTRANT.contains(phase);
         phases[depth] = phase;
         subjects[depth] = subject;
         starts[depth] = now;
+        reentered[depth] = again;
         depth++;
         var outer = busy;
-        busy = new Busy(depth == 1 || outer == null ? now : outer.since(), phase, subject,
-                depth == 1 || outer == null ? ++serials : outer.serial());
+        boolean fresh = depth == 1 || outer == null || again;
+        busy = new Busy(fresh ? now : outer.since(), phase, subject, fresh ? ++serials : outer.serial());
     }
 
     @Override
@@ -130,8 +141,13 @@ public final class Watchdog implements Probe, AutoCloseable {
         long nanos = clock.getAsLong() - starts[depth];
         record(phases[depth], subjects[depth], nanos);
         var was = busy;
-        busy = depth == 0 || was == null ? null
-                : new Busy(was.since(), phases[depth - 1], subjects[depth - 1], was.serial());
+        if (depth == 0 || was == null) {
+            busy = null;
+        } else if (reentered[depth]) {
+            busy = new Busy(clock.getAsLong(), phases[depth - 1], subjects[depth - 1], ++serials);
+        } else {
+            busy = new Busy(was.since(), phases[depth - 1], subjects[depth - 1], was.serial());
+        }
     }
 
     @Override

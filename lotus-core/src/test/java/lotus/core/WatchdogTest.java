@@ -47,6 +47,23 @@ class WatchdogTest {
         assertThat(lines.get(2)).contains("free again after 6300 ms");
     }
 
+    @Example
+    void anEventInsideAnotherIsTheSystemsOwnLoopAndRestartsTheStallClock() {
+        dog.begin("event", "EventMouseButton");
+        advance(200);
+        dog.begin("frame", "EventFrame"); // a window drag runs frames inside the press
+        advance(100);
+        dog.check();
+        dog.end();
+        advance(100);
+        dog.check();
+        assertThat(lines).as("the thread kept drawing, then went on with the press").isEmpty();
+        advance(200);
+        dog.check();
+        assertThat(lines).singleElement().asString().contains("has been busy for 300 ms in event EventMouseButton");
+        dog.end();
+    }
+
     @Property
     void quickWorkLogsNothingAndEveryPhaseIsCounted(@ForAll @IntRange(min = 1, max = 200) int frames,
                                                    @ForAll @IntRange(min = 0, max = 249) int millis) {

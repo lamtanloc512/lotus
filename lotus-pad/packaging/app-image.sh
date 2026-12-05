@@ -46,7 +46,7 @@ rm -rf -- "${DEST:?}/Lotuspad"
   --vendor "The Lotus contributors" --copyright "Apache-2.0" \
   --description "A coding-agent harness and code editor" \
   --input "$(native "$WORK/input")" --main-jar "lotus-pad-$VERSION-SNAPSHOT.jar" --main-class lotus.pad.Lotuspad \
-  --java-options --enable-native-access=ALL-UNNAMED \
+  --java-options --enable-native-access=ALL-UNNAMED --java-options -XX:+UseZGC \
   --add-launcher "lotus-agent=$(native "$WORK/lotus-agent.properties")" \
   --jlink-options "--strip-debug --no-man-pages --no-header-files --generate-cds-archive" \
   --icon "$(native "$ICON")" --dest "$(native "$DEST")"
