@@ -1,0 +1,7 @@
+lotus-jwm is JWM (https://github.com/HumbleUI/JWM), release 0.4.25, kept in this repository and changed for Lotus.
+Copyright the JWM authors. Licensed under the Apache License, Version 2.0 (see LICENSE in this folder).
+
+The Windows and Linux libraries in the built jar (jwm_*.dll, libjwm_*.so) are JWM 0.4.25's own, taken from
+io.github.humbleui:jwm:0.4.25. The macOS libraries are built from native/ in this folder.
+
+Files changed from JWM 0.4.25 are listed in docs/adr/0069-our-own-jwm.md and the ADRs it names.

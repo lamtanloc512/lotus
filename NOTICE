@@ -8,6 +8,7 @@ This product bundles third-party material under its own licence. The full texts 
 - lotus-kit/NOTICE: the Auvyx fonts (Recursive, Cascadia Code, Bricolage Grotesque; SIL Open Font
   License 1.1), the Lucide icons (ISC and MIT) and Visual Studio Code's default colour themes (MIT).
 - lotus-pad/NOTICE: the Symbols file icon theme by Miguel Solorio (MIT).
+- lotus-jwm/NOTICE: JWM 0.4.25 (Apache-2.0), kept in lotus-jwm and changed for Lotus.
 
 Lotuspad downloads some language servers at run time on the user's request (Eclipse JDT LS, EPL-2.0;
 Metals, Apache-2.0; JetBrains' Kotlin language server, Apache-2.0 source with a JetBrains binary licence;

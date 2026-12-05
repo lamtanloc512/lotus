@@ -14,6 +14,7 @@ hs_err_pid*.log
 .project
 .classpath
 .settings/
+.factorypath
 
 # Screenshots taken while checking the app
 artifacts/

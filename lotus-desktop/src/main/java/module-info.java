@@ -4,7 +4,7 @@
  */
 module lotus.desktop {
     requires transitive lotus.render;
-    requires jwm;
+    requires lotus.jwm;
     requires io.github.humbleui.types;
 
     exports lotus.desktop;

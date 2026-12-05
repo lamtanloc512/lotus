@@ -33,6 +33,7 @@
         <module>lotus-core</module>
         <module>lotus-kit</module>
         <module>lotus-render</module>
+        <module>lotus-jwm</module>
         <module>lotus-desktop</module>
         <module>lotus-examples</module>
         <module>lotus-git</module>
@@ -47,6 +48,7 @@
         <jqwik.version>1.9.2</jqwik.version>
         <assertj.version>3.26.3</assertj.version>
         <skija.version>0.143.18</skija.version>
+        <!-- the JWM release lotus-jwm's sources come from; its Windows and Linux libraries are taken from it -->
         <jwm.version>0.4.25</jwm.version>
     </properties>
 

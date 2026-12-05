@@ -12,7 +12,7 @@
 
     <artifactId>lotus-desktop</artifactId>
     <name>lotus.desktop</name>
-    <description>Runs a lotus-ui program in a real window on macOS, Windows and Linux (JWM + Skia)</description>
+    <description>Runs a lotus-ui program in a real window on macOS, Windows and Linux (lotus-jwm + Skia)</description>
 
     <dependencies>
         <dependency>
@@ -22,9 +22,9 @@
         </dependency>
         <dependency>
             <!-- one jar for every OS: the native libraries for all of them are inside -->
-            <groupId>io.github.humbleui</groupId>
-            <artifactId>jwm</artifactId>
-            <version>${jwm.version}</version>
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-jwm</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>org.jetbrains</groupId>
@@ -40,7 +40,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
-                    <!-- the JWM jar has no module name; it is the automatic module "jwm" -->
+                    <!-- the lotus-jwm jar has no module-info; it is the automatic module "lotus.jwm" -->
                     <compilerArgs combine.children="append">
                         <arg>-Xlint:-requires-automatic</arg>
                     </compilerArgs>
