@@ -181,6 +181,46 @@ class TerminalsTest {
         assertThat(port.sizes.getLast().rows()).isGreaterThan(panel.rows() * 2);
     }
 
+    /**
+     * A full-screen program in the editor area follows every resize of its pane, the window's or a split's: once the
+     * size rests, the screen, the size the grid asked for and the program's size are one.
+     */
+    @Example
+    void aFullScreenProgramFollowsEveryResize() {
+        var app = pad().send(new Terminals.NewInEditor()).settle();
+        int id = terms(app).getFirst().terminal();
+        app.advance(Terminals.SIZE_REST).settle();
+        out(app, id, "\u001b[?1049h\u001b[?2026h\u001b[2J\u001b[Hframe\u001b[?2026l");
+        java.util.function.Consumer<String> rested = what -> {
+            app.settle().advance(Terminals.SIZE_REST).settle();
+            var tab = app.state().terminals().tab(id).orElseThrow();
+            var screen = new WindowSize(tab.term().screen().cols(), tab.term().screen().rows());
+            assertThat(tab.asked()).as("asked, %s", what).isEqualTo(screen);
+            assertThat(port.sizes.getLast()).as("told, %s", what).isEqualTo(screen);
+            assertThat(app.dump()).as("drawn, %s", what).contains("grid " + screen.columns() + "x" + screen.rows());
+        };
+        rested.accept("at first");
+        app.resize(Size.of(1600, 900));
+        rested.accept("a wider window");
+        app.send(new Panes.SplitPane(lotus.api.Axis.ROW));
+        rested.accept("split");
+        app.send(new Panes.SplitPane(lotus.api.Axis.COLUMN));
+        rested.accept("shown in panes of three sizes");
+        int told = port.sizes.size();
+        for (int i = 0; i < 5; i++) {
+            app.advance(Terminals.SIZE_REST).settle();
+        }
+        assertThat(port.sizes).as("a terminal shown twice settles on one size").hasSize(told);
+        app.send(new Panes.ClosePane());
+        rested.accept("the split closed");
+        app.resize(Size.of(900, 600));
+        rested.accept("a narrower window");
+        for (int w = 900; w <= 1500; w += 37) {
+            app.resize(Size.of(w, 700)).frame();
+        }
+        rested.accept("dragged wider");
+    }
+
     /** The id of the open tab named {@code name}. */
     private static int idOf(Headless<Pad.Model, Pad.Msg> app, String name) {
         return app.state().docs().stream().filter(d -> d.name().equals(name)).findFirst().orElseThrow().id();
