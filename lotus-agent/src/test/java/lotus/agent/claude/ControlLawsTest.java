@@ -87,6 +87,22 @@ class ControlLawsTest {
     }
 
     @Example
+    void backgroundNamesTheCallAndItsAnswerSaysWhetherItMoved() throws Exception {
+        assertThat(JSON.readTree(Control.background("b1", "toolu_9"))).isEqualTo(JSON.readTree("""
+                {"type":"control_request","request_id":"b1","request":{"subtype":"background_tasks","tool_use_id":"toolu_9"}}"""));
+        assertThat(Control.backgrounded("{\"backgrounded\":true}")).isTrue();
+        assertThat(Control.backgrounded("{}")).isTrue();
+        assertThat(Control.backgrounded("{\"backgrounded\":false}")).isFalse();
+        assertThat(Control.backgrounded("")).isFalse();
+        assertThat(Control.backgrounded("no such task")).isFalse();
+    }
+
+    @Property
+    void backgroundedNeverThrows(@ForAll String any) {
+        Control.backgrounded(any);
+    }
+
+    @Example
     void modesAreClaudeCodesPermissionModes() {
         var expected = Map.of(Session.Mode.PLAN, "plan", Session.Mode.ASK, "default", Session.Mode.ACCEPT_EDITS,
                 "acceptEdits", Session.Mode.AUTO, "auto");

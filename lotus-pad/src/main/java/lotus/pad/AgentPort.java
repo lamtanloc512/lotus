@@ -50,10 +50,11 @@ public interface AgentPort {
 
     /**
      * Moves the command session {@code session}'s agent is running to the background: it goes on running, the call
-     * answers at once with its output so far, and the agent can read or stop it later. {@code false} when no command
-     * runs or the backend cannot do it. Call it in a command.
+     * answers at once with its output so far, and the agent can read or stop it later. {@code call} is the command's
+     * tool call, which Claude Code needs; Lotuspad's own agent moves the one it waits on. {@code false} when no
+     * command runs or the backend cannot do it. Call it in a command.
      */
-    default boolean background(Path root, String session) {
+    default boolean background(Path root, String session, String call) {
         return false;
     }
 

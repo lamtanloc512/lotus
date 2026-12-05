@@ -1021,12 +1021,15 @@ final class Harness {
             case Background() -> {
                 var id = h.session().id();
                 var root = h.layout().root(id, m.root());
-                yield Next.of(m, Cmd.perform(() -> port.background(root, id),
+                var call = h.session().items().reversed().stream()
+                        .filter(i -> i instanceof Session.Tool t && HarnessView.movable(t, h.session(), h.layout().chat()))
+                        .map(i -> ((Session.Tool) i).call()).findFirst().orElse("");
+                yield Next.of(m, Cmd.perform(() -> port.background(root, id, call),
                         r -> new Backgrounded(id, r.fold(moved -> moved, e -> false))));
             }
             case Backgrounded(var id, var moved) -> moved ? Next.of(m) : Toasts.show(m, lotus.kit.Kit.Tone.WARNING,
                     "Could not move it to the background", "The command ended already, or this agent runs its"
-                            + " commands itself (Codex, Claude Code); only Lotuspad's own agent can.");
+                            + " commands itself (Codex).");
             case Stop() when h.session().busy() -> {
                 var session = h.session();
                 yield Next.of(m, Cmd.perform(() -> {

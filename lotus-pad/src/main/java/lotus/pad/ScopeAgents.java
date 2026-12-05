@@ -403,17 +403,20 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
-    public boolean background(Path root, String session) {
+    public boolean background(Path root, String session, String call) {
         var provider = settings().provider();
-        if (provider != AgentSettings.Provider.CLAUDE_CODE && provider != AgentSettings.Provider.CODEX
-                && !onServer.contains(session)) {
+        if (provider == AgentSettings.Provider.CLAUDE_CODE) {
+            var c = claude;
+            return c.isPresent() && c.get().background(session, call);
+        }
+        if (provider != AgentSettings.Provider.CODEX && !onServer.contains(session)) {
             Agents agent;
             synchronized (this) {
                 agent = agents.get(root.toAbsolutePath().normalize());
             }
             return agent != null && agent.background(session);
         }
-        return false; // Codex and Claude Code run their commands themselves
+        return false; // Codex runs its commands itself and cannot move one
     }
 
     @Override

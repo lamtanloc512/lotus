@@ -123,6 +123,19 @@ public final class Control {
         return request(request, JSON.createObjectNode().put("subtype", "interrupt"));
     }
 
+    /** Asks Claude Code to move the command it runs for tool call {@code call} to the background. */
+    public static String background(String request, String call) {
+        return request(request, JSON.createObjectNode().put("subtype", "background_tasks").put("tool_use_id", call));
+    }
+
+    /**
+     * Whether Claude Code's answer {@code body} to {@link #background} says the command moved: a {@code backgrounded}
+     * of {@code false} says no, and so does a body that is not an object (an error); one that does not say is yes.
+     */
+    public static boolean backgrounded(String body) {
+        return tree(body).map(o -> o.path("backgrounded").asBoolean(true)).orElse(false);
+    }
+
     /** Asks Claude Code to work in {@code mode} from now on. */
     public static String setMode(String request, Session.Mode mode) {
         return request(request, JSON.createObjectNode().put("subtype", "set_permission_mode")

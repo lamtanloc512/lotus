@@ -62,8 +62,8 @@ class SteeringTest {
         final List<String> backgrounded = new ArrayList<>();
 
         @Override
-        public boolean background(Path folder, String session) {
-            backgrounded.add(session);
+        public boolean background(Path folder, String session, String call) {
+            backgrounded.add(session + " " + call);
             return true;
         }
     }
@@ -75,6 +75,11 @@ class SteeringTest {
 
     /** Lotuspad with its shown session working on "Fix the build", a command running or ({@code command} false) not. */
     private Headless<Pad.Model, Pad.Msg> working(Steerable agent, boolean command) {
+        return working(agent, command, Optional.empty());
+    }
+
+    /** As {@link #working(Steerable, boolean)}, the model run by {@code backend} when given. */
+    private Headless<Pad.Model, Pad.Msg> working(Steerable agent, boolean command, Optional<ModelMenu.Backend> backend) {
         var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent);
         var base = Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN);
         var start = base.init();
@@ -82,7 +87,9 @@ class SteeringTest {
         var asked = h.session().ask("Fix the build");
         var s = command ? Session.apply(asked,
                 new AgentEvent.ToolCall("c1", "execute", "{\"command\":\"mvn -q verify\"}", "")) : asked;
-        var running = start.harness(h.put(s).layout(h.layout().elapsed(s.id(), Optional.of(0))));
+        var layout = h.layout().elapsed(s.id(), Optional.of(0));
+        var shown = backend.map(b -> layout.chat(layout.chat().running(b))).orElse(layout);
+        var running = start.harness(h.put(s).layout(shown));
         var program = new Program<>(running, base.initCmd(), base.view(), base.update());
         return Headless.start(program, Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC, true).settle();
     }
@@ -265,8 +272,24 @@ class SteeringTest {
         var app = working(agent);
         assertThat(app.dump()).contains(HarnessView.TO_BACKGROUND);
         app.clickOn(HarnessView.TO_BACKGROUND).settle();
-        assertThat(agent.backgrounded).containsExactly(session(app).id());
+        assertThat(agent.backgrounded).containsExactly(session(app).id() + " c1");
         emit(app, new AgentEvent.ToolResult("c1", "moved", AgentEvent.Outcome.DONE));
         assertThat(app.dump()).doesNotContain(HarnessView.TO_BACKGROUND);
+    }
+
+    /** Claude Code moves a command too, by its call; Codex runs its commands itself, so it is not offered. */
+    @Example
+    void claudeCodeOffersTheBackgroundAndCodexDoesNot() {
+        for (var provider : List.of(lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE,
+                lotus.agent.scope.AgentSettings.Provider.CODEX)) {
+            var agent = new Steerable();
+            var app = working(agent, true, Optional.of(new ModelMenu.Backend(provider.name(), provider, "")));
+            if (provider == lotus.agent.scope.AgentSettings.Provider.CODEX) {
+                assertThat(app.dump()).doesNotContain(HarnessView.TO_BACKGROUND);
+            } else {
+                app.clickOn(HarnessView.TO_BACKGROUND).settle();
+                assertThat(agent.backgrounded).containsExactly(session(app).id() + " c1");
+            }
+        }
     }
 }

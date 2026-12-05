@@ -1256,13 +1256,12 @@ final class HarnessView {
 
     /**
      * Whether {@code tool} is a command session {@code s}'s agent is running that the user may move to the
-     * background: Codex and Claude Code run their commands themselves.
+     * background: Lotuspad's own agent and Claude Code can; Codex runs its commands itself.
      */
     static boolean movable(Session.Tool tool, Session s, Chat chat) {
-        var provider = chat.running().provider();
         return tool.name().equals("execute") && tool.state() == Session.ToolState.RUNNING
-                && s.phase() == Session.Phase.RUNNING && provider != lotus.agent.scope.AgentSettings.Provider.CODEX
-                && provider != lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE;
+                && s.phase() == Session.Phase.RUNNING
+                && chat.running().provider() != lotus.agent.scope.AgentSettings.Provider.CODEX;
     }
 
     /** The quiet button that moves a running command to the background, shown on its row. */
