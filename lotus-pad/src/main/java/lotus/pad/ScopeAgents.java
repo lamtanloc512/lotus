@@ -429,8 +429,14 @@ final class ScopeAgents implements AgentPort {
         var provider = settings().provider();
         if (provider == AgentSettings.Provider.CLAUDE_CODE) {
             var c = claude;
-            return c.isPresent() && c.get().stopTask(session, name) ? java.util.Optional.of(name + " is stopped")
-                    : java.util.Optional.empty();
+            if (c.isEmpty()) {
+                return java.util.Optional.of("No background command " + name);
+            }
+            return switch (c.get().stopTask(session, name)) {
+                case STOPPED -> java.util.Optional.of(name + " is stopped");
+                case GONE -> java.util.Optional.of("No background command " + name);
+                case NO_ANSWER -> java.util.Optional.empty();
+            };
         }
         if (provider == AgentSettings.Provider.CODEX || onServer.contains(session)) {
             return java.util.Optional.empty();

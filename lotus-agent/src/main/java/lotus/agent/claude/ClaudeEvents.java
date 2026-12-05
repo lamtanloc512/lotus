@@ -175,9 +175,12 @@ public final class ClaudeEvents {
         var e = tree.get();
         try {
             return switch (e.path("type").asText()) {
-                case "system" -> e.path("subtype").asText().equals("init")
-                        ? List.of(new Started(e.path("session_id").asText(""), e.path("model").asText("")), listed(e))
-                        : List.of(); // hooks, compaction, status
+                case "system" -> switch (e.path("subtype").asText()) {
+                    case "init" -> List.of(new Started(e.path("session_id").asText(""), e.path("model").asText("")),
+                            listed(e));
+                    case "task_notification" -> ended(e);
+                    default -> List.of(); // hooks, compaction, status
+                };
                 case "assistant" -> within(e, assistant(e, root));
                 case "user" -> within(e, results(e, root));
                 case "result" -> List.of(result(e));
@@ -255,6 +258,26 @@ public final class ClaudeEvents {
             out.add(new Agent(new AgentEvent.Usage(context(usage), usage.path("cache_read_input_tokens").asInt(0), 0, 0)));
         }
         return out;
+    }
+
+    /**
+     * A background task's end ({@code task_notification}: completed, failed, stopped) as a {@code TaskOutput} call and
+     * its result, which carry the status tag a read of the task would: the Background section reads its end from
+     * them. A task still running says nothing.
+     */
+    private static List<Event> ended(JsonNode e) {
+        var task = e.path("task_id").asText("");
+        var status = e.path("status").asText("");
+        if (task.isEmpty() || !java.util.Set.of("completed", "failed", "stopped", "killed").contains(status)) {
+            return List.of();
+        }
+        var call = "task-end-" + task;
+        var input = JSON.createObjectNode().put("task_id", task).toString();
+        var summary = e.path("summary").asText("");
+        var output = "<status>" + (status.equals("stopped") ? "killed" : status) + "</status>"
+                + (summary.isBlank() ? "" : "\n" + summary);
+        return List.of(new Agent(new AgentEvent.ToolCall(call, "TaskOutput", input, "")),
+                new Agent(new AgentEvent.ToolResult(call, output, AgentEvent.Outcome.DONE)));
     }
 
     /** Claude Code's tools that run a sub-agent. */

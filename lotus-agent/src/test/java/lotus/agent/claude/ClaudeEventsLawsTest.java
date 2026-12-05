@@ -344,4 +344,22 @@ class ClaudeEventsLawsTest {
         return Arbitraries.of("null", "1", "\"x\"", "[]", "[1,\"a\",null]", "{}", "{\"type\":\"text\"}",
                 "[{\"type\":\"tool_use\"}]", "[{\"type\":\"text\",\"text\":5}]", "true", "{\"content\":7}");
     }
+
+    @Example
+    void aBackgroundTasksEndIsAReadOfItsStatus() {
+        var ended = parse("""
+                {"type":"system","subtype":"task_notification","task_id":"b6p8yrhph","tool_use_id":"toolu_9",\
+                "status":"completed","output_file":"/tmp/b.output","summary":"Background command \\"tests\\" completed"}""");
+        assertThat(ended).containsExactly(
+                new ClaudeEvents.Agent(new AgentEvent.ToolCall("task-end-b6p8yrhph", "TaskOutput",
+                        "{\"task_id\":\"b6p8yrhph\"}", "")),
+                new ClaudeEvents.Agent(new AgentEvent.ToolResult("task-end-b6p8yrhph",
+                        "<status>completed</status>\nBackground command \"tests\" completed", AgentEvent.Outcome.DONE)));
+        assertThat(parse("""
+                {"type":"system","subtype":"task_notification","task_id":"b1","status":"stopped"}""").getLast())
+                .isEqualTo(new ClaudeEvents.Agent(new AgentEvent.ToolResult("task-end-b1", "<status>killed</status>",
+                        AgentEvent.Outcome.DONE)));
+        assertThat(parse("""
+                {"type":"system","subtype":"task_notification","task_id":"b1","status":"running"}""")).isEmpty();
+    }
 }

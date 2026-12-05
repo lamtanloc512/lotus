@@ -61,8 +61,9 @@ public interface AgentPort {
     /**
      * Stops the command session {@code session}'s agent left running in the background under {@code name} (Claude
      * Code's task id, or the name Lotuspad's own agent gave it) and says how it ended, in the words of a
-     * {@code stop_background} call. Empty when the backend cannot stop it: Codex, or a Claude Code process gone. Call
-     * it in a command.
+     * {@code stop_background} call: {@code No background command …} when nothing runs it any more (a Claude Code
+     * process gone takes its tasks with it). Empty when the backend cannot tell: Codex, or no answer in time. Call it
+     * in a command.
      */
     default java.util.Optional<String> stopBackground(Path root, String session, String name) {
         return java.util.Optional.empty();

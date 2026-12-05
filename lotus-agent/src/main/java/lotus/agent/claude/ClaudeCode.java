@@ -533,15 +533,24 @@ public final class ClaudeCode implements AutoCloseable {
         }
     }
 
+    /** What a stop of a background task came to. */
+    public enum TaskStop {
+        /** Claude Code stopped it. */
+        STOPPED,
+        /** Nothing runs it: no process serves the session (its tasks ended with it), or Claude Code knows no such task. */
+        GONE,
+        /** Claude Code did not answer in time; the task may still run. */
+        NO_ANSWER
+    }
+
     /**
      * Stops the background task {@code task} of {@code session}'s Claude Code (a command run with
-     * {@code run_in_background}), whether a turn runs or not. Waits up to ten seconds for Claude Code to answer;
-     * {@code false} when no process serves the session, Claude Code knows no such task, or no answer came.
+     * {@code run_in_background}), whether a turn runs or not. Waits up to ten seconds for Claude Code to answer.
      */
-    public boolean stopTask(String session, String task) {
+    public TaskStop stopTask(String session, String task) {
         var p = procs.get(session);
         if (p == null || p.stopped || task.isEmpty()) {
-            return false;
+            return TaskStop.GONE;
         }
         var id = "stop-task-" + requests.incrementAndGet();
         var reply = new java.util.concurrent.CompletableFuture<String>();
@@ -549,12 +558,14 @@ public final class ClaudeCode implements AutoCloseable {
         try {
             p.send(Control.stopTask(id, task));
             reply.get(10, TimeUnit.SECONDS);
-            return true;
-        } catch (IOException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
-            return false;
+            return TaskStop.STOPPED;
+        } catch (java.util.concurrent.ExecutionException | IOException e) {
+            return TaskStop.GONE;
+        } catch (java.util.concurrent.TimeoutException e) {
+            return TaskStop.NO_ANSWER;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
+            return TaskStop.NO_ANSWER;
         } finally {
             p.replies.remove(id);
         }

@@ -65,4 +65,17 @@ class BackgroundTasksTest {
                 done("c", "start_background", "{\"command\":\"v2\",\"name\":\"dev\"}", "dev is running (pid 2)."));
         assertThat(BackgroundTasks.of(items)).containsExactly(new Task("c", "dev", "v2", State.RUNNING));
     }
+
+    @Test
+    void claudeCodesTaskNotificationEndsItsTask() {
+        var items = List.<Session.Item>of(
+                done("t1", "execute", "{\"command\":\"mvn test\",\"run_in_background\":true}",
+                        "Command running in background with ID: b6p8yrhph. Output is being written to: /tmp/x"),
+                done("t2", "execute", "{\"command\":\"sleep 9\",\"run_in_background\":true}",
+                        "Command running in background with ID: bq1. Output is being written to: /tmp/y"),
+                done("task-end-b6p8yrhph", "TaskOutput", "{\"task_id\":\"b6p8yrhph\"}",
+                        "<status>completed</status>\nBackground command \"tests\" completed (exit code 0)"),
+                done("task-end-bq1", "TaskOutput", "{\"task_id\":\"bq1\"}", "<status>killed</status>"));
+        assertThat(BackgroundTasks.of(items)).extracting(Task::state).containsExactly(State.STOPPED, State.ENDED);
+    }
 }

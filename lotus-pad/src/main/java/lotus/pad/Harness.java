@@ -1203,8 +1203,8 @@ final class Harness {
             case StopBackground(var id, var name) -> {
                 var root = h.layout().root(id, m.root());
                 yield Next.of(m, Cmd.perform(() -> port.stopBackground(root, id, name).orElseThrow(() ->
-                                new java.io.IOException("This agent cannot stop it now: it ended with its process, or"
-                                        + " the agent runs its commands itself (Codex).")),
+                                new java.io.IOException("The agent did not answer in time, or it runs its commands"
+                                        + " itself (Codex).")),
                         r -> new BackgroundStopped(id, name, r)));
             }
             case BackgroundStopped(var id, var name, var said) -> said.fold(text -> {
