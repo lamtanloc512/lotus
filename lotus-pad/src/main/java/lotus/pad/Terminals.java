@@ -233,7 +233,7 @@ final class Terminals {
     // ---- messages ---------------------------------------------------------------------------------
 
     sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Shown, Gone, Input,
-            Typed, Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear, Focused, Composed, ToEditor,
+            Typed, Pasted, Sized, SizeRested, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear, Focused, Composed, ToEditor,
             ToPanel, NewInEditor, Stop {
     }
 
@@ -362,6 +362,16 @@ final class Terminals {
     /** Tab {@code id}'s grid holds {@code columns} by {@code rows}. */
     record Sized(int id, int columns, int rows) implements Msg {
     }
+
+    /**
+     * Tab {@code id}'s grid has kept the size it asked for {@link #SIZE_REST}: only now is its program told, so a panel
+     * that opens or closes with an animation resizes a full-screen program once, not at every frame of it.
+     */
+    record SizeRested(int id, int columns, int rows) implements Msg {
+    }
+
+    /** How long a grid's new size rests before its program is told. */
+    static final java.time.Duration SIZE_REST = java.time.Duration.ofMillis(120);
 
     /** The mouse on tab {@code id}'s grid. */
     record Mouse(int id, Cells.Mouse mouse) implements Msg {
@@ -740,9 +750,13 @@ final class Terminals {
                 if (!asked.running()) {
                     asked = asked.term(asked.term().resize(columns, rows));
                 }
-                var tell = asked.running() ? resize(env, id, columns, rows) : Cmd.<Pad.Msg>none();
+                var tell = asked.running() ? Cmd.<Pad.Msg>after(SIZE_REST, new SizeRested(id, columns, rows))
+                        : Cmd.<Pad.Msg>none();
                 yield Next.of(m.terminals(s.with(asked.scrolled(asked.scroll(), 0))), tell);
             }
+            case SizeRested(var id, var columns, var rows) -> s.tab(id)
+                    .filter(t -> t.running() && t.asked().equals(new WindowSize(columns, rows)))
+                    .map(t -> Next.of(m, resize(env, id, columns, rows))).orElseGet(() -> Next.of(m));
             case Mouse(var id, var mouse) -> s.tab(id).map(t -> mouse(m, env, t, mouse)).orElseGet(() -> Next.of(m));
             case Scroll(var id, var rows) -> s.tab(id).map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(
                     s.with(t.scrolled(t.scroll() + rows, 0))))).orElseGet(() -> Next.of(m));

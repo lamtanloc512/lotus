@@ -116,6 +116,15 @@ class GridTest {
     }
 
     @Example
+    void filesOrAPicturePastedIntoTheGridArriveAsTheirPathsAsAShellReadsThem() {
+        var app = start(700, 400, Platform.MAC, true);
+        app.click(10, 10).clipboard("My Shot.png").clipboardFiles(List.of(java.nio.file.Path.of("/tmp/lotus-paste/My Shot.png"),
+                java.nio.file.Path.of("/tmp/a(1).txt")));
+        app.key("cmd-v").settle();
+        assertThat(heard(app)).contains("paste /tmp/lotus-paste/My\\ Shot.png /tmp/a\\(1\\).txt");
+    }
+
+    @Example
     void aTabStaysInTheGridWhenItTakesTheKey() {
         Program<Term, String> program = Program.of(new Term(Cells.blank(10, 2), List.of()), lotus.api.Cmd.none(),
                 (t, ui) -> UI.column(UI.grid(t.cells()).onKey(k -> Optional.of("key " + k.key())).grow(1),

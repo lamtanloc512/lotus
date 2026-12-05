@@ -168,6 +168,19 @@ class TerminalsTest {
         assertThat(port.stopped).containsExactly(Terminals.Tab.pid(id));
     }
 
+    /** A terminal moved to the editor area takes the editor's height: its program is told the larger size once it rests. */
+    @Example
+    void aTerminalMovedToTheEditorAreaTakesItsSize() {
+        var app = pad().send(new Terminals.Toggle()).settle();
+        int id = shown(app).id();
+        app.advance(Terminals.SIZE_REST).settle();
+        var panel = port.sizes.getLast();
+        app.send(new Terminals.ToEditor(id)).settle();
+        assertThat(port.sizes).as("told once the size rests").last().isEqualTo(panel);
+        app.advance(Terminals.SIZE_REST).settle();
+        assertThat(port.sizes.getLast().rows()).isGreaterThan(panel.rows() * 2);
+    }
+
     /** The id of the open tab named {@code name}. */
     private static int idOf(Headless<Pad.Model, Pad.Msg> app, String name) {
         return app.state().docs().stream().filter(d -> d.name().equals(name)).findFirst().orElseThrow().id();
@@ -239,7 +252,7 @@ class TerminalsTest {
     @Example
     void theKeyOpensAShellInTheProjectSizedToThePanel() {
         var app = pad();
-        app.key("ctrl-backquote").settle();
+        app.key("ctrl-backquote").settle().advance(Terminals.SIZE_REST).settle();
         var s = app.state().terminals();
         assertThat(s.open()).isTrue();
         assertThat(port.launches).hasSize(1);
@@ -282,7 +295,7 @@ class TerminalsTest {
     @Example
     void aFloodBetweenTwoFramesIsOneMessageAndOneView() {
         var app = pad(new Consoles(port, java.time.Duration.ofHours(1)));
-        app.key("ctrl-backquote").settle();
+        app.key("ctrl-backquote").settle().advance(Terminals.SIZE_REST).settle();
         int id = shown(app).id();
         var pid = Terminals.Tab.pid(id);
         for (int i = 0; i < 5000; i++) {

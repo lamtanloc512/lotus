@@ -747,7 +747,8 @@ public final class Interaction {
                 yield state;
             }
             case Paste(var t, var files) when focusedGrid(state, measured).isPresent() -> {
-                focusedGrid(state, measured).get().on().paste().ifPresent(f -> out.add(new Send<>(f.apply(t))));
+                var pasted = files.isEmpty() ? t : shellWords(files);
+                focusedGrid(state, measured).get().on().paste().ifPresent(f -> out.add(new Send<>(f.apply(pasted))));
                 yield state;
             }
             case Compose(var t, var cursor, var start, var end) -> edit(single(state), measured, text, out, false,
@@ -1530,7 +1531,7 @@ public final class Interaction {
         if (grid.isPresent()) {
             var on = grid.get().on();
             if (on.paste().isPresent() && EditKeys.of(k, platform).filter(EditKeys.Paste.class::isInstance).isPresent()) {
-                out.add(new RequestPaste<>());
+                out.add(new RequestPaste<>(true));
                 return state;
             }
             var heard = on.key().flatMap(f -> f.apply(k));
@@ -1800,6 +1801,26 @@ public final class Interaction {
         }
         return edit(s, measured, text, out, false, e -> e.insert(t),
                 (e, ed) -> ed.assist().options().indentPaste() ? e.pasteIndented(t) : e.insert(t));
+    }
+
+    /**
+     * Files pasted into a grid (a terminal), as a shell reads them: each path with its spaces and the shell's special
+     * characters escaped by a backslash, one space between them.
+     */
+    static String shellWords(List<java.nio.file.Path> files) {
+        var out = new StringBuilder();
+        for (var file : files) {
+            if (!out.isEmpty()) {
+                out.append(' ');
+            }
+            for (char c : file.toString().toCharArray()) {
+                if (" \t'\"\\$`!&*()[]{}<>|;?~#".indexOf(c) >= 0) {
+                    out.append('\\');
+                }
+                out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     /** What the focused editor makes of pasted files, when it takes them. */
