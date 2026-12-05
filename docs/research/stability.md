@@ -158,7 +158,9 @@ What changed:
 
 - **Sessions saved by blocks** ([ADR 0060](../adr/0060-sessions-saved-by-blocks.md)). Each text of a session file is written once, and a file's later versions as their line edits; a later save adds a block of what changed. At 2,000 items with 100 files edited in 5 turns, the file went from 14,338 KB to 879 KB, encoding from 41.2 to 3.4 ms, reading it back from 66.0 to 4.2 ms, and a turn's save from 14 MB written to a 4 KB block.
 
-Still growing with the transcript: the view (6.2 ms of building and comparing parts), the layout (2.3 ms), and the first step on each new tree, which builds its `Index` and shifts the scrolled conversation by its offset, every box in it. A wheel step builds a shifted tree too.
+- **A windowed transcript** ([ADR 0061](../adr/0061-windowed-transcript.md)). The conversation's column measures every item but places only those within a view's height of what is shown: 360 boxes at 2,000 and at 8,000 items. Scrolling past them lays the same tree out again without the view. At 2,000 items: refresh 13.3 → 0.40 ms, wheel step 8.2 → 0.08 ms, view 6.1 → 3.4 ms, layout 2.3 → 1.0 ms, heap 39 → 31 MB. At 8,000 items: refresh 128 → 0.39 ms, wheel step 55 → 0.09 ms, view 26 → 8.6 ms, layout 15 → 4.1 ms, heap 117 → 86 MB.
+
+Still growing with the transcript: the view (memo lookups for every item, 8.6 ms at 8,000 items) and the layout (the measured size of every item, 4.1 ms). The runtime's steps no longer do.
 
 ### Memory
 
@@ -194,9 +196,9 @@ The abort is `NSInternalInconsistencyException`, "setting the main menu on a non
 - **The minutes-long jdtls import did not reproduce.** A cold import of the ezyfox copy was ready at 4 to 5 s and done building at about 8 s.
 - **Still over the 50 ms budget:**
   - the first frame of a heavy transcript, 204 ms cold, once per session opened;
-  - showing 2,000 references, 124 ms, and typing with the list open, 27.6 ms (the list lays out every row: it needs a windowed list);
+  - showing 2,000 references, 124 ms, and typing with the list open, 27.6 ms (the list places every row: it could be a windowed column, ADR 0061);
   - opening a review of 80 files, 124 ms.
-- **The transcript's cost grows with its length.** Every item is viewed and laid out each frame: 500 items stream at 20 ms a frame.
+- **The transcript's view and layout still grow with its length,** by about 1 µs and 0.5 µs an item (ADR 0061).
 - **Not done:**
   - the per-request `codex exec` fallback has no stall limit;
   - the full text of a capped tool output is not kept anywhere;

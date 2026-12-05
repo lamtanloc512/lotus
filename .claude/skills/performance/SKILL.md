@@ -28,6 +28,7 @@ longer?** If yes, it is a bug, even when today's numbers look fine. Each rule be
 - A record that copies its collections on construction (`List.copyOf`, `Map.copyOf`) gives a new identity each time:
   intern it where it is read (`lastChanges`), or the memo misses on every frame.
 - Equal state draws nothing: `Loop.frame()` returns early when state, fault and staleness are unchanged.
+- A list that grows with the session places only what is near the view: a windowed column (`windowed()`, ADR 0061). Placed boxes, the `Index` and every runtime step (tick, move, wheel, refresh) then cost the same at 500 items and at 8,000.
 - A tree transform returns its input when nothing changes below it (`Scrolling.shift` keeps unmoved boxes), so
   structure is shared, not copied.
 

@@ -98,6 +98,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0058 Settings](docs/adr/0058-settings.md): settings as data (`Setting`, `SettingsCatalog`, `Options`) on Zed's pages with a search; `settings.json` with Zed's keys, a project's over the user's.
 - [0059 Incremental frames](docs/adr/0059-incremental-frames.md): the same node instance is the same layout (`Layout.measure` with the last `Measured`, `LayoutReuseLawsTest`); views memoize unchanged parts on what they read (`HarnessView.PARTS`); a frame with no new state draws nothing; `Index`, one walk per laid-out tree.
 - [0060 Sessions saved by blocks](docs/adr/0060-sessions-saved-by-blocks.md): format 6 writes each text once and a file's later versions as line edits (`TextDelta`); a session is written whole once per run, then a block of what changed per save (`SessionCodec.append`, `SessionFiles`); a block cut short is passed over; the last line names the title and counts.
+- [0061 Windowed transcript](docs/adr/0061-windowed-transcript.md): `Style.windowed` measures every keyed child of a column in a scrolling box but places only those near the view (`Windows`, `Measured.windows`); `Loop.window` lays the tree out again without the view when scrolling passes them; `Stage` lets no returning child enter or leave.
 
 ## Modules
 

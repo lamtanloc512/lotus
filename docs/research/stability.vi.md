@@ -158,7 +158,9 @@ Output của tool được giữ tối đa 64 KB, đầu và đuôi. Với một
 
 - **Phiên lưu theo khối** ([ADR 0060](../adr/0060-sessions-saved-by-blocks.vi.md)). Mỗi text của một file phiên được ghi một lần, và các phiên bản sau của một file được ghi thành các chỉnh sửa theo dòng; một lần lưu sau thêm một khối những gì đã đổi. Ở 2.000 mục với 100 file được sửa trong 5 lượt, file giảm từ 14.338 KB xuống 879 KB, mã hoá từ 41,2 xuống 3,4 ms, đọc lại từ 66,0 xuống 4,2 ms, và một lần lưu của một lượt từ ghi 14 MB xuống một khối 4 KB.
 
-Vẫn tăng theo transcript: view (6,2 ms dựng và so các phần), layout (2,3 ms), và bước đầu trên mỗi cây mới, bước dựng `Index` và dịch cuộc hội thoại đang cuộn theo offset của nó, từng box một. Một bước lăn chuột cũng dựng một cây đã dịch.
+- **Transcript theo cửa sổ** ([ADR 0061](../adr/0061-windowed-transcript.vi.md)). Cột của cuộc hội thoại đo mọi mục nhưng chỉ đặt những mục trong khoảng một chiều cao view quanh phần đang hiện: 360 box ở 2.000 và ở 8.000 mục. Cuộn vượt qua chúng thì layout lại cùng cây không cần view. Ở 2.000 mục: refresh 13,3 → 0,40 ms, bước lăn chuột 8,2 → 0,08 ms, view 6,1 → 3,4 ms, layout 2,3 → 1,0 ms, heap 39 → 31 MB. Ở 8.000 mục: refresh 128 → 0,39 ms, bước lăn chuột 55 → 0,09 ms, view 26 → 8,6 ms, layout 15 → 4,1 ms, heap 117 → 86 MB.
+
+Vẫn tăng theo transcript: view (tra memo cho mọi mục, 8,6 ms ở 8.000 mục) và layout (kích thước đã đo của mọi mục, 4,1 ms). Các bước của runtime thì không còn.
 
 ### Bộ nhớ
 
@@ -194,9 +196,9 @@ Lần abort là `NSInternalInconsistencyException`, "setting the main menu on a 
 - **Lần import jdtls kéo dài vài phút không tái hiện được.** Import lạnh bản sao ezyfox sẵn sàng sau 4 tới 5 s và build xong sau khoảng 8 s.
 - **Vẫn vượt ngân sách 50 ms:**
   - frame đầu của một transcript nặng, 204 ms lúc lạnh, một lần mỗi phiên được mở;
-  - hiện 2.000 tham chiếu, 124 ms, và gõ khi danh sách đang mở, 27,6 ms (danh sách dàn mọi hàng: cần một danh sách theo cửa sổ);
+  - hiện 2.000 tham chiếu, 124 ms, và gõ khi danh sách đang mở, 27,6 ms (danh sách đặt mọi hàng: có thể là một cột theo cửa sổ, ADR 0061);
   - mở review 80 file, 124 ms.
-- **Chi phí của transcript tăng theo độ dài.** Mọi mục được view và dàn mỗi frame: 500 mục stream ở 20 ms một frame.
+- **View và layout của transcript vẫn tăng theo độ dài,** khoảng 1 µs và 0,5 µs một mục (ADR 0061).
 - **Chưa làm:**
   - đường dự phòng `codex exec` theo từng yêu cầu chưa có giới hạn khi nghẽn;
   - toàn văn của một output tool bị cắt không được giữ ở đâu;

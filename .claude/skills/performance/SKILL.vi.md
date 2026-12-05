@@ -23,6 +23,7 @@ phiên 2.000 mục tốn 60 đến 80 ms mỗi frame (xem `docs/research/stabili
 - Một record sao chép collection khi tạo (`List.copyOf`, `Map.copyOf`) sẽ có danh tính mới mỗi lần: intern nó ở nơi
   đọc (`lastChanges`), nếu không memo sẽ miss ở mọi frame.
 - State bằng nhau thì không vẽ gì: `Loop.frame()` trả về sớm khi state, lỗi và độ cũ không đổi.
+- Một danh sách lớn dần theo phiên chỉ đặt những gì gần view: một cột theo cửa sổ (`windowed()`, ADR 0061). Box được đặt, `Index` và mọi bước của runtime (tick, di chuyển, lăn chuột, refresh) khi đó tốn như nhau ở 500 mục và ở 8.000.
 - Một phép biến đổi cây trả về chính đầu vào khi bên dưới không có gì đổi (`Scrolling.shift` giữ các box không di
   chuyển), để cấu trúc được dùng chung chứ không bị sao chép.
 

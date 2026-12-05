@@ -100,6 +100,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0058 Cài đặt](docs/adr/0058-settings.vi.md): cài đặt là dữ liệu (`Setting`, `SettingsCatalog`, `Options`) trên các trang của Zed, có tìm kiếm; `settings.json` dùng key của Zed, của project đè của người dùng.
 - [0059 Frame tăng dần](docs/adr/0059-incremental-frames.vi.md): cùng instance node là cùng layout (`Layout.measure` với `Measured` trước, `LayoutReuseLawsTest`); view memo các phần không đổi theo những gì chúng đọc (`HarnessView.PARTS`); frame không có state mới thì không vẽ gì; `Index`, một lượt đi cho mỗi cây đã layout.
 - [0060 Phiên lưu theo khối](docs/adr/0060-sessions-saved-by-blocks.vi.md): định dạng 6 ghi mỗi text một lần và các phiên bản sau của một file thành các chỉnh sửa theo dòng (`TextDelta`); một phiên được ghi toàn bộ một lần cho mỗi lần chạy, rồi một khối những gì đã đổi cho mỗi lần lưu (`SessionCodec.append`, `SessionFiles`); khối bị cắt dở thì được bỏ qua; dòng cuối ghi tiêu đề và các số đếm.
+- [0061 Transcript theo cửa sổ](docs/adr/0061-windowed-transcript.vi.md): `Style.windowed` đo mọi con có key của một cột trong box cuộn nhưng chỉ đặt những con gần phần đang hiện (`Windows`, `Measured.windows`); `Loop.window` layout lại cây không cần view khi cuộn vượt qua chúng; `Stage` không cho con nào quay lại vào hay ra.
 
 ## Module
 
