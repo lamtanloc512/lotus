@@ -73,4 +73,12 @@ class JwmInputTest {
         assertThat(JwmInput.mouseCursor(lotus.api.Cursor.HAND)).isEqualTo(io.github.humbleui.jwm.MouseCursor.POINTING_HAND);
         assertThat(JwmInput.mouseCursor(lotus.api.Cursor.TEXT)).isEqualTo(io.github.humbleui.jwm.MouseCursor.IBEAM);
     }
+
+    @Example
+    void theUserActingIsInputAndTheWindowsOwnEventsAreNot() {
+        assertThat(JwmInput.isInput(new io.github.humbleui.jwm.EventMouseMove(10, 10, 0, 0, 0, 0))).isTrue();
+        assertThat(JwmInput.isInput(new io.github.humbleui.jwm.EventMouseScroll(0, 30, 0, 0, 0, 1, 1, 0))).isTrue();
+        assertThat(JwmInput.isInput(io.github.humbleui.jwm.EventFrame.INSTANCE)).isFalse();
+        assertThat(JwmInput.isInput(io.github.humbleui.jwm.EventWindowFocusOut.INSTANCE)).isFalse();
+    }
 }

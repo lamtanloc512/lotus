@@ -76,6 +76,18 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     /** The window's layer when it draws on a render thread ({@link MetalLayer}), else null. */
     private final MetalLayer metal;
     private final io.github.humbleui.skija.PictureRecorder recorder = new io.github.humbleui.skija.PictureRecorder();
+    /** Whether the next frame was asked for because the picture may have changed; else it shows the last again. */
+    private boolean changed = true;
+    /** Until when ({@link System#nanoTime}) frames keep coming after the user's last input; see {@link #KEEP_ALIVE}. */
+    private long keepAliveUntil;
+
+    /**
+     * How long after the user's last input the window presents a frame on every refresh, the last picture again
+     * when nothing changed: a display that lowers its rate when frames stop (ProMotion) is at its full rate when
+     * the next change comes. Off with {@code -Dlotus.keepAlive=false}, and on layers drawn on the UI thread.
+     */
+    static final java.time.Duration KEEP_ALIVE = java.time.Duration.ofSeconds(1);
+    private static final boolean KEEPS_ALIVE = !"false".equals(System.getProperty("lotus.keepAlive"));
 
     /** The open windows, for {@link Desktop#quit()}. */
     private static final java.util.List<Host<?, ?>> OPEN = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -149,7 +161,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             return;
         }
         feed(new Interaction.KeyDown(keystroke));
-        window.requestFrame();
+        requestFrame();
     }
 
     /** Closes every open window. UI thread only. */
@@ -163,7 +175,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     private void requestClose() {
         if (closeRequest.isPresent()) {
             loop.send(closeRequest.get());
-            window.requestFrame();
+            requestFrame();
         } else {
             close();
         }
@@ -177,6 +189,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         probe.begin(event instanceof EventFrameSkija || event instanceof EventFrame ? "frame" : "event",
                 Fault.nameOf(event));
         try {
+            keepAlive(event);
             handle(event);
         } catch (RuntimeException | Error e) { // a host bug or a native call that failed: the next event comes as usual
             survive(Fault.of(Fault.Phase.INPUT, Fault.nameOf(event), e));
@@ -191,7 +204,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         if (Report.fault(fault)) {
             loop.tell(fault);
             if (!closed) {
-                window.requestFrame();
+                requestFrame();
             }
         }
     }
@@ -208,7 +221,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 .ifPresent(modifiers -> feed(new Interaction.Held(modifiers)));
         switch (event) {
             case EventFrameSkija f -> paint(f.getSurface().getCanvas());
-            case EventFrame _ when metal != null -> record();
+            case EventFrame _ when metal != null -> frame();
             case EventWindowResize r -> resize(r.getContentWidth(), r.getContentHeight());
             case EventWindowScreenChange _ -> {
                 scale = window.getScreen().getScale();
@@ -261,6 +274,37 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             default -> {
             }
         }
+    }
+
+    /** A frame on the render thread: recorded anew when something asked for it, else the last picture again. */
+    private void frame() {
+        if (changed) {
+            changed = false;
+            record();
+        } else {
+            metal.repeat();
+        }
+        if (System.nanoTime() - keepAliveUntil < 0) {
+            window.requestFrame();
+        }
+    }
+
+    /** The user acted: frames keep coming for {@link #KEEP_ALIVE}, whether or not the picture changes. */
+    private void keepAlive(Event event) {
+        if (metal == null || !KEEPS_ALIVE || !JwmInput.isInput(event)) {
+            return;
+        }
+        boolean alive = System.nanoTime() - keepAliveUntil < 0;
+        keepAliveUntil = System.nanoTime() + KEEP_ALIVE.toNanos();
+        if (!alive) {
+            window.requestFrame();
+        }
+    }
+
+    /** Asks for a frame because the picture may have changed. */
+    private void requestFrame() {
+        changed = true;
+        window.requestFrame();
     }
 
     /** Records the frame as a picture at the layer's size and hands it to the render thread. */
@@ -348,7 +392,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             // the first swap can land before the window system has mapped the window (seen with Mesa on X11,
             // where it shows shifted); one more frame puts the right pixels up
             shown = true;
-            window.requestFrame();
+            requestFrame();
         }
     }
 
@@ -382,7 +426,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     private void resize(int deviceWidth, int deviceHeight) {
         loop.resize(Size.of(Math.max(0, deviceWidth) / scale, Math.max(0, deviceHeight) / scale));
         feed(new Interaction.Refresh());
-        window.requestFrame();
+        requestFrame();
     }
 
     /** A Control-click is held: its release is not a click. */
@@ -414,7 +458,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         }
         double wait = next.getAsDouble() - now();
         if (wait <= 1.0 / 120) {
-            window.requestFrame();
+            requestFrame();
             return;
         }
         Thread.ofVirtual().start(() -> {
@@ -426,7 +470,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             }
             App.runOnUIThread(() -> {
                 if (!closed && generation == wakeGeneration) {
-                    window.requestFrame();
+                    requestFrame();
                 }
             });
         });
@@ -441,7 +485,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         sent |= perform(event);
         boolean changed = sent || !input.equals(before);
         if (changed && !(event instanceof Interaction.Refresh) && !(event instanceof Interaction.Tick)) {
-            window.requestFrame();
+            requestFrame();
         }
     }
 
@@ -496,7 +540,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     private void wake() {
         App.runOnUIThread(() -> {
             if (!closed) {
-                window.requestFrame();
+                requestFrame();
             }
         });
     }

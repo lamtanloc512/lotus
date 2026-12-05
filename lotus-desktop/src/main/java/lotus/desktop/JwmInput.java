@@ -40,6 +40,17 @@ final class JwmInput {
         return new Interaction.Wheel(Point.of(e._x / scale, e._y / scale), -e._deltaX / scale, -e._deltaY / scale);
     }
 
+    /** Whether {@code event} is the user acting: a key, typed text, the pointer, the wheel or a finger. */
+    static boolean isInput(Event event) {
+        return switch (event) {
+            case EventKey _, EventMouseMove _, EventMouseButton _, EventMouseScroll _ -> true;
+            case io.github.humbleui.jwm.EventTextInput _, io.github.humbleui.jwm.EventTextInputMarked _ -> true;
+            case io.github.humbleui.jwm.EventTouchStart _, io.github.humbleui.jwm.EventTouchMove _,
+                 io.github.humbleui.jwm.EventTouchEnd _, io.github.humbleui.jwm.EventTouchCancel _ -> true;
+            default -> false;
+        };
+    }
+
     /**
      * The modifier keys held after {@code event}, if it tells: every mouse event and key event carries the mask,
      * and losing focus lets go of all (a key released elsewhere is never seen). Other events say nothing.

@@ -26,21 +26,39 @@ import java.util.function.Consumer;
  *
  * <p>Resource (OOP). The GPU context, the drawable and the layer's size are used under one lock, by one thread at a
  * time: the render thread, or the UI thread for a frame it draws itself. {@link #submit}, {@link #attach},
- * {@link #resize}, {@link #reconfigure} and {@link #close} are UI thread only. Frames are numbered as they are
- * submitted, and one older than the last drawn is dropped. Closing stops the render thread first. {@code
+ * {@link #resize}, {@link #reconfigure}, {@link #repeat} and {@link #close} are UI thread only. Frames are numbered
+ * as they are submitted, and one older than the last drawn is dropped; a repeat shows the last picture drawn again
+ * and takes the number of the last frame submitted. Closing stops the render thread first. {@code
  * -Dlotus.renderThread=false} keeps every frame on the UI thread (JWM's own {@code LayerMetalSkija}).
  */
 final class MetalLayer extends LayerMetal {
 
     /**
-     * A recorded frame and its number, owned by whoever holds it until it is closed; {@code recordNanos} and
+     * A recorded frame and its number, owned by whoever holds it until it is closed, unless the layer kept its
+     * picture as the one on screen; a frame with no picture shows that one again. {@code recordNanos},
      * {@code submittedAt} ({@link System#nanoTime}) and {@code path} are for the render log.
      */
-    private record Frame(long number, Picture picture, long recordNanos, long submittedAt, String path)
-            implements AutoCloseable {
+    private static final class Frame implements AutoCloseable {
+        final long number;
+        final Picture picture;
+        final long recordNanos;
+        final long submittedAt;
+        final String path;
+        volatile boolean kept;
+
+        Frame(long number, Picture picture, long recordNanos, long submittedAt, String path) {
+            this.number = number;
+            this.picture = picture;
+            this.recordNanos = recordNanos;
+            this.submittedAt = submittedAt;
+            this.path = path;
+        }
+
         @Override
         public void close() {
-            picture.close();
+            if (picture != null && !kept) {
+                picture.close();
+            }
         }
     }
 
@@ -49,6 +67,7 @@ final class MetalLayer extends LayerMetal {
     private final SurfaceProps props = new SurfaceProps(PixelGeometry.UNKNOWN);
     private DirectContext context; // under gpu
     private ColorSpace colorSpace; // under gpu
+    private Picture shown; // under gpu: the picture of the last frame drawn, for repeat()
     private Presenter<Frame> presenter;
     private long submitted; // UI thread
     private long drawn; // under gpu
@@ -170,27 +189,39 @@ final class MetalLayer extends LayerMetal {
         presenter.offer(frame);
     }
 
+    /**
+     * Presents the frame on screen again, on the render thread, unless a newer frame waits there: a display that
+     * lowers its refresh rate when no frame comes (ProMotion) stays at its full rate while the user acts.
+     */
+    void repeat() {
+        presenter.offerIfEmpty(new Frame(submitted, null, 0, System.nanoTime(), "repeat"));
+    }
+
     private void draw(Frame frame) {
         long start = System.nanoTime();
         gpu.lock();
         try {
             long locked = System.nanoTime();
-            if (frame.number() <= drawn || context == null || _width <= 0 || _height <= 0) {
+            boolean again = frame.picture == null;
+            var picture = again ? shown : frame.picture;
+            boolean older = again ? frame.number < drawn : frame.number <= drawn;
+            if (older || context == null || picture == null || _width <= 0 || _height <= 0) {
                 if (LOG) {
-                    log("frame " + frame.number() + " skipped: " + (frame.number() <= drawn ? "older than frame "
-                            + drawn : context == null ? "no context" : "size " + _width + "x" + _height));
+                    log("frame " + frame.number + " skipped: " + (older ? "older than frame "
+                            + drawn : context == null ? "no context" : picture == null ? "nothing shown yet"
+                            : "size " + _width + "x" + _height));
                 }
                 return;
             }
-            long dropped = frame.number() - drawn - 1;
-            drawn = frame.number();
+            long dropped = again ? 0 : frame.number - drawn - 1;
+            drawn = frame.number;
             long pool = autoreleasePoolPush();
             long texture = nextDrawableTexturePtr();
             long acquired = System.nanoTime();
             if (texture == 0) {
                 autoreleasePoolPop(pool);
                 if (LOG) {
-                    log("frame " + frame.number() + " skipped: no drawable");
+                    log("frame " + frame.number + " skipped: no drawable");
                 }
                 return;
             }
@@ -198,20 +229,27 @@ final class MetalLayer extends LayerMetal {
             try (var target = BackendRenderTarget.makeMetal(_width, _height, texture);
                  var surface = Surface.wrapBackendRenderTarget(context, target, SurfaceOrigin.TOP_LEFT,
                          ColorType.BGRA_8888, colorSpace, props)) {
-                surface.getCanvas().drawPicture(frame.picture());
+                surface.getCanvas().drawPicture(picture);
                 context.flushAndSubmit(surface);
                 replayed = System.nanoTime();
                 swapBuffers();
             } finally {
                 autoreleasePoolPop(pool);
             }
+            if (frame.picture != null && frame.picture != shown) {
+                if (shown != null) {
+                    shown.close();
+                }
+                shown = frame.picture;
+                frame.kept = true;
+            }
             if (LOG) {
                 long end = System.nanoTime();
                 log(String.format(java.util.Locale.ROOT, "frame %d %s %dx%d record %.2f queued %.2f lock %.2f"
                                 + " drawable %.2f draw+flush %.2f present %.2f total %.2f ms dropped %d",
-                        frame.number(), frame.path(), _width, _height, ms(frame.recordNanos()),
-                        ms(start - frame.submittedAt()), ms(locked - start), ms(acquired - locked),
-                        ms(replayed - acquired), ms(end - replayed), ms(end - frame.submittedAt() + frame.recordNanos()),
+                        frame.number, frame.path, _width, _height, ms(frame.recordNanos),
+                        ms(start - frame.submittedAt), ms(locked - start), ms(acquired - locked),
+                        ms(replayed - acquired), ms(end - replayed), ms(end - frame.submittedAt + frame.recordNanos),
                         dropped));
             }
         } finally {
@@ -245,6 +283,10 @@ final class MetalLayer extends LayerMetal {
             if (colorSpace != null) {
                 colorSpace.close();
                 colorSpace = null;
+            }
+            if (shown != null) {
+                shown.close();
+                shown = null;
             }
         } finally {
             gpu.unlock();

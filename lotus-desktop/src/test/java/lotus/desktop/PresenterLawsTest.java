@@ -101,4 +101,45 @@ class PresenterLawsTest {
         assertThat(first.closes()).hasValue(1);
         assertThat(next.closes()).hasValue(1);
     }
+
+    @Example
+    void anOfferIfEmptyNeverReplacesAWaitingFrame() throws InterruptedException {
+        var drawing = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var drawn = Collections.synchronizedList(new ArrayList<Integer>());
+        var allDrawn = new CountDownLatch(3);
+        var secondTaken = new CountDownLatch(1);
+        var presenter = new Presenter<Frame>("test-render", f -> {
+            drawing.countDown();
+            if (f.number() == 2) {
+                secondTaken.countDown();
+            }
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            drawn.add(f.number());
+            allDrawn.countDown();
+        }, e -> {
+            throw new AssertionError(e);
+        });
+        var first = new Frame(1);
+        presenter.offer(first);
+        assertThat(drawing.await(5, TimeUnit.SECONDS)).isTrue();
+        var waiting = new Frame(2);
+        presenter.offer(waiting);
+        var repeat = new Frame(3);
+        assertThat(presenter.offerIfEmpty(repeat)).isFalse();
+        assertThat(repeat.closes()).hasValue(1);
+        release.countDown();
+        assertThat(secondTaken.await(5, TimeUnit.SECONDS)).isTrue();
+        var again = new Frame(4);
+        assertThat(presenter.offerIfEmpty(again)).isTrue();
+        assertThat(allDrawn.await(5, TimeUnit.SECONDS)).isTrue();
+        presenter.close();
+
+        assertThat(drawn).containsExactly(1, 2, 4);
+        assertThat(List.of(first, waiting, again)).allSatisfy(f -> assertThat(f.closes()).hasValue(1));
+    }
 }

@@ -10,10 +10,11 @@ import java.util.function.Consumer;
  * one waits in a single slot, and a newer offer replaces it. The window never shows a frame older than one it
  * showed, and the UI thread never waits for the GPU.
  *
- * <p>Engine (OOP). {@link #offer}, {@link #idle} and {@link #close} may be called from any thread; {@code draw}
- * runs on the presenter's thread, {@code failed} on the thread that met the failure. Laws (`PresenterLawsTest`): every offered frame is closed exactly
- * once, drawn or not; frames are drawn in the order they were offered, each at most once; once the thread is idle,
- * the last frame offered has been drawn; after {@link #close} nothing more is drawn.
+ * <p>Engine (OOP). {@link #offer}, {@link #offerIfEmpty}, {@link #idle} and {@link #close} may be called from any
+ * thread; {@code draw} runs on the presenter's thread, {@code failed} on the thread that met the failure. Laws
+ * (`PresenterLawsTest`): every offered frame is closed exactly once, drawn or not; frames are drawn in the order
+ * they were offered, each at most once; once the thread is idle, the last frame offered has been drawn;
+ * {@link #offerIfEmpty} never replaces a waiting frame; after {@link #close} nothing more is drawn.
  *
  * @param <F> a frame; closing it frees what it holds
  */
@@ -57,6 +58,30 @@ final class Presenter<F extends AutoCloseable> implements AutoCloseable {
             lock.unlock();
         }
         free(replaced);
+    }
+
+    /**
+     * Hands {@code frame} to the thread only if no frame waits there, so it never replaces one; else closes it.
+     *
+     * @return whether the frame was taken
+     */
+    boolean offerIfEmpty(F frame) {
+        Objects.requireNonNull(frame, "frame");
+        boolean taken;
+        lock.lock();
+        try {
+            taken = !closed && waiting == null;
+            if (taken) {
+                waiting = frame;
+                changed.signalAll();
+            }
+        } finally {
+            lock.unlock();
+        }
+        if (!taken) {
+            free(frame);
+        }
+        return taken;
     }
 
     /** Whether no frame waits and none is being drawn. */
