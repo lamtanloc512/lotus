@@ -579,4 +579,30 @@ public final class Disk {
         Files.writeString(file, out, StandardCharsets.UTF_8);
         return file;
     }
+
+    /**
+     * Adds {@code path} to the repository's {@code info/exclude} under {@code top}, the working tree's top folder:
+     * ignored in this clone only, never committed. In a linked worktree it is the main repository's, as git reads it.
+     */
+    static Path exclude(Path top, Path path) throws IOException {
+        var dotGit = top.resolve(".git");
+        Path git = dotGit;
+        if (Files.isRegularFile(dotGit)) { // a linked worktree: "gitdir: <main>/.git/worktrees/<name>"
+            var gitdir = Files.readString(dotGit, StandardCharsets.UTF_8).strip();
+            var dir = top.resolve(gitdir.substring(gitdir.indexOf(':') + 1).strip()).normalize();
+            var common = dir.resolve("commondir");
+            git = Files.isRegularFile(common)
+                    ? dir.resolve(Files.readString(common, StandardCharsets.UTF_8).strip()).normalize() : dir;
+        }
+        var file = git.resolve("info").resolve("exclude");
+        Files.createDirectories(file.getParent());
+        var line = "/" + top.relativize(path).toString().replace('\\', '/') + (Files.isDirectory(path) ? "/" : "");
+        var text = Files.exists(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
+        if (text.lines().anyMatch(l -> l.strip().equals(line))) {
+            return file;
+        }
+        var out = text.isEmpty() || text.endsWith("\n") ? text + line + "\n" : text + "\n" + line + "\n";
+        Files.writeString(file, out, StandardCharsets.UTF_8);
+        return file;
+    }
 }

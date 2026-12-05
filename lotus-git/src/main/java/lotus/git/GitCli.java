@@ -416,6 +416,34 @@ public final class GitCli implements GitPort {
     }
 
     @Override
+    public void pull(Path root, boolean rebase) throws IOException {
+        var engine = timeout.compareTo(PUSH_TIMEOUT) < 0 ? withTimeout(PUSH_TIMEOUT) : this;
+        engine.write(root, rebase ? Git.Args.PULL_REBASE : Git.Args.PULL, null);
+    }
+
+    @Override
+    public void forcePush(Path root, String remote, String branch) throws IOException {
+        var engine = timeout.compareTo(PUSH_TIMEOUT) < 0 ? withTimeout(PUSH_TIMEOUT) : this;
+        engine.write(root, Git.Args.forcePush(remote, branch), null);
+    }
+
+    @Override
+    public void stash(Path root) throws IOException {
+        // stash runs "git clean -- :/" itself, a magic pathspec that literal pathspecs would leave every file behind
+        withEnvironment(Map.of("GIT_LITERAL_PATHSPECS", "0")).write(root, Git.Args.STASH, null);
+    }
+
+    @Override
+    public void unstash(Path root) throws IOException {
+        withEnvironment(Map.of("GIT_LITERAL_PATHSPECS", "0")).write(root, Git.Args.STASH_POP, null);
+    }
+
+    @Override
+    public void uncommit(Path root) throws IOException {
+        write(root, Git.Args.UNCOMMIT, null);
+    }
+
+    @Override
     public void addWorktree(Path root, Path at, String branch, String base) throws IOException {
         write(root, Git.Args.addWorktree(at, branch, base), null);
     }

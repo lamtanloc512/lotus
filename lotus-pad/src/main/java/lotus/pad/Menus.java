@@ -40,8 +40,8 @@ final class Menus {
 
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
-            Project, Branches, GitFile, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout, TerminalTab,
-            Selection, Controls, AddToAgent, AgentRow {
+            Project, Branches, GitFile, GitFolder, GitBulk, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout,
+            TerminalTab, Selection, Controls, AddToAgent, AgentRow {
     }
 
     /** The Customize section's +: what may be added for the agent ({@link Customize}). */
@@ -89,9 +89,35 @@ final class Menus {
     /**
      * A file in the git panel, by its path in the repository: on the staged side or not, untracked, in conflict.
      */
-    record GitFile(String path, boolean staged, boolean untracked, boolean conflict) implements Target {
+    record GitFile(String path, boolean staged, boolean untracked, boolean conflict, boolean hasStaged,
+                   boolean hasUnstaged) implements Target {
         GitFile {
             Objects.requireNonNull(path, "path");
+        }
+
+        /** On one side only: the side the row is on. */
+        GitFile(String path, boolean staged, boolean untracked, boolean conflict) {
+            this(path, staged, untracked, conflict, staged, !staged);
+        }
+    }
+
+    /**
+     * A folder of the git panel's tree, by its path in the repository, with the changes below it: those not staged,
+     * those staged (by their paths) and whether the folder's row is on the staged side.
+     */
+    record GitFolder(String path, List<String> unstaged, List<String> staged, boolean stagedSide) implements Target {
+        GitFolder {
+            Objects.requireNonNull(path, "path");
+            unstaged = List.copyOf(unstaged);
+            staged = List.copyOf(staged);
+        }
+    }
+
+    /** The git panel's Stage All menu: everything not staged, and everything staged, by path. */
+    record GitBulk(List<String> unstaged, List<String> staged) implements Target {
+        GitBulk {
+            unstaged = List.copyOf(unstaged);
+            staged = List.copyOf(staged);
         }
     }
 
@@ -173,7 +199,8 @@ final class Menus {
     /** Messages of the menus. */
     sealed interface Msg extends Pad.Msg permits ShowMenu, CloseMenu, Reveal, Trash, Copy, CloseOthers, CloseRight,
             CloseSaved, NewFileIn, Mention, PickOne, PickMore, PickRange, DeleteSession, Done, CloseLeft, CloseAll, Pin, RevealInPanel, OpenDefault,
-            OpenTerminal, CopyTrimmed, NewFolderIn, RenameStart, NameText, NameConfirm, Duplicate, DeleteAsk, Delete, Ignore, FileDone {
+            OpenTerminal, CopyTrimmed, NewFolderIn, RenameStart, NameText, NameConfirm, Duplicate, DeleteAsk, Delete, Ignore, Exclude,
+            FileDone {
     }
 
     /** Close the tabs left of {@code index} (pinned and unsaved ones stay). */
@@ -246,6 +273,10 @@ final class Menus {
 
     /** Add {@code path} to the folder's .gitignore. */
     record Ignore(Path path) implements Msg {
+    }
+
+    /** Add {@code path} to the repository's {@code .git/info/exclude}: ignored here only, never committed. */
+    record Exclude(Path path) implements Msg {
     }
 
     /**
@@ -385,6 +416,11 @@ final class Menus {
             }
             case Ignore(var path) -> Next.of(m, file("Add " + path.getFileName() + " to .gitignore", path,
                     () -> Disk.ignore(m.root(), path)));
+            case Exclude(var path) -> {
+                var top = m.projects().changes().repo().map(Changes.Repo::top).orElse(m.root());
+                yield Next.of(m, file("Add " + path.getFileName() + " to .git/info/exclude", path,
+                        () -> Disk.exclude(top, path)));
+            }
             case FileDone(var what, var from, var result) -> result.fold(made -> {
                 if (what.startsWith("Rename")) { // tabs of the renamed file (or of files in the renamed folder) follow
                     var docs = new java.util.ArrayList<Pad.Tab>();
@@ -800,31 +836,70 @@ final class Menus {
                             .enabled(m.projects().owner(m.root()).map(o -> !o.equals(folder)).orElse(true)));
                 }
             }
-            case GitFile(var path, var staged, var untracked, var conflict) -> {
+            case GitFile(var path, var staged, var untracked, var conflict, var hasStaged, var hasUnstaged) -> {
                 var top = m.projects().changes().repo().map(Changes.Repo::top).orElse(m.root());
                 var file = top.resolve(path).normalize();
-                if (!untracked && !conflict) {
-                    out.add(item("Open Changes", new GitPanel.OpenDiff(path, staged)).icon(Icons.FILE_CODE));
-                }
-                out.add(item("Open File", new GitPanel.OpenFile(path)));
-                out.add(MenuEntry.separator());
                 if (staged) {
-                    out.add(item("Unstage Changes", new GitPanel.Unstage(List.of(path))).icon(Icons.MINUS));
+                    out.add(item("Unstage File", new GitPanel.Unstage(List.of(path))).icon(Icons.MINUS));
                 } else {
-                    out.add(item(conflict ? "Mark as Resolved" : "Stage Changes", new GitPanel.Stage(List.of(path)))
+                    out.add(item(conflict ? "Mark as Resolved" : "Stage File", new GitPanel.Stage(List.of(path)))
                             .icon(Icons.PLUS));
-                    if (!conflict) {
-                        out.add(item(untracked ? "Delete File…" : "Discard Changes…",
-                                new GitPanel.DiscardAsk(List.of(path))).icon(Icons.UNDO).destructive());
-                    }
                 }
+                if (!staged && !conflict) {
+                    out.add(item(untracked ? "Delete File…" : "Discard Changes…",
+                            new GitPanel.DiscardAsk(List.of(path))).icon(Icons.UNDO).destructive());
+                }
+                out.add(item("Trash File", new Trash(file)).icon(Icons.TRASH).enabled(!conflict));
+                out.add(MenuEntry.separator());
+                out.add(item("Unstaged Changes", new GitPanel.ReviewAt(path, false)).enabled(hasUnstaged && !conflict));
+                out.add(item("Staged Changes", new GitPanel.ReviewAt(path, true)).enabled(hasStaged && !conflict));
                 out.add(MenuEntry.separator());
                 out.add(item(finder, new Reveal(file)).icon(Icons.FOLDER_OPEN));
                 out.add(item("Copy Path", new Copy(file.toString())));
                 out.add(item("Copy Relative Path", new Copy(path)));
-                if (untracked) {
-                    out.add(item("Add to .gitignore", new Ignore(file)));
+                out.add(MenuEntry.separator());
+                out.add(item("Add to .gitignore", new Ignore(file)));
+                out.add(item("Add to .git/info/exclude", new Exclude(file)));
+                out.add(MenuEntry.separator());
+                out.add(item("Open Diff", new GitPanel.ReviewAt(path, staged)).icon(Icons.FILE_CODE)
+                        .enabled(!conflict));
+                out.add(item("Open File Diff", new GitPanel.OpenDiff(path, staged)).enabled(!untracked && !conflict));
+                out.add(item("View File", new GitPanel.OpenFile(path)));
+            }
+            case GitFolder(var path, var unstaged, var staged, var stagedSide) -> {
+                var top = m.projects().changes().repo().map(Changes.Repo::top).orElse(m.root());
+                var folder = top.resolve(path).normalize();
+                var all = java.util.stream.Stream.concat(unstaged.stream(), staged.stream()).distinct().toList();
+                if (!unstaged.isEmpty() && !stagedSide) {
+                    out.add(item("Stage Folder", new GitPanel.Stage(unstaged)).icon(Icons.PLUS));
                 }
+                if (!staged.isEmpty()) {
+                    out.add(item("Unstage Folder", new GitPanel.Unstage(staged)).icon(Icons.MINUS));
+                }
+                if (!unstaged.isEmpty() && !stagedSide) {
+                    out.add(item("Discard Folder…", new GitPanel.DiscardAsk(unstaged)).icon(Icons.UNDO).destructive());
+                }
+                out.add(item("Trash Folder", new Trash(folder)).icon(Icons.TRASH));
+                out.add(MenuEntry.separator());
+                out.add(item("Unstaged Changes", new GitPanel.ReviewAt(unstaged.isEmpty() ? path : unstaged.getFirst(),
+                        false)).enabled(!unstaged.isEmpty()));
+                out.add(item("Staged Changes", new GitPanel.ReviewAt(staged.isEmpty() ? path : staged.getFirst(), true))
+                        .enabled(!staged.isEmpty()));
+                out.add(MenuEntry.separator());
+                out.add(item(finder, new Reveal(folder)).icon(Icons.FOLDER_OPEN));
+                out.add(item("Copy Paths", new Copy(String.join("\n", all.stream()
+                        .map(p -> top.resolve(p).normalize().toString()).toList()))));
+                out.add(item("Copy Relative Paths", new Copy(String.join("\n", all))));
+                out.add(MenuEntry.separator());
+                out.add(item("Add to .gitignore", new Ignore(folder)));
+                out.add(item("Add to .git/info/exclude", new Exclude(folder)));
+            }
+            case GitBulk(var unstaged, var staged) -> {
+                out.add(item("Stage All", new GitPanel.Stage(unstaged)).icon(Icons.PLUS).enabled(!unstaged.isEmpty()));
+                out.add(item("Unstage All", new GitPanel.Unstage(staged)).icon(Icons.MINUS).enabled(!staged.isEmpty()));
+                out.add(MenuEntry.separator());
+                out.add(item("Discard All…", new GitPanel.DiscardAsk(unstaged)).icon(Icons.UNDO).destructive()
+                        .enabled(!unstaged.isEmpty()));
             }
             case GitOptions() -> {
                 var panel = m.projects().panel();
@@ -849,8 +924,39 @@ final class Menus {
                         .enabled(idle && repo.isPresent()));
                 out.add(item("Pull", new GitPanel.SyncNow(GitPanel.Sync.PULL)).icon(Icons.ARROW_DOWN)
                         .enabled(idle && tracking));
+                out.add(item("Pull (Rebase)", new GitPanel.SyncNow(GitPanel.Sync.PULL_REBASE))
+                        .enabled(idle && tracking));
                 out.add(item(tracking ? "Push" : "Publish Branch", new GitPanel.SyncNow(tracking ? GitPanel.Sync.PUSH
                         : GitPanel.Sync.PUBLISH)).icon(Icons.ARROW_UP).enabled(idle && remote));
+                out.add(item("Force Push", new GitPanel.SyncNow(GitPanel.Sync.FORCE_PUSH)).destructive()
+                        .enabled(idle && remote && tracking));
+                var entries = repo.map(r -> r.status().entries()).orElse(List.of()).stream()
+                        .filter(e -> !(e instanceof lotus.git.Git.Ignored) && !(e instanceof lotus.git.Git.Unmerged))
+                        .toList();
+                var unstaged = entries.stream().filter(lotus.git.Git.Entry::unstaged).map(GitPanel::pathOf).toList();
+                var staged = entries.stream().filter(lotus.git.Git.Entry::staged).map(GitPanel::pathOf).toList();
+                var tracked = entries.stream().filter(e -> e.unstaged() && !(e instanceof lotus.git.Git.Untracked))
+                        .map(GitPanel::pathOf).toList();
+                var untracked = entries.stream().filter(e -> e instanceof lotus.git.Git.Untracked)
+                        .map(GitPanel::pathOf).toList();
+                boolean born = head.filter(h -> !h.oid().isEmpty()).isPresent();
+                out.add(MenuEntry.separator());
+                out.add(MenuEntry.header("Changes"));
+                out.add(item("Stage All", new GitPanel.Stage(unstaged)).icon(Icons.PLUS).enabled(!unstaged.isEmpty()));
+                out.add(item("Unstage All", new GitPanel.Unstage(staged)).icon(Icons.MINUS).enabled(!staged.isEmpty()));
+                out.add(item("Open Diff", new GitPanel.ReviewAt(unstaged.isEmpty() ? staged.isEmpty() ? "" : staged
+                        .getFirst() : unstaged.getFirst(), unstaged.isEmpty())).icon(Icons.FILE_CODE)
+                        .enabled(!entries.isEmpty()));
+                out.add(item("Discard Tracked Changes…", new GitPanel.DiscardAsk(tracked)).icon(Icons.UNDO)
+                        .destructive().enabled(!tracked.isEmpty()));
+                out.add(item("Trash Untracked Files…", new GitPanel.DiscardAsk(untracked)).icon(Icons.TRASH)
+                        .destructive().enabled(!untracked.isEmpty()));
+                out.add(MenuEntry.separator());
+                out.add(item("Stash All", new GitPanel.SyncNow(GitPanel.Sync.STASH))
+                        .enabled(idle && born && !entries.isEmpty()));
+                out.add(item("Pop Stash", new GitPanel.SyncNow(GitPanel.Sync.STASH_POP)).enabled(idle && born));
+                out.add(item("Undo Last Commit", new GitPanel.SyncNow(GitPanel.Sync.UNCOMMIT)).icon(Icons.UNDO)
+                        .enabled(idle && born));
             }
             case Branches(var branches) -> {
                 var local = branches.stream().filter(b -> !b.remote()).toList();

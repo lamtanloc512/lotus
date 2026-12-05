@@ -347,6 +347,106 @@ class GitEndToEndTest {
         app.rightClick(at.x() + at.width() / 2, at.y() + at.height() / 2).settle();
     }
 
+    /** A click on the rightmost text {@code label}: the menu's item, over the panel's button with the same name. */
+    private static void pick(Headless<Pad.Model, Pad.Msg> app, String label) {
+        var found = new java.util.ArrayList<lotus.core.Rect>();
+        var stack = new java.util.ArrayDeque<lotus.core.LayoutBox<Pad.Msg>>();
+        stack.push(app.measured().root());
+        while (!stack.isEmpty()) {
+            var b = stack.pop();
+            if (b.content() instanceof lotus.api.Node.Text<Pad.Msg> t && t.content().equals(label)) {
+                found.add(b.bounds());
+            }
+            b.children().forEach(stack::push);
+        }
+        var at = found.stream().max(java.util.Comparator.comparingDouble(lotus.core.Rect::x)).orElseThrow();
+        app.click(at.x() + at.width() / 2, at.y() + at.height() / 2).settle();
+    }
+
+    /** Opens the Git page's options menu. */
+    private static void options(Headless<Pad.Model, Pad.Msg> app) {
+        var at = find(app.measured().root(), box -> box.content() instanceof Node.Graphic<?> graphic
+                && graphic.icon().equals(lotus.kit.Icons.SLIDERS_HORIZONTAL)).orElseThrow().bounds().center();
+        app.click(at.x(), at.y()).settle();
+    }
+
+    /**
+     * The options menu stages and unstages everything, stashes every change and brings it back, takes the last
+     * commit back with its changes staged, and pulls with a rebase and force pushes against a remote.
+     */
+    @Example
+    void theOptionsMenuStashesUncommitsAndForcePushes() throws IOException {
+        var app = pad().send(new StatusBar.Page(Workspace.Page.GIT)).settle();
+        options(app);
+        assertThat(app.dump()).contains("text \"Stage All\"").contains("text \"Discard Tracked Changes…\"")
+                .contains("text \"Trash Untracked Files…\"").contains("text \"Stash All\"")
+                .contains("text \"Undo Last Commit\"").contains("text \"Force Push\"");
+        pick(app, "Stage All");
+        assertThat(lists(app).unstaged()).isEmpty();
+        options(app);
+        pick(app, "Unstage All");
+        assertThat(lists(app).staged()).isEmpty();
+
+        options(app);
+        pick(app, "Stash All");
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Stashed"));
+        assertThat(lists(app).size()).isZero();
+        assertThat(Files.readString(root.resolve("a.txt"))).isEqualTo("one\ntwo\nthree\n");
+        assertThat(root.resolve("fresh.txt")).as("untracked files are put aside too").doesNotExist();
+        options(app);
+        pick(app, "Pop Stash");
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Stash applied"));
+        assertThat(Files.readString(root.resolve("a.txt"))).isEqualTo("one\nTWO\nthree\nfour\n");
+        assertThat(root.resolve("fresh.txt")).exists();
+
+        git("add", "a.txt");
+        git("commit", "-q", "-m", "second");
+        options(app);
+        pick(app, "Undo Last Commit");
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Commit undone"));
+        assertThat(gitOut("log", "--format=%s").strip()).isEqualTo("first");
+        assertThat(gitOut("diff", "--cached", "--name-only").strip()).isEqualTo("a.txt");
+
+        // against a remote: published, then the branch rewritten and force pushed
+        git("init", "-q", "--bare", home.resolve("remote.git").toString());
+        git("remote", "add", "origin", home.resolve("remote.git").toString());
+        git("commit", "-q", "-m", "second");
+        git("push", "-q", "--set-upstream", "origin", "main");
+        git("commit", "-q", "--amend", "-m", "second, reworded");
+        app.send(new Pad.Changed(Set.of(root))).settle();
+        options(app);
+        pick(app, "Force Push");
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Force pushed"));
+        assertThat(gitOut("log", "-1", "--format=%s", "origin/main").strip()).isEqualTo("second, reworded");
+        options(app);
+        pick(app, "Pull (Rebase)");
+        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Pulled"));
+    }
+
+    /** A folder's row has its menu: stage the folder, and keep it out of git in this clone only. */
+    @Example
+    void aFoldersMenuStagesItAndExcludesIt() throws IOException {
+        write("src/Main.java", "class Main { }\n");
+        write("src/Other.java", "class Other { }\n");
+        var app = pad().send(new StatusBar.Page(Workspace.Page.GIT)).settle();
+        options(app);
+        pick(app, "Tree");
+        rightClickInPanel(app, "src");
+        assertThat(app.state().menu().orElseThrow().target()).isEqualTo(new Menus.GitFolder("src",
+                List.of("src/Main.java", "src/Other.java"), List.of(), false));
+        assertThat(app.dump()).contains("text \"Stage Folder\"").contains("text \"Discard Folder…\"")
+                .contains("text \"Copy Relative Paths\"");
+        pick(app, "Stage Folder");
+        assertThat(gitOut("diff", "--cached", "--name-only").lines().toList())
+                .containsExactly("src/Main.java", "src/Other.java");
+
+        rightClickInPanel(app, "fresh.txt");
+        pick(app, "Add to .git/info/exclude");
+        assertThat(Files.readString(root.resolve(".git/info/exclude"))).contains("/fresh.txt\n");
+        assertThat(gitOut("status", "--porcelain")).doesNotContain("fresh.txt");
+        assertThat(gitOut("status", "--porcelain")).as("nothing to commit about it").doesNotContain(".gitignore");
+    }
+
     @Example
     void changesAreDiscardedFromARowsMenuAfterAConfirmation() throws IOException {
         var app = pad();
@@ -357,8 +457,9 @@ class GitEndToEndTest {
         // the row's menu offers it; choosing it only asks
         rightClickInPanel(app, "a.txt"); // the tab has the name too: the panel's row is the one on the left
         assertThat(app.state().menu().orElseThrow().target()).isEqualTo(new Menus.GitFile("a.txt", false, false, false));
-        assertThat(app.dump()).contains("text \"Discard Changes…\"").contains("text \"Stage Changes\"")
-                .contains("text \"Open Changes\"");
+        assertThat(app.dump()).contains("text \"Discard Changes…\"").contains("text \"Stage File\"")
+                .contains("text \"Open Diff\"").contains("text \"Trash File\"")
+                .contains("text \"Add to .git/info/exclude\"");
         app.press("Discard Changes…").settle();
         assertThat(app.state().menu()).isEmpty();
         assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Discard changes to a.txt?"));

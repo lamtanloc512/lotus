@@ -64,20 +64,30 @@ final class GitPanel {
     /** What talks to the remote: the sync button's action. */
     enum Sync {
         /** Ask the remotes what they have. */
-        FETCH("Fetch", "Fetched", "Could not fetch"),
+        FETCH("Fetching…", "Fetched", "Could not fetch"),
         /** Bring the upstream's commits in. */
-        PULL("Pull", "Pulled", "Could not pull"),
+        PULL("Pulling…", "Pulled", "Could not pull"),
+        /** Bring the upstream's commits in, the branch's own put on top of them. */
+        PULL_REBASE("Pulling…", "Pulled", "Could not pull"),
         /** Send the branch's commits to its upstream. */
-        PUSH("Push", "Pushed", "Could not push"),
+        PUSH("Pushing…", "Pushed", "Could not push"),
+        /** Send the branch over what its upstream has, unless someone else pushed since the last fetch. */
+        FORCE_PUSH("Pushing…", "Force pushed", "Could not force push"),
         /** Send a branch that has no upstream to the remote, and track it there. */
-        PUBLISH("Publish", "Published", "Could not publish");
+        PUBLISH("Publishing…", "Published", "Could not publish"),
+        /** Put every change aside. */
+        STASH("Stashing…", "Stashed", "Could not stash"),
+        /** Bring the newest stash back. */
+        STASH_POP("Unstashing…", "Stash applied", "Could not apply the stash"),
+        /** Take the last commit back, its changes staged. */
+        UNCOMMIT("Uncommitting…", "Commit undone", "Could not undo the commit");
 
-        final String label;
+        final String doing;
         final String done;
         final String failed;
 
-        Sync(String label, String done, String failed) {
-            this.label = label;
+        Sync(String doing, String done, String failed) {
+            this.doing = doing;
             this.done = done;
             this.failed = failed;
         }
@@ -830,19 +840,27 @@ final class GitPanel {
                 var head = r.status().head();
                 var root = top.get();
                 var remote = remoteOf(head, r.origin());
-                boolean sends = sync == Sync.PUSH || sync == Sync.PUBLISH;
+                boolean sends = sync == Sync.PUSH || sync == Sync.PUBLISH || sync == Sync.FORCE_PUSH;
                 if (sends && (remote.isEmpty() || head.branch().isEmpty())) {
                     yield Next.of(m);
                 }
                 var done = switch (sync) {
                     case FETCH -> "Every remote was asked.";
-                    case PULL -> head.branch() + " has " + head.upstream() + "'s commits.";
-                    case PUSH, PUBLISH -> head.branch() + " is on " + remote.orElseThrow() + ".";
+                    case PULL, PULL_REBASE -> head.branch() + " has " + head.upstream() + "'s commits.";
+                    case PUSH, PUBLISH, FORCE_PUSH -> head.branch() + " is on " + remote.orElseThrow() + ".";
+                    case STASH -> "The changes are put aside.";
+                    case STASH_POP -> "The stashed changes are back.";
+                    case UNCOMMIT -> "Its changes are staged again.";
                 };
                 Work job = switch (sync) {
                     case FETCH -> () -> git.fetch(root);
                     case PULL -> () -> git.pull(root);
+                    case PULL_REBASE -> () -> git.pull(root, true);
                     case PUSH, PUBLISH -> () -> git.push(root, remote.orElseThrow(), head.branch());
+                    case FORCE_PUSH -> () -> git.forcePush(root, remote.orElseThrow(), head.branch());
+                    case STASH -> () -> git.stash(root);
+                    case STASH_POP -> () -> git.unstash(root);
+                    case UNCOMMIT -> () -> git.uncommit(root);
                 };
                 yield Next.of(with(m, s.syncing(Optional.of(sync))), Cmd.perform(() -> {
                     job.run();
@@ -1053,18 +1071,18 @@ final class GitPanel {
         }
         var what = sync.get();
         var label = switch (what) {
-            case FETCH -> "Fetch";
             case PULL -> "Pull\u00a0↓" + head.behind() + (head.ahead() > 0 ? "\u00a0↑" + head.ahead() : "");
             case PUSH -> "Push\u00a0↑" + head.ahead();
             case PUBLISH -> "Publish";
+            default -> "Fetch";
         };
         var icon = switch (what) {
-            case FETCH -> Icons.REFRESH;
             case PULL -> Icons.ARROW_DOWN;
             case PUSH, PUBLISH -> Icons.ARROW_UP;
+            default -> Icons.REFRESH;
         };
         var running = s.syncing();
-        var text = running.map(r -> r.label + "ing…").orElse(label);
+        var text = running.map(r -> r.doing).orElse(label);
         var button = k.item(Kit.Size.SM, false, List.of(k.icon(running.isPresent() ? Icons.LOADER_CIRCLE : icon, 13)
                         .color(t.mutedForeground()), k.text(text, Type.XS).color(t.foreground()).maxLines(1)))
                 .border(1, t.border());
@@ -1090,7 +1108,8 @@ final class GitPanel {
                 : k.button("Stage All", new Stage(unstaged), Kit.Variant.GHOST, Kit.Size.XS);
         Node<Pad.Msg> discard = unstaged.isEmpty() ? ui.row()
                 : k.button("Discard All…", new DiscardAsk(unstaged), Kit.Variant.GHOST, Kit.Size.XS);
-        return Optional.of(ui.row(count, discard, button).gap(t.space(1)).align(Align.CENTER));
+        return Optional.of(ui.row(count, discard, button).gap(t.space(1)).align(Align.CENTER)
+                .onContextMenu(a -> new Menus.ShowMenu(new Menus.GitBulk(unstaged, staged), a)));
     }
 
     /** The History page: the commits of HEAD, newest first; a commit opens to its files. */
@@ -1250,7 +1269,11 @@ final class GitPanel {
                         k.icon(f.open() ? Icons.FOLDER_OPEN : Icons.FOLDER, 14).color(t.mutedForeground()),
                         k.text(f.name(), Type.SM).color(t.foreground()).maxLines(1).keepEnd().grow(1).giveUp(1),
                         actions(k, section.side(), f.items())))
-                .onPress(new Fold(foldKey(section.key(), f.path())));
+                .onPress(new Fold(foldKey(section.key(), f.path())))
+                .onContextMenu(a -> new Menus.ShowMenu(new Menus.GitFolder(f.path(),
+                        f.items().stream().filter(Git.Entry::unstaged).map(GitPanel::pathOf).distinct().toList(),
+                        f.items().stream().filter(Git.Entry::staged).map(GitPanel::pathOf).distinct().toList(),
+                        section.side() == Side.STAGED), a));
     }
 
     /**
@@ -1272,7 +1295,7 @@ final class GitPanel {
         };
         var tint = Changes.color(Git.Tint.of(e), t);
         Pad.Msg open = conflict || path.endsWith("/") ? new OpenFile(path) : new ReviewAt(path, staged);
-        var target = new Menus.GitFile(path, staged, e instanceof Git.Untracked, conflict);
+        var target = new Menus.GitFile(path, staged, e instanceof Git.Untracked, conflict, e.staged(), e.unstaged());
         var content = new ArrayList<Node<Pad.Msg>>();
         if (depth > 0) {
             content.add(ui.row().width(depth * t.space(4)));

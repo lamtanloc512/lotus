@@ -132,6 +132,44 @@ public interface GitPort {
     void pull(Path root) throws IOException;
 
     /**
+     * Brings the upstream's commits in, with {@code rebase} putting the branch's own on top of them
+     * ({@code git pull --rebase}); without, as {@link #pull(Path)}. A rebase that conflicts stops there, as git does.
+     */
+    default void pull(Path root, boolean rebase) throws IOException {
+        if (rebase) {
+            throw unsupported(Git.Args.PULL_REBASE);
+        }
+        pull(root);
+    }
+
+    /**
+     * Sends {@code branch} to {@code remote} over what is there ({@code git push --force-with-lease}): fails, changing
+     * nothing, when the remote's branch moved since it was last fetched.
+     */
+    default void forcePush(Path root, String remote, String branch) throws IOException {
+        throw unsupported(Git.Args.forcePush(remote, branch));
+    }
+
+    /** Puts every change aside, untracked files too ({@code git stash push --include-untracked}). */
+    default void stash(Path root) throws IOException {
+        throw unsupported(Git.Args.STASH);
+    }
+
+    /** Brings the newest stash back and drops it ({@code git stash pop}); a conflict keeps the stash. */
+    default void unstash(Path root) throws IOException {
+        throw unsupported(Git.Args.STASH_POP);
+    }
+
+    /** Takes the last commit back, its changes staged ({@code git reset --soft HEAD~1}); the first commit cannot be. */
+    default void uncommit(Path root) throws IOException {
+        throw unsupported(Git.Args.UNCOMMIT);
+    }
+
+    private static GitException unsupported(java.util.List<String> args) {
+        return new GitException(args, -1, "not supported here", null);
+    }
+
+    /**
      * Adds a worktree at {@code at} on a new branch {@code branch} started from {@code base}
      * ({@code git worktree add -b}), locked so that {@code git worktree prune} leaves it while it is in use: one per
      * agent session.

@@ -180,6 +180,27 @@ public final class Git {
             return List.of("push", "--set-upstream", requireBranch(remote), requireBranch(branch));
         }
 
+        /** Brings the upstream's commits in, putting the branch's own commits on top of them. */
+        public static final List<String> PULL_REBASE = List.of("pull", "--rebase");
+
+        /**
+         * Sends {@code branch} to {@code remote} over what is there, only if the remote's branch is still where it was
+         * last fetched: commits pushed by someone else since are never lost.
+         */
+        public static List<String> forcePush(String remote, String branch) {
+            return List.of("push", "--force-with-lease", "--set-upstream", requireBranch(remote),
+                    requireBranch(branch));
+        }
+
+        /** Puts every change aside, untracked files too, leaving the working tree as HEAD. */
+        public static final List<String> STASH = List.of("stash", "push", "--include-untracked");
+
+        /** Brings the newest stash back and drops it. */
+        public static final List<String> STASH_POP = List.of("stash", "pop");
+
+        /** Takes the last commit back, its changes staged again. */
+        public static final List<String> UNCOMMIT = List.of("reset", "--soft", "HEAD~1");
+
         /** Adds a locked worktree at {@code at} on a new branch {@code branch} from {@code base}. */
         public static List<String> addWorktree(java.nio.file.Path at, String branch, String base) {
             return List.of("worktree", "add", "--lock", "-b", requireBranch(branch), "--", at.toString(),

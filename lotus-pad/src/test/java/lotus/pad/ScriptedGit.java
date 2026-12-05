@@ -139,6 +139,31 @@ final class ScriptedGit implements GitPort {
         asked.add("pull");
     }
 
+    @Override
+    public synchronized void pull(Path r, boolean rebase) {
+        asked.add(rebase ? "pull --rebase" : "pull");
+    }
+
+    @Override
+    public synchronized void forcePush(Path r, String remote, String branch) {
+        asked.add("push --force-with-lease " + remote + " " + branch);
+    }
+
+    @Override
+    public synchronized void stash(Path r) {
+        asked.add("stash");
+    }
+
+    @Override
+    public synchronized void unstash(Path r) {
+        asked.add("stash pop");
+    }
+
+    @Override
+    public synchronized void uncommit(Path r) {
+        asked.add("uncommit");
+    }
+
     private static UnsupportedOperationException nope() {
         return new UnsupportedOperationException("not scripted");
     }
