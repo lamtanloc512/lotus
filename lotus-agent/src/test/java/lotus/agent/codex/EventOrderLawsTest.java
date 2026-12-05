@@ -61,13 +61,9 @@ class EventOrderLawsTest {
     }
 
     @AfterTry
-    void clean() throws IOException {
+    void clean() {
         server.close();
-        try (var files = Files.walk(dir)) {
-            for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(f);
-            }
-        }
+        lotus.agent.TempDirs.delete(dir);
     }
 
     record Script(List<Map<String, Object>> steps, int stopAt, List<Boolean> answers) {

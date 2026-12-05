@@ -53,12 +53,9 @@ class EventOrderLawsTest {
     }
 
     @AfterTry
-    void clean() throws IOException {
-        for (var folder : List.of(root, userFolder)) {
-            try (var walk = Files.walk(folder)) {
-                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-            }
-        }
+    void clean() {
+        lotus.agent.TempDirs.delete(root);
+        lotus.agent.TempDirs.delete(userFolder);
     }
 
     /** One thing the model says in a step. */

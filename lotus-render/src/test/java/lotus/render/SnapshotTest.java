@@ -123,6 +123,7 @@ class SnapshotTest {
         return image.getRGB(x, y) & 0xFFFFFF;
     }
 
+    @NeedsFont("Inter")
     @Property(tries = 24)
     void capitalsSitOnTheMiddleOfACentredRow(@ForAll("sizes") float size, @ForAll("leadings") float leading)
             throws IOException {

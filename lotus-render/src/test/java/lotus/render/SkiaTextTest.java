@@ -101,6 +101,7 @@ class SkiaTextTest {
         assertThat(tracked).isGreaterThanOrEqualTo(TEXT.measure("Hello", BODY, NONE).width() + 9);
     }
 
+    @NeedsFont("Inter")
     @Example
     void interIsInstalledAndBoldIsWider() {
         assertThat(TEXT.familyFor(BODY)).startsWith("Inter");
@@ -143,6 +144,7 @@ class SkiaTextTest {
                 .isCloseTo(TEXT.measure(visible, BODY, NONE).width(), org.assertj.core.api.Assertions.within(1f));
     }
 
+    @NeedsFont("DejaVu Sans Mono")
     @Example
     void aFontStackFallsBackInOrderSoCodeStaysMonospaced() {
         var missing = new TextSpec(13, FontWeight.REGULAR, 0, 0, 0, "No Such Mono, DejaVu Sans Mono, Inter");
@@ -163,6 +165,7 @@ class SkiaTextTest {
      * that path must give exactly the paragraph's pixels, so the only difference left is the hinting:
      * same fonts, fallbacks, positions, colours, weights, letter spacing, line breaks and ellipsis.
      */
+    @NeedsFont("Inter")
     @Example
     void unhintedDrawingIsTheParagraphButForTheHinting() {
         var bold = lotus.api.Style.empty().color(lotus.api.Color.rgb(200, 30, 30)).fontWeight(FontWeight.BOLD);
