@@ -109,7 +109,7 @@ record DiffCode(SyntaxTheme syntax, Highlighter lexer, Style font) {
         if (from < source.length()) {
             parts.add(run(source.substring(from), ink, Style.empty(), k).key(from));
         }
-        return k.ui().row(parts).grow(1).giveUp(1).clip();
+        return k.ui().row(parts).width(0).grow(1).clip();
     }
 
     private Node.Text<Pad.Msg> run(String source, Color ink, Style style, Kit<Pad.Msg> k) {
