@@ -46,10 +46,39 @@ public class LayerMetal extends RefCounted implements Layer {
         return _height;
     }
 
+    /**
+     * <p>Presents the drawable {@link #nextDrawableTexturePtr()} gave. With {@link #setPresentsWithTransaction}
+     * on, call it on the UI thread; else from any thread, one thread at a time with
+     * {@link #nextDrawableTexturePtr()}.</p>
+     */
     @Override
     public void swapBuffers() {
-        assert _onUIThread() : "Should be run on UI thread";
         _nSwapBuffers();
+    }
+
+    /**
+     * <p>Whether a drawable goes up with the window's Core Animation transaction (on: the UI thread presents and
+     * a resize shows no stretched frame) or as soon as the GPU is done with it (off: any thread presents).</p>
+     */
+    public void setPresentsWithTransaction(boolean value) {
+        assert _onUIThread() : "Should be run on UI thread";
+        _nSetPresentsWithTransaction(value);
+    }
+
+    /** <p>Whether a present waits for the display's refresh (on: no tearing) or shows at once.</p> */
+    public void setDisplaySyncEnabled(boolean value) {
+        assert _onUIThread() : "Should be run on UI thread";
+        _nSetDisplaySyncEnabled(value);
+    }
+
+    /** <p>Opens an autorelease pool on the calling thread, for a thread AppKit did not start.</p> */
+    public static long autoreleasePoolPush() {
+        return _nAutoreleasePoolPush();
+    }
+
+    /** <p>Drains the pool {@link #autoreleasePoolPush()} opened, on the same thread.</p> */
+    public static void autoreleasePoolPop(long pool) {
+        _nAutoreleasePoolPop(pool);
     }
 
     @Override
@@ -69,8 +98,11 @@ public class LayerMetal extends RefCounted implements Layer {
         return _nGetQueuePtr();
     }
 
+    /**
+     * <p>The texture of the layer's next drawable, waiting for one to be free. Any thread, one thread at a time
+     * with {@link #swapBuffers()}.</p>
+     */
     public long nextDrawableTexturePtr() {
-        assert _onUIThread() : "Should be run on UI thread";
         return _nNextDrawableTexturePtr();
     }
 
@@ -88,4 +120,8 @@ public class LayerMetal extends RefCounted implements Layer {
     @ApiStatus.Internal public native long _nGetQueuePtr();
     @ApiStatus.Internal public native long _nNextDrawableTexturePtr();
     @ApiStatus.Internal public native void _nClose();
+    @ApiStatus.Internal public native void _nSetPresentsWithTransaction(boolean value);
+    @ApiStatus.Internal public native void _nSetDisplaySyncEnabled(boolean value);
+    @ApiStatus.Internal public static native long _nAutoreleasePoolPush();
+    @ApiStatus.Internal public static native void _nAutoreleasePoolPop(long pool);
 }

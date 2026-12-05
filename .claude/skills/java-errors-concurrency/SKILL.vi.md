@@ -26,7 +26,8 @@
 
 ## Mô hình luồng của lotus-ui
 
-- **Một UI thread** sở hữu cây UI, runtime state và mọi lời gọi native vẽ. Chỉ code trên UI thread mới được chạm vào chúng.
+- **Một UI thread** sở hữu cây UI, runtime state và mọi lần ghi một frame. Chỉ code trên UI thread mới được chạm vào chúng.
+- **Render thread của một cửa sổ** (macOS, ADR 0070) chỉ phát lại `Picture` mà UI thread đã ghi, và sở hữu context GPU dưới lock của layer. Nó không bao giờ đọc cây hay state; cái gì nó làm hỏng quay về UI thread thành một `Fault`.
 - **Virtual threads** cho `Cmd` (mạng, file, timer). Kết quả quay về UI thread dưới dạng message, không chạm trực tiếp vào state.
 - Lõi thuần (`update`, `view`, `layout`, `diff`) không có khoá vì không có state chung.
 

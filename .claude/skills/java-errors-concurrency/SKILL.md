@@ -31,7 +31,8 @@ description: Rules for errors, exceptions and concurrency in lotus-ui, distilled
 
 ## lotus-ui threading model
 
-- **One UI thread** owns the UI tree, runtime state and every native drawing call. Only code on the UI thread may touch them.
+- **One UI thread** owns the UI tree, runtime state and every recording of a frame. Only code on the UI thread may touch them.
+- **A window's render thread** (macOS, ADR 0070) only replays the `Picture` the UI thread recorded, and owns the GPU context under the layer's lock. It never reads the tree or the state; what it fails at goes back to the UI thread as a `Fault`.
 - **Virtual threads** run `Cmd`s (network, files, timers). Results return to the UI thread as messages and never touch state directly.
 - The pure core (`update`, `view`, `layout`, `diff`) needs no locks because it shares no state.
 

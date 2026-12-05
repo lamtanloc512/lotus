@@ -8,6 +8,9 @@
 #import  <Metal/Metal.h>
 #include "WindowMac.hh"
 
+extern "C" void* objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void* pool);
+
 namespace jwm {
 
 class LayerMetal: public RefCounted {
@@ -78,17 +81,37 @@ public:
         fMetalLayer.drawableSize = {(CGFloat) width, (CGFloat) height};
     }
 
+    // With presentsWithTransaction the drawable goes up with the window's Core Animation transaction, on the main
+    // thread, once the GPU has the work; without it the command buffer presents it, from any thread.
     void swapBuffers() {
-        id<MTLCommandBuffer> commandBuffer([fQueue commandBuffer]);
-        commandBuffer.label = @"Present";
+        if (fDrawableHandle == nil) {
+            return;
+        }
+        @autoreleasepool {
+            id<MTLCommandBuffer> commandBuffer([fQueue commandBuffer]);
+            commandBuffer.label = @"Present";
 
-        [commandBuffer commit];
-        [commandBuffer waitUntilScheduled];
-        [fDrawableHandle present];
+            if (fMetalLayer.presentsWithTransaction) {
+                [commandBuffer commit];
+                [commandBuffer waitUntilScheduled];
+                [fDrawableHandle present];
+            } else {
+                [commandBuffer presentDrawable:fDrawableHandle];
+                [commandBuffer commit];
+            }
 
-        // ARC is off in sk_app, so we need to release the CF ref manually
-        CFRelease(fDrawableHandle);
-        fDrawableHandle = nil;
+            // ARC is off in sk_app, so we need to release the CF ref manually
+            CFRelease(fDrawableHandle);
+            fDrawableHandle = nil;
+        }
+    }
+
+    id<CAMetalDrawable> nextDrawable() {
+        @autoreleasepool {
+            id<CAMetalDrawable> drawable = [fMetalLayer nextDrawable];
+            fDrawableHandle = drawable == nil ? nil : (id<CAMetalDrawable>) CFRetain(drawable);
+            return drawable;
+        }
     }
 
     void close() {
@@ -170,7 +193,28 @@ extern "C" JNIEXPORT jlong JNICALL Java_io_github_humbleui_jwm_LayerMetal__1nGet
 extern "C" JNIEXPORT jlong JNICALL Java_io_github_humbleui_jwm_LayerMetal__1nNextDrawableTexturePtr
   (JNIEnv* env, jobject obj) {
     jwm::LayerMetal* instance = reinterpret_cast<jwm::LayerMetal*>(jwm::classes::Native::fromJava(env, obj));
-    id<CAMetalDrawable> currentDrawable = [instance->fMetalLayer nextDrawable];
-    instance->fDrawableHandle = (id<CAMetalDrawable>) CFRetain(currentDrawable);
-    return reinterpret_cast<jlong>(currentDrawable.texture);
+    id<CAMetalDrawable> currentDrawable = instance->nextDrawable();
+    return currentDrawable == nil ? 0 : reinterpret_cast<jlong>(currentDrawable.texture);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_humbleui_jwm_LayerMetal__1nSetPresentsWithTransaction
+  (JNIEnv* env, jobject obj, jboolean value) {
+    jwm::LayerMetal* instance = reinterpret_cast<jwm::LayerMetal*>(jwm::classes::Native::fromJava(env, obj));
+    instance->fMetalLayer.presentsWithTransaction = value;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_humbleui_jwm_LayerMetal__1nSetDisplaySyncEnabled
+  (JNIEnv* env, jobject obj, jboolean value) {
+    jwm::LayerMetal* instance = reinterpret_cast<jwm::LayerMetal*>(jwm::classes::Native::fromJava(env, obj));
+    instance->fMetalLayer.displaySyncEnabled = value;
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_io_github_humbleui_jwm_LayerMetal__1nAutoreleasePoolPush
+  (JNIEnv* env, jclass jclass) {
+    return reinterpret_cast<jlong>(objc_autoreleasePoolPush());
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_humbleui_jwm_LayerMetal__1nAutoreleasePoolPop
+  (JNIEnv* env, jclass jclass, jlong pool) {
+    objc_autoreleasePoolPop(reinterpret_cast<void*>(pool));
 }

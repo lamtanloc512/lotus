@@ -207,6 +207,15 @@ public class WindowMac extends Window {
         }
     }
 
+    /**
+     * <p>Whether the user is dragging the window's edge: every frame until the drag ends belongs to a size the
+     * window shows with its frame.</p>
+     */
+    public boolean isInLiveResize() {
+        assert _onUIThread() : "Should be run on UI thread";
+        return _nIsInLiveResize();
+    }
+
     @Override
     public Window maximize() {
         assert _onUIThread() : "Should be run on UI thread";
@@ -352,6 +361,7 @@ public class WindowMac extends Window {
     @ApiStatus.Internal public native void _nBringToFront();
     @ApiStatus.Internal public native Screen _nGetScreen();
     @ApiStatus.Internal public native void _nRequestFrame();
+    @ApiStatus.Internal public native boolean _nIsInLiveResize();
     @ApiStatus.Internal public native void _nMinimize();
     @ApiStatus.Internal public native void _nMaximize();
     @ApiStatus.Internal public native void _nRestore();

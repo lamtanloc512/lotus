@@ -5,6 +5,7 @@ import io.github.humbleui.jwm.Event;
 import io.github.humbleui.jwm.Clipboard;
 import io.github.humbleui.jwm.ClipboardEntry;
 import io.github.humbleui.jwm.ClipboardFormat;
+import io.github.humbleui.jwm.EventFrame;
 import io.github.humbleui.jwm.EventKey;
 import io.github.humbleui.jwm.EventMouseButton;
 import io.github.humbleui.jwm.EventTextInput;
@@ -47,9 +48,10 @@ import lotus.render.SkiaText;
  *
  * <p>Imperative shell (OOP): owns the native window. It translates JWM events into {@link Interaction}
  * events and performs the effects that come back (messages, cursor, clipboard, the system's text input);
- * every decision is the machine's. Every method runs on JWM's UI thread except the loop's wake callback,
- * which hops onto it. Coordinates from JWM are device pixels; the loop works in logical pixels,
- * device / scale.
+ * every decision is the machine's. Every method runs on JWM's UI thread except the loop's wake callback and the
+ * render thread's failure callback, which hop onto it. On macOS the frame is recorded here and drawn by the
+ * window's render thread ({@link MetalLayer}). Coordinates from JWM are device pixels; the loop works in logical
+ * pixels, device / scale.
  *
  * <p>Nothing that throws freezes the window: the loop keeps the last good tree, an input step that throws leaves
  * the machine's state as it was, a frame that cannot be worked out or drawn shows the last good frame (or a plain
@@ -71,6 +73,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     private volatile boolean closed;
     private final Probe probe;
     private Interaction.Overlay lastOverlay;
+    /** The window's layer when it draws on a render thread ({@link MetalLayer}), else null. */
+    private final MetalLayer metal;
+    private final io.github.humbleui.skija.PictureRecorder recorder = new io.github.humbleui.skija.PictureRecorder();
 
     /** The open windows, for {@link Desktop#quit()}. */
     private static final java.util.List<Host<?, ?>> OPEN = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -102,7 +107,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         if (OPEN.size() == 1) {
             keepMenus();
         }
-        window.setLayer(layer(backend));
+        this.metal = backend == Backend.METAL && MetalLayer.enabled() ? new MetalLayer(this::presentFailed) : null;
+        window.setLayer(metal != null ? metal : layer(backend));
         window.setContentSize(Math.round(options.size().width() * scale), Math.round(options.size().height() * scale));
         feed(new Interaction.Refresh());
         lotus.core.Startup.mark("first layout");
@@ -168,7 +174,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         if (closed) {
             return;
         }
-        probe.begin(event instanceof EventFrameSkija ? "frame" : "event", Fault.nameOf(event));
+        probe.begin(event instanceof EventFrameSkija || event instanceof EventFrame ? "frame" : "event",
+                Fault.nameOf(event));
         try {
             handle(event);
         } catch (RuntimeException | Error e) { // a host bug or a native call that failed: the next event comes as usual
@@ -200,7 +207,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         JwmInput.held(event).filter(modifiers -> !modifiers.equals(input.reach().held()))
                 .ifPresent(modifiers -> feed(new Interaction.Held(modifiers)));
         switch (event) {
-            case EventFrameSkija f -> paint(f);
+            case EventFrameSkija f -> paint(f.getSurface().getCanvas());
+            case EventFrame _ when metal != null -> record();
             case EventWindowResize r -> resize(r.getContentWidth(), r.getContentHeight());
             case EventWindowScreenChange _ -> {
                 scale = window.getScreen().getScale();
@@ -255,11 +263,34 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         }
     }
 
-    private void paint(EventFrameSkija frame) {
+    /** Records the frame as a picture at the layer's size and hands it to the render thread. */
+    private void record() {
+        int width = metal.getWidth();
+        int height = metal.getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        var canvas = recorder.beginRecording(io.github.humbleui.types.Rect.makeWH(width, height));
+        try {
+            paint(canvas);
+        } finally {
+            metal.submit(recorder.finishRecordingAsPicture());
+        }
+    }
+
+    /** What the render thread could not draw: told like any fault, on the UI thread. */
+    private void presentFailed(Throwable error) {
+        App.runOnUIThread(() -> {
+            if (!closed) {
+                survive(Fault.of(Fault.Phase.DRAW, "present", error));
+            }
+        });
+    }
+
+    private void paint(io.github.humbleui.skija.Canvas canvas) {
         if (loop.frame()) {
             feed(new Interaction.Refresh());
         }
-        var canvas = frame.getSurface().getCanvas();
         canvas.clear(options.background().argb());
         int save = canvas.save();
         canvas.scale(scale, scale);
@@ -482,6 +513,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         }
         loop.close();
         window.close();
+        recorder.close();
         App.terminate();
     }
 

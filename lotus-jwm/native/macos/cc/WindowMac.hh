@@ -19,6 +19,8 @@ namespace jwm {
         void reconfigure();
         float getScale() const;
         void requestFrame();
+        void scheduleFrame();
+        void stopDisplayLinkIfIdle();
         bool isMaximized();
         void close();
 
@@ -31,6 +33,7 @@ namespace jwm {
         std::atomic_bool fFrameRequested {false};
         std::atomic_bool fFrameScheduled {false};
         std::atomic_bool fDisplayLinkRunning {false};
+        std::atomic_int fIdleTicks {0};
         std::mutex fDisplayLinkMutex;
     };
 }

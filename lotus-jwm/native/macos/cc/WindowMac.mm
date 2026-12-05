@@ -51,26 +51,45 @@ void initCursorCache() {
 }
 }
 
+// Ticks of a link with no frame asked for before it stops: a window at rest wakes no thread. A frame asked for
+// after that is sent at once (requestFrame), so the first frame after rest waits for no tick either.
+static constexpr int kIdleTicksBeforeStop = 30;
+
 static CVReturn displayLinkCallback(CVDisplayLinkRef displayLink, const CVTimeStamp* _now, const CVTimeStamp* outputTime, CVOptionFlags flagsIn, CVOptionFlags* flagsOut, void* ctx) {
     jwm::WindowMac* window = (jwm::WindowMac*) ctx;
-    if (window->fFrameRequested && !window->fFrameScheduled) {
-        window->fFrameScheduled = true;
+    if (window->fFrameRequested) {
+        window->fIdleTicks = 0;
+        window->scheduleFrame();
+    } else if (!window->fFrameScheduled && ++window->fIdleTicks == kIdleTicksBeforeStop) {
         window->ref();
         dispatch_async(dispatch_get_main_queue(), ^{
-            window->fFrameRequested = false;
-            window->dispatch(jwm::classes::EventFrame::kInstance);
-            // if (!window->fFrameRequested) {
-              // std::lock_guard<std::mutex> lock(window->fDisplayLinkMutex);
-              // if (!window->fFrameRequested && window->fDisplayLinkRunning) {
-              //   CVDisplayLinkStop(window->fDisplayLink);
-              //   window->fDisplayLinkRunning = false;
-              // }
-            // }
+            window->stopDisplayLinkIfIdle();
             window->unref();
-            window->fFrameScheduled = false;
         });
     }
     return kCVReturnSuccess;
+}
+
+void jwm::WindowMac::scheduleFrame() {
+    bool expected = false;
+    if (!fFrameScheduled.compare_exchange_strong(expected, true)) {
+        return;
+    }
+    ref();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        fFrameRequested = false;
+        dispatch(jwm::classes::EventFrame::kInstance);
+        fFrameScheduled = false;
+        unref();
+    });
+}
+
+void jwm::WindowMac::stopDisplayLinkIfIdle() {
+    std::lock_guard<std::mutex> lock(fDisplayLinkMutex);
+    if (fDisplayLink != 0 && fDisplayLinkRunning && !fFrameRequested && fIdleTicks >= kIdleTicksBeforeStop) {
+        CVDisplayLinkStop(fDisplayLink);
+        fDisplayLinkRunning = false;
+    }
 }
 
 jwm::WindowMac::~WindowMac() {
@@ -155,12 +174,13 @@ float jwm::WindowMac::getScale() const {
 
 void jwm::WindowMac::requestFrame() {
     fFrameRequested = true;
-    // if (!CVDisplayLinkIsRunning(fDisplayLink)) {
+    fIdleTicks = 0;
     if (fVisible && !fDisplayLinkRunning) {
         std::lock_guard<std::mutex> lock(fDisplayLinkMutex);
-        if (fVisible && !fDisplayLinkRunning) {
+        if (fVisible && fDisplayLink != 0 && !fDisplayLinkRunning) {
             CVDisplayLinkStart(fDisplayLink);
             fDisplayLinkRunning = true;
+            scheduleFrame();
         }
     }
 }
@@ -460,6 +480,12 @@ extern "C" JNIEXPORT jobject JNICALL Java_io_github_humbleui_jwm_WindowMac__1nGe
   (JNIEnv* env, jobject obj) {
     jwm::WindowMac* instance = reinterpret_cast<jwm::WindowMac*>(jwm::classes::Native::fromJava(env, obj));
     return jwm::screenFromNSScreen(env, [instance->fNSWindow screen]);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_humbleui_jwm_WindowMac__1nIsInLiveResize
+  (JNIEnv* env, jobject obj) {
+    jwm::WindowMac* instance = reinterpret_cast<jwm::WindowMac*>(jwm::classes::Native::fromJava(env, obj));
+    return instance->fNSWindow.contentView.inLiveResize;
 }
 
 extern "C" JNIEXPORT void JNICALL Java_io_github_humbleui_jwm_WindowMac__1nRequestFrame
