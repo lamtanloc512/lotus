@@ -46,7 +46,7 @@ class SpendingLawsTest {
         assertThat(parts).hasSize(limits.windows().size() + (spent > 0 ? 1 : 0));
         for (int i = 0; i < limits.windows().size(); i++) {
             var w = limits.windows().get(i);
-            assertThat(parts.get(i)).startsWith(w.label().isEmpty() ? w.key() : w.label()).endsWith("%");
+            assertThat(parts.get(i)).startsWith(w.label().isEmpty() ? w.key() : w.label()).endsWith("% left");
         }
         assertThat(line.isEmpty()).isEqualTo(limits.isEmpty() && spent <= 0);
     }
@@ -105,9 +105,9 @@ class SpendingLawsTest {
                 new RateLimits.Window("five_hour", "5h", 0.42, 0), new RateLimits.Window("seven_day", "Week", 0.36, 0))))))
                 .settle();
         app.send(new Harness.Event(id, new AgentEvent.Spent(148.73))).settle();
-        assertThat(app.dump()).contains("5h 42%  ·  Week 36%  ·  $148.73");
+        assertThat(app.dump()).contains("5h 58% left  ·  Week 64% left  ·  $148.73");
         app.send(new Harness.Event(id, new AgentEvent.Limits("CODEX", new RateLimits(List.of(
                 new RateLimits.Window("primary", "5h", 0.9, 0)))))).settle();
-        assertThat(app.dump()).as("another backend's limits are its own").contains("5h 42%");
+        assertThat(app.dump()).as("another backend's limits are its own").contains("5h 58% left");
     }
 }

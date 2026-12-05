@@ -32,11 +32,11 @@ final class Spending {
     /** How close to a limit the account is: under {@link #WARN}, at it, or at {@link #FULL}. */
     enum Level { NORMAL, WARNING, CRITICAL }
 
-    /** The composer's line: {@code 5h 42% · Week 36% · $148.73}; empty when nothing was reported. */
+    /** The composer's line: {@code 5h 58% left · Week 64% left · $148.73}; empty when nothing was reported. */
     static String line(RateLimits limits, double spent) {
         var parts = new ArrayList<String>();
         for (var w : limits.windows()) {
-            parts.add((w.label().isEmpty() ? w.key() : w.label()) + " " + percent(w.used()));
+            parts.add((w.label().isEmpty() ? w.key() : w.label()) + " " + percent(1 - w.used()) + " left");
         }
         if (spent > 0) {
             parts.add(money(spent));
