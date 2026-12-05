@@ -166,6 +166,8 @@ The Files header's reveal action ([ADR 0043](../adr/0043-folder-panel-and-editor
 
 - **Inlays and paints** ([ADR 0062](../adr/0062-inlays-and-paints.md)) leave the transcript as it was: at 2,000 items, view 3.59 → 3.29 ms, layout 1.13 → 1.12 ms, refresh 0.46 → 0.48 ms, with the same allocation per call. In the editor (`FrameBench editor`, a 2 MB file of 45,296 lines), typing and scrolling are unchanged within the noise: typing 12.7 and 13.3 ms a frame before, 13.4 ms after (the other run's 18.4 ms was noise, as its paint shows). With a server's answers on every line (`FrameBench decorated`: 45,297 hints and 63,415 marks), a typed key costs 19.3 to 22.3 ms. The answers are carried through the edit (update, 1.5 ms) and the inlays and paints are made again (view, 5.2 to 6.0 ms). Scrolling stays at 9.3 ms. That cost grows with the answers in the file, not with the session.
 
+- **Wrapping by drawn widths** (`DisplayMap.Widths`: a proportional font's rows, the composer's, fill the width they wrap at) leaves the transcript as it was. Four runs at 2,000 items, medians before and after: view 1.55 to 2.07 ms before, 1.81 to 2.03 ms after; layout 0.32 to 0.57 ms before, 0.47 to 0.56 ms after; refresh 0.13 to 0.24 ms both; allocation per call the same (view 1,995 to 2,004 KB, layout 239 to 243 KB). A monospaced font keeps `CELLS`, so the code editor measures one more cached text per `metrics` and nothing per character. A proportional font's widths are kept per measurer and font: ASCII in an array, other graphemes in a map of at most 4,096.
+
 ### Memory
 
 `SoakTest` measures the heap after `System.gc()`:

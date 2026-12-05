@@ -160,6 +160,60 @@ class DisplayMapLawsTest {
         return out.stream().mapToInt(Integer::intValue).toArray();
     }
 
+    /** A proportional font's widths: 'a' half a column, a space a third, anything else one. */
+    private static final DisplayMap.Widths NARROW = (s, start, end) -> switch (s.charAt(start)) {
+        case 'a' -> 0.5f;
+        case ' ' -> 1f / 3;
+        default -> 1;
+    };
+
+    /** The columns {@code s} takes from {@code start} to {@code end} with {@link #NARROW}, tabs to their stops. */
+    private static float narrowWidth(String s, int start, int end) {
+        float col = 0;
+        float rowCol = 0;
+        int prev = 0;
+        for (int b : Graphemes.boundaries(s)) {
+            if (b == 0) {
+                continue;
+            }
+            if (prev == start) {
+                rowCol = col;
+            }
+            col += b - prev == 1 && s.charAt(prev) == '\t' ? Lines.TAB - col % Lines.TAB : NARROW.of(s, prev, b);
+            if (b == end) {
+                return col - rowCol;
+            }
+            prev = b;
+        }
+        return 0;
+    }
+
+    /** With widths, a row holds characters as wide as they are, and still none is wider than the wrap. */
+    @Property
+    void withWidthsNoRowIsWiderThanTheWrapUnlessItHoldsOneCharacter(@ForAll("texts") String text,
+                                                                    @ForAll @IntRange(min = 1, max = 12) int wrap) {
+        var line = text.replace("\n", "");
+        int[] cuts = DisplayMap.cuts(line, wrap, NARROW);
+        var joined = new StringBuilder();
+        for (int k = 0; k < cuts.length; k++) {
+            int end = k + 1 < cuts.length ? cuts[k + 1] : line.length();
+            joined.append(line, cuts[k], end);
+            if (Graphemes.boundaries(line.substring(cuts[k], end)).length > 2) { // more than one character
+                assertThat(narrowWidth(line, cuts[k], end)).as("row %d", k).isLessThanOrEqualTo(wrap + 1e-4f);
+            }
+        }
+        assertThat(joined.toString()).isEqualTo(line);
+    }
+
+    @Example
+    void narrowLettersFillARowWithWidths() {
+        assertThat(DisplayMap.cuts("aaaaaaaaaaaa", 4)).containsExactly(0, 4, 8); // a column each
+        assertThat(DisplayMap.cuts("aaaaaaaaaaaa", 4, NARROW)).containsExactly(0, 8); // half a column each
+        var map = DisplayMap.of(Lines.of(Rope.of("aaaaaaaaaaaa")), List.of(), 4, List.of(), List.of(), NARROW);
+        assertThat(map.rows()).isEqualTo(2);
+        assertThat(map.widths()).isSameAs(NARROW);
+    }
+
     @Example
     void aLongLineWrapsAfterItsLastSpaceThatFits() {
         var map = map("one two three four\nx", List.of(), 9);

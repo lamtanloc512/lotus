@@ -31,10 +31,11 @@ final class Editors {
      * @param blocks     its {@link lotus.api.InlineBlock}s
      * @param options    its {@link lotus.api.EditorOptions}
      * @param inlays     its {@link lotus.api.Inlay}s, sorted by index
+     * @param widths     how many columns of {@code advance} each character takes when lines wrap
      */
     record Metrics(TextSpec spec, float lineHeight, float advance, float textLeft, float gutter, boolean wrap,
                    boolean folding, boolean minimap, List<? extends lotus.api.InlineBlock<?>> blocks,
-                   lotus.api.EditorOptions options, List<lotus.api.Inlay> inlays) {
+                   lotus.api.EditorOptions options, List<lotus.api.Inlay> inlays, DisplayMap.Widths widths) {
         /** The rows the blocks take above their lines, in the order given, their lines wrapped at {@code wrap}. */
         List<DisplayMap.Space> spaces(int wrap) {
             if (blocks.isEmpty()) {
@@ -44,7 +45,7 @@ final class Editors {
             for (var block : blocks) {
                 int rows = 0;
                 for (var line : block.lines()) {
-                    rows += wrap > 0 ? DisplayMap.cuts(line, wrap).length : 1;
+                    rows += wrap > 0 ? DisplayMap.cuts(line, wrap, widths).length : 1;
                 }
                 out.add(new DisplayMap.Space(block.line(), Math.max(rows, block.actions().isEmpty() ? 0 : 1)));
             }
@@ -80,7 +81,76 @@ final class Editors {
                     * advance;
         }
         return new Metrics(spec, lineHeight, advance, gutter + advance, gutter, ed.assist().wrap(), folding,
-                ed.assist().minimap(), ed.assist().inline().blocks(), options, ed.assist().inline().inlays());
+                ed.assist().minimap(), ed.assist().inline().blocks(), options, ed.assist().inline().inlays(),
+                ed.assist().wrap() ? widths(text, spec, advance) : DisplayMap.CELLS);
+    }
+
+    /** The widths kept by measurer and font: the same instance each frame, so the wrapped map stays cached. */
+    private static final java.util.Map<List<Object>, DisplayMap.Widths> WIDTHS =
+            new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<List<Object>, DisplayMap.Widths> eldest) {
+                    return size() > 16;
+                }
+            };
+
+    /**
+     * How wide {@code spec}'s characters are in columns of {@code advance}: each one column for a monospaced font,
+     * else as wide as each is drawn, so a proportional font's narrow letters fill a wrapped row (the composer's).
+     */
+    static DisplayMap.Widths widths(TextMeasurer text, TextSpec spec, float advance) {
+        float narrow = text.measure("iiiiiiiiii", spec, Float.POSITIVE_INFINITY).width() / 10;
+        if (Math.abs(narrow - advance) <= advance * 0.01f) {
+            return DisplayMap.CELLS;
+        }
+        synchronized (WIDTHS) {
+            return WIDTHS.computeIfAbsent(List.of(text, spec), k -> new Proportional(text, spec, advance));
+        }
+    }
+
+    /** A proportional font's widths: ASCII in an array, other graphemes in a map of at most {@link #KNOWN}. */
+    private static final class Proportional implements DisplayMap.Widths {
+        private static final int KNOWN = 4096;
+        private final TextMeasurer text;
+        private final TextSpec spec;
+        private final float advance;
+        private final float[] ascii = new float[128];
+        private final java.util.concurrent.ConcurrentHashMap<String, Float> known =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
+        Proportional(TextMeasurer text, TextSpec spec, float advance) {
+            this.text = text;
+            this.spec = spec;
+            this.advance = advance;
+            java.util.Arrays.fill(ascii, Float.NaN);
+        }
+
+        @Override
+        public float of(String s, int start, int end) {
+            char c = s.charAt(start);
+            if (end - start == 1 && c < 128) {
+                float w = ascii[c];
+                if (Float.isNaN(w)) {
+                    w = width(String.valueOf(c));
+                    ascii[c] = w;
+                }
+                return w;
+            }
+            var g = s.substring(start, end);
+            var w = known.get(g);
+            if (w != null) {
+                return w;
+            }
+            float measured = width(g);
+            if (known.size() < KNOWN) {
+                known.put(g, measured);
+            }
+            return measured;
+        }
+
+        private float width(String g) {
+            return text.measure(g, spec, Float.POSITIVE_INFINITY).width() / advance;
+        }
     }
 
     /** The display columns a row holds when lines wrap in box {@code b}; 0 when they do not. */
@@ -106,7 +176,7 @@ final class Editors {
     static DisplayMap map(Interaction.Area area, Metrics m, Rect b) {
         int wrap = wrapColumns(m, b);
         return DisplayMap.cached(Lines.of(area.edit().shown()), m.folding() ? area.folds() : List.of(), wrap,
-                m.spaces(wrap), area.edit().composing() ? List.of() : m.inlays());
+                m.spaces(wrap), area.edit().composing() ? List.of() : m.inlays(), m.widths());
     }
 
     /**
@@ -955,7 +1025,7 @@ final class Editors {
                 }
                 boolean tabs = line.indexOf('\t') >= 0;
                 var full = tabs ? Lines.expand(line) : line;
-                var cuts = map.wrap() > 0 ? DisplayMap.cuts(line, map.wrap()) : new int[]{0};
+                var cuts = map.wrap() > 0 ? DisplayMap.cuts(line, map.wrap(), map.widths()) : new int[]{0};
                 for (int k = 0; k < cuts.length; k++, screen++) {
                     if (screen < span[0] || screen > span[1]) {
                         continue;

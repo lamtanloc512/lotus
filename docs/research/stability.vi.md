@@ -166,6 +166,8 @@ Nút định vị tệp trên thanh Files ([ADR 0043](../adr/0043-folder-panel-a
 
 - **Inlay và paint** ([ADR 0062](../adr/0062-inlays-and-paints.vi.md)) để transcript như cũ: ở 2.000 mục, view 3,59 → 3,29 ms, layout 1,13 → 1,12 ms, refresh 0,46 → 0,48 ms, với cùng lượng cấp phát mỗi lần gọi. Trong editor (`FrameBench editor`, một file 2 MB gồm 45.296 dòng), việc gõ và cuộn không đổi trong phạm vi nhiễu: gõ 12,7 và 13,3 ms một frame trước, 13,4 ms sau (lần chạy kia 18,4 ms là nhiễu, như paint của nó cho thấy). Với câu trả lời của server ở mọi dòng (`FrameBench decorated`: 45.297 hint và 63.415 dấu), một phím gõ tốn 19,3 tới 22,3 ms. Các câu trả lời được mang qua lần sửa (update, 1,5 ms) và các inlay cùng paint được tạo lại (view, 5,2 tới 6,0 ms). Cuộn giữ ở 9,3 ms. Chi phí đó tăng theo số câu trả lời trong file, không theo phiên.
 
+- **Ngắt dòng theo độ rộng khi vẽ** (`DisplayMap.Widths`: các hàng của font tỉ lệ, như ô soạn, lấp đầy độ rộng mà chúng ngắt) để transcript như cũ. Bốn lần chạy ở 2.000 mục, trung vị trước và sau: view 1,55 tới 2,07 ms trước, 1,81 tới 2,03 ms sau; layout 0,32 tới 0,57 ms trước, 0,47 tới 0,56 ms sau; refresh 0,13 tới 0,24 ms cả hai; cấp phát mỗi lần gọi như nhau (view 1.995 tới 2.004 KB, layout 239 tới 243 KB). Font đơn cách giữ `CELLS`, nên editor code chỉ đo thêm một chuỗi đã cache mỗi lần `metrics` và không gì cho từng ký tự. Độ rộng của font tỉ lệ được giữ theo measurer và font: ASCII trong một mảng, grapheme khác trong một map tối đa 4.096.
+
 ### Bộ nhớ
 
 `SoakTest` đo heap sau `System.gc()`:

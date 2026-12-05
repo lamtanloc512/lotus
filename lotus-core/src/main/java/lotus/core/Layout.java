@@ -315,7 +315,7 @@ public final class Layout {
             int wrap = Editors.wrapColumns(m, new Rect(0, 0, available - pad.horizontal(), 0));
             int rows = 0;
             for (int i = 0; i < lines.count(); i++) {
-                rows += DisplayMap.cuts(lines.line(i), wrap).length;
+                rows += DisplayMap.cuts(lines.line(i), wrap, m.widths()).length;
             }
             return new Size(0, rows * m.lineHeight() + pad.vertical());
         }

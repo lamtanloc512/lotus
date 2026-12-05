@@ -943,7 +943,7 @@ final class HarnessView {
                 float scale = Math.min(1, Math.min(SHOWN_WIDE / shown.width(), SHOWN_HIGH / shown.height()));
                 pictures.addFirst(ui.row(ui.picture(shown).size(shown.width() * scale, shown.height() * scale))
                         .radius(t.radiusMd()).clip().onPress(new Harness.OpenFile(file.get().toString()))
-                        .key("picture-" + mention.start()));
+                        .cursor(lotus.api.Cursor.HAND).key("picture-" + mention.start()));
             }
         }
         if (!pictures.isEmpty()) {
@@ -1226,6 +1226,15 @@ final class HarnessView {
                 : summary(tool);
     }
 
+    /** Whether what {@link #stepLabel} says after its verb is code: a command, or the path a file call worked on. */
+    static boolean code(Session.Tool tool) {
+        return switch (tool.name()) {
+            case "execute" -> true;
+            case "read_file", "write_file", "edit_file", "multi_edit", "list_files" -> !tool.path().isEmpty();
+            default -> false;
+        };
+    }
+
     /** The host of an address, or the address itself (cut) when it has none. */
     static String host(String url) {
         var text = url.strip();
@@ -1322,8 +1331,11 @@ final class HarnessView {
             parts.add(k.text(space < 0 ? label : label.substring(0, space), Type.SM).color(t.mutedForeground()).noWrap()
                     .key("verb"));
             if (space >= 0) {
-                parts.add(k.text(label.substring(space + 1), Type.SM).color(t.foreground()).maxLines(1).giveUp(1)
-                        .key("what"));
+                var what = k.text(label.substring(space + 1), Type.SM);
+                if (code(tool)) { // a command or a path reads in the code font
+                    what = what.fontFamily(t.fonts().mono());
+                }
+                parts.add(what.color(t.foreground()).maxLines(1).giveUp(1).key("what"));
             }
             if (!open) {
                 parts.add(chevron.key("closed"));
@@ -1714,7 +1726,7 @@ final class HarnessView {
         var t = k.theme();
         float scale = Math.min(1, Math.min(READ_WIDE / shown.width(), READ_HIGH / shown.height()));
         return ui.row(ui.row(ui.picture(shown).size(shown.width() * scale, shown.height() * scale))
-                        .radius(t.radiusMd()).border(1, t.border()).clip().onPress(open))
+                        .radius(t.radiusMd()).border(1, t.border()).clip().onPress(open).cursor(lotus.api.Cursor.HAND))
                 .padding(Insets.symmetric(t.space(2), t.space(3))).key("picture");
     }
 

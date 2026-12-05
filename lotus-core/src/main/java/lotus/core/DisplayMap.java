@@ -25,6 +25,9 @@ import java.util.Objects;
  * place know it: a wrapped line counts an inlay's columns with the character it stands before, which it goes to the next
  * row with. An inlay past the text is dropped.
  *
+ * <p>A character is one column wide, as in a monospaced font, unless the map is given {@link Widths}: then a proportional
+ * font's characters count as wide as they are drawn, so its rows fill the width they are wrapped at.
+ *
  * <p>Laws ({@code DisplayMapLawsTest}): with no folds and no wrap, row {@code r} is line {@code r}; the rows of a
  * shown line, put together, are the line, and no row shows a hidden line; no row is wider than {@code wrap}
  * unless it holds one character; {@code rowOf} of a row's start is that row, and rows go down as offsets go up;
@@ -86,9 +89,23 @@ public final class DisplayMap {
     public record Placed(int index, int top, int rows) {
     }
 
+    /**
+     * How many columns a character takes when lines wrap: a fraction of one for a narrow letter of a proportional font.
+     * Tabs still go to the next stop.
+     */
+    @FunctionalInterface
+    public interface Widths {
+        /** The columns that {@code s}'s character from {@code start} to {@code end} (one grapheme) takes. */
+        float of(String s, int start, int end);
+    }
+
+    /** Every character one column, as in a monospaced font. */
+    public static final Widths CELLS = (s, start, end) -> 1;
+
     private final Lines lines;
     private final List<Fold> folds;
     private final int wrap;
+    private final Widths widths;
     private final List<Space> spaces;
     private final List<lotus.api.Inlay> inlays;
     /** Each text row's screen row, and the screen row count last, when spaces are shown; null when none are. */
@@ -100,10 +117,12 @@ public final class DisplayMap {
     /** Each line's first row (a hidden line: its header's), when not the identity. */
     private final int[] lineRow;
 
-    private DisplayMap(Lines lines, List<Fold> folds, int wrap, List<Space> spaces, List<lotus.api.Inlay> inlays) {
+    private DisplayMap(Lines lines, List<Fold> folds, int wrap, List<Space> spaces, List<lotus.api.Inlay> inlays,
+                       Widths widths) {
         this.lines = lines;
         this.folds = folds;
         this.wrap = wrap;
+        this.widths = widths;
         this.spaces = spaces;
         this.inlays = inlays;
         if (folds.isEmpty() && wrap <= 0) {
@@ -134,7 +153,7 @@ public final class DisplayMap {
                 rs.add(start);
                 continue;
             }
-            for (int cut : cuts(lines.line(l), wrap, inlayColumns(l))) {
+            for (int cut : cuts(lines.line(l), wrap, inlayColumns(l), widths)) {
                 rl.add(l);
                 rs.add(start + cut);
             }
@@ -200,13 +219,20 @@ public final class DisplayMap {
     /** As {@link #of(Lines, List, int, List)}, with {@code inlays} (sorted by index) drawn inside the lines. */
     public static DisplayMap of(Lines lines, List<Fold> folds, int wrap, List<Space> spaces,
                                 List<lotus.api.Inlay> inlays) {
+        return of(lines, folds, wrap, spaces, inlays, CELLS);
+    }
+
+    /** As {@link #of(Lines, List, int, List, List)}, its characters as wide as {@code widths} says. */
+    public static DisplayMap of(Lines lines, List<Fold> folds, int wrap, List<Space> spaces,
+                                List<lotus.api.Inlay> inlays, Widths widths) {
         Objects.requireNonNull(lines, "lines");
+        Objects.requireNonNull(widths, "widths");
         var kept = folds.stream().filter(f -> f.header() < lines.count() - 1).sorted(
                 java.util.Comparator.comparingInt(Fold::header)).toList();
         int length = lines.text().length();
         var shown = inlays.isEmpty() || inlays.getLast().at() <= length ? inlays
                 : inlays.stream().filter(i -> i.at() <= length).toList();
-        return new DisplayMap(lines, kept, wrap, List.copyOf(spaces), List.copyOf(shown));
+        return new DisplayMap(lines, kept, wrap, List.copyOf(spaces), List.copyOf(shown), widths);
     }
 
     /** The maps made last, by text (the same instance), folds and wrap: making one that wraps reads every line. */
@@ -217,11 +243,13 @@ public final class DisplayMap {
         }
     };
 
-    private record Key(Object text, List<Fold> folds, int wrap, List<Space> spaces, List<lotus.api.Inlay> inlays) {
+    private record Key(Object text, List<Fold> folds, int wrap, List<Space> spaces, List<lotus.api.Inlay> inlays,
+                       Widths widths) {
         @Override
         public boolean equals(Object o) {
             return o instanceof Key k && k.text == text && k.folds.equals(folds) && k.wrap == wrap
-                    && k.spaces.equals(spaces) && (k.inlays == inlays || k.inlays.equals(inlays));
+                    && k.spaces.equals(spaces) && (k.inlays == inlays || k.inlays.equals(inlays))
+                    && k.widths == widths;
         }
 
         @Override
@@ -239,14 +267,20 @@ public final class DisplayMap {
     /** As {@link #of(Lines, List, int, List, List)}, remembering the last few made. */
     static DisplayMap cached(Lines lines, List<Fold> folds, int wrap, List<Space> spaces,
                              List<lotus.api.Inlay> inlays) {
+        return cached(lines, folds, wrap, spaces, inlays, CELLS);
+    }
+
+    /** As {@link #of(Lines, List, int, List, List, Widths)}, remembering the last few made. */
+    static DisplayMap cached(Lines lines, List<Fold> folds, int wrap, List<Space> spaces,
+                             List<lotus.api.Inlay> inlays, Widths widths) {
         if (folds.isEmpty() && wrap <= 0 && spaces.isEmpty() && inlays.isEmpty()) {
             return of(lines);
         }
-        var key = new Key(lines.text(), List.copyOf(folds), wrap, List.copyOf(spaces), inlays);
+        var key = new Key(lines.text(), List.copyOf(folds), wrap, List.copyOf(spaces), inlays, widths);
         synchronized (MADE) {
             var map = MADE.get(key);
             if (map == null) {
-                map = of(lines, folds, wrap, spaces, inlays);
+                map = of(lines, folds, wrap, spaces, inlays, widths);
                 MADE.put(key, map);
             }
             return map;
@@ -255,7 +289,7 @@ public final class DisplayMap {
 
     /** One row per line. */
     public static DisplayMap of(Lines lines) {
-        return new DisplayMap(lines, List.of(), 0, List.of(), List.of());
+        return new DisplayMap(lines, List.of(), 0, List.of(), List.of(), CELLS);
     }
 
     /** No inlay in a line: no index, no columns. */
@@ -308,15 +342,25 @@ public final class DisplayMap {
      * {@code inlays[1]} their columns. An inlay's columns count with the character after it; tab stops do not move.
      */
     static int[] cuts(String s, int wrap, int[][] inlays) {
+        return cuts(s, wrap, inlays, CELLS);
+    }
+
+    /** As {@link #cuts(String, int)}, its characters as wide as {@code widths} says. */
+    static int[] cuts(String s, int wrap, Widths widths) {
+        return cuts(s, wrap, NO_INLAYS, widths);
+    }
+
+    /** As {@link #cuts(String, int, int[][])}, its characters as wide as {@code widths} says. */
+    static int[] cuts(String s, int wrap, int[][] inlays, Widths widths) {
         var out = new IntList(1);
         out.add(0);
         int rowStart = 0;
-        int col = 0; // columns since the line's start, as Lines counts them (tabs to the next stop)
-        int rowCol = 0; // the column the row began at
+        float col = 0; // columns since the line's start, as Lines counts them (tabs to the next stop)
+        float rowCol = 0; // the column the row began at
         int extra = 0; // the inlays' columns before the character at prev
         int rowExtra = 0; // those before the row's start
         int space = -1; // the index after the last space in this row
-        int spaceCol = 0; // the column at it
+        float spaceCol = 0; // the column at it
         int spaceExtra = 0; // the inlays' columns before it
         int next = 0; // the next inlay
         int prev = 0;
@@ -324,7 +368,8 @@ public final class DisplayMap {
             if (b == 0) {
                 continue;
             }
-            int width = b - prev == 1 && s.charAt(prev) == '\t' ? Lines.TAB - col % Lines.TAB : 1;
+            float width = b - prev == 1 && s.charAt(prev) == '\t' ? Lines.TAB - col % Lines.TAB
+                    : widths == CELLS ? 1 : widths.of(s, prev, b);
             int before = 0;
             while (next < inlays[0].length && inlays[0][next] <= prev) {
                 if (inlays[0][next] == prev) {
@@ -383,6 +428,11 @@ public final class DisplayMap {
     /** The folds it hides, sorted by header. */
     public List<Fold> folds() {
         return folds;
+    }
+
+    /** How wide its characters are when lines wrap. */
+    public Widths widths() {
+        return widths;
     }
 
     /** The wrap width in display columns; 0 when it does not wrap. */
