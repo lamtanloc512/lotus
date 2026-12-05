@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import lotus.agent.Diff;
 import lotus.api.Color;
+import lotus.api.Align;
 import lotus.api.Highlighter;
+import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
 import lotus.kit.Kit;
@@ -12,8 +14,8 @@ import lotus.kit.SyntaxTheme;
 import lotus.kit.Type;
 
 /**
- * The editor's syntax colours for diff rows, with separate lexer state on the old and new sides of each hunk, in the
- * given code font layered over the theme's small monospace style.
+ * The editor's syntax colours for diff rows, with separate lexer state on the old and new sides of each hunk, and for
+ * the numbered lines of a file a tool read, in the given code font layered over the theme's small monospace style.
  */
 record DiffCode(SyntaxTheme syntax, Highlighter lexer, Style font) {
 
@@ -66,6 +68,27 @@ record DiffCode(SyntaxTheme syntax, Highlighter lexer, Style font) {
                 after = tokens.end();
             }
             rows.add(HarnessView.diffLine(line, code(source, tokens.tokens(), ink, k), layout, font, k));
+        }
+        return List.copyOf(rows);
+    }
+
+    /** The lines of a file as read: each line's number, then its code, the lexer's state carried down. */
+    List<Node.Box<Pad.Msg>> rows(List<Excerpt.Line> lines, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var ink = syntax.foreground().orElse(t.foreground());
+        float size = (float) font.fontSize().orElse(0);
+        float wide = size > 0 ? size * 3.4f : 40;
+        int state = Highlighter.START;
+        var rows = new ArrayList<Node.Box<Pad.Msg>>();
+        for (var line : lines) {
+            var source = line.text().replace("\t", "    ");
+            var tokens = lexer.line(source, state);
+            state = tokens.end();
+            var number = k.text(String.valueOf(line.number()), Type.XS).fontFamily(t.fonts().mono()).style(font)
+                    .color(t.mutedForeground().withAlpha(0.7)).noWrap();
+            rows.add(ui.row(ui.row(ui.spacer(), number).width(wide), code(source, tokens.tokens(), ink, k))
+                    .gap(t.space(3)).align(Align.CENTER).padding(Insets.symmetric(t.space(0.5f), t.space(3))));
         }
         return List.copyOf(rows);
     }

@@ -52,6 +52,7 @@ class AgentChatTest {
         String reply = REPLY;
         String tool = "execute";
         String output = "ok";
+        String path = "Greeting.java";
         boolean fail;
         boolean edit;
         List<Catalog.Entry> catalog = List.of();
@@ -61,7 +62,7 @@ class AgentChatTest {
         @Override
         public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
             emit.accept(new AgentEvent.ToolCall("c1", tool, "{\"command\":\"ls -la\",\"path\":\"Greeting.java\"}",
-                    tool.equals("read_file") ? "Greeting.java" : ""));
+                    tool.equals("read_file") ? path : ""));
             emit.accept(new AgentEvent.ToolResult("c1", output, fail ? AgentEvent.Outcome.FAILED : AgentEvent.Outcome.DONE));
             if (edit) {
                 emit.accept(new AgentEvent.ToolCall("c2", "edit_file",
@@ -234,6 +235,33 @@ class AgentChatTest {
         assertThat(app.dump()).contains("line 12\n… 28 more lines").contains("Show all 40 lines");
         app.press("Show all 40 lines").settle();
         assertThat(app.dump()).contains("line 40").contains("Show less");
+    }
+
+    @Example
+    void aReadShowsTheFilesLinesNumberedAndColouredWithoutTheirMarks() {
+        var port = new Port();
+        port.tool = "read_file";
+        port.output = Excerpt.render(List.of(new Excerpt.Line(1, "class Greeting {"), new Excerpt.Line(2, "}")), '→');
+        var app = asked(port);
+        app.press("Read Greeting.java").settle();
+        app.send(new Harness.Flip(Chat.card(app.state().harness().session().id(), "c1"))).settle();
+        assertThat(app.dump()).contains("text \"class\"").contains("text \"2\"").doesNotContain("→");
+    }
+
+    @Example
+    void aReadOfAPictureShowsThePicture() throws IOException {
+        try (var out = Files.newOutputStream(root.resolve("shot.png"))) {
+            javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(40, 20,
+                    java.awt.image.BufferedImage.TYPE_INT_RGB), "png", out);
+        }
+        var port = new Port();
+        port.tool = "read_file";
+        port.path = "shot.png";
+        port.output = "";
+        var app = asked(port);
+        app.press("Read shot.png").settle();
+        app.send(new Harness.Flip(Chat.card(app.state().harness().session().id(), "c1"))).settle();
+        assertThat(app.dump()).contains("picture png 40x20");
     }
 
     @Example

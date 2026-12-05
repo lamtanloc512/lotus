@@ -266,7 +266,7 @@ final class HarnessView {
             Supplier<Optional<Node.Keyed<Pad.Msg>>> draw = () -> {
                 var shown = switch (part) {
                     case Steps.One(var at, var item) -> one(item, at, s, chat, shows, syntax, root, k);
-                    case Steps.Group g -> Optional.of(group(g, live, elapsed, status, s, chat, shows, syntax, k));
+                    case Steps.Group g -> Optional.of(group(g, live, elapsed, status, s, chat, shows, syntax, root, k));
                     case Steps.Agents a -> Optional.of(SubAgentsView.card(s, a.agents(), k));
                 };
                 var key = part instanceof Steps.Group g ? Chat.steps(s.id(), g.key()) : s.id() + ":" + part.first();
@@ -393,7 +393,7 @@ final class HarnessView {
             case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), at),
                     chat.open(Chat.thought(s.id(), at), shows.thought(s.busy() && at == s.items().size() - 1)), k);
             case Session.Tool tool when Steps.role(tool) == Steps.Role.SILENT -> null;
-            case Session.Tool tool -> toolCard(tool, s, chat, false, shows, syntax, k);
+            case Session.Tool tool -> toolCard(tool, s, chat, false, shows, syntax, root, k);
             case Session.Notice(var text, var error) -> k.text(text, Type.SM)
                     .color(error ? t.destructive() : t.mutedForeground());
             case Session.Checkpoint _ -> null;
@@ -424,7 +424,7 @@ final class HarnessView {
      */
     private static Node<Pad.Msg> group(Steps.Group g, boolean live, Optional<Integer> elapsed, Optional<String> status,
                                        Session s, Chat chat, Chat.Shows shows, lotus.kit.SyntaxTheme syntax,
-                                       Kit<Pad.Msg> k) {
+                                       java.nio.file.Path root, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var key = Chat.steps(s.id(), g.key());
@@ -455,7 +455,7 @@ final class HarnessView {
         for (int j = 0; j < g.items().size(); j++) {
             var row = switch (g.items().get(j)) {
                 case Session.Tool tool when Steps.role(tool) == Steps.Role.CALL ->
-                        Optional.of(toolCard(tool, s, chat, true, shows, syntax, k).key(tool.call()));
+                        Optional.of(toolCard(tool, s, chat, true, shows, syntax, root, k).key(tool.call()));
                 case Session.Thought(var _, var text) -> {
                     var at = Chat.thought(s.id(), g.first() + j);
                     yield Optional.of(ui.column(thought(text, at, chat.open(at, shows.thought(false)), k))
@@ -1231,7 +1231,7 @@ final class HarnessView {
      * group, the call is a row of the group's frame, its detail under it when open.
      */
     private static Node<Pad.Msg> toolCard(Session.Tool tool, Session s, Chat chat, boolean grouped, Chat.Shows shows,
-                                         lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+                                         lotus.kit.SyntaxTheme syntax, java.nio.file.Path root, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var key = Chat.card(s.id(), tool.call());
@@ -1244,11 +1244,11 @@ final class HarnessView {
         var body = new ArrayList<Node.Keyed<Pad.Msg>>();
         body.add(head.key("head"));
         if (grouped) {
-            body.addAll(toolParts(tool, s, chat, key, syntax, k));
+            body.addAll(toolParts(tool, s, chat, key, syntax, root, k));
             return ui.column(body).padding(Insets.of(0, 0, t.space(1), 0));
         }
         body.add(k.separator().key("rule"));
-        body.addAll(toolParts(tool, s, chat, key, syntax, k));
+        body.addAll(toolParts(tool, s, chat, key, syntax, root, k));
         return ui.column(body).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
     }
 
@@ -1319,10 +1319,12 @@ final class HarnessView {
 
     /**
      * What a call's detail shows: what it worked on (a command framed, after a {@code $}) and what it gave back, each
-     * with a button to copy it, and quiet buttons to show more and to open what it touched.
+     * with a button to copy it, and quiet buttons to show more and to open what it touched. A read shows the picture
+     * it read, or the file's lines numbered and coloured in the syntax theme; an edit's diff is coloured the same way.
      */
     private static List<Node.Keyed<Pad.Msg>> toolParts(Session.Tool tool, Session s, Chat chat, String key,
-                                                       lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+                                                       lotus.kit.SyntaxTheme syntax, java.nio.file.Path root,
+                                                       Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -1334,6 +1336,7 @@ final class HarnessView {
         var output = shownOutput.text();
         boolean whole = chat.unclipped().contains(key);
         boolean asking = tool.state() == Session.ToolState.ASKING;
+        int shownLines = shownOutput.lines();
         switch (tool.name()) {
             case "execute" -> {
                 var command = shown(tool.input(), "command");
@@ -1351,12 +1354,42 @@ final class HarnessView {
                     default -> Diffs.lines("", arg(tool.input(), "content"));
                 };
                 if (Diffs.input(tool.input()).isPresent() && !lines.isEmpty()) {
-                    parts.add(diffRows(lines, k, whole ? MOST : CLIP).key("diff"));
+                    var code = DiffCode.of(tool.path(), syntax);
+                    parts.add(ui.column(keyed(code.rows(lines, whole ? MOST : CLIP, k))).background(code.page(k)).key("diff"));
                     if (lines.size() > CLIP) {
                         actions.add(quiet(k, whole ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT,
                                 whole ? "Show less" : "Show all " + lines.size() + " lines", new Harness.Unclip(key))
                                 .key("more"));
                     }
+                }
+            }
+            case "read_file" -> {
+                var image = tool.state() == Session.ToolState.FAILED ? Optional.<lotus.api.Image>empty()
+                        : mentioned(root, tool.path()).flatMap(HarnessView::picture);
+                var excerpt = EXCERPTS.get(output, Excerpt::parse);
+                if (image.isPresent()) {
+                    var shown = image.get();
+                    float scale = Math.min(1, Math.min(READ_WIDE / shown.width(), READ_HIGH / shown.height()));
+                    parts.add(ui.row(ui.row(ui.picture(shown).size(shown.width() * scale, shown.height() * scale))
+                                    .radius(t.radiusMd()).border(1, t.border()).clip()
+                                    .onPress(new Harness.OpenFile(tool.path())))
+                            .padding(Insets.symmetric(t.space(2), t.space(3))).key("picture"));
+                    shownLines = 0;
+                } else if (excerpt.isPresent()) {
+                    var read = excerpt.get();
+                    var lines = read.lines();
+                    var code = DiffCode.of(tool.path(), syntax);
+                    var rows = code.rows(lines.subList(0, Math.min(lines.size(), whole ? MOST : CLIP)), k);
+                    parts.add(ui.row(ui.column(keyed(rows)).padding(Insets.symmetric(t.space(1.5f), 0)).width(0).grow(1),
+                                    ui.row(k.iconButton(Icons.COPY, new Menus.Copy(read.text()), Kit.Size.XS))
+                                            .padding(t.space(1)))
+                            .align(Align.START).background(code.page(k)).key("excerpt"));
+                    if (!read.rest().isEmpty() && !read.rest().startsWith("<system-reminder>")) {
+                        parts.add(mono(read.rest(), k).key("rest"));
+                    }
+                    shownLines = lines.size();
+                } else if (!output.isEmpty()) {
+                    parts.add(copyable(clip(output, whole, false), output, false, k).key("output"));
                 }
             }
             case "web_fetch" -> {
@@ -1374,7 +1407,7 @@ final class HarnessView {
             }
         }
         if (!output.isEmpty() && !asking && !EDITS.contains(tool.name())) {
-            int n = shownOutput.lines();
+            int n = shownLines;
             if (n > CLIP) {
                 actions.add(quiet(k, whole ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT,
                         whole ? "Show less" : "Show all " + n + " lines", new Harness.Unclip(key)).key("more"));
@@ -1423,6 +1456,13 @@ final class HarnessView {
     private static final Memo<String, Output> OUTPUTS = new Memo<>(8192, 32_000_000, String::length);
     private static final Memo<Clip, String> CLIPS = new Memo<>(8192, 32_000_000, c -> c.text().length());
 
+    /** Reads' outputs as the file's numbered lines, parsed once. */
+    private static final Memo<String, Optional<Excerpt>> EXCERPTS = new Memo<>(4096, 32_000_000, String::length);
+
+    /** The widest and highest a picture the agent read is shown in its card, scaled down to fit both. */
+    private static final float READ_WIDE = 480;
+    private static final float READ_HIGH = 320;
+
     private static String clipNow(String text, boolean whole, boolean tail) {
         var lines = text.lines().toList();
         int keep = whole ? MOST : CLIP;
@@ -1433,6 +1473,14 @@ final class HarnessView {
         var more = "… " + hidden + (hidden == 1 ? " more line" : " more lines");
         return tail ? more + "\n" + String.join("\n", lines.subList(lines.size() - keep, lines.size()))
                 : String.join("\n", lines.subList(0, keep)) + "\n" + more;
+    }
+
+    private static List<Node.Keyed<Pad.Msg>> keyed(List<Node.Box<Pad.Msg>> rows) {
+        var out = new ArrayList<Node.Keyed<Pad.Msg>>(rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            out.add(rows.get(i).key(i));
+        }
+        return out;
     }
 
     /** {@code +a −r} from this call's patch or text edit, when it changed lines. */
