@@ -45,12 +45,14 @@ final class Code {
      * @param links      the names the command key is held over: the one shown as a link, the one being asked about
      * @param palette    the command palette: whether it is open and the commands run from it
      * @param servers    the language servers Lotuspad installs itself: what is installed, and fetches under way
+     * @param decor      the servers' inlay hints and classed names of each open document ({@link Decor})
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, Listing refs,
                  List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
                  Optional<Renaming> renaming, Symbols.Picker symbols, Links links, Palette.State palette,
-                 Optional<InlineEdit.Pending> inline, Optional<Predict.Shown> predict, Servers.State servers) {
+                 Optional<InlineEdit.Pending> inline, Optional<Predict.Shown> predict, Servers.State servers,
+                 Decor.State decor) {
 
         State {
             Objects.requireNonNull(links, "links");
@@ -68,73 +70,80 @@ final class Code {
             Objects.requireNonNull(inline, "inline");
             Objects.requireNonNull(predict, "predict");
             Objects.requireNonNull(servers, "servers");
+            Objects.requireNonNull(decor, "decor");
+        }
+
+        /** With the servers' inlay hints and classed names {@code d}. */
+        State decor(Decor.State d) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
+                    renaming, symbols, links, palette, inline, predict, servers, d);
         }
 
         /** With the language servers' installs {@code s}. */
         State servers(Servers.State s) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, links, palette, inline, predict, s);
+                    renaming, symbols, links, palette, inline, predict, s, decor);
         }
 
         /** With the predicted rest of the line {@code p}, or none. */
         State predict(Optional<Predict.Shown> p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, links, palette, inline, p, servers);
+                    renaming, symbols, links, palette, inline, p, servers, decor);
         }
 
         /** With the inline assist {@code i} under way, or none. */
         State inline(Optional<InlineEdit.Pending> i) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, links, palette, i, predict, servers);
+                    renaming, symbols, links, palette, i, predict, servers, decor);
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
                 Optional.empty(), 0, Nothing.NONE, List.of(), List.of(), Optional.empty(), Optional.empty(),
-                Symbols.Picker.IDLE, Links.NONE, Palette.State.CLOSED, Optional.empty(), Optional.empty(), Servers.State.EMPTY);
+                Symbols.Picker.IDLE, Links.NONE, Palette.State.CLOSED, Optional.empty(), Optional.empty(), Servers.State.EMPTY, Decor.State.EMPTY);
 
         State refs(Listing r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State highlights(Optional<Highlights> h) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State symbols(Symbols.Picker p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, p, links, palette, inline, predict, servers);
+                    renaming, p, links, palette, inline, predict, servers, decor);
         }
 
         State palette(Palette.State p) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, p, inline, predict, servers);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, p, inline, predict, servers, decor);
         }
 
         State renaming(Optional<Renaming> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, links, palette, inline, predict, servers);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -144,27 +153,27 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State statuses(Map<String, String> all) {
-            return new State(problems, popup, caretAt, all, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(problems, popup, caretAt, all, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         /** With no problems listed: the servers that found them are gone. */
         State problemsCleared() {
-            return new State(Map.of(), popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(Map.of(), popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
         }
 
         State links(Links l) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, l, palette, inline, predict, servers);
+                    renaming, symbols, l, palette, inline, predict, servers, decor);
         }
 
         /** The name shown as a link: one a server has said has a definition. */

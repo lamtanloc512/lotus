@@ -1216,6 +1216,91 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         }
     }
 
+    // ---- hints and tokens -----------------------------------------------------------------------------
+
+    @Override
+    public List<Lsp.Hint> inlayHints(Path file, Lsp.Span span) throws Exception {
+        var server = existing(file, LspPolicy.Kind.HINTS);
+        if (server.isEmpty() || !provides(server.get().capabilities().getInlayHintProvider())) {
+            return List.of();
+        }
+        try {
+            var hints = ask(server.get(), LspPolicy.Kind.HINTS, () -> server.get().remote().getTextDocumentService()
+                    .inlayHint(new org.eclipse.lsp4j.InlayHintParams(new TextDocumentIdentifier(uri(file)),
+                            range(span))));
+            if (hints == null) {
+                return List.of();
+            }
+            var out = new ArrayList<Lsp.Hint>(hints.size());
+            for (var h : hints) {
+                if (h != null && h.getPosition() != null) {
+                    out.add(hint(h));
+                }
+            }
+            return out;
+        } catch (org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+            if (unsupported(e)) {
+                return List.of();
+            }
+            throw e;
+        }
+    }
+
+    static Lsp.Hint hint(org.eclipse.lsp4j.InlayHint h) {
+        var label = h.getLabel();
+        var text = new StringBuilder();
+        if (label != null && label.isLeft()) {
+            text.append(label.getLeft() == null ? "" : label.getLeft());
+        } else if (label != null && label.getRight() != null) {
+            for (var part : label.getRight()) {
+                if (part != null && part.getValue() != null) {
+                    text.append(part.getValue());
+                }
+            }
+        }
+        var kind = h.getKind() == null ? Lsp.HintKind.OTHER : switch (h.getKind()) {
+            case Type -> Lsp.HintKind.TYPE;
+            case Parameter -> Lsp.HintKind.PARAMETER;
+        };
+        var at = h.getPosition();
+        return new Lsp.Hint(new Lsp.Pos(Math.max(0, at.getLine()), Math.max(0, at.getCharacter())), text.toString(),
+                kind, Boolean.TRUE.equals(h.getPaddingLeft()), Boolean.TRUE.equals(h.getPaddingRight()));
+    }
+
+    @Override
+    public List<Lsp.Token> semanticTokens(Path file) throws Exception {
+        var server = existing(file, LspPolicy.Kind.TOKENS);
+        if (server.isEmpty()) {
+            return List.of();
+        }
+        var provider = server.get().capabilities().getSemanticTokensProvider();
+        if (provider == null || provider.getLegend() == null || provider.getFull() == null
+                || !provides(provider.getFull())) {
+            return List.of();
+        }
+        try {
+            var answer = ask(server.get(), LspPolicy.Kind.TOKENS, () -> server.get().remote()
+                    .getTextDocumentService().semanticTokensFull(new org.eclipse.lsp4j.SemanticTokensParams(
+                            new TextDocumentIdentifier(uri(file)))));
+            if (answer == null || answer.getData() == null) {
+                return List.of();
+            }
+            var data = new int[answer.getData().size()];
+            for (int i = 0; i < data.length; i++) {
+                var n = answer.getData().get(i);
+                data[i] = n == null ? 0 : n;
+            }
+            var legend = provider.getLegend();
+            return Lsp.tokens(data, legend.getTokenTypes() == null ? List.of() : legend.getTokenTypes(),
+                    legend.getTokenModifiers() == null ? List.of() : legend.getTokenModifiers());
+        } catch (org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+            if (unsupported(e)) {
+                return List.of();
+            }
+            throw e;
+        }
+    }
+
     /** How long a project symbol search waits for all the servers together before it shows what has answered. */
     static final Duration WORKSPACE_SYMBOLS_DEADLINE = Duration.ofSeconds(4);
 
@@ -1925,6 +2010,15 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         var documentSymbol = new org.eclipse.lsp4j.DocumentSymbolCapabilities(kinds);
         documentSymbol.setHierarchicalDocumentSymbolSupport(true);
         text.setDocumentSymbol(documentSymbol);
+        text.setInlayHint(new org.eclipse.lsp4j.InlayHintCapabilities(false));
+        var requests = new org.eclipse.lsp4j.SemanticTokensClientCapabilitiesRequests();
+        requests.setFull(true);
+        requests.setRange(false);
+        var tokens = new org.eclipse.lsp4j.SemanticTokensCapabilities(false, requests, Decor.TYPES, Decor.MODIFIERS,
+                List.of("relative"));
+        tokens.setOverlappingTokenSupport(false);
+        tokens.setMultilineTokenSupport(false);
+        text.setSemanticTokens(tokens);
         var caps = new ClientCapabilities();
         caps.setTextDocument(text);
         var workspace = new org.eclipse.lsp4j.WorkspaceClientCapabilities();

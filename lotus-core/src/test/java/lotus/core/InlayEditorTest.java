@@ -31,6 +31,13 @@ class InlayEditorTest {
         return Headless.start(program, Size.of(400, 200), TextMeasurer.monospace(), Platform.MAC).settle();
     }
 
+    private static Headless<String, Object> highlighted(String text, List<Inlay> inlays, lotus.api.Highlighter h) {
+        Program<String, Object> program = Program.of(text, lotus.api.Cmd.none(), (t, ui) ->
+                UI.column(UI.editor(t, x -> x).autofocus(true).inlays(inlays).highlight(h).grow(1)).grow(1),
+                (t, msg) -> Next.of((String) msg));
+        return Headless.start(program, Size.of(400, 200), TextMeasurer.monospace(), Platform.MAC).settle();
+    }
+
     private static Interaction.EditorView view(Headless<?, ?> app) {
         return app.overlay().editors().values().iterator().next();
     }
@@ -78,6 +85,20 @@ class InlayEditorTest {
         var app = editor("int name = 1;", List.of(), Paints.of(List.of(new Paints.Paint(4, 8, NAME))));
         var runs = view(app).rows().getFirst().runs();
         assertThat(runs).anyMatch(t -> t.start() == 4 && t.end() == 8 && t.style().equals(NAME));
+    }
+
+    @Example
+    void theHighlightersColoursStayOnTheirCharactersAfterAnInlay() {
+        lotus.api.Highlighter keyword = (line, state) -> {
+            int at = line.indexOf("new");
+            return new lotus.api.Highlighter.Line(at < 0 ? List.of()
+                    : List.of(new lotus.api.Highlighter.Token(at, at + 3, NAME)), state);
+        };
+        var app = highlighted("var g = new G();", List.of(new Inlay(5, ": G", HINT, false, false)), keyword);
+        var row = view(app).rows().getFirst();
+        assertThat(row.text()).isEqualTo("var g: G = new G();");
+        int k = row.text().indexOf("new");
+        assertThat(row.runs()).anyMatch(t -> t.start() == k && t.end() == k + 3 && t.style().equals(NAME));
     }
 
     @Example

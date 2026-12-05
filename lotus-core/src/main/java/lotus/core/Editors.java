@@ -406,7 +406,7 @@ final class Editors {
     }
 
     /**
-     * The syntax colours of a row, in indices of its text: the tokens of its line that reach into it (found by
+     * The syntax colours of a row, in indices of its shown text (inlays spliced in): the tokens of its line that reach into it (found by
      * halving, since a line's tokens are in order), cut to it.
      */
     static List<lotus.api.Highlighter.Token> rowRuns(List<lotus.api.Highlighter.Token> line, Segment seg) {
@@ -424,11 +424,11 @@ final class Editors {
         var runs = new ArrayList<lotus.api.Highlighter.Token>();
         for (int i = lo; i < line.size(); i++) {
             var t = line.get(i);
-            int a = Math.max(0, seg.expanded(t.start()) - seg.from());
+            int a = seg.spliced(Math.max(0, seg.expanded(t.start()) - seg.from()));
             if (a >= seg.shown().length()) {
                 break;
             }
-            int z = Math.min(seg.shown().length(), seg.expanded(t.end()) - seg.from());
+            int z = Math.min(seg.shown().length(), seg.spliced(seg.expanded(t.end()) - seg.from()));
             if (z > a) {
                 runs.add(new lotus.api.Highlighter.Token(a, z, t.style()));
             }

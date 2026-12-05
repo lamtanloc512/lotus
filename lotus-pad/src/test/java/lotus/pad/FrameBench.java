@@ -43,7 +43,7 @@ import lotus.render.SkiaText;
  * <p>Run from the repository's root:
  * <pre>
  * mvn -q test-compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt -Dmdep.includeScope=test -pl lotus-pad -am
- * java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/test-classes:lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.FrameBench [agent] [editor] [folder] [idle] [resize] [big] [minified] [transcript] [refs] [review] [tabs]
+ * java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/test-classes:lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.FrameBench [agent] [editor] [decorated] [folder] [idle] [resize] [big] [minified] [transcript] [refs] [review] [tabs]
  * </pre>
  */
 final class FrameBench {
@@ -72,6 +72,9 @@ final class FrameBench {
             }
             if (which.contains("editor")) {
                 editor(theme, skia);
+            }
+            if (which.contains("decorated")) {
+                decorated(theme, skia);
             }
             if (which.contains("folder")) {
                 folder(theme, skia);
@@ -227,6 +230,55 @@ final class FrameBench {
         }
         typing.print();
         var scroll = new Stats("editor scroll");
+        for (int i = 0; i < 240; i++) {
+            rig.now += VSYNC;
+            rig.feed(new Interaction.Wheel(Point.of(600, 400), 0, (i / 30) % 2 == 0 ? 60 : -60));
+            scroll.add(rig.frame());
+        }
+        scroll.print();
+    }
+
+    /**
+     * The editor's file with a server's answers about it: a parameter hint and two classed names on every line, the
+     * answers carried through each typed key.
+     */
+    private static void decorated(Theme theme, SkiaText skia) throws IOException {
+        var root = Files.createTempDirectory("bench-decorated");
+        var big = new StringBuilder();
+        for (int i = 0; big.length() < 2_000_000; i++) {
+            big.append(CODE[i % CODE.length].replace("N", String.valueOf(i))).append('\n');
+        }
+        var file = root.resolve("Big.java");
+        Files.writeString(file, big);
+        var port = new DecorTest.Scripted();
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new ReadyAgent(), p -> { }, Pad.Watcher.NONE,
+                Pad.Shell.NONE, List::of, port);
+        var rig = Rig.start(root, theme, skia, env, h -> {
+            h.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Pad.Open(file, true)).settle();
+            var d = h.state().doc().orElseThrow();
+            var hints = new ArrayList<Lsp.Hint>();
+            var tokens = new ArrayList<Lsp.Token>();
+            for (int line = 0; line < d.text().lineCount(); line++) {
+                hints.add(new Lsp.Hint(new Lsp.Pos(line, 4), "n:", Lsp.HintKind.PARAMETER, false, true));
+                tokens.add(new Lsp.Token(line, 4, 3, "variable", List.of()));
+                tokens.add(new Lsp.Token(line, 10, 4, "method", List.of()));
+            }
+            h.send(new Decor.Answered(d.id(), d.text(), lotus.api.Result.ok(new Decor.Answer(hints, tokens))));
+        });
+        var d = rig.state.doc().orElseThrow();
+        int lines = d.text().lineCount();
+        rig.warm(20);
+        var entry = Decor.state(rig.state).of(d.id()).orElseThrow();
+        System.out.printf(Locale.ROOT, "decorated: %,d lines, %,d hints, %,d marks%n", lines, entry.hints().size(),
+                entry.marks().size());
+        var typing = new Stats("decorated typing");
+        for (int i = 0; i < 200; i++) {
+            rig.now += VSYNC * 6;
+            rig.feed(Interaction.TextInput.of(i % 10 == 9 ? " " : "x"));
+            typing.add(rig.frame());
+        }
+        typing.print();
+        var scroll = new Stats("decorated scroll");
         for (int i = 0; i < 240; i++) {
             rig.now += VSYNC;
             rig.feed(new Interaction.Wheel(Point.of(600, 400), 0, (i / 30) % 2 == 0 ? 60 : -60));

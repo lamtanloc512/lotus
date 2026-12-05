@@ -89,7 +89,7 @@ class RustAnalyzerLibraryTest {
     }
 
     /** The server's answer while it is still reading the project: ask again (LSP's ContentModified, -32801). */
-    private static boolean busy(org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+    static boolean busy(org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
         return e.getResponseError().getCode() == org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode.ContentModified.getValue();
     }
 }
