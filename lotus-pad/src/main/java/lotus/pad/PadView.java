@@ -365,7 +365,7 @@ final class PadView {
 
     // ---- the title bar: buttons and tabs ----------------------------------------------------------
 
-    /** The bar at the top: window buttons' room, panel and folder buttons (and settings in the Agent view), tabs as pills, new tab. */
+    /** The bar at the top: window buttons' room, open folder (in the Agent view also the panel toggle and settings), tabs as pills, new tab. */
     private static Node<Msg> toolbar(Model m, Kit<Msg> k, Chrome chrome) {
         var ui = k.ui();
         var t = k.theme();
@@ -375,10 +375,9 @@ final class PadView {
         boolean agent = m.harness().view() == Harness.View.AGENT;
         // quick open has its keys (⌘P) and the palette; the Editor view's settings are on its activity bar
         var left = agent ? ui.row(buttons, k.iconButton(Icons.PANEL_LEFT, new Pad.ToggleSidebar(), Kit.Size.SM),
-                        k.iconButton(Icons.FOLDER_OPEN, new Pad.OpenFolder(), Kit.Size.SM),
+                        k.iconButton(Icons.PLUS, new Pad.OpenFolder(), Kit.Size.SM),
                         k.iconButton(Icons.SETTINGS, new Settings.Show(Settings.Section.MODEL), Kit.Size.SM))
-                : ui.row(buttons, k.iconButton(Icons.PANEL_LEFT, new Pad.ToggleSidebar(), Kit.Size.SM),
-                        k.iconButton(Icons.FOLDER_OPEN, new Pad.OpenFolder(), Kit.Size.SM));
+                : ui.row(buttons, k.iconButton(Icons.PLUS, new Pad.OpenFolder(), Kit.Size.SM));
         var views = k.segmented(k.segment("Agent", agent, new Harness.ShowView(Harness.View.AGENT)),
                 k.segment("Editor", !agent, new Harness.ShowView(Harness.View.EDITOR)));
         Node<Msg> middle = agent ? sessionTabs(m, k) : m.panes().split() || !Workbench.on(m, "tab_bar.show") ? ui.row()
