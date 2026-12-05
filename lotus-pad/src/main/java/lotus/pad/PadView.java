@@ -189,48 +189,81 @@ final class PadView {
         var reveal = picked.reveal().orElse(null);
         var selected = reveal == null ? current : reveal.path();
         float tall = treeRow(m.prefs());
-        var face = Style.empty().fontSize(treeSize(m.prefs()));
-        var tree = ui.column(ui.each(rows, r -> r.hidden() > 0 ? r.path() + "\u2026"
-                : reveal != null && r.path().equals(reveal.path()) ? reveal : r.path().toString(), r -> {
-            // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
-            var indent = guides(k, r.depth(), m.prefs().options().integer("project_panel.indent_size"),
-                    m.prefs().options().text("project_panel.indent_guides.show").equals("always"), tall);
-            if (r.hidden() > 0) {
-                return ui.row(indent, k.text(String.format(Locale.ROOT, "%,d more, find them with quick open", r.hidden()),
-                        Type.XS).color(t.mutedForeground()).maxLines(1)).gap(t.space(1.5f)).align(Align.CENTER)
-                        .height(tall).padding(Insets.symmetric(0, t.space(2)));
-            }
-            boolean open = m.expanded().contains(r.path());
-            Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
-                    : ui.row().width(14);
-            var label = r.path().getFileName().toString();
-            boolean pictured = Workbench.on(m, r.folder() ? "project_panel.folder_icons" : "project_panel.file_icons");
-            Node<Msg> kind = !pictured ? ui.row().width(0)
-                    : r.folder() ? folderGlyph(k, label, open, GLYPH) : fileGlyph(k, label, GLYPH);
-            // one click shows a file in the preview tab; a double click keeps it open
-            // a plain click picks the row alone; the command key adds or takes it away, Shift picks a range, as Zed
-            Msg press = new Menus.PickOne(r.path(), r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false));
-            Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
-            boolean lit = picked.several() ? picked.holds(r.path()) : r.path().equals(selected);
-            var row = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER),
-                    label, "", lit, press).height(tall);
-            row = named(row, face);
-            if (r.folder() && Workbench.on(m, "project_panel.bold_folder_labels")) {
-                row = named(row, Style.empty().fontWeight(FontWeight.BOLD));
-            }
-            var tint = Workbench.on(m, "project_panel.git_status")
-                    ? Changes.tint(m, r.path(), r.folder()) : java.util.Optional.<lotus.git.Git.Tint>empty();
-            var item = tinted(row, tint, t)
-                    .onPressHeld("mod", new Menus.PickMore(r.path()))
-                    .onPressHeld("shift", new Menus.PickRange(r.path()))
-                    .onContextMenu(a -> new Menus.ShowMenu(target, a));
-            if (reveal != null && r.path().equals(reveal.path())) {
-                item = item.revealed();
-            }
-            return r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
-        })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY().scrollX(); // no gap: the guides run on
+        var look = new RowLook(new HarnessView.Hashed(t), tall, treeSize(m.prefs()),
+                m.prefs().options().integer("project_panel.indent_size"),
+                m.prefs().options().text("project_panel.indent_guides.show").equals("always"),
+                Workbench.on(m, "project_panel.folder_icons"), Workbench.on(m, "project_panel.file_icons"),
+                Workbench.on(m, "project_panel.bold_folder_labels"), Workbench.on(m, "project_panel.git_status"));
+        var keyed = new ArrayList<Node.Keyed<Msg>>(rows.size());
+        for (var r : rows) {
+            boolean revealed = reveal != null && r.path().equals(reveal.path());
+            var key = new RowKey(r, look, m.expanded().contains(r.path()),
+                    picked.several() ? picked.holds(r.path()) : r.path().equals(selected),
+                    revealed ? Optional.of(reveal) : Optional.empty(),
+                    look.tints() ? Changes.tint(m, r.path(), r.folder()) : Optional.empty());
+            keyed.add(ROWS.get(key, x -> row(x, k)));
+        }
+        // no gap: the guides run on
+        var tree = ui.column(ui.column(keyed).padding(Insets.symmetric(t.space(1), t.space(2))).windowed())
+                .grow(1).scrollY().scrollX();
         return ui.column(header, tree).width(m.prefs().sidebar())
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Folder(m.root()), a));
+    }
+
+    /** What every row of the folder panel is drawn with: the look and the panel's settings. */
+    private record RowLook(HarnessView.Hashed theme, float tall, float textSize, int indent, boolean guides,
+                           boolean folderIcons, boolean fileIcons, boolean boldFolders, boolean tints) {
+    }
+
+    /**
+     * What one row of the folder panel is drawn from: the same values draw the same node, so a panel of thousands of
+     * rows builds, and lays out, only the rows that changed.
+     */
+    private record RowKey(Row row, RowLook look, boolean open, boolean lit, Optional<Picked.Reveal> reveal,
+                          Optional<lotus.git.Git.Tint> tint) {
+    }
+
+    /** The rows drawn lately: enough for a panel of many open folders, so drawing it in order never misses. */
+    private static final Memo<RowKey, Node.Keyed<Msg>> ROWS = new Memo<>(16_384, 16_384, r -> 1);
+
+    private static Node.Keyed<Msg> row(RowKey key, Kit<Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var r = key.row();
+        var look = key.look();
+        // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code draws
+        var indent = guides(k, r.depth(), look.indent(), look.guides(), look.tall());
+        if (r.hidden() > 0) {
+            return ui.row(indent, k.text(String.format(Locale.ROOT, "%,d more, find them with quick open", r.hidden()),
+                            Type.XS).color(t.mutedForeground()).maxLines(1)).gap(t.space(1.5f)).align(Align.CENTER)
+                    .height(look.tall()).padding(Insets.symmetric(0, t.space(2))).key(r.path() + "\u2026");
+        }
+        boolean open = key.open();
+        Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
+                : ui.row().width(14);
+        var label = r.path().getFileName().toString();
+        boolean pictured = r.folder() ? look.folderIcons() : look.fileIcons();
+        Node<Msg> kind = !pictured ? ui.row().width(0)
+                : r.folder() ? folderGlyph(k, label, open, GLYPH) : fileGlyph(k, label, GLYPH);
+        // one click shows a file in the preview tab; a double click keeps it open
+        // a plain click picks the row alone; the command key adds or takes it away, Shift picks a range, as Zed
+        Msg press = new Menus.PickOne(r.path(), r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false));
+        Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
+        var row = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER),
+                label, "", key.lit(), press).height(look.tall());
+        row = named(row, Style.empty().fontSize(look.textSize()));
+        if (r.folder() && look.boldFolders()) {
+            row = named(row, Style.empty().fontWeight(FontWeight.BOLD));
+        }
+        var item = tinted(row, key.tint(), t)
+                .onPressHeld("mod", new Menus.PickMore(r.path()))
+                .onPressHeld("shift", new Menus.PickRange(r.path()))
+                .onContextMenu(a -> new Menus.ShowMenu(target, a));
+        if (key.reveal().isPresent()) {
+            item = item.revealed();
+        }
+        var shown = r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
+        return key.reveal().isPresent() ? shown.key(key.reveal().get()) : shown.key(r.path().toString());
     }
 
     /**

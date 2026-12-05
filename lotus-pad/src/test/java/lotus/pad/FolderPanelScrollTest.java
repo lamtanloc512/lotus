@@ -38,7 +38,7 @@ class FolderPanelScrollTest {
         var tree = entry.getValue();
         assertThat(app.dump()).contains(LONG);
         assertThat(Scrolling.maxOffsetX(tree)).isPositive();
-        var rows = tree.children();
+        var rows = tree.children().getFirst().children();
         assertThat(rows).allSatisfy(r -> assertThat(r.bounds().width()).isEqualTo(rows.getFirst().bounds().width()));
 
         var at = tree.bounds();

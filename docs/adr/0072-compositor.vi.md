@@ -35,6 +35,7 @@ Làm A trong bốn bước, mỗi bước được giao và đo riêng. Sửa c�
 - Một box chỉ di chuyển, vì một panel phía trên lớn ra, cửa sổ đổi kích thước hoặc một anh em được thêm vào, giữ instance của nó và mọi thứ bên trong.
 - Các hình chữ nhật tuyệt đối được tính một lần cho mỗi `Measured`, trong lượt duyệt dựng `Index` của nó, cho đoạn code cần đến chúng.
 - `LayoutReuseLawsTest` giữ các luật của nó, và thêm một luật: một cây con chỉ di chuyển là cùng một instance.
+- *Đo trước (2026-12-05).* Một layout lấy lại box đã di chuyển dưới dạng bản chép đã tịnh tiến không làm `FrameBench` đổi: bật tắt panel trên 4.000 file vẫn layout mất 35 đến 42 ms dù có hay không, vì view dựng lại mọi node, nên không có gì để lấy lại. Bước này đi cùng bước 3, nơi một picture được giữ lại cần các instance còn nguyên sau khi di chuyển; tới lúc đó view giữ các phần không đổi là cùng một instance.
 
 **3. Một scene gồm các phần được giữ lại, ghép bằng một hàm thuần.**
 
@@ -58,7 +59,7 @@ Làm A trong bốn bước, mỗi bước được giao và đo riêng. Sửa c�
 
 **Sửa các frame chậm** đi cùng các bước này, như việc về hiệu năng:
 
-- `Changes.StatusRead` và panel thư mục: tint theo từng hàng, và một danh sách hàng theo cửa sổ như của transcript.
+- `Changes.StatusRead` và panel thư mục: tint theo từng hàng, và một danh sách hàng theo cửa sổ như của transcript. *Đã xong cho panel (2026-12-05):* mỗi hàng được giữ theo những gì nó đọc (`PadView.RowKey`), các hàng là một cột theo cửa sổ, và một cột theo cửa sổ xếp cả đoạn hàng đi tới hàng muốn được reveal.
 - `Harness.PickSession`: transcript của một session được layout theo cửa sổ từ frame đầu tiên của nó.
 - `Workspace.Restored`.
 

@@ -20,7 +20,8 @@ import net.jqwik.api.Provide;
 
 /**
  * A windowed column in a scrolling box ({@link Style#windowed}). Laws: a child with a box has the box the column gives
- * it unwindowed; the children with boxes are a run that holds every child the scrolling box shows; the column is as
+ * it unwindowed; the children with boxes are a run that holds every child the scrolling box shows and one that asks
+ * to be revealed; the column is as
  * tall as unwindowed; the tree covers the windows it was laid out for; and laying it out
  * again from the last layout gives what a layout from nothing gives.
  */
@@ -93,6 +94,33 @@ class WindowedLayoutLawsTest {
             }
         }
         assertThat(placed.covers(c.windows())).isTrue();
+    }
+
+    @Property(tries = 300)
+    void aChildThatAsksToBeRevealedHasABoxAndTheRunReachesIt(@ForAll("cases") Case c, @ForAll int pick) {
+        if (c.children().isEmpty()) {
+            return;
+        }
+        int at = Math.floorMod(pick, c.children().size());
+        var children = new ArrayList<>(c.children());
+        children.set(at, new Node.Box<>(Axis.COLUMN, List.of(), Style.empty().height(18).reveal(true), List.of()));
+        var asked = new Case(children, c.end(), c.windows());
+        var whole = byKey(column(Layout.measure(tree(asked, false), VIEWPORT, Trees.TEXT, null, asked.windows())));
+        var laid = Layout.measure(tree(asked, true), VIEWPORT, Trees.TEXT, null, asked.windows());
+        var kept = column(laid).children();
+        assertThat(byKey(column(laid))).containsKey(Key.of("item-" + at));
+        int lastIn = -1;
+        for (int i = 0; i < children.size(); i++) {
+            var key = Key.of("item-" + i);
+            var box = byKey(column(laid)).get(key);
+            if (box != null) {
+                assertThat(box).isEqualTo(whole.get(key));
+                assertThat(lastIn).as("the children with boxes are a run").isIn(-1, i - 1);
+                lastIn = i;
+            }
+        }
+        assertThat(kept).isNotEmpty();
+        assertThat(laid.windows().getFirst().covers(asked.windows())).isTrue();
     }
 
     @Property(tries = 200)

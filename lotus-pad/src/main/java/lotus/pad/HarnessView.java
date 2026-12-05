@@ -319,7 +319,7 @@ final class HarnessView {
     private static final Memo<EndKey, Optional<Node.Keyed<Pad.Msg>>> ENDS = new Memo<>(8192, 8192, e -> 1);
 
     /** A value whose hash is worked out once: a look is compared on every part of every frame. */
-    private record Hashed(Object of, int hash) {
+    record Hashed(Object of, int hash) {
         Hashed(Object of) {
             this(of, of.hashCode());
         }

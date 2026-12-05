@@ -71,9 +71,9 @@ class BigFolderPanelTest {
             }
             var app = Headless.start(Lotuspad.program(root, Theme.light()), Size.of(1200, 800), TextMeasurer.monospace(),
                     Platform.MAC).send(new Harness.ShowView(Harness.View.EDITOR)).settle();
-            var dump = app.dump();
-            assertThat(dump).contains("text \"file00000.txt\"").contains("300 more, find them with quick open")
-                    .doesNotContain("file01299.txt");
+            assertThat(app.dump()).contains("text \"file00000.txt\"").doesNotContain("file01299.txt");
+            app.scroll(100, 400, 1_000_000).idle();
+            assertThat(app.dump()).contains("300 more, find them with quick open").doesNotContain("file01299.txt");
         } finally {
             try (var walk = Files.walk(root)) {
                 walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());

@@ -84,9 +84,11 @@ public final class Layout {
     /**
      * {@link #measure(Node, Size, TextMeasurer, Measured)} with each windowed column ({@link Style#windowed}) giving
      * boxes only to the children near what its scrolling box shows for {@code windows}: those within one height of
-     * the scrolling box above and below it. Laws ({@code WindowedLayoutLawsTest}): a child that has a box has the box
-     * the column would give it unwindowed; the children with boxes are a run that holds every child the scrolling box
-     * shows; and the column is as tall as it would be unwindowed.
+     * the scrolling box above and below it, and those on the way from there to a child that asks to be revealed
+     * ({@link Style#reveal}), so the runtime can scroll to it. Laws ({@code WindowedLayoutLawsTest}): a child that has
+     * a box has the box the column would give it unwindowed; the children with boxes are a run that holds every child
+     * the scrolling box shows and the first that asks to be revealed; and the column is as tall as it would be
+     * unwindowed.
      */
     public static <M> Measured<M> measure(Node<M> root, Size viewport, TextMeasurer text, Measured<M> previous,
                                           Windows windows) {
@@ -755,6 +757,7 @@ public final class Layout {
                     && !box.style().scrollsX() && allKeyed(children);
             float bandTop = windowed ? within.viewTop() - within.rect().height() : 0;
             float bandBottom = windowed ? within.viewBottom() + within.rect().height() : 0;
+            int revealing = windowed ? revealing(children) : -1;
             var laid = new ArrayList<LayoutBox<M>>(windowed ? Math.min(n, 64) : n);
             int first = -1;
             int last = -1;
@@ -773,7 +776,8 @@ public final class Layout {
                             ? new Rect(cursor, content.y() + offset, main[i], cross[i])
                             : new Rect(content.x() + offset, cursor, cross[i], main[i]);
                     cursor += main[i] + gap;
-                    if (windowed && (r.bottom() < bandTop || r.y() > bandBottom)) {
+                    if (windowed && (r.bottom() < bandTop || r.y() > bandBottom)
+                            && !(revealing >= 0 && (i == revealing || (i > revealing ? r.y() <= bandBottom : r.bottom() >= bandTop)))) {
                         if (r.y() > bandBottom) {
                             below = Math.min(below, r.y());
                         } else {
@@ -800,6 +804,16 @@ public final class Layout {
                         below - s.rect().y() - s.rect().height(), s.endAnchored(), s.max()));
             }
             return new LayoutBox<>(box, rect, laid);
+        }
+
+        /** The first child that asks to be revealed ({@link Style#reveal}), or -1. */
+        private static <M> int revealing(List<Node<M>> children) {
+            for (int i = 0; i < children.size(); i++) {
+                if (children.get(i) instanceof Node.Keyed<M>(var _, Node.Box<M> b) && b.style().reveal().orElse(false)) {
+                    return i;
+                }
+            }
+            return -1;
         }
 
         private static <M> boolean allKeyed(List<Node<M>> children) {

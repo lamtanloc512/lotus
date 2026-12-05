@@ -639,7 +639,8 @@ public final class Style {
      * Whether a column places only the children near what its nearest scrolling box shows, like CSS
      * {@code content-visibility: auto}: every child is measured, so the column is as tall as all of them and the
      * scrollbar is exact, but a child well outside the view (more than the scrolling box's height above or below it)
-     * gets no box, so nothing walks, hits or paints it. Its children must all be keyed. Not inherited; ignored by a
+     * gets no box, so nothing walks, hits or paints it, except a child that asks to be revealed ({@link #reveal}),
+     * which gets one with every child between it and the view. Its children must all be keyed. Not inherited; ignored by a
      * row, a stack, a wrapping or sideways-scrolling column, and by a column with no scrolling box around it.
      */
     public Style windowed(boolean value) {

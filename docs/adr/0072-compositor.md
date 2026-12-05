@@ -35,6 +35,7 @@ Do A in four steps, each shipped and measured on its own. Fix the measured slow 
 - A box that only moves, because a panel above it grew, the window changed size or a sibling was added, keeps its instance and everything inside it.
 - Absolute rectangles are worked out once per `Measured`, in the walk that builds its `Index`, for the code that needs them.
 - `LayoutReuseLawsTest` keeps its laws, and gains one: a subtree that only moved is the same instance.
+- *Measured first (2026-12-05).* A layout that took over a moved box as a translated copy did not change `FrameBench`: toggling the panel over 4,000 files laid out in 35 to 42 ms either way, because the view built every node anew, so there was nothing to take over. The step goes with step 3, where a retained picture needs the instances to survive a move; until then the view keeps unchanged parts as the same instances.
 
 **3. A scene of retained parts, composed by one pure function.**
 
@@ -58,7 +59,7 @@ Do A in four steps, each shipped and measured on its own. Fix the measured slow 
 
 **Fixing the slow frames** goes beside these steps, as performance work:
 
-- `Changes.StatusRead` and the folder panel: tints per row, and a windowed list of rows like the transcript's.
+- `Changes.StatusRead` and the folder panel: tints per row, and a windowed list of rows like the transcript's. *Done for the panel (2026-12-05):* each row is kept on what it reads (`PadView.RowKey`), the rows are a windowed column, and a windowed column lays out the run on to a row that asks to be revealed.
 - `Harness.PickSession`: a session's transcript is laid out windowed from its first frame.
 - `Workspace.Restored`.
 
