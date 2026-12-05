@@ -1366,10 +1366,11 @@ public final class Interaction {
     /** Whether {@code at} is on a gutter bar a press on which does something. */
     private static <M> boolean onMark(State<M> s, Measured<M> placed, TextMeasurer text, Point at) {
         return FocusTree.at(placed, at).flatMap(t -> t.editor().filter(ed -> ed.assist().inline().onGutterMark()
-                .isPresent()).flatMap(ed -> {
+                .isPresent() || !ed.assist().inline().buttons().isEmpty()).flatMap(ed -> {
             var area = areaFor(s, t.id(), ed);
             var m = Editors.metrics(ed, Lines.of(area.edit().shown()).count(), text);
-            return Editors.markAt(ed, area, m, t.box().bounds(), at);
+            return Editors.markAt(ed, area, m, t.box().bounds(), at).<Object>map(x -> x)
+                    .or(() -> Editors.buttonAt(ed, area, m, t.box().bounds(), at));
         })).isPresent();
     }
 
@@ -1976,12 +1977,16 @@ public final class Interaction {
     private static <M> Optional<Optional<M>> inlinePress(State<M> s, FocusTree.Target<M> target, Node.Editor<M> ed,
                                                          Point at, TextMeasurer text) {
         var inline = ed.assist().inline();
-        if (inline.blocks().isEmpty() && inline.onGutterMark().isEmpty()) {
+        if (inline.blocks().isEmpty() && inline.onGutterMark().isEmpty() && inline.buttons().isEmpty()) {
             return Optional.empty();
         }
         var area = areaFor(s, target.id(), ed);
         var m = Editors.metrics(ed, Lines.of(area.edit().shown()).count(), text);
         var box = target.box().bounds();
+        var button = Editors.buttonAt(ed, area, m, box, at);
+        if (button.isPresent()) {
+            return Optional.of(Optional.of(button.get().onPress()));
+        }
         var mark = Editors.markAt(ed, area, m, box, at);
         if (mark.isPresent()) {
             M msg = inline.onGutterMark().get().apply(mark.get());
@@ -2822,10 +2827,24 @@ public final class Interaction {
      * @param hovered      the pointer is over the gutter: the chevrons of open folds show, faintly
      * @param hot          the cell of the fold marker the pointer is on, if it is on one
      */
-    public record GutterView(float numbersRight, Rect folds, boolean hovered, Optional<Rect> hot) {
+    public record GutterView(float numbersRight, Rect folds, boolean hovered, Optional<Rect> hot,
+                             List<GutterIcon> buttons) {
         public GutterView {
             Objects.requireNonNull(folds, "folds");
             Objects.requireNonNull(hot, "hot");
+            buttons = List.copyOf(buttons);
+        }
+    }
+
+    /**
+     * A {@link lotus.api.GutterButton} as drawn: the cell over its line's number, its icon and colour (the numbers'
+     * when empty), and whether the pointer is on it.
+     */
+    public record GutterIcon(Rect cell, lotus.api.Icon icon, Optional<lotus.api.Color> color, boolean hot) {
+        public GutterIcon {
+            Objects.requireNonNull(cell, "cell");
+            Objects.requireNonNull(icon, "icon");
+            Objects.requireNonNull(color, "color");
         }
     }
 

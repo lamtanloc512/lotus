@@ -22,11 +22,12 @@ import lotus.kit.Type;
 /**
  * The outline: a page of the sidebar, beside the files, git and search, that lists the symbols of the file the editor
  * shows as their tree, as the language server answers {@code textDocument/documentSymbol}. The symbol the caret is in
- * is lit; a press on a row goes to it ({@link Code.GoTo}, so Go Back returns); a symbol that holds others folds.
+ * is lit; a press on a row goes to it ({@link Code.GoTo}, so Go Back returns); a symbol that holds others folds. The
+ * editor's breadcrumbs ({@link Toolbar}) read the same outline.
  *
  * <p>It follows the editor: once the shown text rests ({@link #REST}) and it is not the text the list was made for,
  * the server is asked again; meanwhile the last rows stay. A server still starting that answers with nothing is
- * asked again a little later ({@link #RETRY}). Nothing is asked while the page is not shown.
+ * asked again a little later ({@link #RETRY}). Nothing is asked while neither the page nor the breadcrumbs show.
  *
  * <p>State, rows, the caret's symbol and update are pure; the server is asked in commands, through
  * {@link LanguagePort}.
@@ -199,6 +200,30 @@ final class Outline {
         return Optional.ofNullable(inside != null ? inside : before);
     }
 
+    /**
+     * The symbols from the outermost down to the one the caret at {@code caret} is in ({@link #current}): each the
+     * nearest symbol before the next one that is one level shallower. Empty when the caret is in none. Pure. Laws
+     * ({@code OutlineLawsTest}): the last is {@link #current}; the depths go up by one from the first; each comes
+     * before the next in {@code symbols}.
+     */
+    static List<Lsp.Symbol> path(List<Lsp.Symbol> symbols, Lsp.Pos caret) {
+        var here = current(symbols, caret);
+        if (here.isEmpty()) {
+            return List.of();
+        }
+        var out = new ArrayList<Lsp.Symbol>();
+        var next = here.get();
+        out.add(next);
+        for (int i = symbols.indexOf(next) - 1; i >= 0 && next.depth() > 0; i--) {
+            var s = symbols.get(i);
+            if (s.depth() == next.depth() - 1) {
+                out.add(s);
+                next = s;
+            }
+        }
+        return List.copyOf(out.reversed());
+    }
+
     static boolean holds(Lsp.Span span, Lsp.Pos at) {
         return span.start().compareTo(at) <= 0 && at.compareTo(span.end()) <= 0;
     }
@@ -257,13 +282,13 @@ final class Outline {
     }
 
     /**
-     * After each message: while the page shows and its outline is not about the shown document's text, ask for it
-     * once the text rests. Nothing while the page is hidden.
+     * After each message: while the page or the editor's breadcrumbs ({@link Toolbar}) show and the outline is not
+     * about the shown document's text, ask for it once the text rests. Nothing while neither shows.
      */
     static Next<Pad.Model, Pad.Msg> follow(Next<Pad.Model, Pad.Msg> next, Pad.Env env) {
         var m = next.state();
         var s = state(m);
-        if (!s.shown() || !m.sidebar() || m.harness().view() != Harness.View.EDITOR) {
+        if (!wanted(m)) {
             return next;
         }
         var d = listed(m, env);
@@ -278,6 +303,11 @@ final class Outline {
         return Next.of(with(m, asking), next.cmd().combine(Cmd.after(REST, new Due(doc.id(), doc.text()))));
     }
 
+    /** Whether the Editor view shows the outline: its page in the sidebar, or the editors' breadcrumbs. */
+    private static boolean wanted(Pad.Model m) {
+        return m.harness().view() == Harness.View.EDITOR && (state(m).shown() && m.sidebar() || Toolbar.crumbs(m));
+    }
+
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
         var s = state(m);
         return switch (msg) {
@@ -289,8 +319,9 @@ final class Outline {
             }
             case Due(var doc, var text) -> {
                 var d = listed(m, env).filter(x -> x.id() == doc && x.text().equals(text));
-                if (d.isEmpty() || !(s.load() instanceof Asking a) || a.doc() != doc || !a.text().equals(text)) {
-                    yield Next.of(m); // typed on since, or another file: its own rest asks
+                if (!wanted(m) || d.isEmpty() || !(s.load() instanceof Asking a) || a.doc() != doc
+                        || !a.text().equals(text)) {
+                    yield Next.of(m); // typed on since, another file, or hidden since: its own rest asks
                 }
                 var file = d.get().path().orElseThrow();
                 var port = env.languages();

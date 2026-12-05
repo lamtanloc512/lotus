@@ -40,7 +40,16 @@ final class Menus {
 
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
-            Project, Branches, GitFile, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout, TerminalTab {
+            Project, Branches, GitFile, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout, TerminalTab,
+            Selection, Controls {
+    }
+
+    /** The editor bar's Selection menu: selections and carets, places to go, lines to move ({@link Toolbar}). */
+    record Selection() implements Target {
+    }
+
+    /** The editor bar's Editor Controls: what the editors show, each a setting turned on or off ({@link Toolbar}). */
+    record Controls() implements Target {
     }
 
     /** A terminal's tab in the panel under the editor: move it to the editor area, clear it, close it. */
@@ -651,6 +660,8 @@ final class Menus {
                 });
             }
             case Text(var served) -> out.addAll(text(m, served));
+            case Selection() -> out.addAll(Toolbar.selection(m));
+            case Controls() -> out.addAll(Toolbar.controls(m));
             case Plus() -> {
                 out.add(item("Add files…", new Harness.Attach(false)).icon(Icons.PAPERCLIP));
                 out.add(item("Add a folder…", new Harness.Attach(true)).icon(Icons.FOLDER));
@@ -840,6 +851,26 @@ final class Menus {
     private static MenuEntry.Item<Pad.Msg> command(Pad.Model m, String id, String label, Pad.Msg message) {
         var row = item(label, message);
         return PadCommands.keyLabel(id, m.keymap(), lotus.api.Platform.current()).map(row::shortcut).orElse(row);
+    }
+
+    /**
+     * Registered command {@code id}'s row, called {@code label}: what it sends in {@code m}, disabled when it sends
+     * nothing, or the editor's key it presses; with its keys as {@link #command} writes them.
+     *
+     * @throws IllegalArgumentException if no command is registered as {@code id}
+     */
+    static MenuEntry.Item<Pad.Msg> registered(Pad.Model m, String id, String label) {
+        var c = PadCommands.REGISTRY.find(Command.Id.of(id))
+                .orElseThrow(() -> new IllegalArgumentException("no command " + id));
+        return switch (c.action()) {
+            case Command.Press<Pad.Model, Pad.Msg> press -> press.on(lotus.api.Platform.current())
+                    .map(keys -> command(m, id, label, new CloseMenu()).presses(keys))
+                    .orElseGet(() -> command(m, id, label, new CloseMenu()).enabled(false));
+            case Command.Send<Pad.Model, Pad.Msg> _ -> {
+                var message = c.message(m);
+                yield command(m, id, label, message.orElse(new CloseMenu())).enabled(message.isPresent());
+            }
+        };
     }
 
     /**

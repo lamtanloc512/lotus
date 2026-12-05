@@ -170,6 +170,12 @@ class WorkspaceTest {
                 .sorted(java.util.Comparator.comparingDouble(v -> v.box().bounds().x())).toList();
     }
 
+    /** The number of the first row that shows in {@code v}: one that ends at its top edge is above it. */
+    private static int topRow(Interaction.EditorView v) {
+        float top = v.box().bounds().y();
+        return v.rows().stream().filter(r -> r.y() + v.lineHeight() > top + 0.5f).findFirst().orElseThrow().number();
+    }
+
     private static void click(Headless<Pad.Model, Pad.Msg> app, Interaction.EditorView v) {
         var b = v.box().bounds();
         app.click(b.x() + v.gutter() + 40, b.y() + 30).settle();
@@ -196,7 +202,7 @@ class WorkspaceTest {
         assertThat(a.caret().selected()).isEqualTo(2);
         assertThat(a.caret().backwards()).isTrue();
         assertThat(was.live().views().get(a.id()).top()).isGreaterThan(0);
-        var firstLine = editors(app).getFirst().rows().getFirst().number();
+        var firstLine = topRow(editors(app).getFirst());
         assertThat(firstLine).as("the left editor is scrolled").isGreaterThan(1);
 
         app.send(new Pad.Quit()).settle();
@@ -218,7 +224,7 @@ class WorkspaceTest {
         assertThat(a2.caret().index()).isEqualTo(a.caret().index());
         assertThat(a2.caret().anchor()).isEqualTo(a.caret().anchor());
         assertThat(b2.caret().index()).isEqualTo(b.caret().index());
-        assertThat(editors(again).getFirst().rows().getFirst().number()).isEqualTo(firstLine);
+        assertThat(topRow(editors(again).getFirst())).isEqualTo(firstLine);
         assertThat(editors(again)).hasSize(2);
     }
 
