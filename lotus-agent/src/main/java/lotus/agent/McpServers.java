@@ -71,6 +71,23 @@ public final class McpServers {
         if (!(list instanceof Json.Obj servers)) {
             return new Read(List.of(), List.of("no \"mcpServers\" object"));
         }
+        return servers(servers);
+    }
+
+    /**
+     * The servers of a file as plugins write it: {@code {"mcpServers": {...}}}, or the map of servers alone.
+     */
+    public static Read parseEither(String json) {
+        var root = Json.object(json);
+        if (root.isEmpty()) {
+            return new Read(List.of(), json.isBlank() ? List.of() : List.of("not a JSON object"));
+        }
+        return root.get().get("mcpServers").orElse(null) instanceof Json.Obj servers ? servers(servers)
+                : servers(root.get());
+    }
+
+    /** The servers of the map {@code servers}, name to server, in order. */
+    public static Read servers(Json.Obj servers) {
         var out = new ArrayList<Server>();
         var problems = new ArrayList<String>();
         for (var e : servers.fields().entrySet()) {
@@ -145,7 +162,7 @@ public final class McpServers {
         return out.append('}').toString();
     }
 
-    private static String quote(String s) {
+    static String quote(String s) {
         var out = new StringBuilder("\"");
         for (char c : s.toCharArray()) {
             switch (c) {
