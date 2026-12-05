@@ -399,7 +399,7 @@ class WorkspaceTest {
     }
 
     @Example
-    void openingAnotherFolderKeepsThisWindowAndBringsBackTheOthers() throws IOException {
+    void openingAnotherFolderKeepsThisWindowAndBringsBackThatOne() throws IOException {
         var other = Files.createDirectories(Files.createTempDirectory("workspace-other").resolve("proj")).toAbsolutePath().normalize();
         Files.writeString(other.resolve("o.txt"), "other\n");
         try {
@@ -417,7 +417,12 @@ class WorkspaceTest {
             assertThat(store.kept).as("this window was kept at once").containsKey(oldRoot);
             int kept = Workspace.decode(store.kept.get(oldRoot)).fold(w -> w.files().size(), e -> -1);
             assertThat(kept).isEqualTo(3);
-            assertThat(names(app)).startsWith("o.txt").containsAll(before);
+            assertThat(names(app)).as("this folder's tabs are kept in its workspace, the other's come back")
+                    .containsExactly("o.txt");
+            app.key("mod-o"); // and back: this folder's tabs again
+            chosen = Optional.of(oldRoot);
+            app.key("mod-o").settle();
+            assertThat(names(app)).containsExactlyElementsOf(before);
             assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
         } finally {
             try (var walk = Files.walk(other.getParent())) {
@@ -464,7 +469,7 @@ class WorkspaceTest {
             app.send(new Pad.Open(home.resolve("a.txt"))).settle();
             app.send(new Projects.Open(other)).settle();
             app.send(new Pad.Open(otherFile)).settle();
-            assertThat(names(app)).as("the window keeps what it had open").contains("a.txt", "o.txt");
+            assertThat(names(app)).as("the tabs are the folder's").containsExactly("o.txt");
             assertThat(Workspace.of(app.state(), SessionStore.NONE).files()).extracting(Workspace.FileTab::path)
                     .containsExactly(otherFile);
 
@@ -503,18 +508,19 @@ class WorkspaceTest {
         var savedWindow = new Workspace(false, false, Workspace.Page.FILES, false, List.of(), -1,
                 List.of(new Workspace.FileTab(otherFile, false, false, 0, 0, lotus.api.Viewport.START)), 0,
                 Optional.empty(), false, List.of(), -1, Workspace.GitLook.DEFAULT);
-        store.kept.put(other, Workspace.encode(savedWindow));
 
         app.press("Home request").settle();
         assertThat(app.state().root()).isEqualTo(home);
         assertThat(app.state().harness().session().id()).isEqualTo(tabs.getFirst());
+        assertThat(names(app)).as("home's tabs come back with it").containsExactly("a.txt");
+        store.kept.put(other, Workspace.encode(savedWindow));
 
         app.press("Other request").settle();
         assertThat(app.state().root()).isEqualTo(other);
         assertThat(app.state().harness().session().id()).isEqualTo(tabs.getLast());
         assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
         assertThat(app.state().harness().layout().tabs()).containsExactlyElementsOf(tabs);
-        assertThat(names(app)).containsExactly("a.txt");
+        assertThat(names(app)).as("the editor's tabs follow the folder").containsExactly("other.txt");
         assertThat(app.state().index()).containsExactly(otherFile);
 
         app.send(new Harness.CloseTab(tabs.getLast())).settle();

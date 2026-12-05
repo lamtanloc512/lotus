@@ -1727,15 +1727,14 @@ final class Harness {
         };
     }
 
-    /** Show a session with its working folder, keeping the current window's tabs and panels. */
+    /** Show a session with its working folder: the editor's tabs become that folder's, the panels stay. */
     private static Next<Pad.Model, Pad.Msg> showSession(Pad.Model m, State shown, Pad.Env env) {
         var root = shown.layout().root(shown.session().id(), m.root()).toAbsolutePath().normalize();
         var selected = m.harness(shown);
         if (root.equals(m.root())) {
             return Next.of(selected);
         }
-        var inProject = selected.rooted(root).live(m.live().restoring(false));
-        return Pad.folderOpened(Next.of(inProject, Workspace.keeping(m, env)), env);
+        return Pad.folderOpened(Workspace.followed(selected, root, env), env);
     }
 
     /**

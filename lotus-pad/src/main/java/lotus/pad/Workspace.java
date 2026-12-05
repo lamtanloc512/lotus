@@ -514,7 +514,11 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
     }
 
     /** What the folder's workspace held, with what its files and sessions hold now: empty when none was kept. */
-    record Restored(Path root, Result<Optional<Found>> found) implements Msg {
+    record Restored(Path root, Result<Optional<Found>> found, boolean whole) implements Msg {
+        /** The whole window, as at launch and when another folder is opened. */
+        Restored(Path root, Result<Optional<Found>> found) {
+            this(root, found, true);
+        }
     }
 
     /** A write ended. */
@@ -559,6 +563,14 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var workspaces = env.workspaces();
         var sessions = env.sessions();
         return Cmd.<Optional<Found>, Pad.Msg>perform(() -> read(workspaces, sessions, root), r -> new Restored(root, r));
+    }
+
+    /** Reads the editor's tabs of the window kept for {@code root}, in a command, for {@link #followed}. */
+    static Cmd<Pad.Msg> restoreTabs(Pad.Env env, Path root) {
+        var workspaces = env.workspaces();
+        var sessions = env.sessions();
+        return Cmd.<Optional<Found>, Pad.Msg>perform(() -> read(workspaces, sessions, root),
+                r -> new Restored(root, r, false));
     }
 
     private static Optional<Found> read(HotExit.Backups store, SessionStore sessions, Path root) throws IOException {
@@ -627,6 +639,53 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             next = Next.of(placed.terminals(placed.terminals().open(true)), next.cmd()); // the panel holds its files
         }
         return next;
+    }
+
+    /** {@code m} with the editor's tabs {@code f} names put back: the files, their panes and the bottom panel's. Pure. */
+    static Next<Pad.Model, Pad.Msg> tabs(Pad.Model m, Found f) {
+        var cmds = new ArrayList<Cmd<Pad.Msg>>();
+        var model = files(m, f, cmds);
+        Cmd<Pad.Msg> all = Cmd.none();
+        for (var c : cmds) {
+            all = all.combine(c);
+        }
+        return Next.of(model, all);
+    }
+
+    /** Whether tab {@code t} belongs to the folder it was opened in: all but terminals and text with no file. */
+    static boolean ofFolder(Pad.Tab t) {
+        return switch (t) {
+            case Pad.Term _ -> false;
+            case Pad.Doc d -> d.path().isPresent();
+            default -> true;
+        };
+    }
+
+    /**
+     * {@code m} leaving its folder: the editor's tabs that belong to it ({@link #ofFolder}) close, as they are kept in
+     * its workspace, written by the caller; a tab with unsaved changes stays open. Nothing closes while the window of
+     * the folder is still being read, since it is not written then.
+     */
+    static Pad.Model left(Pad.Model m) {
+        if (m.live().restoring()) {
+            return m;
+        }
+        return Menus.closeWhere(m, i -> ofFolder(m.docs().get(i)));
+    }
+
+    /**
+     * {@code m} following a session into its working folder {@code root}: the window of the folder it leaves is written
+     * and its tabs close ({@link #left}), and the editor's tabs kept for {@code root} come back; the session tabs, the
+     * panels and what the main area shows stay as they are.
+     */
+    static Next<Pad.Model, Pad.Msg> followed(Pad.Model m, Path root, Pad.Env env) {
+        if (root.equals(m.root())) {
+            return Next.of(m);
+        }
+        var write = keeping(m, env);
+        boolean reading = restores(env, m.prefs());
+        var model = (reading ? left(m) : m).rooted(root).live(m.live().restoring(reading));
+        return Next.of(model, reading ? write.combine(restoreTabs(env, root)) : write);
     }
 
     /** The page of the sidebar the model shows. */
@@ -900,13 +959,13 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                         }, Written::new));
             }
             case Written _ -> Next.of(m);
-            case Restored(var root, var _) when !root.equals(m.root()) || !live.restoring() -> Next.of(m);
-            case Restored(var _, var found) -> found.fold(f -> {
+            case Restored(var root, var _, var _) when !root.equals(m.root()) || !live.restoring() -> Next.of(m);
+            case Restored(var _, var found, var whole) -> found.fold(f -> {
                 var done = m.live(live.restoring(false));
                 if (f.isEmpty()) {
-                    return Next.<Pad.Model, Pad.Msg>of(done, Terminals.startOpen(done, env));
+                    return Next.<Pad.Model, Pad.Msg>of(done, whole ? Terminals.startOpen(done, env) : Cmd.none());
                 }
-                var applied = apply(done, f.get(), env);
+                var applied = whole ? apply(done, f.get(), env) : tabs(done, f.get());
                 var model = applied.state();
                 return Next.of(model.live(new Live(model.live().views(), model.live().pending(),
                         of(model, env.sessions()), model.live().changes(), false, false, model.live().zooms())), applied.cmd());
@@ -938,8 +997,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
 
     /**
      * {@code m} on another folder {@code root} ({@code Open Folder}): the window of the folder it leaves is written now
-     * and the folder's own is read, as at launch, and put back over what is open: the tabs stay, as they do without
-     * workspaces, and a file or a session already open is not opened twice.
+     * and its editor tabs close ({@link #left}), and the folder's own window is read, as at launch, and put back over
+     * what is open: a tab with unsaved changes stays, and a file or a session already open is not opened twice.
      */
     static Next<Pad.Model, Pad.Msg> switched(Pad.Model m, Path root, Pad.Env env) {
         if (root.equals(m.root())) {
@@ -947,7 +1006,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         }
         var write = keeping(m, env);
         boolean reading = restores(env, m.prefs());
-        var model = m.rooted(root).live(m.live().restoring(reading));
+        var model = (reading ? left(m) : m).rooted(root).live(m.live().restoring(reading));
         return Next.of(model, reading ? write.combine(restore(env, root)) : write);
     }
 
