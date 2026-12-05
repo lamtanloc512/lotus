@@ -90,7 +90,10 @@ interface Gallery {
         }
     }
 
-    /** The colour themes matching {@code query}, most downloaded first; every theme for a blank query. */
+    /**
+     * The extensions giving a colour theme that match {@code query}, most downloaded first; every one for a blank query.
+     * Icon themes and other extensions without a colour theme are left out.
+     */
     List<Listing> search(String query) throws IOException;
 
     /** What the registry says of {@code listing}: its themes, licence, source, tags and README. */
@@ -153,8 +156,46 @@ interface Gallery {
      *
      * @param home      the registry, {@code https://open-vsx.org}
      * @param transport fetches over HTTPS
+     * @param known     whether each version found before gives a colour theme
      */
-    record OpenVsx(URI home, ManagedServers.Transport transport) implements Gallery {
+    record OpenVsx(URI home, ManagedServers.Transport transport, Known known) implements Gallery {
+
+        /** The registry at {@code home} over {@code transport}, nothing known yet. */
+        OpenVsx(URI home, ManagedServers.Transport transport) {
+            this(home, transport, new Known(KNOWN));
+        }
+
+        /** How many versions {@link Known} remembers. */
+        static final int KNOWN = 512;
+
+        /**
+         * Whether each extension version found before gives a colour theme, the least recently asked forgotten past a
+         * bound. A version's package never changes, so an answer stays true. Thread-safe.
+         */
+        static final class Known {
+            private final java.util.LinkedHashMap<String, Boolean> answers;
+
+            Known(int bound) {
+                this.answers = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                    @Override
+                    protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> eldest) {
+                        return size() > bound;
+                    }
+                };
+            }
+
+            synchronized Optional<Boolean> get(String key) {
+                return Optional.ofNullable(answers.get(key));
+            }
+
+            synchronized void put(String key, boolean gives) {
+                answers.put(key, gives);
+            }
+
+            synchronized int size() {
+                return answers.size();
+            }
+        }
 
         /** Open VSX itself. */
         static final URI OPEN_VSX = URI.create("https://open-vsx.org");
@@ -172,6 +213,7 @@ interface Gallery {
                 throw new IllegalArgumentException("not an https registry: " + home);
             }
             Objects.requireNonNull(transport, "transport");
+            Objects.requireNonNull(known, "known");
         }
 
         /** Open VSX over the JDK's HTTPS client. */
@@ -182,9 +224,48 @@ interface Gallery {
         @Override
         public List<Listing> search(String query) throws IOException {
             return switch (parse(transport.text(searchUri(home, query)))) {
-                case Result.Ok<List<Listing>>(var found) -> found;
+                case Result.Ok<List<Listing>>(var found) -> colourThemes(found);
                 case Result.Err<List<Listing>>(var why) -> throw new IOException(why);
             };
+        }
+
+        /**
+         * The listings of {@code found} that give a colour theme, in order: each manifest is read at once on its own
+         * virtual thread, unless {@link #known} remembers its version. One that cannot be fetched is kept, so a slow
+         * answer hides nothing, and its install says what is wrong.
+         */
+        List<Listing> colourThemes(List<Listing> found) throws IOException {
+            try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                var asked = found.stream().map(l -> pool.submit(() -> givesColourTheme(l))).toList();
+                var out = new java.util.ArrayList<Listing>();
+                for (int i = 0; i < found.size(); i++) {
+                    if (asked.get(i).get()) {
+                        out.add(found.get(i));
+                    }
+                }
+                return List.copyOf(out);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("the search was stopped", e);
+            } catch (java.util.concurrent.ExecutionException e) {
+                throw new IOException(e.getCause());
+            }
+        }
+
+        private boolean givesColourTheme(Listing listing) {
+            var key = listing.id() + "@" + listing.version();
+            var remembered = known.get(key);
+            if (remembered.isPresent()) {
+                return remembered.get();
+            }
+            try {
+                boolean gives = ExtensionManifest.vscode(transport.text(file(home, listing, "package.json")))
+                        .fold(m -> !m.themes().isEmpty(), e -> false);
+                known.put(key, gives);
+                return gives;
+            } catch (IOException | RuntimeException e) {
+                return true;
+            }
         }
 
         @Override

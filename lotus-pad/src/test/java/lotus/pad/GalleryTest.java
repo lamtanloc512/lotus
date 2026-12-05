@@ -142,8 +142,8 @@ class GalleryTest {
 
     /** Serves files by path from memory, and counts what it was asked for. */
     static class Served implements ManagedServers.Transport {
-        final Map<String, byte[]> files = new HashMap<>();
-        final List<String> asked = new ArrayList<>();
+        final Map<String, byte[]> files = new java.util.concurrent.ConcurrentHashMap<>();
+        final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
 
         @Override
         public String text(URI uri) throws IOException {
@@ -225,5 +225,58 @@ class GalleryTest {
         var gallery = new Gallery.OpenVsx(Gallery.OpenVsx.OPEN_VSX, served);
         assertThatThrownBy(() -> gallery.fetch(OWL, Files.createDirectory(dir.resolve("into"))))
                 .isInstanceOf(IOException.class).hasMessageContaining("larger than a theme");
+    }
+
+    // ---- searching ----------------------------------------------------------------------------------
+
+    static final String TWO = """
+            {"extensions": [
+              {"namespace": "PKief", "name": "material-icon-theme", "displayName": "Material Icon Theme", "version": "5.41.0"},
+              {"namespace": "sdras", "name": "night-owl", "displayName": "Night Owl", "version": "1.0.0"},
+              {"namespace": "slow", "name": "unknown", "displayName": "Unknown", "version": "2.0.0"}
+            ]}
+            """;
+
+    static Served searching() {
+        var served = new Served();
+        served.files.put("/api/-/search", TWO.getBytes());
+        served.files.put("/api/PKief/material-icon-theme/5.41.0/file/package.json",
+                "{\"name\": \"material-icon-theme\", \"publisher\": \"PKief\", \"version\": \"5.41.0\", \"contributes\": {\"iconThemes\": [{\"id\": \"m\", \"label\": \"Material\", \"path\": \"./m.json\"}]}}"
+                        .getBytes());
+        served.files.put("/api/sdras/night-owl/1.0.0/file/package.json", ExtensionsTest.packageJson("1.0.0").getBytes());
+        return served;
+    }
+
+    @Example
+    void aSearchLeavesOutIconThemesAndKeepsWhatCouldNotBeAsked() throws IOException {
+        var gallery = new Gallery.OpenVsx(Gallery.OpenVsx.OPEN_VSX, searching());
+        assertThat(gallery.search("owl")).extracting(Gallery.Listing::id).containsExactly("sdras.night-owl", "slow.unknown");
+    }
+
+    @Example
+    void whatAVersionGivesIsAskedOnce() throws IOException {
+        var served = searching();
+        var gallery = new Gallery.OpenVsx(Gallery.OpenVsx.OPEN_VSX, served);
+        gallery.search("");
+        int first = served.asked.size();
+        assertThat(gallery.search("")).extracting(Gallery.Listing::id).containsExactly("sdras.night-owl", "slow.unknown");
+        assertThat(served.asked.subList(first, served.asked.size()))
+                .containsExactlyInAnyOrder("/api/-/search", "/api/slow/unknown/2.0.0/file/package.json");
+        assertThat(gallery.known().size()).isEqualTo(2);
+    }
+
+    @Property
+    void theKnownAnswersStayWithinTheirBound(@ForAll("keys") List<String> keys) {
+        var known = new Gallery.OpenVsx.Known(8);
+        for (var k : keys) {
+            known.put(k, k.length() % 2 == 0);
+            assertThat(known.get(k)).contains(k.length() % 2 == 0);
+        }
+        assertThat(known.size()).isLessThanOrEqualTo(8);
+    }
+
+    @net.jqwik.api.Provide
+    net.jqwik.api.Arbitrary<List<String>> keys() {
+        return net.jqwik.api.Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(4).list().ofMaxSize(40);
     }
 }
