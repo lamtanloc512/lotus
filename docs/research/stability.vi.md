@@ -189,6 +189,24 @@ Các cache này được giới hạn theo ký tự lẫn số mục:
 
 Lần abort là `NSInternalInconsistencyException`, "setting the main menu on a non-main thread". Nó được tái hiện với đúng các frame đó bằng cách chạy `MacApp.keepMenus` trong một JVM khởi động không có `-XstartOnFirstThread`. `MacApp` giờ chỉ đổi AppKit trên luồng chính và không khi menu đang được theo dõi; nếu không thì nó ghi một dòng và bỏ qua. App đóng gói vốn đã truyền cờ đó.
 
+### Đổi kích thước cửa sổ (mới)
+
+Kéo cạnh cửa sổ khi đang mở một phiên agent dài thì chậm: trong log render (ADR 0070) bản thân các frame mất 3 tới 16 ms, nhưng giữa kích thước này và kích thước kế tiếp trôi qua 60 tới 70 ms. Một bản ghi JFR của 241 lần resize bằng script (System Events đặt kích thước cửa sổ, một bản sao `~/.lotuspad` của người dùng) cho thấy thời gian của UI thread đi đâu:
+
+- mỗi kích thước chạy view và dàn lại cây (`Loop.resize`), và mục Commands của panel bên phải dựng lại dòng của từng command: 156 trên 671 mẫu của main thread;
+- `Interaction.sync`, phần cập nhật offset cuộn và các track màu, chạy qua mọi box có style ở cả ba bước máy mà một lần resize cần (tick trước refresh, refresh, tick của frame): 189 mẫu.
+
+Thay đổi: mục Commands được memo theo danh sách item của phiên, so bằng identity (`HarnessView.COMMANDS`), và `sync` giữ lại cái nó vừa tính, nên một bước trên cùng cây đã dàn mà offset, track, hover, nhấn và cài đặt motion đúng là những cái nó đã đưa ra thì trả lại chúng nguyên vẹn (`Interaction.Synced`; `MotionTest.rememberingTheLastPassOfMotionChangesNothing` kiểm tra mọi state bằng nhau dù có hay không có nó). Số mẫu main thread qua 241 lần resize, mỗi bên hai lần chạy:
+
+| | Trước | Sau |
+|---|---|---|
+| Mẫu main thread (10 ms) | 581, 565 | 313, 314 |
+| Thời gian UI thread mỗi lần resize | khoảng 24 ms | khoảng 13 ms |
+| `Interaction.sync` | 189 | 54 |
+| View của panel bên phải | 173 | 19 |
+
+Các lần resize bằng script bị System Events điều nhịp (khoảng 30 ms mỗi lần), nên thời gian giữa hai kích thước trong lần chạy đó không cho thấy thay đổi; số mẫu thì có. Còn lại mỗi lần resize là bước đặt chỗ của layout (một box chỉ dời chỗ vẫn được đặt lại, vì box tái dùng phải giữ nguyên hình chữ nhật), view của phần còn lại của cửa sổ và overlay.
+
 ## Vẫn chưa biết
 
 - **Lần treo hay crash thật của người dùng có thể không thuộc điều nào ở trên.** Các bản build ngày 3/12 không để lại ngoại lệ Java nào, và không có báo cáo treo nào sau ngày 2/12. Lần tới sẽ để lại dấu vết trong `~/Library/Logs/Lotuspad.log`:

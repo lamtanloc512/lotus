@@ -70,6 +70,34 @@ class MotionTest {
         return o.styleOf(box, own).background().orElseThrow();
     }
 
+    @Property(tries = 200)
+    void rememberingTheLastPassOfMotionChangesNothing(
+            @ForAll @net.jqwik.api.constraints.Size(max = 30) java.util.List<@IntRange(min = 0, max = 4) Integer> moves) {
+        assertThat(script(moves, true)).isEqualTo(script(moves, false));
+    }
+
+    /** The interaction states after each of {@code moves}, with {@link Interaction#sync}'s memo on or off. */
+    private static java.util.List<Interaction.State<Msg>> script(java.util.List<Integer> moves, boolean memo) {
+        Interaction.syncMemo = memo;
+        try {
+            var app = app(false);
+            var states = new java.util.ArrayList<Interaction.State<Msg>>();
+            for (int move : moves) {
+                switch (move) {
+                    case 0 -> app.hover(50, 20);
+                    case 1 -> app.hover(390, 190);
+                    case 2 -> app.advance(Duration.ofMillis(40));
+                    case 3 -> app.press("fade").frame();
+                    default -> app.press("plain").frame();
+                }
+                states.add(app.interaction());
+            }
+            return states;
+        } finally {
+            Interaction.syncMemo = true;
+        }
+    }
+
     @Example
     void hoverWithoutATransitionIsInstant() {
         var app = app(false).hover(150, 20);

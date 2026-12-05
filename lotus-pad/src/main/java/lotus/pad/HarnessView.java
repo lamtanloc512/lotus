@@ -648,12 +648,10 @@ final class HarnessView {
             upper.add(section(k, chat, Chat.Section.AGENTS, SubAgentsView.tally(all), ui.row(),
                     SubAgentsView.panelRows(s, k)).key("agents"));
         }
-        var commands = s.items().stream().filter(i -> i instanceof Session.Tool tool && tool.name().equals("execute"))
-                .map(i -> (Session.Tool) i).toList();
-        if (!commands.isEmpty()) {
-            upper.add(section(k, chat, Chat.Section.COMMANDS, String.valueOf(commands.size()), ui.row(),
-                    commandRows(s.id(), commands, k)).key("commands"));
-        }
+        var commands = COMMANDS.get(new CommandsKey(s.id(), new Same(s.items()), new Hashed(k.theme())),
+                key -> commands(s, k));
+        commands.ifPresent(c -> upper.add(section(k, chat, Chat.Section.COMMANDS, String.valueOf(c.count()), ui.row(),
+                c.rows()).key("commands")));
         var background = BackgroundTasks.of(s.items(), h.library().readBack().getOrDefault(s.id(), 0));
         if (!background.isEmpty()) {
             long running = background.stream().filter(b -> b.state() == BackgroundTasks.State.RUNNING).count();
@@ -810,6 +808,25 @@ final class HarnessView {
                     .gap(t.space(2)).align(Align.START).key(i++));
         }
         return ui.column(rows).gap(t.space(1.5f));
+    }
+
+    /** The Commands section's rows and how many commands they show. */
+    private record Commands(int count, Node<Pad.Msg> rows) {
+    }
+
+    /** What the Commands section is drawn from: a session's items, replaced, never changed, when they change. */
+    private record CommandsKey(String session, Same items, Hashed theme) {
+    }
+
+    /** The Commands sections drawn lately: the same items draw the same rows, so a resize lays them out again only. */
+    private static final Memo<CommandsKey, Optional<Commands>> COMMANDS = new Memo<>(64, 64, c -> 1);
+
+    /** The commands {@code s} ran, as the Commands section shows them; none when it ran none. */
+    private static Optional<Commands> commands(Session s, Kit<Pad.Msg> k) {
+        var commands = s.items().stream().filter(i -> i instanceof Session.Tool tool && tool.name().equals("execute"))
+                .map(i -> (Session.Tool) i).toList();
+        return commands.isEmpty() ? Optional.empty()
+                : Optional.of(new Commands(commands.size(), commandRows(s.id(), commands, k)));
     }
 
     /** The commands the session ran, newest first, each with how it ended; a press opens one in its dialog. */

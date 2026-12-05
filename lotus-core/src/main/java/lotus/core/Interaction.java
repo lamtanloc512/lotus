@@ -3319,6 +3319,18 @@ public final class Interaction {
     private static <M> State<M> sync(State<M> next, State<M> before, Measured<M> laidOut) {
         double now = next.now();
         boolean reduce = next.motion().reduce();
+        boolean caretMoved = !next.focus().equals(before.focus()) || !next.area().equals(before.area());
+        double caretSince = caretMoved ? now : next.motion().caretSince();
+        var pressing = next.pointer() instanceof Pointer.Pressing<M> p ? p.target().content() : null;
+        var last = syncMemo ? lastSync : null;
+        if (last != null && last.laidOut() == laidOut && next.scroll() == last.scroll()
+                && next.motion().colors() == last.colors() && next.motion().opacities() == last.opacities()
+                && last.pressing() == pressing && last.reduce() == reduce && last.hover().equals(next.hover())) {
+            @SuppressWarnings("unchecked")
+            var placed = (Measured<M>) last.placed();
+            var stage = Stage.sync(next.motion().stage(), now, reduce, laidOut, placed);
+            return next.withMotion(new Motion(now, last.colors(), caretSince, reduce, last.opacities(), stage));
+        }
         // scrolling: forget boxes that are gone, keep targets in range, END boxes follow their end
         var boxes = Scrolling.boxes(laidOut);
         var scroll = new HashMap<NodeId, Scroll>();
@@ -3376,10 +3388,28 @@ public final class Interaction {
             }
         }
         var stage = Stage.sync(next.motion().stage(), now, reduce, laidOut, placed);
-        boolean caretMoved = !next.focus().equals(before.focus()) || !next.area().equals(before.area());
-        double caretSince = caretMoved ? now : next.motion().caretSince();
-        return next.withScroll(scroll).withMotion(new Motion(now, colors, caretSince, reduce, opacities, stage));
+        var synced = next.withScroll(scroll).withMotion(new Motion(now, colors, caretSince, reduce, opacities, stage));
+        lastSync = new Synced(laidOut, synced.scroll(), synced.motion().colors(), synced.motion().opacities(),
+                pressing, reduce, next.hover(), placed);
+        return synced;
     }
+
+    /**
+     * What {@link #sync} last worked out, and from what: the same laid-out tree, the scroll offsets and colour tracks
+     * it gave (the same instances, so nothing changed them since), the same pressed node, pointer and motion setting
+     * give the same offsets and tracks, so only the stage and the clock are brought up to date. A track retargeted to
+     * the goal it already has follows the same curve, so taking the earlier one changes nothing. Compared by identity;
+     * shared by every machine, as a later run only misses.
+     */
+    private record Synced(Measured<?> laidOut, Map<NodeId, Scroll> scroll, Map<PaintKey, ColorTrack> colors,
+                          Map<NodeId, Track> opacities, Object pressing, boolean reduce, Optional<Point> hover,
+                          Measured<?> placed) {
+    }
+
+    private static volatile Synced lastSync;
+
+    /** Off in a test that checks the memo of {@link #sync} changes nothing (`MotionTest`). */
+    static volatile boolean syncMemo = true;
 
     /** The ids of the boxes under the pointer. */
     private static <M> java.util.Set<NodeId> hovered(State<M> state, Measured<M> placed) {

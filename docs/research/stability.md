@@ -189,6 +189,24 @@ These caches were bounded in characters as well as entries:
 
 The abort is `NSInternalInconsistencyException`, "setting the main menu on a non-main thread". It was reproduced with the same frames by running `MacApp.keepMenus` in a JVM started without `-XstartOnFirstThread`. `MacApp` now changes AppKit only on the main thread and not while a menu is tracked; otherwise it logs one line and skips. The packaged app already passes the flag.
 
+### Resizing the window (new)
+
+Dragging the window's edge with a long agent session open was slow: in the render log (ADR 0070) the frames themselves took 3 to 16 ms, but 60 to 70 ms passed between one size and the next. A JFR recording of 241 scripted resizes (System Events setting the window's size, a copy of the user's `~/.lotuspad`) showed where the UI thread went:
+
+- each size runs the view and lays the tree out again (`Loop.resize`), and the right panel's Commands section built every command's row again: 156 of 671 main-thread samples;
+- `Interaction.sync`, which brings scroll offsets and colour tracks up to date, ran over every styled box on each of the three machine steps a resize takes (the tick before the refresh, the refresh, the frame's tick): 189 samples.
+
+What changed: the Commands section is memoized on the session's items, compared by identity (`HarnessView.COMMANDS`), and `sync` keeps what it last worked out, so a step on the same laid-out tree whose offsets, tracks, hover, press and motion setting are the ones it gave returns them as they are (`Interaction.Synced`; `MotionTest.rememberingTheLastPassOfMotionChangesNothing` checks every state is equal with and without it). Main-thread samples over the 241 resizes, two runs each:
+
+| | Before | After |
+|---|---|---|
+| Main-thread samples (10 ms) | 581, 565 | 313, 314 |
+| UI-thread time per resize | about 24 ms | about 13 ms |
+| `Interaction.sync` | 189 | 54 |
+| The right panel's view | 173 | 19 |
+
+The scripted resizes are paced by System Events (about 30 ms each), so the time between sizes in that run does not show the change; the samples do. What is left per resize is the layout's placing pass (a box that only moves is placed again, since a reused box must keep its rectangle), the view of the rest of the window and the overlay.
+
 ## Still unknown
 
 - **The owner's actual hang or crash may be none of the above.** The Dec 3 builds left no Java exception, and no hang report exists after Dec 2. The next one will leave a trace in `~/Library/Logs/Lotuspad.log`:
