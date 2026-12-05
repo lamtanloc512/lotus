@@ -78,4 +78,20 @@ class BackgroundTasksTest {
                 done("task-end-bq1", "TaskOutput", "{\"task_id\":\"bq1\"}", "<status>killed</status>"));
         assertThat(BackgroundTasks.of(items)).extracting(Task::state).containsExactly(State.STOPPED, State.ENDED);
     }
+
+    @Test
+    void whatASessionReadBackLeftRunningEndedWithTheAppThatRanIt() {
+        var items = List.<Session.Item>of(
+                done("t1", "execute", "{\"command\":\"mvn test\",\"run_in_background\":true}",
+                        "Command running in background with ID: old1. Output is being written to: /tmp/x"),
+                done("t2", "start_background", "{\"name\":\"server\",\"command\":\"npm start\"}",
+                        "server is running"),
+                done("t3", "execute", "{\"command\":\"sleep 9\",\"run_in_background\":true}",
+                        "Command running in background with ID: new1. Output is being written to: /tmp/y"));
+        assertThat(BackgroundTasks.of(items, 2)).extracting(Task::name, Task::state).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("new1", State.RUNNING),
+                org.assertj.core.groups.Tuple.tuple("server", State.ENDED),
+                org.assertj.core.groups.Tuple.tuple("old1", State.ENDED));
+        assertThat(BackgroundTasks.of(items, 0)).extracting(Task::state).containsOnly(State.RUNNING);
+    }
 }

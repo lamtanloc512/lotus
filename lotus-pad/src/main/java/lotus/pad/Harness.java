@@ -197,7 +197,7 @@ final class Harness {
             list.add(new Session(id, s.title(), s.items(), s.phase(), s.reply(), s.changes(), s.mode(), s.usage()));
             var tabs = layout.rooted(id, Path.of(saved.root())).opened(id);
             return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1,
-                    effort, tabs, library.reopened(id, file));
+                    effort, tabs, library.readBack(id, file, s.items().size()));
         }
 
         State library(Library l) {
@@ -240,25 +240,28 @@ final class Harness {
      *                 rewound): their next request carries it ({@link lotus.agent.Replay})
      * @param stored   what was kept when Lotuspad started, for the History menu
      * @param commands the custom commands ({@code /name}) of the user and of the open project
+     * @param readBack the number of items each session read back from disk had then: what those items left running
+     *                 ended with the app that ran them ({@link BackgroundTasks#of(List, int)})
      */
     record Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored,
-                   List<lotus.agent.Skills.Command> commands, long listedAt, long revision) {
+                   List<lotus.agent.Skills.Command> commands, long listedAt, long revision, Map<String, Integer> readBack) {
         Library {
             files = Map.copyOf(files);
+            readBack = Map.copyOf(readBack);
             reopened = Set.copyOf(reopened);
             stored = List.copyOf(stored);
             commands = List.copyOf(commands);
         }
 
         Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored) {
-            this(files, reopened, stored, List.of(), 0, 0);
+            this(files, reopened, stored, List.of(), 0, 0, Map.of());
         }
 
         static final Library EMPTY = new Library(Map.of(), Set.of(), List.of());
 
         /** With the user's and the project's custom commands {@code list}. */
         Library commands(List<lotus.agent.Skills.Command> list) {
-            return new Library(files, reopened, stored, list, listedAt, revision);
+            return new Library(files, reopened, stored, list, listedAt, revision, readBack);
         }
 
         /** With session {@code id} read back from {@code file}. */
@@ -267,7 +270,15 @@ final class Harness {
             map.put(id, file);
             var set = new java.util.HashSet<>(reopened);
             set.add(id);
-            return new Library(map, set, stored, commands, listedAt, revision);
+            return new Library(map, set, stored, commands, listedAt, revision, readBack);
+        }
+
+        /** With session {@code id} read back from {@code file} holding {@code items} items. */
+        Library readBack(String id, String file, int items) {
+            var counts = new HashMap<>(readBack);
+            counts.put(id, items);
+            var back = reopened(id, file);
+            return new Library(back.files, back.reopened, stored, commands, listedAt, revision, counts);
         }
 
         /** With the next save revision and session {@code id} known to be kept in {@code file}. */
@@ -277,14 +288,14 @@ final class Harness {
                 known = new HashMap<>(files);
                 known.put(id, file);
             }
-            return new Library(known, reopened, stored, commands, listedAt, revision + 1);
+            return new Library(known, reopened, stored, commands, listedAt, revision + 1, readBack);
         }
 
         /** With the model given session {@code id}'s conversation again: it remembers it from now on. */
         Library remembered(String id) {
             var set = new java.util.HashSet<>(reopened);
             set.remove(id);
-            return new Library(files, set, stored, commands, listedAt, revision);
+            return new Library(files, set, stored, commands, listedAt, revision, readBack);
         }
 
         /** Without {@code file}: it was deleted. */
@@ -292,12 +303,12 @@ final class Harness {
             var map = new HashMap<>(files);
             map.values().remove(file);
             return new Library(map, reopened, stored.stream().filter(e -> !e.file().equals(file)).toList(), commands,
-                    listedAt, revision);
+                    listedAt, revision, readBack);
         }
 
         /** With {@code list} as what is kept, listed at {@code now} (milliseconds since 1970). */
         Library stored(List<SessionStore.Entry> list, long now) {
-            return new Library(files, reopened, list, commands, now, revision);
+            return new Library(files, reopened, list, commands, now, revision, readBack);
         }
     }
 

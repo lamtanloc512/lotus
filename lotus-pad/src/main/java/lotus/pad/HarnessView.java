@@ -654,7 +654,7 @@ final class HarnessView {
             upper.add(section(k, chat, Chat.Section.COMMANDS, String.valueOf(commands.size()), ui.row(),
                     commandRows(s.id(), commands, k)).key("commands"));
         }
-        var background = BackgroundTasks.of(s.items());
+        var background = BackgroundTasks.of(s.items(), h.library().readBack().getOrDefault(s.id(), 0));
         if (!background.isEmpty()) {
             long running = background.stream().filter(b -> b.state() == BackgroundTasks.State.RUNNING).count();
             upper.add(section(k, chat, Chat.Section.BACKGROUND, running == 0 ? String.valueOf(background.size())

@@ -13,6 +13,9 @@ import lotus.agent.Session;
  * an {@code execute} the user moved to the background, Claude Code's commands run with {@code run_in_background}.
  * Each is known by its name (or Claude Code's id); a later read or stop of that name says how it ended. The state is
  * what the transcript last said, never asked of a process. Pure.
+ *
+ * <p>Law: a command started before item {@code from}, the items a session had when it was read back from disk,
+ * that the transcript leaves running is {@link State#ENDED}: it ended with the app that ran it.
  */
 final class BackgroundTasks {
 
@@ -46,8 +49,18 @@ final class BackgroundTasks {
 
     /** The background commands of {@code items}, newest first; a name started again is its newest start. */
     static List<Task> of(List<Session.Item> items) {
+        return of(items, 0);
+    }
+
+    /**
+     * The background commands of {@code items}, newest first, where the first {@code from} items were read back from
+     * disk: what they left running ended with the app that ran them.
+     */
+    static List<Task> of(List<Session.Item> items, int from) {
         var tasks = new LinkedHashMap<String, Task>();
-        for (var item : items) {
+        var starts = new java.util.HashMap<String, Integer>();
+        for (int at = 0; at < items.size(); at++) {
+            var item = items.get(at);
             if (!(item instanceof Session.Tool tool) || tool.state() == Session.ToolState.DENIED) {
                 continue;
             }
@@ -60,11 +73,16 @@ final class BackgroundTasks {
                             ? State.FAILED : read(tool.output()).orElse(State.RUNNING);
                     tasks.remove(name);
                     tasks.put(name, new Task(tool.call(), name, text(input, "command"), started));
+                    starts.put(name, at);
                 }
-                case "execute" -> started(tool, input).ifPresent(name -> {
-                    tasks.remove(name);
-                    tasks.put(name, new Task(tool.call(), name, text(input, "command"), State.RUNNING));
-                });
+                case "execute" -> {
+                    var name = started(tool, input);
+                    if (name.isPresent()) {
+                        tasks.remove(name.get());
+                        tasks.put(name.get(), new Task(tool.call(), name.get(), text(input, "command"), State.RUNNING));
+                        starts.put(name.get(), at);
+                    }
+                }
                 case "read_background", "stop_background", "BashOutput", "TaskOutput", "KillShell", "KillBash",
                      "TaskStop" -> {
                     if (tool.state() != Session.ToolState.DONE) {
@@ -88,7 +106,11 @@ final class BackgroundTasks {
                 }
             }
         }
-        var out = new ArrayList<>(tasks.values());
+        var out = new ArrayList<Task>(tasks.size());
+        for (var task : tasks.values()) {
+            out.add(task.state() == State.RUNNING && starts.getOrDefault(task.name(), 0) < from
+                    ? new Task(task.call(), task.name(), task.command(), State.ENDED) : task);
+        }
         return out.reversed();
     }
 
