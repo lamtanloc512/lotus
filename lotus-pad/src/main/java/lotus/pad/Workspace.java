@@ -50,10 +50,30 @@ import lotus.api.Viewport;
  * @param docked   the files in the panel under the editor area, as places in {@code files}, in order
  * @param dockShown the one the panel shows, a place in {@code files}, or -1 (its terminal)
  * @param otherRight the right-hand panel is open in the view not shown (Agent or Editor)
+ * @param terms    the editor's tabs that show a terminal, in order: their places come after {@code files}' (a pane,
+ *                 the shown tab and the panel name a terminal's tab as {@code files.size()} plus its place here)
+ * @param terminalHeight how tall the terminal panel is, or 0 when not known (the settings' height)
  */
 record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<SessionTab> sessions, int session,
                  List<FileTab> files, int active, Optional<Pane> panes, boolean terminal, List<Path> shells, int shell,
-                 GitLook git, List<Integer> docked, int dockShown, boolean otherRight) {
+                 GitLook git, List<Integer> docked, int dockShown, boolean otherRight, List<TermTab> terms,
+                 float terminalHeight) {
+
+    /** The terminal panel as tall as the settings say. */
+    Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<SessionTab> sessions, int session,
+              List<FileTab> files, int active, Optional<Pane> panes, boolean terminal, List<Path> shells, int shell,
+              GitLook git, List<Integer> docked, int dockShown, boolean otherRight, List<TermTab> terms) {
+        this(agent, sidebar, page, right, sessions, session, files, active, panes, terminal, shells, shell, git,
+                docked, dockShown, otherRight, terms, 0);
+    }
+
+    /** No terminal in the editor area. */
+    Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<SessionTab> sessions, int session,
+              List<FileTab> files, int active, Optional<Pane> panes, boolean terminal, List<Path> shells, int shell,
+              GitLook git, List<Integer> docked, int dockShown, boolean otherRight) {
+        this(agent, sidebar, page, right, sessions, session, files, active, panes, terminal, shells, shell, git,
+                docked, dockShown, otherRight, List.of());
+    }
 
     /** The right-hand panel closed in the view not shown. */
     Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<SessionTab> sessions, int session,
@@ -85,11 +105,60 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         static final GitLook DEFAULT = new GitLook(GitPanel.State.EMPTY.listing(), GitPanel.State.EMPTY.grouping());
     }
 
-    /** A session tab: the file its conversation is kept in, empty while nothing was asked in it. */
-    record SessionTab(Optional<String> file) {
+    /**
+     * A session tab: the file its conversation is kept in, empty while nothing was asked in it, and the model it runs
+     * on when it has its own ({@link Harness.Layout#picks}).
+     */
+    record SessionTab(Optional<String> file, Optional<Model> model) {
         SessionTab {
             Objects.requireNonNull(file, "file");
+            Objects.requireNonNull(model, "model");
             file.ifPresent(f -> line(f, "a session file"));
+        }
+
+        /** On the model new sessions take. */
+        SessionTab(Optional<String> file) {
+            this(file, Optional.empty());
+        }
+    }
+
+    /**
+     * The model a session runs on: where requests go and what they ask for. No key: the keys are the agent
+     * settings', where they are kept ({@link lotus.agent.scope.AgentSettings#sendingAs}).
+     */
+    record Model(lotus.agent.scope.AgentSettings.Provider provider, String address, String id,
+                 lotus.agent.scope.AgentSettings.Effort effort) {
+        Model {
+            Objects.requireNonNull(provider, "provider");
+            Objects.requireNonNull(effort, "effort");
+            line(address, "an address");
+            line(id, "a model");
+            if (address.contains(" ")) {
+                throw new IllegalArgumentException("an address with a space: " + address);
+            }
+        }
+
+        static Model of(lotus.agent.scope.AgentSettings s) {
+            return new Model(s.provider(), s.baseUrl(), s.model(), s.effort());
+        }
+
+        /** Settings that send as this model, with the keys and sign-in of {@code now}. */
+        lotus.agent.scope.AgentSettings settings(lotus.agent.scope.AgentSettings now) {
+            return now.sendingAs(new lotus.agent.scope.AgentSettings(provider, "", id, address, effort,
+                    lotus.agent.scope.AgentSettings.Auth.KEY, Map.of()));
+        }
+    }
+
+    /**
+     * An editor tab that shows a terminal: the terminal's shell, by its place in {@link #shells}, where the tab was
+     * among the editor's tabs kept (files and terminals), its name, and whether it is pinned.
+     */
+    record TermTab(int shell, int at, boolean pinned, String name) {
+        TermTab {
+            line(name, "a terminal's name");
+            if (shell < 0 || at < 0) {
+                throw new IllegalArgumentException("a terminal tab at a negative place");
+            }
         }
     }
 
@@ -147,10 +216,18 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         files = List.copyOf(files);
         shells = List.copyOf(shells);
         shells.forEach(s -> line(s.toString(), "a folder"));
+        int shellCount = shells.size();
+        terms = List.copyOf(terms);
+        terminalHeight = Float.isFinite(terminalHeight) && terminalHeight > 0 ? terminalHeight : 0;
+        terms.forEach(t -> {
+            if (t.shell() >= shellCount) {
+                throw new IllegalArgumentException("a terminal tab of shell " + t.shell() + " of " + shellCount);
+            }
+        });
         session = Math.clamp(session, sessions.isEmpty() ? -1 : 0, sessions.size() - 1);
-        active = Math.clamp(active, files.isEmpty() ? -1 : 0, files.size() - 1);
+        int count = files.size() + terms.size();
+        active = Math.clamp(active, count == 0 ? -1 : 0, count - 1);
         shell = Math.clamp(shell, shells.isEmpty() ? -1 : 0, shells.size() - 1);
-        int count = files.size();
         panes.ifPresent(p -> inside(p, count));
         docked = docked.stream().filter(i -> i >= 0 && i < count).distinct().toList();
         dockShown = docked.contains(dockShown) ? dockShown : -1;
@@ -201,13 +278,39 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                 shown = sessions.size();
             }
             boolean kept = s.get().items().stream().anyMatch(i -> i instanceof lotus.agent.Session.User);
-            sessions.add(new SessionTab(kept ? Optional.of(Harness.file(h, id, store)) : Optional.empty()));
+            var model = h.layout().pick(id).filter(Workspace::plain).map(Model::of);
+            sessions.add(new SessionTab(kept ? Optional.of(Harness.file(h, id, store)) : Optional.empty(), model));
         }
+        var terminals = m.terminals();
+        var shells = new ArrayList<Path>();
+        var shellOf = new HashMap<Integer, Integer>(); // a terminal's id -> its place in shells
+        int shellShown = -1;
+        for (var t : terminals.tabs()) {
+            if (t.shell() && t.folder().toString().indexOf('\n') < 0) {
+                if (t.id() == terminals.active()) {
+                    shellShown = shells.size();
+                }
+                shellOf.put(t.id(), shells.size());
+                shells.add(t.folder());
+            }
+        }
+        var terms = new ArrayList<TermTab>();
+        var termIds = new ArrayList<Integer>();
         var files = new ArrayList<FileTab>();
         var places = new HashMap<Integer, Integer>();
         int active = -1;
         var root = m.root().toAbsolutePath().normalize();
+        int activeTerm = -1;
         for (var t : m.docs()) {
+            if (t instanceof Pad.Term term && shellOf.containsKey(term.terminal())) {
+                if (t.id() == m.tab().map(Pad.Tab::id).orElse(-1)) {
+                    activeTerm = terms.size();
+                }
+                termIds.add(t.id());
+                terms.add(new TermTab(shellOf.get(term.terminal()), files.size() + terms.size(), term.pinned(),
+                        term.name().replace('\n', ' ').replace('\r', ' ')));
+                continue;
+            }
             var path = t.path();
             if (path.isEmpty() || path.get().toString().indexOf('\n') >= 0 || path.get().toString().indexOf('\r') >= 0
                     || !belongs(root, path.get())) {
@@ -221,16 +324,11 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             files.add(new FileTab(path.get(), t.preview(), t.pinned(), caret.map(Position::anchor).orElse(0),
                     caret.map(Position::index).orElse(0), m.live().views().getOrDefault(t.id(), Viewport.START)));
         }
-        var terminals = m.terminals();
-        var shells = new ArrayList<Path>();
-        int shellShown = -1;
-        for (var t : terminals.tabs()) {
-            if (t.shell() && t.folder().toString().indexOf('\n') < 0) {
-                if (t.id() == terminals.active()) {
-                    shellShown = shells.size();
-                }
-                shells.add(t.folder());
-            }
+        for (int k = 0; k < termIds.size(); k++) { // a terminal's tab is placed after the files
+            places.put(termIds.get(k), files.size() + k);
+        }
+        if (activeTerm >= 0) {
+            active = files.size() + activeTerm;
         }
         var page = page(m);
         var dock = m.panes().dock();
@@ -239,7 +337,13 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                 files, active, m.panes().split() ? panes(m.panes().root(), places, m.panes().focused()) : Optional.empty(),
                 terminals.open(), shells, shellShown, new GitLook(m.projects().panel().listing(),
                 m.projects().panel().grouping()), docked, places.getOrDefault(dock.shown(), -1),
-                h.layout().otherRight());
+                h.layout().otherRight(), terms, terminals.tabs().isEmpty() ? 0 : terminals.height());
+    }
+
+    /** Whether {@code s} can be written down: an address and a model on one line each, an address with no space. */
+    private static boolean plain(lotus.agent.scope.AgentSettings s) {
+        return s.baseUrl().indexOf(' ') < 0 && s.baseUrl().indexOf('\n') < 0 && s.baseUrl().indexOf('\r') < 0
+                && s.model().indexOf('\n') < 0 && s.model().indexOf('\r') < 0;
     }
 
     /**
@@ -296,6 +400,15 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         for (var s : w.sessions()) {
             out.append("session ").append(s.file().orElse("-")).append('\n');
         }
+        for (int i = 0; i < w.sessions().size(); i++) {
+            var model = w.sessions().get(i).model();
+            if (model.isPresent()) {
+                var x = model.get();
+                out.append("session-model ").append(i).append(' ').append(x.provider().name()).append(' ')
+                        .append(x.effort().name()).append(' ').append(x.address().isEmpty() ? "-" : x.address())
+                        .append(' ').append(x.id()).append('\n');
+            }
+        }
         out.append("file-shown ").append(w.active()).append('\n');
         for (var f : w.files()) {
             out.append("file ").append(f.preview() ? 1 : 0).append(' ').append(f.pinned() ? 1 : 0).append(' ')
@@ -309,6 +422,13 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         out.append("shell-shown ").append(w.shell()).append('\n');
         for (var s : w.shells()) {
             out.append("shell ").append(s).append('\n');
+        }
+        if (w.terminalHeight() > 0) {
+            out.append("terminal-height ").append(w.terminalHeight()).append('\n');
+        }
+        for (var t : w.terms()) {
+            out.append("term ").append(t.shell()).append(' ').append(t.at()).append(' ').append(t.pinned() ? 1 : 0)
+                    .append(' ').append(t.name()).append('\n');
         }
         if (!w.docked().isEmpty()) {
             out.append("dock ").append(w.dockShown()).append(' ')
@@ -357,6 +477,9 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var sessions = new ArrayList<SessionTab>();
         var files = new ArrayList<FileTab>();
         var shells = new ArrayList<Path>();
+        var terms = new ArrayList<TermTab>();
+        float terminalHeight = 0;
+        var models = new HashMap<Integer, Model>();
         var panes = new ArrayList<String>();
         var docked = new ArrayList<Integer>();
         int dockShown = -1;
@@ -390,6 +513,19 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                     case "terminal" -> terminal = rest.strip().equals("1");
                     case "shell-shown" -> shell = Integer.parseInt(rest.strip());
                     case "shell" -> shells.add(Path.of(rest));
+                    case "terminal-height" -> terminalHeight = Float.parseFloat(rest.strip());
+                    case "term" -> {
+                        var words = rest.split(" ", 4);
+                        terms.add(new TermTab(Integer.parseInt(words[0]), Integer.parseInt(words[1]),
+                                words[2].equals("1"), words.length > 3 ? words[3] : ""));
+                    }
+                    case "session-model" -> {
+                        var words = rest.split(" ", 5);
+                        var provider = lotus.agent.scope.AgentSettings.Provider.valueOf(words[1]);
+                        var effort = lotus.agent.scope.AgentSettings.Effort.valueOf(words[2]);
+                        models.put(Integer.parseInt(words[0]), new Model(provider, words[3].equals("-") ? "" : words[3],
+                                words.length > 4 ? words[4] : "", effort));
+                    }
                     case "dock" -> {
                         var words = rest.strip().split(" +");
                         dockShown = Integer.parseInt(words[0]);
@@ -401,10 +537,16 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                     }
                 }
             }
+            for (var e : models.entrySet()) {
+                int i = e.getKey();
+                if (i >= 0 && i < sessions.size()) {
+                    sessions.set(i, new SessionTab(sessions.get(i).file(), Optional.of(e.getValue())));
+                }
+            }
             number = -1;
             var tree = panes.isEmpty() ? Optional.<Pane>empty() : Optional.of(tree(panes, new int[] {0}));
             return Result.ok(new Workspace(agent, sidebar, page, right, sessions, session, files, active, tree, terminal,
-                    shells, shell, git, docked, dockShown, otherRight));
+                    shells, shell, git, docked, dockShown, otherRight, terms, terminalHeight));
         } catch (RuntimeException e) { // a number, a path or a pane that does not read
             return Result.err(number < 0 ? "the panes do not read: " + e.getMessage()
                     : "line " + number + " does not read: " + e.getMessage());
@@ -635,19 +777,26 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
     static Next<Pad.Model, Pad.Msg> apply(Pad.Model m, Found f, Pad.Env env) {
         var w = f.workspace();
         var cmds = new ArrayList<Cmd<Pad.Msg>>();
-        var model = files(m, f, cmds);
-        model = sessions(model, f);
+        // the shells first: the editor's tabs may show them
+        var started = env.terminals() != lotus.process.ProcessPort.NONE ? started(m, f, env)
+                : new Started(m, Cmd.none(), Map.of());
+        var model = files(started.model(), f, cmds, started.ids());
+        model = sessions(model, f, env.agent().settings());
         var h = model.harness().view(w.agent() ? Harness.View.AGENT : Harness.View.EDITOR);
         h = h.layout(h.layout().right(w.right()).otherRight(w.otherRight()));
+        var own = Harness.settingsOf(h, env.agent()); // the shown session's model, as the composer shows it
+        if (h.layout().pick(h.session().id()).isPresent()) {
+            h = h.model(own.model(), own.effort());
+        }
         model = model.harness(h).sidebar(w.sidebar());
         model = page(model, w.page(), w.git());
-        Cmd<Pad.Msg> all = Cmd.none();
+        Cmd<Pad.Msg> all = started.cmd();
         for (var c : cmds) {
             all = all.combine(c);
         }
         var next = Next.of(model, all);
-        if (env.terminals() != lotus.process.ProcessPort.NONE) {
-            next = shells(next, f, env);
+        if (!started.ids().isEmpty()) {
+            next = Next.of(shown(next.state(), w, started.ids(), env), next.cmd());
         }
         var placed = next.state();
         if (!placed.panes().dock().tabs().isEmpty() && w.terminal() && !placed.terminals().open()) {
@@ -659,7 +808,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
     /** {@code m} with the editor's tabs {@code f} names put back: the files, their panes and the bottom panel's. Pure. */
     static Next<Pad.Model, Pad.Msg> tabs(Pad.Model m, Found f) {
         var cmds = new ArrayList<Cmd<Pad.Msg>>();
-        var model = files(m, f, cmds);
+        var model = files(m, f, cmds, Map.of());
         Cmd<Pad.Msg> all = Cmd.none();
         for (var c : cmds) {
             all = all.combine(c);
@@ -716,8 +865,12 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         return Outline.with(ProjectSearch.with(m.projects(m.projects().panel(git)), search), outline);
     }
 
-    /** The tabs: the file tabs of the workspace in their order, then what was open that it does not name. */
-    private static Pad.Model files(Pad.Model m, Found f, List<Cmd<Pad.Msg>> cmds) {
+    /**
+     * {@code m} with the editor's tabs of {@code f} put back, in their order, then what was open that it does not
+     * name: its files, the terminals' tabs whose shells started
+     * ({@code terminals}: a place in the workspace's shells to the terminal's id), their panes and the bottom panel's.
+     */
+    private static Pad.Model files(Pad.Model m, Found f, List<Cmd<Pad.Msg>> cmds, Map<Integer, Integer> terminals) {
         var w = f.workspace();
         var have = new HashMap<Path, Pad.Tab>();
         for (var t : m.docs()) {
@@ -762,6 +915,22 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             }
         }
         var order = new ArrayList<>(open.values());
+        var inEditor = new java.util.HashSet<Integer>();
+        for (var t : m.docs()) {
+            if (t instanceof Pad.Term term) {
+                inEditor.add(term.terminal());
+            }
+        }
+        for (int k = 0; k < w.terms().size(); k++) { // at its place among the tabs kept, the files' order kept
+            var term = w.terms().get(k);
+            var terminal = terminals.get(term.shell());
+            if (terminal == null || !inEditor.add(terminal)) {
+                continue;
+            }
+            var t = new Pad.Term(next++, terminal, term.name(), false, term.pinned());
+            ids.put(w.files().size() + k, t.id());
+            order.add(Math.min(term.at(), order.size()), t);
+        }
         for (var t : m.docs()) {
             if (!open.containsKey(t.id())) {
                 order.add(t);
@@ -843,9 +1012,9 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
      * The sessions: those of the workspace that are not open already, in their order, the shown one shown. A tab
      * nothing was asked in takes an open session nothing was asked in before a new one is made, so bringing a workspace
      * back over a window that shows it adds no tab; of its tabs nothing was asked in, one comes back, since more hold
-     * nothing.
+     * nothing. Each comes back on its own model ({@code now}'s keys).
      */
-    private static Pad.Model sessions(Pad.Model m, Found f) {
+    private static Pad.Model sessions(Pad.Model m, Found f, lotus.agent.scope.AgentSettings now) {
         var w = f.workspace();
         if (f.sessions().isEmpty()) {
             return m;
@@ -887,6 +1056,9 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             if (place == w.session() && !id.isEmpty()) {
                 target = id;
             }
+            if (!id.isEmpty() && l.tab().model().isPresent()) {
+                h = h.layout(h.layout().pick(id, l.tab().model().get().settings(now)));
+            }
             place++;
         }
         if (untouched && !taken.contains(first.id())) {
@@ -903,30 +1075,47 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         return m.harness(h);
     }
 
-    /** The shells of the workspace started in their folders, the shown one shown, the panel as it was. */
-    private static Next<Pad.Model, Pad.Msg> shells(Next<Pad.Model, Pad.Msg> in, Found f, Pad.Env env) {
+    /** The shells started ({@code ids}: a place in the workspace's shells to the terminal's id) and their commands. */
+    private record Started(Pad.Model model, Cmd<Pad.Msg> cmd, Map<Integer, Integer> ids) {
+    }
+
+    /**
+     * The shells of the workspace started in their folders, those whose folder is still there; none when the user
+     * opened a terminal already.
+     */
+    private static Started started(Pad.Model m, Found f, Pad.Env env) {
         var w = f.workspace();
-        var state = in.state();
-        var cmd = in.cmd();
-        if (!state.terminals().tabs().isEmpty()) {
-            return in; // the user opened a terminal already
+        if (!m.terminals().tabs().isEmpty()) {
+            return new Started(m, Cmd.none(), Map.of());
         }
-        var ids = new ArrayList<Integer>();
-        for (var folder : f.shells()) {
-            var started = Terminals.update(state, new Terminals.NewShell(Optional.of(folder)), env);
+        var state = m;
+        Cmd<Pad.Msg> cmd = Cmd.none();
+        var ids = new HashMap<Integer, Integer>();
+        int found = 0; // f.shells() is w.shells() without the folders gone, in order
+        for (int i = 0; i < w.shells().size() && found < f.shells().size(); i++) {
+            if (!f.shells().get(found).equals(w.shells().get(i))) {
+                continue;
+            }
+            found++;
+            var started = Terminals.update(state, new Terminals.NewShell(Optional.of(w.shells().get(i))), env);
             state = started.state();
             cmd = cmd.combine(started.cmd());
-            ids.add(state.terminals().active());
+            ids.put(i, state.terminals().active());
         }
-        if (ids.isEmpty()) {
-            return in;
-        }
-        int shown = w.shell() >= 0 && w.shell() < w.shells().size() ? f.shells().indexOf(w.shells().get(w.shell())) : -1;
-        var picked = shown >= 0 && w.dockShown() < 0
-                ? Terminals.update(state, new Terminals.Pick(ids.get(shown)), env).state() : state;
-        // the panel shows the file it showed, and the tab that had the keyboard keeps it
-        var kept = picked.panes(picked.panes().dock(in.state().panes().dock())).docs(picked.docs(), in.state().active());
-        return Next.of(kept.terminals(kept.terminals().open(w.terminal())), cmd);
+        return new Started(state, cmd, Map.copyOf(ids));
+    }
+
+    /**
+     * {@code m} with the shown shell shown, when it is the panel's, and the panel open or closed as it was; the panel
+     * shows the file it showed, and the tab that had the keyboard keeps it.
+     */
+    private static Pad.Model shown(Pad.Model m, Workspace w, Map<Integer, Integer> ids, Pad.Env env) {
+        var terminal = w.shell() >= 0 ? ids.get(w.shell()) : null;
+        var picked = terminal != null && w.dockShown() < 0 && !Terminals.inEditor(m).contains(terminal)
+                ? Terminals.update(m, new Terminals.Pick(terminal), env).state() : m;
+        var kept = picked.panes(picked.panes().dock(m.panes().dock())).docs(picked.docs(), m.active());
+        var t = kept.terminals().open(w.terminal() && !Terminals.inPanel(kept).isEmpty());
+        return kept.terminals(w.terminalHeight() > 0 ? t.height(w.terminalHeight()) : t);
     }
 
     // ---- keeping it ----------------------------------------------------------------------------------------

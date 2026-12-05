@@ -1859,7 +1859,8 @@ final class Harness {
         var h = m.harness();
         var s = h.byId(id).orElseThrow();
         var port = env.agent();
-        var pick = h.layout().pick(id).orElseGet(port::settings); // from now on its own: another's choice is not
+        var now = port.settings();
+        var pick = h.layout().pick(id).map(now::sendingAs).orElse(now); // from now on its own: another's choice is not
         var by = port.backend(pick);
         var started = s.ask(request).runBy(by);
         var root = h.layout().root(id, m.root()); // a session keeps working in the folder it started in
@@ -2306,7 +2307,8 @@ final class Harness {
 
     /** The model settings the shown session runs on: its own, or the port's when it has none yet. */
     static lotus.agent.scope.AgentSettings settingsOf(State h, AgentPort port) {
-        return h.layout().pick(h.session().id()).orElseGet(port::settings);
+        var now = port.settings(); // its keys: those of the picks are the ones in use when they were made
+        return h.layout().pick(h.session().id()).map(now::sendingAs).orElse(now);
     }
 
     /**

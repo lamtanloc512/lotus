@@ -243,6 +243,16 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         return console() || provider.runsItself() || !apiKey.isBlank() || !baseUrl.isBlank();
     }
 
+    /**
+     * These settings' keys and sign-in, sending where {@code picked} sends (its provider and address) with its model
+     * and effort: a session's own model kept apart from the keys, which stay the ones in use. Pure.
+     */
+    public AgentSettings sendingAs(AgentSettings picked) {
+        var base = picked.provider() == provider && picked.host().equals(host()) ? this
+                : withAddress(picked.provider(), picked.baseUrl());
+        return base.withModel(picked.model()).withEffort(picked.effort());
+    }
+
     /** These settings with {@code key}, which they then use. */
     public AgentSettings withKey(String key) {
         return new AgentSettings(provider, key.strip(), model, baseUrl, effort, Auth.KEY, keys);

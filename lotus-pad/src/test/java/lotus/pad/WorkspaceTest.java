@@ -410,6 +410,68 @@ class WorkspaceTest {
         assertThat(s.shown().orElseThrow().folder()).isEqualTo(root);
     }
 
+    /** A terminal moved into a split pane comes back there, a new shell in its folder, as the tab the pane shows. */
+    @Example
+    void aTerminalInASplitPaneComesBackInItsPane() throws IOException {
+        var sub = Files.createDirectories(root.resolve("sub"));
+        port = new TerminalsTest.Recorded();
+        var app = launch();
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        app.send(new Pad.Open(root.resolve("a.txt"))).settle();
+        app.send(new Panes.SplitPane(lotus.api.Axis.ROW)).settle();
+        app.send(new Terminals.NewShell(Optional.of(root))).settle();
+        app.send(new Terminals.NewShell(Optional.of(sub))).settle();
+        int moved = app.state().terminals().tabs().getLast().id();
+        app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 0, 500))).settle();
+        app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, -100, 0, 400))).settle();
+        float tall = app.state().terminals().height();
+        app.send(new Terminals.ToEditor(moved)).settle();
+        var before = app.state().panes();
+        assertThat(before.leaves()).hasSize(2);
+        app.send(new Pad.Quit()).settle();
+
+        var again = new TerminalsTest.Recorded();
+        port = again;
+        var back = launch();
+        var m = back.state();
+        assertThat(again.launches).extracting(l -> l.directory()).containsExactly(root, sub);
+        var term = m.docs().stream().filter(d -> d instanceof Pad.Term).map(d -> (Pad.Term) d).findFirst()
+                .orElseThrow(() -> new AssertionError("the terminal's tab did not come back"));
+        assertThat(m.terminals().tab(term.terminal()).orElseThrow().folder()).isEqualTo(sub);
+        var leaves = m.panes().leaves();
+        assertThat(leaves).hasSize(2);
+        var holding = leaves.stream().filter(l -> l.tabs().contains(term.id())).toList();
+        assertThat(holding).as("in one pane, showing it").singleElement()
+                .satisfies(l -> assertThat(l.shown()).isEqualTo(term.id()));
+        assertThat(leaves.indexOf(holding.getFirst())).as("the pane it was in").isEqualTo(
+                before.leaves().indexOf(before.leaves().stream().filter(l -> l.tabs().stream()
+                        .anyMatch(id -> app.state().docs().stream().anyMatch(d -> d.id() == id
+                                && d instanceof Pad.Term))).findFirst().orElseThrow()));
+        assertThat(Terminals.inPanel(m)).extracting(Terminals.Tab::folder).containsExactly(root);
+        assertThat(tall).isNotEqualTo(Terminals.State.EMPTY.height());
+        assertThat(m.terminals().height()).as("the panel as tall as it was").isEqualTo(tall);
+    }
+
+    /** Each session comes back on its own model; the keys stay the agent settings'. */
+    @Example
+    void eachSessionComesBackOnItsOwnModel() {
+        var app = launch();
+        app.send(new Harness.PickModel("model-a")).settle();
+        app.type("first request").key("enter").settle();
+        app.send(new Harness.NewSession()).settle();
+        app.send(new Harness.PickModel("model-b")).settle();
+        app.type("second request").key("enter").settle();
+        app.send(new Harness.PickSession(0)).settle();
+        app.send(new Pad.Quit()).settle();
+
+        var back = launch();
+        var h = back.state().harness();
+        assertThat(h.sessions()).hasSize(2);
+        assertThat(h.layout().pick(h.sessions().get(0).id()).orElseThrow().model()).isEqualTo("model-a");
+        assertThat(h.layout().pick(h.sessions().get(1).id()).orElseThrow().model()).isEqualTo("model-b");
+        assertThat(h.model()).as("the shown session's").isEqualTo("model-a");
+    }
+
     @Example
     void aTerminalFolderThatIsGoneIsNotStarted() throws IOException {
         var sub = Files.createDirectories(root.resolve("sub"));
