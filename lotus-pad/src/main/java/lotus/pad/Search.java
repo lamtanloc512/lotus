@@ -346,7 +346,8 @@ final class Search {
         return hits.stream().limit(limit).map(Hit::symbol).toList();
     }
 
-    private static boolean subsequence(String in, String q) {
+    /** Whether {@code in} holds the characters of {@code q} in order. */
+    static boolean subsequence(String in, String q) {
         int j = 0;
         for (int i = 0; i < in.length() && j < q.length(); i++) {
             if (in.charAt(i) == q.charAt(j)) {

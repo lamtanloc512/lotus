@@ -101,10 +101,11 @@ final class Harness {
      * @param effort   how hard the model thinks
      * @param layout   the sessions open as tabs, and the right-hand panel
      * @param library  the sessions kept on disk
+     * @param suggest  the composer's caret and what its popup offers for the {@code @} or {@code /} typed there
      */
     record State(View view, List<Session> sessions, int current, String draft, Optional<Dialog> dialog, boolean ready,
                  String keyDraft, String model, int made, lotus.agent.scope.AgentSettings.Effort effort, Layout layout,
-                 Library library) {
+                 Library library, Suggestions.State suggest) {
 
         State {
             sessions = List.copyOf(sessions);
@@ -120,6 +121,7 @@ final class Harness {
             Objects.requireNonNull(effort, "effort");
             Objects.requireNonNull(layout, "layout");
             Objects.requireNonNull(library, "library");
+            Objects.requireNonNull(suggest, "suggest");
         }
 
         static State initial(boolean ready, String model) {
@@ -129,16 +131,16 @@ final class Harness {
         static State initial(boolean ready, String model, Session.Mode mode) {
             return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, "", Optional.empty(), ready, "", model, 1,
                     lotus.agent.scope.AgentSettings.Effort.MEDIUM, new Layout(List.of("s1"), false, Chat.EMPTY, 0),
-                    Library.EMPTY);
+                    Library.EMPTY, Suggestions.State.NONE);
         }
 
         /** Thinking at {@code e}, on the model {@code m}. */
         State model(String m, lotus.agent.scope.AgentSettings.Effort e) {
-            return new State(view, sessions, current, draft, dialog, ready, keyDraft, m, made, e, layout, library);
+            return new State(view, sessions, current, draft, dialog, ready, keyDraft, m, made, e, layout, library, suggest);
         }
 
         State layout(Layout l) {
-            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, l, library);
+            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, l, library, suggest);
         }
 
         Session session() {
@@ -146,29 +148,29 @@ final class Harness {
         }
 
         State view(View v) {
-            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout, library);
+            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout, library, suggest);
         }
 
         State draft(String d) {
-            return new State(view, sessions, current, d, dialog, ready, keyDraft, model, made, effort, layout, library);
+            return new State(view, sessions, current, d, dialog, ready, keyDraft, model, made, effort, layout, library, suggest);
         }
 
         State dialog(Optional<Dialog> d) {
-            return new State(view, sessions, current, draft, d, ready, keyDraft, model, made, effort, layout, library);
+            return new State(view, sessions, current, draft, d, ready, keyDraft, model, made, effort, layout, library, suggest);
         }
 
         State key(String k) {
-            return new State(view, sessions, current, draft, dialog, ready, k, model, made, effort, layout, library);
+            return new State(view, sessions, current, draft, dialog, ready, k, model, made, effort, layout, library, suggest);
         }
 
         State setUp(String modelName) {
-            return new State(view, sessions, current, draft, dialog, true, "", modelName, made, effort, layout, library);
+            return new State(view, sessions, current, draft, dialog, true, "", modelName, made, effort, layout, library, suggest);
         }
 
         /** Session {@code i} shown, opened as a tab if it was not. */
         State current(int i) {
             var id = sessions.get(Math.clamp(i, 0, sessions.size() - 1)).id();
-            return new State(view, sessions, i, draft, dialog, ready, keyDraft, model, made, effort, layout.opened(id), library);
+            return new State(view, sessions, i, draft, dialog, ready, keyDraft, model, made, effort, layout.opened(id), library, suggest);
         }
 
         /** {@code s} in place of the session with its id. */
@@ -179,7 +181,7 @@ final class Harness {
                     list.set(i, s);
                 }
             }
-            return new State(view, list, current, draft, dialog, ready, keyDraft, model, made, effort, layout, library);
+            return new State(view, list, current, draft, dialog, ready, keyDraft, model, made, effort, layout, library, suggest);
         }
 
         Optional<Session> byId(String id) {
@@ -194,11 +196,15 @@ final class Harness {
             list.add(new Session(id, s.title(), s.items(), s.phase(), s.reply(), s.changes(), s.mode(), s.usage()));
             var tabs = layout.rooted(id, Path.of(saved.root())).opened(id);
             return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1,
-                    effort, tabs, library.reopened(id, file));
+                    effort, tabs, library.reopened(id, file), suggest);
+        }
+
+        State suggest(Suggestions.State s) {
+            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout, library, s);
         }
 
         State library(Library l) {
-            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout, l);
+            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout, l, suggest);
         }
 
         /** Without session {@code i}; the last one left gives way to a new, empty session in {@code mode}. */
@@ -212,7 +218,7 @@ final class Harness {
             int shown = i < current ? current - 1 : Math.min(current, list.size() - 1);
             var tabs = layout.closed(sessions.get(i).id()).chat(layout.chat().forgotten(sessions.get(i).id()))
                     .opened(list.get(shown).id());
-            return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n, effort, tabs, library);
+            return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n, effort, tabs, library, suggest);
         }
 
         /** A new, empty session in {@code mode}, shown. */
@@ -224,7 +230,7 @@ final class Harness {
                 opened = opened.right(true).chat(opened.chat().overview(false));
             }
             return new State(view, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1, effort,
-                    opened, library);
+                    opened, library, suggest);
         }
     }
 
@@ -556,6 +562,33 @@ final class Harness {
 
     /** The request being written changed. */
     record Draft(String text) implements Msg {
+    }
+
+    /** The composer's caret moved to {@code index} of its text. */
+    record Caret(int index) implements Msg {
+    }
+
+    /** ↑ or ↓ in the composer's popup: the row {@code by} rows on is chosen, going round at either end. */
+    record SuggestMove(int by) implements Msg {
+    }
+
+    /**
+     * Enter or Tab in the composer's popup: the chosen row is taken. A command is written with a space after it, or
+     * sent at once when {@code send} (Enter); a file's mention takes the place of what is typed, a folder's stays open.
+     */
+    record SuggestTake(boolean send) implements Msg {
+    }
+
+    /** A press on row {@code row} of the popup of files: it is taken. */
+    record SuggestPick(int row) implements Msg {
+    }
+
+    /** Escape in the composer's popup: it closes, the draft as it is, until the caret leaves what is typed. */
+    record SuggestClose() implements Msg {
+    }
+
+    /** The files and folders found on a virtual thread for search {@code asked} of {@code query}. */
+    record Suggested(int asked, String query, Result<List<Suggestions.Pick>> picks) implements Msg {
     }
 
     /**
@@ -964,10 +997,23 @@ final class Harness {
             case RecallNewer() -> Next.of(Recall.newer(Recall.history(h.session()), h.draft())
                     .map(text -> m.harness(h.draft(text))).orElse(m));
             case Draft(var text) -> {
-                var next = m.harness(h.draft(text));
+                var next = suggested(m.harness(h.draft(text)), h.suggest().read(text, h.suggest().caret()));
                 // the first "/" reads the custom commands again, so a file just written is offered
-                yield text.equals("/") && !h.draft().equals("/") ? Next.of(next, listCommands(m, env)) : Next.of(next);
+                yield text.equals("/") && !h.draft().equals("/")
+                        ? Next.of(next.state(), next.cmd().combine(listCommands(m, env))) : next;
             }
+            case Caret(var index) -> suggested(m, h.suggest().read(h.draft(), index).arrived(index));
+            case SuggestMove(var by) -> {
+                var s = h.suggest();
+                int rows = s.offersCommands(h.draft()) ? HarnessView.commands(h).size()
+                        : s.offersFiles(h.draft()) ? s.picks().size() : 0;
+                yield Next.of(rows == 0 ? m : m.harness(h.suggest(s.move(by, rows))));
+            }
+            case SuggestTake(var send) -> take(m, send, env);
+            case SuggestPick(var row) -> take(m.harness(h.suggest(h.suggest().chosen(row))), false, env);
+            case SuggestClose() -> Next.of(m.harness(h.suggest(h.suggest().close())));
+            case Suggested(var asked, var query, var picks) -> Next.of(picks.fold(
+                    list -> m.harness(h.suggest(h.suggest().answered(asked, query, list))), e -> m));
             case CommandsListed(var commands) -> Next.of(commands.fold(
                     list -> m.harness(h.library(h.library().commands(list))), e -> m));
             case Send() -> {
@@ -1321,7 +1367,7 @@ final class Harness {
             }, SignedOut::new));
             case SignedOut(var done) -> done.fold(ok -> {
                 var after = port.ready() ? h : new State(h.view(), h.sessions(), h.current(), h.draft(), h.dialog(),
-                        false, h.keyDraft(), h.model(), h.made(), h.effort(), h.layout(), h.library());
+                        false, h.keyDraft(), h.model(), h.made(), h.effort(), h.layout(), h.library(), h.suggest());
                 return Toasts.show(Settings.console(m.harness(after), lotus.agent.scope.AgentSettings.Auth.KEY),
                         lotus.kit.Kit.Tone.INFO, "Signed out",
                         port.ready() ? "The agent uses your API key again." : "Paste a key or sign in again.");
@@ -1929,6 +1975,64 @@ final class Harness {
         return out;
     }
 
+    /**
+     * {@code m} with the composer's popup {@code s}, and the files and folders for what is typed after an {@code @}
+     * searched when no search answered it yet: in the update for a small project, on a virtual thread for a large
+     * one, whose answer comes as {@link Suggested}.
+     */
+    private static Next<Pad.Model, Pad.Msg> suggested(Pad.Model m, Suggestions.State s) {
+        var h = m.harness();
+        var query = s.unanswered();
+        if (query.isEmpty()) {
+            return Next.of(s == h.suggest() ? m : m.harness(h.suggest(s)));
+        }
+        var q = query.get();
+        var root = m.root();
+        var index = Workbench.index(m);
+        var open = openFiles(m);
+        if (index.size() <= Suggestions.INLINE) {
+            return Next.of(m.harness(h.suggest(s.found(q, Suggestions.find(root, index, open, q, Suggestions.LIMIT)))));
+        }
+        var asking = s.asking(q);
+        int asked = asking.asked();
+        return Next.of(m.harness(h.suggest(asking)), Cmd.perform(
+                () -> Suggestions.find(root, index, open, q, Suggestions.LIMIT), r -> new Suggested(asked, q, r)));
+    }
+
+    /** The files open in the editor's tabs inside the project, as paths in it, the newest tab first. */
+    private static List<String> openFiles(Pad.Model m) {
+        var out = new ArrayList<String>();
+        for (int i = m.docs().size() - 1; i >= 0; i--) {
+            m.docs().get(i).path().filter(p -> p.startsWith(m.root())).ifPresent(p -> out.add(relative(m.root(), p)));
+        }
+        return out;
+    }
+
+    /**
+     * The popup's chosen row taken: a command written with a space after it, or sent at once when {@code send}; a
+     * file's mention in place of what is typed, the caret after it; a folder's left open so its files are offered.
+     */
+    private static Next<Pad.Model, Pad.Msg> take(Pad.Model m, boolean send, Pad.Env env) {
+        var h = m.harness();
+        var s = h.suggest();
+        if (s.offersCommands(h.draft())) {
+            var offered = HarnessView.commands(h);
+            if (offered.isEmpty()) {
+                return Next.of(m);
+            }
+            var name = "/" + offered.get(Math.clamp(s.chosen(), 0, offered.size() - 1)).name();
+            return send ? update(m.harness(h.draft(name)), new Send(), env)
+                    : update(m.harness(h.suggest(s.place(name.length() + 1))), new Draft(name + " "), env);
+        }
+        if (!s.offersFiles(h.draft())) {
+            return Next.of(m);
+        }
+        var pick = s.pick().orElseThrow();
+        var taken = Mentions.take(h.draft(), s.typing().orElseThrow(), pick.path(), pick.folder());
+        var placed = s.place(taken.caret()).read(taken.text(), taken.caret());
+        return suggested(m.harness(h.draft(taken.text()).suggest(placed)), placed);
+    }
+
     /** {@code draft} with {@code @path} added, a space apart from what is there. */
     static String mention(String draft, String path) {
         return mention(draft, path, "");
@@ -1943,7 +2047,7 @@ final class Harness {
     }
 
     private static String mention(String draft, String path, String lines) {
-        var at = "@" + (path.contains(" ") ? "\"" + path + "\"" : path) + lines + " ";
+        var at = "@" + Mentions.written(path) + lines + " ";
         return draft.isEmpty() || draft.endsWith(" ") || draft.endsWith("\n") ? draft + at : draft + " " + at;
     }
 

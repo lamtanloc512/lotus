@@ -109,7 +109,7 @@ final class QuickOpen {
     }
 
     /** {@code name} in one line, with {@code spans} on the info colour in medium weight. */
-    private static Node<Pad.Msg> named(Kit<Pad.Msg> k, String name, List<ModelMenu.Span> spans) {
+    static Node<Pad.Msg> named(Kit<Pad.Msg> k, String name, List<ModelMenu.Span> spans) {
         var t = k.theme();
         var ui = k.ui();
         if (spans.isEmpty()) {
