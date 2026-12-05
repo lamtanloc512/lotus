@@ -1763,13 +1763,14 @@ final class Harness {
         var h = m.harness();
         var s = h.byId(id).orElseThrow();
         var port = env.agent();
-        var started = s.ask(request);
+        var started = s.ask(request).runBy(port.backend());
         var root = h.layout().root(id, m.root()); // a session keeps working in the folder it started in
         var mode = s.mode();
-        // a model that may have forgotten the conversation (reopened, rewound, compacted) is offered it again with this
-        // request; a backend that still remembers it sends the request alone, carried on from the conversation's id
-        // at it, and reads the replay only if that id is gone
-        var forgot = h.library().reopened().contains(id);
+        // a model that may have forgotten the conversation (reopened, rewound, compacted, or run by another backend
+        // since) is offered it again with this request; a backend that still remembers it sends the request alone,
+        // carried on from the conversation's id at it, and reads the replay only if that id is gone
+        var elsewhere = s.ranElsewhere(port.backend());
+        var forgot = elsewhere || h.library().reopened().contains(id);
         var replay = forgot ? lotus.agent.Replay.message(s, request) : "";
         var backend = s.backend().known() && s.backend().name().equals(port.backend()) ? s.backend()
                 : Session.Backend.NONE;
@@ -1778,8 +1779,12 @@ final class Harness {
         var memory = file(h, id, env.sessions());
         return keep(Next.of(m.harness(h.put(started).layout(h.layout().rooted(id, root).elapsed(id, Optional.of(0)))
                         .library(library)),
-                Cmd.batch(Cmd.<Pad.Msg>stream(emit -> port.run(root, id, memory, out, mode,
-                                e -> emit.accept(new Event(id, e))),
+                Cmd.batch(Cmd.<Pad.Msg>stream(emit -> {
+                            if (elsewhere) {
+                                port.forget(id, memory); // what it kept of the session misses the other's turns
+                            }
+                            port.run(root, id, memory, out, mode, e -> emit.accept(new Event(id, e)));
+                        },
                         r -> new Ended(id, r)), Cmd.after(SECOND, new Second(id, 1)))), id, env);
     }
 

@@ -43,6 +43,12 @@ class ResumeTest {
     /** A port on Claude Code's backend that writes down what each request carries. */
     static final class Remembering implements AgentPort {
         final List<Outgoing> outs = new ArrayList<>();
+        final List<String> forgot = new ArrayList<>();
+
+        @Override
+        public void forget(String session, String memory) {
+            forgot.add(session);
+        }
 
         @Override
         public void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
@@ -120,14 +126,26 @@ class ResumeTest {
         assertThat(out.replay()).contains("This conversation started earlier").contains("hello");
     }
 
-    /** Another backend's conversation is not this one's: the request goes as it is, and is told nothing extra. */
+    /**
+     * A session another backend ran last is told its conversation, its own conversation's id not used and what the
+     * backend kept of the session forgotten first, since it misses the other's turns; the next request goes alone.
+     */
     @Example
-    void anotherBackendsConversationIsNotUsed() {
-        conversation(new Session.Backend("CODEX", "thread-7"));
+    void aSessionAnotherBackendRanIsToldItsConversation() {
         app.type("hello").key("enter").settle();
+        assertThat(port.outs.getLast().replay()).isEmpty();
+        assertThat(port.forgot).isEmpty();
+        conversation(new Session.Backend("CODEX", "thread-7")); // the user switched to Codex, which ran a turn
+        app.type("again").key("enter").settle();
         var out = port.outs.getLast();
         assertThat(out.backend().known()).isFalse();
-        assertThat(out.replay()).isEmpty();
-        assertThat(out.request()).isEqualTo("hello");
+        assertThat(out.request()).isEqualTo("again");
+        assertThat(out.replay()).contains("hello");
+        assertThat(port.forgot).hasSize(1);
+        assertThat(app.state().harness().session().backend().name()).isEqualTo(ClaudeCode.NAME);
+
+        app.type("more").key("enter").settle();
+        assertThat(port.outs.getLast().replay()).isEmpty();
+        assertThat(port.forgot).hasSize(1);
     }
 }

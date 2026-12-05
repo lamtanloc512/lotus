@@ -58,6 +58,23 @@ class OutgoingLawsTest {
                 : java.util.Optional.empty());
     }
 
+    /**
+     * A session run by a backend names it, keeping the conversation it knows there; only another backend's run says
+     * the conversation was held elsewhere, and a backend that does not say its name changes nothing.
+     */
+    @Property
+    void aSessionRunByABackendNamesIt(@ForAll("backend") Session.Backend b, @ForAll("id") String name) {
+        var s0 = Session.start("s1", Session.Mode.ASK);
+        var s = new Session(s0.id(), s0.title(), s0.items(), s0.phase(), s0.reply(), s0.changes(), s0.mode(),
+                s0.usage(), b);
+        var run = s.runBy(name);
+        assertThat(run.backend()).isEqualTo(b.name().equals(name) ? b : new Session.Backend(name, ""));
+        assertThat(run.ranElsewhere(name)).isFalse();
+        assertThat(s.ranElsewhere(name)).isEqualTo(!b.name().isEmpty() && !b.name().equals(name));
+        assertThat(s.runBy("")).isSameAs(s);
+        assertThat(s.ranElsewhere("")).isFalse();
+    }
+
     @Provide
     Arbitrary<String> id() {
         return Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(8);

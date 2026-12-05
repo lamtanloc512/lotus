@@ -24,7 +24,10 @@ the request, so a backend that has no memory of the conversation always reads it
 backend may resume, and a backend that knows it reads the request alone. `AgentPort.run` takes one `Outgoing`, and
 `AgentPort.backend()` names the port's own backend, so the pad can tell another backend's conversation from its own.
 `Harness.send` builds it: the replay when the session was reopened, rewound or summed up, and the session's backend only
-when its name is the port's. `Session.forgotten()` is that backend dropped, used where a summary or an undone summary
+when its name is the port's. A session another backend ran last is told the conversation too, and what the port kept
+of it is forgotten first, since it misses the other's turns: `Session.runBy(name)` names the backend a request goes to
+(Lotuspad's own agent is `Agents.NAME`, with no id), and `Session.ranElsewhere(name)` says another one ran it.
+`Session.forgotten()` is that backend dropped, used where a summary or an undone summary
 makes the conversation new; `Session.rewind` drops it, and the engine forgets its own copy (`AgentPort.forget`).
 
 The engines resume by it. Each picks the conversation with **`Outgoing.resumes(name, heard)`**, a pure function: what
@@ -52,10 +55,10 @@ own words.
 
 Laws: `SessionCodecLawsTest` (every session with a backend round trips; a block names the backend it ends with; format 6
 reads with none), `OutgoingLawsTest` (the replay stands in for the request; `resumes` keeps what was heard unless a replay says it is
-gone),
+gone; a session run by a backend names it, and only another backend's run says it ran elsewhere),
 `SubAgentLawsTest` (a Task's result is the report of a sub-agent that said nothing, and reporting it twice, or again at
 the task's end, says nothing new), `ClaudeCodeTest` (the id is reported, a session read back resumes it and the request
 goes alone, a new conversation is given the replay, a lost one goes on in a new one told the replay, a replay with no
 conversation named starts a new one), `CodexTest` and `CodexServerFaultsTest` (a lost thread is replaced by one told the
 replay), `ResumeTest` (the pad's request carries the id, carries the
-conversation when the backend lost it, and ignores another backend's).
+conversation when the backend lost it, and when another backend ran the session last, once).

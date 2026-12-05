@@ -827,6 +827,26 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         return backend.known() ? new Session(id, title, items, phase, reply, changes, mode, usage, Backend.NONE) : this;
     }
 
+    /**
+     * This session as backend {@code name} runs it: its backend kept when it is {@code name}'s, else {@code name}
+     * with no conversation yet, which the backend's {@link AgentEvent.Backend} fills in. A {@code name} of {@code ""}
+     * (a backend that does not say) changes nothing.
+     */
+    public Session runBy(String name) {
+        Objects.requireNonNull(name, "name");
+        return name.isEmpty() || backend.name().equals(name) ? this
+                : new Session(id, title, items, phase, reply, changes, mode, usage, new Backend(name, ""));
+    }
+
+    /**
+     * Whether another backend than {@code name} ran this session last, so {@code name} never heard its conversation
+     * ({@link #runBy}): the next request tells it the conversation again ({@link Replay}).
+     */
+    public boolean ranElsewhere(String name) {
+        Objects.requireNonNull(name, "name");
+        return !name.isEmpty() && !backend.name().isEmpty() && !backend.name().equals(name);
+    }
+
     /** A sub-agent heard of for the first time: working, with nothing known of it yet. */
     private static SubAgent fresh(String id, Mode mode) {
         return new SubAgent(id, "", "", "", "", AgentState.RUNNING, 0, start(id, mode).working());

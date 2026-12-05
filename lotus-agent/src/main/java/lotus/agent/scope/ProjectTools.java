@@ -481,9 +481,7 @@ public final class ProjectTools {
                                   required = false) Integer timeout) throws IOException, InterruptedException {
         var listener = ctx == null || ctx.getSessionId() == null ? null : listeners.get(ctx.getSessionId());
         var snapshot = listener == null ? null : FolderSnapshot.take(root); // what the command changes is shown too
-        boolean windows = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows");
-        var pb = new ProcessBuilder(windows ? List.of("cmd", "/c", command) : List.of("/bin/bash", "-lc", command))
-                .directory(root.toFile()).redirectErrorStream(true);
+        var pb = new ProcessBuilder(Shell.of(command)).directory(root.toFile()).redirectErrorStream(true);
         var process = pb.start();
         var output = new Captured(MAX_OUTPUT, MAX_CAPTURED);
         var reader = Thread.ofVirtual().start(() -> {

@@ -317,13 +317,13 @@ final class ScopeAgents implements AgentPort {
         run(root, session, java.util.Optional.of(memory), out, mode, emit);
     }
 
-    /** The name sessions keep Codex's or Claude Code's conversation under ({@link AgentEvent.Backend}). */
+    /** The name of the backend the settings run: Codex's, Claude Code's, or Lotuspad's own agent's. */
     @Override
     public String backend() {
         return switch (settings.provider()) {
             case CLAUDE_CODE -> ClaudeCode.NAME;
             case CODEX -> Codex.NAME;
-            case ANTHROPIC, OPENAI -> "";
+            case ANTHROPIC, OPENAI -> Agents.NAME;
         };
     }
 

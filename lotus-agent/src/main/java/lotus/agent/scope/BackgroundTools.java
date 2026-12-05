@@ -42,11 +42,6 @@ public final class BackgroundTools implements AutoCloseable {
         this.port = Objects.requireNonNull(port, "port");
     }
 
-    private static List<String> shell(String command) {
-        boolean windows = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows");
-        return windows ? List.of("cmd", "/c", command) : List.of("/bin/bash", "-lc", command);
-    }
-
     @Tool(converter = PlainText.class, name = "start_background", description = "Start a command that keeps running (a dev server, a watcher, a"
             + " long build) in the project folder, under a name, and return its first output. Read it later with"
             + " read_background and stop it with stop_background. Use execute for commands that finish.")
@@ -62,7 +57,7 @@ public final class BackgroundTools implements AutoCloseable {
         states.put(key, ProcessState.starting(id, TAIL));
         Thread.ofVirtual().name("background-" + key).start(() -> {
             try {
-                port.run(id, Launch.pipes(shell(command), root), e -> states.computeIfPresent(key, (k, s) -> s.step(e)));
+                port.run(id, Launch.pipes(Shell.of(command), root), e -> states.computeIfPresent(key, (k, s) -> s.step(e)));
             } catch (RuntimeException e) {
                 states.computeIfPresent(key, (k, s) -> s.step(new lotus.process.ProcessEvent.Ended(id,
                         new Exit.NotStarted(String.valueOf(e.getMessage())))));

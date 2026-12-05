@@ -33,7 +33,8 @@ public interface AgentPort {
 
     /**
      * The name of the backend this port runs, as a session's {@link Session.Backend} keeps it and
-     * {@link AgentEvent.Backend} reports it ({@code ""} when this backend keeps no conversation between launches).
+     * {@link AgentEvent.Backend} reports it, so a session another backend ran last is told its conversation again
+     * ({@link Session#ranElsewhere}); {@code ""} when the port does not say.
      */
     default String backend() {
         return "";

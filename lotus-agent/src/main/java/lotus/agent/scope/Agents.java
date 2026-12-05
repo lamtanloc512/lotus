@@ -57,6 +57,12 @@ import lotus.agent.Session;
  */
 public final class Agents implements AutoCloseable {
 
+    /**
+     * The name a session keeps for Lotuspad's own agent ({@link Session.Backend}), with no id: it keeps its memory of
+     * a session under the session's file, so another backend's run in between is what it must be told.
+     */
+    public static final String NAME = "LOTUSPAD";
+
     private static final String USER = "lotus";
     private static final String AGENTS_MD = "AGENTS.md";
     private static final String CLAUDE_MD = "CLAUDE.md";

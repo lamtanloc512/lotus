@@ -23,7 +23,10 @@ Lotuspad đánh dấu phiên là mở lại để yêu cầu kế tiếp kể l�
 request, nên backend không còn nhớ cuộc trò chuyện luôn đọc được nó; `backend()` nêu cuộc trò chuyện mà backend có thể
 resume, và backend biết nó thì chỉ đọc request. `AgentPort.run` nhận một `Outgoing`, và `AgentPort.backend()` nêu
 backend của chính port, để pad phân biệt cuộc trò chuyện của backend khác với của mình. `Harness.send` dựng nó: replay khi
-phiên được mở lại, tua lại hay đã tóm tắt, và backend của phiên chỉ khi tên của nó là của port. `Session.forgotten()` là
+phiên được mở lại, tua lại hay đã tóm tắt, và backend của phiên chỉ khi tên của nó là của port. Phiên mà một backend khác chạy lần cuối cũng được kể lại cuộc trò
+chuyện, và cái port giữ về phiên bị quên trước, vì nó thiếu các lượt của backend kia: `Session.runBy(name)` ghi backend
+mà yêu cầu được gửi tới (agent riêng của Lotuspad là `Agents.NAME`, không có id), và `Session.ranElsewhere(name)` cho
+biết một backend khác đã chạy nó. `Session.forgotten()` là
 backend đó bị bỏ, dùng ở nơi một bản tóm tắt hay việc bỏ tóm tắt làm cuộc trò chuyện thành mới; `Session.rewind` bỏ nó, và
 engine quên bản sao của mình (`AgentPort.forget`).
 
@@ -51,9 +54,10 @@ hiện điều sub-agent báo cáo, và "Its answer:" của `Replay` mang nó t�
 nó.
 
 Luật: `SessionCodecLawsTest` (mọi phiên có backend đọc lại được; một block nêu backend mà nó kết thúc với; format 6 đọc
-với không backend), `OutgoingLawsTest` (replay thay cho request; `resumes` giữ cái đã nghe trừ khi replay nói nó đã mất), `SubAgentLawsTest`
+với không backend), `OutgoingLawsTest` (replay thay cho request; `resumes` giữ cái đã nghe trừ khi replay nói nó đã mất; phiên được một
+backend chạy thì ghi tên nó, và chỉ lượt chạy của backend khác mới cho biết phiên đã chạy ở nơi khác), `SubAgentLawsTest`
 (kết quả của Task là báo cáo của sub-agent không tự nói gì, và báo hai lần, hay báo lại lúc task kết thúc, thì không thêm
 gì), `ClaudeCodeTest` (id được báo, phiên đọc lại resume nó và request đi một mình, cuộc trò chuyện mới nhận replay, cuộc
 trò chuyện đã mất tiếp tục trong một cuộc mới nhận replay, replay không nêu cuộc trò chuyện thì bắt đầu cuộc mới),
-`CodexTest` và `CodexServerFaultsTest` (thread đã mất được thay bằng thread mới nhận replay), `ResumeTest` (yêu cầu của pad mang id, mang cuộc trò chuyện khi backend đã mất nó, và bỏ qua cuộc trò chuyện
-của backend khác).
+`CodexTest` và `CodexServerFaultsTest` (thread đã mất được thay bằng thread mới nhận replay), `ResumeTest` (yêu cầu của pad mang id, mang cuộc trò chuyện khi backend đã mất nó, và khi
+một backend khác chạy phiên lần cuối, một lần).
