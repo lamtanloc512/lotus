@@ -16,14 +16,15 @@ Trên macOS với Metal, UI thread ghi lại từng frame và một render threa
 - **Kích thước mới được vẽ ngay.** Frame sau một lần resize, hoặc trong lúc người dùng kéo cạnh cửa sổ (`WindowMac.isInLiveResize`), được vẽ trên UI thread và present cùng transaction của cửa sổ (`setPresentsWithTransaction(true)`), để cửa sổ và nội dung đổi kích thước cùng lúc. Frame kế tiếp vẽ trên render thread tắt transaction đi, dưới lock. Mọi frame khác được command buffer của nó present ngay khi GPU xong, theo nhịp làm tươi của màn hình (`setDisplaySyncEnabled(true)`).
 - **Cửa sổ đứng yên không đánh thức gì.** Display link của JWM dừng sau 30 tick không có frame nào được xin. Một frame được xin khi nó đang dừng thì được gửi ngay, rồi link chạy lại, nên frame đầu tiên sau khi nghỉ không phải chờ tick nào.
 - **Cái gì hỏng trên render thread** được báo như mọi lỗi khác, thành một `Fault` giai đoạn `DRAW` với chủ thể `present`, trên UI thread.
+- **Log render.** `-Dlotus.renderLog=true` ghi qua `Report` một dòng cho mỗi frame được vẽ (số thứ tự, đường đi: `thread`, `ui:resize` hoặc `ui:live-resize`, kích thước, và số mili giây cho việc ghi, chờ trong hàng, chờ lock và chờ drawable, vẽ và flush, present, tổng cộng, và bao nhiêu frame bị frame mới hơn thay), một dòng cho mỗi frame bị bỏ qua, mỗi lần resize và mỗi lần đổi cách present; display link của JWM ghi khi nó dừng và chạy lại (`LayerMetal.setLogging`).
 - **Các nền tảng khác giữ nguyên** lúc này: Direct3D 12, OpenGL và layer raster vẫn vẽ trên UI thread, qua các layer của chính JWM. `-Dlotus.renderThread=false` đưa macOS về `LayerMetalSkija` của JWM.
 
 Thay đổi trong JWM (`lotus-jwm`):
 
 | File | Thay đổi |
 |---|---|
-| `native/macos/cc/LayerMetal.mm` | `swapBuffers` present cùng transaction chỉ khi `presentsWithTransaction` bật, còn lại qua command buffer; drawable được lấy và present trong autorelease pool, và drawable không có thì bỏ qua; native mới để đặt `presentsWithTransaction` và `displaySyncEnabled`, mở và xả một autorelease pool |
-| `LayerMetal.java` | `nextDrawableTexturePtr` và `swapBuffers` gọi được từ bất kỳ thread nào, mỗi lúc một thread; `setPresentsWithTransaction`, `setDisplaySyncEnabled`, `autoreleasePoolPush`, `autoreleasePoolPop` |
+| `native/macos/cc/LayerMetal.mm` | `swapBuffers` present cùng transaction chỉ khi `presentsWithTransaction` bật, còn lại qua command buffer; drawable được lấy và present trong autorelease pool, và drawable không có thì bỏ qua; native mới để đặt `presentsWithTransaction` và `displaySyncEnabled`, mở và xả một autorelease pool, và bật log của display link |
+| `LayerMetal.java` | `nextDrawableTexturePtr` và `swapBuffers` gọi được từ bất kỳ thread nào, mỗi lúc một thread; `setPresentsWithTransaction`, `setDisplaySyncEnabled`, `autoreleasePoolPush`, `autoreleasePoolPop`, `setLogging` |
 | `native/macos/cc/WindowMac.mm`, `.hh` | display link dừng sau 30 tick rảnh và chạy lại kèm một frame ngay; `scheduleFrame` mỗi lúc gửi tối đa một frame; `_nIsInLiveResize` |
 | `WindowMac.java` | `isInLiveResize()` |
 

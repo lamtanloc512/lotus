@@ -209,6 +209,11 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_humbleui_jwm_LayerMetal__1nSetD
     instance->fMetalLayer.displaySyncEnabled = value;
 }
 
+extern "C" JNIEXPORT void JNICALL Java_io_github_humbleui_jwm_LayerMetal__1nSetLogging
+  (JNIEnv* env, jclass jclass, jboolean value) {
+    jwm::gFrameLog = value;
+}
+
 extern "C" JNIEXPORT jlong JNICALL Java_io_github_humbleui_jwm_LayerMetal__1nAutoreleasePoolPush
   (JNIEnv* env, jclass jclass) {
     return reinterpret_cast<jlong>(objc_autoreleasePoolPush());

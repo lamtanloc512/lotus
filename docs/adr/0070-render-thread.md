@@ -16,14 +16,15 @@ On macOS with Metal, the UI thread records each frame and a render thread draws 
 - **A new size is drawn at once.** A frame after a resize, or while the user drags the window's edge (`WindowMac.isInLiveResize`), is drawn on the UI thread and presented with the window's transaction (`setPresentsWithTransaction(true)`), so the window and its content change size together. The next frame drawn on the render thread turns the transaction off again, under the lock. Every other frame is presented by its command buffer as soon as the GPU is done, with the display's refresh (`setDisplaySyncEnabled(true)`).
 - **A window at rest wakes nothing.** JWM's display link stops after 30 ticks with no frame asked for. A frame asked for while it is stopped is sent at once, then the link starts again, so the first frame after rest waits for no tick.
 - **What fails on the render thread** is told like any other fault, as a `Fault` of phase `DRAW` with subject `present`, on the UI thread.
+- **The render log.** `-Dlotus.renderLog=true` logs, through `Report`, a line per frame drawn (its number, path: `thread`, `ui:resize` or `ui:live-resize`, size, and the milliseconds spent recording, queued, waiting for the lock and for a drawable, drawing and flushing, presenting, in total, and how many frames newer ones replaced), a line per skipped frame, per resize and per change of present mode; JWM's display link logs when it stops and starts (`LayerMetal.setLogging`).
 - **The other platforms are unchanged** for now: Direct3D 12, OpenGL and the raster layer still draw on the UI thread, through JWM's own layers. `-Dlotus.renderThread=false` puts macOS back on JWM's `LayerMetalSkija`.
 
 What this changes in JWM (`lotus-jwm`):
 
 | File | Change |
 |---|---|
-| `native/macos/cc/LayerMetal.mm` | `swapBuffers` presents with the transaction only when `presentsWithTransaction` is on, else through the command buffer; the drawable is taken and presented inside autorelease pools, and a missing drawable is skipped; new natives set `presentsWithTransaction` and `displaySyncEnabled` and open and drain an autorelease pool |
-| `LayerMetal.java` | `nextDrawableTexturePtr` and `swapBuffers` may be called from any thread, one at a time; `setPresentsWithTransaction`, `setDisplaySyncEnabled`, `autoreleasePoolPush`, `autoreleasePoolPop` |
+| `native/macos/cc/LayerMetal.mm` | `swapBuffers` presents with the transaction only when `presentsWithTransaction` is on, else through the command buffer; the drawable is taken and presented inside autorelease pools, and a missing drawable is skipped; new natives set `presentsWithTransaction` and `displaySyncEnabled`, open and drain an autorelease pool, and turn the display link's log on |
+| `LayerMetal.java` | `nextDrawableTexturePtr` and `swapBuffers` may be called from any thread, one at a time; `setPresentsWithTransaction`, `setDisplaySyncEnabled`, `autoreleasePoolPush`, `autoreleasePoolPop`, `setLogging` |
 | `native/macos/cc/WindowMac.mm`, `.hh` | the display link stops after 30 idle ticks and restarts with an immediate frame; `scheduleFrame` sends at most one frame at a time; `_nIsInLiveResize` |
 | `WindowMac.java` | `isInLiveResize()` |
 

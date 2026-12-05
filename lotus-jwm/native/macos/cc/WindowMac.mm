@@ -1,3 +1,5 @@
+#include <cstdarg>
+#include <sys/time.h>
 #include <iostream>
 #include <jni.h>
 #include <sstream>
@@ -55,6 +57,26 @@ void initCursorCache() {
 // after that is sent at once (requestFrame), so the first frame after rest waits for no tick either.
 static constexpr int kIdleTicksBeforeStop = 30;
 
+std::atomic_bool jwm::gFrameLog {false};
+
+void jwm::frameLog(const char* format, ...) {
+    if (!gFrameLog) {
+        return;
+    }
+    char text[512];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    struct timeval now;
+    gettimeofday(&now, nullptr);
+    struct tm local;
+    localtime_r(&now.tv_sec, &local);
+    fprintf(stderr, "%04d-%02d-%02d %02d:%02d:%02d.%03d jwm: %s\n", local.tm_year + 1900, local.tm_mon + 1,
+            local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec, (int) (now.tv_usec / 1000), text);
+    fflush(stderr);
+}
+
 static CVReturn displayLinkCallback(CVDisplayLinkRef displayLink, const CVTimeStamp* _now, const CVTimeStamp* outputTime, CVOptionFlags flagsIn, CVOptionFlags* flagsOut, void* ctx) {
     jwm::WindowMac* window = (jwm::WindowMac*) ctx;
     if (window->fFrameRequested) {
@@ -89,6 +111,7 @@ void jwm::WindowMac::stopDisplayLinkIfIdle() {
     if (fDisplayLink != 0 && fDisplayLinkRunning && !fFrameRequested && fIdleTicks >= kIdleTicksBeforeStop) {
         CVDisplayLinkStop(fDisplayLink);
         fDisplayLinkRunning = false;
+        jwm::frameLog("display link stopped after %d idle ticks", kIdleTicksBeforeStop);
     }
 }
 
@@ -180,7 +203,9 @@ void jwm::WindowMac::requestFrame() {
         if (fVisible && fDisplayLink != 0 && !fDisplayLinkRunning) {
             CVDisplayLinkStart(fDisplayLink);
             fDisplayLinkRunning = true;
+            bool sent = !fFrameScheduled;
             scheduleFrame();
+            jwm::frameLog("display link started; %s", sent ? "frame sent at once" : "a frame is already on its way");
         }
     }
 }

@@ -8,6 +8,9 @@
 
 namespace jwm {
     extern NSArray* kCursorCache;
+    // Set by LayerMetal.setLogging: the display link says when it starts and stops (stderr, with the time).
+    extern std::atomic_bool gFrameLog;
+    void frameLog(const char* format, ...);
     void initCursorCache();
 
     class WindowMac: public Window {

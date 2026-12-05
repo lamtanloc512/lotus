@@ -71,6 +71,11 @@ public class LayerMetal extends RefCounted implements Layer {
         _nSetDisplaySyncEnabled(value);
     }
 
+    /** <p>Whether the display link logs when it starts and stops, to standard error.</p> */
+    public static void setLogging(boolean value) {
+        _nSetLogging(value);
+    }
+
     /** <p>Opens an autorelease pool on the calling thread, for a thread AppKit did not start.</p> */
     public static long autoreleasePoolPush() {
         return _nAutoreleasePoolPush();
@@ -122,6 +127,7 @@ public class LayerMetal extends RefCounted implements Layer {
     @ApiStatus.Internal public native void _nClose();
     @ApiStatus.Internal public native void _nSetPresentsWithTransaction(boolean value);
     @ApiStatus.Internal public native void _nSetDisplaySyncEnabled(boolean value);
+    @ApiStatus.Internal public static native void _nSetLogging(boolean value);
     @ApiStatus.Internal public static native long _nAutoreleasePoolPush();
     @ApiStatus.Internal public static native void _nAutoreleasePoolPop(long pool);
 }

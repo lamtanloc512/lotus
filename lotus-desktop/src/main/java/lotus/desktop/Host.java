@@ -270,11 +270,13 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         if (width <= 0 || height <= 0) {
             return;
         }
+        long start = System.nanoTime();
         var canvas = recorder.beginRecording(io.github.humbleui.types.Rect.makeWH(width, height));
         try {
             paint(canvas);
         } finally {
-            metal.submit(recorder.finishRecordingAsPicture());
+            var picture = recorder.finishRecordingAsPicture();
+            metal.submit(picture, System.nanoTime() - start);
         }
     }
 
