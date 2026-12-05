@@ -636,15 +636,22 @@ public final class ClaudeCode implements AutoCloseable {
         p.steers.clear();
     }
 
+    /** Whether {@code session} has a live process that may start a turn by itself. */
+    public boolean follows(String session) {
+        var p = procs.get(session);
+        return p != null && p.process.isAlive() && !p.stopped;
+    }
+
     /**
-     * Waits while {@code session}'s process runs no turn, passing on the news between turns (a background task's end),
-     * until Claude Code starts a turn by itself (to take in a sub-agent's report or a background command's end); then
-     * calls {@code woke} and reads that turn through {@code emit} as {@link #run} reads one. Blocks meanwhile.
+     * Takes what {@code session}'s process said while it ran no turn: news between turns (a background task's end)
+     * is passed on, and a turn Claude Code started by itself (to take in a sub-agent's report or a background
+     * command's end) calls {@code woke} and is read through {@code emit} to its end, as {@link #run} reads one.
+     * Returns at once when nothing is waiting; blocks only while such a turn runs.
      *
-     * @return whether such a turn ran; {@code false} when a request of the user's started a turn first, or the
-     * session has no process (any more)
+     * @return whether such a turn ran; {@code false} when nothing came, a request of the user's runs a turn, or the
+     * session has no process
      */
-    public boolean follow(String session, Runnable woke, Consumer<AgentEvent> emit) throws InterruptedException {
+    public boolean follow(String session, Runnable woke, Consumer<AgentEvent> emit) {
         var p = procs.get(session);
         if (p == null) {
             return false;
@@ -653,34 +660,22 @@ public final class ClaudeCode implements AutoCloseable {
             Optional<String> line;
             boolean turn;
             synchronized (p) { // a run starts under this lock, so no line is taken from under it
-                if (p.working || procs.get(session) != p) {
-                    return false;
-                }
                 var head = p.lines.peek();
-                if (head == null || head.isEmpty()) { // nothing yet, or the process's end, which a run reports
-                    line = Optional.empty();
-                    turn = false;
-                } else {
-                    line = p.lines.poll();
-                    turn = ClaudeEvents.turn(line.get());
-                    if (turn) {
-                        begin(p, p.root);
-                        p.working = true;
-                        p.lines.offerFirst(line);
-                    }
+                if (p.working || procs.get(session) != p || head == null || head.isEmpty()) {
+                    return false; // a run reads it, nothing came, or the process ended, which a run reports
+                }
+                line = p.lines.poll();
+                turn = ClaudeEvents.turn(line.get());
+                if (turn) {
+                    begin(p, p.root);
+                    p.working = true;
+                    p.lines.offerFirst(line);
                 }
             }
             if (turn) {
                 woke.run();
                 pump(session, p, emit);
                 return true;
-            }
-            if (line.isEmpty()) {
-                if (!p.process.isAlive() && p.lines.peek() != null && p.lines.peek().isEmpty()) {
-                    return false;
-                }
-                Thread.sleep(100);
-                continue;
             }
             for (var e : ClaudeEvents.parse(line.get(), p.root)) {
                 handle(session, p, e, emit);

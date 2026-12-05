@@ -37,14 +37,19 @@ public interface AgentPort {
     void stop(String session);
 
     /**
-     * Waits while session {@code session} runs no turn for one its backend starts by itself (Claude Code taking in a
-     * sub-agent's report or a background command's end), passing on what it says between turns; when one starts,
-     * calls {@code woke} and reports the turn through {@code emit} until it ends. Blocks meanwhile; by default no
-     * backend starts turns by itself.
+     * Takes what session {@code session}'s backend said while it ran no turn: what comes between turns is reported
+     * through {@code emit}, and a turn it started by itself (Claude Code taking in a sub-agent's report or a
+     * background command's end) calls {@code woke} and is reported to its end. Returns at once when nothing came;
+     * by default no backend starts turns by itself.
      *
-     * @return whether such a turn ran; {@code false} when the user's request started one first or nothing can
+     * @return whether such a turn ran
      */
-    default boolean follow(String session, Runnable woke, Consumer<AgentEvent> emit) throws InterruptedException {
+    default boolean follow(String session, Runnable woke, Consumer<AgentEvent> emit) {
+        return false;
+    }
+
+    /** Whether session {@code session}'s backend may still start a turn by itself, so {@link #follow} is worth asking. */
+    default boolean follows(String session) {
         return false;
     }
 

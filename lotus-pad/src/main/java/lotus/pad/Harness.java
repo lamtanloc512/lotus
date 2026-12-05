@@ -707,13 +707,21 @@ final class Harness {
     record Woke(String session) implements Msg {
     }
 
-    /** Waiting for session {@code session}'s agent to start a turn by itself ended; {@code woke}: one ran. */
+    /** A look at what session {@code session}'s agent said between turns ended; {@code woke}: a turn of its own ran. */
     record Followed(String session, boolean woke, Result<Void> outcome) implements Msg {
     }
 
+    /** Time to look again at what session {@code session}'s agent said between turns. */
+    record Follow(String session) implements Msg {
+    }
+
+    /** How long an idle session's agent goes between looks at what it said by itself. */
+    static final java.time.Duration FOLLOW_EVERY = java.time.Duration.ofSeconds(1);
+
     /**
-     * Waits for session {@code id}'s agent to start a turn by itself, so a sub-agent's report or a background
-     * command's end is answered as soon as it comes, not when the user next writes.
+     * Looks at what session {@code id}'s agent said since its last turn, so a sub-agent's report or a background
+     * command's end is answered as soon as it comes, not when the user next writes; looked at again every
+     * {@link #FOLLOW_EVERY} seconds while the backend may still start a turn by itself.
      */
     static Cmd<Pad.Msg> follow(String id, Pad.Env env) {
         var woke = new java.util.concurrent.atomic.AtomicBoolean();
@@ -1251,7 +1259,11 @@ final class Harness {
                 yield s.map(x -> Next.of(m.harness(h.put(x.working()).layout(h.layout().elapsed(id, Optional.of(0)))),
                         Cmd.<Pad.Msg>after(SECOND, new Second(id, 1)))).orElse(Next.of(m));
             }
-            case Followed(var id, var woke, var outcome) -> woke ? update(m, new Ended(id, outcome), env) : Next.of(m);
+            case Followed(var id, var woke, var outcome) -> woke ? update(m, new Ended(id, outcome), env)
+                    : h.byId(id).isPresent() && port.follows(id) ? Next.of(m, Cmd.after(FOLLOW_EVERY, new Follow(id)))
+                    : Next.of(m);
+            case Follow(var id) -> h.byId(id).filter(s -> !s.busy()).isPresent() ? Next.of(m, follow(id, env))
+                    : Next.of(m);
             case StoredListed(var entries) -> entries.fold(
                     list -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.library(h.library().stored(list.entries(), list.now())))),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list earlier sessions", e));

@@ -318,12 +318,20 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
-    public boolean follow(String session, Runnable woke, Consumer<AgentEvent> emit) throws InterruptedException {
-        java.util.Optional<ClaudeCode> c;
+    public boolean follow(String session, Runnable woke, Consumer<AgentEvent> emit) {
+        return onClaude().map(c -> c.follow(session, woke, emit)).orElse(false);
+    }
+
+    @Override
+    public boolean follows(String session) {
+        return onClaude().map(c -> c.follows(session)).orElse(false);
+    }
+
+    /** Claude Code, when it was found and the settings run on it. */
+    private java.util.Optional<ClaudeCode> onClaude() {
         synchronized (this) {
-            c = settings.provider() == AgentSettings.Provider.CLAUDE_CODE ? claude : java.util.Optional.empty();
+            return settings.provider() == AgentSettings.Provider.CLAUDE_CODE ? claude : java.util.Optional.empty();
         }
-        return c.isPresent() && c.get().follow(session, woke, emit);
     }
 
     private void run(Path root, String session, java.util.Optional<String> memory, String asked,
