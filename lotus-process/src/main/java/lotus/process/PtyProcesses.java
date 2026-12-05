@@ -28,7 +28,8 @@ import java.util.function.Consumer;
  * The process port on pseudo-terminals, for macOS and Linux, through the Foreign Function API alone (the recipe
  * of {@code docs/research/pty.md}): {@code posix_openpt}, then {@code posix_spawnp} with
  * {@code POSIX_SPAWN_SETSID} and file actions that open the terminal as descriptors 0, 1 and 2, so the child is a
- * session leader with the terminal as its controlling terminal. The JVM never forks.
+ * session leader with the terminal as its controlling terminal (on macOS through {@code /bin/bash}, see
+ * {@code controlling}). The JVM never forks.
  *
  * <p>Engine (OOP): owns the registry and, per process, the master descriptor, a wake pipe and two platform threads
  * (one reads the master with {@code poll}, one waits in {@code waitpid}; blocking native calls would pin a virtual
@@ -501,8 +502,9 @@ public final class PtyProcesses implements ProcessPort {
                     var variables = new ArrayList<String>();
                     environment.forEach((k, v) -> variables.add(k + "=" + v));
                     var pid = arena.allocate(INT);
-                    int spawned = (int) spawnp.invokeExact(pid, arena.allocateFrom(command.getFirst()),
-                            actions, attributes, strings(arena, command), strings(arena, variables));
+                    var argv = MAC ? controlling(command, environment) : command;
+                    int spawned = (int) spawnp.invokeExact(pid, arena.allocateFrom(argv.getFirst()),
+                            actions, attributes, strings(arena, argv), strings(arena, variables));
                     if (spawned != 0) {
                         throw new IllegalStateException("Could not start " + command.getFirst() + " (errno "
                                 + spawned + ")");
@@ -529,6 +531,43 @@ public final class PtyProcesses implements ProcessPort {
                 }
                 throw rethrow(t);
             }
+        }
+
+        /** The shell that gives a program its controlling terminal on macOS before it runs. */
+        static final java.nio.file.Path BASH = java.nio.file.Path.of("/bin/bash");
+
+        /**
+         * {@code command} as macOS must spawn it to have the terminal as its controlling terminal. A session leader
+         * that {@code posix_spawn} starts there opens its terminal before it leaves the parent's session, so the
+         * terminal never becomes its controlling one: no SIGWINCH reaches the program when the window is resized,
+         * no SIGINT when Ctrl-C is typed, and {@code /dev/tty} cannot be opened. bash takes the terminal it was given
+         * as its controlling one, so the command is run through {@code /bin/bash --posix -c 'exec "$0" "$@"'}, which
+         * reads no startup file and replaces itself with the program (same process, same group). A command that
+         * cannot be found on {@code PATH}, or a Mac without bash, is spawned as it is, so the spawn fails as before.
+         */
+        static List<String> controlling(List<String> command, Map<String, String> environment) {
+            if (!java.nio.file.Files.isExecutable(BASH) || found(command.getFirst(), environment).isEmpty()) {
+                return command;
+            }
+            var argv = new ArrayList<String>(List.of(BASH.toString(), "--posix", "-c", "exec \"$0\" \"$@\""));
+            argv.addAll(command);
+            return argv;
+        }
+
+        /** {@code program} as {@code posix_spawnp} would find it: a path as it is, else on {@code PATH}. */
+        private static java.util.Optional<java.nio.file.Path> found(String program, Map<String, String> environment) {
+            if (program.contains("/")) {
+                var path = java.nio.file.Path.of(program);
+                return java.nio.file.Files.isExecutable(path) ? java.util.Optional.of(path) : java.util.Optional.empty();
+            }
+            var path = environment.getOrDefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+            for (var dir : path.split(":")) {
+                var candidate = java.nio.file.Path.of(dir.isEmpty() ? "." : dir, program);
+                if (java.nio.file.Files.isExecutable(candidate) && !java.nio.file.Files.isDirectory(candidate)) {
+                    return java.util.Optional.of(candidate);
+                }
+            }
+            return java.util.Optional.empty();
         }
 
         private static MemorySegment strings(Arena arena, List<String> list) {
