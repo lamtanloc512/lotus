@@ -162,6 +162,8 @@ What changed:
 
 Still growing with the transcript: the view (memo lookups for every item, 8.6 ms at 8,000 items) and the layout (the measured size of every item, 4.1 ms). The runtime's steps no longer do.
 
+- **Inlays and paints** ([ADR 0062](../adr/0062-inlays-and-paints.md)) leave the transcript as it was: at 2,000 items, view 3.59 → 3.29 ms, layout 1.13 → 1.12 ms, refresh 0.46 → 0.48 ms, with the same allocation per call. In the editor (`FrameBench editor`, a 2 MB file of 45,296 lines), typing and scrolling are unchanged within the noise: typing 12.7 and 13.3 ms a frame before, 13.4 ms after (the other run's 18.4 ms was noise, as its paint shows). With a server's answers on every line (`FrameBench decorated`: 45,297 hints and 63,415 marks), a typed key costs 19.3 to 22.3 ms. The answers are carried through the edit (update, 1.5 ms) and the inlays and paints are made again (view, 5.2 to 6.0 ms). Scrolling stays at 9.3 ms. That cost grows with the answers in the file, not with the session.
+
 ### Memory
 
 `SoakTest` measures the heap after `System.gc()`:
